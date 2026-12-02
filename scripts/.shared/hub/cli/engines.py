@@ -12,8 +12,9 @@ Command (``scripts/translate.py engines ...``)::
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
-    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST) [--store PATH] [--permanent] [--dry-run]
-                         [--model TAG ...] [--replace] [--close-pid PID ...] [--format text|json]
+    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST
+                         | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
+                         [--replace] [--close-pid PID ...] [--force-close-pid PID ...] [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -50,8 +51,10 @@ Command (``scripts/translate.py engines ...``)::
   refuses when the original place is taken, the files left the destination, or Ollama is running and uses a folder.
   ``--model TAG`` (with ``--store`` and ``--delete`` or ``--move FOLDER``) acts on those models only: delete keeps every
   blob another model there names; move copies and checks each blob (size and sha256) into FOLDER (usually the folder
-  Ollama uses), refuses a different manifest there unless ``--replace``, then removes the source. ``--close-pid PID``
-  closes the named program holding the folder's files (only one that holds them now) before the run.
+  Ollama uses), refuses a different manifest there unless ``--replace``, then removes the source. ``--leftovers``
+  removes only the files the last failed run on that folder recorded. ``--close-pid PID`` asks the named program
+  holding the folder's files to close, after the run's own refusals were checked; ``--force-close-pid PID`` ends it
+  (unsaved work is lost). ``--clean-copies`` removes the half-written copies of a canceled move.
   ``--delete`` sends files to the Recycle Bin (Windows) when the bin has room and refuses otherwise; ``--permanent``
   (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
@@ -196,6 +199,9 @@ def configure(parser) -> None:
             mode.add_argument("--ignore", default=None, metavar="PATH", help=t("engines.opt.blobs_ignore"))
             mode.add_argument("--use", default=None, metavar="PATH", help=t("engines.opt.blobs_use"))
             # Undo Move names the move it sends back (both folders), so a stale click can never undo a different one.
+            # Removes the half-written temp files of a move that was canceled (recorded by the hub as it copies).
+            mode.add_argument("--clean-copies", dest="clean_copies", action="store_true",
+                              help=t("engines.opt.blobs_clean_copies"))
             mode.add_argument("--undo-move", dest="undo_move", nargs=2, default=None, metavar=("SOURCE", "DEST"),
                               help=t("engines.opt.blobs_undo"))
             p.add_argument("--store", default=None, metavar="PATH", help=t("engines.opt.blobs_store"))
@@ -208,6 +214,9 @@ def configure(parser) -> None:
             # Programs (by process id, as the last failure named them) to close before the delete or move runs again.
             p.add_argument("--close-pid", dest="close_pid", action="append", type=int, default=[], metavar="PID",
                            help=t("engines.opt.blobs_close_pid"))
+            # Ending a program loses its unsaved work, so it is its own flag, sent only by the Force Close button.
+            p.add_argument("--force-close-pid", dest="force_close_pid", action="append", type=int, default=[],
+                           metavar="PID", help=t("engines.opt.blobs_force_close_pid"))
             p.add_argument("--permanent", action="store_true", help=t("engines.opt.blobs_permanent"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
         if name == "old-strings":
@@ -717,10 +726,20 @@ def _mark_selected(rows: list[dict], selected: set[str]) -> None:
             m["only_here"] = (not row["active"]) and m["tag"].lower() in selected and m["tag"].lower() not in elsewhere
 
 
-def _blobs_refused(args, exc: "blobs.Refused") -> int:
+def _blobs_refused(args, exc: "blobs.Refused", not_closed: list[dict] | None = None) -> int:
     """Say why a blobs action changed nothing (page: JSON ``summary``) and exit with the refusal code."""
     eventlog.write("engines.blobs.refused", {"code": exc.code, "detail": exc.detail})
-    _stopped(args, t(f"engines.blobs.refused.{exc.code}", detail=exc.detail), code=exc.code)
+    said = t(f"engines.blobs.refused.{exc.code}", detail=exc.detail)
+    extra = {"code": exc.code}
+    if exc.code == "trash_unavailable":
+        # The real reason travels as an id too, so the page asks about a permanent delete with the true cause.
+        extra["trash_reason"] = exc.detail
+        said += " " + t(f"engines.blobs.why.bin_{exc.detail}")
+    if not_closed:
+        # A program ignored the close request and the run was then refused: the page still needs to offer Force Close.
+        extra["not_closed"] = extra["holders"] = not_closed
+        said += " " + t("engines.blobs.not_closed", names=_holder_names(not_closed))
+    _stopped(args, said, **extra)
     return _common.USAGE
 
 
@@ -872,11 +891,56 @@ def _models_summary(result: dict) -> str:
         # The reason sentence: the holder by name when Windows could say who holds the files.
         key = f"engines.blobs.why.{reason}_by" if names and reason in ("locked", "denied") else f"engines.blobs.why.{reason}"
         said += " " + t(key, names=names, error=str(failed[0].get("error") or ""))
+    elif result.get("unverified"):
+        said += " " + t("engines.blobs.copy_changed", files=result["unverified"], path=result["path"])
     elif left:
         # The models arrived and are checked; only some source files stayed behind (reported, never hidden).
         said += " " + t("engines.blobs.models_left_in_source", files=len(left), path=result["path"],
                         names=_holder_names(result.get("holders") or []) or "-")
+    if result.get("trash_reason"):
+        # Why the Recycle Bin would refuse the same run again.
+        said += " " + t(f"engines.blobs.why.bin_{result['trash_reason']}")
+    if result.get("leftover_count"):
+        said += " " + t("engines.blobs.leftovers_removed", count=result["leftover_count"],
+                        size=_size_text(result.get("leftover_bytes")))
+    if result.get("kept_unlisted"):
+        said += " " + t("engines.blobs.kept_unlisted", files=result["kept_unlisted"])
+    if result.get("leftover_refused"):
+        said += " " + result["leftover_refused"]
+    if result.get("not_closed"):
+        said += " " + t("engines.blobs.not_closed", names=_holder_names(result["not_closed"]))
     return said
+
+
+def _merge_leftovers(result: dict, left: dict) -> None:
+    """Fold the leftover-files step of a combined retry into the model run's result (failures and record included)."""
+    result["leftover_count"] = left["count"]
+    result["leftover_bytes"] = left["freed_bytes"]
+    result["failed"] = list(result.get("failed") or []) + left["failed"]
+    result["leftover_files"] = {**(result.get("leftover_files") or {}), **left["leftover_files"]}
+    if left["failed"]:
+        result["remaining_bytes"] = int(result.get("remaining_bytes") or 0) + left["remaining_bytes"]
+        result["reason"] = result.get("reason") or left["reason"]
+        result["holders"] = list(result.get("holders") or []) + left["holders"]
+        if left.get("trash_reason"):
+            result["trash_reason"] = left["trash_reason"]
+
+
+def _blobs_clean(args, root: Path) -> int:
+    """``--clean-copies``: remove the half-written temp files of a canceled move (originals were never removed)."""
+    result = blobs.clean_copies(root, dry_run=args.dry_run)
+    eventlog.write("engines.blobs.clean_copies", {"dry_run": args.dry_run, "count": result["count"],
+                                                  "failed": len(result["failed"])})
+    said = t("engines.blobs.copies_removed", count=result["count"], size=_size_text(result["freed_bytes"]))
+    if result["failed"]:
+        said += " " + t("engines.blobs.copies_remain", files=len(result["failed"]),
+                        error=result["failed"][0]["error"])
+    result["summary"] = said
+    if args.format == "json":
+        _common.print_json(result)
+    else:
+        _say(said)
+    return _common.FAILED if result["failed"] else _common.OK
 
 
 def _blobs_models(args, root: Path, store: Path) -> int:
@@ -888,8 +952,9 @@ def _blobs_models(args, root: Path, store: Path) -> int:
     from hub.engines import store_models  # noqa: PLC0415
 
     moving = args.move is not None
-    # The model choice only makes sense for a listed folder, with one of the two changing modes.
-    if not args.store or not (args.delete or moving) or (args.leftovers and not args.delete):
+    # The model choice only makes sense for a listed folder, with one of the two changing modes; a leftovers retry
+    # without models is a delete.
+    if not args.store or not (args.delete or moving) or (args.leftovers and moving and not args.model):
         return _blobs_refused(args, blobs.Refused("model_needs_store", ""))
     if args.permanent and not args.delete:
         return _blobs_refused(args, blobs.Refused("permanent_needs_delete", ""))
@@ -901,31 +966,83 @@ def _blobs_models(args, root: Path, store: Path) -> int:
         """The run bar's line: done of total in MB, the file being worked on as the item."""
         _common.progress(label, done=done // MB, total=total // MB, item=name[:19] or None, step=step)
 
+    def on_check(done: int, total: int, name: str, stage: str) -> None:
+        """The same line while copies are hashed: before copying (``present``) and before originals go (``verify``)."""
+        said = t("engines.progress.blobs_check_present" if stage == "present" else "engines.progress.blobs_check_verify")
+        _common.progress(said, done=done // MB, total=total // MB, item=name[:19] or None, step=f"blobs_{stage}")
+
     folder = Path(args.store)
     closed_left: list[dict] = []
     try:
-        blobs.require_listed(folder, store, _known_stores(root))
+        held = store_models.load_leftovers(root, folder)
+        # A Move removes only what an earlier Move left (each against its copy). Files a failed Delete left would be
+        # deleted for good without a question that says so, so they wait for a confirmed Delete or Remove Leftover Files.
+        record = {n: d for n, d in held.items() if d or not moving} if args.leftovers else {}
+        only_left = args.leftovers and not args.model
+        # A folder left with nothing but a failed run's files is no longer listed; its record shows it was.
+        if not (only_left and record):
+            blobs.require_listed(folder, store, _known_stores(root))
         protect = _protected_stores(root)
-        if args.close_pid and not args.dry_run:
+        # No --model (a close retry of a whole-folder delete): every model of the folder, as the page showed it.
+        tags = [] if only_left else list(args.model) or [m["tag"] for m in store_models.list_models(folder)]
+        pids, forced = list(args.close_pid), list(args.force_close_pid)
+        if (pids or forced) and not args.dry_run:
+            # Everything that can refuse the run is checked BEFORE any program is touched.
+            closing = set(pids) | set(forced)
+            if moving:
+                store_models.check_move(folder, store, tags, Path(args.move), protect=protect, replace=args.replace,
+                                        closing=closing)
+            else:
+                store_models.check_delete(folder, store, tags, protect=protect, to_trash=to_trash,
+                                          leftovers=record if only_left else None, closing=closing)
             # Explicit click only: the page sends the pids it named. The files are asked about again right now.
-            files = [p for p, _s in blobs._tree(blobs._check_store_target(folder, store, protect))]  # noqa: SLF001
+            parts = blobs._check_store_target(folder, store, protect, need_store=not only_left)  # noqa: SLF001
+            files = [p for p, _s in blobs._tree(parts)]  # noqa: SLF001
             # Blobs first: the large model files are the ones a program keeps open (the list is capped).
             files.sort(key=lambda p: 0 if p.parent.name == "blobs" else 1)
-            closed_left = store_models.close_holders(files[:store_models.HOLDER_FILES_MAX], list(args.close_pid))
-            eventlog.write("engines.blobs.close_holders", {"pids": list(args.close_pid), "still": [h["pid"] for h in closed_left]})
-        # No --model (a --close-pid retry of a whole-folder delete): every model of the folder, as the page showed it.
-        tags = list(args.model) or [m["tag"] for m in store_models.list_models(folder)]
-        if args.leftovers:
-            result = store_models.delete_models(folder, store, [], protect=protect, to_trash=to_trash,
-                                                dry_run=args.dry_run, leftovers=True, progress=progress)
-        elif moving:
-            result = store_models.move_models(folder, store, tags, Path(args.move), protect=protect, replace=args.replace,
-                                              dry_run=args.dry_run, progress=progress)
+            closed_left = store_models.close_holders(files[:store_models.HOLDER_FILES_MAX], pids, forced)
+            eventlog.write("engines.blobs.close_holders", {"pids": pids, "forced": forced,
+                                                           "still": [h["pid"] for h in closed_left]})
+
+        def remove_left() -> dict:
+            """Remove the failed run's recorded files (only those)."""
+            return store_models.delete_models(folder, store, [], protect=protect, to_trash=to_trash,
+                                              dry_run=args.dry_run, leftovers=record, progress=progress,
+                                              on_check=on_check)
+
+        attempted: set[str] = set()
+        if only_left:
+            result = remove_left()
+            attempted = set(record)
         else:
-            result = store_models.delete_models(folder, store, tags, protect=protect, to_trash=to_trash,
-                                                dry_run=args.dry_run, progress=progress)
+            # The chosen models first: a refusal here must mean nothing at all changed.
+            if moving:
+                result = store_models.move_models(folder, store, tags, Path(args.move), protect=protect,
+                                                  replace=args.replace, dry_run=args.dry_run, progress=progress,
+                                                  on_check=on_check)
+            else:
+                result = store_models.delete_models(folder, store, tags, protect=protect, to_trash=to_trash,
+                                                    dry_run=args.dry_run, progress=progress)
+            if record:
+                try:
+                    _merge_leftovers(result, remove_left())
+                    attempted = set(record)
+                except blobs.Refused as exc:
+                    # The models were already changed: their verdict stands, and the record is kept for another try.
+                    eventlog.write("engines.blobs.refused", {"code": exc.code, "detail": exc.detail})
+                    result["leftover_refused"] = t(f"engines.blobs.refused.{exc.code}", detail=exc.detail)
+        if not args.dry_run:
+            try:
+                # Earlier records stay until their files are gone: a later unrelated run must not forget them.
+                kept = {n: d for n, d in store_models.load_leftovers(root, folder).items() if n not in attempted}
+                store_models.save_leftovers(root, folder, {**store_models.still_there(folder, kept),
+                                                           **(result.get("leftover_files") or {})})
+            except OSError as exc:
+                # Without the record a retry of those files refuses; the failure itself is still reported.
+                eventlog.write("engines.blobs.failed", {"error": f"leftover record: {exc}"})
     except blobs.Refused as exc:
-        return _blobs_refused(args, exc)
+        # Partial files that are this tool's own copies get the sentence that names their real fix.
+        return _blobs_refused(args, _busy_cause(root, folder, exc), closed_left)
     except OSError as exc:
         eventlog.write("engines.blobs.failed", {"error": str(exc)})
         _stopped(args, t("engines.error.damaged", detail=str(exc)), reason=store_models.reason_of(exc))
@@ -942,11 +1059,52 @@ def _blobs_models(args, root: Path, store: Path) -> int:
         _common.print_json(result)
     else:
         _say(result["summary"])
-    return _common.FAILED if result["failed"] else _common.OK
+    # Fix: a move whose source files stayed exited as success, so the page showed no Try Again, Close or clean-up
+    # button for them. Files left behind are a failure of the run too.
+    return _common.FAILED if result["failed"] or result.get("left_in_source") else _common.OK
 
 
 def _blobs(args, root: Path) -> int:
     """``blobs``: scan, delete or move the Ollama files no model uses (the mode flag is required)."""
+    # Scan, Ignore and Use change no model folder and no record of one, so they never wait for the lock.
+    if args.scan or args.ignore is not None or args.use is not None:
+        return _blobs_run(args, root)
+    import contextlib  # noqa: PLC0415
+
+    with contextlib.ExitStack() as stack:
+        try:
+            # One change at a time across every hub process: two runs in the same folders, or rewriting the leftovers
+            # and unfinished-copies records together, would lose files or entries. The lock is the system's, so a
+            # crash frees it.
+            stack.enter_context(blobs.changing_folders(root))
+        except blobs.Refused as exc:
+            return _blobs_refused(args, exc)
+        except OSError as exc:
+            # The hub folder cannot hold the lock file: nothing was changed, and the cause is said as it is.
+            eventlog.write("engines.blobs.failed", {"error": f"lock: {exc}"})
+            _stopped(args, t("engines.error.damaged", detail=str(exc)))
+            return _common.FAILED
+        # Every copy of this run is recorded, so a canceled move's half files can be found and removed.
+        stack.enter_context(blobs.tracking_copies(root))
+        return _blobs_run(args, root)
+
+
+def _busy_cause(root: Path, folder: Path | None, exc: "blobs.Refused") -> "blobs.Refused":
+    """A "download may be running" refusal, renamed when this tool's own copies are the partial files.
+
+    Why: the refusal said to wait for a download that does not exist when a stopped move left the files, so waiting
+    could never clear it. ``busy_copies`` names Remove Unfinished Copies; ``busy_moving`` says a move is still running.
+    """
+    if exc.code != "busy" or exc.detail != "partial" or folder is None:
+        return exc
+    cause = blobs.copies_cause(root, folder)
+    return blobs.Refused(f"busy_{cause}", str(folder)) if cause else exc
+
+
+def _blobs_run(args, root: Path) -> int:
+    """The work of ``blobs``, inside the copy record."""
+    if args.clean_copies:
+        return _blobs_clean(args, root)
     store, _source = _active_store()
     if args.undo_move is not None:
         return _blobs_undo(args, root, store)
@@ -968,7 +1126,10 @@ def _blobs(args, root: Path) -> int:
         from hub.pc_profile import model_store  # noqa: PLC0415
 
         hidden = blobs.load_ignored(root)
-        rows, cut = blobs.discover(store, _known_stores(root))
+        from hub.engines import store_models  # noqa: PLC0415
+
+        # Folders a failed run left recorded files in stay listed, even when nothing else marks them as a store.
+        rows, cut = blobs.discover(store, _known_stores(root), keep=store_models.leftover_folders(root))
         found["stores"] = [r for r in rows if r["active"] or not any(model_store.same_folder(r["path"], h) for h in hidden)]
         # Each folder's models carry ``only_here`` (in use, and in no other folder, hidden ones included): the one
         # case the page warns about before a delete. Every other model is listed as plain information.
@@ -978,10 +1139,28 @@ def _blobs(args, root: Path) -> int:
         found["orphans"] = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]),
                                                 [Path(r["path"]) for r in rows if not r["active"]], _origin_logs())
         found["search_cut"] = cut
+        # Half copies of a canceled move: they make a folder look mid-download until they are removed.
+        copies = blobs.unfinished_copies(root)
+        found["unfinished"] = {"count": len(copies), "bytes": sum(s for _p, s in copies)}
+        if found["blocked"] == "partial":
+            # Fix: the sentence said a download may be running when the partial files were a stopped move's copies.
+            # ``copies`` (Remove Unfinished Copies clears it) or ``moving`` (a move is still running) when that is so.
+            found["blocked"] = blobs.copies_cause(root, Path(found["store"])) or "partial"
         # What Delete would do for each target: Recycle Bin when the bin has room, else permanent (and why).
         found["trash"] = trash.plan(Path(found["blobs_dir"]), found["orphan_bytes"])
         for r in found["stores"]:
             r["trash"] = trash.plan(Path(r["path"]), r["bytes"])
+            if r["active"]:
+                continue
+            try:
+                # What a failed run left there, so the page keeps offering Remove Leftover Files after a new scan.
+                left = store_models.still_there(Path(r["path"]), store_models.load_leftovers(root, Path(r["path"])))
+                files = store_models._blob_and_metadata_files(Path(r["path"]), set(left)) if left else []  # noqa: SLF001
+            except OSError:
+                # A file that vanished while being measured must not fail the whole scan; the next scan counts again.
+                files = []
+            if files:
+                r["leftovers"] = {"count": len(files), "bytes": sum(s for _p, s in files)}
         found["configured_folder"] = engine_settings.load(root).ollama_models
         found["active_store"] = str(store)
         eventlog.write("engines.blobs.scan", {"stores": len(found["stores"]), "orphans": found["orphan_count"], "bytes": found["orphan_bytes"],
@@ -1009,7 +1188,7 @@ def _blobs(args, root: Path) -> int:
                 _say("    " + t("engines.blobs.scan.store_model", tag=m["tag"], size=_size_text(m["bytes"])))
         return _common.OK
     # Some models of a folder, a retry of only its leftover files, or a retry after closing a program: one handler.
-    if args.model or args.close_pid or args.leftovers:
+    if args.model or args.close_pid or args.force_close_pid or args.leftovers:
         return _blobs_models(args, root, store)
     moving = args.move is not None
     # Permanent delete is its own flag, and only for --delete: no other mode may carry it.
@@ -1040,7 +1219,8 @@ def _blobs(args, root: Path) -> int:
         else:
             result = blobs.delete(store, dry_run=args.dry_run, to_trash=to_trash, progress=progress)
     except blobs.Refused as exc:
-        return _blobs_refused(args, exc)
+        # The folder whose partial files refused the run: the named one, or the store in use.
+        return _blobs_refused(args, _busy_cause(root, Path(args.store) if args.store else store, exc))
     except OSError as exc:
         # The destination could not even be created or read: nothing was half-moved by this step.
         eventlog.write("engines.blobs.failed", {"error": str(exc)})

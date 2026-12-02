@@ -274,6 +274,8 @@
   "engines.blobs.last_used_none": "No use in the log",
   "engines.blobs.blocked.partial": "A download may be running (partial files found). Delete and Move wait until it ends. Run Find Unused Ollama Files again afterward.",
   "engines.blobs.blocked.recent": "A download may be running (files were just written). Delete and Move wait until it ends. Run Find Unused Ollama Files again afterward.",
+  "engines.blobs.blocked.copies": "Delete and Move wait until the half-written copies of a stopped move are removed. Click Remove Unfinished Copies.",
+  "engines.blobs.blocked.moving": "A move by this tool is still running. Delete and Move wait until it ends. Run Find Unused Ollama Files again afterward.",
   "engines.blobs.blocked.unreadable": "A model file could not be read, so unused files cannot be told apart from used ones. Nothing can be changed. Close Ollama, then run Find Unused Ollama Files again.",
   "engines.blobs.restored": "Saved from an earlier session. The first Delete or Move click looks at the drives again.",
   "engines.blobs.partial.one": "{count} partial file was skipped.",
@@ -321,5 +323,18 @@
   "engines.blobs.remove_leftovers": "Remove Leftover Files",
   "engines.blobs.close_retry": "Close {name} and Try Again",
   "engines.blobs.close_self": "Close {names} yourself, then click Try Again.",
-  "engines.blobs.replace_move": "Replace and Move"
+  "engines.blobs.replace_move": "Replace and Move",
+  "engines.blobs.models_unreadable": "A model file list in this folder cannot be read, so models cannot be picked one by one. Move and Delete take the whole folder, including the files that list names.",
+  "engines.blobs.only_here_many": "These models are in use and are in no other folder: {tags}. Uncheck them to keep them, or move them to the folder Ollama uses.",
+  "engines.blobs.pick_dest": "Choose another folder under Move to, then click Move again.",
+  "engines.blobs.force_close_retry": "Force Close {name} and Try Again",
+  "engines.blobs.force_cost": "Force Close ends the program at once. Unsaved work in it can be lost.",
+  "engines.blobs.leftovers_for_good": "Delete Leftover Files for Good",
+  "engines.blobs.for_good_cost": "Files deleted for good cannot be restored.",
+  "engines.blobs.unfinished": "Half-written copies from a stopped move: {count} ({size}). The originals were not removed.",
+  "engines.blobs.remove_copies": "Remove Unfinished Copies",
+  "engines.blobs.only_here_whole": "In use and in no other folder: {tags}. Delete would remove it. Click Move and choose another folder to keep it.",
+  "engines.blobs.leftover_info": "Files left by a failed run: {count} ({size}).",
+  "engines.blobs.file_by_hand": "Close the program using {file}, or remove that file yourself, then run Find Unused Ollama Files again.",
+  "engines.blobs.delete_again": "The Recycle Bin cannot take these files. Click Delete again to be asked about deleting them for good."
 }

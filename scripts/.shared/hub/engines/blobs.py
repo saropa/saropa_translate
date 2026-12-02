@@ -24,6 +24,7 @@ folder holds neither directory).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -178,14 +179,14 @@ def manifest_digests(store: Path, manifest: Path) -> set[str]:
         (another runner's manifest, absent here) is not needed: the model runs from the entry that is present."""
         direct = _digests_in({k: v for k, v in data.items() if k != "manifests"}) if isinstance(data, dict) else set()
         listed = _digests_in({"manifests": data.get("manifests") or []}) if isinstance(data, dict) else set()
-        present = {d for d in listed if (blob_dir / d).is_file()}
+        present = {d for d in listed if _entry_present(blob_dir / d)}
         return direct | present, present
 
     top = json.loads(manifest.read_text(encoding="utf-8"))
     # Same rule as before for the file itself: anything but a JSON object is an unreadable manifest.
     if not isinstance(top, dict):
         raise ValueError("not a manifest object")
-    found, _listed = needs(top)
+    found, entries = needs(top)
     queue = set(found)
     seen: set[str] = set()
     while queue:
@@ -197,17 +198,42 @@ def manifest_digests(store: Path, manifest: Path) -> set[str]:
         try:
             # Only a small blob can be a manifest; weights are never opened.
             if not blob.is_file() or blob.stat().st_size > CHILD_MANIFEST_MAX:
+                # A list entry is a manifest by definition: one that cannot be one leaves the model's files unknown.
+                if name in entries:
+                    raise ValueError(f"listed manifest cannot be read: {name}")
                 continue
             data = json.loads(blob.read_bytes().decode("utf-8"))
         except (OSError, ValueError):
+            # Fix: a list entry that is locked, denied or damaged was skipped silently, so the weights it names counted
+            # as unused and could be deleted. It now makes the whole manifest unreadable, which blocks every change.
+            if name in entries:
+                raise
             # Not JSON (a template, a license text): an ordinary blob, nothing more to follow.
             continue
-        if isinstance(data, dict) and ("layers" in data or "manifests" in data):
-            more, _listed = needs(data)
+        # A list entry that is JSON but not a manifest (no layers, config or list) names files in a way not understood:
+        # treating it as "needs nothing" would leave whatever it refers to open to deletion.
+        if name in entries and not (isinstance(data, dict) and any(k in data for k in ("layers", "manifests", "config"))):
+            raise ValueError(f"listed entry is not a manifest: {name}")
+        if isinstance(data, dict) and ("layers" in data or "manifests" in data or name in entries):
+            more, listed_more = needs(data)
+            # Entries of a nested list are held to the same rule as the top list's.
+            entries |= listed_more
             more -= found
             found |= more
             queue |= more
     return found
+
+
+def _entry_present(path: Path) -> bool:
+    """False only when a listed manifest blob is really absent; any other failure to look at it is raised.
+
+    Why not ``is_file``: it answers False for "access denied" too, which would read as "never downloaded".
+    """
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def referenced(store: Path) -> tuple[set[str], list[str]]:
@@ -405,9 +431,261 @@ def delete(store: Path, *, dry_run: bool = False, to_trash: bool = False,
             "freed_bytes": freed, "removed": removed, "failed": failed, "partial_skipped": found["partial_count"]}
 
 
+# ---- unfinished copies: temp files of a move that was stopped before it could remove them -----------------------------
+
+# The hub-folder record of temp files being written right now: {path: process id}. A canceled run is killed, so no
+# ``except`` or ``finally`` runs; only a record written BEFORE the copy lets a later run find the half copy again.
+COPIES_NAME = "unfinished_copies.json"
+# The record file of this run, set by ``tracking_copies`` (None: nothing is recorded, as in a bare library call).
+_copy_record: Path | None = None
+
+
+def _copies_file(root: Path) -> Path:
+    """Where the record of temp copies lives, beside the other model records of the hub."""
+    return Path(root) / "models" / COPIES_NAME
+
+
+def _read_copies(record: Path) -> dict[str, list[int]]:
+    """The recorded temp files as {path: [pid, process start stamp]}; a missing or damaged record names none."""
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"))
+        return {str(k): [int(v[0]), int(v[1])] for k, v in data.items()}
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+        # Nothing unrecorded is ever removed, so reading less is the safe side.
+        return {}
+
+
+def _write_copies(record: Path, copies: dict[str, list[int]]) -> None:
+    """Replace the record atomically; an empty one is removed."""
+    if not copies:
+        record.unlink(missing_ok=True)
+        return
+    record.parent.mkdir(parents=True, exist_ok=True)
+    temp = record.with_name(f"{record.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(copies), encoding="utf-8")
+    os.replace(temp, record)
+
+
+def _note_copy(temp: Path, writing: bool) -> None:
+    """Add *temp* to the record before it is written, or drop it once it is renamed or removed."""
+    if _copy_record is None:
+        return
+    try:
+        copies = _read_copies(_copy_record)
+        if writing:
+            copies[str(temp)] = [os.getpid(), _process_stamp(os.getpid()) or 0]
+        else:
+            copies.pop(str(temp), None)
+        _write_copies(_copy_record, copies)
+    except OSError:
+        # The record is a safety net: failing to write it must never stop a copy.
+        pass
+
+
+@contextlib.contextmanager
+def tracking_copies(root: Path):
+    """Record every temp copy made inside this block under the hub folder *root*."""
+    global _copy_record  # noqa: PLW0603 - one record per run, read by the copy helpers of two modules
+    before = _copy_record
+    _copy_record = _copies_file(root)
+    try:
+        yield
+    finally:
+        _copy_record = before
+
+
+def _process_stamp(pid: int) -> int | None:
+    """When process *pid* started (Windows file time), 0 when it runs but that cannot be read, None when it does not run.
+
+    Why the start time and not only the id: Windows reuses ids, and a long-running service holding a dead copy's id
+    would hide the half copy for as long as it runs. Windows is asked through OpenProcess: ``os.kill(pid, 0)`` there
+    would END the process instead of testing it.
+    """
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except OSError:
+            return 0
+        return 0
+    import ctypes  # noqa: PLC0415 - Windows only
+    from ctypes import wintypes  # noqa: PLC0415
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        # 5 is access denied: the process exists but may not be looked at.
+        return 0 if ctypes.get_last_error() == 5 else None
+    try:
+        code = wintypes.DWORD()
+        # 259 is STILL_ACTIVE.
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:
+            return None
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return 0
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _pid_alive(pid: int, stamp: int) -> bool:
+    """True while the very process that wrote a temp file (same id AND start) still runs."""
+    now = _process_stamp(pid)
+    # An unreadable start on either side counts as the same process: a copy in progress is never removed.
+    return now is not None and (not now or not stamp or now == stamp)
+
+
+# Replaced by tests so no real process is asked about.
+pid_alive: Callable[[int, int], bool] = _pid_alive
+
+
+def unfinished_copies(root: Path) -> list[tuple[Path, int]]:
+    """Recorded temp files whose writing run has ended and that are still on disk, as (path, size)."""
+    found = []
+    for text, (pid, stamp) in _read_copies(_copies_file(root)).items():
+        path = Path(text)
+        # Only a name this tool gives its temp files: an edited record can never point at a model file.
+        if not path.name.endswith(MOVING_SUFFIX) or pid_alive(pid, stamp):
+            continue
+        try:
+            if path.is_file() and not _is_link(path):
+                found.append((path, path.stat().st_size))
+        except OSError:
+            continue
+    return found
+
+
+def clean_copies(root: Path, *, dry_run: bool = False) -> dict:
+    """Remove the unfinished copies (their originals were never removed); what cannot go is reported and kept."""
+    removed, freed = 0, 0
+    failed: list[dict] = []
+    for path, size in unfinished_copies(root):
+        if not dry_run:
+            try:
+                _unlink_file(path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                failed.append({"name": path.name, "path": str(path), "bytes": size, "reason": _reason(exc), "error": str(exc)})
+                continue
+        removed += 1
+        freed += size
+    if not dry_run:
+        record = _copies_file(root)
+        # Entries whose file is gone are dropped; running copies and failed removals stay on record.
+        _write_copies(record, {k: v for k, v in _read_copies(record).items() if Path(k).exists() or pid_alive(*v)})
+    return {"schema": SCHEMA, "action": "clean_copies", "dry_run": dry_run, "count": removed, "freed_bytes": freed,
+            "failed": failed}
+
+
+def copies_cause(root: Path, folder: Path) -> str:
+    """Why *folder*'s blobs folder holds unfinished files, when this tool's own copies explain every one of them.
+
+    ``copies``: each one is a recorded copy whose run has ended (Remove Unfinished Copies clears them). ``moving``: each
+    one is recorded and at least one run is still writing. "" when any file is not a recorded copy (a real download may
+    be running) or there is none. Why: the blocked sentence said "a download may be running" when the cause was a
+    stopped move, so its fix (wait for the download) could never clear it.
+    """
+    blob_dir = Path(folder) / "blobs"
+    try:
+        partial = [p for p in blob_dir.iterdir() if p.is_file() and not BLOB_RE.match(p.name)]
+    except OSError:
+        # An unreadable folder: nothing can be said about its files, so the general sentence stays.
+        return ""
+    if not partial:
+        return ""
+    # One spelling per path (Windows ignores case), so a recorded copy matches the file the folder lists.
+    recorded = {os.path.normcase(os.path.abspath(k)): v for k, v in _read_copies(_copies_file(root)).items()}
+    running = False
+    for path in partial:
+        entry = recorded.get(os.path.normcase(os.path.abspath(path)))
+        # One file the tool did not write: it may belong to a download, so the cause is not known to be a move.
+        if entry is None:
+            return ""
+        running = running or pid_alive(*entry)
+    return "moving" if running else "copies"
+
+
+# ---- one change at a time: two hub runs never change model folders (or their records) together ----------------------
+
+# The lock file in the hub folder. Its content is never read: the operating system's lock on it is what counts, and the
+# system drops that lock when the process ends in any way, so a crashed run can never leave it stuck.
+LOCK_NAME = "model_folders.lock"
+
+
+def _lock_file(root: Path) -> Path:
+    """Where the lock of model-folder changes lives, beside the records it protects."""
+    return Path(root) / "models" / LOCK_NAME
+
+
+def _try_lock(handle) -> bool:
+    """Take the lock on *handle* without waiting; False when another process holds it."""
+    if os.name == "nt":
+        import msvcrt  # noqa: PLC0415 - Windows only
+
+        handle.seek(0)
+        try:
+            # One byte at offset 0 is the whole lock; LK_NBLCK fails at once instead of retrying for ten seconds.
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl  # noqa: PLC0415 - POSIX only
+
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(handle) -> None:
+    """Release the lock taken by ``_try_lock`` (closing the file would release it too; this is the tidy path)."""
+    try:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        # Closing the handle right after this releases it in any case.
+        pass
+
+
+@contextlib.contextmanager
+def changing_folders(root: Path):
+    """Hold the one lock of model-folder changes for this block; ``Refused("folders_busy")`` when another run has it.
+
+    Why: two runs (the dashboard and the extension, or two windows) could delete or move in the same folders at once,
+    and each rewrites the leftovers and unfinished-copies records from what it read, so one would drop the other's
+    entries. An operating-system lock (not a file that exists or not) is released by the system when the process ends,
+    crash included, so it can never stay stuck.
+    """
+    path = _lock_file(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+b")  # noqa: SIM115 - held open for the whole block on purpose
+    try:
+        if not _try_lock(handle):
+            # Refused before anything is read for change: the other run finishes on its own and this one is retried.
+            raise Refused("folders_busy", "")
+        try:
+            yield
+        finally:
+            _unlock(handle)
+    finally:
+        handle.close()
+
+
 def _copy_verified(src: Path, target: Path, on_bytes: Callable[[int], None]) -> None:
     """Copy *src* to *target* through a ``.moving`` name and check the size; raises OSError when it differs."""
     temp = target.with_name(target.name + MOVING_SUFFIX)
+    _note_copy(temp, True)
     try:
         with src.open("rb") as r, temp.open("wb") as w:
             while True:
@@ -420,9 +698,11 @@ def _copy_verified(src: Path, target: Path, on_bytes: Callable[[int], None]) -> 
         if temp.stat().st_size != src.stat().st_size:
             raise OSError(f"size differs after copy: {src.name}")
         os.replace(temp, target)
+        _note_copy(temp, False)
     except OSError:
         # A full disk or a vanished source mid-copy left a half file on the destination: remove it, then report.
         temp.unlink(missing_ok=True)
+        _note_copy(temp, False)
         raise
 
 
@@ -693,8 +973,12 @@ def _store_models():
 
 
 def discover(active: Path, extra: list | None = None, *, roots: list[Path] | None = None,
-             clock: Callable[[], float] = time.monotonic) -> tuple[list[dict], bool]:
-    """Stores on this PC, the active one first and each path once; ``(rows, search_was_cut_short)``. Read only."""
+             clock: Callable[[], float] = time.monotonic, keep: list | None = None) -> tuple[list[dict], bool]:
+    """Stores on this PC, the active one first and each path once; ``(rows, search_was_cut_short)``. Read only.
+
+    *keep* names folders a failed run left recorded files in: they stay listed (``leftovers_only`` when nothing else
+    would list them), so Remove Leftover Files is still offered after a new scan.
+    """
     from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
 
     found: list[Path] = []
@@ -732,9 +1016,24 @@ def discover(active: Path, extra: list | None = None, *, roots: list[Path] | Non
 
     for root in (roots if roots is not None else fixed_roots()):
         walk(Path(root), 0)
+    # Fix: a folder holding only metadata files after a failed run was no longer a store to the search, so a new scan
+    # dropped it and its Remove Leftover Files with it. Folders with recorded leftovers are listed whatever they hold.
+    kept: list[Path] = []
+    for raw in keep or []:
+        p = Path(raw)
+        # A linked folder is never listed (its files are elsewhere); one already found is listed once.
+        if p.is_dir() and not _is_link(p):
+            kept.append(p)
+            if not any(model_store.same_folder(p, f) for f in found):
+                found.append(p)
     rows = [store_row(p, model_store.same_folder(p, active)) for p in found]
-    # A non-active folder with manifests but no blobs frees nothing: left out so the list names only what matters.
-    rows = [r for r in rows if r["active"] or r["blob_count"] > 0]
+    held = {r["path"] for r in rows if any(model_store.same_folder(r["path"], k) for k in kept)}
+    for r in rows:
+        # Listed only for its leftovers: the page offers Remove Leftover Files there, not a whole-folder Move or Delete.
+        r["leftovers_only"] = r["path"] in held and not r["active"] and r["blob_count"] == 0 and not r["models"]
+    # A non-active folder with manifests but no blobs frees nothing: left out so the list names only what matters,
+    # unless a failed run's files are still recorded there.
+    rows = [r for r in rows if r["active"] or r["blob_count"] > 0 or r["path"] in held]
     # The active store first, then the rest by size (the big stray ones are what the person looks for).
     rows.sort(key=lambda r: (not r["active"], -r["bytes"], r["path"].lower()))
     return rows, cut
@@ -786,7 +1085,8 @@ def require_listed(folder: Path, active: Path, extra: list | None = None, *,
         raise Refused("not_listed", str(folder))
 
 
-def _check_store_target(folder: Path, active: Path, protect: list | None = None) -> list[Path]:
+def _check_store_target(folder: Path, active: Path, protect: list | None = None,
+                        need_store: bool = True) -> list[Path]:
     """The model folders of a stray store that may be deleted or moved; raises ``Refused`` for anything unsafe.
 
     *protect* lists other folders Ollama may read (its next start's variable, the app's setting, the hub's chosen
@@ -802,7 +1102,8 @@ def _check_store_target(folder: Path, active: Path, protect: list | None = None)
     # acted on. Checked before is_dir, which follows the link.
     if _is_link(folder):
         raise Refused("link_inside", str(folder))
-    if not folder.is_dir() or not model_store.holds_store(folder):
+    # ``need_store`` is off only for removing a failed run's recorded files, when blobs and manifests may be gone.
+    if not folder.is_dir() or (need_store and not model_store.holds_store(folder)):
         raise Refused("not_a_store", str(folder))
     # A source project's folder holds code and history, never a store to clear.
     if model_store.inside_git_repo(folder):
@@ -863,29 +1164,50 @@ def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash:
     """
     parts = _check_store_target(folder, active, protect)
     _store_busy(Path(folder))
+    # Fix: blobs went first, so a locked manifest left a model listed whose files were already gone. Manifests now go
+    # first; if any of them stays, the files it names are kept (``kept``) and the model still works.
+    parts = sorted(parts, key=lambda p: p.name not in MANIFEST_DIRS)
     files = _tree(parts)
     total = sum(s for _p, s in files)
     done = 0
     failed: list[dict] = []
+    kept: list[int] = []
     if to_trash:
         _require_trash(Path(folder), total)
         for part in parts:
             inside = [(p, s) for p, s in files if part in p.parents]
             if progress:
                 progress(done, total, part.name)
+            # A manifest folder that stayed: the other folders go as one item each, so they stay whole too.
+            if part.name not in MANIFEST_DIRS and any(_in_manifests(Path(folder), f["path"]) for f in failed):
+                kept.extend(s for _p, s in inside)
+                done += sum(s for _p, s in inside)
+                continue
             if not dry_run:
                 try:
                     trash.send(part)
                 except OSError as exc:
                     # The whole folder stays; each file in it is reported as left in place, with its path and the
                     # reason id, so the page can say why and ask who holds the files.
+                    # Fix: every file of the part was reported as left even when the Shell had already moved some of
+                    # them; only the files still on disk failed.
                     failed.extend({"name": p.name, "path": str(p), "error": str(exc), "bytes": s,
-                                   "reason": _reason(exc)} for p, s in inside)
+                                   "reason": _reason(exc)} for p, s in inside if os.path.lexists(p))
             done += sum(s for _p, s in inside)
     else:
+        # Read once, after the last manifest: the blobs that must stay (empty when every manifest went).
+        needed: set[str] | None = None
         for path, size in files:
             if progress:
                 progress(done, total, path.name)
+            if not _in_manifests(Path(folder), path):
+                if needed is None:
+                    needed = _still_needed(Path(folder)) if failed else set()
+                # A blob (or its metadata file) of a manifest that could not be removed stays.
+                if "*" in needed or path.name.removesuffix(".json") in needed:
+                    kept.append(size)
+                    done += size
+                    continue
             if not dry_run:
                 try:
                     _unlink_file(path)
@@ -902,7 +1224,23 @@ def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash:
     if progress:
         progress(total, total, "")
     return {"schema": SCHEMA, "action": "delete", "target": "store", "path": str(folder), "dry_run": dry_run,
-            "trashed": to_trash, "count": len(files) - len(failed), "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+            "trashed": to_trash, "count": len(files) - len(failed) - len(kept),
+            "freed_bytes": total - sum(f["bytes"] for f in failed) - sum(kept), "failed": failed}
+
+
+def _in_manifests(folder: Path, path: Path | str) -> bool:
+    """True when *path* is a manifest folder of *folder* or lies inside one."""
+    rel = Path(path).relative_to(folder).parts
+    return bool(rel) and rel[0] in MANIFEST_DIRS
+
+
+def _still_needed(folder: Path) -> set[str]:
+    """Blob names the manifests left in *folder* need; ``{"*"}`` (keep everything) when one of them cannot be read."""
+    try:
+        names, bad = referenced(folder)
+    except OSError:
+        return {"*"}
+    return {"*"} if bad else names
 
 
 def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False, protect: list | None = None,

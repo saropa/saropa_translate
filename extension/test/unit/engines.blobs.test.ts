@@ -743,8 +743,126 @@ describe("models inside an Ollama folder", () => {
     assert.deepEqual(row.outcome?.actions.map((a) => a.label), ["engines.blobs.replace_move"]);
   });
 
+  it("offers the whole-folder Move and Delete when a model list cannot be read", async () => {
+    // Every folder's models carry an error: per-model buttons would only be refused by the tool.
+    const base = withModels();
+    const h = harness((args) => {
+      const reply = base(args) as { json: { stores: { models?: { error?: boolean }[] }[] } };
+      const json = JSON.parse(JSON.stringify(reply.json)) as typeof reply.json;
+      for (const s of json.stores) { for (const x of s.models || []) { x.error = true; } }
+      return { ...reply, json };
+    });
+    await scanned(h);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.equal(row.unreadable, true);
+    assert.equal(row.pickAll, null);
+    assert.deepEqual(row.actions.map((a) => a.label), ["engines.blobs.store_move", "engines.blobs.store_delete", "engines.blobs.ignore", "engines.blobs.use"]);
+  });
+
+  it("keeps Replace and Move on the retry after it partly fails", async () => {
+    let runs = 0;
+    const h = harness((args) => {
+      if (!args.includes("--model")) { return withModels()(args); }
+      runs += 1;
+      return runs === 1 ? { ok: false, code: 2, json: { summary: "different copy", code: "manifest_conflict" } }
+        : { ok: false, code: 1, json: { summary: "locked", models: [], remaining_models: ["a:8b"], failed: [{ name: "x" }] } };
+    });
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "move", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const memory = h.ctx.memory["engines.blobs"] as { rows: Record<string, { offers: { ask: unknown }[] }> };
+    const offer = (): unknown => memory.rows[STRAY.toLowerCase()].offers[0].ask;
+    await runBlobsPending({ kind: "blobs", ask: offer() as never, offer: true }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: offer() as never, offer: true }, h.ctx);
+    assert.ok(h.runs[3].args.includes("--replace"));
+  });
+
+  it("asks about a permanent delete after the Recycle Bin refuses, and offers no identical retry", async () => {
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 2, json: { summary: "bin", code: "trash_unavailable" } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.deepEqual(row.outcome?.actions, []);
+    assert.deepEqual(row.outcome?.say, { key: "engines.blobs.delete_again" });
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    assert.equal((held(h) as { permanent?: boolean }).permanent, true);
+  });
+
+  it("offers Force Close only after a normal close was ignored, and only on the second click", async () => {
+    const holders = [{ pid: 7, name: "Viewer", closable: true }];
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 1, json: { summary: "locked", models: [], remaining_models: ["a:8b"], failed: [{ name: "x" }], holders, not_closed: holders } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    let out = blobsView(h.ctx).result!.stores[1].outcome!;
+    assert.deepEqual(out.actions.map((a) => a.label), ["engines.blobs.try_again", "engines.blobs.force_close_retry"]);
+    assert.deepEqual(out.caution, { key: "engines.blobs.force_cost" });
+    const memory = h.ctx.memory["engines.blobs"] as { rows: Record<string, { offers: { ask: unknown }[] }> };
+    const force = memory.rows[STRAY.toLowerCase()].offers[1].ask as never;
+    await runBlobsPending({ kind: "blobs", ask: force, offer: true }, h.ctx);
+    assert.equal(h.runs.length, 2);
+    out = blobsView(h.ctx).result!.stores[1].outcome!;
+    assert.equal(out.actions[1].label, SURE_KEY);
+    await runBlobsPending({ kind: "blobs", ask: force, offer: true }, h.ctx);
+    assert.ok(h.runs[2].args.includes("--force-close-pid"));
+    assert.ok(!h.runs[2].args.includes("--close-pid"));
+  });
+
+  it("offers Remove Leftover Files from a new scan, confirmed in place, and warns for a model in an unreadable folder", async () => {
+    const base = withModels();
+    let broken = false;
+    const h = harness((args) => {
+      if (args.includes("--leftovers")) { return { json: { summary: "Removed." } }; }
+      const reply = base(args) as unknown as { json: { stores: { active: boolean; leftovers?: unknown; models?: { error?: boolean }[] }[] } };
+      const json = JSON.parse(JSON.stringify(reply.json)) as typeof reply.json;
+      for (const s of json.stores.filter((x) => !x.active)) {
+        s.leftovers = { count: 1, bytes: 5e6 };
+        if (broken) { for (const x of s.models || []) { x.error = true; } }
+      }
+      return { ...reply, json };
+    });
+    await scanned(h);
+    assert.equal(blobsView(h.ctx).result!.stores[1].leftover!.remove.label, "engines.blobs.remove_leftovers");
+    await handleBlobsOp("blobsAsk", { kind: "leftovers", path: STRAY }, h.ctx);
+    assert.equal(blobsView(h.ctx).result!.stores[1].leftover!.remove.label, SURE_KEY);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    assert.ok(h.runs[1].args.includes("--leftovers") && !h.runs[1].args.includes("--model"));
+    broken = true;
+    await scanned(h);
+    assert.equal(blobsView(h.ctx).result!.stores[1].warn?.key, "engines.blobs.only_here_whole");
+  });
+
+  it("says to choose another folder when the destination is refused", async () => {
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 2, json: { summary: "link", code: "dest_link" } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "move", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const out = blobsView(h.ctx).result!.stores[1].outcome!;
+    assert.deepEqual([out.actions, out.say], [[], { key: "engines.blobs.pick_dest" }]);
+  });
+
+  it("offers Remove Unfinished Copies, confirmed in place", async () => {
+    const base = withModels();
+    const h = harness((args) => {
+      if (args.includes("--clean-copies")) { return { json: { summary: "Removed." } }; }
+      const reply = base(args) as unknown as { json: Record<string, unknown> };
+      return { ...reply, json: { ...reply.json, unfinished: { count: 2, bytes: 5e6 } } };
+    });
+    await scanned(h);
+    assert.equal(blobsView(h.ctx).result!.unfinished!.remove.label, "engines.blobs.remove_copies");
+    await handleBlobsOp("blobsAsk", { kind: "copies" }, h.ctx);
+    assert.equal(blobsView(h.ctx).result!.unfinished!.remove.label, SURE_KEY);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--clean-copies", "--format", "json"]);
+  });
+
   it("retries only the leftover files once the models are gone", async () => {
-    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 1, json: { summary: "partly", models: ["a:8b"], remaining_models: [], failed: [{ name: "x" }] } } : withModels()(args)));
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 1, json: { summary: "partly", models: ["a:8b"], remaining_models: [], failed: [{ name: "x" }], leftover_files: { "sha256-x": null } } } : withModels()(args)));
     await scanned(h);
     await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
     await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
@@ -755,5 +873,49 @@ describe("models inside an Ollama folder", () => {
     const memory = h.ctx.memory["engines.blobs"] as { rows: Record<string, { offers: { ask: unknown }[] }> };
     await runBlobsPending({ kind: "blobs", ask: memory.rows[STRAY.toLowerCase()].offers[0].ask as never, offer: true }, h.ctx);
     assert.deepEqual(h.runs[2].args, ["engines", "blobs", "--delete", "--store", STRAY, "--leftovers", "--format", "json"]);
+  });
+
+  it("a folder listed only for its leftovers offers Remove Leftover Files and Ignore, never whole Move, Delete or Use", async () => {
+    const base = withModels();
+    const h = harness((args) => {
+      const reply = base(args) as unknown as { json: { stores: { active: boolean; leftovers?: unknown; leftovers_only?: boolean; models?: unknown[]; blob_count?: number }[] } };
+      const json = JSON.parse(JSON.stringify(reply.json)) as typeof reply.json;
+      for (const s of json.stores.filter((x) => !x.active)) {
+        Object.assign(s, { leftovers: { count: 1, bytes: 5e6 }, leftovers_only: true, models: [], blob_count: 0 });
+      }
+      return { ...reply, json };
+    });
+    await scanned(h);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.equal(row.leftover!.remove.label, "engines.blobs.remove_leftovers");
+    assert.deepEqual(row.actions.map((a) => a.label), ["engines.blobs.ignore"]);
+  });
+
+  it("names a stopped move's copies as the cause of a blocked scan, with the button in the same card", async () => {
+    const base = withModels();
+    const h = harness((args) => {
+      const reply = base(args) as unknown as { json: Record<string, unknown> };
+      return { ...reply, json: { ...reply.json, blocked: "copies", partial_count: 1, unfinished: { count: 1, bytes: 5e6 } } };
+    });
+    await scanned(h);
+    const r = blobsView(h.ctx).result!;
+    assert.equal(r.blocked?.key, "engines.blobs.blocked.copies");
+    assert.equal(r.unfinished!.remove.label, "engines.blobs.remove_copies");
+  });
+
+  it("a refusal for a stopped move's copies offers no retry; another run in progress offers Try Again", async () => {
+    let code = "busy_copies";
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 2, json: { summary: "refused", code } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    let out = blobsView(h.ctx).result!.stores[1].outcome!;
+    assert.deepEqual([out.actions, out.say], [[], null]);
+    code = "folders_busy";
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    out = blobsView(h.ctx).result!.stores[1].outcome!;
+    assert.deepEqual(out.actions.map((a) => a.label), ["engines.blobs.try_again"]);
   });
 });

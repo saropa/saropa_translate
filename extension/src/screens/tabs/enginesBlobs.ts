@@ -44,7 +44,9 @@ export interface Where { kind: "drive" | "volume" | "boot" | "none"; name: strin
 interface ScanModel { tag: string; bytes: number | null; error?: boolean; only_here?: boolean }
 
 /** One store from `engines blobs --scan --format json`. */
-interface ScanStore { path: string; drive: string; where?: Where; created?: string | null; updated?: string | null; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean; trash?: TrashPlan; models?: ScanModel[] }
+interface ScanStore { leftovers?: { count: number; bytes: number };
+  /** Listed only because a failed run's recorded files are still there (no store left); an older tool sends none. */
+  leftovers_only?: boolean; path: string; drive: string; where?: Where; created?: string | null; updated?: string | null; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean; trash?: TrashPlan; models?: ScanModel[] }
 
 /** The scan document, only the fields this part reads. */
 export interface BlobsScan {
@@ -59,6 +61,8 @@ export interface BlobsScan {
   blocked: string;
   stores: ScanStore[];
   search_cut: boolean;
+  /** Half-written copies of a canceled move (an older tool sends none). */
+  unfinished?: { count: number; bytes: number };
   configured_folder: string | null;
   unused_models: { tag: string; bytes: number | null }[];
   /** What Delete does for the unused blobs of the store in use. */
@@ -114,7 +118,9 @@ export interface BlobsModelRow {
  * carries its own buttons (Try Again, Close <program> and Try Again, Replace and Move) or, when no button can clear
  * it, `say`: one sentence that says what to do.
  */
-export interface BlobsRowOutcome { text: string; ok: boolean; logRef: string | null; actions: BlobsButton[]; say: Say | null }
+export interface BlobsRowOutcome { text: string; ok: boolean; logRef: string | null; actions: BlobsButton[]; say: Say | null;
+  /** What an action costs (a forced close loses unsaved work; deleting for good cannot be undone), or null. */
+  caution: Say | null }
 
 /** One store row. */
 export interface BlobsStoreRow {
@@ -136,6 +142,10 @@ export interface BlobsStoreRow {
   actions: BlobsButton[];
   /** The models it holds, each with its checkbox (the store in use lists them without checkboxes). */
   models: BlobsModelRow[];
+  /** A model list of this folder cannot be read: no picking, Move and Delete act on the whole folder. */
+  unreadable: boolean;
+  /** What a failed run left in this folder (while the row shows no verdict of its own), with the button for it. */
+  leftover: null | { say: Say; remove: BlobsButton };
   /** The "All models" checkbox (null for the store in use or a folder with no models). */
   pickAll: BlobsButton | null;
   allChecked: boolean;
@@ -163,6 +173,8 @@ export interface BlobsView {
     /** Why Delete and Move are off for the unused blobs (a download may be running), or null. */
     blocked: Say | null;
     partial: Say | null;
+    /** Half copies of a canceled move: what they are and the button that removes them; null when there are none. */
+    unfinished: null | { say: Say; remove: BlobsButton };
     stores: BlobsStoreRow[];
     /** `sizeText` is null when the tool did not report a size: the row then names the model only (never "0 MB"). */
     models: { tag: string; sizeText: string | null; remove: BlobsButton }[];
@@ -209,12 +221,18 @@ export interface BlobsView {
  * destination; `closePids` closes the programs the last failure named before running again.
  */
 type ModelsAsk = { what: "models"; act: "delete" | "move"; path: string; tags: string[]; dest: string | null;
-  permanent?: boolean; reason?: string; replace?: boolean; closePids?: number[]; leftovers?: boolean };
+  permanent?: boolean; reason?: string; replace?: boolean; closePids?: number[]; forcePids?: number[]; leftovers?: boolean };
 /** `permanent` and `reason` are fixed when a Delete is asked: the Recycle Bin could not take it, and why. */
-type Ask = { what: "delete" | "move" | "ignore" | "use" | "undo"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string } | ModelsAsk;
+type Ask = { what: "delete" | "move" | "ignore" | "use" | "undo" | "copies"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string } | ModelsAsk;
 
 /** A row's failure as held between clicks: the sentence, and the exact runs its buttons may start (`offers`). */
-interface RowOutcome { text: string; ok: boolean; logRef: string | null; offers: { ask: ModelsAsk; label: string; params?: Record<string, string | number> }[]; say: Say | null }
+interface RowOutcome { text: string; ok: boolean; logRef: string | null; offers: Offer[]; say: Say | null; caution: Say | null;
+  /** The failed run left recorded files: the row's next Delete or Move removes them too. */
+  recorded?: boolean;
+  /** The offer waiting for its second click (only offers that need one), or null. */
+  armed?: number | null }
+/** One button of a row's failure. `confirm`: a change not confirmed before (force close, delete for good) arms first. */
+interface Offer { ask: ModelsAsk; label: string; params?: Record<string, string | number>; confirm?: boolean }
 /** The reasons the page has a sentence for (strings: engines.blobs.ask_delete_permanent.<reason>). */
 const PERMANENT_REASONS = ["platform", "not_fixed", "disabled", "too_big", "unknown"];
 interface Memory {
@@ -418,7 +436,7 @@ export function blobsView(ctx: TabContext): BlobsView {
   ] : scan.orphan_count > 0 ? [{ op: "blobsKeep", label: "engines.blobs.keep" }] : [];
   const ask = validAsk(m, scan);
   // The token is made only for an ask that changes files (Delete, Move, Remove), once per view.
-  const armedToken = ask && (ask.what === "delete" || ask.what === "move" || ask.what === "model" || ask.what === "models") && ctx.oneClick
+  const armedToken = ask && (ask.what === "delete" || ask.what === "move" || ask.what === "model" || ask.what === "models" || ask.what === "copies") && ctx.oneClick
     ? ctx.oneClick(DO_KEY, { kind: "blobs", ask } as BlobsPending) : null;
   /** The button as shown: the clicked one becomes the in-place confirmation, every other stays as it was. */
   const arm = (b: BlobsButton): BlobsButton => {
@@ -451,7 +469,9 @@ export function blobsView(ctx: TabContext): BlobsView {
     : { state: "some", size: reclaim > 0 ? sizeText(reclaim) : null, age, old };
   return {
     ...base, level, summary,
-    ask: ask ? { say: askNote(ask, scan), path: ask.what === "model" ? null : ask.path } : null,
+    // An armed row offer is an open question too, so Escape or a click elsewhere puts its label back.
+    ask: ask ? { say: askNote(ask, scan), path: ask.what === "model" ? null : ask.path }
+      : Object.values(m.rows).some((r) => typeof r.armed === "number") ? { say: null, path: null } : null,
     result: {
       unused: scan.orphan_count > 0 ? {
         say: { key: "engines.blobs.unused", params: { count: scan.orphan_count, size: sizeText(scan.orphan_bytes) } },
@@ -463,6 +483,9 @@ export function blobsView(ctx: TabContext): BlobsView {
       } : null,
       blocked: scan.blocked ? { key: `engines.blobs.blocked.${scan.blocked}` } : null,
       partial: scan.partial_count ? { key: "engines.blobs.partial", params: { count: scan.partial_count } } : null,
+      unfinished: scan.unfinished && scan.unfinished.count > 0 ? {
+        say: { key: "engines.blobs.unfinished", params: { count: scan.unfinished.count, size: sizeText(scan.unfinished.bytes) } },
+        remove: arm({ op: "blobsAsk", args: { kind: "copies" }, label: "engines.blobs.remove_copies" }) } : null,
       stores, actions: actions.map(arm),
       // An unknown size is carried as null: sizeText(null) would print "0 MB", which reads as a real, empty model.
       models: scan.unused_models.map((u) => ({ tag: u.tag, sizeText: typeof u.bytes === "number" ? sizeText(u.bytes) : null,
@@ -501,6 +524,8 @@ function storeRow(ctx: TabContext, m: Memory, scan: BlobsScan, s: ScanStore, ask
   const picked = new Set(pickedOf(m, s));
   // The store in use and a project folder take no model changes: their models are listed as plain information.
   const changeable = !s.active && !s.in_project;
+  // One unreadable manifest makes the tool refuse every per-model change (shared files cannot be told apart).
+  const unreadable = changeable && models.some((x) => x.error);
   const count = picked.size;
   const dest = destOf(m, scan, s);
   const whole = [
@@ -509,7 +534,11 @@ function storeRow(ctx: TabContext, m: Memory, scan: BlobsScan, s: ScanStore, ask
   ];
   // With models listed, Delete and Move act on the checked ones (All models is the whole-folder case) and appear only
   // once something is checked; a folder whose models are not known keeps the whole-folder Move and Delete.
-  const modelActions: BlobsButton[] = models.length === 0 ? whole : count === 0 ? [] : [
+  // Fix: a folder with one damaged manifest offered only per-model buttons, which the tool always refuses, so it could
+  // no longer be deleted or moved at all. It gets the whole-folder Move and Delete.
+  // A folder listed only for a failed run's files holds no store: whole-folder Move and Delete would be refused, so
+  // its one change is Remove Leftover Files (drawn below with its sentence).
+  const modelActions: BlobsButton[] = s.leftovers_only ? [] : models.length === 0 || unreadable ? whole : count === 0 ? [] : [
     { op: "blobsAsk", args: { kind: "models", act: "delete", path: s.path },
       label: count === 1 ? "engines.blobs.delete_model" : "engines.blobs.delete_models", params: { count } },
     ...(dest ? [{ op: "blobsAsk", args: { kind: "models", act: "move", path: s.path },
@@ -517,9 +546,11 @@ function storeRow(ctx: TabContext, m: Memory, scan: BlobsScan, s: ScanStore, ask
   ];
   const actions = changeable ? [...modelActions,
     { op: "blobsAsk", args: { kind: "ignore", path: s.path }, label: "engines.blobs.ignore" },
-    { op: "blobsAsk", args: { kind: "use", path: s.path }, label: "engines.blobs.use" }].map(arm) : [];
+    // A folder with no store in it cannot be the one Ollama uses, so Use is not offered for it.
+    ...(s.leftovers_only ? [] : [{ op: "blobsAsk", args: { kind: "use", path: s.path }, label: "engines.blobs.use" }])].map(arm) : [];
   // Attention only for a checked model that is in use and is in no other folder: deleting it loses the model in use.
-  const lost = models.filter((x) => changeable && picked.has(x.tag) && x.only_here).map((x) => x.tag);
+  // Fix: an unreadable folder has no checkboxes, yet its whole-folder Delete takes every model, so all of them count.
+  const lost = models.filter((x) => changeable && (unreadable || picked.has(x.tag)) && x.only_here).map((x) => x.tag);
   const held = m.rows[folderKey(s.path)];
   return {
     path: s.path, where: s.where || { kind: "none", name: "" }, created: s.created || null, updated: s.updated || null,
@@ -530,10 +561,14 @@ function storeRow(ctx: TabContext, m: Memory, scan: BlobsScan, s: ScanStore, ask
     models: models.map((x) => ({ tag: x.tag, sizeText: typeof x.bytes === "number" ? sizeText(x.bytes) : null,
       checked: picked.has(x.tag), onlyHere: changeable && !!x.only_here,
       toggle: { op: "blobsPick", args: { path: s.path, tag: x.tag }, label: "engines.blobs.pick_model", params: { tag: x.tag } } })),
-    pickAll: changeable && models.length > 1 ? { op: "blobsPickAll", args: { path: s.path }, label: "engines.blobs.pick_all" } : null,
+    unreadable,
+    pickAll: changeable && !unreadable && models.length > 1 ? { op: "blobsPickAll", args: { path: s.path }, label: "engines.blobs.pick_all" } : null,
     allChecked: models.length > 0 && count === models.length,
-    dests: changeable && models.length ? destChoices(scan, s, dest) : [],
-    warn: lost.length ? { key: "engines.blobs.only_here", params: { tags: lost.join(", ") } } : null,
+    dests: changeable && !unreadable && models.length ? destChoices(scan, s, dest) : [],
+    leftover: changeable && !held && s.leftovers && s.leftovers.count > 0 ? {
+      say: { key: "engines.blobs.leftover_info", params: { count: s.leftovers.count, size: sizeText(s.leftovers.bytes) } },
+      remove: arm({ op: "blobsAsk", args: { kind: "leftovers", path: s.path }, label: "engines.blobs.remove_leftovers" }) } : null,
+    warn: lost.length ? { key: unreadable ? "engines.blobs.only_here_whole" : lost.length > 1 ? "engines.blobs.only_here_many" : "engines.blobs.only_here", params: { tags: lost.join(", ") } } : null,
     outcome: held ? rowOutcomeView(ctx, s.path, held) : null,
   };
 }
@@ -554,10 +589,11 @@ function rowOutcomeView(ctx: TabContext, path: string, held: RowOutcome): BlobsR
     const token = ctx.oneClick ? ctx.oneClick(`${DO_KEY}:${folderKey(path)}:${i}`, { kind: "blobs", ask: o.ask, offer: true } as BlobsPending) : null;
     // A host without tokens cannot run the click, so no button is drawn that would promise a run.
     if (token) {
-      actions.push({ op: "blobsDo", label: o.label, params: o.params, token });
+      actions.push(held.armed === i ? { op: "blobsDo", label: SURE_KEY, token, armed: true }
+        : { op: "blobsDo", label: o.label, params: o.params, token });
     }
   });
-  return { text: held.text, ok: held.ok, logRef: held.logRef, actions, say: held.say };
+  return { text: held.text, ok: held.ok, logRef: held.logRef, actions, say: held.say, caution: held.caution };
 }
 
 /** True when button *b* is the one that armed *ask* (same action on the same target). */
@@ -568,6 +604,12 @@ function isTarget(b: BlobsButton, ask: Ask): boolean {
   const a = (b.args || {}) as Record<string, unknown>;
   if (ask.what === "model") {
     return a.kind === "model" && a.tag === ask.tag;
+  }
+  if (ask.what === "copies") {
+    return a.kind === "copies";
+  }
+  if (ask.what === "models" && ask.leftovers && !ask.tags.length) {
+    return a.kind === "leftovers" && String(a.path || "").toLowerCase() === ask.path.toLowerCase();
   }
   if (ask.what === "models") {
     return a.kind === "models" && a.act === ask.act && String(a.path || "").toLowerCase() === ask.path.toLowerCase();
@@ -605,11 +647,14 @@ function validAsk(m: Memory, scan: BlobsScan): Ask | null {
   if (ask.what === "model") {
     return scan.unused_models.some((u) => u.tag === ask.tag) ? ask : null;
   }
+  if (ask.what === "copies") {
+    return scan.unfinished && scan.unfinished.count > 0 ? ask : null;
+  }
   if (ask.what === "models") {
     // The folder must still be listed and every asked model still in it.
     const s = storeOf(scan, ask.path);
     const listed = new Set(modelsOf(s).map((x) => x.tag));
-    return s && (ask.leftovers || ask.tags.every((t) => listed.has(t))) ? ask : null;
+    return s && ask.tags.every((t) => listed.has(t)) ? ask : null;
   }
   return ask.path && !storeOf(scan, ask.path) ? null : ask;
 }
@@ -619,14 +664,16 @@ function validAsk(m: Memory, scan: BlobsScan): Ask | null {
  * cannot say: that Delete would be permanent and why, and where Move sends the files.
  */
 function askNote(ask: Ask, scan: BlobsScan): Say | null {
-  if (ask.what === "model" || ask.what === "ignore" || ask.what === "use" || ask.what === "undo") {
+  if (ask.what === "model" || ask.what === "ignore" || ask.what === "use" || ask.what === "undo" || ask.what === "copies") {
     return null;
   }
   if (ask.what === "models") {
     // The size of the checked models (as their manifests state it); the whole folder when every model is checked.
     const s = storeOf(scan, ask.path);
     const all = modelsOf(s);
-    const bytes = ask.tags.length === all.length ? s?.bytes
+    // A leftovers-only delete names no model: its size is the recorded files', never "0 MB".
+    const bytes = ask.leftovers && !ask.tags.length ? s?.leftovers?.bytes
+      : ask.tags.length === all.length ? s?.bytes
       : all.filter((x) => ask.tags.includes(x.tag)).reduce((n, x) => n + (x.bytes || 0), 0);
     if (ask.act === "delete") {
       const reason = PERMANENT_REASONS.includes(ask.reason || "") ? ask.reason : "unknown";
@@ -649,12 +696,16 @@ function argsFor(ask: Ask): string[] {
   if (ask.what === "model") {
     return ["engines", "remove", ask.tag, "--format", "json"];
   }
+  if (ask.what === "copies") {
+    return ["engines", "blobs", "--clean-copies", "--format", "json"];
+  }
   if (ask.what === "models") {
     // The checked models of one listed folder; the flags are only those the question on screen named.
     const mode = ask.act === "delete" ? ["--delete", ...(ask.permanent ? ["--permanent"] : [])] : ["--move", ask.dest || ""];
     return ["engines", "blobs", ...mode, "--store", ask.path,
-      ...(ask.leftovers ? ["--leftovers"] : ask.tags.flatMap((tag) => ["--model", tag])),
+      ...ask.tags.flatMap((tag) => ["--model", tag]), ...(ask.leftovers ? ["--leftovers"] : []),
       ...(ask.replace ? ["--replace"] : []), ...(ask.closePids || []).flatMap((pid) => ["--close-pid", String(pid)]),
+      ...(ask.forcePids || []).flatMap((pid) => ["--force-close-pid", String(pid)]),
       "--format", "json"];
   }
   const tail = ask.path ? ["--store", ask.path] : [];
@@ -695,7 +746,15 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
   if (p.offer) {
     const ask = p.ask;
     const held = ask.what === "models" ? m.rows[folderKey(ask.path)] : undefined;
-    if (m.phase !== "idle" || ask.what !== "models" || !held || !held.offers.some((o) => sameAsk(o.ask, ask)) || m.restored) {
+    const index = held && ask.what === "models" ? held.offers.findIndex((o) => sameAsk(o.ask, ask)) : -1;
+    if (m.phase !== "idle" || ask.what !== "models" || !held || index < 0 || m.restored) {
+      ctx.refresh();
+      return;
+    }
+    // A force close or a delete for good was never confirmed: the first click only arms that button.
+    if (held.offers[index].confirm && held.armed !== index) {
+      held.armed = index;
+      m.ask = null;
       ctx.refresh();
       return;
     }
@@ -744,11 +803,20 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
   m.phase = "working";
   m.outcome = null;
   ctx.refresh();
-  const label = ask.what === "model" ? t("Removing {version} from this PC", { version: ask.tag })
+  const label = ask.what === "copies" ? t("Removing unfinished copies")
+    : ask.what === "model" ? t("Removing {version} from this PC", { version: ask.tag })
     : ask.what === "delete" ? t("Deleting unused Ollama files") : t("Moving unused Ollama files");
   const outcome = await ctx.run({ label, script: "translate", args: argsFor(ask), ownerGo: ask.what === "model", log: "always", resultInTab: true });
   m.phase = "idle";
   settle(ctx, m, outcome);
+  const refused = outcome.json as { code?: unknown; trash_reason?: unknown } | null;
+  if (!outcome.ok && ask.what === "delete" && refused?.code === "trash_unavailable" && m.scan) {
+    // The same Delete could only be refused again: the target is marked, so the next click asks about deleting for good.
+    const plan = binRefused(refused.trash_reason);
+    m.scan = ask.path ? { ...m.scan, stores: m.scan.stores.map((s) => folderKey(s.path) === folderKey(ask.path) ? { ...s, trash: plan } : s) }
+      : { ...m.scan, trash: plan };
+    persist(ctx, m);
+  }
   if (outcome.ok && ask.what === "move") {
     // A finished Move replaces the remembered one: only the last move can be sent back. A Move that moved nothing
     // reports no folders, and the older record then stays.
@@ -776,14 +844,25 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
  * Refusals a retry cannot clear: the tool's sentence names the problem, and the row adds the line that says to check
  * the folders again (the scan button is in the same card), so the refusal never stands without its fix.
  */
-const TERMINAL_CODES = ["model_not_listed", "active_store", "program_inside", "link_inside", "in_project", "not_listed",
-  "not_a_store", "dest_inside_store", "model_needs_store", "unreadable", "source_blob_missing"];
+const TERMINAL_CODES = ["leftovers_unknown", "model_not_listed", "active_store", "program_inside", "link_inside", "in_project", "not_listed",
+  "not_a_store", "model_needs_store", "unreadable", "source_blob_missing", "overlaps_active"];
+/** Destination refusals: the fix is another folder under Move to. */
+const DEST_CODES = ["dest_inside_store", "dest_relative", "dest_link", "dest_in_project", "dest_not_writable", "dest_low_space", "dest_missing"];
+/** The destination refusals the person can also clear in place (free space, reconnect, allow writing), then retry. */
+const DEST_RETRY = ["dest_not_writable", "dest_low_space", "dest_missing"];
+/** The trash plan of a folder the Recycle Bin just refused, with the tool's reason when it is one the page words. */
+function binRefused(reason: unknown): TrashPlan {
+  return { mode: "permanent", reason: typeof reason === "string" && PERMANENT_REASONS.includes(reason) ? reason : "unknown", free_bytes: null };
+}
 /** Most "Close <program> and Try Again" buttons on one row (the rest are named in the sentence). */
 const CLOSE_MAX = 2;
 
 /** What a model delete or move reports, only the fields the row reads. */
 interface ModelsDoc { summary?: unknown; code?: unknown; models?: unknown; remaining_models?: unknown; failed?: unknown;
-  left_in_source?: unknown; holders?: unknown }
+  left_in_source?: unknown; holders?: unknown; leftover_files?: unknown; not_closed?: unknown; trash_reason?: unknown }
+
+/** One program the tool named as holding files. */
+interface Holder { pid?: unknown; name?: unknown; closable?: unknown }
 
 /** The strings of *v* when it is an array (JSON round trips can hand back anything). */
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -826,30 +905,69 @@ async function runModels(m: Memory, ctx: TabContext, ask: ModelsAsk): Promise<vo
   m.picked[key] = (m.picked[key] || []).filter((tag) => !gone.includes(tag));
   const code = typeof doc.code === "string" ? doc.code : null;
   const base: ModelsAsk = { what: "models", act: ask.act, path: ask.path, tags: ask.tags, dest: ask.dest,
-    permanent: ask.permanent, reason: ask.reason, leftovers: ask.leftovers };
-  const offers: RowOutcome["offers"] = [];
+    // ``replace`` stays: a retry after Replace and Move that dropped it was refused for the same conflict again.
+    permanent: ask.permanent, reason: ask.reason, leftovers: ask.leftovers, replace: ask.replace };
+  const offers: Offer[] = [];
   let say: Say | null = null;
+  let caution: Say | null = null;
+  // The Recycle Bin refused (before the run, or part-way): an identical run would be refused again.
+  const binned = code === "trash_unavailable" || typeof doc.trash_reason === "string";
+  if (binned && m.scan) {
+    const plan = binRefused(doc.trash_reason);
+    m.scan = { ...m.scan, stores: m.scan.stores.map((s) => folderKey(s.path) === key ? { ...s, trash: plan } : s) };
+    persist(ctx, m);
+  }
+  const remaining = strings(doc.remaining_models);
+  const recorded = !!doc.leftover_files && typeof doc.leftover_files === "object" && Object.keys(doc.leftover_files as object).length > 0;
+  const leftFiles = (Array.isArray(doc.failed) ? doc.failed.length : 0) + (Array.isArray(doc.left_in_source) ? doc.left_in_source.length : 0);
+  // Only files of the failed run remain (their models are gone): the retry removes the recorded ones, nothing else.
+  const onlyFiles = !remaining.length && (leftFiles > 0 || (!!ask.leftovers && !ask.tags.length));
   if (code === "manifest_conflict") {
     // Another copy of the model is at the destination: replacing it is the person's call, made with this button.
     offers.push({ ask: { ...base, replace: true }, label: "engines.blobs.replace_move" });
+  } else if (code && DEST_CODES.includes(code)) {
+    say = { key: "engines.blobs.pick_dest" };
+    if (DEST_RETRY.includes(code)) { offers.push({ ask: base, label: "engines.blobs.try_again" }); }
+  } else if (code === "busy_copies") {
+    // A stopped move's half copies are in the folder: the tool's sentence names the fix (scan, then Remove Unfinished
+    // Copies, both in this card). A Try Again here could only be refused the same way.
   } else if (code && TERMINAL_CODES.includes(code)) {
     say = { key: "engines.blobs.retry" };
+  } else if (onlyFiles && !recorded && !ask.leftovers) {
+    // Fix: a failure on a file that is no model file is not recorded, so a retry could only be refused.
+    const first = (Array.isArray(doc.failed) ? doc.failed[0] : Array.isArray(doc.left_in_source) ? doc.left_in_source[0] : null) as { path?: unknown; name?: unknown } | null;
+    say = { key: "engines.blobs.file_by_hand", params: { file: String(first?.path || first?.name || ask.path) } };
+  } else if (binned && !onlyFiles) {
+    // The row's own Delete button now asks about deleting for good (a permanent delete is never run without that).
+    say = { key: "engines.blobs.delete_again" };
+  } else if (binned) {
+    // Leftover files have no row button of their own, so this one confirms in place before deleting for good.
+    const plan = binRefused(doc.trash_reason);
+    offers.push({ ask: { what: "models", act: "delete", path: ask.path, tags: [], dest: null, leftovers: true, permanent: true, reason: plan.reason },
+      label: "engines.blobs.leftovers_for_good", confirm: true });
+    caution = { key: "engines.blobs.for_good_cost" };
   } else {
-    // Retry exactly what is left: the models still there, or (after the models went) only the leftover files.
-    const remaining = strings(doc.remaining_models);
-    const leftFiles = (Array.isArray(doc.failed) ? doc.failed.length : 0) + (Array.isArray(doc.left_in_source) ? doc.left_in_source.length : 0);
+    // Retry exactly what is left: the models still there (plus the failed run's recorded files), or only those files.
     const plan = storeOf(m.scan, ask.path)?.trash;
     const permanent = plan?.mode !== "trash";
-    const retry: ModelsAsk = remaining.length ? { ...base, tags: remaining, leftovers: undefined }
-      : leftFiles ? { what: "models", act: "delete", path: ask.path, tags: [], dest: null, leftovers: true,
+    const retry: ModelsAsk = remaining.length ? { ...base, tags: remaining, leftovers: recorded || undefined }
+      : onlyFiles ? { what: "models", act: "delete", path: ask.path, tags: [], dest: null, leftovers: true,
         permanent: ask.act === "delete" ? ask.permanent : permanent, reason: ask.act === "delete" ? ask.reason : plan?.reason || "unknown" }
       : base;
-    const word = retry.leftovers && ask.act === "move" ? "engines.blobs.remove_leftovers" : "engines.blobs.try_again";
+    const word = onlyFiles && ask.act === "move" ? "engines.blobs.remove_leftovers" : "engines.blobs.try_again";
     offers.push({ ask: retry, label: word });
-    const holders = Array.isArray(doc.holders) ? doc.holders as { pid?: unknown; name?: unknown; closable?: unknown }[] : [];
+    const holders = Array.isArray(doc.holders) ? doc.holders as Holder[] : [];
+    // Programs that ignored the normal close: only they get Force Close, behind its own confirming click.
+    const stayed = new Set((Array.isArray(doc.not_closed) ? doc.not_closed as Holder[] : []).map((h) => h.pid));
     const closable = holders.filter((h) => typeof h.pid === "number" && h.closable === true).slice(0, CLOSE_MAX);
     for (const h of closable) {
-      offers.push({ ask: { ...retry, closePids: [h.pid as number] }, label: "engines.blobs.close_retry", params: { name: String(h.name || h.pid) } });
+      const params = { name: String(h.name || h.pid) };
+      if (stayed.has(h.pid)) {
+        offers.push({ ask: { ...retry, forcePids: [h.pid as number] }, label: "engines.blobs.force_close_retry", params, confirm: true });
+        caution = { key: "engines.blobs.force_cost" };
+      } else {
+        offers.push({ ask: { ...retry, closePids: [h.pid as number] }, label: "engines.blobs.close_retry", params });
+      }
     }
     // A program that cannot be closed from here (the editor, Windows itself) is named in a sentence with what to do.
     const others = holders.filter((h) => !closable.includes(h)).map((h) => String(h.name || h.pid));
@@ -857,7 +975,16 @@ async function runModels(m: Memory, ctx: TabContext, ask: ModelsAsk): Promise<vo
       say = { key: "engines.blobs.close_self", params: { names: others.join(", ") } };
     }
   }
-  m.rows[key] = { text: said, ok: false, logRef, offers, say };
+  // A refusal after a program ignored the close request: Force Close is still offered, behind its own confirming click.
+  if (code) {
+    const stayed = (Array.isArray(doc.not_closed) ? doc.not_closed as Holder[] : []).filter((h) => typeof h.pid === "number" && h.closable === true);
+    for (const h of stayed.slice(0, CLOSE_MAX)) {
+      offers.push({ ask: { ...base, forcePids: [h.pid as number] }, label: "engines.blobs.force_close_retry", params: { name: String(h.name || h.pid) }, confirm: true });
+      caution = { key: "engines.blobs.force_cost" };
+    }
+  }
+  // A refusal says nothing about files, so what an earlier failure recorded is still to be removed.
+  m.rows[key] = { text: said, ok: false, logRef, offers, say, caution, recorded: recorded || (!!code && !!ask.leftovers) };
   ctx.refresh();
 }
 
@@ -909,6 +1036,10 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
   }
   const m = mem(ctx);
   const t = ctx.t;
+  // Any other click (or Escape) puts an armed row offer back to its own label.
+  if (op !== "blobsDo") {
+    for (const row of Object.values(m.rows)) { row.armed = null; }
+  }
   if (op === "blobsPick" || op === "blobsPickAll") {
     // A checkbox changes only what is checked (nothing runs). Any armed question is dropped: it named other models.
     const s = storeOf(m.scan, text(args, "path"));
@@ -1016,7 +1147,18 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     if (m.restored && kind !== "undo") {
       return handleBlobsOp("blobsScan", null, ctx);
     }
-    if (kind === "undo") {
+    if (kind === "leftovers") {
+      // Arms Remove Leftover Files on a row: only the files the failed run recorded.
+      const s = storeOf(m.scan, path);
+      if (s && s.leftovers && !s.active && !s.in_project) {
+        const permanent = s.trash?.mode !== "trash";
+        m.ask = { what: "models", act: "delete", path: s.path, tags: [], dest: null, leftovers: true, permanent,
+          reason: permanent ? s.trash?.reason || "unknown" : "" };
+      }
+    } else if (kind === "copies") {
+      // Arms Remove Unfinished Copies; its second click runs it.
+      m.ask = m.scan?.unfinished && m.scan.unfinished.count > 0 ? { what: "copies", path: null, dest: null } : null;
+    } else if (kind === "undo") {
       // Arms Undo Move (its second click redeems the token); only while a move is remembered.
       m.ask = m.undo ? { what: "undo", path: null, dest: null } : null;
     } else if (kind === "models") {
@@ -1030,6 +1172,8 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         const dest = act === "move" ? destOf(m, m.scan, s) : null;
         // A move needs a destination (the folder Ollama uses by default); without one nothing is armed.
         m.ask = act === "move" && !dest ? null : { what: "models", act, path: s.path, tags, dest,
+          // "Click Delete again" and "click Move again" keep removing what the failed run left.
+          leftovers: m.rows[folderKey(s.path)]?.recorded || undefined,
           ...(act === "delete" ? { permanent, reason: permanent ? plan?.reason || "unknown" : "" } : {}) };
       }
     } else if (kind === "model") {
