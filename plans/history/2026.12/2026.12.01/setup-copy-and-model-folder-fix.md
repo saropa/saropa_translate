@@ -74,3 +74,19 @@ Addendum: Restart Ollama fix, the minimal slice the owner approved after the Set
 Tests: `hub/tests/test_setup_restart.py` (15 tests: offer rules, confirmation required, exact names with decoy process names, tray-first order, job refusal, failed end, still running, nothing running, preview change); extension `settings.tab.test.ts` gained 3 tests (button and confirm and go-ahead and Done line; refusal with Open Log; tray-icon sentence kept without the fix).
 
 Not verified: the real `tasklist`/`taskkill` calls, the real restart of Ollama and whether the next check clears the card (the check also compares the process-scope value stored in the profile, which a restart of Ollama does not refresh) need the owner's PC. Ollama itself was not started, stopped or contacted during development.
+
+## Finish Report (2026-12-01)
+
+Addendum: review of commits 3821ff7 and cc81808.
+
+Reviewed, no defect: process names are matched by whole-name equality and ended by process id through argument lists (no shell, `int()` on the id); the real controller refuses in agent sessions; refusal paths (job running, status unreadable, end failure, still running) end before any start and are logged as `refused`; the go-ahead record is written before the action and a failed write blocks it; the live registry overlay applies only to the default stored profile on Windows, leaves a failed environment probe unchanged, and copies the input; the real-registry test removes its throwaway variable in `finally` and never names OLLAMA_MODELS; the Restart Ollama label, confirm and outcome strings are catalog keys with no first-person text; the CHANGELOG bullet for each commit appears once.
+
+Defects found and fixed:
+
+1. Stale process scope after Restart Ollama (confirmed). The stored profile's process scope is the environment of the probing program; a restart of Ollama cannot change it, so `env.ollama_models` offered Restart Ollama again after a successful restart. `restart.restarted_after_env_write` reads the fix log (an applied restart later than the last applied OLLAMA_MODELS write) and the env card is then settled. A later write reopens it.
+2. Inherited stale variable. The restarted Ollama inherited this program's environment, which may hold the old OLLAMA_MODELS and override the registry value. `SetupContext.live_user_env` (HKCU read, Windows only) feeds `restart._adopt_live_user_env`, which copies the OLLAMA_ names into the environment before the start.
+3. Two restart buttons. With the variable already set, `env.ollama_models` and `ollama.store_conflict` each carried the button. The env card owns it; the store card keeps its advice as instructions.
+
+Tests: `hub/tests/test_setup_restart.py` gained 4 tests (fakes only, no process or registry access): button gone after an applied restart, a later write reopens it, one restart button, live variable inherited.
+
+Commands: from `scripts/.shared`, `D:\Tools\Python\Python314\python.exe -m pytest hub/tests -k "setup or restart or store_conflict or env_writer" -q -p no:cacheprovider` gave 158 passed, 2 skipped (the real-registry write skip in `test_setup_fixes.py` and a temp-folder skip in `test_setup_store_safety.py`). From `extension`, `npx tsc -p .` exited 0; `node --test out/test/unit/settings.tab.test.js out/test/unit/strings.keys.test.js out/test/unit/engines.screen.test.js out/test/unit/markers.guards.test.js` gave 190 tests, 190 pass, 0 fail. No Ollama process was started, stopped or listed.

@@ -139,9 +139,5 @@
   "engines.blobs.refused.undo_source_taken": "Nothing was changed: {detail} already exists, so the files cannot go back without overwriting it. Move or remove what is there, then click Undo Move again.",
   "engines.blobs.refused.undo_in_use": "Nothing was changed: Ollama is running and uses {detail}. Quit Ollama completely, then click Undo Move again.",
   "engines.blobs.refused.undo_source_missing": "Nothing was changed: the original folder {detail} is not available. Reconnect its drive, then click Undo Move again.",
-  "engines.blobs.refused.undo_low_space": "Nothing was changed: the original drive has only {detail} bytes free, not enough for the files. Free some space there, then click Undo Move again.",
-  "engines.blobs.refused.undo_running_unknown": "Nothing was changed: Ollama did not answer clearly, so it cannot be told whether it is using {detail}. Wait a moment for Ollama to finish starting or quit it completely, then click Undo Move again.",
-  "engines.blobs.refused.undo_record_stale": "Nothing was changed: the saved record of the move cannot be used here ({detail}). Move the files again if they should go back, or copy them back by hand.",
-  "engines.blobs.refused.undo_record_newer": "Nothing was changed: the saved record of the move was written by a newer version of the hub (record version {detail}). Update the hub, then click Undo Move again.",
-  "engines.blobs.refused.undo_size_changed": "Nothing was changed: {detail} is not the same size as when it was moved, so it may be a different file. Put the original file back in that folder, then click Undo Move again."
+  "engines.blobs.refused.undo_low_space": "Nothing was changed: the original drive has only {detail} bytes free, not enough for the files. Free some space there, then click Undo Move again."
 }

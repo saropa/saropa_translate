@@ -106,6 +106,12 @@ def _registry() -> list[dict]:
     return list((data or {}).get("models") or [])
 
 
+def _live_user_env() -> dict:
+    """HKCU Environment as it is now (read only); used by Restart Ollama."""
+    from hub.pc_profile.probes_windows import HKCU, USER_ENV_KEY, WinRegistry  # noqa: PLC0415
+    return dict(WinRegistry().values(HKCU, USER_ENV_KEY))
+
+
 def default_context(settings: dict, *, root: Path | None = None, from_hub: bool = False,
                     updates: bool = False, surface: str = "cli") -> SetupContext:
     """The context for a real run: what this install can actually change.
@@ -134,6 +140,7 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         # instruction), and the helper's own files say whether a job is running.
                         process_controller=live.WindowsProcessController() if sys.platform == "win32" else None,
                         job_running=live.job_running_probe(root),
+                        live_user_env=_live_user_env if sys.platform == "win32" else None,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 

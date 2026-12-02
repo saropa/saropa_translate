@@ -250,6 +250,8 @@ class SetupContext:
             Restart Ollama button is offered (the step stays an instruction).
         job_running: True while a translation job is running (or cannot be ruled
             out); the restart refuses then. None counts as "no job known".
+        live_user_env: returns the User-scope variables as the registry holds them now;
+            the restart copies the OLLAMA_ ones into the environment the new Ollama inherits.
     """
 
     localizer: Localizer
@@ -267,6 +269,7 @@ class SetupContext:
     upgrade_available: Callable[[str], str | None] | None = None
     process_controller: ProcessController | None = None
     job_running: Callable[[], bool] | None = None
+    live_user_env: Callable[[], dict] | None = None
 
     def t(self, key: str, **params: object) -> str:
         """Shortcut for ``localizer.t``."""

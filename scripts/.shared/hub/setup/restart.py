@@ -17,8 +17,11 @@ Safety rules, each pinned by a test:
 """
 from __future__ import annotations
 
+import json
+import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from .items import FIXABLE, RESTART_OLLAMA, FixRefused, ProcessController, SetupContext, SetupItem
 from .tools import command_text, start_command
@@ -104,6 +107,51 @@ def quit_ollama(controller: ProcessController, *, sleep: Callable[[float], None]
     return ended
 
 
+def restarted_after_env_write(log_path: Path | None) -> bool:
+    """True when the fix log shows a Restart Ollama applied after the last OLLAMA_MODELS write.
+
+    Why: the stored profile's process scope is the environment of the program that probed the PC
+    (the hub or the editor), so it keeps the old OLLAMA_MODELS for as long as that program lives;
+    restarting Ollama cannot change it. Without this, the card re-checked after a successful restart
+    showed the same Restart Ollama button again. The log is the hub's own record of what it did, read
+    by line order (no clock needed). A missing or unreadable log means "not restarted".
+    """
+    if log_path is None or not Path(log_path).is_file():
+        return False
+    write_at = restart_at = -1
+    try:
+        lines = Path(log_path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for index, line in enumerate(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            # A damaged line is skipped, never fatal for a check.
+            continue
+        if not isinstance(rec, dict) or rec.get("event") != "fix" or rec.get("result") != "applied":
+            continue
+        if rec.get("fix_kind") == RESTART_OLLAMA:
+            restart_at = index
+        elif rec.get("fix_kind") == "set_user_env" and (rec.get("args") or {}).get("name") == "OLLAMA_MODELS":
+            write_at = index
+    return restart_at > write_at
+
+
+def _adopt_live_user_env(ctx: SetupContext) -> None:
+    """Copy the live OLLAMA_* user variables into this program's environment, so the new Ollama inherits them.
+
+    Why: a started program inherits the environment of its parent. This program may itself hold the
+    old OLLAMA_MODELS (it was started before the write), and that copy would override the value the
+    restart is meant to apply. Only OLLAMA_ names are copied; nothing else is touched.
+    """
+    if ctx.live_user_env is None:
+        return
+    for name, value in ctx.live_user_env().items():
+        if name.upper().startswith("OLLAMA_") and isinstance(value, str):
+            os.environ[name] = value
+
+
 def restart(ctx: SetupContext, args: dict) -> None:
     """The fixer: refuse while a job runs, quit Ollama, start it again with ``args["argv"]``.
 
@@ -118,4 +166,6 @@ def restart(ctx: SetupContext, args: dict) -> None:
     if ctx.job_running is not None and ctx.job_running():
         raise FixRefused("setup.fix.restart_job_running")
     quit_ollama(ctx.process_controller)
+    # Start with the variables as the registry holds them now (see the helper).
+    _adopt_live_user_env(ctx)
     ctx.command_runner.spawn(list(args["argv"]))
