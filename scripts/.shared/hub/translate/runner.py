@@ -15,12 +15,18 @@ Two phases, so nothing runs before the owner has seen what will:
    transient failure (plan 3.9: not an attempt; the run is resumed later).
    ``end_run`` re-verifies the run's writes.
 
+   The next request starts while the previous answer is checked and saved
+   (``_Request``), so the model does not wait for the disk. Only one request
+   runs at a time, requests go out in plan order, and every write, park and
+   report line stays on the calling thread, in plan order.
+
 Strings never planned: ``blocked`` ones (C12), levels the owner did not
 ask for, and English variants made by rules (WS24 ``variant_locales``:
 en-GB and the others come from respelling rules, not a model).
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +51,8 @@ ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
 DEFAULT_LEVELS: tuple[str, ...] = ("missing", "failed", "outdated")
 BLOCKED = "blocked"
+# How often a wait for the model wakes up, so Ctrl+C is answered on Windows too.
+_WAIT_SECONDS = 0.1
 # Item outcomes in a run report.
 WRITTEN, UNCHANGED, REFUSED, PARKED, NOT_SENT = "written", "unchanged", "refused", "parked", "not_sent"
 
@@ -323,6 +331,50 @@ def chunk(items: Sequence[WorkItem], start: int, size: int) -> list[WorkItem]:
     return out
 
 
+class _Request:
+    """One engine request (a string or a batch) running on its own thread.
+
+    Only the engine runs there; nothing is written from this thread. The
+    thread is a daemon, so an interrupted run never hangs on exit for an
+    answer nobody will use.
+    """
+
+    def __init__(self, engine: eb.Engine, group: list[WorkItem]) -> None:
+        """Send *group* now."""
+        self.group = group
+        self._engine = engine
+        self._results: list[eb.TranslateResult] = []
+        self._error: BaseException | None = None
+        self._done = threading.Event()
+        threading.Thread(target=self._send, name="hub-model-request", daemon=True).start()
+
+    def _send(self) -> None:
+        """The thread's body: ask the engine and keep the answer or the failure."""
+        try:
+            # A group above one is only built when the engine has translate_many (execute).
+            if len(self.group) > 1:
+                self._results = self._engine.translate_many([i.request for i in self.group])
+            else:
+                self._results = [self._engine.translate(self.group[0].request)]
+        except BaseException as exc:  # noqa: BLE001 - raised again by results() on the calling thread
+            self._error = exc
+        finally:
+            self._done.set()
+
+    def wait(self) -> None:
+        """Block until the engine has returned."""
+        # Waited in short steps: one untimed wait cannot be interrupted on Windows.
+        while not self._done.wait(_WAIT_SECONDS):
+            pass
+
+    def results(self) -> list[eb.TranslateResult]:
+        """The results in group order; the engine's own exception when it raised."""
+        self.wait()
+        if self._error is not None:
+            raise self._error
+        return self._results
+
+
 def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             on_item: Callable[[WorkItem, str, str | None], None] | None = None,
             batch_size: int = 1, create_missing: bool = False) -> RunReport:
@@ -333,24 +385,40 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     """
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
-    many = getattr(engine, "translate_many", None)
+    # Without translate_many every group is one string.
+    size = batch_size if getattr(engine, "translate_many", None) is not None else 1
     index = 0
-    while index < len(plan.items):
-        group = chunk(plan.items, index, batch_size if many is not None else 1)
-        results = many([i.request for i in group]) if len(group) > 1 else [engine.translate(group[0].request)]
-        for offset, (item, result) in enumerate(zip(group, results)):
-            if result.status == eb.TRANSIENT:
-                # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
-                report.stopped = result.reason or "transient"
-                for rest in plan.items[index + offset:]:
-                    report.outcomes.append((rest, NOT_SENT, report.stopped))
-                report.restored = end_run(run_id).restored
-                return report
-            outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
-            report.outcomes.append((item, outcome, detail))
-            if on_item is not None:
-                on_item(item, outcome, detail)
-        index += len(group)
+    pending = _Request(engine, chunk(plan.items, 0, size)) if plan.items else None
+    try:
+        while pending is not None:
+            # Taken before the wait: a request that raised has nothing left running.
+            current, pending = pending, None
+            group, results = current.group, current.results()
+            after = index + len(group)
+            # Fix: the model sat idle while each answer was checked and saved. The next request starts
+            # now; never after a transient answer, because the run stops there and sends nothing more.
+            if after < len(plan.items) and not any(r.status == eb.TRANSIENT for r in results):
+                pending = _Request(engine, chunk(plan.items, after, size))
+            for offset, (item, result) in enumerate(zip(group, results)):
+                if result.status == eb.TRANSIENT:
+                    # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
+                    report.stopped = result.reason or "transient"
+                    for rest in plan.items[index + offset:]:
+                        report.outcomes.append((rest, NOT_SENT, report.stopped))
+                    report.restored = end_run(run_id).restored
+                    return report
+                outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
+                report.outcomes.append((item, outcome, detail))
+                if on_item is not None:
+                    on_item(item, outcome, detail)
+            index = after
+    except Exception:
+        # A failed save ends the run, and the caller unloads the model next: let the request already
+        # sent finish first. Its answer is dropped unsaved, so that string is simply still to do.
+        # Ctrl+C is not an Exception, so it is not held here.
+        if pending is not None:
+            pending.wait()
+        raise
     report.restored = end_run(run_id).restored
     return report
 
