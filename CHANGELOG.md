@@ -54,6 +54,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Overview: a phrase that holds a comma ("Dear Sir, thank you") is added as one phrase instead of two, and a refused paste stays in the box even after a later chip is removed.
 - Engines: the Engines group no longer starts closed with a yellow header while a service that needs a key is inside it; it opens by itself when a service needs a step, so Add or Replace Key is in view (a group you close stays closed).
 - Engines: the model-folder help copies the variable name OLLAMA_MODELS alone instead of "OLLAMA_MODELS=<new folder>", a placeholder that had to be edited before use.
 - Engines: the service rows no longer say the key state twice (the badge and then "No service key stored"); the line under the badge now says only what to do, "Add a key to use this service."
