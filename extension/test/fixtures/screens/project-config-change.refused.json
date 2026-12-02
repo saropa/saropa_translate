@@ -3,6 +3,7 @@
   "applied": false,
   "op": "add-locale",
   "value": "xx",
+  "needs_save": false,
   "refused": [
     {
       "reason_key": "projconf.refused.invalid_value",

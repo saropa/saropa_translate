@@ -185,6 +185,8 @@ class ChangeTests(_Case):
         code, doc = self.change("add-locale", "zh-tw")
         self.assertEqual((code, doc["applied"]), (0, True))
         self.assertEqual(sorted(doc), sorted(_fixture("project-config-change.ok.json")))
+        # No settings file in the project: the check reads the tool's copy, so nothing waits for a save.
+        self.assertFalse(doc["needs_save"])
         self.assertEqual(doc["view"]["config"]["locales"], ["de", "pt-BR", "zh-TW"])
         self.assertEqual(doc["view"]["saved"], {"exists": False, "file": None, "in_hub": True})
         held = json.loads(self.copy_file().read_text(encoding="utf-8"))

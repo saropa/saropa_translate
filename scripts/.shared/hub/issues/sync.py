@@ -66,6 +66,8 @@ REASON_ADDED_AGAIN = "added_again"
 ACTOR_TOOL = "tool"
 # Samples kept per issue: enough to show where, small enough for every row.
 SAMPLE_LIMIT = 20
+# The one settings rule whose samples are the work list of its fix (hub.health.check.MANIFEST_NOT_LISTED).
+_MANIFEST_RULE = "settings.manifest_not_listed"
 
 # Title catalog keys (hub/l10n/locales/en/issues.json); titles are keys plus params, never text.
 TITLE_TEXTS = "issues.title.texts"
@@ -212,7 +214,10 @@ def _settings(scan: Scan, notes: list[dict], folder: str | None, doctor: bool | 
         severity = (_store.SEVERITY_BROKEN if any(n.get("severity") in _BROKEN_NOTE for n in items)
                     else _store.SEVERITY_WARNING)
         # Only the evidence (a place), never the detail line: details can carry absolute paths.
-        samples = [{"evidence": project_relative(n.get("evidence", ""), folder)} for n in items[:SAMPLE_LIMIT]]
+        # Fix: the left-out manifest files are what Add to Settings adds, so a cut list added only
+        # the first ones and still read as done. That rule keeps every file.
+        kept = items if rule_id == _MANIFEST_RULE else items[:SAMPLE_LIMIT]
+        samples = [{"evidence": project_relative(n.get("evidence", ""), folder)} for n in kept]
         cand = Candidate(S.SETTINGS, rule_id, "", "", "", TITLE_SETTINGS, {"rule": rule_id}, severity,
                          len(items), samples)
         scan.found[cand.signature] = cand

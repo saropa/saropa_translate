@@ -226,7 +226,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     for row in audit_levels.select(all_rows, flt):
         if row.locale not in wanted_locales:
             continue
-        reason = _skip_reason(row, wanted_levels, skip)
+        reason = _skip_reason(row, wanted_levels, skip, project.config)
         if reason:
             plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
             continue
@@ -249,7 +249,19 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     return plan
 
 
-def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str]) -> str | None:
+def count_missing(project: ProjectRef, *, locales: Iterable[str],
+                  skip_locales: Iterable[str] = ()) -> dict[str, int]:
+    """Texts per language a run at level ``missing`` takes: ``plan_run``'s rule, without building requests."""
+    wanted, skip = set(locales), set(skip_locales)
+    out: dict[str, int] = {}
+    # Present values are not validated: no validation result can make a text "missing".
+    for row in audit_levels.collect(project.root, project.config, check=False):
+        if row.locale in wanted and _skip_reason(row, {"missing"}, skip, project.config) is None:
+            out[row.locale] = out.get(row.locale, 0) + 1
+    return out
+
+
+def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -> str | None:
     """Why a row is not translated in this run, or None."""
     # C12: blocked strings never enter a run, whatever was asked.
     if row.level == BLOCKED:
@@ -258,6 +270,10 @@ def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str]) -> str | 
         return "rule_locale"
     if row.level not in wanted_levels:
         return f"level:{row.level}"
+    # Fix: a text the settings keep in English was translated anyway when it had no value, although
+    # the project check never counts it as missing. Absent on purpose stays absent.
+    if row.value is None and config.english_only_ok(row.resource_name, row.key, row.locale):
+        return "english_only"
     return None
 
 

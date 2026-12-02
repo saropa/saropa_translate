@@ -779,6 +779,20 @@ def _register(state: _State) -> str:
     return result.name
 
 
+def _needs_save(state: _State, op: str, value: str) -> bool:
+    """True while this change is only in the tool's copy of a project that has its own settings file.
+
+    The check reads the project's file first, so such a change has no effect before Save to Project.
+    A project without a file of its own is checked from the tool's copy: nothing to save.
+    """
+    if state.saved is None or state.held is None:
+        return False
+    # A resource the project's file already lists needs no save, whatever else the copy changed.
+    if op == "add-resource":
+        return value.strip().replace("\\", "/") not in _sources(state.saved)
+    return True
+
+
 def _change(state: _State, op: str, value: str, shown: str | None = None) -> tuple[dict, int]:
     """``change``: edit the tool's copy; the project is not written.
 
@@ -809,7 +823,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
     doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": shown if shown is not None else value,
-           "refused": refused, "view": _view(state)}
+           "refused": refused, "view": _view(state),
+           # Said from the files as they are after this change, so a screen never calls it done early.
+           "needs_save": _needs_save(state, op, value)}
     # Only a list op reports counts (added, already there, skipped); other documents are unchanged.
     if counts is not None:
         doc["counts"] = counts

@@ -1,10 +1,12 @@
 """``run --locale`` refuses a tag the project config does not list (a typo was silently skipped)."""
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -17,6 +19,7 @@ import write_project as wp  # noqa: E402
 
 from hub.cli import run as run_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
+from hub.memory import levels as lv  # noqa: E402
 
 
 class UnknownLocaleTests(unittest.TestCase):
@@ -51,6 +54,43 @@ class UnknownLocaleTests(unittest.TestCase):
         code, out, err = self.cli("--locale", "fr", "--model", "fake-model:9b")
         self.assertEqual(code, run_cli.EXIT_OK, err)
         self.assertIn("fr", out)
+
+
+class MissingCountTests(unittest.TestCase):
+    """The Translate button's number is what ``run --level missing`` plans (dry run: nothing is contacted)."""
+
+    def setUp(self):
+        """German lacks three texts: one plain, one kept in English by setting, one recorded as failed."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        english = {"a": "Save", "b": "Open", "c": "Close", "d": "Edit"}
+        self.project = wp.make_project(tmp, english, {"de": {"d": "Bearbeiten"}})
+        path = self.project.root / ".saropa-translate" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["english_only"] = [{"key": "b"}]
+        path.write_text(json.dumps(config), encoding="utf-8")
+        record = {"resource": "l10n/bundle.l10n.de.json", "key": "c", "locale": "de", "level_from": "translated",
+                  "level_to": "failed"}
+        records = mock.patch.object(lv.LevelStore, "records", return_value=[record])
+        records.start()
+        self.addCleanup(records.stop)
+        self.hub = tmp / "hub"
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def test_count_matches_the_dry_run(self):
+        """Only the plain missing text is counted, and the dry run plans exactly that one."""
+        counts = run_cli.missing_counts(str(self.project.root), self.hub)
+        code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root), "--dry-run",
+                                              "--json", "--level", "missing", "--locale", "de"])
+        self.assertEqual(code, run_cli.EXIT_OK, err)
+        planned = json.loads(out)
+        self.assertEqual([r["key"] for r in planned["requests"]], ["a"])
+        self.assertEqual(counts, {"de": len(planned["requests"])})
+        self.assertEqual(planned["estimate"]["skipped"]["english_only"], 1)
 
 
 if __name__ == "__main__":

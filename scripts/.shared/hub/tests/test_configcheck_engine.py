@@ -163,6 +163,31 @@ class HardcodedUrlScopeTests(unittest.TestCase):
         text = 'H = "127.0.0.1:11434"\nurllib.request.urlopen(base(H))\n'
         self.assertEqual(self.found({"scripts/send.py": text}), ["scripts/send.py:1"])
 
+    def test_client_with_no_scheme_is_reported(self):
+        """Dart Uri.http and a Client(...) call connect with "host:port" and no http://."""
+        dart = "final u = Uri.http('localhost:11434', '/api/tags');\n"
+        self.assertEqual(self.found({"lib/send.dart": dart}), ["lib/send.dart:1"])
+        text = 'c = ollama.Client(host="127.0.0.1:11434")\n'
+        self.assertEqual(self.found({"scripts/chat.py": text}), ["scripts/chat.py:1"])
+
+    def test_other_client_shapes_are_reported(self):
+        """The Ollama library, a host argument and a literal address handed to any client connect."""
+        for rel, text in (("scripts/a.py", 'from ollama import Client\nH = "127.0.0.1:11434"\nc = Client(H)\n'),
+                          ("lib/b.dart", "final c = OllamaClient(baseUrl: 'localhost:11434');\n"),
+                          ("src/c.js", 'const o = new Ollama({ host: "127.0.0.1:11434" });\n'),
+                          ("scripts/d.py", 'from ollama import (\n    Client)\n'
+                                           'c = Client(timeout=30, host="127.0.0.1:11434")\n')):
+            with self.subTest(file=rel):
+                self.assertEqual(len(self.found({rel: text})), 1)
+
+    def test_unrelated_client_beside_a_shown_address_passes(self):
+        """A language or MCP client in a file that only shows the address does not make it a connection."""
+        for text in ('const c = new LanguageClient("id", "Name", server, options);\n'
+                     'const hint = "Ollama listens on 127.0.0.1:11434";\n',
+                     'const m = new McpClient();\nconst hint = "localhost:11434";\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self.found({"src/steps.ts": text}), [])
+
     def test_git_ignored_scratch_passes(self):
         """A research one-off the project ignores is not its pipeline; a tracked path still reports."""
         url = 'U = "http://localhost:11434/api/chat"\n'

@@ -9,6 +9,7 @@
  * are fakes. The JSON is the contract fixtures in test/fixtures/screens.
  */
 import * as assert from "node:assert/strict";
+import * as path from "path";
 import { describe, it } from "node:test";
 
 import { IssueTrendPoint, IssuesDoc } from "../../src/checks/kinds/issues";
@@ -16,7 +17,7 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
 import { CONTROLS, controller } from "../../src/screens/tabs/issues";
 import {
-  addArgs, addResourceArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, fixArgs, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
+  addArgs, addResourceArgs, fixAllArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, fixArgs, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
   oneIssueArgs, parseIssueFocus, relativeFile, sampleViews, summaryLevel, syncArgs, trendView, unignoreArgs,
 } from "../../src/screens/tabs/issuesModel";
 import { FOLDER, AT, fixture, issuesRig as rig, passed } from "./issuesFixtures";
@@ -253,7 +254,7 @@ describe("Issues: each card's own fix", () => {
   };
   /** The tool's answer to `issues fix`: one changed line. */
   const fixDoc = (applied: boolean) => ({ schema: "issues-fix.v1", ok: true, reason: null, applied, number: 1, choice: "pt", backup: null,
-    changes: [{ file: "bench/locales.py", line: 23, before: "x", after: "y" }] });
+    digest: applied ? null : "abc", changes: [{ file: "bench/locales.py", line: 23, before: "x", after: "y" }] });
 
   it("a file fix previews, asks in its card, and writes only from the confirm click", async () => {
     const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
@@ -269,7 +270,9 @@ describe("Issues: each card's own fix", () => {
     assert.equal(r.confirms[0].anchor, "issue-1");
     assert.equal(r.state().fixPreview!.changes.length, 1);
     await r.click();
-    assert.deepEqual(r.runs[1].args, fixArgs("my_app", 1, "pt", true));
+    // The apply names the previewed plan, so a file changed in between is not written.
+    assert.deepEqual(r.runs[1].args, fixArgs("my_app", 1, "pt", true, "abc"));
+    assert.ok(r.runs[1].args.includes("--expect=abc"));
     assert.equal(r.runs[1].writesProject, true);
     assert.equal(r.state().notes.detail!.code, "fixed");
     assert.equal(r.state().fixPreview, null);
@@ -286,11 +289,17 @@ describe("Issues: each card's own fix", () => {
     await r.click();
     assert.equal(r.runs[0].ownerGo, true);
     assert.equal(r.runs[0].writesProject, true);
+    // Only the missing texts the question counted, never failed or outdated ones too.
+    assert.deepEqual(r.runs[0].args.slice(-2), ["--level", "missing"]);
     assert.equal(r.state().notes.detail!.code, "translated");
   });
 
   it("left-out manifest files are added to the tool's settings after the question", async () => {
-    const r = rig({ checks: { issues: listWith(1, { rule: "settings.manifest_not_listed", samples: [{ evidence: "android/strings.xml" }] }) } });
+    // No settings file in the project: the tool's copy is what the check reads, so the change is done.
+    const config = fixture("project-config.ok.json") as { saved: Record<string, unknown> };
+    const r = rig({ checks: { issues: listWith(1, { rule: "settings.manifest_not_listed", samples: [{ evidence: "android/strings.xml" }] }),
+      projconf: passed("projconf", { ...config, saved: { exists: false, file: null, in_hub: true } }) },
+      outcome: () => ({ json: fixture("project-config-change.ok.json") }) });
     r.ctx.memory.open = [1];
     await controller.handle("manifest", { number: 1 }, r.ctx);
     assert.equal(r.runs.length, 0);
@@ -300,10 +309,119 @@ describe("Issues: each card's own fix", () => {
     assert.equal(r.state().notes.detail!.code, "fixed");
   });
 
+  it("Add to Settings says Save to Project is still needed when the tool's answer says so", async () => {
+    // The cached settings check says there is no settings file: the tool's own answer wins.
+    const config = fixture("project-config.ok.json") as { saved: Record<string, unknown> };
+    const r = rig({ checks: { issues: listWith(1, { rule: "settings.manifest_not_listed", samples: [{ evidence: "android/strings.xml" }] }),
+      projconf: passed("projconf", { ...config, saved: { exists: false, file: null, in_hub: true } }) },
+      outcome: () => ({ json: { ...(fixture("project-config-change.ok.json") as object), needs_save: true } }) });
+    r.ctx.memory.open = [1];
+    await controller.handle("manifest", { number: 1 }, r.ctx);
+    await r.click();
+    assert.equal(r.state().notes.detail!.code, "unsaved");
+  });
+
+  it("Translate names the number a run takes; with none it sends the person to Problems", async () => {
+    const some = rig({ checks: { issues: listWith(3, { count: 5, translatable: 2 }) } });
+    some.ctx.memory.open = [3];
+    await controller.handle("translate", { number: 3 }, some.ctx);
+    assert.equal(some.confirms[0].action, "Translate 2 Texts");
+    assert.match(some.confirms[0].text, /^Translate 2 texts/);
+    const none = rig({ checks: { issues: listWith(3, { count: 5, translatable: 0 }) } });
+    none.ctx.memory.open = [3];
+    assert.equal(none.state().details[0].next.kind, "problems");
+  });
+
+  it("a card collapsed while its fix was previewed opens again, so the question is seen", async () => {
+    const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
+      outcome: () => { r.ctx.memory.open = []; return { json: fixDoc(false) }; } });
+    r.ctx.memory.open = [1];
+    await controller.handle("applyFix", { number: 1, choice: "br" }, r.ctx);
+    assert.deepEqual(r.state().open, [1]);
+  });
+
+  it("a fix that leaves a step by hand is never reported as done", async () => {
+    const r = rig({ checks: { issues: listWith(1, { rule: "packaging.l10n_tmp_not_ignored", fix_choices: ["apply"] }) },
+      outcome: (run) => ({ json: { ...fixDoc(run.args.includes("--apply")), left: "One step is left." } }) });
+    r.ctx.memory.open = [1];
+    await controller.handle("applyFix", { number: 1, choice: "apply" }, r.ctx);
+    assert.match(r.confirms[0].text, /One step is left\./);
+    await r.click();
+    assert.deepEqual([r.state().notes.detail!.code, r.state().notes.detail!.text], ["partial", "One step is left."]);
+  });
+
+  it("a card that only explains an edit opens the file the tool named", () => {
+    const r = rig({ checks: { issues: listWith(1, { fix_choices: [], fix_file: "package.json", samples: [{ evidence: "l10n" }] }) } });
+    r.ctx.project!.folder = path.resolve(__dirname, "..", "..", "..");
+    r.ctx.memory.open = [1];
+    const next = r.state().details[0].next;
+    assert.ok(next.kind === "settings" && next.ref, "the named file is linked although the evidence is a folder");
+  });
+
   it("the Allow Changes click reports in the card it was pressed in", async () => {
     const r = rig();
     await controller.handle("approvalAt", { number: 3 }, r.ctx);
     assert.equal(controller.anchor!("oneClick", "approval", r.ctx), "issue-3");
+  });
+});
+
+describe("Fix All Mechanical Issues", () => {
+  /** The fixture list with issues 1 and 2 made tool fixes (a Portuguese name and an undeclared package). */
+  const twoFixes = () => {
+    const doc = fixture("issues.ok.json") as IssuesDoc;
+    const over: Record<number, object> = {
+      1: { source: "settings", rule: "locales.pt_without_variant", fix_choices: ["br", "pt"], status: "open" },
+      2: { source: "settings", rule: "requirements.translation_package_undeclared", fix_choices: ["apply"], status: "open" },
+    };
+    return passed("issues", { ...doc, issues: doc.issues.map((i) => ({ ...i, ...(i.source === "settings" ? { fix_choices: [] } : {}), ...(over[i.number] || {}) })) });
+  };
+  const item = (number: number, status: string) => ({ number, rule: "r", title: `Issue ${number}`, kind: "files", choice: "apply", status,
+    reason: null, settings_files: [], changes: [{ file: "a.py", line: number, before: null, after: "x" }] });
+  const doc = (applied: boolean) => ({ schema: "issues-fix-all.v1", ok: true, reason: null, applied, digest: applied ? null : "d1", backup: null,
+    items: [item(1, applied ? "fixed" : "planned"), item(2, applied ? "failed" : "planned")] });
+
+  it("is counted from the open issues with a tool fix, with a picker entry only where there is a choice", () => {
+    const all = rig({ checks: { issues: twoFixes() } }).state().fixAll;
+    assert.equal(all.count, 2);
+    assert.deepEqual(all.picks.map((p) => [p.number, p.choices]), [[1, ["br", "pt"]]]);
+  });
+
+  it("previews once, asks once in its own slot, and writes only from that click with the digest", async () => {
+    const r = rig({ checks: { issues: twoFixes() }, outcome: (run) => ({ json: doc(run.args.includes("--apply")) }) });
+    await controller.handle("fixAll", { choices: { 1: "pt", 2: "zz" } }, r.ctx);
+    assert.deepEqual(r.runs[0].args, fixAllArgs("my_app", false, ["1=pt"]));
+    assert.equal(r.runs[0].writesProject, undefined);
+    assert.equal(r.runs[0].ownerGo, undefined);
+    assert.deepEqual([r.confirms[0].action, r.confirms[0].anchor], ["Fix 2 Issues", "fixall"]);
+    assert.equal(r.state().allPreview!.length, 2);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, fixAllArgs("my_app", true, ["1=pt"], "d1"));
+    assert.equal(r.runs[1].writesProject, true);
+    assert.equal(r.runs[1].ownerGo, undefined, "no model is ever started");
+    assert.deepEqual(r.state().allResult!.map((i) => i.status), ["fixed", "failed"]);
+    assert.equal(r.state().allPreview, null);
+    assert.ok(r.requested.includes("project"));
+  });
+
+  it("a refusal says why where the button is; a choice the tool did not offer falls back to the default", async () => {
+    const r = rig({ checks: { issues: twoFixes() }, outcome: () => ({ ok: false, json: { ...doc(false), ok: false, reason: "Not allowed.", items: [] } }) });
+    await controller.handle("fixAll", { choices: { 1: "zz" } }, r.ctx);
+    assert.ok(r.runs[0].args.includes("--choice=1=br"));
+    assert.deepEqual([r.confirms.length, r.state().allNote!.code, r.state().allNote!.text], [0, "refused", "Not allowed."]);
+  });
+
+  it("a preview that finds no fix left says so and reads the list again", async () => {
+    const r = rig({ checks: { issues: twoFixes() }, outcome: () => ({ json: { ...doc(false), items: [] } }) });
+    await controller.handle("fixAll", {}, r.ctx);
+    assert.deepEqual([r.confirms.length, r.state().allResult, r.state().allNote!.code], [0, null, "refused"]);
+    assert.ok(r.requested.includes("issues"));
+  });
+
+  it("with fewer than two fixes nothing runs", async () => {
+    const r = rig();
+    await controller.handle("fixAll", {}, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().allNote!.code, "refused");
   });
 });
 

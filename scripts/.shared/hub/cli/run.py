@@ -103,6 +103,18 @@ def _rule_locales(project: ProjectRef) -> tuple[str, ...]:
     return variant_locales(project)
 
 
+def missing_counts(arg: str, root: Path) -> dict[str, int]:
+    """Texts per language that ``run <arg> --level missing`` would take now (no model, nothing written).
+
+    The Issues screen's Translate button shows this number, so it loads the project the same way a
+    run does and applies the run's own skip rule. Raises what ``build_plan`` raises for a project
+    it cannot load.
+    """
+    target = _common.resolve_project(arg, root)
+    project = ProjectRef.load(target.root, target.name, None, fallback=target.hub_config)
+    return runner.count_missing(project, locales=project.config.locales, skip_locales=_rule_locales(project))
+
+
 def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSettings, runner.RunPlan]:
     """Resolve the project and settings and plan the run (no model, no socket)."""
     target = _common.resolve_project(args.project, root)

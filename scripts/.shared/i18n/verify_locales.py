@@ -274,6 +274,19 @@ def run_project(args) -> int:
     return project_mode.FAILED if bad else project_mode.OK
 
 
+def retired_hints(ext: Path, report: dict) -> list[str]:
+    """One line per language that has no catalog file at all: the exact way out when it was retired.
+
+    Why: a recorded language stays expected after its files are deleted (``expected_locales``), so
+    removing a language on purpose would fail this check for good without saying how to end it.
+    """
+    record = ext / "src" / "i18n" / "locale_coverage.json"
+    gone = sorted(code for code, families in report["locales"].items()
+                  if families and all(f.get("file_missing") for f in families.values()))
+    return [f'{code}: no catalog files, but {record} records this language. Retired on purpose: delete the '
+            f'"{code}" entry under "locales" in that file. Deleted by mistake: restore its files.' for code in gone]
+
+
 def summarize(report: dict) -> str:
     lines = [f"{'locale':<7}" + "".join(f"{c:>12}" for c in CLASSES)]
     for l, fams in sorted(report["locales"].items()):
@@ -324,6 +337,8 @@ def main(argv=None) -> int:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(summarize(report))
+    for line in retired_hints(ext, report):
+        print(line)
     failing = [c for c in CLASSES if not (c == "identical" and args.warn_identical)]
     bad = sum(report["totals"][c] for c in failing)
     print(f"\n{'FAIL' if bad else 'OK'}: {bad} problem(s)")
