@@ -130,5 +130,14 @@
   "engines.blobs.refused.permanent_needs_delete": "Nothing was changed: --permanent only goes with --delete.",
   "engines.blobs.refused.dest_relative": "Nothing was changed: the destination must be a full folder path, not {detail}.",
   "engines.blobs.refused.not_listed": "Nothing was changed: {detail} is not one of the Ollama folders the scan lists.",
-  "engines.blobs.refused.link_inside": "Nothing was changed: {detail} is a link to another folder, so the store is not touched."
+  "engines.blobs.refused.link_inside": "Nothing was changed: {detail} is a link to another folder, so the store is not touched.",
+  "engines.opt.blobs_undo": "send the last move back: copy the files from DEST to where they were in SOURCE, check sizes, then remove the copies",
+  "engines.progress.blobs_undo": "Undoing the move of Ollama files",
+  "engines.blobs.undone": "Move undone: {count} files are back in {source}.",
+  "engines.blobs.refused.undo_none": "Nothing was changed: there is no recorded move to undo. Move the files again if they should go back, or copy them back by hand.",
+  "engines.blobs.refused.undo_dest_missing": "Nothing was changed: the moved files are no longer in {detail}. Reconnect that drive or put the files back in that folder, then click Undo Move again.",
+  "engines.blobs.refused.undo_source_taken": "Nothing was changed: {detail} already exists, so the files cannot go back without overwriting it. Move or remove what is there, then click Undo Move again.",
+  "engines.blobs.refused.undo_in_use": "Nothing was changed: Ollama is running and uses {detail}. Quit Ollama completely, then click Undo Move again.",
+  "engines.blobs.refused.undo_source_missing": "Nothing was changed: the original folder {detail} is not available. Reconnect its drive, then click Undo Move again.",
+  "engines.blobs.refused.undo_low_space": "Nothing was changed: the original drive has only {detail} bytes free, not enough for the files. Free some space there, then click Undo Move again."
 }

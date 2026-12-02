@@ -113,8 +113,13 @@ export interface BlobsStoreRow {
 export interface BlobsView {
   scan: BlobsButton;
   busy: "scanning" | "working" | null;
-  /** The last action's result or failure, with its log token; null before any. */
-  outcome: { text: string; ok: boolean; logRef: string | null } | null;
+  /**
+   * The last action's result or failure, with its log token; null before any. `fixed` is true for a refusal whose own
+   * sentence already says what to do and where (Undo Move), so the screen adds no generic "run it again" line.
+   */
+  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean } | null;
+  /** Undo Move for the last move: its button (armed after the first click), or null when no move is remembered. */
+  undo: BlobsButton | null;
   result: null | {
     /** Unused blobs of the store in use: the count and size are said once, here. */
     unused: null | { say: Say; items: BlobsFile[]; more: number };
@@ -141,15 +146,20 @@ export interface BlobsView {
 // ---- kept between clicks ---------------------------------------------------------------------------------------------
 
 /** `permanent` and `reason` are fixed when a Delete is asked: the Recycle Bin could not take it, and why. */
-type Ask = { what: "delete" | "move" | "ignore" | "use"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string };
+type Ask = { what: "delete" | "move" | "ignore" | "use" | "undo"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string };
 /** The reasons the page has a sentence for (strings: engines.blobs.ask_delete_permanent.<reason>). */
 const PERMANENT_REASONS = ["platform", "not_fixed", "disabled", "too_big", "unknown"];
 interface Memory {
   phase: "idle" | "scanning" | "working";
   scan: BlobsScan | null;
   ask: Ask | null;
-  outcome: { text: string; ok: boolean; logRef: string | null } | null;
+  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean } | null;
   use: { folder: string; steps: string[]; command: string } | null;
+  /**
+   * The last Move that can be sent back (the two folders the tool reported), or null. Held only here and replaced by
+   * the next successful Move; the tool keeps the file list and checks that these two folders match its record.
+   */
+  undo: { source: string; dest: string } | null;
 }
 
 const KEY = "engines.blobs";
@@ -168,7 +178,7 @@ function mem(ctx: TabContext): Memory {
   if (held) {
     return held;
   }
-  const fresh: Memory = { phase: "idle", scan: null, ask: null, outcome: null, use: null };
+  const fresh: Memory = { phase: "idle", scan: null, ask: null, outcome: null, use: null, undo: null };
   ctx.memory[KEY] = fresh;
   return fresh;
 }
@@ -196,9 +206,13 @@ function storeOf(scan: BlobsScan | null, path: string | null): ScanStore | null 
 export function blobsView(ctx: TabContext): BlobsView {
   const m = mem(ctx);
   const scanBtn: BlobsButton = { op: "blobsScan", label: "engines.blobs.scan" };
-  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: m.outcome, use: m.use };
+  // Undo Move is part of the card whether or not a scan is held: a Move drops the scan (its list is out of date), but
+  // the move can still be sent back, so the button and its confirming state cannot depend on the scan.
+  const undo = undoButton(ctx, m);
+  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: m.outcome, use: m.use, undo };
   if (!m.scan) {
-    return { ...base, result: null, ask: null, level: m.outcome && !m.outcome.ok ? "attention" : "ok" };
+    return { ...base, result: null,
+      ask: m.ask?.what === "undo" && m.undo ? { say: null, path: null } : null, level: m.outcome && !m.outcome.ok ? "attention" : "ok" };
   }
   const scan = m.scan;
   const usable = !scan.blocked && scan.orphan_count > 0;
@@ -275,11 +289,30 @@ function isTarget(b: BlobsButton, ask: Ask): boolean {
   return a.kind === ask.what && same;
 }
 
+/**
+ * The Undo Move button: its own label while idle, the confirm label (with the one-click token) once clicked, and null
+ * when no move is remembered. The token is made here, once per view, only for an armed Undo.
+ */
+function undoButton(ctx: TabContext, m: Memory): BlobsButton | null {
+  if (!m.undo) {
+    return null;
+  }
+  const armed = m.ask?.what === "undo";
+  const token = armed && ctx.oneClick ? ctx.oneClick(DO_KEY, { kind: "blobs", ask: m.ask } as BlobsPending) : null;
+  // A host that issues no token cannot run the second click, so the button stays unarmed rather than promise it.
+  return token ? { op: "blobsDo", label: SURE_KEY, token, armed: true }
+    : { op: "blobsAsk", args: { kind: "undo" }, label: "engines.blobs.undo" };
+}
+
 /** The remembered ask when it still applies to this scan (the store or model is still listed), else null. */
 function validAsk(m: Memory, scan: BlobsScan): Ask | null {
   const ask = m.ask;
   if (!ask) {
     return null;
+  }
+  // Undo applies only while a move is remembered; it names no store, so the scan does not matter.
+  if (ask.what === "undo") {
+    return m.undo ? ask : null;
   }
   if (ask.what === "model") {
     return scan.unused_models.some((u) => u.tag === ask.tag) ? ask : null;
@@ -292,7 +325,7 @@ function validAsk(m: Memory, scan: BlobsScan): Ask | null {
  * cannot say: that Delete would be permanent and why, and where Move sends the files.
  */
 function askNote(ask: Ask, scan: BlobsScan): Say | null {
-  if (ask.what === "model" || ask.what === "ignore" || ask.what === "use") {
+  if (ask.what === "model" || ask.what === "ignore" || ask.what === "use" || ask.what === "undo") {
     return null;
   }
   const size = sizeText(ask.path ? storeOf(scan, ask.path)?.bytes : scan.orphan_bytes);
@@ -328,9 +361,13 @@ function settle(ctx: TabContext, m: Memory, outcome: Awaited<ReturnType<TabConte
 export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise<void> {
   const m = mem(ctx);
   const ask = p.ask;
-  // Ignore and Use never travel through a token (they delete nothing); only Delete, Move and Remove do.
+  // Ignore and Use never travel through a token (they delete nothing); only Delete, Move, Remove and Undo do.
   if (ask.what === "ignore" || ask.what === "use") {
     ctx.refresh();
+    return;
+  }
+  if (ask.what === "undo") {
+    await runUndo(m, ctx);
     return;
   }
   // Only something this scan listed can run: a model the scan named, or a store it found.
@@ -348,6 +385,14 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
   const outcome = await ctx.run({ label, script: "translate", args: argsFor(ask), ownerGo: ask.what === "model", log: "always", resultInTab: true });
   m.phase = "idle";
   settle(ctx, m, outcome);
+  if (outcome.ok && ask.what === "move") {
+    // A finished Move replaces the remembered one: only the last move can be sent back. A Move that moved nothing
+    // reports no folders, and the older record then stays.
+    const moved = (outcome.json as { undo?: { source?: unknown; dest?: unknown } } | null)?.undo;
+    if (moved && typeof moved.source === "string" && typeof moved.dest === "string") {
+      m.undo = { source: moved.source, dest: moved.dest };
+    }
+  }
   if (outcome.ok) {
     // What was listed is out of date after a change: the list goes, the verdict stays, and a scan shows what is left.
     if (ask.what === "model" && m.scan) {
@@ -356,6 +401,45 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
       m.scan = null;
     }
     ctx.requestCheck("engines", "unused files");
+  }
+  ctx.refresh();
+}
+
+/**
+ * Send the remembered move back (the confirmed second click of Undo Move). The tool refuses with a sentence that names
+ * its fix when the original place is taken, the files are gone from the destination, or Ollama is running and uses a
+ * folder; a refusal leaves the button in place so it can be clicked again once that is done.
+ */
+async function runUndo(m: Memory, ctx: TabContext): Promise<void> {
+  const undo = m.undo;
+  // Runs only while Undo Move is the question on screen and nothing else is working, so a token from an earlier view
+  // (after Escape, another button or a finished run) only redraws.
+  if (!undo || m.ask?.what !== "undo" || m.phase !== "idle") {
+    ctx.refresh();
+    return;
+  }
+  m.ask = null;
+  m.phase = "working";
+  m.outcome = null;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Undoing the move of Ollama files"), script: "translate",
+    args: ["engines", "blobs", "--undo-move", undo.source, undo.dest, "--format", "json"], log: "always", resultInTab: true });
+  m.phase = "idle";
+  settle(ctx, m, outcome);
+  if (outcome.ok) {
+    // The files are back: nothing is left to undo, and the list is out of date (a scan shows what is where now).
+    m.undo = null;
+    m.scan = null;
+    ctx.requestCheck("engines", "unused files");
+  } else {
+    // The refusal's own sentence says what to do and where; the generic "run it again" line would only repeat it.
+    // (settle() just replaced the outcome, so it is re-read through the type rather than the earlier null.)
+    (m.outcome as Memory["outcome"])!.fixed = true;
+    // No record of this move exists any more (a newer move replaced it, or the file is gone): the button could only
+    // answer the same sentence again, so it goes. Other refusals stay retryable after the fix they name.
+    if ((outcome.json as { code?: unknown } | null)?.code === "undo_none") {
+      m.undo = null;
+    }
   }
   ctx.refresh();
 }
@@ -404,7 +488,10 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     const path = text(args, "path");
     // A new click replaces any open question, so a refused one never leaves an older question standing.
     m.ask = null;
-    if (kind === "model") {
+    if (kind === "undo") {
+      // Arms Undo Move (its second click redeems the token); only while a move is remembered.
+      m.ask = m.undo ? { what: "undo", path: null, dest: null } : null;
+    } else if (kind === "model") {
       const tag = text(args, "tag");
       m.ask = tag && m.scan?.unused_models.some((u) => u.tag === tag) ? { what: "model", tag } : null;
     } else if ((kind === "ignore" || kind === "use") && path && storeOf(m.scan, path)) {
