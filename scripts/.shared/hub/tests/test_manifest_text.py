@@ -305,10 +305,12 @@ class RealShapeTests(_Case):
         self.write('    "commands": [\n      { "command": "d.a", "title": "First\u2028second line" }\n    ]')
         doc = self.fix_and_check()
         self.assertEqual((len(doc["keys"]), doc["skipped"]), (1, []))
-        # The audit cites the editor's line (4), not a line shifted by the separator.
+        # The audit cites the editor's line, not a line shifted by the separator. RS_HEAD is 4 lines and
+        # "commands": [ is line 5, so the command entry sits on line 6. The old expectation (5) was an
+        # off-by-one in the test; the code already reports 6.
         text = self.manifest.read_bytes().decode("utf-8")
         self.assertEqual(rules_manifest.literals(text.replace("%command.a%", "First\u2028second line"),
-                                                 json.loads(text.replace("%command.a%", "First\u2028second line")))[0][2], 5)
+                                                 json.loads(text.replace("%command.a%", "First\u2028second line")))[0][2], 6)
 
     def test_language_model_tool_texts(self):
         """displayName, userDescription and the parameter descriptions are found and keyed like the extension's own."""
