@@ -84,6 +84,13 @@ def derive_key(data: dict, trail: tuple) -> str:
     """
     section = str(trail[1]) if len(trail) > 1 else "contributes"
     parts = [_PREFIX.get(section, _part(section))]
+    # A command category is one text shared by dozens of commands: one key named for the text, not one
+    # per command (a real 120-command manifest got 120 identical nls lines from the per-command form).
+    if section == "commands" and trail[-1] == "category":
+        words = re.findall(r"[A-Za-z0-9]+", str(_node_at(data, trail)))
+        slug = "".join(w.lower() if i == 0 else w[:1].upper() + w[1:] for i, w in enumerate(words))[:40]
+        if slug:
+            return f"category.{slug}"
     # Everything between the section and the field: container keys, list items, setting names.
     middle = trail[2:-1]
     leaf = trail[-1]
@@ -95,9 +102,12 @@ def derive_key(data: dict, trail: tuple) -> str:
         if isinstance(token, int):
             # The item itself sits at the trail up to and including its index.
             parts.append(_item_id(_node_at(data, trail[:pos + 1]), token, section))
-        elif section == "configuration" and token == "properties":
-            # The wrapper object of settings; the next token (the setting's name) is what identifies it.
+        elif section in ("configuration", "languageModelTools") and token == "properties":
+            # The wrapper object of settings or tool parameters; the next token (the name) identifies the entry.
             continue
+        elif section == "languageModelTools" and token == "inputSchema":
+            # The extension's own keys name a tool parameter "tool.<tool>.param.<name>".
+            parts.append("param")
         elif section == "configuration" and trail[pos - 1] == "properties" and "." in str(token):
             # "saropaTranslate.toast.minSeverity" -> "toast.minSeverity": the extension's own prefix is noise.
             parts.append(_part(str(token).split(".", 1)[1]))
@@ -117,7 +127,9 @@ def derive_key(data: dict, trail: tuple) -> str:
         # markdownDescription is the primary text only when the setting has no plain description of its own.
         markdown_alone = leaf == "markdownDescription" and primary == "description" \
             and not (isinstance(parent, dict) and isinstance(parent.get("description"), str))
-        if leaf != primary and not markdown_alone:
+        # A tool parameter's description is the parameter's own text ("...param.file"), like a setting's.
+        param_text = section == "languageModelTools" and "param" in parts and leaf == "description"
+        if leaf != primary and not markdown_alone and not param_text:
             parts.append(_part(leaf))
     return ".".join(parts)
 
@@ -139,17 +151,28 @@ def _free_key(base: str, text: str, nls: dict, taken: dict[str, str]) -> tuple[s
 def _edit_line(line: str, text: str, leaf: object, key: str) -> str | None:
     """*line* with the JSON string of *text* replaced by ``"%key%"``; None when it cannot be done exactly."""
     new = json.dumps(f"%{key}%")
-    for form in dict.fromkeys((json.dumps(text, ensure_ascii=False), json.dumps(text))):
-        if line.count(form) != 1:
+    tokens = list(rules_manifest.STRING_TOKEN.finditer(line))
+    hits = []
+    for index, token in enumerate(tokens):
+        # Matched by the text the token decodes to, so any escaping (é, \/, raw) is found and kept apart.
+        if rules_manifest.decode_token(token.group()) != text:
             continue
-        # A field must be written as "field": "text" on this line, so a same text in another field is never hit.
+        # A string followed by a colon is a key, never the value to replace.
+        if line[token.end():].lstrip().startswith(":"):
+            continue
         if isinstance(leaf, str):
-            pattern = re.compile(re.escape(json.dumps(leaf)) + r"(\s*:\s*)" + re.escape(form))
-            if len(pattern.findall(line)) != 1:
+            # A field must be written as "field": "text" on this line, so a same text in another field is never hit.
+            before = tokens[index - 1] if index else None
+            if before is None or rules_manifest.decode_token(before.group()) != leaf \
+                    or not re.fullmatch(r"\s*:\s*", line[before.end():token.start()]):
                 continue
-            return pattern.sub(lambda m: json.dumps(leaf) + m.group(1) + new, line, count=1)
-        return line.replace(form, new, 1)
-    return None
+        hits.append(token)
+    # A field's text may appear twice on one (minified) line: the edits run in document order, so the first
+    # hit is the one this literal means and the second is found as the first once this one is replaced.
+    # A list item has no field to tell two equal texts apart, so two hits stay ambiguous and are skipped.
+    if not hits or (len(hits) > 1 and not isinstance(leaf, str)):
+        return None
+    return line[:hits[0].start()] + new + line[hits[0].end():]
 
 
 def _add_keys(nls_text: str, added: list[tuple[str, str]]) -> str | None:
@@ -187,7 +210,9 @@ def _plan_one(root: Path, path: Path) -> dict:
         data = json.loads(read[0]) if read else None
     except ValueError:
         data = None
-    nls_read = _read(nls_path) if nls_path.is_file() else ("{}\n", False)
+    # A new nls file takes the manifest's own line ending (a CRLF manifest got an LF-only sibling before).
+    new_eol = "\r\n" if read and "\r\n" in read[0] else "\n"
+    nls_read = _read(nls_path) if nls_path.is_file() else ("{}" + new_eol, False)
     try:
         nls = json.loads(nls_read[0]) if nls_read else None
     except ValueError:
@@ -199,7 +224,8 @@ def _plan_one(root: Path, path: Path) -> dict:
                           for where, value, _line, _trail in literals]
         return out
     text, had_bom = read
-    lines = text.splitlines(keepends=True)
+    # Cut at line feeds only (same cut as the audit's line numbers); splitlines would tear a text holding U+2028.
+    lines = rules_manifest.split_lines(text)
     # Edits go onto this copy one after another: two texts on one line (a one-line view entry) are both
     # placed, the second on the line the first already changed.
     current = list(lines)
@@ -246,7 +272,7 @@ def _plan_one(root: Path, path: Path) -> dict:
         out["changes"].append({"file": rel, "line": index + 1,
                                "before": lines[index].strip(), "after": current[index].strip()})
     # The lines the nls file gains, numbered as in its new text (found by key, so a changed layout cannot skew them).
-    new_nls_lines = (new_nls_text or "").splitlines()
+    new_nls_lines = (new_nls_text or "").split("\n")
     for key, value in taken.items():
         at = next((n for n, line in enumerate(new_nls_lines, start=1) if line.lstrip().startswith(json.dumps(key) + ":")), 0)
         out["changes"].append({"file": nls_rel, "line": at, "before": "",
