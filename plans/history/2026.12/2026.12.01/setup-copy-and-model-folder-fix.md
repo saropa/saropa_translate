@@ -49,3 +49,14 @@ Hub: `scripts/.shared/hub/setup/items.py`, `instructions.py`, `checks.py`; `scri
 - The Allow Changes gate is not applied to the user-level environment write; the inline confirm is the only gate.
 - The Ollama app's own Model location is still entered by hand (the hub does not edit the app's settings).
 - When both `env.ollama_models` and `ollama.store_conflict` are fixable at once, each has its own button for the same variable with the value shown in its own preview.
+
+## Finish Report (2026-12-01)
+
+Hardening of the Set Model Folder fix, four items.
+
+1. Duplicate button. `env.ollama_models` and `ollama.store_conflict` could both be fixable, each writing `OLLAMA_MODELS` (possibly with different values). `env.ollama_models` now owns the write: it is the variable's own item, judges every scope (Machine needs administrator rights, a value inside a project is refused) and runs first. `_store_conflict_items` takes `env_owns_write`; when that item exists the conflict card is instructions only (advice, copyable folder). One fixable item writes the variable. The "both fixable" known limit above no longer applies.
+2. Real registry check. New `test_setup_env_writer_registry.py` runs `WindowsEnvWriter.set_user` against a random `SAROPA_TRANSLATE_TEST_<hex>` name, reads it back from HKCU Environment and deletes it in a `finally` block; skipped off Windows. It never touches `OLLAMA_MODELS`. No leftover variable remained after the run.
+3. Visibility. The writer already broadcast `WM_SETTINGCHANGE` ("Environment", 5 s timeout) after the registry write, so new programs see the value. No code change; a comment in `fixes.py` records why. Running programs keep their old copy, so the preview and outcome still end with the quit-from-the-tray-icon restart step.
+4. Re-check after write. The check read the stored `profile.json` snapshot, not the registry, so a fresh write still showed the old value and the button stayed. `overlay_live_user_env` (`pc_profile/probes_windows.py`) re-reads the User scope from HKCU Environment; `cli/setup.py` applies it on Windows for the default stored profile. In addition `env.ollama_models` drops the button when the User variable already names the target (only the process scope is stale) and shows the restart step alone, as `ollama.store_conflict` already did.
+
+Tests: `test_setup_store_conflict.py` gained the one-owner test, the restart-only test and three overlay tests (fake registry); the registry test above covers the real round trip and the live overlay. Extension code was not changed; extension tests were not re-run.

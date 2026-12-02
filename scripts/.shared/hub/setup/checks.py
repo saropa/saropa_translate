@@ -316,6 +316,13 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
                           {"values": ", ".join(sorted(distinct))}, needs_admin=True,
                           instructions=ins.machine_env_set(ctx, plat, "OLLAMA_MODELS", target))]
+    # Fix (re-check after write): the User variable already names the target, so the only scope still
+    # different is the process one (programs started before the write keep their old copy until they
+    # restart). Offering the button again would write the same value; the only open step is the restart.
+    if target and values["user"] and _same_folder(values["user"], target):
+        return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
+                          {"values": ", ".join(sorted(distinct))},
+                          instructions=[ins.restart_ollama(ctx, plat)])]
     # The hub writes user-scope variables on Windows only (HKCU\Environment).
     if target and ctx.env_writer is not None and plat == "windows":
         old = values["user"] or ctx.t("setup.value.unset")
@@ -350,7 +357,7 @@ def _network_items(ctx: SetupContext, plat: str, gap_ids: set[str],
 
 
 def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
-                          profile: dict) -> list[SetupItem]:
+                          profile: dict, env_owns_write: bool = False) -> list[SetupItem]:
     """One item for "the Ollama app and server disagree on the model folder".
 
     Why one item: the gaps "several folders hold models" and "the app's Model location differs from
@@ -358,6 +365,12 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
     lone Copy button on each. Their sentences stay (each states a distinct fact); the advice is the
     "several folders" one when it fired (it already says to name one folder in both places and never
     to delete or move a folder), else the mismatch one, and the folder to enter is a copyable step.
+
+    *env_owns_write*: the ``env.ollama_models`` item exists, so it alone owns the OLLAMA_MODELS write.
+    Why that item and not this one: it is the variable's own item, it judges every scope (Machine
+    needs administrator rights, a value inside a project is refused) and it runs first; this item only
+    sees the app/server disagreement and would otherwise show a second button writing the same
+    variable, possibly with another value, in a second card.
     """
     by_id = {g["gap_id"]: g for g in gap_list}
     multiple = by_id.get("store.multiple")
@@ -380,7 +393,7 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
     # The hub writes user-scope variables on Windows only, and never a folder inside a project (the
     # env.ollama_models item owns that case). Without a writer, a folder or on another platform the
     # item is the sentence and the folder to paste, as before.
-    can_write = (bool(folder) and not already_set and ctx.env_writer is not None
+    can_write = (bool(folder) and not already_set and not env_owns_write and ctx.env_writer is not None
                  and plat == "windows" and not inside_git_repo(Path(folder)))
     if can_write:
         old = user_value or ctx.t("setup.value.unset")
@@ -562,9 +575,11 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
 
     items.extend(_model_items(ctx, profile, settings))
     items.extend(_store_items(ctx, profile))
-    items.extend(_env_items(ctx, plat, profile))
+    env_items = _env_items(ctx, plat, profile)
+    items.extend(env_items)
     items.extend(_network_items(ctx, plat, gap_ids, profile))
-    items.extend(_store_conflict_items(ctx, plat, gap_list, profile))
+    # One owner for the OLLAMA_MODELS write: when the env item is present it owns it (see the function).
+    items.extend(_store_conflict_items(ctx, plat, gap_list, profile, env_owns_write=bool(env_items)))
     # D10 Sysmem Fallback: an NVIDIA Control Panel setting, administrator rights.
     if "gpu.sysmem_fallback" in gap_ids:
         items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",

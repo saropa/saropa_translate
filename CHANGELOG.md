@@ -95,6 +95,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Setup > Engines no longer shows the raw label "engines.blobs.trash_confirm" on the Ollama folder buttons and the permanent-delete sentences are written out; a network folder is no longer labeled as a drive, and a stray click or Escape elsewhere on the screen no longer refreshes the tab after the confirm is gone.
 - Settings: every setting now saves on its first interaction, pick lists and VS Code lists included: the row shows Saving, then Saved or the tool's real error, the clicked value stays until a newer check, and the Save Changes bar, Discard Changes and the unsaved-change marks are gone.
 - Allow Changes and Disallow Changes on Problems, Review, Reports and Translate no longer add a green "Changes to X are allowed" line next to the approval row that already shows it; only a refusal shows a line
+- Setup: the Set Model Folder fix is hardened: only the OLLAMA_MODELS item owns the variable write (the model-folder conflict card no longer shows a second button for it), the check re-reads the User variables from the registry so a fresh write clears the button and leaves only the Ollama restart step, and a test writes and removes a throwaway variable in the real registry.
 
 ### Updated
 

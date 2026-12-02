@@ -147,6 +147,73 @@ class StoreConflictFixTests(unittest.TestCase):
         self.assertEqual(item.state, INSTRUCTIONS)
         self.assertIn("tray icon", item.instructions[-1])
 
+    def test_env_item_owns_the_write_when_both_apply(self):
+        """Fix (one owner): with a differing user variable both items used to carry a button for the
+        same variable; now env.ollama_models owns it and the conflict card is instructions only."""
+        profile = conflict_profile(user_value=r"U:\old-store", server=r"E:\Server")
+        items = check_all(profile, self.settings, self.ctx())
+        env_item = find_item(items, "env.ollama_models")
+        conflict = find_item(items, ITEM)
+        self.assertEqual(env_item.state, FIXABLE)
+        self.assertEqual(conflict.state, INSTRUCTIONS)
+        self.assertIsNone(conflict.fix_kind)
+        # Exactly one fixable item writes OLLAMA_MODELS.
+        writers = [i for i in items if i.fix_kind == SET_USER_ENV
+                   and i.fix_args.get("name") == "OLLAMA_MODELS"]
+        self.assertEqual([i.item_id for i in writers], ["env.ollama_models"])
+        # The advice and the pasteable folder stay on the conflict card (its plain-sentence fix).
+        self.assertTrue(any(s.copy_text == r"E:\Server" for s in conflict.instructions))
+
+    def test_env_item_after_write_offers_only_restart(self):
+        """Fix (re-check): once the user variable names the target, only the process scope is stale,
+        so the env item drops the button and keeps the restart step."""
+        profile = conflict_profile(user_value=r"S:\store")
+        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        item = find_item(check_all(profile, self.settings, self.ctx()), "env.ollama_models")
+        self.assertEqual(item.state, INSTRUCTIONS)
+        self.assertIsNone(item.fix_kind)
+        self.assertEqual(len(item.instructions), 1)
+        self.assertIn("tray icon", item.instructions[0])
+
+
+class LiveUserEnvOverlayTests(unittest.TestCase):
+    """The check refreshes the User scope from the registry, so a fresh write is seen at once."""
+
+    class FakeReg:
+        """Registry stand-in returning fixed HKCU values."""
+
+        def __init__(self, values):
+            """*values*: what HKCU Environment holds."""
+            self.values_ = values
+
+        def values(self, hive, path):
+            """Only the user hive is asked for."""
+            assert (hive, path) == ("HKCU", "Environment")
+            return dict(self.values_)
+
+    def test_new_value_replaces_stale_snapshot_and_clears_the_item(self):
+        """The stored profile says the old folder; the registry now says the new one: nothing differs but the process."""
+        from hub.pc_profile.probes_windows import overlay_live_user_env
+        profile = conflict_profile(user_value=r"U:\old-store")
+        fresh = overlay_live_user_env(profile, self.FakeReg({"OLLAMA_MODELS": r"S:\store"}))
+        self.assertEqual(fresh["environment"]["user"]["OLLAMA_MODELS"], r"S:\store")
+        # The input is not mutated (the stored snapshot stays what the probe wrote).
+        self.assertEqual(profile["environment"]["user"]["OLLAMA_MODELS"], r"U:\old-store")
+        # Process and machine scopes are untouched.
+        self.assertEqual(fresh["environment"]["process"], profile["environment"]["process"])
+
+    def test_removed_variable_disappears(self):
+        """A variable deleted from the registry is gone from the refreshed scope."""
+        from hub.pc_profile.probes_windows import overlay_live_user_env
+        fresh = overlay_live_user_env(conflict_profile(), self.FakeReg({}))
+        self.assertNotIn("OLLAMA_MODELS", fresh["environment"]["user"])
+
+    def test_failed_environment_probe_is_left_alone(self):
+        """No environment section (probe failed): nothing is invented."""
+        from hub.pc_profile.probes_windows import overlay_live_user_env
+        profile = {"environment": {"error": "boom"}}
+        self.assertIs(overlay_live_user_env(profile, self.FakeReg({"A": "b"})), profile)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,26 @@ class WinRegistry:
         return out
 
 
+def overlay_live_user_env(profile: dict, registry=None) -> dict:
+    """*profile* with its User-scope variables re-read from HKCU Environment (the live registry).
+
+    Why: the setup check reads the stored profile.json, a snapshot taken when the PC was last
+    probed. After the hub writes a user variable (Set Model Folder, the env fix) that snapshot still
+    shows the old value, so the item kept offering the same button. The User scope is the one the hub
+    writes, and reading it is cheap, so every check refreshes just that scope. A profile without an
+    environment section (the probe failed) is returned unchanged: nothing is invented.
+    *registry* is injectable for tests; the default is the real read-only ``WinRegistry``.
+    """
+    env = profile.get("environment")
+    # No usable environment section: leave the profile as the probe left it.
+    if not isinstance(env, dict) or "error" in env:
+        return profile
+    reg = registry if registry is not None else WinRegistry()
+    # Same filter the probe applies, so the refreshed scope has the same shape as a stored one.
+    fresh = filter_env(reg.values(HKCU, USER_ENV_KEY))
+    return {**profile, "environment": {**env, "user": fresh}}
+
+
 def _memory() -> dict:
     """Visible and available RAM plus installed RAM, via kernel32."""
     import ctypes
