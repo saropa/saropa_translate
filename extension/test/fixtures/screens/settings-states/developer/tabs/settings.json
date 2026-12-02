@@ -1456,10 +1456,8 @@
             "part": "projects"
           }
         ],
-        "level": "attention",
-        "reasons": [
-          "not_approved"
-        ]
+        "level": "ok",
+        "reasons": []
       },
       {
         "id": "old_nllb",

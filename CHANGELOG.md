@@ -48,7 +48,7 @@ The sidebar sections now have their own icons.
 - A translation run that could not load its model now says why on Run > Translate, with sizes in GB, the MB short and what to do, instead of only "The run did not finish"; the failure is said once and a retry keeps the chosen small batch.
 - The Setup, Audit and Run sidebar views each declare an icon, so a view moved out of the Saropa Translate container keeps a recognizable one and VS Code no longer reports a missing property.
 - Setup > Settings: App-wide settings now names the sections that need attention, and once opened it marks and opens them, instead of leaving the section at fault unmarked.
-- Setup > Settings: a protected project in Checked projects is shown as read-only information, no longer as a warning with an Allow Changes button that could never work.
+- Setup > Settings: a project that does not allow changes no longer raises a warning in Checked projects or App-wide settings; Allow Changes stays as an option, and a protected project is shown as read-only with no button.
 
 ---
 

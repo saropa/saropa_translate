@@ -223,7 +223,6 @@
   "settings.reason_note.no_language": "No language chosen. Add a language below.",
   "settings.reason_note.unattended": "Assistants act on their own. Pick a lower access level below to stop this.",
   "settings.reason_note.helper_stopped": "Helper not running. Use Start Background Helper below.",
-  "settings.reason_note.not_approved": "Some projects do not allow changes. Use Allow Changes on each of those below.",
   "settings.unit.hours.one": "{count} hour",
   "settings.unit.hours.other": "{count} hours",
   "settings.unit.minutes.one": "{count} minute",

@@ -1169,11 +1169,9 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (group.id === "helper" && pc?.helper && !pc.helper.running) {
     info("helper_stopped");
   }
-  // Fix (7.11): a protected project is never approved, so counting it left a warning that nothing could clear.
-  if (group.id === "checked_projects"
-    && (shown(ctx.check<SettingsData>("settings"))?.projects || []).some((p) => !p.migration_approved && p.protected !== true)) {
-    add("not_approved", "attention");
-  }
+  // Fix (owner ruling): "checked_projects" takes no warning for projects that do not allow changes. Locking
+  // a project, often not the one being worked on, is a valid state; the open project's own approval is
+  // flagged in the "This project" section (projectView).
   return { level, reasons };
 }
 

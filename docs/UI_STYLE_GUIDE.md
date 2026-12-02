@@ -323,6 +323,9 @@ the matching colored codicon (`extension/src/screens/status.ts`) with the word i
     can clear the state, it is neutral info (gray, no warning icon, no count in badges). Before adding any
     attention-level status, name what clears it and draw that control next to it. Related: 4 (Needs
     attention), 5.4, memory rule "one warning level".
+    A project other than the open one that does not allow changes is neutral info everywhere (no warning
+    icon, count or yellow status), with Allow Changes as an option where it can work. Only the open
+    project's section, or the card of an action that needs that project, flags it.
 12. **A click's success is not repeated.** After a one-click action whose result the screen already shows
     (Allow Changes turning the row to "allowed"), no green result box follows: the changed row is the
     answer. Only a refusal gets a result line. The button itself says what is happening ("Allowing...")
