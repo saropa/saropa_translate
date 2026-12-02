@@ -61,6 +61,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Fix Literal Text, tried on copies of nine real extension manifests, now finds texts written with any JSON escaping or a raw U+2028, places equal texts on one minified line, gives all commands of one category a single `category.<name>` key, names tool parameters `tool.<tool>.param.<name>`, and gives a new package.nls.json the manifest's line ending; the audit now also names literal `displayName` and `userDescription`.
 - The manifest's tool parameter texts in package.nls.json (file, text name, line) use plain words, which the plain-words test already required.
 - Overview: importing a .csv of US spelling texts splits each row on commas into separate entries (phrases keep one phrase per line), a hand-edited language name shows as a read-only "Custom value" with Replace with ticks instead of empty ticks that the next tick overwrote, and an unsent paste no longer carries over to another project.
 - Overview: a phrase that holds a comma ("Dear Sir, thank you") is added as one phrase instead of two, and a refused paste stays in the box even after a later chip is removed.
@@ -119,6 +120,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Internal
 
+- Tests: `test_manifest_text.py` pins the real-manifest shapes (shared category key, escaped texts, one-line equal texts, U+2028, tool texts, CRLF new nls file).
 - `projconf <folder> manifest-text --preview|--apply [--expect DIGEST]` (code in `hub/project_config/manifest_text.py`, contract `project-config-manifest-text.v1`) derives key names from the place of each text in contributes, never overwrites a key holding other text, and refuses a write whose digest is not the previewed plan; `rules_manifest.literals` is the one walk shared by the audit finding and the fix.
 - Tests: Overview pins the comma phrase, the refused paste draft, the file import (fake FileReader), the custom language name and the per-project paste state.
 - Tests: Overview pins a neutral "Project choices" header (no Allow Changes drawn) while the approval is unknown and a yellow one only with Allow Changes inside the section, the Linux start command (`ollama serve`, never the tray app or `open -a`) is tested through `tools.start_command`, and the Add All and one-place manifest cases are covered in the controller and screen tests.

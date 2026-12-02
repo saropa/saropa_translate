@@ -120,3 +120,36 @@ A mid-run shared-tree `npm install` was needed: `git worktree remove --force` on
 - `D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_manifest_text.py hub/tests/test_configcheck_manifest.py hub/tests/test_projconf.py hub/tests/test_configcheck_notefix.py hub/tests/test_l10n_picker.py` in `scripts/.shared`: all pass (new file `test_manifest_text.py`: 13 tests covering keys, collisions, reuse, same-line texts, missing and damaged nls, CRLF and BOM, preview writes nothing, refusal without approval, approved write then the audit finds nothing, digest mismatch).
 - `npx tsc -p .` clean; `node --test out/test/unit/*.test.js`: 1374 tests, 2 failures, both other sessions' (bundle sort order, `engines.diskrow.again`).
 - No translation, model or Ollama call; the owner go-ahead variable was not set.
+
+## Follow-up 3: Fix Literal Text on real manifests
+
+Method: nine real extension manifests (and their `package.nls.json` where present) were copied into separate folders under the scratch area; every plan and apply ran on those copies through the module functions, never on a real project and never through the CLI gate.
+
+| Manifest | Texts found | Keys proposed | Skipped | Second plan empty | Audit clean after |
+| --- | --- | --- | --- | --- | --- |
+| saropa-log-capture | 187 | 187 | 0 | yes | yes |
+| saropa_drift_advisor (CRLF) | 166 | 166 (164 now share one category key) | 0 | yes | yes |
+| versionlens | 116 | 116 | 0 | yes | yes |
+| kykto-vscode (CRLF, no nls) | 10 | 10 | 0 | yes | yes |
+| vscode-saropa-lints (no nls) | 2 | 2 | 0 | yes | yes |
+| claude-chat-explorer, saropa_dart_utils, saropa_lints (extension), saropa_workspace | 0 | 0 | 0 | n/a | n/a |
+
+Checks per applied copy: both files parse, every `%key%` reference resolves, every proposed key holds its text exactly, only the intended lines of `package.json` changed (changed lines equal keys, line count equal), existing nls content kept as a byte prefix.
+
+### Defects found and fixed
+
+- A command category shared by many commands got one key per command (164 identical nls lines in one manifest). It now gets one key named for the text, `category.<camelCase text>`.
+- Texts written with another JSON escaping (uppercase `\u00E9`, `\/`, `\u0027`) were not found by the line lookup. Lines are now tokenized and each string token decoded before comparing, in both the audit's line numbers and the edit.
+- A text equal in two fields of one minified line (or in two commands on one line) was skipped as ambiguous; the first field-matched hit is now taken, in document order.
+- `splitlines` cut at a raw U+2028 or U+0085 inside a text, so the text could not be edited and later line numbers drifted; both modules now cut at line feeds only.
+- A new `package.nls.json` for a CRLF manifest was LF; it now takes the manifest's line ending.
+- Tool parameters got long keys (`...inputSchema.properties.file.description`); they now follow the extension's own `tool.<tool>.param.<name>`.
+- The audit ignored `displayName` and `userDescription` (languageModelTools, customEditors); both are now named.
+
+### Write gate (apply path)
+
+`projconf manifest-text --apply` writes only when: the folder is a registered project with approval recorded (the same flag Allow Changes sets and Save to Project reads); the folder itself is not protected (`target_paths.is_protected`; saropa_lints and its subfolders report protected); every file to write resolves inside the project folder. It refuses with `projconf.refused.protected` or `projconf.refused.not_approved`. With `--expect DIGEST`, a plan that differs from the preview is refused (`changed`). Differences from Save: it does not check that the project's settings file is readable; it checks protection on the folder, not on each written path; `--expect` is optional, so an apply without it writes the current plan. A preview never refuses and writes nothing.
+
+### Tests
+
+`D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_manifest_text.py hub/tests/test_configcheck_manifest.py` in `scripts/.shared`: 22 passed (6 new in `RealShapeTests`; one existing key assertion updated for the shared category key). No translation, model or Ollama call; the owner go-ahead variable was not set.

@@ -28,6 +28,9 @@ _REFERENCE = re.compile(r"^%[^%]+%$")
 _TEXT_FIELDS = frozenset({
     "title", "shortTitle", "contextualTitle", "category", "label", "contents", "placeholder",
     "description", "markdownDescription", "deprecationMessage", "markdownDeprecationMessage",
+    # languageModelTools / customEditors: VS Code resolves %key% in both and draws them in the UI; a
+    # literal one was invisible to this rule while an extension's own manifest localizes them.
+    "displayName", "userDescription",
 })
 # Fields holding a list of such strings.
 _LIST_FIELDS = frozenset({"enumDescriptions", "markdownEnumDescriptions", "enumItemLabels"})
@@ -94,13 +97,38 @@ def _strings(node: object, where: str, in_views: bool, trail: tuple = ()) -> Ite
             yield from _strings(value, here, in_views or (where == "contributes" and key == "views"), (*trail, key))
 
 
+# One JSON string token, escapes included. Strings never span lines, so a line scanned from its start tokenizes exactly.
+STRING_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def decode_token(token: str) -> str | None:
+    """The text a JSON string token stands for, whatever escaping it uses; None when it is not valid."""
+    try:
+        value = json.loads(token)
+    except ValueError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def split_lines(text: str) -> list[str]:
+    """*text* cut at line feeds only, line endings kept.
+
+    ``str.splitlines`` also cuts at U+2028, U+0085 and form feeds, which JSON allows raw inside a string:
+    a text holding one was torn over two "lines", could never be found or edited, and shifted every
+    later line number away from the editor's.
+    """
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
+
+
 def _line_of(lines: list[str], value: str, used: set[int]) -> int | None:
-    """First unused 1-based line holding *value* as JSON writes it; None when it is escaped differently."""
-    # Both escaping styles: editors write non-ASCII raw, some tools write \\uXXXX.
-    forms = (json.dumps(value, ensure_ascii=False), json.dumps(value))
+    """First unused 1-based line holding the string *value* in any JSON escaping; None when no line does."""
     for number, line in enumerate(lines, start=1):
         # "used" keeps two equal strings from citing the same line.
-        if number not in used and any(form in line for form in forms):
+        if number in used:
+            continue
+        # Decoded, not compared as text: a manifest may write é, \/ or raw characters for one string
+        # (the old fixed two spellings missed uppercase hex, escaped slashes and ').
+        if any(decode_token(m.group()) == value for m in STRING_TOKEN.finditer(line)):
             used.add(number)
             return number
     return None
@@ -113,7 +141,7 @@ def literals(text: str, data: dict) -> list[tuple[str, str, int | None, tuple]]:
     (``hub.project_config.manifest_text``) always agree on which strings
     are literal and which line each one sits on.
     """
-    lines = text.splitlines()
+    lines = split_lines(text)
     # "used" keeps two equal strings from citing the same line.
     used: set[int] = set()
     return [(where, value, _line_of(lines, value, used), trail)
