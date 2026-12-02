@@ -232,10 +232,17 @@ body.vscode-high-contrast {
   --accent-hover: var(--vscode-button-hoverBackground, Highlight);
   --accent-border: var(--vscode-button-border, transparent);
 
-  /* Secondary buttons: every button that is not the tab's primary. */
+  /* Secondary button: grey, for the non-primary action of a pair (Cancel, Dismiss; style guide 5.2). */
   --button2-bg: var(--vscode-button-secondaryBackground, ButtonFace);
   --button2-fg: var(--vscode-button-secondaryForeground, ButtonText);
   --button2-hover: var(--vscode-button-secondaryHoverBackground, ButtonFace);
+
+  /* List-like controls use VS Code's own list and option tokens, never the button fill (style guide 5.2). */
+  --list-active-bg: var(--vscode-list-activeSelectionBackground, Highlight);
+  --list-active-fg: var(--vscode-list-activeSelectionForeground, HighlightText);
+  --toggle-on-bg: var(--vscode-inputOption-activeBackground, Highlight);
+  --toggle-on-border: var(--vscode-inputOption-activeBorder, Highlight);
+  --toggle-on-fg: var(--vscode-inputOption-activeForeground, HighlightText);
 
   /* Surfaces and text. */
   --screen-bg: var(--vscode-editor-background, Canvas);

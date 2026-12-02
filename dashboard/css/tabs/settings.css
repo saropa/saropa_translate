@@ -82,20 +82,8 @@
  */
 .set-search-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .set-jump-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.set-jump-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 2px 8px;
-  font: inherit;
-  color: var(--screen-fg);
-  background: transparent;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  cursor: pointer;
-}
-.set-jump-button:hover { background: var(--screen-hover); }
+/* A jump button is an action: a plain .btn (blue, style guide 5.2) with no look of its own. */
+.set-jump-button { gap: 4px; }
 .set-jump-button:focus-visible, .set-switch:focus-visible, .set-info:focus-visible {
   outline: 1px solid var(--screen-focus);
   outline-offset: 1px;

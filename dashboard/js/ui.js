@@ -138,10 +138,14 @@
     return el("label", { class: "field" }, [el("span", { text: label }), box]);
   }
 
-  /** A button; kind "primary" or "danger" picks the style. */
+  /**
+   * A button with one of the three shared looks (style guide 5.2, css/buttons.css): the blue default, "primary"
+   * (blue plus the marker class), "secondary" (grey, for Cancel, Reject and every other non-forward choice) or
+   * "link" (text only, for an inline Show details). Any other kind (the old "danger") is the blue default.
+   */
   function button(text, onClick, kind) {
-    return el("button", { type: "button", class: "btn" + (kind ? " btn-" + kind : ""), text: text,
-      on: { click: onClick } });
+    const look = kind === "primary" ? " btn-primary" : kind === "secondary" ? " btn-secondary" : kind === "link" ? " btn-link" : "";
+    return el("button", { type: "button", class: "btn" + look, text: text, on: { click: onClick } });
   }
 
   /** An outcome line shown after every click (UI rule: every click gives a visible outcome). */

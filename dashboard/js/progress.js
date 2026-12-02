@@ -275,7 +275,7 @@
         const key = svg("svg", { width: 18, height: 12, "aria-hidden": "true" }, pressed
           ? [svg("line", { x1: 0, y1: 6, x2: 18, y2: 6, class: names("progress-line", "series-" + SLOTS[slot]) }), marker(slot, 9, 6)]
           : [svg("line", { x1: 0, y1: 6, x2: 18, y2: 6, class: "progress-grid" })]);
-        const button = el("button", { type: "button", class: "progress-key", "aria-pressed": String(pressed),
+        const button = el("button", { type: "button", class: names("pick", "progress-key", pressed && "is-on"), "aria-pressed": String(pressed),
           dataset: { locale: loc } }, [key, el("span", { text: nameOf(loc) })]);
         button.disabled = !pressed && full;
         button.addEventListener("click", function () {

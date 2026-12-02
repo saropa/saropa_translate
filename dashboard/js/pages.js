@@ -451,7 +451,7 @@
             matched: preview.matched, blocked: preview.skipped_blocked })),
           preview.needs_reason ? el("label", { class: "field" }, [el("span", { text: t("levels.reason") }), reason]) : null,
           preview.affected ? confirm : ui.outcome("info", t("levels.nothing")),
-          ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); })
+          ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary")
         ].filter(Boolean));
       }, function (err) { result.replaceChildren(failed(err)); });
     }
@@ -643,7 +643,7 @@
         }
         list.forEach(function (action) {
           actions.appendChild(ui.button(t("keys.action." + action), function () { keyAction(layer, k, action, holder); },
-            action === "delete" ? "danger" : null));
+            action === "delete" ? "secondary" : null));
         });
       }
       drawActions(k.actions);
@@ -674,8 +674,8 @@
             if (row.showStatus) { row.showStatus((res && res.status) || "absent"); }
             holder.replaceChildren(ui.outcome("ok", t("keys.deleted", { engine: row.engine })));
           }, function (err) { holder.replaceChildren(failed(err)); });
-        }, "danger"),
-        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+        }),  // blue default: the confirm step is the forward action; "danger" has no look (style guide 5.2)
+        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
       return;
     }
     const input = el("input", { type: "password", class: "input", autocomplete: "new-password", spellcheck: "false",
@@ -805,7 +805,7 @@
       }
       const buttons = el("div", { class: "actions" }, [
         ui.button(t("proposals.approve"), function () { decide("proposals.approve"); }, "primary"),
-        ui.button(t("proposals.reject"), function () { decide("proposals.reject"); })
+        ui.button(t("proposals.reject"), function () { decide("proposals.reject"); }, "secondary")
       ]);
       return el("div", { class: "proposal" }, [el("p", { text: proposalLabel(p) }),
         el("p", { class: "muted", text: details.join(" - ") }), buttons, result]);
@@ -1008,7 +1008,7 @@
           }, function (err) { holder.replaceChildren(failed(err)); });
           // Secondary: several setup items can be previewed at once, so none claims the primary.
         }),
-        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
     }));
     return holder;
   }
@@ -1106,8 +1106,8 @@
                 .concat(sources.length ? [el("p", { class: "muted", text: t("keyscan.source_edits") }),
                   el("ul", { class: "list" }, sources.map(function (f) { return el("li", { text: f }); }))] : []));
             }, function (err) { holder.replaceChildren(failed(err)); });
-          }, "danger"),
-          ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+          }),  // blue default: the confirm step is the forward action; "danger" has no look (style guide 5.2)
+          ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }, "secondary"));
       }, function (err) { holder.replaceChildren(failed(err)); });
     });
     return el("div", null, [table, start, holder]);

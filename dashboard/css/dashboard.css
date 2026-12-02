@@ -247,27 +247,17 @@ textarea.input {
   font-size: 0.85rem;
 }
 
-.btn {
-  font: inherit;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  padding: 4px 12px;
-  cursor: pointer;
-  margin: 4px 8px 4px 0;
+/* Outside VS Code the standalone page has no --vscode-button-* variables: its blue button falls back to the page
+   palette instead of the system Highlight color. Inside VS Code the variables win, so the look is the theme's. */
+:root {
+  --accent: var(--vscode-button-background, var(--color-accent));
+  --accent-fg: var(--vscode-button-foreground, var(--color-accent-text));
+  --accent-hover: var(--vscode-button-hoverBackground, var(--color-accent));
 }
 
-.btn-primary {
-  background: var(--color-accent);
-  color: var(--color-accent-text);
-  border-color: var(--color-accent);
-}
-
-.btn-danger {
-  color: var(--color-bad);
-  border-color: var(--color-bad);
-}
+/* The three button looks come from css/buttons.css, the same copy the screens use (style guide 5.2). The
+   standalone page only adds spacing between buttons; it sets no color, fill or border. */
+.btn { margin: 4px 8px 4px 0; }
 
 .outcome {
   margin: 6px 0;

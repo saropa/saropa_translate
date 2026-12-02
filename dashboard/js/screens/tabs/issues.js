@@ -225,7 +225,7 @@
       slots.search = el("input", { type: "search", class: "is-input is-search", placeholder: t("issues.filter.search"),
         "aria-label": t("issues.filter.search") });
       slots.search.addEventListener("input", function () { view.search = slots.search.value; draw(); });
-      slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "link", onClick: clearFilters });
+      slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", busyOnClick: false, onClick: clearFilters });
       const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
       slots.listCard = el("section", { class: "is-card", "aria-label": t("issues.list.title") }, [
         el("h3", { class: "is-title", text: t("issues.list.title") }), slots.chips.node, tools, slots.list.node]);
@@ -459,7 +459,7 @@
     function rowNode(row) {
       const picked = row.number === state.selected;
       const title = titleOf(row);
-      const button = el("button", { type: "button", class: kit.names("is-row", picked && "is-picked"),
+      const button = el("button", { type: "button", class: kit.names("list-btn", "is-row", picked && "is-picked"),
         "aria-current": picked ? "true" : null, "aria-label": t("issues.row.aria", { number: kit.number(row.number), title: title }),
         dataset: { number: String(row.number) } }, [
         rowIcon(row),
@@ -537,7 +537,7 @@
         delete reasons[d.number];
       }
       const ignore = d.canIgnore && !asking && ignoring === null ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
-        kind: "link", disabled: busy, busyOnClick: false, onClick: function () { ignoring = d.number; draw(); } }) : null;
+        kind: "secondary", disabled: busy, busyOnClick: false, onClick: function () { ignoring = d.number; draw(); } }) : null;
       const unignore = d.canUnignore ? kit.button({ label: t("issues.action.unignore"), icon: "debug-restart", disabled: busy,
         onClick: function () { ctx.op("unignore", { number: d.number }); } }) : null;
       return [
@@ -583,7 +583,7 @@
       const send = kit.button({ label: t("issues.ignore.send"), icon: "circle-slash", kind: "secondary", disabled: busy, onClick: function () {
         ctx.op("ignore", { number: d.number, reason: input.value });
       } });
-      const cancel = kit.button({ label: t("issues.ignore.cancel"), kind: "link", busyOnClick: false, onClick: function () {
+      const cancel = kit.button({ label: t("issues.ignore.cancel"), kind: "secondary", busyOnClick: false, onClick: function () {
         // Cancel closes the field and forgets what was typed; nothing was sent.
         ignoring = null;
         delete reasons[d.number];
@@ -598,7 +598,7 @@
       const list = d.samples.length ? el("ul", { class: "is-list" }, d.samples.map(function (s) {
         return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: s.label }),
           s.id ? el("code", { class: "kit-muted is-id", text: s.id }) : null,
-          s.ref ? kit.button({ label: t("issues.examples.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
+          s.ref ? kit.button({ label: t("issues.examples.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } }) : null]);
       })) : el("p", { class: "kit-muted", text: t("issues.examples.none") });
       const more = d.count > d.samples.length && d.samples.length ? el("p", { class: "kit-muted",
@@ -719,7 +719,7 @@
           qa.scope === "all" ? el("span", { class: "kit-muted", text: r.project }) : null,
           el("span", { class: "is-tag", text: t("issues.dev.state." + (r.qa === "closed" || r.qa === "reopened" ? r.qa : "open")) }),
           kit.status({ level: levelOfReport(r), compact: true, word: t("issues.dev.tool." + (REPORT_LEVELS[r.tool] ? r.tool : "no_check")) }).node,
-          kit.button({ label: t("issues.dev.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
+          kit.button({ label: t("issues.dev.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(r.ref); } })]);
       }));
       return kit.fold({ id: "issues.dev", title: qa.scope === "all" ? t("issues.dev.title_all") : t("issues.dev.title"),

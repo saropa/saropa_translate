@@ -235,7 +235,7 @@
       p.hint = el("p", { class: "kit-muted review-chip-hint" });
       p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
       p.emptyText = el("p");
-      p.emptyLink = kit.button({ label: "", kind: "link", onClick: function () {
+      p.emptyLink = kit.button({ label: "", kind: "secondary", busyOnClick: false, onClick: function () {
         const next = state && state.defaultChip;
         if (next) {
           chip = next;
@@ -249,12 +249,12 @@
         foldId: "review", onSelect: function () { drawActions(); } });
       p.more = el("div", { class: "review-more" });
       // Every project: the whole group at once, for the changes that are not the primary button.
-      p.allEnglish = kit.button({ label: "", kind: "link", icon: "discard", onClick: function () { act("useEnglish", [], { from: "more" }); } });
-      p.allApprove = kit.button({ label: "", kind: "link", icon: "check", onClick: function () { act("approve", [], { from: "more" }); } });
-      p.mark = kit.button({ label: "", kind: "link", icon: "history", onClick: function () { ctx.op("markChanged", null); } });
-      p.importBtn = kit.button({ label: t("review.more.import"), kind: "link", icon: "cloud-download",
+      p.allEnglish = kit.button({ label: "", kind: "secondary", busyOnClick: false, icon: "discard", onClick: function () { act("useEnglish", [], { from: "more" }); } });
+      p.allApprove = kit.button({ label: "", kind: "secondary", busyOnClick: false, icon: "check", onClick: function () { act("approve", [], { from: "more" }); } });
+      p.mark = kit.button({ label: "", kind: "secondary", busyOnClick: false, icon: "history", onClick: function () { ctx.op("markChanged", null); } });
+      p.importBtn = kit.button({ label: t("review.more.import"), kind: "secondary", busyOnClick: false, icon: "cloud-download",
         onClick: function () { ctx.op("import", null); } });
-      p.exportBtn = kit.button({ label: t("review.more.export"), kind: "link", icon: "export",
+      p.exportBtn = kit.button({ label: t("review.more.export"), kind: "secondary", busyOnClick: false, icon: "export",
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // The rarer actions below the list are secondary: one closed section.
@@ -356,7 +356,7 @@
         say("problem", r.error);
         // Style guide 7.11: a red read failure carries the act that clears it. `true` forces the read
         // even though the filters are unchanged (askPast skips a repeat of the same question otherwise).
-        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "link", onClick: function () { askPast(true); } }));
+        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "action", busyOnClick: false, onClick: function () { askPast(true); } }));
       }
       else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
       p.pastList.replaceChildren();
@@ -444,7 +444,7 @@
       } else if (r.error) {
         say("problem", r.error);
         // The red failure carries its fix: read the same backup again (7.11).
-        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "link", onClick: function () {
+        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "action", busyOnClick: false, onClick: function () {
           restoreAsked = r.run;
           ctx.op("restoreOpen", { run: r.run });
         } }));
@@ -586,7 +586,7 @@
       p.nSince.addEventListener("change", function () { send("since", p.nSince.value); });
       p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
       p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
-      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "link", onClick: function () { send("clear", true); } });
+      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", busyOnClick: false, onClick: function () { send("clear", true); } });
       p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
         el("p", { class: "kit-muted", text: t("review.narrow.body") }),
         el("div", { class: "review-narrow-row" }, [p.nFinding.node, p.nChanged.node]),
@@ -644,7 +644,7 @@
       }
       kit.statusFrame(p.notice, n.tone);
       kit.append(p.notice, [kit.status({ level: n.tone }).node, el("span", { class: "review-notice-text", text: n.text }),
-        n.ref ? kit.button({ label: n.refLabel || t("review.notice.open"), kind: "link", icon: "go-to-file",
+        n.ref ? kit.button({ label: n.refLabel || t("review.notice.open"), kind: "secondary", busyOnClick: false, icon: "go-to-file",
           onClick: function () { ctx.openRef(n.ref); } }) : null,
         kit.iconButton("close", t("review.notice.dismiss"), function () { ctx.op("dismissNotice", null); })]);
     }
@@ -932,7 +932,7 @@
         // Where the change lands: the tool keeps it until Save to Project writes it into the project.
         el("p", { class: "kit-muted", text: t("review.bar.copy") }),
         el("div", { class: "kit-actions" }, [kit.button({ label: t("review.glossary.save"), icon: "book", onClick: send }),
-          kit.button({ label: t("review.edit.cancel"), kind: "link", onClick: cancel })])]);
+          kit.button({ label: t("review.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: cancel })])]);
       bar.node.addEventListener("keydown", function (event) {
         // Escape leaves the bar without saving; Enter in a box sends, as in a one-line form.
         if (event.key === "Escape") { cancel(); }
@@ -977,7 +977,7 @@
       check();
       kit.nextFrame(function () { box.focus(); });
       return el("div", { class: "review-edit" }, [box, warn,
-        el("div", { class: "kit-actions" }, [save, kit.button({ label: t("review.edit.cancel"), kind: "link", onClick: cancel })])]);
+        el("div", { class: "kit-actions" }, [save, kit.button({ label: t("review.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: cancel })])]);
     }
 
     /** One row's content: flag, made by, English, the translation (old and new when redone), the ID. */
@@ -1014,7 +1014,7 @@
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           // The change waits in the tool's copy until saved: the button that saves is in the line.
-          kit.button({ label: t("review.note.save"), kind: "link", busyOnClick: false,
+          kit.button({ label: t("review.note.save"), kind: "action", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and notice appear here, under the button that was clicked.

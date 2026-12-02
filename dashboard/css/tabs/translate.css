@@ -89,16 +89,7 @@
 .translate-setting-picks { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .translate-setting-picks .set-label { display: inline-flex; align-items: center; gap: 4px; }
 .translate-segments { display: inline-flex; flex-wrap: wrap; gap: 0; }
-.translate-segment {
-  min-height: 24px;
-  padding: 2px 10px;
-  font: inherit;
-  color: var(--screen-fg);
-  background: transparent;
-  border: 1px solid var(--screen-border);
-  cursor: pointer;
-}
+/* A segment is a .pick (native toggle look, style guide 5.2); the pressed one is .is-on. Only the joined-edge
+   layout is set here: square corners and one shared edge between neighbors. */
+.translate-segment { border-radius: 0; }
 .translate-segment + .translate-segment { border-left: 0; }
-.translate-segment.is-on { color: var(--accent-fg); background: var(--accent); border-color: var(--accent-border); }
-.translate-segment:disabled { cursor: default; opacity: 0.6; }
-.translate-segment:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }

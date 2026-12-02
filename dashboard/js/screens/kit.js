@@ -327,8 +327,11 @@
   }
 
   /**
-   * A VS Code button. spec: {label, onClick, kind: "primary"|"secondary"|"link", icon, title,
-   * disabled, busyOnClick (default true for primary and secondary)}. The click shows a busy look at
+   * A VS Code button. spec: {label, onClick, kind: "primary"|"action"|"secondary"|"link", icon, title,
+   * disabled, busyOnClick (default true for every kind except link)}. Looks (style guide 5.2): primary and
+   * action are the blue button (primary also carries the per-tab marker, action does not); secondary is the
+   * grey button for every other standalone choice (Cancel, Dismiss, Back); link is text only, for an inline
+   * Show details / Learn more. The click shows a busy look at
    * once (style guide 7.9: a visible change within 100 ms); clearBusy() or the tab's next state ends it.
    */
   function button(spec) {
@@ -336,7 +339,11 @@
     const kind = s.kind || "secondary";
     const node = el("button", {
       type: "button",
-      class: names("btn", "btn-" + kind),
+      // Four kinds, three looks (style guide 5.2). "primary" is the blue .btn plus the marker class the host
+      // counts per tab; "action" is the same blue .btn WITHOUT the marker (the one forward step of a card
+      // whose tab already has its marked primary, so the per-tab count stays truthful); "secondary" is the
+      // ONE grey look; "link" is the text-only .btn-link (no fill, no edge, the theme's link color).
+      class: names("btn", kind === "primary" && "btn-primary", kind === "secondary" && "btn-secondary", kind === "link" && "btn-link"),
       title: s.title || null,
       "aria-label": s.ariaLabel || null
     }, [s.icon ? icon(s.icon) : null, el("span", { class: "btn-label", text: s.label })]);
@@ -365,7 +372,8 @@
   /** A quiet toolbar icon button (Refresh, Dismiss): the label is its accessible name and tooltip. */
   function iconButton(name, label, onClick, options) {
     const o = options || {};
-    const node = el("button", { type: "button", class: names("icon-btn", o.class), title: label, "aria-label": label },
+    // An icon-only action button is the blue .btn, sized to its icon by .is-icon.
+    const node = el("button", { type: "button", class: names("btn", "is-icon", o.class), title: label, "aria-label": label },
       icon(name));
     node.addEventListener("click", function (event) {
       if (typeof onClick === "function") {
@@ -425,7 +433,7 @@
     function make(item) {
       const counter = count(item.count);
       const name = el("span", { class: "kit-chip-label" });
-      const chip = el("button", { type: "button", class: "kit-chip", dataset: { id: item.id } },
+      const chip = el("button", { type: "button", class: "pick kit-chip", dataset: { id: item.id } },
         [item.tone ? icon(toneIcon(item.tone), { tone: item.tone }) : null, name, counter.node]);
       chip.addEventListener("click", function () {
         if (typeof s.onSelect === "function") {
@@ -477,7 +485,7 @@
     function update(items) {
       node.replaceChildren();
       (items || []).forEach(function (item) {
-        const remove = el("button", { type: "button", class: "kit-filter-remove", title: t("kit.chip.remove", { label: item.label }),
+        const remove = el("button", { type: "button", class: "list-btn kit-filter-remove", title: t("kit.chip.remove", { label: item.label }),
           "aria-label": t("kit.chip.remove", { label: item.label }) }, icon("close"));
         remove.addEventListener("click", function () {
           // The chip fades at once, so the click is seen before the extension answers.
@@ -688,7 +696,7 @@
     function makeGroup(group) {
       const g = { id: group.id, rowIds: [] };
       g.title = el("span", { class: "kit-group-title" });
-      g.toggle = el("button", { type: "button", class: "kit-group-toggle", "aria-expanded": "true" },
+      g.toggle = el("button", { type: "button", class: "list-btn kit-group-toggle", "aria-expanded": "true" },
         [icon("chevron-down", { class: "kit-chevron" }), g.title]);
       g.counter = count(group.count);
       g.status = status({});
@@ -1010,7 +1018,7 @@
       : (neutral ? icon("info") : icon("warning", { tone: "warn" })));
     const note = el("span", { class: names("kit-note", "kit-note-" + tone), role: bad ? "alert" : "status" }, [
       mark, el("span", { class: "kit-note-text", text: o.line || "" }),
-      o.logRef && s.onOpenLog ? button({ label: s.openLog || "", kind: "link", icon: "go-to-file", busyOnClick: false,
+      o.logRef && s.onOpenLog ? button({ label: s.openLog || "", kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { s.onOpenLog(o.logRef); } }) : null,
       s.dismiss ? iconButton("close", s.dismiss.label, s.dismiss.onClick) : null]);
     // The css fade does not run under reduced motion, so a green note also removes itself after the
@@ -1443,7 +1451,10 @@
       return el("div", { class: "kit-approval" }, [
         // A plain icon, not a bordered pill: the card already carries its own status edge (one signal).
         el("p", { class: "kit-approval-text" }, [icon("pass", { tone: "ok" }), el("span", { text: t("kit.approval.allowed") })]),
-        button({ label: sw.busy ? t("kit.approval.disallowing") : t("kit.approval.disallow"), kind: "secondary", disabled: waiting,
+        // Owner ruling: Stop Allowing Changes is a real action and stays blue. "action" is the blue .btn
+        // with no primary marker, so the tab's one-primary count is unchanged (it was a "link" kind that
+        // only looked blue by accident; link is now the text-only look).
+        button({ label: sw.busy ? t("kit.approval.disallowing") : t("kit.approval.disallow"), kind: "action", disabled: waiting,
           onClick: function (event) { switchClick(event, sw, s); } })
       ]);
     }
@@ -1458,7 +1469,7 @@
       el("p", { class: "kit-approval-text" }, [needed ? icon("warning", { tone: "warn" }) : icon("info"),
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
       // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
-      needed ? button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
+      needed ? button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "action" : "primary",  // Allow Changes is always blue (owner ruling); only the primary marker varies
         disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
     ]);
   }
@@ -1528,7 +1539,7 @@
   function empty(text, action) {
     return el("div", { class: "kit-empty", role: "status" }, [
       el("p", { text: text }),
-      action ? button({ label: action.label, kind: "link", onClick: action.onClick }) : null
+      action ? button({ label: action.label, kind: "secondary", busyOnClick: false, onClick: action.onClick }) : null
     ]);
   }
 

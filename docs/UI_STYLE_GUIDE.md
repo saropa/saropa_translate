@@ -192,9 +192,38 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
 
 ### 5.2 Controls
 
-- Buttons: VS Code primary (`--vscode-button-*`) for the one primary action; secondary
-  (`--vscode-button-secondary*`) for the rest; text links for tertiary actions. Height 26 px, padding
-  4 px 14 px, radius 2 px, as VS Code's own.
+- Buttons have three looks, each from ONE shared rule in `dashboard/css/buttons.css`, loaded by the screens AND
+  the standalone dashboard page (no second copy anywhere; inside VS Code the colors are the `--vscode-button-*`
+  variables through `tokens.css`):
+  - Primary (`.btn`, blue): the one action that moves the task forward, one per card or prompt: Save, Run,
+    Install, Allow Changes, Stop Allowing Changes on a project row, Start, the Settings jump buttons and
+    icon-only action buttons (`.btn.is-icon`, with an `aria-label` and tooltip). `--accent`
+    (`--vscode-button-background`), `--accent-fg`, hover `--accent-hover`, focus ring `--vscode-focusBorder`,
+    disabled at reduced opacity. Destructive actions use it too and are guarded by their inline confirmation
+    (7.x), not by color. Code: kit kind `primary` (adds the `.btn-primary` marker the host counts, one per tab)
+    or kind `action` (the same blue, no marker, for a card's forward step on a tab that already has its
+    marked primary). A card with two blue actions makes the lesser one secondary.
+  - Secondary (`.btn-secondary`, gray): every other standalone choice: Cancel, Dismiss, Back, Skip, Keep, Open
+    log, Clear, Undo. `--vscode-button-secondaryBackground`, `-secondaryForeground`,
+    `-secondaryHoverBackground`; kit kind `secondary` (the default). Cancel, Dismiss, Back, Skip and Keep are
+    always this look; a test fails otherwise.
+  - Link (`.btn-link`, text only): ONLY an inline Show details / Show more / Learn more toggle inside a
+    sentence or row. No fill, no edge, `--vscode-textLink-foreground` (hover `-activeForeground`, underlined);
+    kit kind `link`. Never a standalone choice: a link-kind button whose label is not a show/hide or
+    more/fewer toggle fails the guard test. There is no outlined or ghost button.
+  - List-like and selection controls are NOT buttons: they use VS Code's native list and option tokens and
+    never the blue fill. A toggle-like choice (filter chip, Translate segment, progress legend key) is
+    `.pick`: transparent with `--vscode-input-border` when off, `--vscode-inputOption-activeBackground`,
+    `-activeBorder` and `-activeForeground` when on (`aria-pressed` or `aria-current` stays). A list item
+    (issue row, group disclosure toggle, filter remove x) is `.list-btn`: transparent, hover
+    `--vscode-list-hoverBackground`, picked `--vscode-list-activeSelectionBackground` and
+    `-activeSelectionForeground`, focus `--vscode-focusBorder`. A clickable progress ring has no chrome at
+    all: transparent, native focus ring only.
+  - Classes such as `.kit-chip` or `.is-row` only lay a control out; they never set background, color or
+    border. Tabs (`role` tab), switches, menu items and plain text links (`<a href>`) keep their own native
+    look. `style.guards.test.ts` fails on a fourth look in any stylesheet, a second rule for one look, a raw
+    color, or a `<button>` on the wrong base class. Action height 26 px, padding 4 px 14 px, radius 2 px, as
+    VS Code's own.
 - Inputs, selects and checkboxes: `--vscode-input-*`, `--vscode-dropdown-*`, `--vscode-checkbox-*`.
 - Focus: `--vscode-focusBorder`, 1 px outline, always visible, never removed.
 - Tabs: VS Code panel-tab look (`--vscode-panelTitle-*`), count in a badge

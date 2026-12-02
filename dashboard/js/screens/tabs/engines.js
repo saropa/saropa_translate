@@ -138,7 +138,7 @@
       asking ? null : el("div", { class: "kit-actions" }, [
         o.run ? actionButton(ctx, view, o.run) : null,
         o.url ? pageLink(ctx, "engines.action.get_ollama", o.url) : null,
-        actionButton(ctx, view, o.recheck, "link")
+        actionButton(ctx, view, o.recheck)
       ])
     ]);
   }
@@ -390,7 +390,7 @@
       // While the card's confirmation is open the question takes the buttons' place (in the slot below).
       asking ? null : el("div", { class: "kit-actions" }, [
         actionButton(ctx, view, card.step),
-        kit.button({ label: ctx.t("engines.action.not_now"), kind: "link", busyOnClick: false,
+        kit.button({ label: ctx.t("engines.action.not_now"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("notNow", { tag: card.suggested.tag }); } })
       ]),
       slot("upgrade")
@@ -407,7 +407,7 @@
     const actions = [];
     // The view is passed so actionButton can tell whether a step is the tab's primary (neither is).
     if (c.undo) { actions.push(actionButton(ctx, view, c.undo)); }
-    actions.push(actionButton(ctx, view, c.dismiss, "link"));
+    actions.push(actionButton(ctx, view, c.dismiss));
     const node = el("div", { class: "engines-default-changed" }, [
       el("p", { role: "status", text: ctx.t("engines.default_changed", { version: c.version }) }),
       el("div", { class: "kit-actions" }, actions)
@@ -450,10 +450,10 @@
       ctx.op("keySet", { engine: engine, key: value });
     } });
     const form = el("div", { class: "engines-key", hidden: true }, [input, store]);
-    const open = kit.button({ label: ctx.t("engines.action.key_open"), kind: "link", busyOnClick: false,
+    const open = kit.button({ label: ctx.t("engines.action.key_open"), kind: "secondary", busyOnClick: false,
       onClick: function () { form.hidden = !form.hidden; if (!form.hidden) { input.focus(); } } });
     return el("div", { class: "engines-key-actions" }, [
-      el("div", { class: "kit-actions" }, [open, row.key.canDelete ? kit.button({ label: ctx.t("engines.action.key_delete"), kind: "link",
+      el("div", { class: "kit-actions" }, [open, row.key.canDelete ? kit.button({ label: ctx.t("engines.action.key_delete"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.op("keyDelete", { engine: engine }); } }) : null]),
       form]);
   }
@@ -474,7 +474,7 @@
       // The folder is named once, here; the picker only stores a path.
       row.folder ? el("span", { class: "engines-small engines-engine-folder", text: ctx.t("engines.engine.folder", { path: row.folder }) }) : null,
       row.devOnly ? el("span", { class: "engines-small", text: ctx.t("engines.engine.dev_only") }) : null,
-      row.pickFolder ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.nllb_folder"), kind: "link",
+      row.pickFolder ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.nllb_folder"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.op("nllbFolder", {}); } })]) : null,
       // Fix: the result of Set Model Folder was only a colored edge, so color alone carried the status.
       // The level's icon now stands before the words (the edge, the icon and the line say it together).
@@ -484,7 +484,7 @@
       row.key ? keyControls(ctx, row) : null,
       // Inline actions of the row besides the folder picker (a legacy engine: hide it); each ends in a visible redraw.
       row.actions && row.actions.length ? el("div", { class: "kit-actions" }, row.actions.map(function (a) {
-        return kit.button({ label: ctx.t(a.label), kind: "link", onClick: function () { ctx.op(a.op, a.args || null); } });
+        return kit.button({ label: ctx.t(a.label), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(a.op, a.args || null); } });
       })) : null
     ]);
   }
@@ -867,7 +867,7 @@
       b.busy ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t(b.busy === "scanning" ? "engines.blobs.scanning" : "engines.blobs.working") })]) : null])];
     if (b.outcome) {
       children.push(el("p", { class: "engines-blobs-outcome", role: b.outcome.ok ? "status" : "alert" }, [el("span", { text: b.outcome.text }),
-        b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(b.outcome.logRef); } }) : null]));
     }
     // Undo Move sits right under the Move's verdict, in this same card: one secondary button that confirms in place
@@ -1087,7 +1087,7 @@
       const use = kit.button({ label: ctx.t("engines.picker.use", { version: picker.version }), onClick: function () {
         ctx.op("useForLanguage", { tag: picker.tag, locale: select.value });
       } });
-      const back = kit.button({ label: ctx.t("engines.picker.default"), kind: "link", onClick: function () {
+      const back = kit.button({ label: ctx.t("engines.picker.default"), kind: "secondary", busyOnClick: false, onClick: function () {
         ctx.op("defaultForLanguage", { locale: select.value });
       } });
       const close = kit.iconButton("close", ctx.t("engines.picker.close"), function () { picker = null; drawPicker(ctx); });
@@ -1182,7 +1182,7 @@
       redraw("hiddenEngines", view.hiddenEngines && view.hiddenEngines.length ? view.hiddenEngines : null, function (list) {
         return el("div", { class: "engines-hidden" }, [el("span", { class: "kit-muted", text: ctx.t("engines.engine.hidden_title") }),
           el("div", { class: "kit-actions" }, list.map(function (h) {
-            return kit.button({ label: ctx.t(h.show.label, { name: h.name }), kind: "link", onClick: function () { ctx.op(h.show.op, h.show.args || null); } });
+            return kit.button({ label: ctx.t(h.show.label, { name: h.name }), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(h.show.op, h.show.args || null); } });
           }))]);
       });
       redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
@@ -1264,7 +1264,7 @@
         };
         return el("p", { class: "engines-online" }, [kit.icon("globe"),
           o.state === "checked" ? kit.relTime(o.at, "engines.online.checked") : el("span", { text: words[o.state] || "" }),
-          o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "link", onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
+          o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
       });
       if (picker) { drawPicker(ctx); }
       // Fix: the question was placed before the settings card existed, so a widening switch's question found no

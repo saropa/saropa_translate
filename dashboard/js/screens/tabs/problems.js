@@ -374,7 +374,7 @@
           detail: tp("problems.head.clean_detail", totals.languages || 0) }));
         // "Nothing broken in German" links to the other languages (plan 7.5).
         if (view.locale) {
-          parts.head.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "link", onClick: function () {
+          parts.head.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "secondary", busyOnClick: false, onClick: function () {
             view.locale = null;
             draw();
           } }));
@@ -405,17 +405,17 @@
         lines.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
           kit.status({ level: kit.level(n.tone), compact: true }).node,
           el("span", { class: "pr-notice-text", text: n.text }),
-          n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "link", onClick: function () { ctx.op("undo"); } }) : null,
+          n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op("undo"); } }) : null,
           // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
           // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
           // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
-          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "link", busyOnClick: true,
+          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "action", busyOnClick: true,
             onClick: function (event) {
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
             } }) : null,
           // A failed approval change keeps its log reachable (the run bar is gone by now).
-          n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+          n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(n.logRef); } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
@@ -762,7 +762,7 @@
           row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null]);
       // The open issue this row belongs to in the tool's record: one link, so the history is one click away.
       if (row.issue) {
-        head.appendChild(mark(kit.button({ label: t("problems.row.issue", { number: kit.number(row.issue) }), kind: "link", icon: "issues",
+        head.appendChild(mark(kit.button({ label: t("problems.row.issue", { number: kit.number(row.issue) }), kind: "secondary", icon: "issues",
           ariaLabel: t("problems.row.issue_aria", { number: kit.number(row.issue), row: rowLabel(row) }), busyOnClick: false,
           onClick: function () { ctx.op("openIssue", { id: row.id }); } }), "issue"));
       }
@@ -803,7 +803,7 @@
       });
       // The first place of use is a link on the row; further places are in the menu.
       if (row.actions.indexOf("where") >= 0) {
-        buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "link", icon: "go-to-file",
+        buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "secondary", icon: "go-to-file",
           busyOnClick: false, onClick: function () { rowAction(row, "where"); } }), "where"));
       }
       const items = menuItems(row);
@@ -819,7 +819,7 @@
         el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row), barFor(row),
         // The change is only in the tool's copy of the project until saved: the button that saves sits in the line.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
-          kit.button({ label: t("problems.note.save"), kind: "link", busyOnClick: false,
+          kit.button({ label: t("problems.note.save"), kind: "action", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and result line appear here, under the button that was clicked.
@@ -880,7 +880,7 @@
       const next = el("p", { class: "pr-miss-next" }, [
         el("span", { text: t("problems.missing.next") }),
         // The recheck shows in the screen header (spinner and step); the button turns busy at once.
-        kit.button({ label: t("problems.missing.check_again"), kind: "link", icon: "refresh", busyOnClick: true,
+        kit.button({ label: t("problems.missing.check_again"), kind: "action", icon: "refresh", busyOnClick: true,
           onClick: function () { ctx.send({ type: "refresh" }); } })
       ]);
       const list = el("ul", { class: "pr-miss-langs", role: "list" }, langs.map(function (l, i) {
@@ -988,7 +988,7 @@
      * its menu. The language is said once by the line above, so the row never repeats it.
      */
     function missingRow(row) {
-      const edit = kit.button({ label: t("problems.button.edit"), kind: "link", icon: "edit", busyOnClick: false,
+      const edit = kit.button({ label: t("problems.button.edit"), kind: "secondary", icon: "edit", busyOnClick: false,
         ariaLabel: t("problems.button.aria", { action: t("problems.button.edit"), row: rowLabel(row) }),
         onClick: function () { rowAction(currentRow(row.id) || row, "edit"); } });
       edit.dataset.row = row.id;
@@ -1011,7 +1011,7 @@
         editorFor(row), pickerFor(row), barFor(row),
         // A project-list change went through: its green line, with the button that saves it.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
-          kit.button({ label: t("problems.note.save"), kind: "link", busyOnClick: false,
+          kit.button({ label: t("problems.note.save"), kind: "action", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok") : null,
         // A refused write says why in the row that asked.
         (state.errors || {})[row.id] ? el("p", { class: "pr-miss-error", role: "status", text: state.errors[row.id] }) : null,
@@ -1046,7 +1046,7 @@
         const save = kit.button({ label: t("problems.edit.save"), icon: "save", onClick: function () {
           ctx.op("edit", { id: row.id, value: editor.input.value });
         } });
-        const cancel = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+        const cancel = kit.button({ label: t("problems.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: function () {
           if (preview) { preview.destroy(); }
           delete editors[row.id];
           drawList();
@@ -1067,7 +1067,7 @@
     function pickerFor(row) {
       const picker = pickers[row.id];
       if (!picker) { return null; }
-      const close = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+      const close = kit.button({ label: t("problems.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: function () {
         delete pickers[row.id];
         drawList();
         // Keep a Word is opened from the menu, It's Fine from its own button.
@@ -1148,7 +1148,7 @@
       if (bar.node) { return bar.node; }
       const settings = state.settings || {};
       const lang = languageName(row.locale);
-      const close = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+      const close = kit.button({ label: t("problems.edit.cancel"), kind: "secondary", busyOnClick: false, onClick: function () {
         delete bars[row.id];
         drawList();
         // Allow This Difference has its own button; Add to Glossary is opened from the menu.
@@ -1271,7 +1271,7 @@
         return i === 0 ? kit.primary(spec[0], spec[2], { icon: spec[1] }) : kit.button({ label: spec[0], icon: spec[1], onClick: spec[2] });
       });
       kit.append(parts.actions, [el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) })].concat(buttons, [
-        kit.button({ label: t("problems.bulk.clear"), kind: "link", onClick: function () { parts.list.clear(); } })]));
+        kit.button({ label: t("problems.bulk.clear"), kind: "secondary", busyOnClick: false, onClick: function () { parts.list.clear(); } })]));
     }
 
     /** The tab is going away: close menus and previews. */
