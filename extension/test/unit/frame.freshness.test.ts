@@ -1,0 +1,124 @@
+/*
+ * The header's freshness words (dashboard/js/screens/frame.js paintFreshness).
+ *
+ * Why: the "Checking again" header flickered because every progress tick rebuilt it, restarting the
+ * spinner and replacing the time node. These tests pin the repair: an unchanged header shape keeps its
+ * nodes, only changed words are rewritten, and a changed shape rebuilds. They also pin that a new init
+ * (what a language or option change sends) builds a fresh frame, so no text outlives its language.
+ *
+ * Isolation (repo rule 2): only repository files are read; everything runs in the fake DOM.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD } from "./helpers";
+
+const NOW = new Date(2026, 11, 1, 14, 5, 0).getTime();
+const MIN = 60 * 1000;
+const CHECKED = new Date(NOW - 2 * MIN).toISOString();
+const TABS = [{ id: "overview", label: "Overview", count: null }];
+
+/** The kit's English catalog, as the extension sends it with init. */
+const kitStrings = (): Record<string, string> => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "kit.en.json"), "utf8"));
+
+/** One loaded Audit screen with a controllable frame. */
+function load(frame: object | null) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const holder = win.document.createElement("div");
+  holder.setAttribute("id", "screen");
+  win.document.body.appendChild(holder);
+  win.acquireVsCodeApi = () => ({ postMessage: () => undefined, getState: () => undefined, setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
+  win.advance(0);
+  const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
+  const init = (strings: Record<string, string>, f: object | null) =>
+    send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: f, dev: false, features: {}, strings });
+  init(kitStrings(), frame);
+  const fresh = () => holder.findAll((e) => e.classList.contains("screen-fresh"))[0];
+  // Scoped to the freshness node: other parts of the screen may draw spinners of their own.
+  const spinner = () => fresh().findAll((e) => e.classList.contains("kit-spinner"))[0];
+  const time = () => holder.findAll((e) => e.classList.contains("rel-time"))[0];
+  return { win, send, init, fresh, spinner, time };
+}
+
+/** A frame that is rechecking with the given step and counts. */
+const busy = (done: number, checkedAt: string | null = CHECKED) => ({ project: null, checkedAt, run: null, tabs: [],
+  rechecking: { label: "Reading German", done, total: 8 } });
+const idle = (checkedAt: string | null = CHECKED) => ({ project: null, checkedAt, rechecking: null, run: null, tabs: [] });
+
+describe("header freshness repaint (frame.js paintFreshness)", () => {
+  it("the first busy paint creates the spinner and the time node", () => {
+    const l = load(busy(1));
+    assert.ok(l.spinner(), "spinner drawn");
+    assert.ok(l.time(), "last check time drawn");
+    assert.equal(l.fresh().textContent, "Checking again: Reading German (1 of 8)Checked 2 min ago");
+  });
+
+  it("the same state again keeps both nodes (same identity, spinner not restarted)", () => {
+    const l = load(busy(1));
+    const spinner = l.spinner();
+    const time = l.time();
+    const words = spinner.parentNode!;
+    l.send({ type: "frame", frame: busy(1) });
+    assert.equal(l.spinner(), spinner, "the spinner node is the same one");
+    assert.equal(l.time(), time, "the time node is the same one");
+    assert.equal(spinner.parentNode, words, "the wrapper is the same one");
+  });
+
+  it("changed words update the text only, the nodes stay", () => {
+    const l = load(busy(1));
+    const spinner = l.spinner();
+    const time = l.time();
+    l.send({ type: "frame", frame: busy(5) });
+    assert.equal(l.fresh().textContent, "Checking again: Reading German (5 of 8)Checked 2 min ago");
+    assert.equal(l.spinner(), spinner);
+    assert.equal(l.time(), time);
+  });
+
+  it("busy to idle removes the spinner and keeps the checked time", () => {
+    const l = load(busy(1));
+    l.send({ type: "frame", frame: idle() });
+    assert.ok(!l.spinner(), "no spinner once idle");
+    assert.equal(l.fresh().textContent, "Checked 2 min ago");
+  });
+
+  it("a new check time rebuilds the time node (shape changed)", () => {
+    const l = load(idle());
+    const time = l.time();
+    l.send({ type: "frame", frame: idle(new Date(NOW - MIN).toISOString()) });
+    assert.notEqual(l.time(), time);
+    assert.equal(l.fresh().textContent, "Checked 1 min ago");
+  });
+
+  it("idle then busy draws the spinner again", () => {
+    const l = load(idle());
+    l.send({ type: "frame", frame: busy(2) });
+    assert.ok(l.spinner());
+    assert.equal(l.fresh().textContent, "Checking again: Reading German (2 of 8)Checked 2 min ago");
+  });
+
+  it("a missing frame or an empty one does not throw and says not checked", () => {
+    const l = load(null);
+    assert.equal(l.fresh().textContent, "Not checked yet");
+    assert.doesNotThrow(() => l.send({ type: "frame", frame: null }));
+    assert.doesNotThrow(() => l.send({ type: "frame", frame: {} }));
+    assert.equal(l.fresh().textContent, "Not checked yet");
+    assert.doesNotThrow(() => l.send({ type: "frame", frame: busy(1, null) }));
+    assert.equal(l.fresh().textContent, "Checking for the first time: Reading German (1 of 8)");
+  });
+
+  it("a new init (what a language or option change sends) rebuilds the frame, so idle text follows the new strings", () => {
+    const l = load(idle(null));
+    assert.equal(l.fresh().textContent, "Not checked yet");
+    // The same shape arrives again after a re-init with other words: a stale closure would keep the old text.
+    l.init({ ...kitStrings(), "kit.header.not_checked": "Noch nicht geprüft" }, idle(null));
+    assert.equal(l.fresh().textContent, "Noch nicht geprüft");
+  });
+});
+
