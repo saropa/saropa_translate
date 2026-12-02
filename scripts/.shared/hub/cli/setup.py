@@ -190,9 +190,12 @@ def _parser() -> argparse.ArgumentParser:
 def _print_item(item, ctx: SetupContext, out) -> None:
     """One item as text: state, id and detail, then its preview or instructions indented."""
     flag = f" ({ctx.t('setup.cli.admin')})" if item.needs_admin else ""
-    out.write(f"[{ctx.t('setup.state.' + item.state)}] {item.item_id}: "
+    # A neutral item was not checked: "ok" would claim it passed.
+    state = "not_checked" if item.neutral else item.state
+    out.write(f"[{ctx.t('setup.state.' + state)}] {item.item_id}: "
               f"{ctx.t(item.detail, **item.params)}{flag}\n")
-    for line in item.preview or item.instructions:
+    # What was read comes before what to do about it.
+    for line in item.facts + (item.preview or item.instructions):
         out.write(f"    {line}\n")
 
 
@@ -273,8 +276,9 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
             return EXIT_OK
         for item in items:
             _print_item(item, ctx, out)
-        counts = {s: sum(1 for i in items if i.state == s) for s in (OK, FIXABLE, INSTRUCTIONS,
-                                                                       UNKNOWN)}
+        # A neutral item was not checked, so the summary counts it there and never as OK.
+        states = [UNKNOWN if i.neutral else i.state for i in items]
+        counts = {s: states.count(s) for s in (OK, FIXABLE, INSTRUCTIONS, UNKNOWN)}
         out.write(ctx.t("setup.cli.summary", **counts) + "\n")
         return EXIT_OK
 

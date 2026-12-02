@@ -54,7 +54,8 @@ describe("setup severity", () => {
     // Details that only ever sit on an item that is "ok", so no level is asked for them.
     const fineOnly = ["setup.folder.present", "setup.store.present", "setup.store.leftover", "setup.ollama.installed", "setup.ollama.running",
       "setup.python.ok", "setup.nvidia_smi.ok", "setup.models.installed", "setup.keys.present",
-      "setup.storage.engines_applied", "setup.storage.cache_applied", "setup.update.current"];
+      "setup.storage.engines_applied", "setup.storage.cache_applied", "setup.update.current",
+      "setup.gpu.sysmem_unread"];
 
     // The states the extension names itself, from the types that define them.
     const types = read("src", "checks", "types.ts");

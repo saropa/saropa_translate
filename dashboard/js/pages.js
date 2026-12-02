@@ -972,9 +972,13 @@
         return el("div", null, page.concat([ui.message("empty", t("setup.unavailable"))]));
       }
       view.items.forEach(function (item) {
-        const kind = { ok: "ok", fixable: "warn", instructions: "bad", unknown: "muted" }[item.state] || "muted";
+        // A neutral item (something could not be checked) is gray, never "ok" green.
+        const kind = item.neutral ? "muted"
+          : { ok: "ok", fixable: "warn", instructions: "bad", unknown: "muted" }[item.state] || "muted";
         const body = [el("p", null, [ui.badge(kind, item.state_label), item.needs_admin ? ui.badge("warn", t("setup.admin")) : null]),
           el("p", { text: item.text })];
+        // What the check read, as plain lines under the sentence.
+        (item.facts || []).forEach(function (line) { body.push(el("p", { class: "muted", text: line })); });
         if (item.download_bytes !== null) {
           body.push(el("p", { class: "muted", text: t("setup.download", { size: ui.bytes(item.download_bytes) }) }));
         }

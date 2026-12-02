@@ -27,6 +27,7 @@ work only on the owner's disk.
 | [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (on `main`); B4 manual hash proof, D7 and the first real trial open |
 | [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | Command-line functions no screen offers, and choices the removed pages had; a test keeps the table in step with the inventory. |
 | [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Read-only list of stored translations a stricter check would fail. `levels preview` built (7921f9c); task 5 (timing on 140,000 values) has no recorded result |
+| [PLAN_measure_gpu_memory_spill.md](PLAN_measure_gpu_memory_spill.md) | Measure whether a loaded model spills into main memory and show it on the memory fallback card. Not started |
 | [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (on `main`), 12 wait for a source the owner accepts |
 | [followup_unsaved_translations_on_final_save.md](followup_unsaved_translations_on_final_save.md) | Follow-up, open: work since the last save is lost if the cache is still held at a final save; needs looking into, no fix approved |
 | `deferred/`, `guides/` | Copied from saropa_lints |

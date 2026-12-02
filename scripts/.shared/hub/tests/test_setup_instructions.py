@@ -18,15 +18,23 @@ import _isolation  # noqa: E402,F401
 sys.path.insert(0, str(_TESTS))
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import io  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
+from commands.cmd_pc_profile import human_summary  # noqa: E402
+from hub.cli.setup import _print_item, main as setup_main  # noqa: E402
 from hub.l10n import Localizer  # noqa: E402
+from hub.pc_profile.gaps import find_gaps  # noqa: E402
 from hub.setup import INSTRUCTIONS, SetupContext, apply, check_all, find_item, read_log  # noqa: E402
 
 FIX = _hub_env.fixture_dir("setup")
 ADMIN_ITEMS = ("env.ollama_models", "ollama.network_exposed")
+# Every item the hub only explains: the admin ones plus the NVIDIA driver setting, which is
+# not marked needs_admin but must be refused by apply all the same.
+INSTRUCTION_ITEMS = ADMIN_ITEMS + ("gpu.sysmem_fallback",)
 MACHINE_KEY = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 
 
@@ -86,16 +94,17 @@ class AdminTests(unittest.TestCase):
         """State, flag and non-empty instructions; no preview."""
         items = self.items()
         for item_id in ADMIN_ITEMS:
+            self.assertTrue(find_item(items, item_id).needs_admin, item_id)
+        for item_id in INSTRUCTION_ITEMS:
             item = find_item(items, item_id)
             self.assertEqual(item.state, INSTRUCTIONS, item_id)
-            self.assertTrue(item.needs_admin, item_id)
             self.assertTrue(item.instructions, item_id)
             self.assertEqual(item.preview, [], item_id)
             self.assertIsNone(item.fix_kind, item_id)
 
     def test_apply_refuses_and_nothing_runs(self):
-        """A click on an admin item changes nothing and logs nothing."""
-        for item_id in ADMIN_ITEMS:
+        """A click on an instructions-only item changes nothing and logs nothing."""
+        for item_id in INSTRUCTION_ITEMS:
             for who in ("click", "cli"):
                 result = apply(item_id, who, profile=load("profile_admin"),
                                settings=self.settings, context=self.ctx())
@@ -117,13 +126,125 @@ class AdminTests(unittest.TestCase):
         item = find_item(self.items(), "gpu.sysmem_fallback")
         lines = item.instructions
         self.assertIn("With NVIDIA App", lines[0])
+        self.assertIn("Graphics > Global Settings > Driver Settings", lines[0])
         self.assertIn('CUDA Memory Fallback to "Prefer no fallback"', lines[1])
         self.assertIn("Without NVIDIA App", lines[2])
         self.assertIn("CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback", lines[2])
-        self.assertIn("tray icon", lines[-1])
+        self.assertIn("tray icon", lines[3])
+        # The last step says what to do when the warning survives the steps (rule 7.11).
+        self.assertIn("still here after Re-check", lines[-1])
+        self.assertIn("NVIDIA Control Panel", lines[-1])
+        self.assertIn("press Re-check again", lines[-1])
+        # No program has its own value in this profile, so no program step.
+        self.assertNotIn("Program Settings", "\n".join(lines))
         # Instructions only, and no card-wide administrator claim (unverified for NVIDIA App).
         self.assertEqual(item.state, INSTRUCTIONS)
         self.assertFalse(item.needs_admin)
+
+    def test_sysmem_fallback_names_overriding_programs(self):
+        """A per-program value wins over Global Settings: a step and the gap's advice name the program."""
+        profile = load("profile_ok")
+        profile["gpu"]["sysmem_fallback_programs"] = {"llama-server.exe": "prefer_sysmem_fallback"}
+        lines = find_item(self.items(profile), "gpu.sysmem_fallback").instructions
+        step = next(line for line in lines if "Program Settings" in line)
+        self.assertIn("choose llama-server.exe", step)
+        self.assertNotIn("ollama.exe", step)
+        fix = next(g["fix"] for g in find_gaps(profile, [], self.ctx().t) if g["gap_id"] == "gpu.sysmem_fallback")
+        self.assertIn("llama-server.exe", fix)
+        self.assertIn("Program Settings", fix)
+
+    def test_sysmem_fallback_preferred_override_needs_no_program_step(self):
+        """A program already set to "no fallback" is not named when only the global value is wrong."""
+        profile = load("profile_admin")
+        profile["gpu"]["sysmem_fallback_programs"] = {"ollama.exe": "prefer_no_sysmem_fallback"}
+        lines = find_item(self.items(profile), "gpu.sysmem_fallback").instructions
+        self.assertNotIn("Program Settings", "\n".join(lines))
+
+    def test_sysmem_card_shows_what_was_read(self):
+        """The warning lists the global value and each program's own value, in plain words, once."""
+        profile = load("profile_admin")
+        profile["gpu"]["sysmem_fallback_programs"] = {"llama-server.exe": "driver_default"}
+        profile["gpu"]["sysmem_fallback_unread"] = {"ollama.exe": "OSError: boom"}
+        item = find_item(self.items(profile), "gpu.sysmem_fallback")
+        self.assertEqual(item.as_dict()["facts"], [
+            "Read from the driver, Global Settings: Prefer system memory fallback.",
+            "llama-server.exe has its own value, which overrides Global Settings: not set, so the driver decides.",
+            "ollama.exe: its own value could not be read."])
+        # The override is stated by the fact line only, not repeated by the step.
+        self.assertNotIn("overrides", "\n".join(item.instructions))
+        self.assertNotIn("neutral", item.as_dict())
+
+    def test_sysmem_command_line_output(self):
+        """The command line prints what was read, and never calls an unchecked item ok."""
+        profile = load("profile_ok")
+        profile["gpu"]["sysmem_fallback"] = "unknown_7"
+        out = io.StringIO()
+        _print_item(find_item(self.items(profile), "gpu.sysmem_fallback"), self.ctx(), out)
+        self.assertTrue(out.getvalue().startswith("[Not checked] gpu.sysmem_fallback:"), out.getvalue())
+        self.assertIn("a value this version does not know (7)", out.getvalue())
+
+    def test_sysmem_unread_is_neutral(self):
+        """A failed read, an unknown number or an unread program never makes a warning."""
+        both = {"ollama.exe": "OSError: a", "llama-server.exe": "OSError: b"}
+        cases = [({"sysmem_fallback": None, "sysmem_fallback_error": "OSError: x"}, 0),
+                 ({"sysmem_fallback": "unknown_7"}, 1),
+                 ({"sysmem_fallback": "prefer_no_sysmem_fallback", "sysmem_fallback_unread": both}, 3),
+                 # One program confirmed as "no fallback": the unread other one does not warn.
+                 ({"sysmem_fallback": "driver_default",
+                   "sysmem_fallback_programs": {"llama-server.exe": "prefer_no_sysmem_fallback"},
+                   "sysmem_fallback_unread": {"ollama.exe": "OSError: a"}}, 3)]
+        for fields, facts in cases:
+            profile = load("profile_ok")
+            del profile["gpu"]["sysmem_fallback"]
+            profile["gpu"].update(fields)
+            item = find_item(self.items(profile), "gpu.sysmem_fallback")
+            self.assertEqual((item.state, item.neutral, item.detail), ("ok", True, "setup.gpu.sysmem_unread"), fields)
+            self.assertEqual(len(item.facts), facts, fields)
+            self.assertEqual(item.instructions, [])
+            self.assertNotIn("gpu.sysmem_fallback", [g["gap_id"] for g in find_gaps(profile, [], self.ctx().t)])
+
+    def test_sysmem_spilling_global_warns_when_no_program_is_confirmed(self):
+        """A spilling global value with every program lookup failed warns, with steps."""
+        for value in ("driver_default", "prefer_sysmem_fallback"):
+            profile = load("profile_ok")
+            profile["gpu"].update(sysmem_fallback=value, sysmem_fallback_unread={
+                "ollama.exe": "OSError: a", "llama-server.exe": "OSError: b"})
+            item = find_item(self.items(profile), "gpu.sysmem_fallback")
+            self.assertEqual((item.state, item.neutral), (INSTRUCTIONS, False), value)
+            self.assertTrue(item.instructions)
+            self.assertEqual(len(item.facts), 3)
+
+    def test_sysmem_summary_and_profile_text(self):
+        """The summary counts an unchecked item as not checked; the profile text gives each reason."""
+        profile = load("profile_ok")
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            counts = []
+            for value in ("prefer_no_sysmem_fallback", "unknown_7"):
+                profile["gpu"]["sysmem_fallback"] = value
+                path = Path(folder) / "profile.json"
+                path.write_text(json.dumps(profile), encoding="utf-8")
+                settings = Path(folder) / "settings.json"
+                settings.write_text(json.dumps({"paths": {"root": folder}}), encoding="utf-8")
+                out = io.StringIO()
+                setup_main(["check", "--profile", str(path), "--settings", str(settings)], stdout=out,
+                           context=self.ctx())
+                summary = out.getvalue().strip().splitlines()[-1]
+                counts.append([int(n) for n in re.findall(r"\d+", summary)])
+        clean, unchecked = counts
+        # One more item (the note), counted under "not checked" only.
+        self.assertEqual(unchecked, [clean[0], clean[1], clean[2], clean[3] + 1], counts)
+        profile["gpu"].update(sysmem_fallback="driver_default",
+                              sysmem_fallback_unread={"ollama.exe": "OSError: status -3"})
+        profile.setdefault("disk", {"volumes": []})
+        self.assertIn("ollama.exe=unread (OSError: status -3)", human_summary(profile))
+
+    def test_sysmem_absent_without_a_read(self):
+        """No NVIDIA read at all, or a good value: no item."""
+        for value in (None, "prefer_no_sysmem_fallback"):
+            profile = load("profile_ok")
+            profile["gpu"]["sysmem_fallback"] = value
+            self.assertIsNone(find_item(self.items(profile), "gpu.sysmem_fallback"), value)
 
     def test_network_exposure_machine_host(self):
         """Exposure via the app switch and a Machine OLLAMA_HOST: both steps, admin for the second."""

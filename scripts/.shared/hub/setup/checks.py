@@ -30,6 +30,8 @@ from hub.pc_profile.gaps import (
     env_models,
     env_models_in_force,
     find_gaps,
+    sysmem_overrides,
+    sysmem_unchecked,
     HUB_CONTEXT,
     inside_git_repo,
     server_store,
@@ -630,9 +632,17 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     # D10 Sysmem Fallback: changed by hand in NVIDIA App (or Control Panel), so instructions only.
     # Not marked needs_admin: the card would claim administrator rights for NVIDIA App, which is
     # unverified; the Control Panel step states its own need.
+    gpu = profile.get("gpu") or {}
     if "gpu.sysmem_fallback" in gap_ids:
         items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",
-                               instructions=ins.sysmem_fallback(ctx, plat)))
+                               # Programs with their own blocking value are named in an extra step.
+                               instructions=ins.sysmem_fallback(ctx, plat, sysmem_overrides(gpu)),
+                               facts=ins.sysmem_facts(ctx, gpu)))
+    elif sysmem_unchecked(gpu):
+        # Not read, or not understood: nothing the person does is known to change that, so it is
+        # neutral information and never a warning (UI style guide 7.11).
+        items.append(SetupItem("gpu.sysmem_fallback", OK, "setup.gpu.sysmem_unread",
+                               facts=ins.sysmem_facts(ctx, gpu), neutral=True))
     items.extend(_key_items(ctx, settings))
     items.extend(_storage_items(ctx, plat, profile, settings))
 

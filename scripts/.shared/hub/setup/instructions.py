@@ -11,6 +11,8 @@ where the hub's WS18 probes cover macOS.
 """
 from __future__ import annotations
 
+from hub.pc_profile.nvidia_drs import DRIVER_DEFAULT, PREFER_FALLBACK, PREFER_NO_FALLBACK
+
 from .items import SetupContext, Step
 
 # Registry keys that hold environment variables, one place each (Windows).
@@ -98,16 +100,53 @@ def user_env_set(ctx: SetupContext, plat: str, name: str, value: str) -> list[st
             restart_ollama(ctx, plat)]
 
 
-def sysmem_fallback(ctx: SetupContext, plat: str) -> list[str]:
-    """D10: the NVIDIA CUDA memory fallback policy, a driver setting the user changes by hand."""
+# Catalog key of each policy value the driver read can name; any other name is an unknown number.
+_SYSMEM_VALUE_KEYS = {PREFER_NO_FALLBACK: "setup.value.sysmem.prefer_no",
+                      PREFER_FALLBACK: "setup.value.sysmem.prefer",
+                      DRIVER_DEFAULT: "setup.value.sysmem.default"}
+
+
+def _sysmem_value(ctx: SetupContext, name: str) -> str:
+    """A policy name in plain words."""
+    key = _SYSMEM_VALUE_KEYS.get(name)
+    # "unknown_7": the number is the only thing there is to say about it.
+    return ctx.t(key) if key else ctx.t("setup.value.sysmem.unknown", number=name.rpartition("_")[2])
+
+
+def sysmem_facts(ctx: SetupContext, gpu: dict) -> list[str]:
+    """What was read from the driver: the global value, each program's own value, each unread program."""
+    overall = gpu.get("sysmem_fallback")
+    # Nothing was read at all: the item's own sentence says so, once.
+    if overall is None:
+        return []
+    lines = [ctx.t("setup.value.sysmem.read_global", value=_sysmem_value(ctx, overall))]
+    for program, name in (gpu.get("sysmem_fallback_programs") or {}).items():
+        lines.append(ctx.t("setup.value.sysmem.read_program", program=program, value=_sysmem_value(ctx, name)))
+    # The card names the program only; the failure text is in the PC profile summary.
+    for program in gpu.get("sysmem_fallback_unread") or {}:
+        lines.append(ctx.t("setup.value.sysmem.read_unread", program=program))
+    return lines
+
+
+def sysmem_fallback(ctx: SetupContext, plat: str, programs: list[str] | None = None) -> list[str]:
+    """D10: the NVIDIA CUDA memory fallback policy, a driver setting the user changes by hand.
+
+    *programs* names the Ollama programs whose own profile value blocks the global one.
+    """
     # Only the Windows NVIDIA driver has this policy; the WS18 gap fires only there.
     # NVIDIA App 11.0.9 took the setting over from the Control Panel, so its steps lead; the
     # Control Panel path stays as one line for PCs without NVIDIA App. Only that line names
     # administrator rights: whether NVIDIA App needs them is unverified.
-    return [ctx.t("setup.instr.sysmem.app_open"),
-            ctx.t("setup.instr.sysmem.app_set"),
-            ctx.t("setup.instr.sysmem.panel"),
-            restart_ollama(ctx, plat)]
+    lines = [ctx.t("setup.instr.sysmem.app_open"),
+             ctx.t("setup.instr.sysmem.app_set")]
+    # A program's own value wins over Global Settings: without this step the warning could not be cleared.
+    if programs:
+        lines.append(ctx.t("setup.instr.sysmem.program", programs=", ".join(programs)))
+    lines.extend([ctx.t("setup.instr.sysmem.panel"), restart_ollama(ctx, plat),
+                  # The read is confirmed on one driver only, so the card also says what to do when
+                  # the steps leave the warning in place (rule 7.11).
+                  ctx.t("setup.instr.sysmem.still_there")])
+    return lines
 
 
 def network_exposure(ctx: SetupContext, plat: str, app_expose: bool,

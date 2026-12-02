@@ -13,6 +13,8 @@ A list of items:
 | `preview` | lines, one per change a fix makes; `[]` unless `fixable` |
 | `instructions` | lines the person follows; `[]` unless `instructions` |
 | `needs_admin` | boolean; such an item is always `instructions` |
+| `facts` | optional; lines saying what the check read |
+| `neutral` | optional, `true` on an `ok` item that only says something could not be checked |
 | `download_bytes` | integer or null |
 | `fix_kind` | `create_folder`, `write_setting`, `set_user_env`, `download_model`, `run_installer`, `start_ollama`, or null |
 

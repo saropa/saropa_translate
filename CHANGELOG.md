@@ -46,6 +46,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
+- The graphics driver memory fallback check now warns when Global Settings lets models spill and neither Ollama program's own value can be read, names every program that stores its own value, counts an unchecked result as not checked in the setup summary, and shows why a program's value could not be read in the PC profile.
 - The setup and PC profile steps for the NVIDIA CUDA memory fallback setting now lead with NVIDIA App, where NVIDIA moved it (Graphics > Global Settings > Driver Settings, CUDA Memory Fallback: Prefer no fallback), and keep the NVIDIA Control Panel path for PCs without NVIDIA App.
 - The NVIDIA CUDA memory fallback warning now clears after the setting is changed: on current NVIDIA drivers the check could not see the stored value and kept reporting the driver default.
 - A graphics driver memory fallback setting that cannot be read or understood no longer counts as unset or raises a warning; Setup shows it as a plain note that it is not checked.

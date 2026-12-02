@@ -97,6 +97,9 @@ class SetupItem:
         download_bytes: size of a model download, shown before the click.
         fix_kind: one of ``FIX_KINDS`` for a fixable item, else None.
         fix_args: the arguments ``apply`` passes to that fixer.
+        facts: rendered lines saying what the check read; shown, never followed.
+        neutral: True for an ``ok`` item that only informs that something could not be
+            checked; no screen counts it as a warning or as passed.
     """
 
     item_id: str
@@ -109,6 +112,8 @@ class SetupItem:
     download_bytes: int | None = None
     fix_kind: str | None = None
     fix_args: dict = field(default_factory=dict)
+    facts: list[str] = field(default_factory=list)
+    neutral: bool = False
 
     def __post_init__(self) -> None:
         """Make every instruction line a ``Step``, so each one answers "is this pasteable?".
@@ -121,11 +126,17 @@ class SetupItem:
 
     def as_dict(self) -> dict:
         """JSON-ready form for the screens and ``setup check --json``."""
-        return {"item_id": self.item_id, "state": self.state, "detail": self.detail,
+        data = {"item_id": self.item_id, "state": self.state, "detail": self.detail,
                 "params": dict(self.params), "preview": list(self.preview),
                 "instructions": [str(line) for line in self.instructions],
                 "steps": steps_as_dicts(self.instructions), "needs_admin": self.needs_admin,
                 "download_bytes": self.download_bytes, "fix_kind": self.fix_kind}
+        # Sent only where they say something, so the other items keep their shape.
+        if self.facts:
+            data["facts"] = list(self.facts)
+        if self.neutral:
+            data["neutral"] = True
+        return data
 
 
 @dataclass(frozen=True)
