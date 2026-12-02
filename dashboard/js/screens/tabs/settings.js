@@ -49,6 +49,9 @@
   let searchBox = null;
   // The "Needs attention" checkbox beside the search box.
   let onlyBox = null;
+  // The id its tick is kept under, in the same store as the section folds, so it holds after the panel is
+  // closed. The colon keeps it apart from the section ids ("settings.<group>", groups named by the tool).
+  const ONLY_ID = "settings:only_attention";
   let nothing = null;
   // The words of the nothing-to-show line, and its Clear Search button (shown only while there is text).
   let nothingText = null;
@@ -63,6 +66,20 @@
   let rowSlots = {};
   // True while the search box or the checkbox narrows the list, so ending that restores the user's own folds.
   let narrowed = false;
+  // What the person clicked or changed while "Needs attention" was ticked, by part key ("row:B29", "helper",
+  // "approval") and by section id. Fix: a successful act made its part calm, so the view hid it before
+  // "Saved" or the new state was seen. Emptied when the box is ticked or cleared.
+  let keptParts = {};
+  let keptSections = {};
+  // The filter last applied, and the sections it showed: a section is opened only when the filter changes or
+  // it newly comes into view. Fix: every redraw reopened a section the person had just closed.
+  let lastFilter = null;
+  let onShow = {};
+  // Sections (and the app-wide fold) the person closed since the filter last opened them.
+  let closedHere = {};
+  let appwideClosed = false;
+  // The run whose summary the person dismissed inside this tab, so its hidden bar pins nothing.
+  let dismissedRun = null;
   // True while a setup fix runs or shows its outcome, so the "Needs attention" view keeps the setup list.
   let fixOnShow = false;
   let context = null;
@@ -89,6 +106,12 @@
    */
   function tag(node, wants) {
     if (node) { node.classList.add(wants ? "set-wants" : "set-calm"); }
+    return node;
+  }
+
+  /** Name a part, so a click inside it keeps it in the "Needs attention" view once it turns calm. */
+  function keep(node, key) {
+    if (node) { node.setAttribute("data-keep", key); }
     return node;
   }
 
@@ -665,7 +688,12 @@
     setup: function (pc, primaryOk, fix) {
       const s = pc.setup;
       slots = {};
-      if (!s) { return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") })]; }
+      // An unreadable list carries its fix: Re-check reads the setup again (UI guide 7.11).
+      if (!s) {
+        return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") }),
+          el("div", { class: "set-row" }, kit.button({ label: t("settings.setup.recheck"), icon: "refresh",
+            onClick: function () { context.op("recheck"); } }))];
+      }
       let primaryUsed = !primaryOk;
       const rows = s.open.map(function (item) {
         const size = item.downloadBytes ? (item.downloadBytes / 1e9).toFixed(1) : null;
@@ -775,7 +803,7 @@
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
           const level = p.approved ? "ok" : "attention";
           // Badge only, no border: one signal per project row.
-          return tag(el("li", { class: "set-item" }, [
+          return keep(tag(el("li", { class: "set-item" }, [
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
               kit.status({ level: level, word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
             el("code", { class: "kit-path", text: p.path }),
@@ -797,7 +825,7 @@
                   onClick: function () { context.openRef(p.refusal.logRef); } }) : null]) : null,
             // The approval change's progress appears in this project's row.
             kit.runSlot("approval:" + p.name)
-          ]), projectWants(p));
+          ]), projectWants(p)), "approval:" + p.name);
         }));
     },
 
@@ -902,7 +930,7 @@
     // The approval line wants attention while it is not allowed (and allowable), or has something to say about a click.
     const approvalWants = Boolean(a && ((a.known && !a.protected && !a.allowed) || a.refusal || a.busy || a.note));
     const reasons = p.reasons || [];
-    return [tag(projectApproval(a, p.name), approvalWants),
+    return [keep(tag(projectApproval(a, p.name), approvalWants), "approval"),
       // The approval click's progress or failure appears under its button, in this section.
       kit.runSlot("approval"),
       // The languages line has no status, so the "Needs attention" view can leave it out.
@@ -962,7 +990,7 @@
       row.env && row.env.fix ? copyLine(row.env.fix) : null,
       rowSlots[row.id]
     ]);
-    return tag(node, rowWants(row, reasons, state));
+    return keep(tag(node, rowWants(row, reasons, state)), "row:" + row.id);
   }
 
   /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
@@ -996,6 +1024,8 @@
     const stopped = Boolean(group.id === "helper" && state.dev && state.dev.helper && !state.dev.helper.running);
     const before = wrap(extras.before, false);
     const after = wrap(extras.after, stopped);
+    // The helper's part is kept after its Start or Stop click, when it no longer wants attention.
+    if (group.id === "helper") { keep(after, "helper"); }
     section.rows = found;
     section.text = (group.label + " " + group.about).toLowerCase();
     return [el("p", { class: "set-intro", text: group.about }), before,
@@ -1064,10 +1094,12 @@
     const confirm = kit.runSlot("section:" + id);
     confirm.classList.add("set-confirm");
     const part = kit.fold({ id: "settings." + id, title: title, class: "set-section", titleClass: "set-title",
+      // The person's own close is noted, so the filter does not reopen the section on the next redraw.
+      onToggle: function (open) { closedHere[id] = !open; },
       children: [confirm, body] });
     part.node.dataset.section = id;
     sections[id] = { node: part.node, fold: part, body: body, confirm: confirm, title: title, rows: null, text: null,
-      level: null };
+      level: null, failed: false };
     return sections[id];
   }
 
@@ -1087,6 +1119,8 @@
     const put = function (id, count, level, note) {
       if (!sections[id]) { return; }
       sections[id].level = level || null;
+      // A failed check's fix is the card at the top, not something inside the section.
+      sections[id].failed = note === t("settings.failed_note");
       sections[id].fold.update({ count: count, level: level, note: note || null });
     };
     // What a part's check says before its own content can: failed is red, still reading is neutral.
@@ -1113,9 +1147,13 @@
     const open = setup ? setup.open : [];
     // The worst open item sets the header: red only when an item itself is red.
     const worst = open.some(function (i) { return i.level === "problem"; }) ? "problem" : open.length ? "attention" : "ok";
+    // Fix: the PC check can succeed without a setup list (`setup check` printed no list), and the header then
+    // said "Checking" for good. That is an unreadable list, with its fix (Re-check) inside.
+    const unread = !setup && pc.phase === "ready";
     // A closed setup list with open items still says what to do on its header (UI guide 7.11).
-    put("setup", setup ? open.length : null, pc.phase === "failed" ? "problem" : setup ? worst : "checking",
-      failedNote(pc) || (open.length ? t("settings.setup.note") : null));
+    put("setup", setup ? open.length : null,
+      pc.phase === "failed" ? "problem" : setup ? worst : unread ? "attention" : "checking",
+      failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? t("settings.setup.note") : null));
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
@@ -1135,15 +1173,64 @@
   /**
    * The "App-wide settings" header carries the worst status of the sections inside it, so a warning is never
    * hidden by the fold being closed (UI guide 7.11: opening it shows each warning beside its fix). The note
-   * counts the sections that need attention, so the person knows how many to look at.
+   * counts the sections that hold a fix; a section turned red by a failed check is not counted, because its
+   * fix is the card at the top, and with only such sections the note says that instead.
    */
   function paintAppwide() {
     const inner = order.filter(function (id) { return id !== PROJECT && sections[id]; });
     const levels = inner.map(function (id) { return sections[id].level; });
-    const bad = levels.filter(function (l) { return l === "problem" || l === "attention"; }).length;
+    // Fix: failed-check sections were counted under "Open this to use the fixes", but hold no fix.
+    const bad = inner.filter(function (id) {
+      const s = sections[id];
+      return !s.failed && (s.level === "problem" || s.level === "attention");
+    }).length;
+    const failed = inner.some(function (id) { return sections[id].failed; });
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
       : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
-    appwide.update({ level: level, note: bad ? kit.tp("settings.appwide.note", bad) : null });
+    appwide.update({ level: level,
+      note: bad ? kit.tp("settings.appwide.note", bad) : failed ? t("settings.failed_note") : null });
+  }
+
+  /** The run bar's slot in this tab while the bar is on show, else null. */
+  function runningSlot() {
+    const run = context && context.run ? context.run() : null;
+    // The frame hides the bar of a finished run whose tab says the result itself, and a dismissed one.
+    if (!run || !run.anchor || (run.inTab && run.phase !== "running") || run.id === dismissedRun) { return null; }
+    return Array.prototype.filter.call(holder.querySelectorAll(".run-slot"), function (slot) {
+      return slot.dataset.anchor === run.anchor;
+    })[0] || null;
+  }
+
+  /** Open the section holding a node, and the app-wide fold when that section is inside it. */
+  function revealHolding(node) {
+    const id = node ? order.filter(function (key) { return sections[key].node.contains(node); })[0] : null;
+    // A node outside every section (the row-less save slot at the top) needs nothing opened.
+    if (!id) { return; }
+    if (id !== PROJECT) { appwide.reveal(); }
+    sections[id].fold.reveal();
+  }
+
+  /**
+   * Remember where a click or change landed while "Needs attention" is ticked: the section whose content it
+   * is in, and each named part above it. A section header is not content, so closing a section keeps nothing.
+   */
+  function noteAct(event) {
+    const parts = [];
+    let dismiss = false;
+    for (let at = event.target; at && at !== holder; at = at.parentNode) {
+      if (!at.getAttribute) { continue; }
+      if (at.classList.contains("run-dismiss")) { dismiss = true; }
+      const key = at.getAttribute("data-keep");
+      if (key) { parts.push(key); }
+      const id = onlyBox.checked ? order.filter(function (s) { return sections[s].body === at || sections[s].confirm === at; })[0] : null;
+      if (id) {
+        keptSections[id] = true;
+        parts.forEach(function (k) { keptParts[k] = true; });
+      }
+    }
+    // A dismissed run bar is gone, so it must not go on holding its row in view.
+    const run = dismiss && context && context.run ? context.run() : null;
+    if (run) { dismissedRun = run.id; }
   }
 
   /**
@@ -1151,14 +1238,25 @@
    * whose name or explanation holds the text shows all its rows, otherwise only the rows whose words hold
    * it; the other sections match on their words. "Needs attention": only sections that are yellow or red,
    * or hold something that is, and inside them only those parts; a section whose status no single part
-   * carries (a failed check) stays whole. Sections still checking, fine or without a status are hidden.
-   * Shown sections open; ending both puts every section back as the user had it.
+   * carries (a failed check) stays whole. Sections still checking, fine or without a status are hidden,
+   * except what the person acted in since ticking the box. A question on screen and a visible run bar are
+   * never filtered away. A section opens when the filter changes or it newly comes into view, so one the
+   * person closed stays closed; ending both puts every section back as the user had it.
    */
   function filter() {
     const raw = String(search.value || "").trim();
     const wanted = raw.toLowerCase();
     const only = Boolean(onlyBox.checked);
     const narrowing = Boolean(wanted) || only;
+    const key = JSON.stringify([wanted, only]);
+    // A new filter opens everything it shows again, including what was closed under the old one.
+    if (key !== lastFilter) {
+      lastFilter = key;
+      onShow = {};
+      closedHere = {};
+      appwideClosed = false;
+    }
+    const runSlot = runningSlot();
     let shown = 0;
     // Sections inside the app-wide fold that are shown, so the fold itself can follow them.
     let inner = 0;
@@ -1167,13 +1265,22 @@
     order.forEach(function (id) {
       const section = sections[id];
       const there = signatures[id] !== undefined && signatures[id] !== "null";
-      const marked = Array.prototype.slice.call(section.body.querySelectorAll(".set-wants"));
+      const running = Boolean(runSlot && section.node.contains(runSlot));
+      // A calm part stays while it holds the run bar, or was acted in with the box ticked.
+      const held = function (node) {
+        return Boolean((runSlot && node.contains(runSlot)) || (only && keptParts[node.getAttribute("data-keep")]));
+      };
+      const calm = Array.prototype.slice.call(section.body.querySelectorAll(".set-calm"));
+      const stays = calm.filter(held);
+      const marked = Array.prototype.slice.call(section.body.querySelectorAll(".set-wants")).concat(stays);
       // A question on screen, or a setup fix running or just finished, stays visible whatever its status.
       const pinned = Boolean((id === "setup" && fixOnShow) || (confirmNode && section.node.contains(confirmNode)));
-      const needs = section.level === "attention" || section.level === "problem" || marked.length > 0 || pinned;
-      // Calm parts hide only when something else in the section can stand for its status.
-      const trim = only && (marked.length > 0 || pinned);
-      Array.prototype.forEach.call(section.body.querySelectorAll(".set-calm"), function (node) { node.hidden = trim; });
+      const warns = section.level === "attention" || section.level === "problem";
+      const needs = warns || marked.length > 0 || pinned || running || Boolean(only && keptSections[id]);
+      // Calm parts hide only when something else in the section can stand for its status; a part that is
+      // merely held cannot stand for a warning no part carries (a failed check), so that section stays whole.
+      const trim = only && (marked.length > stays.length || pinned || (stays.length > 0 && !warns));
+      calm.forEach(function (node) { node.hidden = trim && !held(node); });
       let hit;
       if (section.rows) {
         const whole = !wanted || section.text.indexOf(wanted) >= 0;
@@ -1181,7 +1288,8 @@
         section.rows.forEach(function (r) {
           // An extra (the drive test, the helper state) is matched on its own words.
           const words = r.text === null ? r.node.textContent.toLowerCase() : r.text;
-          const on = (whole || words.indexOf(wanted) >= 0) && !(trim && r.node.classList.contains("set-calm"));
+          const on = Boolean(runSlot && r.node.contains(runSlot))
+            || ((whole || words.indexOf(wanted) >= 0) && !(trim && r.node.classList.contains("set-calm") && !held(r.node)));
           r.node.hidden = !on;
           any = any || on;
         });
@@ -1193,22 +1301,45 @@
           : section.node.textContent;
         hit = !wanted || words.toLowerCase().indexOf(wanted) >= 0;
       }
-      hit = hit && (!only || needs);
+      // Neither the search nor the box hides a section whose run bar is on show (its Stop button is there).
+      hit = running || (hit && (!only || needs));
       section.node.hidden = !there || !hit;
       if (there && hit) { shown += 1; }
       if (there && hit && id !== PROJECT) { inner += 1; }
       if (section.level === "checking") { checking = true; }
-      // A shown section is opened; ending the narrowing puts each section back as the user had it.
-      if (narrowing && there && hit) { section.fold.reveal(); } else if (!narrowing && narrowed) { section.fold.restore(); }
+      // A shown section is opened unless the person closed it since it came into view; ending the narrowing
+      // puts each section back as the user had it.
+      const visible = narrowing && there && hit;
+      if (visible && !onShow[id]) {
+        closedHere[id] = false;
+        // Something new inside the app-wide fold opens that fold too.
+        if (id !== PROJECT) { appwideClosed = false; }
+      }
+      onShow[id] = visible;
+      // Reopened on each pass (not only the first), since a redraw's default can close a section.
+      if (visible) {
+        if (!closedHere[id]) { section.fold.reveal(); }
+      } else if (!narrowing && narrowed) {
+        section.fold.restore();
+      }
     });
     // The app-wide fold follows its sections: open while one of them is shown, hidden when none is, and
     // back to the user's own choice when the narrowing ends.
     appwide.node.hidden = narrowing && inner === 0;
-    if (narrowing && inner > 0) { appwide.reveal(); } else if (!narrowing && narrowed) { appwide.restore(); }
+    if (narrowing && inner > 0) {
+      if (!appwideClosed) { appwide.reveal(); }
+    } else if (!narrowing && narrowed) {
+      appwide.restore();
+      // Fix: restoring the person's folds closed them over an open question or a running bar.
+      revealHolding(confirmNode);
+      revealHolding(runSlot);
+    }
     narrowed = narrowing;
     // Fix: the filtering after paintConfirm hid a question's row again; the row holding it is shown anyway.
-    if (narrowing && confirmNode) {
-      for (let at = confirmNode.parentNode; at && at !== holder; at = at.parentNode) { at.hidden = false; }
+    if (narrowing) {
+      [confirmNode, runSlot].forEach(function (node) {
+        for (let at = node ? node.parentNode : null; at && at !== holder; at = at.parentNode) { at.hidden = false; }
+      });
     }
     // Nothing left: one neutral line says why. Clear Search shows only when there is search text to clear.
     nothing.hidden = !narrowing || shown > 0;
@@ -1411,6 +1542,13 @@
       order = [];
       built = false;
       narrowed = false;
+      keptParts = {};
+      keptSections = {};
+      lastFilter = null;
+      onShow = {};
+      closedHere = {};
+      appwideClosed = false;
+      dismissedRun = null;
       fixOnShow = false;
       confirmNode = null;
       holder = el("div", { class: "kit-tab set-tab" });
@@ -1420,14 +1558,29 @@
       search.addEventListener("keydown", function (event) { if (event.key === "Escape" && search.value) { clearSearch(); } });
       // The box beside the search: ticked, only what needs attention stays. Its words are the status word itself.
       onlyBox = el("input", { type: "checkbox", class: "set-only-box" });
-      onlyBox.addEventListener("change", function () { if (built) { filter(); } });
+      // The tick comes back as the person left it; never ticked before reads as off. The box itself shows it,
+      // and the first state is filtered by it, with the empty or "still checking" line when nothing shows.
+      onlyBox.checked = kit.foldChoice(ONLY_ID) === true;
+      onlyBox.addEventListener("change", function () {
+        // Only the person's own click is kept for the next visit.
+        kit.rememberFold(ONLY_ID, Boolean(onlyBox.checked));
+        // Ticking or clearing the box starts the view afresh: nothing acted in earlier is held.
+        keptParts = {};
+        keptSections = {};
+        if (built) { filter(); }
+      });
+      // Heard on the way down (capture), before a control's own handler can replace what was clicked.
+      holder.addEventListener("click", noteAct, true);
+      holder.addEventListener("change", noteAct, true);
       searchBox = el("div", { class: "set-search-box" }, [search,
         el("label", { class: "set-only" }, [onlyBox, el("span", { text: t("kit.status.attention") })])]);
       top = el("div", { class: "set-top" });
       failures = el("div", { class: "set-failures" });
       // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
       // remembered by its id like every section's).
-      appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title" });
+      appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",
+        // The person's own close holds while the filter stays as it is.
+        onToggle: function (open) { appwideClosed = !open; } });
       placed = null;
       // Nothing to show says why in one neutral line; with search text it also offers Clear Search (plan 4.7 item 1).
       nothingText = el("span", {});
@@ -1437,6 +1590,11 @@
       holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
     },
     update: update,
+    // A run starts, ends or moves without a new tab state, so the filter is applied again to keep its bar in view.
+    frame: function (_frame, ctx) {
+      context = ctx;
+      if (built) { filter(); }
+    },
     destroy: function () {
       if (holder) { holder.remove(); }
     }

@@ -179,6 +179,7 @@
   "settings.none_attention_for": "No setting matching \"{text}\" needs attention.",
   "settings.attention_checking": "Still checking. Anything that needs attention shows here.",
   "settings.setup.note": "Use the fix on each item inside.",
+  "settings.setup.unreadable_note": "Use Re-check inside.",
   "settings.failed_note": "This check failed. See the card at the top.",
   "settings.info": "What {name} does",
   "settings.saving": "Saving…",
