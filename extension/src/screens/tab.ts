@@ -121,6 +121,12 @@ export interface TabContext {
    * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
    */
   helper?: HelperControl;
+  /**
+   * Small values a tab keeps across panel reloads and restarts (the host backs it with VS Code's global state, the
+   * store that already keeps the section folds). Plain JSON only; setting a key to undefined removes it. Optional so
+   * test contexts and older hosts may leave it out: the tab then keeps its value in memory only, as before.
+   */
+  kept?: KeptStore;
   /** One line for the extension's own log (a failed action and why). Absent in tests that ignore it. */
   log?(line: string): void;
   /**
@@ -136,6 +142,14 @@ export interface TabContext {
    * saved value so the default applies again. Rejects when VS Code refuses the key or the value.
    */
   updateSetting?(key: string, value: unknown): Promise<void>;
+}
+
+/** The shape of VS Code's Memento that a tab needs, without importing vscode (TabContext.kept). */
+export interface KeptStore {
+  /** The saved value of a key, or undefined when none. */
+  get(key: string): unknown;
+  /** Save a value; undefined removes the key. */
+  set(key: string, value: unknown): void;
 }
 
 /** What the file picker shows (TabContext.pickFile). */
