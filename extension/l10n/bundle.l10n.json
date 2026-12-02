@@ -434,7 +434,7 @@
   "Saropa Translate status": "Saropa Translate status",
   "Saropa Translate tool folder set to {folder}.": "Saropa Translate tool folder set to {folder}.",
   "Saropa Translate: {pct}% of texts clean in {languages} languages ({broken} broken, {missing} missing), checked {when}.": "Saropa Translate: {pct}% of texts clean in {languages} languages ({broken} broken, {missing} missing), checked {when}.",
-  "Saropa · {section}": "Saropa · {section}",
+  "Saropa Translate: {section}": "Saropa Translate: {section}",
   "Saropa: check failed": "Saropa: check failed",
   "Saropa: checking": "Saropa: checking",
   "Saropa: error": "Saropa: error",

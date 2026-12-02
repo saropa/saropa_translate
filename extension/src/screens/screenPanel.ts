@@ -390,7 +390,7 @@ export class ScreenHost {
   // ---- sending ---------------------------------------------------------------------
 
   private title(section: SectionId): string {
-    return this.deps.t("Saropa · {section}", { section: sectionLabel(section, this.deps.t) });
+    return this.deps.t("Saropa Translate: {section}", { section: sectionLabel(section, this.deps.t) });
   }
 
   /** The frame of a screen: project, freshness, recheck line, run bar, tab counts. */
