@@ -37,6 +37,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.4.1] - Unreleased
+
+The sidebar sections now have their own icons.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-1)
+
+### Fixed
+
+- The Setup, Audit and Run sidebar views each declare an icon, so a view moved out of the Saropa Translate container keeps a recognizable one and VS Code no longer reports a missing property.
+
+---
+
 ## [0.4.0] - 2026-12-02
 
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-0)
