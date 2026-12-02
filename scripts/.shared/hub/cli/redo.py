@@ -385,9 +385,9 @@ def _go_ahead() -> GoAhead:
 def _backend(go: GoAhead, settings: engine_settings.EngineSettings):
     """The Ollama backend of a real run, built as ``translate.py run`` builds it (tests replace this)."""
     from hub.engines.ollama import OllamaBackend, OllamaClient  # noqa: PLC0415 - real runs only
-    from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
+    from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
-    return OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
+    return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
                          offload_ok=tuple(settings.offload_models), stream=settings.stream,
                          stall_seconds=float(settings.stall_seconds))
 

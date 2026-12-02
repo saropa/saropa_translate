@@ -40,17 +40,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.3.0]  -Unreleased
-
-[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-0)
-
-### Fixed
-
-- The Setup check treated a stale process copy of OLLAMA_MODELS (D:\Ollama\models) as the active store and pushed the owner's chosen folder back to it; the active store is now the running server's folder, else the user variable, process variable, app Model location, then machine variable (never a default folder), and every Model folder row names that one folder.
-
----
-
-## [0.2.6] - 2026-12-01
+## [0.2.6] - Unreleased
 
 This version makes the release script wait for the Open VSX publish and report whether it worked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-6)
 
@@ -126,7 +116,6 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Updated
 
-- Setup: the disk-space row's rescan button now reads "Check Again" instead of "Scan Again".
 - Audit > Overview "Project settings" notes are grouped into one card per kind (64 literal-text notes become one card with a place count) and every card, plus the section header, now says what to change and in which file; kinds the tool can fix (manifest files left out of the settings) get an Add to Settings button.
 - `publish.py` now watches the release.yml run for the new tag for up to 10 minutes (a check every 30 seconds with elapsed time) and ends with Open VSX confirmed, the failing job and step with the run link, not started, or still running; Ctrl+C stops the watch cleanly, and a missing or signed-out `gh` keeps the old pointer line.
 - The Settings "Background helper" warning now carries its fix: a Start Background Helper button (Stop Background Helper while it runs) with the failure reason shown in the same card, sharing one click handler with the Translate tab.
