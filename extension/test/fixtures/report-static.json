@@ -2514,10 +2514,12 @@
      "download_bytes": null,
      "fixable": false,
      "instructions": [
-      "Right-click the desktop and open NVIDIA Control Panel (administrator rights needed)."
+      "With NVIDIA App: open it and go to Graphics > Global Settings (if the setting is not listed, turn on \"Show Legacy Settings\").",
+      "Set CUDA Memory Fallback to \"Prefer no fallback\".",
+      "Without NVIDIA App: right-click the desktop, open NVIDIA Control Panel (administrator rights needed), go to Manage 3D settings > Global Settings, set CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback, and click Apply."
      ],
      "item_id": "gpu.sysmem_fallback",
-     "needs_admin": true,
+     "needs_admin": false,
      "preview": [],
      "state": "instructions",
      "state_label": "Action needed",

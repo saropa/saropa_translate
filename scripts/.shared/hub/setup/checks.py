@@ -627,10 +627,12 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     items.extend(_network_items(ctx, plat, gap_ids, profile))
     # One owner for the OLLAMA_MODELS write: when the env item is present it owns it (see the function).
     items.extend(_store_conflict_items(ctx, plat, gap_list, profile, env_owns_write=bool(env_items)))
-    # D10 Sysmem Fallback: an NVIDIA Control Panel setting, administrator rights.
+    # D10 Sysmem Fallback: changed by hand in NVIDIA App (or Control Panel), so instructions only.
+    # Not marked needs_admin: the card would claim administrator rights for NVIDIA App, which is
+    # unverified; the Control Panel step states its own need.
     if "gpu.sysmem_fallback" in gap_ids:
         items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",
-                               needs_admin=True, instructions=ins.sysmem_fallback(ctx, plat)))
+                               instructions=ins.sysmem_fallback(ctx, plat)))
     items.extend(_key_items(ctx, settings))
     items.extend(_storage_items(ctx, plat, profile, settings))
 

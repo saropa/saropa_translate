@@ -12,8 +12,10 @@ Unverified: the setting id and the meaning of its values are not in NVIDIA's
 public headers. They come from the community tool nvidiaProfileInspector
 (issue 166), and the driver does not list the id among its named settings. A
 stored value must be seen once on a real PC, after the owner sets the policy
-in NVIDIA Control Panel, before the mapping counts as confirmed. Until then a
-policy that is "not stored" is reported as the driver default.
+in NVIDIA App ("CUDA Memory Fallback") or NVIDIA Control Panel, before the
+mapping counts as confirmed; that NVIDIA App stores the same driver setting is
+unverified too. Until then a policy that is "not stored" is reported as the
+driver default.
 """
 from __future__ import annotations
 
@@ -104,7 +106,7 @@ class NvapiSession:
                         self._call(_FN_CREATE_SESSION, (pointer,))(ctypes.byref(self._handle)))
             self._check("LoadSettings",
                         self._call(_FN_LOAD_SETTINGS, (ctypes.c_void_p,))(self._handle))
-            # The base profile holds what the Control Panel shows as Global Settings.
+            # The base profile holds what NVIDIA's settings tools show as Global Settings.
             self._check("GetBaseProfile",
                         self._call(_FN_GET_BASE_PROFILE, (ctypes.c_void_p, pointer))(
                             self._handle, ctypes.byref(self._base)))

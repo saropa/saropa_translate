@@ -111,10 +111,10 @@ class CheckTests(unittest.TestCase):
                 self.assertIsNotNone(item.fix_kind)
 
     def test_admin_fixture_instructions_only(self):
-        """Machine variables, Sysmem Fallback and exposure are instructions marked admin."""
+        """Machine variables and exposure are instructions marked admin."""
         items = check_all(load("profile_admin"), self.settings,
                           ctx(pull_client=FakePull(), env_writer=object()))
-        for item_id in ("env.ollama_models", "gpu.sysmem_fallback", "ollama.network_exposed"):
+        for item_id in ("env.ollama_models", "ollama.network_exposed"):
             item = find_item(items, item_id)
             self.assertIsNotNone(item, item_id)
             self.assertEqual(item.state, INSTRUCTIONS)
