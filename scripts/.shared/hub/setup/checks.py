@@ -269,13 +269,13 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     values = env_models(profile)
     # One folder spelled differently in two scopes (case, trailing slash) is not a conflict.
     # Fix: the store the running server uses counts as a value too when the user variable is set. Every
-    # scope can agree on a folder the server does not use (all said D:\Ollama\models while the server
-    # ran from F:\Ollama); comparing the scopes only with each other called that "no conflict" and left
+    # scope can agree on a folder the server does not use (all named one folder while the server
+    # ran from another drive; no literal paths here, the package check refuses them); comparing the scopes only with each other called that "no conflict" and left
     # the variable pointing at the wrong store.
     distinct = model_store.distinct_folders(
         [*values.values(), server_store(profile) if values["user"] else None])
     # Fix: the target was the profile's active_path (a stale process copy, else the default folder),
-    # which pushed the owner's chosen F:\Ollama back to D:\Ollama\models. The owner's configured store
+    # which pushed the owner's chosen model folder back to a default one. The owner's configured store
     # is the target; the other scopes are aligned to it.
     target = authoritative_store(profile) or _active_store(profile)[0]
     in_project = [scope for scope, v in values.items() if v and inside_git_repo(Path(v))]

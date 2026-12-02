@@ -53,6 +53,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - Screen tab titles now read "Saropa Translate: Setup" (and Audit, Overview and the rest) instead of "Saropa · Setup".
 
+### Internal
+
+- Two code comments in the Setup check and PC profile quoted example drive paths, which made the release package check refuse the bundled tool files; reworded without paths
+
 ---
 
 ## [0.2.6] - 2026-12-01

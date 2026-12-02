@@ -93,9 +93,10 @@ def authoritative_store(profile: dict) -> str | None:
 
     Bug fixed: the active store was the PROCESS variable alone, else the
     default folder. A process copy is a stale snapshot taken when the parent
-    program started (here it still held D:\\Ollama\\models after the owner moved
-    to F:\\Ollama), so the check nominated D: as the fix target, said the
-    server used F: and the active store was D: in one row, and kept undoing the
+    program started (here it still held the old model folder after the owner
+    moved to another drive), so the check nominated the old drive as the fix
+    target, said the server used the new drive and the active store was the old
+    one in one row, and kept undoing the
     owner's choice. The server's own store and the user's saved settings are
     what the owner configured, so they outrank the snapshot; one function
     now answers "which store is active" for every row.
