@@ -496,8 +496,8 @@
             onClick: function () { ctx.command("workbench.action.openSettings"); } } }));
       } else if (state.status === "failed") {
         const f = state.failure || {};
-        holder.replaceChildren(kit.failure({ line: f.line, fix: t("benchmark.failed.fix"), log: f.log,
-          onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }));
+        holder.replaceChildren(kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.line, fix: t("benchmark.failed.fix") }),
+          { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })));
         // With nothing else to show, opening the log is the tab's one next step.
         Array.prototype.slice.call(holder.querySelectorAll("button")).forEach(function (b) {
           b.classList.remove("btn-secondary");
@@ -513,8 +513,8 @@
     const locked = Boolean(state.confirm) || running(ctx);
     redraw("problem", state.failure, function () {
       const f = state.failure;
-      return f ? [kit.failure({ line: f.line, fix: ctx.t("benchmark.failed.fix"), log: f.log,
-        onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }),
+      return f ? [kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.line, fix: ctx.t("benchmark.failed.fix") }),
+        { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })),
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);

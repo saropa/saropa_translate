@@ -1,0 +1,267 @@
+"""Why a command failed or stopped, as a stable cause code (contract C-A, "Failure cause").
+
+The one place that names failure causes. A screen words each code and its fix
+itself (``extension/src/causes.ts``); the English text printed for the console
+stays as it was. Why this exists: a failed run showed only "The run did not
+finish" and a log path, so the person had to read a traceback to learn that
+Ollama was stopped or a translation file had a missing comma.
+
+``report`` writes one line on stderr, only when ``SAROPA_PROGRESS=json``::
+
+    saropa-cause: {"v":1,"code":"file_unreadable","file":"l10n/app_de.arb","line":3,"detail":"..."}
+
+Exceptions are matched by class name along the MRO, not by ``isinstance``:
+classifying must never import (and so never fail on) the module that raised.
+Standard library only, for the same reason.
+"""
+from __future__ import annotations
+
+import errno
+import json
+import os
+import re
+import shutil
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+# The same switch as progress lines (hub.cli._common); a person at a console gets no machine lines.
+PROGRESS_ENV = "SAROPA_PROGRESS"
+PROGRESS_MODE = "json"
+CAUSE_PREFIX = "saropa-cause: "
+CAUSE_VERSION = 1
+# Longest detail kept: a screen shows one line, the log keeps the rest.
+MAX_DETAIL = 240
+
+# The code for a failure with no known cause; its ``detail`` carries the error's own line.
+UNKNOWN = "unknown"
+
+# Every code a command may send. docs/analysis/run_failure_causes.md lists trigger, words and fix,
+# and extension/src/causes.ts must word each one (test_causes checks both).
+CODES: tuple[str, ...] = (
+    # Ollama and models.
+    "ollama_not_installed", "ollama_not_running", "ollama_timeout", "ollama_server_error", "ollama_error",
+    "out_of_memory", "vram", "vram_unknown", "not_pulled", "not_resident", "load_failed", "no_model",
+    # Permission to run or to write.
+    "owner_go_missing", "agent_session", "changes_not_allowed", "project_not_registered", "project_protected",
+    "engine_not_allowed",
+    # The project and its files.
+    "project_not_found", "project_settings_invalid", "file_unreadable", "file_missing", "file_locked",
+    "source_unparsable",
+    # This PC and the tool's own data.
+    "disk_full", "backup_failed", "pc_memory", "python_package_missing", "tool_settings_damaged",
+    "tool_records_damaged", "helper_running", "key_unreadable", "git_failed", "network",
+    # How a translation run ended.
+    "run_stopped", "values_restored", "writes_refused", "all_held", "canceled",
+    UNKNOWN,
+)
+
+# Exception class name -> code. The first class in the MRO that is listed wins, so a subclass
+# (NoGoAhead is a PermissionError) is named for what it is rather than for its base.
+_BY_CLASS: dict[str, str] = {
+    "ModelNotPulled": "not_pulled", "NotResident": "not_resident", "VramUnknown": "vram_unknown",
+    "NotEnoughVram": "vram", "LoadRefused": "load_failed",
+    "NoGoAhead": "owner_go_missing",
+    "EngineNotAllowed": "engine_not_allowed", "CloudEngineRefused": "engine_not_allowed",
+    "MissingResourceError": "file_missing", "AdapterReadError": "file_unreadable",
+    "AdapterConfigError": "project_settings_invalid", "ConfigError": "project_settings_invalid",
+    "RegistryError": "tool_settings_damaged", "SettingsError": "tool_settings_damaged",
+    "JsonFileError": "tool_settings_damaged",
+    "StoreReadError": "tool_records_damaged", "IssuesStoreError": "tool_records_damaged",
+    "JournalError": "tool_records_damaged",
+    "AtomicWriteError": "file_locked", "PermissionError": "file_locked",
+    "BackupError": "backup_failed",
+    "DiskTooSmall": "disk_full",
+    "MemoryError": "pc_memory",
+    "ModuleNotFoundError": "python_package_missing",
+    "AlreadyRunning": "helper_running",
+    "KeyStoreError": "key_unreadable", "ProtectorError": "key_unreadable",
+    "GitError": "git_failed",
+    "OnlineError": "network",
+    "UnicodeDecodeError": "file_unreadable", "JSONDecodeError": "file_unreadable",
+    "FileNotFoundError": "file_missing",
+    "KeyboardInterrupt": "canceled",
+}
+
+# A file named inside an error message: the last path-like word with a translation or settings suffix.
+_FILE = re.compile(r"((?:[A-Za-z]:[\\/])?[\w.@\-\\/]+\.(?:arb|json|jsonl|yaml|yml|ts|js|html|csv|xml|po))\b")
+# "line 345" as json's own message words it.
+_LINE = re.compile(r"\bline (\d+)")
+# Windows error numbers for a full disk (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL).
+_WIN_DISK_FULL = (112, 39)
+
+
+@dataclass(frozen=True)
+class Cause:
+    """One cause: a code of ``CODES`` and the facts a screen words it with."""
+
+    code: str
+    facts: dict = field(default_factory=dict)
+
+
+def one_line(text: str) -> str:
+    """*text* as one bounded line: the last non-blank line, so a pasted traceback gives its error."""
+    lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+    return " ".join(lines[-1].split())[:MAX_DETAIL] if lines else ""
+
+
+def file_facts(message: str) -> dict:
+    """``file`` (and ``line``) named in *message*; empty when it names none."""
+    found = _FILE.findall(message)
+    if not found:
+        return {}
+    # The first path is the file the message is about; later ones are inside the cause's text.
+    facts: dict = {"file": found[0]}
+    line = _LINE.search(message)
+    if line:
+        facts["line"] = int(line.group(1))
+    return facts
+
+
+def _chain(exc: BaseException) -> list[BaseException]:
+    """*exc* and what caused it, outermost first (bounded, so a cycle cannot loop)."""
+    out: list[BaseException] = []
+    seen: BaseException | None = exc
+    while seen is not None and seen not in out and len(out) < 8:
+        out.append(seen)
+        seen = seen.__cause__ or seen.__context__
+    return out
+
+
+def _disk_full(exc: BaseException) -> bool:
+    """True for the system's "no space left" error, on either platform."""
+    return isinstance(exc, OSError) and (exc.errno == errno.ENOSPC or getattr(exc, "winerror", None) in _WIN_DISK_FULL)
+
+
+def ollama_installed(which: Callable[[str], str | None] = shutil.which) -> bool:
+    """True when an Ollama program can be found on this PC (PATH or the default install folder)."""
+    if which("ollama"):
+        return True
+    local = os.environ.get("LOCALAPPDATA", "")
+    # The Windows installer puts it here and an already-open editor has the old PATH.
+    return bool(local) and os.path.isfile(os.path.join(local, "Programs", "Ollama", "ollama.exe"))
+
+
+def _ollama(exc: BaseException) -> str:
+    """The code for a server that did not answer or answered with an error."""
+    if type(exc).__name__ == "OllamaUnavailable":
+        # A timeout means a server is there but slow or stuck; the fix differs from starting it.
+        if getattr(exc, "timeout", False):
+            return "ollama_timeout"
+        return "ollama_not_running" if ollama_installed() else "ollama_not_installed"
+    if "memory" in str(exc).lower():
+        return "out_of_memory"
+    return "ollama_server_error" if getattr(exc, "status", 0) >= 500 else "ollama_error"
+
+
+def _code_of(exc: BaseException) -> str:
+    """The code of one exception (not its causes); ``UNKNOWN`` when its type says nothing."""
+    names = [cls.__name__ for cls in type(exc).__mro__]
+    if "OllamaUnavailable" in names or "OllamaError" in names:
+        return _ollama(exc)
+    code = next((_BY_CLASS[name] for name in names if name in _BY_CLASS), UNKNOWN)
+    message = str(exc)
+    # An agent session is refused by the same exception, but pressing the button again cannot clear it.
+    if code == "owner_go_missing" and "agent environment" in message:
+        return "agent_session"
+    # The write layer raises one type for a held file and for a missing folder.
+    if code == "file_locked" and "folder does not exist" in message:
+        return "file_missing"
+    # The planner's one refusal type covers an unchosen model and English that cannot be parsed.
+    if "RunRefused" in names:
+        if "no model chosen" in message:
+            return "no_model"
+        return "source_unparsable" if "does not parse" in message else UNKNOWN
+    # resolve_project raises a plain LookupError (its subclasses KeyError and IndexError are code bugs).
+    if type(exc) is LookupError:
+        return "project_not_found"
+    return code
+
+
+def _facts(code: str, exc: BaseException) -> dict:
+    """The facts a screen needs for *code*, read from the exception."""
+    message = one_line(str(exc))
+    facts: dict = {"detail": message} if message else {}
+    if code in ("file_unreadable", "file_missing", "file_locked", "project_settings_invalid",
+                "tool_settings_damaged", "tool_records_damaged"):
+        named = getattr(exc, "filename", None)
+        # The system names the file in a field; the tool's own errors name it in the message.
+        facts.update({"file": str(named)} if named else file_facts(message))
+    if code == "python_package_missing":
+        module = str(getattr(exc, "name", "") or "")
+        if module:
+            facts["module"] = module.split(".")[0]
+    if code in ("vram", "vram_unknown", "not_pulled", "not_resident", "load_failed"):
+        facts["model"] = str(getattr(exc, "model", "") or "")
+        # The same numbers a refusal line carries.
+        if hasattr(exc, "facts"):
+            facts.update(exc.facts())
+    return facts
+
+
+def classify(exc: BaseException) -> Cause:
+    """The cause of *exc*: a full disk anywhere in its chain, else the first exception with a known type."""
+    chain = _chain(exc)
+    full = next((e for e in chain if _disk_full(e)), None)
+    if full is not None:
+        return Cause("disk_full", _facts("disk_full", full))
+    for seen in chain:
+        code = _code_of(seen)
+        if code != UNKNOWN:
+            # A missing program that is Ollama itself has the better words and fix.
+            if code == "file_missing" and "ollama" in os.path.basename(str(getattr(seen, "filename", ""))).lower():
+                return Cause("ollama_not_installed", {})
+            return Cause(code, _facts(code, seen))
+    # Unknown: the error's own line, with its type so "'x'" (a KeyError) still says something.
+    message = one_line(str(exc))
+    name = type(exc).__name__
+    return Cause(UNKNOWN, {"detail": f"{name}: {message}"[:MAX_DETAIL] if message else name})
+
+
+def report(code: str, **facts: object) -> None:
+    """One cause line on stderr when ``SAROPA_PROGRESS=json``; else nothing. Never raises on a closed pipe."""
+    # Read at call time: the variable belongs to this run, not to the import.
+    if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
+        return
+    record = {"v": CAUSE_VERSION, "code": code}
+    # Empty facts are left out, so a reader never words a blank.
+    record.update({name: value for name, value in facts.items() if value is not None and value != ""})
+    # ASCII escapes and one write call, for the same reasons as a progress line.
+    line = CAUSE_PREFIX + json.dumps(record, ensure_ascii=True, separators=(",", ":"), default=str)
+    try:
+        sys.stderr.write(line + "\n")  # l10n-ignore: machine output (JSON)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        # The reader went away: reporting a cause never causes another failure.
+        pass
+
+
+def report_cause(cause: Cause) -> None:
+    """Send an already classified cause."""
+    report(cause.code, **cause.facts)
+
+
+def report_handled(exc: BaseException | None) -> None:
+    """Report the cause of an exception a command caught itself; an unknown one is left to its own line.
+
+    A command's own error sentence is better than a raw exception text, so
+    only a known code is sent here.
+    """
+    if exc is None:
+        return
+    cause = classify(exc)
+    if cause.code != UNKNOWN:
+        report_cause(cause)
+
+
+def guard(action: Callable[[], int]) -> int:
+    """Run *action* (a whole command); report the cause of anything it lets escape, then re-raise.
+
+    The traceback and exit code are unchanged: this only adds the cause line.
+    ``SystemExit`` passes through untouched (argparse usage errors print their own line).
+    """
+    try:
+        return action()
+    except (Exception, KeyboardInterrupt) as exc:
+        report_cause(classify(exc))
+        raise

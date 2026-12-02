@@ -58,6 +58,23 @@ had admitted that load; the size is no longer used.
 
 A reader ignores codes it does not know. Helper: `hub.cli._common.refusal(code, model, facts)`.
 
+## Failure cause
+
+Why a command failed, stopped, or ended well with nothing written. Written on **stderr**:
+
+```
+saropa-cause: {"v":1,"code":"file_unreadable","file":"l10n/app_de.arb","line":3,"detail":"invalid JSON"}
+```
+
+`v` and `code` are always present. Facts are present only when known: `detail` (one line of the error,
+never a traceback), `file`, `line`, `module`, `model`, `need_bytes`, `free_bytes`, `card`, `written`,
+`left`, `count`, `project`. The codes, triggers, words and fixes are listed in
+`docs/analysis/run_failure_causes.md`; the list itself is `hub.causes.CODES`.
+
+A command may send more than one line. The reader takes a refused load first, else the last line
+whose code is not `unknown`. A line with an unknown code is worded from its `detail`. A successful
+exit shows only `all_held` and `writes_refused`. Helper: `hub.causes.report(code, **facts)`.
+
 ## Step ids
 
 | Command | Steps, in order |

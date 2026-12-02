@@ -30,6 +30,7 @@
  *
  * No vscode import: tested without VS Code.
  */
+import { thrownReason } from "../../causes";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, ProjectCheck, ProjectConfig, ProjectConfigChange, SettingsProject } from "../../checks/types";
 import { RunOutcome } from "../runService";
@@ -343,10 +344,10 @@ async function saveRow(ctx: TabContext, id: string, request: Parameters<TabConte
   try {
     outcome = await ctx.run(request);
   } catch (err) {
-    // The error text is code wording, so it is only logged; the row says the action did not finish.
+    // The whole error is logged; the row quotes its first line, so the log is not the only place it is.
     ctx.log?.(`project setting ${id} threw: ${String((err as Error)?.message || err)}`);
     setOutcome(ctx, id, { phase: "refused", level: "problem", logRef: null,
-      line: ctx.t("Not saved. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) });
+      line: ctx.t("Not saved. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) });
     ctx.refresh();
     return false;
   }

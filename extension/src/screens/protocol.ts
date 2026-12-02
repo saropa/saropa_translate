@@ -69,6 +69,13 @@ export interface RunState {
   endedAt?: string;
   summary?: string;
   /**
+   * The button that helps with the run's cause (causes.ts). A file path in it stays in the
+   * extension: the host replaces it with a token before the frame is sent.
+   */
+  fix?: { label: string; tab?: TabId; command?: string; file?: string; line?: number; ref?: string };
+  /** The tab's own card draws that button (RunRequest.ownFix). */
+  ownFix?: boolean;
+  /**
    * Where the screen draws this run's bar: the data-anchor of the card that owns the action. The run
    * bar (progress, failure, result, Open Log) renders inside that card, next to the button clicked,
    * instead of at the top of the screen. Absent: the bar stays in the frame header.

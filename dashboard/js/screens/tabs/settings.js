@@ -1456,8 +1456,8 @@
   function paintFailures(state) {
     failures.replaceChildren();
     [state.settings || {}, state.pc || {}].filter(function (p) { return p.phase === "failed"; }).forEach(function (p) {
-      failures.appendChild(kit.failure({ line: p.line, fix: t("settings.head.failed_detail"), log: p.log,
-        onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null }));
+      failures.appendChild(kit.failure(Object.assign(kit.causeProps(p, context, { line: p.line, fix: t("settings.head.failed_detail") }),
+        { log: p.log, onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null })));
     });
   }
 

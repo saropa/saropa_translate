@@ -79,10 +79,13 @@
 
   /** The body of a part that could not be checked: one plain line, the next step, the log and Open Log. */
   function partFailure(line, error) {
-    return [el("p", { text: line }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }),
+    // A named cause says what happened and what clears it; an unknown one shows the tool's own error line.
+    const cause = error.cause || {};
+    return [el("p", { text: line }), cause.line || cause.reason ? el("p", { text: cause.line || cause.reason }) : null,
+      el("p", { class: "kit-muted", text: cause.fix || t("translate.failed.part_fix") }),
       logPath(error.log),
       // The fix sits beside the log: Count Again is the header's refresh, so no sentence points at an icon.
-      el("div", { class: "kit-actions" }, [countAgain(),
+      el("div", { class: "kit-actions" }, [kit.fixButton(cause.action, ctx), countAgain(),
         error.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
           busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
   }
@@ -481,7 +484,13 @@
     // Check Again re-reads the memory and the apps; the engine card's own button is never doubled.
     const measure = causes.some(function (c) { return c.code === "vram" || c.code === "vram_unknown"; })
       && !(state.engine.memory || []).length ? checkMemoryAgain() : null;
-    const retryHint = !causes.length && (r.phase === "stopped" || r.phase === "failed")
+    // The run's cause (what happened, then the fix) replaces the general retry sentence. A button that
+    // another control on this tab already offers (Open Engines, Review Held Back) is not drawn twice.
+    const why = r.cause || null;
+    const fixAction = why && why.action && !(why.action.tab === "engines" && state.engine.items.length)
+      && !(why.action.tab === "review" && held) ? why.action : null;
+    const whyButton = kit.fixButton(fixAction, ctx);
+    const retryHint = !causes.length && !why && (r.phase === "stopped" || r.phase === "failed")
       ? el("p", { class: "kit-muted", text: t(r.phase === "failed" && r.logRef ? "translate.result.fix_log" : "translate.result.fix_again") })
       : null;
     // Open Log sits in this card beside the result; the status badge is the one signal, so no frame.
@@ -492,8 +501,11 @@
       // A run that did not finish names its log path here.
       r.phase === "failed" && r.log ? logPath(r.log) : null,
       causes.length ? causeLines(causes) : null,
+      why ? el("p", { text: why.line }) : null,
+      why ? el("p", { class: "kit-muted", text: why.fix }) : null,
       retryHint,
-      view.review || r.logRef || recount || download || measure ? el("div", { class: "kit-actions" }, [view.review, recount, download, measure,
+      view.review || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.review,
+        recount, download, measure,
         r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
     ]));
@@ -877,9 +889,10 @@
     view.failure.replaceChildren();
     if (state.status === "failed") {
       const error = state.error || {};
-      view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: t("translate.failed.fix"), log: error.log,
+      view.failure.appendChild(kit.failure(Object.assign(
+        kit.causeProps(error, ctx, { line: t("translate.failed.line"), fix: t("translate.failed.fix") }), { log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
-        retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } }));
+        retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
     }
     drawHeadline();
     // With nothing to translate the file updates are the next step, so the language list moves below them.

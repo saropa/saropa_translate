@@ -522,11 +522,11 @@
       }
       if (state.failure) {
         // "The list below" is only said when there is one.
-        p.top.appendChild(kit.failure({ line: state.failure.line, log: state.failure.log,
-          fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none"),
+        p.top.appendChild(kit.failure(Object.assign(kit.causeProps(state.failure, ctx, { line: state.failure.line,
+          fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none") }), { log: state.failure.log,
           // The check can be run again from the card itself, not only from the header's refresh icon.
           retry: { label: t("kit.failure.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
-          onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null }));
+          onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null })));
       }
       if (state.status !== "ready") {
         return;

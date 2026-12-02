@@ -348,8 +348,8 @@
       parts.body.hidden = false;
       if (status === "failed") {
         const e = state.error || {};
-        parts.state.appendChild(kit.failure({ line: e.line, fix: e.fix, log: e.log,
-          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }));
+        parts.state.appendChild(kit.failure(Object.assign(kit.causeProps(e, ctx, { line: e.line, fix: e.fix }),
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })));
       }
       // Under a failure the rows are the last good check: said above them, so they are not taken as new.
       parts.stale.hidden = !(status === "failed" && state.stale);

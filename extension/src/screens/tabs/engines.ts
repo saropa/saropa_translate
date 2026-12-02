@@ -22,6 +22,8 @@
  *
  * No vscode import: tested without VS Code.
  */
+import { CauseCard, causeCard } from "../../causes";
+import type { Cause } from "../../progressLine";
 import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks/kinds/engines";
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
@@ -279,7 +281,9 @@ export interface EnginesView {
    * own words, kept for tests and logs only: the screen shows its plain sentence instead, since the raw
    * line named "Python" and file names (visual pass 1). `logRef` is the token behind Open Log.
    */
-  error: null | { line: string; log: string | null; logRef?: string | null; lastGoodAt: string | null };
+  error: null | { line: string; log: string | null; logRef?: string | null; lastGoodAt: string | null;
+    /** The failed check's named cause: raw from the view builder (why), worded for the card (cause). */
+    why?: Cause; cause?: CauseCard };
   flow: FlowNode[];
   /** The tab's one primary action (also drawn on its node), or null when all is well. */
   primary: ViewAction | null;
@@ -776,7 +780,8 @@ export function buildView(input: ViewInput): EnginesView {
   }
   const data = dataOf(input.engines);
   const failed = input.engines && !input.engines.ok
-    ? { line: input.engines.error?.line || "", log: input.engines.error?.log || null, lastGoodAt: input.engines.lastGood?.at || null } : null;
+    ? { line: input.engines.error?.line || "", log: input.engines.error?.log || null, lastGoodAt: input.engines.lastGood?.at || null,
+      why: input.engines.error?.cause } : null;
   if (!data) {
     return { ...empty, status: failed ? "failed" : "not_checked", error: failed };
   }
@@ -1264,6 +1269,11 @@ export const controller: TabController = {
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
+    }
+    // The raw cause is worded here, where the file tokens and this tab are known.
+    if (view.error) {
+      const { why, ...error } = view.error;
+      view.error = { ...error, cause: causeCard(ctx, why) };
     }
     return view;
   },
