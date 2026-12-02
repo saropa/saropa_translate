@@ -56,6 +56,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Overview: importing a .csv of US spelling texts splits each row on commas into separate entries (phrases keep one phrase per line), a hand-edited language name shows as a read-only "Custom value" with Replace with ticks instead of empty ticks that the next tick overwrote, and an unsent paste no longer carries over to another project.
 - Overview: a phrase that holds a comma ("Dear Sir, thank you") is added as one phrase instead of two, and a refused paste stays in the box even after a later chip is removed.
 - Engines: the Engines group no longer starts closed with a yellow header while a service that needs a key is inside it; it opens by itself when a service needs a step, so Add or Replace Key is in view (a group you close stays closed).
 - Engines: the model-folder help copies the variable name OLLAMA_MODELS alone instead of "OLLAMA_MODELS=<new folder>", a placeholder that had to be edited before use.
@@ -107,6 +108,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Internal
 
+- Tests: Overview pins the comma phrase, the refused paste draft, the file import (fake FileReader), the custom language name and the per-project paste state.
 - Tests: Overview pins a neutral "Project choices" header (no Allow Changes drawn) while the approval is unknown and a yellow one only with Allow Changes inside the section, the Linux start command (`ollama serve`, never the tray app or `open -a`) is tested through `tools.start_command`, and the Add All and one-place manifest cases are covered in the controller and screen tests.
 - Key scan: `.saropa-translate/config.yaml` gives every hub, dashboard and extension catalog a `key_scan` section (the default globs matched no file, so every key was `scan_untrusted`); new Python lexer for `t()` calls, `plural_functions` (`tp`), literal choices (`a ? "x" : "y"`), sibling catalogs not reported as missing, a per-run token cache, a lexer fix for a regex inside a template substitution, and a `pattern` field on uncertain rows.
 - `projconf change --op english-variants` accepts `add-keep-many:` and `add-phrase-many:` (a list, or `-` for standard input) and returns `counts` {added, already, skipped}; several varieties of one language are stored as one `language_names` name joined with " and ", so the stored format and older settings files are unchanged.

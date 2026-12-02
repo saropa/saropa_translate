@@ -37,9 +37,41 @@
   // appears once a list is longer than LIST_FILTER_FROM.
   const LIST_PAGE = 50;
   const LIST_FILTER_FROM = 20;
-  // Filter text, page size and unsent paste of each list, by row id; kept here (not in the node) so the
-  // redraw after a save does not reset them.
-  const listUi = {};
+  // Filter text, page size and unsent paste of each list, by project and row id; kept here (not in the
+  // node) so the redraw after a save does not reset them. The project is part of the key (and the whole
+  // map is cleared on a project switch) so an unsent paste never follows the user into another project.
+  let listUi = {};
+  // The project the lists above belong to; set from each state (a state without a project leaves it).
+  let listProject = "";
+  function listKey(id) { return listProject + "\n" + id; }
+  /** Note the state's project; a different one drops every list's unsent text. Returns true on a switch. */
+  function useProject(state) {
+    const name = state && state.project && state.project.name ? String(state.project.name) : null;
+    if (name === null || name === listProject) { return false; }
+    listProject = name;
+    listUi = {};
+    return true;
+  }
+  /**
+   * The text a picked file sends. A .csv for the US spelling texts (D10) is split on commas as well as
+   * lines (a row like "colour,color" is two entries; surrounding quotes are dropped). Phrases (D11) keep
+   * commas inside a line, so a .csv phrase file is one phrase per line, like a .txt. Pure, so it is tested.
+   */
+  function importText(id, fileName, text) {
+    const body = String(text || "");
+    if (id !== "D10" || !/\.csv$/i.test(String(fileName || ""))) { return body; }
+    const out = [];
+    body.split(/\r\n|\r|\n/).forEach(function (line) {
+      line.split(",").forEach(function (cell) {
+        // A quoted CSV cell keeps its text without the quotes.
+        const entry = cell.trim().replace(/^"(.*)"$/, "$1").trim();
+        if (entry) { out.push(entry); }
+      });
+    });
+    return out.join("\n");
+  }
+  // Exposed for the unit tests only.
+  root.SaropaOverviewImport = importText;
   // The note kind (rule id from the tool) for manifest files left out of the settings: its card holds the
   // per-file Add to Settings buttons and the one Add All button; the Files block never repeats it.
   const MANIFEST_NOT_LISTED = "settings.manifest_not_listed";
@@ -766,7 +798,7 @@
     const hint = s.id === "D10" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
     // The filter, the page and the unsent paste of this list survive the redraw that follows a save
     // (the whole section is rebuilt when its data changes), so a filtered view is not lost by an add.
-    const ui = listUi[s.id] || (listUi[s.id] = { filter: "", shown: LIST_PAGE, draft: "", sent: false, previewText: "", previewOpen: {} });
+    const ui = listUi[listKey(s.id)] || (listUi[listKey(s.id)] = { filter: "", shown: LIST_PAGE, draft: "", sent: false, previewText: "", previewOpen: {} });
     // The paste went in and the tool took it: the box starts empty again. A refusal keeps the draft,
     // so thousands of pasted lines are never lost to one failed save.
     // Any settled outcome ends the pending send: a refusal must not leave `sent` set, or a later unrelated
@@ -877,7 +909,8 @@
       if (!picked) { return; }
       note.hidden = true;
       const reader = new root.FileReader();
-      reader.onload = function () { file.value = ""; send(String(reader.result || ""), true); };
+      const fileName = picked.name;
+      reader.onload = function () { file.value = ""; send(importText(s.id, fileName, String(reader.result || "")), true); };
       // A file that cannot be read says so in the row; nothing is sent.
       reader.onerror = function () { file.value = ""; note.textContent = t("overview.settings.import_failed"); note.hidden = false; };
       reader.readAsText(picked);
@@ -935,16 +968,23 @@
         const ticks = item.choices.map(function (name) {
           const tick = el("input", { type: "checkbox", dataset: { focus: "ov-variety-" + item.locale + "-" + name.replace(/[^A-Za-z0-9]/g, "_") } });
           tick.checked = item.chosen.indexOf(name) >= 0;
-          tick.disabled = saving;
+          // Disabled while saving (no race) and while a hand-edited name stands (a tick would overwrite it).
+          tick.disabled = saving || Boolean(item.custom);
           tick.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked }); });
           return el("label", { class: "ov-setting-tick" }, [tick, el("span", { text: name })]);
         });
+        // A hand-edited name the ticks cannot show: it is shown as it is, read-only, with its one fix
+        // beside it (UI guide 7.11). No tick can overwrite it; only Replace with ticks clears it.
+        const custom = item.custom ? el("div", { class: "set-row ov-variety-custom" }, [
+          el("span", { class: "kit-muted", text: t("overview.settings.custom_value", { value: item.custom }) }),
+          kit.button({ label: t("overview.settings.custom_replace"), busyOnClick: false, kind: "link",
+            onClick: function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, replace: true }); } })]) : null;
         return el("div", { class: "ov-variety", role: "group", "aria-label": item.name }, [
           el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })]),
-          el("div", { class: "ov-setting-ticks" }, ticks)]);
+          custom, el("div", { class: "ov-setting-ticks" }, ticks)]);
       })),
-      // The rule in plain words, so no ticks never reads as a missing choice.
-      none ? el("p", { class: "kit-muted", text: t("overview.settings.varieties_default") }) : null]);
+      // The rule in plain words, so no ticks never reads as a missing choice (not for a custom name, which says its own).
+      none && !s.items.every(function (item) { return item.custom; }) ? el("p", { class: "kit-muted", text: t("overview.settings.varieties_default") }) : null]);
   }
 
   /** Languages in background runs (E3): a tick under each language; none ticked means every language. */
@@ -1245,6 +1285,9 @@
     /** A new state: draw the view it names; the result parts are kept between updates. */
     update: function (state, ctx) {
       if (!state) { return; }
+      // Another project: unsent list text is dropped and the settings section is rebuilt, so an identical
+      // settings view of the next project does not keep the previous project's draft in its box.
+      if (useProject(state) && result) { result.settingsKey = null; }
       // The remembered sort (this panel's memory) is told to the extension once, on the first state.
       const remembered = (ctx.ui.get() || {}).sort;
       if (!sortSynced) {

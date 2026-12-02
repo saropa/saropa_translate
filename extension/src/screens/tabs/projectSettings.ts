@@ -73,6 +73,18 @@ export function ticked(stored: string, choices: string[]): string[] {
   return choices.filter((c) => parts.includes(c));
 }
 
+/**
+ * The stored name when it is a hand-edited one: not empty and not made only of offered variety names
+ * joined by " and ". Null for an empty name (the tool's default) and for a name the ticks can express.
+ * Such a name must be shown as it is and never overwritten by a tick (the ticks would drop its words).
+ */
+export function customName(stored: string, choices: string[]): string | null {
+  const text = stored.trim();
+  if (!text) { return null; }
+  const parts = text.split(VARIETY_JOINER).map((p) => p.trim());
+  return parts.every((p) => choices.includes(p)) ? null : text;
+}
+
 /** How one save went, shown in the row that was clicked. */
 export interface OutcomeView {
   phase: "saving" | "saved" | "refused";
@@ -107,7 +119,7 @@ export interface OverviewSettingsView {
   /** True while the tool keeps the copy until changes are allowed (ruling O-S2): the screen says so. */
   copyHeld: boolean;
   /** `chosen` is the ticked subset of `choices`; the list is only the languages with several varieties. */
-  varieties: (RowBase & { items: (NamedLanguage & { chosen: string[]; choices: string[] })[] }) | null;
+  varieties: (RowBase & { items: (NamedLanguage & { chosen: string[]; choices: string[]; custom: string | null })[] }) | null;
   variants: (RowBase & { on: boolean }) | null;
   keepKeys: (RowBase & { items: string[]; maxEntry: number }) | null;
   phrases: (RowBase & { items: string[]; maxEntry: number }) | null;
@@ -251,7 +263,9 @@ export function overviewSettingsView(ctx: TabContext): OverviewSettingsView | nu
     varieties: d9 && c.varieties && ambiguous.length ? { ...base(ctx, d9), items: ambiguous.map((l) => ({ ...l,
       // The stored name (one string) shown as ticks; a name that is not one of the offered ones ticks nothing.
       chosen: ticked(c.language_names?.[l.locale] || "", strings(c.varieties?.[l.locale])),
-      choices: strings(c.varieties?.[l.locale]) })) } : null,
+      choices: strings(c.varieties?.[l.locale]),
+      // A hand-edited name is passed through unchanged so the screen shows it instead of empty ticks.
+      custom: customName(c.language_names?.[l.locale] || "", strings(c.varieties?.[l.locale])) })) } : null,
     variants: d12 && variants ? { ...base(ctx, d12), on: shownSwitch(ctx, d12.id, variants.enabled !== false) } : null,
     keepKeys: d10 && variants ? { ...base(ctx, d10), items: strings(variants.keep_us_keys), maxEntry: MAX_ENTRY } : null,
     phrases: d11 && variants ? { ...base(ctx, d11), items: strings(variants.protected_phrases), maxEntry: MAX_ENTRY } : null,
@@ -462,8 +476,15 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
     const item = view.varieties.items.find((i) => i.locale === locale);
     const value = str(args, "value");
     const on = bool(args, "on");
+    // The one action that clears a hand-edited name: Replace with ticks. It sends the default name (empty)
+    // so the ticks start from nothing.
+    if (item?.custom && bool(args, "replace") === true) {
+      await projconfChange(ctx, "D9", "set-language-name", `${item.locale}=`);
+      return;
+    }
     // A tick or untick of one offered name; a name the tool did not offer for that language changes nothing.
-    if (item && value !== null && on !== null && item.choices.includes(value)) {
+    // While a hand-edited name stands, a tick changes nothing: it would overwrite the name unasked.
+    if (item && !item.custom && value !== null && on !== null && item.choices.includes(value)) {
       // Rebuilt in the offered order, so the stored name is the same whatever order the ticks came in.
       const next = item.choices.filter((c) => (c === value ? on : item.chosen.includes(c)));
       if (next.join("|") !== item.chosen.join("|")) {
