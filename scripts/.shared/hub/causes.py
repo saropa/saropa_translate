@@ -62,6 +62,8 @@ _BY_CLASS: dict[str, str] = {
     "ModelNotPulled": "not_pulled", "NotResident": "not_resident", "VramUnknown": "vram_unknown",
     "NotEnoughVram": "vram", "LoadRefused": "load_failed",
     "NoGoAhead": "owner_go_missing",
+    # The benchmark client names a slow answer with its own class.
+    "OllamaTimeout": "ollama_timeout",
     "EngineNotAllowed": "engine_not_allowed", "CloudEngineRefused": "engine_not_allowed",
     "MissingResourceError": "file_missing", "AdapterReadError": "file_unreadable",
     "AdapterConfigError": "project_settings_invalid", "ConfigError": "project_settings_invalid",

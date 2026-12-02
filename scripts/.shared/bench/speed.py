@@ -59,6 +59,15 @@ class SpeedAborted(RuntimeError):
     """A condition that stops the test; what finished before it stays in the folder."""
 
 
+class ModelNotPulled(SpeedAborted):
+    """The model is not downloaded. ``hub.causes`` knows this class name, so a screen offers Open Engines."""
+
+    def __init__(self, model: str, message: str):
+        """Keep *model* for the screen's sentence."""
+        super().__init__(message)
+        self.model = model
+
+
 @dataclass(frozen=True)
 class Setting:
     """One combination under test."""
@@ -295,7 +304,8 @@ def execute(plan: Plan, client, out: Path, meta: dict, sampler_factory, *, memor
         raise SpeedAborted(f"{out} already holds a run; use a new --out")
     pulled = {m.get("name"): m for m in client.models()}
     if plan.model not in pulled:
-        raise SpeedAborted(f"{plan.model} is not downloaded (the test never downloads); get it in Setup > Engines")
+        raise ModelNotPulled(plan.model,
+                             f"{plan.model} is not downloaded (the test never downloads); get it in Setup > Engines")
     # Another client's model means the card is in use (a translation run, for one): wait, never unload it.
     probes = [admission.other_models_probe(client.ps)]
     if memory_query is not None:

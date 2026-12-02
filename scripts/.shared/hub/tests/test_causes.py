@@ -219,6 +219,25 @@ class RunReportsTests(unittest.TestCase):
         _code, records = self.run_with(backend)
         self.assertEqual(records[-1]["code"], "out_of_memory")
 
+    def test_prefetched_transient_carries_counts(self):
+        """The second request is sent ahead of the first save; its failure still counts from its own text."""
+        with mock.patch.object(causes, "ollama_installed", return_value=True):
+            code, records = self.run_with(FakeBackend(["ok", "down"]))
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual((records[-1]["written"], records[-1]["left"]), (1, 1))
+
+    def test_prefetched_error_is_named(self):
+        """An error raised on the request thread reaches the command's guard with its own type."""
+        def refused(_call):
+            raise ollama.OllamaError(400, "bad request")
+
+        def action():
+            with self.assertRaises(ollama.OllamaError):
+                causes.guard(lambda: run_cli.run_models(self.plan, self.settings,
+                                                        FakeBackend(["ok", refused]), "run-cause"))
+
+        self.assertEqual([r["code"] for r in captured(action)], ["ollama_error"])
+
     def test_all_held_back(self):
         """Every answer fails the checks: exit 0, nothing written, and the cause says so."""
         code, records = self.run_with(FakeBackend(["empty"]))

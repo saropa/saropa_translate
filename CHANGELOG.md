@@ -44,7 +44,7 @@ A run or check that fails now says why and how to fix it, graphics memory warnin
 
 ### Added
 
-- Run > Benchmark, Speed settings (command `bench_speed`): times 1, 2 and 4 requests at once against 1 and 4 texts per request on qwen3.5:9b, shows texts per minute, failed and reworded texts, and makes judging sheets for the meaning.
+- Run > Benchmark, Speed settings (command `bench_speed`): times 1, 2 and 4 requests at once against 1 and 4 texts per request on qwen3.5:9b, shows texts per minute, failed and reworded texts, and makes judging sheets for the meaning; a test stopped by Ollama or a missing model says why and how to fix it.
 
 ### Fixed
 

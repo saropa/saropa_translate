@@ -27,6 +27,11 @@ class OllamaUnavailable(RuntimeError):
 class OllamaError(RuntimeError):
     """Ollama answered with an HTTP error or an unreadable body for one request."""
 
+    def __init__(self, message: str, status: int = 0):
+        """*status* is the HTTP code (0 for an unreadable body); ``hub.causes`` tells a 5xx from a refusal by it."""
+        super().__init__(message)
+        self.status = status
+
 
 class OllamaTimeout(RuntimeError):
     """One request got no answer in time. The server may be fine, so this alone never stops a run."""
@@ -54,7 +59,7 @@ class OllamaClient:
         except urllib.error.HTTPError as exc:
             # The server is up but refused this request (unknown model, bad option).
             detail = exc.read().decode("utf-8", "replace")[:500]
-            raise OllamaError(f"{method} {path}: HTTP {exc.code}: {detail}") from exc
+            raise OllamaError(f"{method} {path}: HTTP {exc.code}: {detail}", exc.code) from exc
         except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
             # A timeout used to count as "server gone" and aborted the whole run.
             # urllib raises it bare (while reading) or wrapped in URLError (while connecting).
