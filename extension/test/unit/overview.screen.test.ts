@@ -498,6 +498,16 @@ function type(box: FakeElement, text: string): void {
   box.dispatch("input");
 }
 
+/** Confirm the import preview of a list: its first button is Add (the second is Cancel). */
+function confirmPreview(panel: FakeElement, which: 0 | 1): void {
+  const row = (byClass(panel, "set-paste")[which].parentNode as FakeElement).parentNode as FakeElement;
+  const preview = byClass(row, "ov-import-preview")[0];
+  assert.ok(!preview.hidden, "the preview is open");
+  // Add and Cancel are the last two buttons (a Show more link may come before them).
+  const buttons = preview.findAll((el) => el.tagName === "button");
+  buttons[buttons.length - 2].click();
+}
+
 /** The last projectSetting op the screen posted. */
 const lastSetting = (posted: Record<string, unknown>[]) => ops(posted).filter((m) => m.op === "projectSetting").at(-1)?.args;
 
@@ -510,10 +520,12 @@ describe("project language lists on Overview", () => {
     assert.deepEqual(lastSetting(l.posted), { id: "D11", add: "Dear Sir, thank you" });
     type(listParts(l.panel, 0).box, "colour,color");
     listParts(l.panel, 0).add.click();
+    confirmPreview(l.panel, 0);
     assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "colour,color" });
     // A phrase list needs line breaks.
     type(listParts(l.panel, 1).box, "Labor Day\nDear Sir, thank you");
     listParts(l.panel, 1).add.click();
+    confirmPreview(l.panel, 1);
     assert.deepEqual(lastSetting(l.posted), { id: "D11", addMany: "Labor Day\nDear Sir, thank you" });
   });
 
@@ -523,6 +535,7 @@ describe("project language lists on Overview", () => {
     l.tab(state({}, {}, { projectSettings: settingsView() }));
     type(listParts(l.panel, 1).box, "Labor Day\nMay Day");
     listParts(l.panel, 1).add.click();
+    confirmPreview(l.panel, 1);
     l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Easter"], outcome: refused } }) }));
     assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
     // The refusal settled the send: a later save in the row (removing a chip) must not wipe the draft.
@@ -531,6 +544,7 @@ describe("project language lists on Overview", () => {
     assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
     // An accepted paste does clear it.
     listParts(l.panel, 1).add.click();
+    confirmPreview(l.panel, 1);
     l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Labor Day"], outcome: { ...saved, line: "x" } } }) }));
     assert.equal(listParts(l.panel, 1).box.value, "");
   });
@@ -544,12 +558,18 @@ describe("project language lists on Overview", () => {
       (listParts(l.panel, which).file).dispatch("change");
     };
     pick(0, { name: "keys.CSV", text: 'colour,color\r\n"flavour", flavor\n' });
+    confirmPreview(l.panel, 0);
     assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "colour\ncolor\nflavour\nflavor" });
     pick(1, { name: "phrases.csv", text: "Dear Sir, thank you\nLabor Day\n" });
+    confirmPreview(l.panel, 1);
     assert.deepEqual(lastSetting(l.posted), { id: "D11", addMany: "Dear Sir, thank you\nLabor Day\n" });
     // A .txt keeps its text as it is.
     pick(0, { name: "keys.txt", text: "a,b\nc" });
+    confirmPreview(l.panel, 0);
     assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "a,b\nc" });
+    // A one-line phrase file is one phrase, added without a list.
+    pick(1, { name: "one.csv", text: "Dear Sir, thank you\n" });
+    assert.deepEqual(lastSetting(l.posted), { id: "D11", add: "Dear Sir, thank you" });
     // An unreadable file says so and sends nothing.
     const before = ops(l.posted).length;
     pick(0, { name: "bad.csv", fail: true });

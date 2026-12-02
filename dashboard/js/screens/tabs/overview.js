@@ -885,7 +885,8 @@
       if (!body.trim()) { return; }
       // Phrases (D11) may hold a comma ("Dear Sir, thank you"), so only a line break makes a phrase list;
       // keys and patterns (D10) never do, so a comma also separates them.
-      const listLike = s.id === "D11" ? /[\r\n]/.test(body) : /[\r\n,]/.test(body);
+      // Tested on the trimmed text: a trailing line break alone does not make a one-entry paste a list.
+      const listLike = s.id === "D11" ? /[\r\n]/.test(body.trim()) : /[\r\n,]/.test(body.trim());
       if (asList || listLike) {
         // A list is shown first, in this card; nothing is written until Add on the preview.
         ui.previewText = body;
@@ -910,7 +911,13 @@
       note.hidden = true;
       const reader = new root.FileReader();
       const fileName = picked.name;
-      reader.onload = function () { file.value = ""; send(importText(s.id, fileName, String(reader.result || "")), true); };
+      reader.onload = function () {
+        file.value = "";
+        const text = importText(s.id, fileName, String(reader.result || ""));
+        // A phrase file with no line break is one phrase even with a comma in it ("Dear Sir, thank you"):
+        // sending it as a list would split it on that comma, as the tool does for a break-less list.
+        send(text, s.id === "D11" ? /[\r\n]/.test(text.trim()) : true);
+      };
       // A file that cannot be read says so in the row; nothing is sent.
       reader.onerror = function () { file.value = ""; note.textContent = t("overview.settings.import_failed"); note.hidden = false; };
       reader.readAsText(picked);
