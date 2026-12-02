@@ -15,6 +15,7 @@ Command (``scripts/translate.py engines ...``)::
     engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST
                          | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
                          [--replace] [--close-pid PID ...] [--force-close-pid PID ...] [--format text|json]
+    engines ollama-move  [--to FOLDER] [--dry-run] [--recover] [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -59,6 +60,14 @@ Command (``scripts/translate.py engines ...``)::
   (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
 
+* ``ollama-move`` (Windows) moves the Ollama PROGRAM folder by reinstalling it (``hub.engines.program_move``). With no
+  flag it only says where Ollama is and whether a move stopped part way (read only). ``--to FOLDER --dry-run`` runs
+  every check (new folder empty or new, room, writable, not protected, not in a project or model folder; no model folder
+  or other file inside the old program folder; no translation running) and changes nothing. ``--to FOLDER`` downloads
+  the official installer, checks its signature, quits Ollama, installs into FOLDER, starts and checks it, then moves the
+  user PATH and the Startup shortcut over (owner go-ahead). ``--recover`` starts a working Ollama after a move that
+  stopped part way. Model folders are never moved or deleted; the old program files stay where they were.
+
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
 (Ollama error, a damaged file); 2 usage, a refusal or a missing go-ahead.
@@ -74,7 +83,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, trash, upgrade
+from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, trash, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -87,7 +96,8 @@ NAME = "engines"
 # Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
 MB = 1_000_000
 HELP = "engines.help"
-ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs")
+ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
+           "ollama-move")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -219,6 +229,13 @@ def configure(parser) -> None:
                            metavar="PID", help=t("engines.opt.blobs_force_close_pid"))
             p.add_argument("--permanent", action="store_true", help=t("engines.opt.blobs_permanent"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
+        if name == "ollama-move":
+            # The new program folder; without it (and without --recover) the action only reports where Ollama is.
+            p.add_argument("--to", default=None, metavar="FOLDER", help=t("engines.opt.move_to"))
+            # Every check, nothing changed (the page runs this as soon as a folder is picked).
+            p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.move_dry"))
+            # After a move stopped part way: start a working Ollama again (the new copy when whole, else the old one).
+            p.add_argument("--recover", action="store_true", help=t("engines.opt.move_recover"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -325,6 +342,10 @@ def gather_status(args, root: Path) -> dict:
     commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
     # Free graphics memory against each installed model, only while the server can say what it holds.
     status["memory"] = load_memory(_read_client(), resources) if local.state == upgrade.RUNNING else []
+    # The program-folder card (Setup > Engines): whether a move can be offered here and whether one stopped part way.
+    # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
+    status["program_move"] = {"windows": _platform() == commands.WINDOWS,
+                              "unfinished": program_move.load_journal(_program_state_dir(root))}
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
@@ -1392,9 +1413,197 @@ def _nllb_folder(args, root: Path) -> int:
     return _common.OK
 
 
+# ---- ollama-move: reinstall the Ollama program into another folder (owner choice "Automatic move") ----------------
+
+
+def _program_machine(root: Path):
+    """The live machine of a program move (downloads, processes, registry); tests replace this seam with fakes."""
+    return program_move.real_machine(root)
+
+
+def _program_state_dir(root: Path) -> Path:
+    """The tool's own folder for the installer download, the move record and backups (never Ollama's folders)."""
+    return Path(root) / "models" / "ollama_program"
+
+
+def _program_stores(root: Path) -> list:
+    """Every model folder Ollama may use or the tool knows: none of them may sit in the program folder being left."""
+    from hub.pc_profile import active_store  # noqa: PLC0415 - reads Ollama's own files only
+
+    try:
+        active = [active_store.resolve()[0]]
+    except OSError:
+        active = []
+    return [*active, *_protected_stores(root), os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama" / "models"]
+
+
+def _is_protected(path: Path) -> bool:
+    """``target_paths.is_protected``: saropa_lints and the folders the owner protected (the repository's one rule)."""
+    from hub.engines.gate import _target_paths  # noqa: PLC0415
+
+    return _target_paths().is_protected(path)
+
+
+def _move_doc(args, doc: dict, code: int) -> int:
+    """Print the move's one JSON document (or its summary line) and return *code*."""
+    if args.format == "json":
+        _common.print_json({"schema": program_move.SCHEMA, **doc})
+    else:
+        _say(doc["summary"])
+    return code
+
+
+def _move_refused(args, exc, old_dir: str | None) -> int:
+    """A refusal: nothing changed; the page draws the fix for ``code`` in the same card."""
+    eventlog.write("engines.ollama_move.refused", {"code": exc.code, "detail": exc.detail})
+    detail = exc.detail
+    params = {"detail": detail, "folder": old_dir or ""}
+    # Space refusals carry "need|free" in bytes; the sentence words them as sizes.
+    if exc.code in ("target_low_space", "download_low_space") and "|" in detail:
+        need, free = detail.split("|", 1)
+        params.update(need=program_move.size_text(int(need)), free=program_move.size_text(int(free)))
+    return _move_doc(args, {"state": "refused", "code": exc.code, "detail": detail, "old_dir": old_dir,
+                            "summary": t(f"engines.move.refused.{exc.code}", **params)}, _common.USAGE)
+
+
+def _ollama_move(args, root: Path) -> int:
+    """``ollama-move``: check (``--dry-run``), move (``--to`` with the go-ahead) or recover (``--recover``)."""
+    state_dir = _program_state_dir(root)
+    old_dir = commands.ollama_paths(_which)["install_dir"]
+    journal = program_move.load_journal(state_dir)
+    windows = _platform() == commands.WINDOWS
+    # The card's on-open check: where Ollama is and whether a move stopped part way. Reads files only.
+    if not args.to and not args.recover:
+        said = (t("engines.move.unfinished", old=journal["old_dir"], new=journal["target"]) if journal
+                else t("engines.move.idle", folder=old_dir or "-"))
+        return _move_doc(args, {"state": "idle", "old_dir": old_dir, "windows": windows,
+                                "unfinished": journal, "summary": said}, _common.OK)
+    if args.recover:
+        return _ollama_recover(args, root, state_dir, journal, old_dir)
+    # A stopped move must be finished first: a second one would lose track of which copy works.
+    if journal:
+        return _move_refused(args, program_move.Refused("unfinished", journal["target"]), old_dir)
+    machine = _program_machine(root)
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    try:
+        the_plan = program_move.plan(Path(old_dir) if old_dir else None, args.to, machine=machine,
+                                     stores=_program_stores(root), download_dir=state_dir, is_protected=_is_protected,
+                                     in_project=model_store.inside_git_repo, windows=windows)
+    except program_move.Refused as exc:
+        return _move_refused(args, exc, old_dir)
+    facts = {"old_dir": the_plan.old_dir, "target": the_plan.target, "need": program_move.size_text(the_plan.need_bytes),
+             "free": program_move.size_text(the_plan.free_bytes) if the_plan.free_bytes is not None else None,
+             "download": program_move.size_text(the_plan.download_need), "models": the_plan.models,
+             "url": program_move.INSTALLER_URL}
+    if args.dry_run:
+        eventlog.write("engines.ollama_move.preview", {"old": the_plan.old_dir, "target": the_plan.target})
+        return _move_doc(args, {"state": "ready", **facts, "summary": t(
+            "engines.move.ready", old=the_plan.old_dir, new=the_plan.target, download=facts["download"])}, _common.OK)
+    try:
+        # Checked before anything is downloaded: a refused click changes nothing.
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _no_go(args, exc)
+        return _common.USAGE
+    try:
+        with blobs.changing_folders(root):
+            result = program_move.run_move(machine, the_plan, state_dir, _move_reporter(machine))
+    except (blobs.Refused, program_move.Refused) as exc:
+        return _move_refused(args, exc, old_dir)
+    except program_move.Failed as exc:
+        return _move_failed(args, exc, the_plan.old_dir, the_plan.target, state_dir)
+    except OSError as exc:
+        # The tool's own data folder could not take the record or the download: nothing outside it changed yet
+        # unless the record says so, which --recover reads.
+        eventlog.write("engines.ollama_move.failed", {"code": "data", "error": str(exc)})
+        return _move_doc(args, {"state": "failed", "code": "data", "detail": str(exc), "old_dir": old_dir,
+                                "summary": t("engines.error.damaged", detail=str(exc))}, _common.FAILED)
+    eventlog.write("engines.ollama_move.done", {k: v for k, v in result.items() if k != "path_before"})
+    said = t("engines.move.done", new=result["target"], version=result["version"] or "-", old=result["old_dir"])
+    # What changed outside the folder, each said once (no sentence for a shortcut that never existed).
+    if result["path_changed"]:
+        said += " " + t("engines.move.path_changed")
+    if result["startup"] == "replaced":
+        said += " " + t("engines.move.startup_replaced")
+    elif result["startup"] == "kept":
+        said += " " + t("engines.move.startup_kept")
+    return _move_doc(args, {"state": "moved", **result, "path_before": None, "summary": said}, _common.OK)
+
+
+def _move_reporter(machine):
+    """The run bar's lines for each step; the download's line carries bytes of total, percent, elapsed and start time."""
+    started = program_move.clock_text(machine.now())
+
+    def report(step: str, done: int | None, total: int | None, elapsed: float) -> None:
+        """One progress line (contract C-A): MB for the bar, the facts in words as the item."""
+        label = t(f"engines.progress.move_{step}")
+        if step == "download" and done is not None:
+            percent = int(done * 100 / total) if total else None
+            item = (t("engines.move.progress", done=program_move.size_text(done), total=program_move.size_text(total),
+                      percent=percent, elapsed=program_move.elapsed_text(elapsed), started=started) if total
+                    else t("engines.move.progress_unknown", done=program_move.size_text(done),
+                           elapsed=program_move.elapsed_text(elapsed), started=started))
+            _common.progress(label, done=done // MB, total=total // MB if total else None, item=item, step="move_download")
+            return
+        _common.progress(label, item=t("engines.move.started_at", started=started), step=f"move_{step}")
+    return report
+
+
+def _move_failed(args, exc, old_dir: str, target: str, state_dir: Path) -> int:
+    """A move that stopped after it began: what failed, and whether the old Ollama runs again (else Finish Recovery)."""
+    eventlog.write("engines.ollama_move.failed", {"code": exc.code, "detail": exc.detail, "recovered": exc.recovered})
+    said = t(f"engines.move.failed.{exc.code}", detail=exc.detail, old=old_dir, new=target)
+    if exc.recovered is True:
+        said += " " + t("engines.move.back_on_old", old=old_dir)
+    elif exc.recovered is False:
+        said += " " + t("engines.move.not_back", old=old_dir)
+    else:
+        said += " " + t("engines.move.untouched")
+    # A partly written new folder stays for the person to remove; the tool deletes nothing outside its own folder.
+    if exc.code in ("install", "start", "models") and Path(target).exists():
+        said += " " + t("engines.move.new_left", new=target)
+    log = state_dir / "installer.log"
+    return _move_doc(args, {"state": "failed", "code": exc.code, "detail": exc.detail, "recovered": exc.recovered,
+                            "old_dir": old_dir, "target": target, "installer_log": str(log) if log.is_file() else None,
+                            "unfinished": program_move.load_journal(state_dir), "summary": said}, _common.FAILED)
+
+
+def _ollama_recover(args, root: Path, state_dir: Path, journal: dict | None, old_dir: str | None) -> int:
+    """``--recover``: bring a working Ollama back after a move stopped part way (starts Ollama: owner go-ahead)."""
+    if not journal:
+        return _move_doc(args, {"state": "idle", "old_dir": old_dir, "unfinished": None,
+                                "summary": t("engines.move.nothing_to_recover")}, _common.OK)
+    if args.dry_run:
+        return _move_doc(args, {"state": "unfinished", "unfinished": journal, "old_dir": old_dir,
+                                "summary": t("engines.move.unfinished", old=journal["old_dir"], new=journal["target"])},
+                         _common.OK)
+    try:
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _no_go(args, exc)
+        return _common.USAGE
+    machine = _program_machine(root)
+    try:
+        with blobs.changing_folders(root):
+            result = program_move.recover(machine, journal, state_dir)
+    except blobs.Refused as exc:
+        return _move_refused(args, exc, old_dir)
+    except program_move.Failed as exc:
+        eventlog.write("engines.ollama_move.recover_failed", {"code": exc.code, "detail": exc.detail})
+        return _move_doc(args, {"state": "failed", "code": "recover", "detail": exc.detail, "unfinished": journal,
+                                "old_dir": old_dir, "summary": t("engines.move.failed.recover", old=journal["old_dir"],
+                                                                 detail=exc.detail)}, _common.FAILED)
+    eventlog.write("engines.ollama_move.recovered", {"started": result["started"]})
+    key = {"new": "engines.move.recovered_new", "old": "engines.move.recovered_old"}.get(result["started"],
+                                                                                       "engines.move.recovered_none")
+    return _move_doc(args, {"state": "recovered", "started": result["started"], "version": result["version"],
+                            "summary": t(key, old=journal["old_dir"], new=journal["target"])}, _common.OK)
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
-            "nllb-folder": _nllb_folder, "blobs": _blobs}
+            "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move}
 
 
 def run(args) -> int:

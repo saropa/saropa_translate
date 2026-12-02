@@ -46,6 +46,7 @@ The sidebar sections now have their own icons.
 
 - Setup > Engines, Free up disk space: every Ollama folder row has Open Folder, which shows that folder in File Explorer.
 - Setup > Settings: the model-folder card has Show Model Folders, which opens Setup > Engines and lists the Ollama folders at once, each with Open Folder, Move and Delete.
+- Setup > Engines, Ollama program folder: Choose New Folder checks an empty or new folder at once, then Move Ollama downloads the official installer, checks it is signed by Ollama Inc., stops Ollama, installs it there, starts and checks it with every model, and points PATH and the sign-in shortcut at it; model folders never move, a model folder or other file inside the old program folder refuses the move with Show Model Folders, and a move that stopped part way offers Finish Recovery (command line: engines ollama-move).
 
 ### Fixed
 

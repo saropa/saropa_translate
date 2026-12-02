@@ -29,6 +29,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "./enginesBlobs";
+import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
@@ -308,6 +309,8 @@ export interface EnginesView {
   baseline: TrialBaseline | null;
   /** Unused Ollama files, stores and models (enginesBlobs.ts); filled by the controller from what it remembers. */
   blobs: BlobsView | null;
+  /** The Ollama program folder and its move (enginesProgram.ts); null when there is nothing to move here. */
+  program: ProgramView | null;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
 }
@@ -765,7 +768,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, defaultChange: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, defaultChange: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -828,6 +831,7 @@ export function buildView(input: ViewInput): EnginesView {
     settings: null,
     baseline: baselineOf(input.baselineTag, models, upgrade),
     blobs: null,
+    program: null,
     defaultChange: input.defaultChange || null,
   };
 }
@@ -1154,6 +1158,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
   { fn: "engines.blobs", label: "Find Unused Ollama Files", gate: "delete" },
+  // Moves the Ollama program by reinstalling it in another folder: a download, confirmed in its own card.
+  { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
   { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
@@ -1253,6 +1259,8 @@ export const controller: TabController = {
       ctx.check<PrereqData>("prereq"));
     // Unused Ollama files: remembered scan, open question and last result (enginesBlobs.ts).
     view.blobs = blobsView(ctx);
+    // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
+    view.program = programView(ctx);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1286,6 +1294,12 @@ export const controller: TabController = {
     switch (op) {
       case "ollama":
         return "ollama";
+      case "programAsk":
+      case "programRecover":
+      case "programChoose":
+      case "programRecheck":
+        // The program-folder card owns its check, its confirmation and its move's run bar.
+        return PROGRAM_ANCHOR;
       case "recheck":
         return "flow";
       case "download":
@@ -1414,6 +1428,10 @@ export const controller: TabController = {
     if (await handleBlobsOp(op, args, ctx)) {
       return;
     }
+    // The Ollama program folder: choose, check, move, recover (enginesProgram.ts).
+    if (PROGRAM_OPS.includes(op) && await handleProgramOp(op, args, ctx)) {
+      return;
+    }
     // The settings beside the models (enginesSettings.ts) save from their own clicks.
     if (await handleSettingOp(op, args, ctx)) {
       return;
@@ -1437,6 +1455,11 @@ export const controller: TabController = {
     // The confirming button of the unused-files part carries its own data (enginesBlobs.ts).
     if (isBlobsPending(pending)) {
       await runBlobsPending(pending, ctx);
+      return;
+    }
+    // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).
+    if (isProgramPending(pending)) {
+      await runProgramPending(pending, ctx);
       return;
     }
     await runPending(pending, ctx);

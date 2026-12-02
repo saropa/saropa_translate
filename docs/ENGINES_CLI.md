@@ -176,6 +176,58 @@ Ollama answers on 127.0.0.1 (up to 30 seconds); it loads no model. Exit 2: no go
 (contract C-A) carry the step and each output line as the item; `pull` also sends them, done of total in MB with
 the "2.1 of 6.6 GB, 32%" text as the item.
 
+## `ollama-move` (Windows, schema `engines-ollama-move.v1`)
+
+```jsonc
+{"schema": "engines-ollama-move.v1", "state": "idle", "old_dir": "D:\\Ollama", "windows": true, "unfinished": null, "summary": "..."}
+{"schema": "engines-ollama-move.v1", "state": "ready", "old_dir": "...", "target": "E:\\Apps\\Ollama", "need": "5.1 GB", "free": "80.2 GB",
+ "download": "2.0 GB", "models": ["qwen3:8b"], "url": "https://ollama.com/download/OllamaSetup.exe", "summary": "..."}
+{"schema": "engines-ollama-move.v1", "state": "refused", "code": "models_inside", "detail": "D:\\Ollama\\models", "summary": "..."}
+{"schema": "engines-ollama-move.v1", "state": "moved", "version": "0.40.19", "target": "...", "old_dir": "...", "path_changed": true,
+ "startup": "replaced|kept|none", "signer": "CN=..., O=Ollama Inc., ...", "installer_log": "...", "summary": "..."}
+{"schema": "engines-ollama-move.v1", "state": "failed", "code": "download|signature|quit|install|start|models", "recovered": true|false|null, ...}
+```
+
+No flag: where Ollama is and whether a move stopped part way (read only; the status's `program_move` carries the same).
+`--to FOLDER --dry-run`: every check, nothing changed, nothing online. `--to FOLDER`: the move (owner go-ahead).
+`--recover`: start a working Ollama after a move that stopped part way (owner go-ahead). Exit 2 for a refusal or a
+missing go-ahead, 1 for a failure. Refusal codes: `target_*` (not absolute or a drive root, the same folder, inside or
+holding the old one, not empty, a file, protected, in a source project, in or holding a model folder, not writable, low
+space), `download_low_space`, `models_inside`, `other_files`, `job_running`, `model_loaded`, `unfinished`,
+`folders_busy`, `not_installed`, `not_windows`.
+
+Steps: download into `<hub>/models/ollama_program/` (a `.part` file until whole; the final address must be https on
+ollama.com or GitHub's release hosts), Authenticode status `Valid` with `O=Ollama Inc.`, quit `ollama app.exe` then
+`ollama.exe` (exact names), `OllamaSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL /DIR="<new>"
+/LOG="<data>/installer.log"`, start `<new>\ollama app.exe`, wait for the server, check that the programs run from the
+new folder and that every model listed before is listed. Only then the user PATH loses the old folder (the new one is
+kept or added) and an existing Startup `Ollama.lnk` is replaced by `<new>\lib\Ollama.lnk` (the old one is copied to
+`<hub>/models/ollama_program/backup/`). A failure after the quit starts the old copy again; the record
+`ollama_move.json` stays only when that fails too, and `--recover` reads it. The old program folder is never changed or
+deleted; model folders are never moved or deleted.
+
+Installer behavior relied on (read from the official sources on 2026-12-02):
+
+- [docs/windows.mdx](https://github.com/ollama/ollama/blob/main/docs/windows.mdx): `OllamaSetup.exe /DIR="d:\some\location"`.
+- [app/ollama.iss](https://github.com/ollama/ollama/blob/main/app/ollama.iss): Inno Setup, `PrivilegesRequired=lowest`,
+  `DefaultDirName={localappdata}\Programs\Ollama`, `DisableDirPage=yes`, `CloseApplications=no` with taskkill of
+  `ollama app.exe`, `ollama.exe` and `llama-server.exe` before files are copied; `[InstallDelete]` removes only the new
+  folder's `lib\ollama`; `[UninstallDelete]` removes `%LOCALAPPDATA%\Ollama` and `%LOCALAPPDATA%\Programs\Ollama`
+  WHOLE (hard-coded, whatever folder was installed) and the Startup link; the PATH entry `{olddata};{app}` is appended
+  and never removed. Files in `{app}`: `ollama app.exe`, `ollama.exe`, `lib\ollama\*`, `app.ico`, `lib\Ollama.lnk`.
+- [app/updater/updater_windows.go](https://github.com/ollama/ollama/blob/main/app/updater/updater_windows.go): Ollama's
+  own updater runs the installer with `/SILENT` (and `/VERYSILENT /SUPPRESSMSGBOXES`) and accepts only an installer
+  whose signer organization is `Ollama Inc.`.
+- [app/cmd/app/app_windows.go](https://github.com/ollama/ollama/blob/main/app/cmd/app/app_windows.go): the app copies
+  `{app}\lib\Ollama.lnk` into the Startup folder on first run only.
+- [Inno Setup command line](https://jrsoftware.org/ishelp/topic_setupcmdline.htm): `/DIR` overrides the folder.
+- `https://ollama.com/download/OllamaSetup.exe` redirects (307) to the latest GitHub release asset (1.95 GB in v0.40.19).
+
+Unverified (not observed on a machine): the shipped installer's exact certificate subject; how a `/DIR` reinstall over an
+existing install behaves live (which uninstaller is registered, files left in the old folder); that `unins000.exe` and
+`unins000.dat` land in `{app}` (Inno default, not set in the script); that later silent updates keep the new folder
+(rests on Inno's `UsePreviousAppDir` default); the space the installer's own temp files take on the system drive.
+
 ## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 
 ```jsonc

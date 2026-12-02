@@ -992,6 +992,62 @@
     return [blobsHeading, el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
   }
 
+  /**
+   * The Ollama program folder (extension/src/screens/tabs/enginesProgram.ts): where the program is, the check of a
+   * picked folder, Move Ollama and Finish Recovery. One card, one marker: every warning in it has its fix button (or
+   * the tool's sentence says what to do) right beside it. The confirmation bar and the run bar open in its slot.
+   */
+  function programButton(ctx, b, kind) {
+    return kit.button({ label: ctx.t(b.label, b.params || {}), kind: kind || "secondary", busyOnClick: false,
+      onClick: function () {
+        ctx.op(b.op, b.args || null);
+        // Show Model Folders lands on the model folder tools just below, where the scan result is drawn.
+        if (b.op === "programModels") { focusBlobs(); }
+      } });
+  }
+
+  function programPart(ctx, p, asked) {
+    const children = [el("p", {}, [el("span", { text: ctx.t("engines.program.folder") + " " }),
+      el("code", { class: "engines-blobs-path", text: p.folder })])];
+    // A move that stopped part way: the sentence and the one button that brings a working Ollama back.
+    if (p.unfinished) {
+      children.push(el("p", { role: "alert", text: ctx.t("engines.program.unfinished", { old: p.unfinished.old, new: p.unfinished.target }) }),
+        el("div", { class: "kit-actions" }, [asked ? null : programButton(ctx, p.unfinished.recover, "action")]));
+    }
+    if (p.busy) {
+      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(),
+        el("span", { text: " " + ctx.t(p.busy === "checking" ? "engines.program.checking" : "engines.program.working") })]));
+    }
+    // The picked folder's check: the tool's own sentence (what is wrong and what to do), then its fix buttons.
+    if (p.check) {
+      children.push(el("p", {}, [el("span", { text: ctx.t("engines.program.target") + " " }), el("code", { class: "engines-blobs-path", text: p.check.target })]),
+        el("p", { role: p.check.ok ? "status" : "alert", text: p.check.text }));
+      if (p.check.fixes.length) {
+        children.push(el("div", { class: "kit-actions" }, p.check.fixes.map(function (b) { return programButton(ctx, b); })));
+      }
+    }
+    if (p.outcome) {
+      children.push(el("p", { role: p.outcome.ok ? "status" : "alert" }, [el("span", { text: p.outcome.text }),
+        p.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(p.outcome.logRef); } }) : null]));
+      if (p.outcome.fixes.length) {
+        children.push(el("div", { class: "kit-actions" }, p.outcome.fixes.map(function (b) { return programButton(ctx, b); })));
+      }
+    }
+    // Move Ollama is the card's forward step; Choose New Folder stays beside it. Both step aside while the bar asks.
+    // An unfinished move hides them too: Finish Recovery comes first, and a new check would only refuse.
+    if (!asked && !p.busy && !p.unfinished) {
+      children.push(el("div", { class: "kit-actions" }, [p.move ? programButton(ctx, p.move, "action") : null,
+        programButton(ctx, p.choose, p.move ? "secondary" : "action")]));
+    }
+    children.push(slot("program"));
+    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.program.section") }, children);
+    // Neutral until there is something to report: the idle card is plain information, never a warning.
+    const card = p.check || p.outcome || p.unfinished ? kit.statusFrame(box, p.level) : box;
+    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.program.section") }),
+      el("p", { class: "kit-muted", text: ctx.t("engines.program.intro") }), card];
+  }
+
   function create() {
     const parts = {};
     let holder = null;
@@ -1194,7 +1250,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary", "program"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1302,6 +1358,9 @@
         function () { return diskSummaryRow(ctx, view.blobs); });
       // Unused Ollama files, stores and models: its own section at the very end of the tab.
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
+      // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
+      redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
+        function (d) { return programPart(ctx, d.program, d.asked); });
       // Read Model Licenses and what the last click recorded, under the models card.
       const unreached = view.online.state === "failed" || view.online.state === "offline";
       // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
@@ -1371,6 +1430,8 @@
         ["licenses", "list", "online"].forEach(function (name) { about.body.appendChild(part(name)); });
         // Last on the tab, after every engine, model and status card and the closed background section:
         // it was drawn mid-stack among the yellow status cards, where it went unseen.
+        // The program folder card sits just above the model folder tools it sends people to (the cleanup stays last).
+        holder.appendChild(part("program"));
         holder.appendChild(part("blobs"));
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
         about.node.hidden = true;
