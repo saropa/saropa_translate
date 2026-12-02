@@ -18,7 +18,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from hub import health
+from hub import causes, health
 from hub.l10n import t
 
 from . import _common
@@ -161,6 +161,10 @@ def run(args) -> int:
         _summary(doc, doctor=args.doctor)
     if doc["state"] == health.FAILED:
         # The why goes to stderr for the log; the screen shows the catalog line only.
+        # The screens get the cause and the file it names, so they can offer to open it.
+        code = "project_settings_invalid" if doc["error"]["reason_key"] == "health.error.config" else "file_unreadable"
+        detail = causes.one_line(str(outcome.detail or ""))
+        causes.report(code, detail=detail, **causes.file_facts(detail))
         _common.err(t("health.error.detail", line=doc["error"]["line"], detail=outcome.detail))
         return _common.FAILED
     return _common.OK

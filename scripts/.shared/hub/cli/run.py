@@ -40,7 +40,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hub import progress
+from hub import causes, progress
 from hub import settings as hub_settings
 from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
@@ -268,6 +268,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
     reporter = _item_reporter(len(plan.items))
+    # Outcome counts over every model, for the cause of a run that wrote nothing.
+    totals: dict[str, int] = {}
+    refused_why = ""
     # Shown before the first model loads, which can take a while.
     reporter(None)
     for model in sorted(set(plan.models.values())):
@@ -282,6 +285,13 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             _common.err(t("engine.run.load_refused", error=str(exc)))
             code = EXIT_STOPPED
             continue
+        except _server_errors() as exc:
+            # Fix: a server that was stopped or stuck raised out of the run as a traceback, so the
+            # screen said only that the run did not finish. err() here also sends its cause.
+            _common.err(t("engine.run.stopped", reason=str(exc)))
+            code = EXIT_STOPPED
+            # Without a server no other model can load either.
+            break
         # A load that succeeded only after dropping a measured size is still said.
         for tag in getattr(backend, "dropped", []):
             _say(t("engine.run.measured_dropped", model=tag))
@@ -310,7 +320,52 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         _print_report(report)
         if report.stopped or report.restored:
             code = EXIT_STOPPED
+        _report_stop(report, backend)
+        for name, count in report.counts().items():
+            totals[name] = totals.get(name, 0) + count
+        refused_why = refused_why or next((str(detail or "") for _item, outcome, detail in report.outcomes
+                                           if outcome == runner.REFUSED), "")
+    _report_nothing_written(totals, refused_why)
     return code
+
+
+def _server_errors():
+    """The exception types of a server that is down or answers with an error (no socket at import)."""
+    from hub.engines.ollama import OllamaError, OllamaUnavailable  # noqa: PLC0415
+
+    return (OllamaUnavailable, OllamaError)
+
+
+# The ladder's transient reasons as cause codes; any other reason is sent as "run_stopped".
+_STOP_CAUSES = {"server_down": "ollama_not_running", "timeout": "ollama_timeout",
+                "server_error": "ollama_server_error"}
+
+
+def _report_stop(report: runner.RunReport, backend) -> None:
+    """Why one model's strings ended early, with how far it got (a partial run says its cause too)."""
+    counts = report.counts()
+    written, left = counts.get(runner.WRITTEN, 0), counts.get(runner.NOT_SENT, 0)
+    if report.stopped:
+        code = _STOP_CAUSES.get(report.stopped, "run_stopped")
+        # The server's own words name a full memory; the transient reason alone does not.
+        detail = str(getattr(backend, "last_error", "") or "")
+        if code == "ollama_server_error" and "memory" in detail.lower():
+            code = "out_of_memory"
+        causes.report(code, written=written, left=left, detail=causes.one_line(detail or report.stopped))
+    elif report.restored:
+        causes.report("values_restored", count=len(report.restored), written=written)
+
+
+def _report_nothing_written(totals: dict[str, int], refused_why: str) -> None:
+    """A run that finished and wrote nothing says why: held back by checks, or refused at the write."""
+    # A run that wrote something, or stopped with strings unsent, already has its result or its cause.
+    if totals.get(runner.WRITTEN, 0) or totals.get(runner.NOT_SENT, 0):
+        return
+    parked, refused = totals.get(runner.PARKED, 0), totals.get(runner.REFUSED, 0)
+    if parked and parked >= refused:
+        causes.report("all_held", count=parked)
+    elif refused:
+        causes.report("writes_refused", count=refused, detail=causes.one_line(refused_why))
 
 
 def _print_item(item: runner.WorkItem, outcome: str, detail: str | None) -> None:
