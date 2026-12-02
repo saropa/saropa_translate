@@ -76,3 +76,21 @@ A medium code review found seven items. Fixed: a retry after a partial whole-sto
 - Rendering and the two clicks in a live VS Code window.
 - A real Undo on macOS and on a second Windows drive; covered by temp-folder tests and `pathlib` only.
 - Undo while a real Ollama is running; the running state is a test seam (`_ollama_running`).
+
+
+## Hardening
+
+Three weak spots of Undo Move were closed with guards in code.
+
+- Running check: `blobs.probe_ollama` asks for the version, waits 1.5 seconds and asks once more when the answer is indeterminate. Only a refused connection (read from the error's own cause chain, never its context) is `stopped`; a timeout, reset, HTTP error or odd reply twice in a row is `unknown`. `undo_move` takes `ollama_state` (`running`, `stopped`, `unknown`); `unknown` on a folder Ollama may use refuses with `undo_running_unknown`, whose sentence says to wait for Ollama to finish starting or quit it, then click Undo Move again (button stays).
+- Folders: `move` and `move_store` record `created_dirs` (every folder they made, outermost first, noted right after each is made). Undo removes only recorded folders, deepest first, only when empty, and an ancestor of the destination only inside an unbroken recorded chain. Pre-existing destination folders survive.
+- Record validation: records carry `version` 2 and per-file `bytes`. Undo refuses before copying: version below 1 or not a number, or nested folders (`undo_record_stale`, record removed by the command, only if it is still the same record); a version above 2 (`undo_record_newer`, record kept); a moved file whose size differs (`undo_size_changed`, record kept so the original can be put back). Version-less records still undo, without folder removal or size checks. The extension drops the button on `undo_none` and `undo_record_stale` only.
+- Saves of `last_move.json` write a per-process temp file and `os.replace` it in; a failed swap keeps the earlier record and removes the temp file.
+
+Warnings and fixes on this card: `undo_running_unknown` (wait or quit Ollama, button stays), `undo_record_newer` (update the hub, button stays), `undo_size_changed` (put the original file back, button stays), `undo_record_stale` (move again or copy by hand, button removed because nothing can retry it).
+
+A medium code review of the hardening found eight items; seven fixed (a newer record was deleted by an older build, unexpected errors from the probe crashed Undo, an earlier refusal in an error's context read as a refusal, a half-made folder chain was not recorded, the size refusal came before the Ollama refusal, the temp file name was shared between processes, the stale-record clear could delete a record saved meanwhile, and ancestors of the destination were removable without a recorded chain). Not changed: a save that hits a Windows sharing violation is still reported only as "no Undo button" (the Move itself succeeded).
+
+Tests: `test_engines_blobs.py` 144 run, 144 passed (new: `ProbeTests`, the created-folder, record-version, size, atomic-save and unknown-state tests in `UndoMoveTests`, three more in `UndoCliTests`). Extension: see the run in the hand-over below.
+
+Unverified: probe behavior against a real slow or half-started Ollama; Windows sharing-violation behavior of `os.replace`; macOS.
