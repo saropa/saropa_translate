@@ -437,7 +437,9 @@ async function runUndo(m: Memory, ctx: TabContext): Promise<void> {
     (m.outcome as Memory["outcome"])!.fixed = true;
     // No record of this move exists any more (a newer move replaced it, or the file is gone): the button could only
     // answer the same sentence again, so it goes. Other refusals stay retryable after the fix they name.
-    if ((outcome.json as { code?: unknown } | null)?.code === "undo_none") {
+    // A record of an unknown version or with nesting folders is removed by the tool too (it can never apply).
+    const refusal = (outcome.json as { code?: unknown } | null)?.code;
+    if (refusal === "undo_none" || refusal === "undo_record_stale") {
       m.undo = null;
     }
   }
