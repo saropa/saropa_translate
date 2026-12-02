@@ -118,7 +118,11 @@ def authoritative_store(profile: dict) -> str | None:
     what the owner configured, so they outrank the snapshot; one function
     now answers "which store is active" for every row.
     """
-    scopes = env_models(profile)
+    # Bug fixed: this read the raw process value, so with the user variable unset and the machine
+    # variable set, a stale process copy (the old folder) beat the machine value and the app's Model
+    # location. env_models_in_force is the one rule for "the process copy counts only when neither
+    # saved scope sets it", so the process entry here is None whenever user or machine is set.
+    scopes = env_models_in_force(profile)
     app = model_store.expand_folder(
         ((profile.get("ollama_settings") or {}).get("app") or {}).get("models"))
     server = server_store(profile)
