@@ -207,24 +207,29 @@ def _read(path: Path) -> tuple[str, bool] | None:
         return None
 
 
-def _clip(text: str) -> str:
-    """*text* cut to :data:`LONG_LINE_LIMIT` characters with an ellipsis; shorter text is returned as it is."""
-    return text if len(text) <= LONG_LINE_LIMIT else text[:LONG_LINE_LIMIT - 1] + ELLIPSIS
+def _clip(text: str, clip: bool = True) -> str:
+    """*text* cut to :data:`LONG_LINE_LIMIT` characters with an ellipsis; shorter text (or ``clip`` off) is returned as it is."""
+    return text if not clip or len(text) <= LONG_LINE_LIMIT else text[:LONG_LINE_LIMIT - 1] + ELLIPSIS
 
 
-def _window(line: str, start: int, end: int) -> str:
+def _window(line: str, start: int, end: int, clip: bool = True) -> str:
     """``line[start:end]`` widened by the context on both sides, an ellipsis where the line goes on, clipped."""
     low, high = max(0, start - FRAGMENT_CONTEXT), min(len(line), end + FRAGMENT_CONTEXT)
-    return (ELLIPSIS if low else "") + _clip(line[low:high]) + (ELLIPSIS if high < len(line) else "")
+    body = _clip(line[low:high], clip)
+    # A clipped body already ends in an ellipsis; a second one would read as two cuts where there is one.
+    tail = ELLIPSIS if high < len(line) and not body.endswith(ELLIPSIS) else ""
+    return (ELLIPSIS if low else "") + body + tail
 
 
-def fragment_pair(before: str, after: str) -> tuple[str, str]:
+def fragment_pair(before: str, after: str, clip: bool = True) -> tuple[str, str]:
     """The ``(before, after)`` to show for one changed line: whole lines, or the changed fragments of a long one.
 
     A line within :data:`LONG_LINE_LIMIT` is returned whole (a normal multi-line manifest keeps whole-line
     diffs). A longer line is a minified manifest where the whole line would bury the change, so only each
     changed text is kept, with :data:`FRAGMENT_CONTEXT` characters around it; changed texts closer together
-    than the two contexts share one fragment, and separate fragments are joined by an ellipsis.
+    than the two contexts share one fragment, and separate fragments are joined by an ellipsis. Each fragment
+    is clipped to the limit; ``clip=False`` returns the same cut with every changed text complete, which is
+    what a person approving a write can ask to see.
     """
     if len(before) <= LONG_LINE_LIMIT and len(after) <= LONG_LINE_LIMIT:
         return before, after
@@ -239,7 +244,7 @@ def fragment_pair(before: str, after: str) -> tuple[str, str]:
         tail = 0
         while tail < min(len(before), len(after)) - head and before[-1 - tail] == after[-1 - tail]:
             tail += 1
-        return _window(before, head, len(before) - tail), _window(after, head, len(after) - tail)
+        return _window(before, head, len(before) - tail, clip), _window(after, head, len(after) - tail, clip)
     # Neighbors whose gap fits inside the two contexts are one fragment.
     groups: list[list[int]] = [[changed[0]]]
     for index in changed[1:]:
@@ -247,9 +252,21 @@ def fragment_pair(before: str, after: str) -> tuple[str, str]:
             groups[-1].append(index)
         else:
             groups.append([index])
-    shown_before = f" {ELLIPSIS} ".join(_window(before, old[g[0]].start(), old[g[-1]].end()) for g in groups)
-    shown_after = f" {ELLIPSIS} ".join(_window(after, new[g[0]].start(), new[g[-1]].end()) for g in groups)
+    shown_before = f" {ELLIPSIS} ".join(_window(before, old[g[0]].start(), old[g[-1]].end(), clip) for g in groups)
+    shown_after = f" {ELLIPSIS} ".join(_window(after, new[g[0]].start(), new[g[-1]].end(), clip) for g in groups)
     return shown_before, shown_after
+
+
+def _change(file: str, line: int, before: str, after: str, shown: tuple[str, str], full: tuple[str, str]) -> dict:
+    """One ``changes`` entry: the cut ``shown`` pair, plus ``full_before``/``full_after`` only when the cut lost text.
+
+    The full pair is carried by the hub (never re-derived by a screen) so a card can reveal it on request;
+    an entry whose cut lost nothing carries no extra keys, so most previews stay as small as before.
+    """
+    entry = {"file": file, "line": line, "before": shown[0], "after": shown[1]}
+    if full != shown:
+        entry["full_before"], entry["full_after"] = full
+    return entry
 
 
 def _plan_one(root: Path, path: Path) -> dict:
@@ -323,14 +340,15 @@ def _plan_one(root: Path, path: Path) -> dict:
         return out
     for index in sorted(touched):
         # A long (minified) line is shown as its changed fragments, cut once here for every screen.
-        shown = fragment_pair(lines[index].strip(), current[index].strip())
-        out["changes"].append({"file": rel, "line": index + 1, "before": shown[0], "after": shown[1]})
+        old_line, new_line = lines[index].strip(), current[index].strip()
+        out["changes"].append(_change(rel, index + 1, old_line, new_line, fragment_pair(old_line, new_line),
+                                      fragment_pair(old_line, new_line, clip=False)))
     # The lines the nls file gains, numbered as in its new text (found by key, so a changed layout cannot skew them).
     new_nls_lines = (new_nls_text or "").split("\n")
     for key, value in taken.items():
         at = next((n for n, line in enumerate(new_nls_lines, start=1) if line.lstrip().startswith(json.dumps(key) + ":")), 0)
-        out["changes"].append({"file": nls_rel, "line": at, "before": "",
-                               "after": _clip(f"{json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}")})
+        added = f"{json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}"
+        out["changes"].append(_change(nls_rel, at, "", added, ("", _clip(added)), ("", added)))
     bom = "﻿" if had_bom else ""
     out["write"] = {"package": (path, bom + new_text),
                     "nls": (nls_path, (bom if nls_read[1] else "") + new_nls_text) if taken else None}
