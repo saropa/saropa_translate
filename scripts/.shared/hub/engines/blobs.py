@@ -65,6 +65,66 @@ class Refused(Exception):
 
 _clock: Callable[[], float] = time.time
 _free_bytes: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free  # noqa: E731
+# The pause between the two "is Ollama running" requests; tests replace it so they do not wait.
+_sleep: Callable[[float], None] = time.sleep
+
+# What the "is Ollama running" probe can answer. ``unknown`` is its own answer: a timeout or an odd reply must never be
+# read as "not running", because Undo would then move files out from under a server that is in fact using them.
+OLLAMA_RUNNING, OLLAMA_STOPPED, OLLAMA_UNKNOWN = "running", "stopped", "unknown"
+# Wait before the one retry of an indeterminate answer (a server that is busy starting often answers a moment later).
+PROBE_RETRY_SECONDS = 1.5
+
+
+def _is_refusal(exc: BaseException) -> bool:
+    """True when *exc* was caused by a connection the machine refused outright (nothing listens on the port).
+
+    Only that proves Ollama is not running. A timeout, a reset or an HTTP error says a process may be there, so they
+    are not refusals. The explicit cause chain is walked because the transport wraps the socket error twice (URLError,
+    then OllamaUnavailable), and ``URLError.reason`` holds the real error. ``__context__`` is deliberately not followed:
+    it holds whatever was being handled when the error was raised, so a timeout raised while handling an earlier
+    refusal would wrongly read as a refusal.
+    """
+    seen: BaseException | None = exc
+    for _depth in range(6):
+        if seen is None:
+            return False
+        if isinstance(seen, ConnectionRefusedError):
+            return True
+        # URLError keeps the socket error in ``reason`` instead of ``__cause__``.
+        reason = getattr(seen, "reason", None)
+        seen = reason if isinstance(reason, BaseException) else seen.__cause__
+    return False
+
+
+def probe_ollama(read_version: Callable[[], object]) -> str:
+    """Ask once, and once more after a short wait when the answer is indeterminate: running, stopped or unknown.
+
+    *read_version* makes one read-only version request and raises when Ollama does not answer. Stopped is returned
+    only for a clear refusal; anything else that fails twice (timeout, reset, HTTP error, unreadable reply) is
+    ``unknown``, which the caller treats as a reason to refuse, never as "not running".
+    """
+    from hub.engines.ollama import OllamaError, OllamaUnavailable  # noqa: PLC0415 - heavy module, only needed here
+
+    for attempt in range(2):
+        try:
+            read_version()
+            return OLLAMA_RUNNING
+        except OllamaUnavailable as exc:
+            # Refused outright: nothing is listening, so the answer is final and needs no retry.
+            if _is_refusal(exc):
+                return OLLAMA_STOPPED
+        except OllamaError:
+            # It answered with an HTTP error: a process is there, so this is indeterminate, never stopped.
+            pass
+        except Exception as exc:  # noqa: BLE001 - any other failure (odd reply shape, reset socket) is "could not tell"
+            # A bare refused connection that was not wrapped is still a clear refusal; everything else is
+            # indeterminate, and must not crash Undo with a traceback instead of its own refusal sentence.
+            if _is_refusal(exc):
+                return OLLAMA_STOPPED
+        # One retry with a short wait: a timeout during a busy moment is not evidence either way.
+        if attempt == 0:
+            _sleep(PROBE_RETRY_SECONDS)
+    return OLLAMA_UNKNOWN
 
 
 def resolve_store(store: Path) -> Path:
@@ -311,6 +371,27 @@ def _copy_verified(src: Path, target: Path, on_bytes: Callable[[int], None]) -> 
         raise
 
 
+def _mkdir_tracked(folder: Path, created: list[str]) -> None:
+    """``mkdir -p`` that notes, in *created*, every folder it really made (outermost first, once each).
+
+    Why: Undo may remove only folders the Move made. A destination folder that already existed (empty or not) is the
+    person's own and must survive an Undo, so the Move records exactly what it created instead of Undo guessing later.
+    """
+    missing: list[Path] = []
+    probe = folder
+    while not probe.exists() and probe.parent != probe:
+        missing.append(probe)
+        probe = probe.parent
+    # One folder at a time, outermost first, noted right after it exists: a failure part-way (permissions, full disk)
+    # still leaves the folders already made on record, so Undo can clean them up.
+    for made in reversed(missing):
+        made.mkdir(exist_ok=True)
+        text = str(made)
+        if text not in created:
+            created.append(text)
+    folder.mkdir(parents=True, exist_ok=True)
+
+
 def move(store: Path, dest: Path, *, dry_run: bool = False,
          progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Move the orphans to *dest* (copy, verify the size, then remove the original)."""
@@ -324,8 +405,10 @@ def move(store: Path, dest: Path, *, dry_run: bool = False,
     state = {"done": 0}
     moved: list[str] = []
     failed: list[dict] = []
+    # Folders this move creates (for Undo to remove again, and only these).
+    created: list[str] = []
     if not dry_run:
-        dest.mkdir(parents=True, exist_ok=True)
+        _mkdir_tracked(dest, created)
     for item in found["orphans"]:
         src = blobs / item["name"]
         if progress:
@@ -361,8 +444,10 @@ def move(store: Path, dest: Path, *, dry_run: bool = False,
               "freed_bytes": freed, "moved": moved, "failed": failed, "partial_skipped": found["partial_count"]}
     # What Undo Move needs to send exactly these files back (only what really moved, never a dry run).
     if moved and not dry_run:
-        result["journal"] = {"kind": "orphans", "source": str(Path(found["store"])), "dest": str(dest),
-                             "files": [{"from": f"blobs/{n}", "to": n} for n in moved]}
+        sizes = {i["name"]: i["bytes"] for i in found["orphans"]}
+        result["journal"] = {"version": JOURNAL_VERSION, "kind": "orphans", "source": str(Path(found["store"])),
+                             "dest": str(dest), "created_dirs": created,
+                             "files": [{"from": f"blobs/{n}", "to": n, "bytes": sizes[n]} for n in moved]}
     return result
 
 
@@ -750,6 +835,9 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
     moved_rel: list[str] = []
     # Files that failed to move stay in the original store; Undo must not mistake them for something added later.
     left_rel: list[str] = []
+    # Size of each moved file (checked again by Undo) and the folders this move creates in the destination.
+    moved_size: dict[str, int] = {}
+    created: list[str] = []
     for path, size in files:
         rel = path.relative_to(folder)
         if progress:
@@ -768,12 +856,13 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
         before = state["done"]
         try:
             target = dest / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
+            _mkdir_tracked(target.parent, created)
             _copy_verified(path, target, tick)
             # The original goes only after the copy's size matched.
             path.unlink()
             moved += 1
             moved_rel.append(rel.as_posix())
+            moved_size[rel.as_posix()] = size
         except OSError as exc:
             failed.append({"name": path.name, "error": str(exc), "bytes": size})
             left_rel.append(rel.as_posix())
@@ -786,8 +875,9 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
               "dry_run": dry_run, "count": moved, "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
     # What Undo Move needs to send exactly these files back (the same relative path on both sides).
     if moved_rel and not dry_run:
-        result["journal"] = {"kind": "store", "source": str(folder), "dest": str(dest),
-                             "files": [{"from": r, "to": r} for r in moved_rel], "known": left_rel}
+        result["journal"] = {"version": JOURNAL_VERSION, "kind": "store", "source": str(folder), "dest": str(dest),
+                             "created_dirs": created,
+                             "files": [{"from": r, "to": r, "bytes": moved_size[r]} for r in moved_rel], "known": left_rel}
     return result
 
 
@@ -796,6 +886,11 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
 # Where the hub remembers the last move; one file in the folder that already holds ignored_stores.json. A new move
 # overwrites it, so only the last move can be undone and nothing accumulates.
 LAST_MOVE_NAME = "last_move.json"
+# Record layout version. 1 (no ``version`` field) had no folder list and no sizes; 2 adds ``created_dirs`` and per-file
+# ``bytes``. A record with a newer version than this build knows is refused, never guessed at.
+JOURNAL_VERSION = 2
+# Refusals after which the record can never apply, so it is removed (a retry could only get the same sentence).
+UNDO_NEVER_APPLIES = frozenset({"undo_record_stale"})
 
 
 def _last_move_file(root: Path) -> Path:
@@ -824,6 +919,14 @@ def _valid_journal(data: object) -> dict | None:
     for item in files:
         if not isinstance(item, dict) or not _safe_rel(item.get("from")) or not _safe_rel(item.get("to")):
             return None
+        # ``bytes`` is optional (older records have none); when present it must be a plain non-negative number.
+        size = item.get("bytes")
+        if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 0):
+            return None
+    # ``created_dirs``: absolute folders the move made (version 2); a list of non-empty strings or absent.
+    made = data.get("created_dirs", [])
+    if not isinstance(made, list) or not all(isinstance(d, str) and d and Path(d).is_absolute() for d in made):
+        return None
     # ``known``: files that may already sit in the original store without being "something new" (left behind by a
     # partly failed move, or restored by an earlier partial Undo). Optional; same safety rule as the file paths.
     known = data.get("known", [])
@@ -833,10 +936,22 @@ def _valid_journal(data: object) -> dict | None:
 
 
 def save_last_move(root: Path, journal: dict) -> None:
-    """Remember *journal* as the one move that can be undone (replaces any earlier one)."""
+    """Remember *journal* as the one move that can be undone (replaces any earlier one).
+
+    Written to a temp file beside the record, then swapped in with ``os.replace`` (atomic on Windows and macOS): a
+    crash or full disk mid-write leaves the old record intact instead of a half-written one that reads as damaged.
+    """
     target = _last_move_file(root)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(journal, indent=2) + "\n", encoding="utf-8")
+    # A per-process name: the extension and a terminal may both save, and must not share one temp file.
+    temp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    try:
+        temp.write_text(json.dumps(journal, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, target)
+    except OSError:
+        # Do not leave the temp file behind; the caller decides what a failed save means.
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def load_last_move(root: Path) -> dict | None:
@@ -860,14 +975,67 @@ def _nearest_existing(path: Path) -> Path:
     return probe
 
 
-def undo_move(journal: dict, *, dry_run: bool = False, ollama_running: bool = False, in_use: list | None = None,
+def _check_record(journal: dict) -> None:
+    """Refuse a record this build cannot trust.
+
+    ``undo_record_stale`` (a version below 1 or not a number, or folders that nest) can never become valid, so the
+    caller removes the record. ``undo_record_newer`` (a version above ``JOURNAL_VERSION``) was written by a later build
+    whose fields are not understood here; guessing could remove the wrong files, but the record is kept for that build.
+    """
+    version = journal.get("version", 1)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise Refused("undo_record_stale", f"version {version}")
+    # Newer than this build: a later build may read it, so it is refused but kept (never removed by an older build).
+    if version > JOURNAL_VERSION:
+        raise Refused("undo_record_newer", str(version))
+    source, dest = Path(journal["source"]), Path(journal["dest"])
+    # A record whose two folders contain one another does not describe a move this tool makes (its own checks refuse
+    # that destination), so it was edited or came from elsewhere.
+    if _inside(source, dest) or _inside(dest, source):
+        raise Refused("undo_record_stale", str(dest))
+
+
+def _chain_created(ancestor: Path, dest: Path, made: set[str]) -> bool:
+    """True when *ancestor* and every folder between it and *dest* (inclusive) were recorded as created by the Move.
+
+    Why: ``mkdir -p`` makes an unbroken chain down to the destination. A folder above the destination that is not
+    part of such a chain pre-existed (or the record was edited), so it is never removed.
+    """
+    return str(dest) in made and all(str(p) in made for p in dest.parents if p == ancestor or ancestor in p.parents)
+
+
+def _remove_created_dirs(journal: dict, source: Path, dest: Path) -> None:
+    """Remove the folders the Move created in the destination, deepest first, and only while each is empty.
+
+    Fix: Undo used to remove every empty parent folder between a restored file and the destination, which also
+    removed empty folders that existed in the destination before the Move. Now only the folders the Move recorded
+    can go, so a pre-existing empty folder survives. A record without the list (version 1) removes nothing.
+    """
+    made = set(journal.get("created_dirs", []))
+    for text in sorted(made, key=len, reverse=True):
+        folder = Path(text)
+        # A folder must be the destination, one of its parents (made by ``mkdir -p``) or below it; never near the
+        # source store, and never a link or a drive root.
+        related = _inside(folder, dest) or (_inside(dest, folder) and _chain_created(folder, dest, made))
+        if not related or _inside(folder, source) or _inside(source, folder) or folder.parent == folder or _is_link(folder):
+            continue
+        try:
+            # rmdir only succeeds on an empty folder: anything the person put there since stays untouched.
+            folder.rmdir()
+        except OSError:
+            continue
+
+
+def undo_move(journal: dict, *, dry_run: bool = False, ollama_state: str = OLLAMA_STOPPED, in_use: list | None = None,
               progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Send the files of the remembered move back to where they came from (copy, check the size, remove the copy).
 
-    Refuses, before anything is copied, when: the record is unusable (``undo_none``); the moved files are gone from
-    the destination (``undo_dest_missing``); the original location is taken, that is a file is already there or a
-    model folder of the original store holds files (``undo_source_taken``); Ollama is running and either folder is
-    one it uses (``undo_in_use``); the original drive is missing or full (``undo_source_missing``,
+    Refuses, before anything is copied, when: the record is unusable (``undo_none``); the record is of an unknown
+    version or its folders nest (``undo_record_stale``, removed by the caller); the moved files are gone from the
+    destination (``undo_dest_missing``) or no longer have the recorded size (``undo_size_changed``); the original
+    location is taken, that is a file is already there or a model folder of the original store holds files
+    (``undo_source_taken``); Ollama is running and either folder is one it uses (``undo_in_use``), or its state
+    could not be read (``undo_running_unknown``); the original drive is missing or full (``undo_source_missing``,
     ``undo_low_space``). Nothing is ever overwritten: a file already at the original path is a refusal, not a merge.
     """
     from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
@@ -875,6 +1043,7 @@ def undo_move(journal: dict, *, dry_run: bool = False, ollama_running: bool = Fa
     journal = _valid_journal(journal)  # type: ignore[assignment]
     if journal is None:
         raise Refused("undo_none")
+    _check_record(journal)
     source, dest = Path(journal["source"]), Path(journal["dest"])
     # (where the file is now, where it came from): the record says both per file, relative to its folder.
     pairs = [(dest.joinpath(*f["to"].split("/")), source.joinpath(*f["from"].split("/"))) for f in journal["files"]]
@@ -899,12 +1068,25 @@ def undo_move(journal: dict, *, dry_run: bool = False, ollama_running: bool = Fa
                 if found.is_file() and found.relative_to(source).as_posix() not in expected:
                     raise Refused("undo_source_taken", str(found))
     # Ollama reads the folder while it runs: files must not move in or out from under it.
-    if ollama_running:
+    # "Running" and "could not tell" both count as a server that may be reading the folder; only a clear "stopped"
+    # lets the files move. The two get different sentences because their fixes differ (quit it, or wait and retry).
+    if ollama_state != OLLAMA_STOPPED:
         folders = [Path(s) for s in (in_use or []) if s]
         for mine in (source, dest):
             if any(model_store.same_folder(mine, s) or model_store.folder_within(mine, s) or model_store.folder_within(s, mine)
                    for s in folders):
-                raise Refused("undo_in_use", str(mine))
+                raise Refused("undo_running_unknown" if ollama_state == OLLAMA_UNKNOWN else "undo_in_use", str(mine))
+    # A file whose size differs from what the Move recorded was replaced or changed since: sending it back would put
+    # something else at the original path. Kept on record (the person can put the original back and retry).
+    recorded = {dest.joinpath(*f["to"].split("/")): f["bytes"] for f in journal["files"] if f.get("bytes") is not None}
+    for cur, _orig in present:
+        try:
+            changed = cur in recorded and cur.stat().st_size != recorded[cur]
+        except OSError:
+            # Vanished between the check above and now: the per-file loop below reports it.
+            changed = False
+        if changed:
+            raise Refused("undo_size_changed", str(cur))
     probe = _nearest_existing(source)
     if not probe.exists():
         raise Refused("undo_source_missing", str(source))
@@ -957,17 +1139,12 @@ def undo_move(journal: dict, *, dry_run: bool = False, ollama_running: bool = Fa
             cur.unlink()
             restored.append(orig.relative_to(source).as_posix())
             sizes["restored"] += size
-            # Folders the move made in the destination (not the destination itself) go once empty.
-            for parent in cur.parents:
-                if parent == dest:
-                    break
-                try:
-                    parent.rmdir()
-                except OSError:
-                    break
         except OSError as exc:
             failed.append({"name": cur.name, "error": str(exc)})
             state["done"] = before + size
+    # Once, after every file is handled: the folders the Move itself made go if empty (never pre-existing ones).
+    if not dry_run:
+        _remove_created_dirs(journal, source, dest)
     if progress:
         progress(total, total, "")
     done = set(restored)

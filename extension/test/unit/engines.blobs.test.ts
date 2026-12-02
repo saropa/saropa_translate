@@ -344,6 +344,20 @@ describe("Undo Move", () => {
     assert.equal(v.outcome?.ok, false);
   });
 
+  it("a stale record removes the button; a refusal a retry can clear (unknown Ollama state, changed size) keeps it", async () => {
+    const stale = await movedHarness(undoAnswer({ ok: false, code: 2, json: { summary: "Nothing was changed: the saved record does not fit.", code: "undo_record_stale" } }));
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, stale.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, stale.ctx);
+    assert.equal(blobsView(stale.ctx).undo, null);
+    for (const code of ["undo_running_unknown", "undo_size_changed", "undo_record_newer"]) {
+      const h = await movedHarness(undoAnswer({ ok: false, code: 2, json: { summary: "Nothing was changed: retry after the fix.", code } }));
+      await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+      await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+      // The sentence carries its fix and the button stays so it can be clicked again.
+      assert.equal(blobsView(h.ctx).undo?.label, "engines.blobs.undo");
+    }
+  });
+
   it("the next Move replaces the remembered one; a Move that reported nothing leaves it alone", async () => {
     const h = await movedHarness();
     assert.deepEqual(blobsView(h.ctx).undo?.args, { kind: "undo" });

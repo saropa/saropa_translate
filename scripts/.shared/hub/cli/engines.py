@@ -708,9 +708,13 @@ def _blobs_use(args, root: Path, active: Path) -> int:
     return _common.OK
 
 
-def _ollama_running() -> bool:
-    """True when Ollama answers on this PC (a read-only version request, the same one the status check makes)."""
-    return upgrade.read_ollama(_read_client, installed=True).state == upgrade.RUNNING
+def _ollama_state() -> str:
+    """Whether Ollama runs on this PC: ``running``, ``stopped`` (connection clearly refused) or ``unknown``.
+
+    One read-only version request, retried once after a short wait. A timeout or an odd reply is ``unknown``, never
+    ``stopped``: a busy Ollama that is slow to answer is still using its folder, so Undo must not move files then.
+    """
+    return blobs.probe_ollama(lambda: _read_client().version())
 
 
 def _blobs_undo(args, root: Path, store: Path) -> int:
@@ -729,9 +733,19 @@ def _blobs_undo(args, root: Path, store: Path) -> int:
         # Only the one remembered move, and only when the caller names exactly its two folders.
         if journal is None or not (model_store.same_folder(journal["source"], source) and model_store.same_folder(journal["dest"], dest)):
             raise blobs.Refused("undo_none")
-        result = blobs.undo_move(journal, dry_run=args.dry_run, ollama_running=_ollama_running(),
+        result = blobs.undo_move(journal, dry_run=args.dry_run, ollama_state=_ollama_state(),
                                  in_use=[store, *_protected_stores(root)], progress=progress)
     except blobs.Refused as exc:
+        # A record that can never apply (unknown version, nested folders) is removed now, so the page's button and the
+        # file do not keep offering an Undo that can only refuse again. Refusals a retry can clear keep the record.
+        if exc.code in blobs.UNDO_NEVER_APPLIES and not args.dry_run:
+            try:
+                # Only the record that was just refused: a Move that finished in the meantime saved a new one.
+                if blobs.load_last_move(root) == journal:
+                    blobs.clear_last_move(root)
+            except OSError:
+                # Best effort: the refusal sentence is still shown, and the next Move replaces the file anyway.
+                pass
         return _blobs_refused(args, exc)
     except OSError as exc:
         eventlog.write("engines.blobs.failed", {"error": str(exc)})
