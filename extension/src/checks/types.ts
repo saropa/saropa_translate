@@ -193,7 +193,9 @@ export interface ProjectCheck {
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
   /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */
-  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[];
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[] | null;
+  /** True when the settings check was skipped because the project folder is the hub's own repository; absent otherwise. */
+  hub_repo?: boolean;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   incremental: { reread: number; reused: number };

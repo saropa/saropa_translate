@@ -206,6 +206,18 @@ describe("overview state from the checks", () => {
       { options: { "audit.includeSettingsCheck": false } }).notes, null);
   });
 
+  it("flags the tool's own folder (hub_repo) beside null notes, and only when the settings part is on", () => {
+    const hub = { ...fixture<ProjectCheck>("project-check.ok.json"), settings_notes: null, hub_repo: true };
+    const s = stateOf({ ...results(), project: passed("project", hub) });
+    assert.equal(s.notes, null);
+    assert.equal(s.hubRepo, true);
+    // The gear option off hides the whole settings part, the explanation too.
+    assert.equal(stateOf({ ...results(), project: passed("project", hub) }, { options: { "audit.includeSettingsCheck": false } }).hubRepo, false);
+    // A normal project, and null notes without the field, never claim the hub case.
+    assert.equal(stateOf(results()).hubRepo, false);
+    assert.equal(stateOf({ ...results(), project: passed("project", { ...hub, hub_repo: undefined }) }).hubRepo, false);
+  });
+
   it("chooses the primary action in order: broken, missing, review waiting, then the commit check", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
     assert.equal(primaryOf(check, 3)?.kind, "fix_broken");

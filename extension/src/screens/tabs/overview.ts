@@ -148,6 +148,8 @@ export interface OverviewState {
    * one fix (no warning without its fix); the tool sends the fix, never the screen.
    */
   notes: { level: StatusLevel; detail: string; evidence: string; ruleId: string; title: string; fix: string }[] | null;
+  /** True when the project is the tool's own folder: the settings check is skipped and the screen says so (neutral line). */
+  hubRepo: boolean;
   /** The project's language settings, for the add picker, the file choice and the save bar. */
   config: {
     available: { locale: string; name: string }[];
@@ -275,6 +277,14 @@ export function badCounts(bad: BadTranslations | null): Record<string, number> {
     out[row.locale] = (out[row.locale] || 0) + 1;
   }
   return out;
+}
+
+/**
+ * Whether the screen explains a skipped settings check: the tool says the project is its own folder, and
+ * the gear option has not turned the settings part off (then nothing about it is shown at all).
+ */
+export function hubRepoOf(doc: ProjectCheck | null | undefined, ctx: TabContext): boolean {
+  return ctx.option("audit.includeSettingsCheck") && doc?.hub_repo === true;
 }
 
 /** The severity of a settings note as a status level (critical and high are red). */
@@ -501,7 +511,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     : m.results?.approval || null;
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
-    primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
+    primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
     saveResult: m.results?.save || null, notesResult: m.results?.notes || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
@@ -522,7 +532,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     if (projectResult && !projectResult.ok) {
       return { ...base, view: "failed", error: { line: projectResult.error?.line || "", log: projectResult.error?.log,
         logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined },
-        notes: notesOf(projectResult.partial, ctx) };
+        notes: notesOf(projectResult.partial, ctx), hubRepo: hubRepoOf(projectResult.partial, ctx) };
     }
     return base;
   }
@@ -531,11 +541,14 @@ export function overviewState(ctx: TabContext): OverviewState {
   const error = failed ? { line: projectResult.error?.line || "", log: projectResult.error?.log,
     logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
   // A failed run's own notes are newer than the last good result's, so they win when it has them.
-  const notes = notesOf(failed && projectResult.partial ? projectResult.partial : check, ctx);
+  const notesDoc = failed && projectResult.partial ? projectResult.partial : check;
+  const notes = notesOf(notesDoc, ctx);
+  // Same document as the notes, so the explanation always matches the notes it stands in for.
+  const hubRepo = hubRepoOf(notesDoc, ctx);
   // Uncertain texts are listed apart and never counted as unused; the screen names how many to look at by hand.
   const uncertain = (check.unused || []).filter((u) => u.dynamic).length;
   const common = { ...base, checkedAt, error, project: { name: check.project.name, kind: check.project.kind },
-    totals: check.totals, uncertain, config: configView(config, check), notes };
+    totals: check.totals, uncertain, config: configView(config, check), notes, hubRepo };
   if (check.state === "no_files") {
     return { ...common, view: failed ? "failed" : "no_files" };
   }
