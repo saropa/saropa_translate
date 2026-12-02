@@ -621,13 +621,14 @@ describe("settings screen", () => {
   });
 
   it("the model-folder conflict offers Set Model Folder: confirm in the row, one fix run, outcome with the restart", async () => {
+    // Backslashes are doubled so the folder keeps its separator (a lone backslash-s in a string is just "s").
     // The merged item as the tool sends it on Windows with a writer: fixable, with the advice and the folder as steps.
     const steps = [
       { text: "Name one folder in both places; never move or delete a model folder.", copy: null },
       { text: "The folder to enter in Ollama Settings > Model location and in OLLAMA_MODELS:", copy: null },
-      { text: "S:\store", copy: "S:\store" },
+      { text: "S:\\store", copy: "S:\\store" },
     ];
-    const preview = ["Set the user variable OLLAMA_MODELS to S:\store (now: unset).",
+    const preview = ["Set the user variable OLLAMA_MODELS to S:\\store (now: unset).",
       "Quit Ollama from its tray icon, then start it again so it reads the change."];
     const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
       params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
@@ -653,7 +654,7 @@ describe("settings screen", () => {
   });
 
   it("a refused Set Model Folder says so in the row, with Open Log", async () => {
-    const preview = ["Set the user variable OLLAMA_MODELS to S:\store (now: unset)."];
+    const preview = ["Set the user variable OLLAMA_MODELS to S:\\store (now: unset)."];
     const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
       params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
       instructions: [], steps: [], fix_kind: "set_user_env" };
