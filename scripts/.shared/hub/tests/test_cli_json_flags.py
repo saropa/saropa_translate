@@ -107,6 +107,17 @@ class SettingsAndProjectsTests(_Temp):
         self.assertEqual(set(row), set(fixture("projects-list.ok.json")["projects"][0]))
         self.assertEqual((row["name"], row["migration_approved"]), ("app", False))
         self.assertTrue(Path(row["path"]).is_absolute())
+        # An ordinary project can be allowed, so Setup > Settings offers Allow Changes for it.
+        self.assertIs(row["protected"], False)
+
+    def test_projects_list_marks_protected(self):
+        """A project under a protected folder says so, so the screen offers no Allow Changes that cannot work."""
+        project = wp.make_project(self.tmp, {"a": "Save"}, {"de": {}})
+        register.add(self.hub, project.root, "app")
+        # Protection added after registering (Folders > protected folders, or the PC variable) still counts.
+        with mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_PROTECTED": str(project.root)}):
+            doc = json.loads(self.cli(projects, "list", "--json")[1])
+        self.assertIs(doc["projects"][0]["protected"], True)
 
 
 class KeysTests(_Temp):

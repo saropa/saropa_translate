@@ -263,5 +263,20 @@
   "settings.choice.c8.read": "Read only",
   "settings.choice.c8.ask": "Suggest changes for approval",
   "settings.choice.c8.user_directed": "Act when asked",
-  "settings.choice.c8.unattended": "Act on their own"
+  "settings.choice.c8.unattended": "Act on their own",
+  "settings.project.title": "This project: {name}",
+  "settings.project.title_none": "This project",
+  "settings.project.none": "No project folder is open. Open one in VS Code to see its settings here.",
+  "settings.project.protected": "Saropa Translate never changes {name}: it is permanently read-only. Report its translation bugs in that project's bugs folder.",
+  "settings.project.unlisted": "{name} has not been checked yet. Open Overview to check it.",
+  "settings.project.stopping": "Stopping...",
+  "settings.project.languages": "Languages",
+  "settings.project.languages_none": "No languages found yet.",
+  "settings.project.open_overview": "Open Overview",
+  "settings.appwide.title": "App-wide settings",
+  "settings.appwide.note.one": "{count} section needs attention",
+  "settings.appwide.note.other": "{count} sections need attention",
+  "settings.head.fix_below": "Open App-wide settings below and use the fix in Setup check.",
+  "settings.reason_note.not_allowed_here": "Changes not allowed. Use Allow Changes below.",
+  "settings.reason_note.approval_refused": "Not allowed. Use the fix named under the button below."
 }

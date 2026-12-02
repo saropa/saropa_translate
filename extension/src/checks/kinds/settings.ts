@@ -101,6 +101,11 @@ export interface ListedProject {
   path: string;
   active: boolean;
   migration_approved: boolean;
+  /**
+   * True when the tool never writes this project (target_paths.is_protected), so Allow Changes can never
+   * work. Absent from an older tool: treated as not protected, and the tool's own refusal still says so.
+   */
+  protected?: boolean;
 }
 
 /** What the check gives. */

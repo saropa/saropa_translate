@@ -437,7 +437,9 @@ describe("settings controller", () => {
     await r.click();
     const done = r.state();
     const drawn = screen({ ...done, pc: { ...done.pc, setup: { open: [], fine: [] } } });
-    const first = drawn.root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section"))[0];
+    // First inside the app-wide fold: the open project's section always stands above the fold.
+    const first = drawn.root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section")
+      && e.getAttribute("data-section") !== "project")[0];
     assert.ok(first.textContent.includes(done.fixResult.line));
     assert.ok(first.hasAttribute("open"));
   });
@@ -960,8 +962,9 @@ function withRow(id: string, change: Record<string, unknown>) {
 }
 /** One group of the state's catalog view. */
 const groupOf = (state: Any, id: string): Any => state.settings.catalog.find((g: Any) => g.id === id);
-/** One row of the state's catalog view, from whichever group holds it. */
-const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g: Any) => g.rows).find((r: Any) => r.id === id);
+/** One row of the state's catalog view, from whichever group holds it, or from the open project's section. */
+const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g: Any) => g.rows)
+  .concat(state.settings.project ? state.settings.project.rows : []).find((r: Any) => r.id === id);
 
 describe("settings catalog groups", () => {
   it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
@@ -1311,6 +1314,11 @@ describe("settings screen: navigation, search, (i) and switches", () => {
 
   it("the jump strip names every section with its status; a click opens it and puts the keyboard on its header", () => {
     const l = screen(rig({ dev: true }).state());
+    // While app-wide settings are closed the strip names the project and the fold; opening the fold
+    // (here from its own jump button) lists every section.
+    const closed = l.root.findAll((e) => e.classList.contains("set-jump-button"));
+    assert.equal(closed.length, 2);
+    closed.find((j) => j.textContent.includes("App-wide settings"))!.click();
     const jumps = l.root.findAll((e) => e.classList.contains("set-jump-button"));
     assert.equal(jumps.length, sectionsOf(l.root).length);
     // The groups with a status carry its icon (a closed group never hides a warning).
@@ -1666,15 +1674,19 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     return data;
   };
 
-  it("without an open project the row says so, and the caps are not shown", () => {
+  it("without an open project the project section is one neutral sentence and no project row is drawn", () => {
     const s = rig().state();
-    const c8 = rowOf(s, "C8");
-    assert.equal(c8.kind, "value");
-    assert.equal(c8.where, "no_project");
-    assert.deepEqual(idsOf(s, "assistants").filter((id) => /^C(9|10|11)$/.test(id)), []);
+    assert.equal(s.settings.project.name, null);
+    assert.deepEqual(s.settings.project.rows, []);
+    assert.equal(s.settings.project.level, null);
+    // The project's own rows never stand in the app-wide assistants group.
+    assert.deepEqual(idsOf(s, "assistants").filter((id) => /^C(8|9|10|11)$/.test(id)), []);
     const l = screen(s);
-    const row = l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0];
-    assert.ok(row.textContent.includes("Open a project folder to choose this for it."));
+    assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "C8").length, 0);
+    const section = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "project")[0];
+    assert.ok(section.textContent.includes("No project folder is open."));
+    // Neutral: no warning or error mark anywhere in the section.
+    assert.equal(section.findAll((e) => e.classList.contains("codicon-warning") || e.classList.contains("codicon-error")).length, 0);
   });
 
   it("C8 picks Same as above or a level and saves at once into the project", async () => {
@@ -1700,8 +1712,11 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
 
   it("the caps show only when assistants act on their own there, ask in their row and save from the click", async () => {
     const r = rig({ project: MY_APP, results: { settings: good("settings", withAgents({ access: "unattended" })) } });
-    assert.deepEqual(idsOf(r.state(), "assistants").slice(-4), ["C8", "C9", "C10", "C11"]);
-    assert.equal(groupOf(r.state(), "assistants").reasons.includes("unattended"), true);
+    assert.deepEqual(r.state().settings.project.rows.map((x: Any) => x.id), ["C8", "C9", "C10", "C11"]);
+    // The warning stands in the project's section, beside the pick that clears it; the app-wide group
+    // is not flagged for a choice made only in this project.
+    assert.equal(r.state().settings.project.reasons.includes("unattended"), true);
+    assert.equal(groupOf(r.state(), "assistants").reasons.includes("unattended"), false);
     const c9 = rowOf(r.state(), "C9");
     assert.deepEqual(c9.options, [null, 100, 500, 1000]);
     await r.op("projectPick", { id: "C9", index: 2 });
@@ -1717,14 +1732,15 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     const shared = settingsData();
     shared.view.effective.B59 = { value: "unattended", source: "saved" };
     shared.view.shared.agents = { access: "unattended" };
-    assert.ok(idsOf(rig({ project: MY_APP, results: { settings: good("settings", shared) } }).state(), "assistants").includes("C10"));
+    assert.ok(rig({ project: MY_APP, results: { settings: good("settings", shared) } }).state().settings.project.rows
+      .some((x: Any) => x.id === "C10"));
   });
 
   it("a project that does not allow changes draws the picks disabled with the plain reason and runs nothing", async () => {
     const r = rig({ project: OLD_SITE, results: { settings: good("settings", withAgents({ access: "unattended" }, "old_site")) } });
     const c8 = rowOf(r.state(), "C8");
     assert.equal(c8.disabled, true);
-    assert.equal(c8.reason, "old_site does not allow changes yet. Allow Changes on the Overview tab first.");
+    assert.equal(c8.reason, "old_site does not allow changes yet. Press Allow Changes at the top of this section first.");
     assert.equal(rowOf(r.state(), "C9").disabled, true);
     await r.op("projectPick", { id: "C8", index: 1 });
     await r.op("projectPick", { id: "C9", index: 1 });
@@ -1782,7 +1798,10 @@ describe("settings inventory (plan step 10)", () => {
     // A cut-down catalog would let the comparison below pass on nothing.
     assert.ok(owned.length > 100, String(owned.length));
     // An environment row's id is "<row id>:<variable>"; the catalog id is the part before the colon.
-    const drawn = new Set<string>(r.state().settings.catalog.flatMap((g: Any) => g.rows.map((x: Any) => String(x.id).split(":")[0])));
+    // The open project's own rows (C8-C11) are drawn in its section, the rest in the app-wide groups.
+    const state = r.state();
+    const drawn = new Set<string>(state.settings.catalog.flatMap((g: Any) => g.rows).concat(state.settings.project.rows)
+      .map((x: Any) => String(x.id).split(":")[0]));
     assert.deepEqual(owned.map((x) => x.id).filter((id) => !drawn.has(id)), MISSING);
   });
 
@@ -1822,5 +1841,152 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   }
   it("the override warning has a sentence for the case with no command to copy", () => {
     assert.match(strings["settings.override_fix"], /remove \{name\}/);
+  });
+});
+
+// Owner ruling "Project first, app-wide collapsed": Settings opens on the open project's own section (its
+// approval, languages and assistant rows); every app-wide section sits inside one collapsed fold whose
+// header carries the worst status inside it, so a warning is never hidden.
+describe("settings: the open project first, app-wide settings collapsed", () => {
+  /** The settings with the projects list as given (one project marked protected, for instance). */
+  const withProjects = (edit: (p: Any[]) => void) => {
+    const data = settingsData();
+    edit(data.projects);
+    return data;
+  };
+  /** The section node of the drawn screen by its id. */
+  const sectionNode = (l: ReturnType<typeof screen>, id: string) =>
+    l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === id)[0];
+  /** The app-wide fold of the drawn screen. */
+  const appwideNode = (l: ReturnType<typeof screen>) => l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
+
+  it("the project section comes first and open; every other section is inside the app-wide fold, closed", () => {
+    const l = screen(rig({ project: MY_APP }).state());
+    const project = sectionNode(l, "project");
+    const appwide = appwideNode(l);
+    assert.ok(project.textContent.includes("This project: my_app"));
+    assert.ok(project.hasAttribute("open"), "the project section starts open");
+    assert.equal(appwide.hasAttribute("open"), false, "app-wide settings start closed");
+    assert.ok(appwide.textContent.includes("App-wide settings"));
+    // The project section is not inside the fold; the app-wide groups and the PC sections are.
+    assert.equal(appwide.findAll((e) => e.getAttribute("data-section") === "project").length, 0);
+    for (const id of ["languages", "assistants", "folders", "setup", "history"]) {
+      assert.equal(appwide.findAll((e) => e.getAttribute("data-section") === id).length, 1, id);
+    }
+    // The open project's assistant rows stand in its own section only.
+    assert.equal(project.findAll((e) => e.getAttribute("data-row") === "C8").length, 1);
+    assert.equal(appwide.findAll((e) => e.getAttribute("data-row") === "C8").length, 0);
+  });
+
+  it("a closed app-wide fold shows the worst status inside it and how many sections need it", () => {
+    // The default PC data has setup items open: the Setup check section needs attention.
+    const l = screen(rig({ project: MY_APP }).state());
+    const appwide = appwideNode(l);
+    assert.equal(appwide.hasAttribute("open"), false);
+    assert.ok(appwide.classList.contains("level-attention") || appwide.classList.contains("level-problem"));
+    assert.match(appwide.textContent, /\d+ sections? needs? attention/);
+    // The headline says where the fixes are while the fold is closed (UI guide 7.11).
+    assert.ok(l.root.textContent.includes("Open App-wide settings below and use the fix in Setup check."));
+    // The jump strip lists the project and the fold, not every app-wide group, while the fold is closed.
+    const jumps = l.root.findAll((e) => e.tagName === "li" && !!e.getAttribute("data-section")).map((e) => e.getAttribute("data-section"));
+    assert.deepEqual(jumps, ["project", "appwide"]);
+  });
+
+  it("an allowed project shows Stop Allowing Changes; the click runs for that project only, without the developer option", async () => {
+    const r = rig({ project: MY_APP });
+    const a = r.state().settings.project.approval;
+    assert.deepEqual([a.known, a.protected, a.allowed], [true, false, true]);
+    assert.equal(r.state().settings.project.level, "ok");
+    const l = screen(r.state());
+    assert.equal(sectionNode(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Stop Allowing Changes").length, 1);
+    await r.clickOneClick("approval");
+    assert.deepEqual(r.runs.at(-1)!.args, ["projects", "revoke", "my_app"]);
+    // The section takes the new state at once (UI guide 7.12), before the settings are read again.
+    assert.equal(r.state().settings.project.approval.allowed, false);
+    assert.ok(r.requested.includes("settings"));
+  });
+
+  it("a project that does not allow changes is yellow with Allow Changes beside it; the click unlocks its picks at once", async () => {
+    const r = rig({ project: OLD_SITE });
+    const p = r.state().settings.project;
+    assert.equal(p.level, "attention");
+    assert.ok(p.reasons.includes("not_allowed_here"));
+    assert.equal(rowOf(r.state(), "C8").disabled, true);
+    const l = screen(r.state());
+    const section = sectionNode(l, "project");
+    assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    assert.ok(section.textContent.includes("Changes not allowed. Use Allow Changes below."));
+    await r.clickOneClick("approval");
+    assert.deepEqual(r.runs.at(-1)!.args, ["projects", "approve", "old_site", "--yes"]);
+    assert.equal(r.state().settings.project.approval.allowed, true);
+    assert.equal(rowOf(r.state(), "C8").disabled, false);
+  });
+
+  it("a refused click says the tool's reason under the button, with its log, and turns the section red", async () => {
+    const r = rig({ project: OLD_SITE, outcome: { ok: false, summary: "Refused.", log: "x.log" } });
+    // The screen is drawn first, which hands the button its one-click token.
+    r.state();
+    await r.clickOneClick("approval");
+    const p = r.state().settings.project;
+    assert.deepEqual(p.approval.refusal, { line: "Refused.", logRef: "ref1" });
+    assert.equal(p.approval.allowed, false);
+    assert.equal(p.level, "problem");
+    // The refusal is not in the notice at the top: it stands in the project's section.
+    assert.equal(r.state().notice, null);
+    const section = sectionNode(screen(r.state()), "project");
+    assert.ok(section.textContent.includes("Refused."));
+    assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+  });
+
+  it("a protected project gets a plain read-only sentence and no button that can never work", async () => {
+    const data = withProjects((list) => { list.find((p) => p.name === "old_site").protected = true; });
+    const r = rig({ project: OLD_SITE, results: { settings: good("settings", data) } });
+    const p = r.state().settings.project;
+    assert.equal(p.approval.protected, true);
+    assert.equal(p.approval.token, null);
+    assert.ok(!p.reasons.includes("not_allowed_here"), "nothing can clear it, so it is not a warning");
+    const section = sectionNode(screen(r.state()), "project");
+    assert.ok(section.textContent.includes("permanently read-only"));
+    assert.ok(section.textContent.includes("bugs folder"));
+    assert.equal(section.findAll((e) => e.tagName === "button" && /Allow/.test(e.textContent)).length, 0);
+    // A click that still arrives for it runs nothing.
+    await r.op("approve", { name: "old_site", open: true });
+    assert.equal(r.runs.length, 0);
+  });
+
+  it("a folder the tool has not checked yet says so neutrally and offers Open Overview", () => {
+    const r = rig({ project: { name: "new_app", folder: "D:\\src\\new_app" } });
+    const p = r.state().settings.project;
+    assert.equal(p.approval.known, false);
+    assert.deepEqual(p.reasons, []);
+    const l = screen(r.state());
+    const section = sectionNode(l, "project");
+    assert.ok(section.textContent.includes("new_app has not been checked yet."));
+    const open = section.findAll((e) => e.tagName === "button" && e.textContent === "Open Overview")[0];
+    open.dispatch("click");
+    const sent = l.posted.filter((m) => m.type === "command").at(-1);
+    assert.deepEqual([sent.command, sent.args], ["saropaTranslate.openScreen", "overview"]);
+  });
+
+  it("the project's languages are listed by name, with Open Overview where they are changed", () => {
+    const data = settingsData();
+    data.view.projects.find((p: Any) => p.name === "my_app").settings.locales = ["de", "fr"];
+    const r = rig({ project: MY_APP, results: { settings: good("settings", data) } });
+    assert.deepEqual(r.state().settings.project.languages, ["de", "fr"]);
+    const section = sectionNode(screen(r.state()), "project");
+    assert.ok(section.textContent.includes("German, French"));
+  });
+
+  it("an op without a token changes nothing and says so beside the button", async () => {
+    const r = rig({ project: OLD_SITE });
+    await r.op("approve", { name: "old_site", open: true });
+    assert.equal(r.runs.length, 0);
+    assert.match(String(r.state().settings.project.approval.note), /out of date, so nothing changed/);
+  });
+
+  it("the anchor of the project's own button is its slot in the project section", () => {
+    assert.equal(controller.anchor!("oneClick", "approval", rig().ctx), "approval");
+    assert.equal(controller.anchor!("approve", { name: "old_site", open: true }, rig().ctx), "approval");
+    assert.equal(controller.anchor!("oneClick", "approval:old_site", rig().ctx), "approval:old_site");
   });
 });

@@ -22,6 +22,9 @@
   // everyone's groups (plan 4.2 groups 10 and 11); the developer build tools come last.
   const AFTER_GROUPS = ["pc", "setup", "history"];
   const LAST = ["dev"];
+  // The open project's own settings (owner ruling "Project first, app-wide collapsed"): the first section,
+  // outside the app-wide fold. Every other section is app-wide and sits inside that one collapsed fold.
+  const PROJECT = "project";
   const TITLES = { pc: "settings.pc.title", setup: "settings.setup.title", history: "settings.history.title",
     dev: "settings.dev.build" };
   // Units for numbers by catalog row id, so "6" reads "6 hours" (style guide 3.4: the number and its word
@@ -68,6 +71,11 @@
   let slots = {};
   // The confirmation bar now drawn (paintConfirm removes just this node before drawing the next).
   let confirmNode = null;
+  // The one "App-wide settings" fold that holds every section but the open project's. Closed by default;
+  // the user's open or closed choice is remembered by its id like every other section.
+  let appwide = null;
+  // The fold's own entry in the jump strip while it is closed: its title and the worst status inside it.
+  let appwideEntry = { title: "", level: null };
 
   /** A row-level box for a confirmation bar and a run bar, as a card slot named by anchor. */
   function slotBox(anchor) {
@@ -784,6 +792,80 @@
     return null;
   }
 
+  // ------------------------------------------------------------ the open project (first section)
+
+  /** Open Audit > Overview, where the project is checked and its languages are added or removed. */
+  function openOverview() {
+    context.send({ type: "command", command: "saropaTranslate.openScreen", args: "overview" });
+  }
+
+  /**
+   * The open project's approval, with its fix in the same place (UI guide 7.11): a protected project gets
+   * one plain read-only sentence and no button (Allow Changes could never work there); a project the tool
+   * has not checked yet gets a neutral sentence and Open Overview, which checks it; otherwise the state with
+   * Allow Changes or Stop Allowing Changes. One click is the act (owner ruling): the button sends its
+   * one-click token, and only a real click (event.isTrusted) sends it. A refusal stands under the button.
+   */
+  function projectApproval(a, name) {
+    if (!a) { return null; }
+    if (a.protected) {
+      // Neutral, not a warning: nothing on screen or outside it can clear a protected folder's state.
+      return el("p", { class: "set-approval" }, [kit.icon("lock"), el("span", { text: t("settings.project.protected", { name: name }) })]);
+    }
+    if (!a.known) {
+      return el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("settings.project.unlisted", { name: name }) }),
+        kit.button({ label: t("settings.project.open_overview"), icon: "go-to-file", busyOnClick: false, onClick: openOverview })]);
+    }
+    // One signal per state: a plain icon beside the words (the section header carries the status badge).
+    const line = el("p", { class: "set-approval" }, [kit.icon(a.allowed ? "pass" : "warning", { tone: a.allowed ? "ok" : "warn" }),
+      el("span", { text: t(a.allowed ? "settings.dev.approved" : "settings.dev.not_approved") })]);
+    const label = a.busy ? t(a.allowed ? "settings.project.stopping" : "kit.approval.allowing")
+      : t(a.allowed ? "settings.dev.revoke" : "settings.dev.approve");
+    const button = kit.button({ label: label, disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
+      // Without a token (an older host) the op runs, and the extension says nothing changed beside the button.
+      if (!a.token) { context.op(a.allowed ? "revoke" : "approve", { name: name, open: true }); return; }
+      // A click a script makes sends nothing: only a person's click may change the approval.
+      if (event && event.isTrusted === false) { return; }
+      // The label says what is happening at the click (UI guide 7.12), before the extension answers.
+      const words = event && event.currentTarget ? event.currentTarget.querySelectorAll(".btn-label")[0] : null;
+      if (words) { words.textContent = t(a.allowed ? "settings.project.stopping" : "kit.approval.allowing"); }
+      context.confirm(a.token);
+    } });
+    return el("div", { class: "set-approval-block" }, [el("div", { class: "set-row" }, [line, button]),
+      // The tool's reason for a refused click, right under the button that caused it, with its log.
+      a.refusal ? el("p", { class: "set-notice", role: "alert" }, [kit.status({ level: "problem", compact: true }).node,
+        el("span", { text: a.refusal.line }),
+        a.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          onClick: function () { context.openRef(a.refusal.logRef); } }) : null]) : null,
+      // A click that changed nothing (an out-of-date screen) is said here, as plain information.
+      a.note ? el("p", { class: "kit-muted", role: "status", text: a.note }) : null]);
+  }
+
+  /**
+   * The project's languages as the tool read them from its translation files. They are added and removed on
+   * the Overview tab (where the files are checked), so this line names that place and opens it.
+   */
+  function projectLanguages(codes) {
+    if (!codes) { return null; }
+    return el("div", { class: "set-row" }, [el("span", { class: "set-label", text: t("settings.project.languages") }),
+      codes.length ? el("span", { class: "set-value", text: codes.map(languageName).join(", ") })
+        : el("span", { class: "kit-muted", text: t("settings.project.languages_none") }),
+      kit.button({ label: t("settings.project.open_overview"), icon: "go-to-file", busyOnClick: false, onClick: openOverview })]);
+  }
+
+  /**
+   * The "This project" section: the approval, the languages and the project's own assistant rows (C8-C11).
+   * With no folder open it is one neutral sentence: no warning, since opening a folder is the person's choice.
+   */
+  function drawProject(p, g, state) {
+    if (!p || !p.name) { return [el("p", { class: "kit-muted", text: t("settings.project.none") })]; }
+    return [projectApproval(p.approval, p.name),
+      // The approval click's progress or failure appears under its button, in this section.
+      kit.runSlot("approval"),
+      projectLanguages(p.languages),
+      p.rows.length ? el("ul", { class: "set-settings" }, p.rows.map(function (row) { return drawRow(row, g, state); })) : null];
+  }
+
   /**
    * One setting row: its label, (i), control and the lines that belong to it (override, unsaved, the
    * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason.
@@ -990,6 +1072,28 @@
     // history is read with the settings check), so it is plain information: the section says it, no warning.
     put("history", settings.history ? settings.history.length : null, null);
     put("dev", null, null);
+    // The open project's section: the level the controller worked out (approval, refusals, assistants acting
+    // alone there) and its first reason. With no folder open it is neutral: nothing there is a warning.
+    const project = settings.project;
+    const projectReason = project && project.reasons[0];
+    put(PROJECT, null, bad || (project && project.name ? project.level : null),
+      projectReason ? t("settings.reason_note." + projectReason) : null);
+    paintAppwide();
+  }
+
+  /**
+   * The "App-wide settings" header carries the worst status of the sections inside it, so a warning is never
+   * hidden by the fold being closed (UI guide 7.11: opening it shows each warning beside its fix). The note
+   * counts the sections that need attention, so the person knows how many to look at.
+   */
+  function paintAppwide() {
+    const inner = order.filter(function (id) { return id !== PROJECT && sections[id]; });
+    const levels = inner.map(function (id) { return sections[id].level; });
+    const bad = levels.filter(function (l) { return l === "problem" || l === "attention"; }).length;
+    const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
+      : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
+    appwide.update({ level: level, note: bad ? kit.tp("settings.appwide.note", bad) : null });
+    appwideEntry = { title: t("settings.appwide.title"), level: level };
   }
 
   /**
@@ -1002,6 +1106,8 @@
     const raw = String(search.value || "").trim();
     const wanted = raw.toLowerCase();
     let shown = 0;
+    // Sections inside the app-wide fold that are shown, so the fold itself can follow them.
+    let inner = 0;
     order.forEach(function (id) {
       const section = sections[id];
       const there = signatures[id] !== undefined && signatures[id] !== "null";
@@ -1021,14 +1127,18 @@
         hit = !wanted || section.node.textContent.toLowerCase().indexOf(wanted) >= 0;
       }
       section.node.hidden = !there || !hit;
-      // The jump button of a hidden section hides with it.
-      Array.prototype.forEach.call(jump.querySelectorAll("li"), function (li) {
-        if (li.getAttribute("data-section") === id) { li.hidden = !there || !hit; }
-      });
       if (there && hit) { shown += 1; }
+      if (there && hit && id !== PROJECT) { inner += 1; }
       // A search hit is shown open; clearing the search puts each section back as the user had it.
       if (wanted && hit) { section.fold.reveal(); } else if (!wanted && searching) { section.fold.restore(); }
     });
+    // The app-wide fold follows its sections: open while one of them holds a hit, hidden when none does,
+    // and back to the user's own choice when the search is cleared.
+    appwide.node.hidden = Boolean(wanted) && inner === 0;
+    if (wanted && inner > 0) { appwide.reveal(); } else if (!wanted && searching) { appwide.restore(); }
+    // The jump strip lists the app-wide sections only while their fold is open, so it follows the fold.
+    paintJump();
+    hideJumps();
     searching = Boolean(wanted);
     nothing.hidden = !wanted || shown > 0;
     nothingText.textContent = wanted ? t("settings.none_found_for", { text: raw }) : "";
@@ -1047,8 +1157,12 @@
    * status or the order changes, so a keyboard user moving along it keeps their place.
    */
   function paintJump() {
-    const entries = order.map(function (id) {
-      return { id: id, title: sections[id].title, level: sections[id].level || null };
+    // The open project first; then the app-wide sections only while their fold is open, else the fold as one
+    // entry, so app-wide names never crowd the top of the tab (owner ruling: project first, app-wide collapsed).
+    const ids = appwide.isOpen() ? order : order.filter(function (id) { return id === PROJECT; }).concat(["appwide"]);
+    const entries = ids.map(function (id) {
+      const s = id === "appwide" ? appwideEntry : sections[id];
+      return { id: id, title: s.title, level: s.level || null };
     });
     const next = JSON.stringify(entries);
     if (jumpSignature === next) { return; }
@@ -1059,11 +1173,16 @@
       const button = el("button", { type: "button", class: "set-jump-button", dataset: { focus: "jump-" + e.id } }, [
         e.level ? kit.status({ level: e.level, compact: true }).node : null, el("span", { text: e.title })]);
       button.addEventListener("click", function () {
-        const section = sections[e.id];
+        const section = e.id === "appwide" ? { node: appwide.node, fold: appwide } : sections[e.id];
+        // A section inside the app-wide fold needs the fold open too, or it would stay out of sight.
+        if (e.id !== PROJECT && e.id !== "appwide") { appwide.reveal(); }
         section.fold.reveal();
         if (typeof section.node.scrollIntoView === "function") { section.node.scrollIntoView({ block: "start" }); }
         const header = section.node.saropaSection && section.node.saropaSection.head;
         if (header && typeof header.focus === "function") { header.focus(); }
+        // Opening the fold changes which entries the strip lists.
+        paintJump();
+        hideJumps();
       });
       return el("li", { dataset: { section: e.id } }, button);
     }));
@@ -1072,6 +1191,15 @@
       const again = Array.prototype.find.call(jump.querySelectorAll("button"), function (n) { return n.getAttribute("data-focus") === focus; });
       if (again) { again.focus(); }
     }
+  }
+
+  /** The jump button of a section the search hides hides with it (the app-wide entry with its fold). */
+  function hideJumps() {
+    Array.prototype.forEach.call(jump.querySelectorAll("li"), function (li) {
+      const id = li.getAttribute("data-section");
+      const node = id === "appwide" ? appwide.node : sections[id] && sections[id].node;
+      li.hidden = Boolean(node && node.hidden);
+    });
   }
 
   /**
@@ -1101,7 +1229,9 @@
     const c = state.confirm;
     if (!c) { return; }
     const section = sections[state.confirmAt] || sections.setup;
-    // A question must be seen, so its section opens (not remembered as the user's choice).
+    // A question must be seen, so its section opens (not remembered as the user's choice); a section inside
+    // the app-wide fold needs the fold open too.
+    if (section !== sections[PROJECT]) { appwide.reveal(); }
     section.fold.reveal();
     // Fix: the bar stood at the top of the section, away from the Fix button that was clicked.
     const item = state.confirmItem;
@@ -1138,7 +1268,9 @@
     }
     let spec;
     if (open.length) {
-      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length) };
+      // The fixes sit in the Setup check section inside the collapsed app-wide fold, so the headline says
+      // where they are (UI guide 7.11: a warning says what to do and where).
+      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length), detail: t("settings.head.fix_below") };
     } else {
       spec = { tone: "ok", title: t("settings.head.ok"), detail: t("kit.state.nothing") };
     }
@@ -1159,12 +1291,17 @@
     Object.keys(sections).forEach(function (id) {
       if (next.indexOf(id) < 0 && sections[id].node.parentNode) { sections[id].node.remove(); }
     });
-    next.forEach(function (id) { holder.insertBefore(sections[id].node, nothing); });
+    // The open project's section stands first, above the fold; every other section goes inside the fold.
+    next.forEach(function (id) {
+      if (id === PROJECT) { holder.insertBefore(sections[id].node, appwide.node); } else { appwide.body.appendChild(sections[id].node); }
+    });
   }
 
   /** Put the headline, save bar, search box, jump strip and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
     holder.replaceChildren(head, top, searchBox, jump);
+    // The app-wide fold sits under the open project's section (placed before it by placeSections).
+    holder.appendChild(appwide.node);
     holder.appendChild(nothing);
     placed = null;
     jumpSignature = null;
@@ -1203,11 +1340,22 @@
     groups.forEach(function (g) { sectionFor(g.id, g.label); });
     sectionFor("catalog", t("settings.title"));
     AFTER_GROUPS.concat(LAST).forEach(function (id) { sectionFor(id, t(TITLES[id])); });
+    // The open project's section is titled with its folder's name (UI guide 2.4); with no folder open it
+    // keeps the plain title. It starts open: it is what this window is about.
+    const project = settings.project || null;
+    sectionFor(PROJECT, project && project.name ? t("settings.project.title", { name: project.name }) : t("settings.project.title_none"));
+    sections[PROJECT].fold.defaultOpen(true);
     order = sectionOrder(groups, state);
-    // A running or just finished fix keeps the setup list first, where the click was.
+    // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
-    placeSections(openItems ? ["setup"].concat(order.filter(function (id) { return id !== "setup"; })) : order);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
+    order = [PROJECT].concat(order);
+    placeSections(order);
+    // The open project's approval, languages and own assistant rows. Before the first settings check the
+    // section shows the first-check rows (or the failure mark), like the catalog groups.
+    paint(PROJECT, { project: project, phase: settings.phase, data: Boolean(settings.groups) }, function () {
+      return partNotes(settings, Boolean(project)).concat(project ? drawProject(project, settings.groups, state) : []);
+    });
     // The switch and confirmation slots belong to the rows drawn now; a group that is not redrawn keeps its own.
     groups.forEach(function (g, index) {
       // The failure mark stands once, in the first group.
@@ -1268,6 +1416,11 @@
       jumpSignature = null;
       top = el("div", { class: "set-top" });
       head = el("div", { class: "set-head" });
+      // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
+      // remembered by its id like every section's). Opening or closing it changes what the jump strip lists.
+      appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",
+        onToggle: function () { paintJump(); hideJumps(); } });
+      appwideEntry = { title: t("settings.appwide.title"), level: null };
       placed = null;
       // No match names the search text and offers Clear Search (plan 4.7 item 1).
       nothingText = el("span", {});

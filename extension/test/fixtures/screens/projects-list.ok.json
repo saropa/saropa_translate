@@ -6,6 +6,7 @@
       "path": "D:\\src\\my_app",
       "active": true,
       "migration_approved": true,
+      "protected": false,
       "locales": []
     },
     {
@@ -13,6 +14,7 @@
       "path": "D:\\src\\old_site",
       "active": false,
       "migration_approved": false,
+      "protected": false,
       "locales": [
         "de"
       ]
