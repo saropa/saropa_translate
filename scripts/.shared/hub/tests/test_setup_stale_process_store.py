@@ -24,7 +24,7 @@ import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
 from hub.l10n import Localizer  # noqa: E402
-from hub.pc_profile.gaps import configured_stores, find_gaps  # noqa: E402
+from hub.pc_profile.gaps import authoritative_store, configured_stores, find_gaps  # noqa: E402
 from hub.setup import OK, SetupContext, check_all, find_item  # noqa: E402
 from hub.setup.tools import start_command  # noqa: E402
 
@@ -114,6 +114,38 @@ class StaleProcessCopyTests(unittest.TestCase):
         # Never a write of the old folder back into the variable.
         self.assertNotEqual(item.fix_args.get("value"), OLD)
         self.assertIsNone(item.fix_kind)
+
+    def _no_server(self, profile):
+        """Drop the server log so the variable scopes decide the store."""
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = None
+        return profile
+
+    def test_user_unset_machine_set_stale_process_copy_does_not_win(self):
+        """Regression: a stale process copy must not beat the Machine value or the app location."""
+        profile = self._no_server(owner_profile())
+        profile["environment"]["user"]["OLLAMA_MODELS"] = None
+        profile["environment"]["machine"]["OLLAMA_MODELS"] = CHOSEN
+        # App names the same folder as Machine: that value is returned, never the old process copy.
+        self.assertEqual(authoritative_store(profile), CHOSEN)
+        # App unset: the Machine value is returned.
+        profile["ollama_settings"]["app"]["models"] = None
+        self.assertEqual(authoritative_store(profile), CHOSEN)
+        # App names a different folder: the app's Model location outranks Machine, still not the process copy.
+        profile["ollama_settings"]["app"]["models"] = r"G:\AppStore"
+        self.assertEqual(authoritative_store(profile), r"G:\AppStore")
+
+    def test_process_copy_alone_still_wins(self):
+        """User and Machine both unset: the process copy (a launcher's export) is the single value."""
+        profile = self._no_server(owner_profile())
+        profile["environment"]["user"]["OLLAMA_MODELS"] = None
+        profile["environment"]["machine"]["OLLAMA_MODELS"] = None
+        profile["ollama_settings"]["app"]["models"] = None
+        self.assertEqual(authoritative_store(profile), OLD)
+
+    def test_user_value_beats_stale_process_copy(self):
+        """User set plus a stale process copy: the User value."""
+        profile = self._no_server(owner_profile())
+        self.assertEqual(authoritative_store(profile), CHOSEN)
 
     def test_restart_command_comes_from_the_install_folder_not_the_model_folder(self):
         """The Ollama app is started from the registered install folder, wherever the models live."""
