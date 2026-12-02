@@ -29,10 +29,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     [log](https://saropa.com/developers/saropa-translate/changelog/<major>.x/#vX-Y-Z),
     the open section included. Untagged older versions with no link stay as they are.
 
-    Groups, in this order: ### Added, ### Fixed, 
-- The screen no longer flickers while checks run: the header's "Checking again" words update in place and an unchanged frame or check result is not sent to the screen again.
-
-### Updated, then ### Internal for changes no
+    Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
 
     Published version: "version" in extension/package.json.
@@ -54,6 +51,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Settings no longer shows the setup list as Checking for good when the PC check returns no list; it says the list could not be read and offers Re-check.
 - Deleting an Ollama folder that Free up disk space showed as not in use was refused as "the store Ollama uses": the check counted the OLLAMA_MODELS value VS Code had when it started, which still named the old folder after the saved variable moved to another drive; the saved user and machine values now decide, and the process value counts only when neither is set.
 - Ollama started by the tool (Start Ollama, the setup Start fix and the translation engine) now gets the saved OLLAMA_* values instead of a stale copy inherited from VS Code, so it cannot start on an old model folder.
+- The Setup check no longer warns that the model folder variable has different values because of the old copy VS Code still held after the saved variable changed (a warning Restart Ollama could never clear), no longer picks that old folder over the saved machine value or the Ollama app's Model location, and shows a second model folder that no setting names as a plain note with its size instead of a warning; while Ollama still runs on the old folder and both the app and the saved user variable name the new one, the fix is only a restart and never writes the old folder back.
 - Find Unused Ollama Files now follows the model lists newer Ollama writes (manifests-v2), so a manifest Ollama keeps as a file, and the weights it names, are never listed as unused when no older-style manifest names them.
 - Ollama folder retries and cleanup are narrower and safer: Try Again removes only files the failed run left, each moved copy is checked by sha256 right before its original goes, the destination (space, conflicts, write access) is checked before any program is closed, closing sends a normal request and Force Close is a separate confirmed button that says unsaved work can be lost, hashing shows progress, a Recycle Bin refusal gives its reason, files named by an unfamiliar manifest layout are kept, half copies of a canceled move get Remove Unfinished Copies, and a refused destination says to choose another folder.
 - Ollama folder delete and move no longer lose or strand files: weights stay while a manifest naming them cannot be read or removed, a model counts as deleted or moved only once its manifest is gone, source files left after a move are reported as a failure with Try Again, copied files are checked again before the source is removed, a folder with a damaged manifest keeps its whole-folder Delete and Move, and retries keep Replace and Move or ask again when the Recycle Bin can no longer take the files.
@@ -94,6 +92,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - New `issues fix <project> N --preview|--apply [--choice C]` (issues-fix.v1) writes the mechanical settings fixes with a backup behind the project write gate, `issues list` adds `about`, `fix` and `fix_choices`, and every settings rule has a plain title in the English catalog (docs/contracts/issues.v1.md).
 - Added tests for a failed fix write, Fix All, the missing-text count, the client pattern, kept manifest samples and the retired-language hint.
 - Removed literal drive paths from comments in `hub/pc_profile/active_store.py`, which ships in the extension, so the packaging check passes the bundled tool files again.
+- Added tests for the run bar's "Done" line after a clean finish without a summary, with and without a start time.
 
 ---
 
@@ -189,6 +188,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Setup: Restart Ollama is hardened: after an applied restart the card no longer comes back because the stored profile still holds the old process-scope OLLAMA_MODELS (the fix log settles it until the next write), the restarted Ollama inherits the live OLLAMA_ user variables instead of this program's stale copy, and only one card carries the Restart Ollama button.
 - Engines: Undo Move is hardened: a timed-out or unclear "is Ollama running" check is retried once and then refuses with a sentence that says what to do (it no longer counts as not running), Undo removes only the folders the Move created and only when empty, the saved move record carries a version and file sizes and is checked before anything is copied (a stale one is removed, a newer one is kept), and the record is saved atomically.
 - Setup: the model-folder proof after Restart Ollama reads a folder name with a space whole (it cut a folder name such as "Jo Smith" at the space and showed a false "uses a different folder" warning after a correct restart).
+- The screen no longer flickers while checks run: the header's "Checking again" words update in place and an unchanged frame or check result is not sent to the screen again.
 
 ### Updated
 
