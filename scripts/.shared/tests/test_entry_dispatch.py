@@ -75,7 +75,7 @@ class TranslateTableTests(unittest.TestCase):
 
     EXPECTED = {"verify_locales", "check_locale_garbage", "bad_translations", "semantic_check",
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
-                "bench_run", "bench_blind_export", "bench_report", "bench_rescore", "keys", "pc_profile",
+                "bench_run", "bench_speed", "bench_blind_export", "bench_report", "bench_rescore", "keys", "pc_profile",
                 # The hub CLI subcommands (former scripts/saropa_translate.py).
                 "status", "audit", "scan", "findings", "doctor", "settings",
                 # The WS22 setup check.

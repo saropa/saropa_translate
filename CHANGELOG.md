@@ -42,6 +42,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Graphics memory warnings say which apps to close.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
 
+### Added
+
+- Run > Benchmark, Speed settings (command `bench_speed`): times 1, 2 and 4 requests at once against 1 and 4 texts per request on qwen3.5:9b, shows texts per minute, failed and reworded texts, and makes judging sheets for the meaning.
+
 ### Fixed
 
 - The graphics memory check uses the measured size of each model on the card, per context size, instead of an estimate from its file size, and returns to the estimate when a load does not fit.

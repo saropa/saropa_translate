@@ -306,3 +306,51 @@ describe("benchmark tab: result tools", () => {
     assert.equal(h.state().note.level, "problem");
   });
 });
+
+describe("speed settings card", () => {
+  const log = path.join(path.sep, "logs", "preview.log");
+
+  it("previews the default comparison, then only the confirm click starts the real run", async () => {
+    const h = harness();
+    await h.op("speedRun");
+    assert.deepEqual(h.runs[0].args, ["bench_speed", "--slots", "1,2,4", "--batch-sizes", "1,4", "--locale", "fr", "--size", "small",
+      "--repeats", "1", "--dry-run"]);
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.runs[0].ownerGo, undefined);
+    assert.equal(h.asked.length, 1);
+    await h.confirm();
+    assert.equal(h.runs[1].ownerGo, true);
+    assert.ok(h.runs[1].args.includes("--i-said-run-it"));
+    assert.ok(h.runs[1].args.includes("--out"));
+  });
+
+  it("does not ask when the tool would refuse the slot counts, and offers the fix", async () => {
+    const h = harness({ files: { [log]: "   total: 80 requests\nWARNING: a real run would refuse: too few slots\n" }, total: null });
+    await h.op("speedRun");
+    assert.equal(h.asked.length, 0);
+    assert.equal(h.state().speed.note.fix, "speedOne");
+    await h.op("speedOne");
+    assert.deepEqual(h.state().speed.lists.slots.chosen, ["1"]);
+    assert.equal(h.state().speed.note, null);
+  });
+
+  it("refuses a confirm after the choices changed", async () => {
+    const h = harness();
+    await h.op("speedRun");
+    await h.op("speedList", { key: "batches", value: "4", on: false });
+    await h.confirm();
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().speed.note.key, "benchmark.speed.note.changed");
+  });
+
+  it("ignores values it does not offer and needs a tick in each row", async () => {
+    const h = harness();
+    await h.op("speedList", { key: "slots", value: "9", on: true });
+    await h.op("speedList", { key: "batches", value: "1", on: false });
+    await h.op("speedList", { key: "batches", value: "4", on: false });
+    await h.op("speedPreview");
+    assert.deepEqual(h.state().speed.lists.slots.chosen, ["1", "2", "4"]);
+    assert.equal(h.runs.length, 0);
+    assert.equal(h.state().speed.note.key, "benchmark.speed.note.pick");
+  });
+});
