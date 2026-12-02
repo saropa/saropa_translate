@@ -723,7 +723,12 @@
     const ui = listUi[s.id] || (listUi[s.id] = { filter: "", shown: LIST_PAGE, draft: "", sent: false });
     // The paste went in and the tool took it: the box starts empty again. A refusal keeps the draft,
     // so thousands of pasted lines are never lost to one failed save.
-    if (ui.sent && s.outcome && s.outcome.phase === "saved") { ui.draft = ""; ui.sent = false; }
+    // Any settled outcome ends the pending send: a refusal must not leave `sent` set, or a later unrelated
+    // save in this row (removing a chip) would wipe a draft that was never accepted.
+    if (ui.sent && s.outcome && s.outcome.phase !== "saving") {
+      if (s.outcome.phase === "saved") { ui.draft = ""; }
+      ui.sent = false;
+    }
     const saving = Boolean(s.outcome && s.outcome.phase === "saving");
     const box = el("textarea", { class: "set-input set-paste", rows: "2", dataset: { focus: "ov-word-" + s.id },
       "aria-label": hint, placeholder: hint, spellcheck: "false" });
@@ -737,7 +742,10 @@
       const body = String(text || "");
       if (!body.trim()) { return; }
       ui.sent = true;
-      if (asList || /[\r\n,]/.test(body)) { ctx.op("projectSetting", { id: s.id, addMany: body }); }
+      // Phrases (D11) may hold a comma ("Dear Sir, thank you"), so only a line break makes a phrase list;
+      // keys and patterns (D10) never do, so a comma also separates them.
+      const listLike = s.id === "D11" ? /[\r\n]/.test(body) : /[\r\n,]/.test(body);
+      if (asList || listLike) { ctx.op("projectSetting", { id: s.id, addMany: body }); }
       else { ctx.op("projectSetting", { id: s.id, add: body.trim() }); }
     };
     // Ctrl+Enter adds from the keyboard; plain Enter stays a line break so a list can be typed.
