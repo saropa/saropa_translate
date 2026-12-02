@@ -372,6 +372,27 @@ describe("translate screen: every warning has its fix", () => {
     assert.doesNotMatch(show("ready").panel.textContent, /graphics memory/);
   });
 
+  it("both graphics memory fixes name the apps to close, or say closing apps is not enough", () => {
+    const ready = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const stopped = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    const cause = { code: "vram", model: ready.engine.models[0].tag, need: "6.60", free: "6.46", short: 146, smaller: false,
+      apps: [{ name: "Firefox", mb: 581 }, { name: "WhatsApp", mb: 174 }], appsEnough: true };
+    const warn = (c: unknown) => show("ready", { engine: { ...ready.engine, level: "attention", memory: [c] } });
+    const failed = (c: unknown) => show("ready", { result: { ...stopped.result, phase: "failed", level: "problem", causes: [c] } });
+    assert.match(warn(cause).panel.textContent, /Free 146 MB or more: close Firefox \(581 MB\), WhatsApp \(174 MB\)\./);
+    const card = failed(cause);
+    assert.match(card.panel.textContent, /close Firefox \(581 MB\), WhatsApp \(174 MB\)\. Then press Translate 114 Texts\./);
+    button(card.panel, "Check Again").click();
+    assert.deepEqual(card.posted[card.posted.length - 1], { type: "refresh" });
+    const none = { ...cause, apps: [], appsEnough: false };
+    assert.match(warn(none).panel.textContent, /Closing apps cannot free 146 MB\. Restart the PC\./);
+    assert.match(failed(none).panel.textContent, /Closing apps cannot free 146 MB\. Restart the PC, then press Translate 114 Texts\./);
+    const fits = failed({ ...cause, fits: true });
+    assert.match(fits.panel.textContent, /Enough graphics memory is free now\. Press Translate 114 Texts\./);
+    assert.doesNotMatch(fits.panel.textContent, /close Firefox/);
+    assert.deepEqual([...card.win.warnings, ...fits.win.warnings].filter((w) => w.startsWith("missing-string")), []);
+  });
+
   it("with translation off the headline is plain info, not a warning", () => {
     const l = show("translation_off");
     assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);

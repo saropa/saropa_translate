@@ -164,10 +164,18 @@ class NotEnoughVram(LoadRefused):
         super().__init__(f"{model} needs {need_bytes / GIB:.2f} GB of free graphics memory; "
                          f"{free_bytes / GIB:.2f} GB is free on {card} ({-(-short // MIB):,} MB short)", model=model)
         self.need_bytes, self.free_bytes, self.card = need_bytes, free_bytes, card
+        # Which apps to close; empty when the per-app reading is not available.
+        self.closing: dict = {}
+
+    def name_apps(self, apps: list | None) -> None:
+        """Keep the apps whose closing covers the shortfall; nothing when *apps* could not be read."""
+        if apps is not None:
+            from hub.pc_profile.gpu_apps import closing_plan  # noqa: PLC0415 - needed only when short
+            self.closing = closing_plan(apps, self.need_bytes - self.free_bytes)
 
     def facts(self) -> dict:
         """Raw numbers; the reader formats them."""
-        return {"need_bytes": self.need_bytes, "free_bytes": self.free_bytes, "card": self.card}
+        return {"need_bytes": self.need_bytes, "free_bytes": self.free_bytes, "card": self.card, **self.closing}
 
 
 def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
@@ -254,6 +262,12 @@ def vram_refusal(model: str, size: int, readings: list) -> "LoadRefused | None":
     # The card with the most room is the one the shortfall is measured against.
     best = max(known, key=lambda r: r.free)
     return NotEnoughVram(model, size + VRAM_HEADROOM, best.free, best.target)
+
+
+def read_gpu_apps(resources) -> list | None:
+    """The closable apps holding graphics memory, or None when these readers cannot say."""
+    reader = getattr(resources, "gpu_apps", None)
+    return reader() if reader is not None else None
 
 
 def _require_options(body: Mapping) -> None:
@@ -556,6 +570,8 @@ class OllamaBackend:
     def _check_vram(self, model: str, size: int) -> None:
         """Measure free VRAM now (WS18 live reader); refuse when unknown or too small."""
         refused = vram_refusal(model, size, self.resources.free_vram())
+        if isinstance(refused, NotEnoughVram):
+            refused.name_apps(read_gpu_apps(self.resources))
         if refused is not None:
             raise refused
 

@@ -292,7 +292,14 @@ def load_memory(reader, resources) -> list[dict]:
     before the confirm click. The check at model load stays the gate. A model already fully on the
     card is left out, as the gate skips it too.
     """
-    from hub.engines.ollama import OllamaError, OllamaUnavailable, fully_resident, vram_refusal  # noqa: PLC0415
+    from hub.engines.ollama import (  # noqa: PLC0415
+        NotEnoughVram,
+        OllamaError,
+        OllamaUnavailable,
+        fully_resident,
+        read_gpu_apps,
+        vram_refusal,
+    )
 
     try:
         installed, loaded = reader.models(), reader.loaded()
@@ -301,11 +308,17 @@ def load_memory(reader, resources) -> list[dict]:
         return []
     readings = resources.free_vram()
     rows = []
+    # Read at most once, and only when some model is short: it lists every process.
+    apps: list = []
     for model in installed:
         tag, size = model.get("name") or model.get("model"), model.get("size")
         if not tag or not isinstance(size, int) or fully_resident(loaded, tag):
             continue
         refused = vram_refusal(tag, size, readings)
+        if isinstance(refused, NotEnoughVram):
+            if not apps:
+                apps.append(read_gpu_apps(resources))
+            refused.name_apps(apps[0])
         if refused is not None:
             rows.append({"tag": tag, "code": refused.code, **refused.facts()})
     return rows

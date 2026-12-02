@@ -102,13 +102,14 @@
       const key = alone && m.code === "vram" ? "translate.memory.one" : "translate.memory.line." + m.code;
       return el("p", { text: t(key, { model: m.model, need: m.need || "", free: m.free || "" }) });
     });
-    const short = Math.max.apply(null, memory.map(function (m) { return m.short || 0; }));
-    lines.push(el("p", { class: "kit-muted", text: t("translate.memory.fix." + memory[0].code, { short: kit.number(short) }) }));
+    const worst = largest(memory);
+    lines.push(el("p", { class: "kit-muted", text: worst.code === "vram"
+      ? freeMemoryFix("translate.memory.fix.", worst, { short: kit.number(worst.short) })
+      : t("translate.memory.fix.vram_unknown") }));
     if (memory.some(function (m) { return m.smaller; })) {
       lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
     }
-    lines.push(el("div", { class: "kit-actions" }, kit.button({ label: t("translate.memory.again"), kind: "secondary",
-      busyOnClick: false, onClick: function () { ctx.send({ type: "refresh" }); } })));
+    lines.push(el("div", { class: "kit-actions" }, checkMemoryAgain()));
     return lines;
   }
 
@@ -390,6 +391,31 @@
   }
 
   /**
+   * The words for freeing graphics memory: the apps to close with what each holds, or that closing apps
+   * is not enough, or the general sentence when the apps could not be read. *prefix* is the card's
+   * string family; *values* carries what its sentences name.
+   */
+  function freeMemoryFix(prefix, cause, values) {
+    if (!cause.apps) { return t(prefix + "vram", values); }
+    if (!cause.appsEnough) { return t(prefix + "vram_not_enough", values); }
+    const apps = cause.apps.map(function (a) {
+      return t("translate.apps.item", { name: a.name, mb: kit.number(a.mb) });
+    }).join(", ");
+    return t(prefix + "vram_apps", Object.assign({ apps: apps }, values));
+  }
+
+  /** The cause with the largest shortfall: freeing for it frees enough for the others. */
+  function largest(causes) {
+    return causes.reduce(function (a, b) { return (b.short || 0) > (a.short || 0) ? b : a; });
+  }
+
+  /** Check Again for a graphics memory fix: the header's refresh, beside the sentence it re-reads. */
+  function checkMemoryAgain() {
+    return kit.button({ label: t("translate.memory.again"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "refresh" }); } });
+  }
+
+  /**
    * Why the models were not loaded, each model once, then one fix per kind of cause (UI style guide
    * 7.11). No button here can free graphics memory, so that fix is a sentence naming the Translate
    * button.
@@ -401,12 +427,21 @@
     // One fix per kind: two models short of memory need one instruction, for the larger shortfall.
     const codes = causes.map(function (c) { return c.code; }).filter(function (c, i, all) { return all.indexOf(c) === i; });
     codes.forEach(function (code) {
-      const short = Math.max.apply(null, causes.filter(function (c) { return c.code === code; })
-        .map(function (c) { return c.short || 0; }));
-      lines.push(el("p", { class: "kit-muted", text: t("translate.fix." + code, { short: kit.number(short), button: goLabel() }) }));
+      let same = causes.filter(function (c) { return c.code === code; });
+      let text;
+      if (code === "vram") {
+        // A newer reading found room for these: only the others still need memory freed.
+        same = same.filter(function (c) { return !c.fits; });
+        text = same.length
+          ? freeMemoryFix("translate.fix.", largest(same), { short: kit.number(largest(same).short), button: goLabel() })
+          : t("translate.fix.vram_fits", { button: goLabel() });
+      } else {
+        text = t("translate.fix." + code, { button: goLabel() });
+      }
+      lines.push(el("p", { class: "kit-muted", text: text }));
     });
     // Offered only when a smaller model is installed, so the picker it names is on the screen.
-    if (causes.some(function (c) { return c.smaller && (c.code === "vram" || c.code === "not_resident"); })) {
+    if (causes.some(function (c) { return c.smaller && !c.fits && (c.code === "vram" || c.code === "not_resident"); })) {
       lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
     }
     return lines;
@@ -439,6 +474,9 @@
       ? kit.button({ label: t("translate.engine.open"), busyOnClick: false, onClick: openEngines }) : null;
     // Fix: a failed run with a log offered only Open Log, which clears nothing; it now says to read
     // the log and then press the button again.
+    // Check Again re-reads the memory and the apps; the engine card's own button is never doubled.
+    const measure = causes.some(function (c) { return c.code === "vram" || c.code === "vram_unknown"; })
+      && !(state.engine.memory || []).length ? checkMemoryAgain() : null;
     const retryHint = !causes.length && (r.phase === "stopped" || r.phase === "failed")
       ? el("p", { class: "kit-muted", text: t(r.phase === "failed" && r.logRef ? "translate.result.fix_log" : "translate.result.fix_again") })
       : null;
@@ -451,7 +489,7 @@
       r.phase === "failed" && r.log ? logPath(r.log) : null,
       causes.length ? causeLines(causes) : null,
       retryHint,
-      view.review || r.logRef || recount || download ? el("div", { class: "kit-actions" }, [view.review, recount, download,
+      view.review || r.logRef || recount || download || measure ? el("div", { class: "kit-actions" }, [view.review, recount, download, measure,
         r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
     ]));

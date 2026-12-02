@@ -466,6 +466,28 @@ describe("translate tab runs", () => {
     assert.equal(r.state().engine.memory, undefined);
   });
 
+  it("a newer engine check updates the refused run's apps, and says when the model fits now", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504, apps: [{ name: "Firefox", bytes: 609222656 }], apps_enough: true })}\n`);
+    r.spawn.last.child.close(1);
+    await flush(60);
+    assert.deepEqual(r.state().result!.causes![0].apps, [{ name: "Firefox", mb: 581 }]);
+    const recheck = async (memory: EnginesStatus["memory"]) => {
+      r.current.engines = { ...engines(), memory };
+      r.scheduler.request("engines", "test");
+      await flush(60);
+      await r.op("tick", {});
+    };
+    await recheck([{ tag: "qwen3:8b", code: "vram", need_bytes: 7087696462, free_bytes: 6929653504,
+      apps: [{ name: "WhatsApp", bytes: 209715200 }], apps_enough: true }]);
+    assert.deepEqual(r.state().result!.causes![0].apps, [{ name: "WhatsApp", mb: 200 }]);
+    await recheck([]);
+    assert.equal(r.state().result!.causes![0].fits, true);
+  });
+
   it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
     const r = await rig();
     for (const value of ["0", "-3", "1.5", "abc", ""]) {

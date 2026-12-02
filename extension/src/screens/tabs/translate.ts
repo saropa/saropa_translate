@@ -26,7 +26,7 @@ import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
-import { Refusal } from "../../progressLine";
+import { Refusal, appsPart } from "../../progressLine";
 import { TabContext, TabController } from "../tab";
 import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
@@ -82,6 +82,12 @@ export interface CauseView {
   short: number | null;
   /** A smaller model is installed, so the card can point at the run's model picker. */
   smaller: boolean;
+  /** Apps to close, largest first, with the MB each holds; absent when they could not be read. */
+  apps?: { name: string; mb: number }[];
+  /** False when closing apps cannot cover the shortfall. */
+  appsEnough?: boolean;
+  /** A newer reading than the refusal found room for the model. */
+  fits?: boolean;
 }
 
 /** How a run of this tab ended, as the result card shows it. */
@@ -190,6 +196,8 @@ interface Ended {
   stopped: boolean;
   line: string;
   log: string | null;
+  /** The time of the engine check on hand when the run ended: only a newer one updates the causes. */
+  enginesAt?: string | null;
   /** The tool's refused model loads; the result card words them. */
   refusals?: Refusal[];
   /** The languages of the run and how many texts waited in them before it. */
@@ -412,6 +420,8 @@ function causeViews(ctx: TabContext, refusals: readonly Refusal[]): CauseView[] 
       // Rounded up, so freeing the stated amount is always enough.
       short: sized ? Math.ceil((r.needBytes! - r.freeBytes!) / 1024 ** 2) : null,
       smaller: own !== null && installed.some((m) => m.size_gb !== null && m.size_gb < own),
+      ...(r.apps ? { apps: r.apps.map((a) => ({ name: a.name, mb: Math.round(a.bytes / 1024 ** 2) })),
+        appsEnough: r.appsEnough } : {}),
     };
   });
 }
@@ -433,7 +443,34 @@ function memoryWarnings(ctx: TabContext, engine: TranslateState["engine"], waiti
   // A result card that already names this cause says it with its fix: not twice on one screen.
   const said = new Set((result?.causes || []).filter((c) => c.code === "vram" || c.code === "vram_unknown").map((c) => c.model));
   const rows = (check.data.memory || []).filter((m) => tags.includes(m.tag) && !said.has(m.tag));
-  return causeViews(ctx, rows.map((m) => ({ code: m.code, model: m.tag, needBytes: m.need_bytes, freeBytes: m.free_bytes })));
+  return causeViews(ctx, rows.map(memoryRefusal));
+}
+
+/** A memory row of the engine check in the shape of a refusal, so both are worded by one function. */
+function memoryRefusal(m: NonNullable<EnginesStatus["memory"]>[number]): Refusal {
+  return { code: m.code, model: m.tag, needBytes: m.need_bytes, freeBytes: m.free_bytes, ...appsPart(m) };
+}
+
+/**
+ * The result card's memory causes brought up to date by any engine check made after the run, so
+ * Check Again re-reads the shortfall and the apps; a model that fits now says so.
+ */
+function currentResult(ctx: TabContext, result: ResultView | null): ResultView | null {
+  const ended = ctx.memory.ended as Ended | undefined;
+  const check = ctx.check<EnginesStatus>("engines");
+  const memory = check?.ok ? check.data?.memory : undefined;
+  if (!result?.causes?.length || !ended || !memory || check!.at === ended.enginesAt) {
+    return result;
+  }
+  const causes = result.causes.map((c) => {
+    if (c.code !== "vram") {
+      return c;
+    }
+    const row = memory.find((m) => m.tag === c.model);
+    // No row means a load would not be refused now.
+    return row ? causeViews(ctx, [memoryRefusal(row)])[0] : { ...c, fits: true };
+  });
+  return { ...result, causes };
 }
 
 /** The engine card: the checklist, plus the memory warning when the checklist is clear. */
@@ -562,7 +599,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
-  const result = resultView(ctx, rows);
+  const result = currentResult(ctx, resultView(ctx, rows));
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
@@ -838,7 +875,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // (its summary can quote the command's raw last line).
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
-    line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, locales, before };
+    line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, enginesAt: ctx.check("engines")?.at ?? null,
+    locales, before };
   // Nothing ran at all: there is nothing to count, only the reason to show.
   if (refused) {
     ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };

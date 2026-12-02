@@ -102,6 +102,26 @@ export const REFUSAL_PREFIX = "saropa-refusal:";
 /** The refusal codes a screen has words for. */
 const REFUSAL_CODES = ["vram", "vram_unknown", "not_pulled", "not_resident", "load_failed"] as const;
 
+/** An app the person can close, and the graphics memory it holds. */
+export interface HeldApp {
+  name: string;
+  bytes: number;
+}
+
+/**
+ * The apps part of a "vram" refusal or memory row: nothing when the tool could not read them (the screen
+ * then keeps its general sentence), else the apps to close and whether closing apps is enough.
+ */
+export function appsPart(d: { apps?: unknown; apps_enough?: unknown }): { apps?: HeldApp[]; appsEnough?: boolean } {
+  if (!Array.isArray(d.apps) || typeof d.apps_enough !== "boolean") {
+    return {};
+  }
+  const apps = d.apps.map((a) => ({ name: text((a as { name?: unknown } | null)?.name),
+    bytes: count((a as { bytes?: unknown } | null)?.bytes) }))
+    .filter((a): a is HeldApp => !!a.name && a.bytes !== undefined);
+  return { apps, appsEnough: d.apps_enough };
+}
+
 /** Why one model was not loaded, as the tool reported it. */
 export interface Refusal {
   code: (typeof REFUSAL_CODES)[number];
@@ -109,6 +129,8 @@ export interface Refusal {
   /** Model plus spare, and what the card had free; only for "vram". */
   needBytes?: number;
   freeBytes?: number;
+  apps?: HeldApp[];
+  appsEnough?: boolean;
 }
 
 /** Parse one line; null when it is not a refusal line this reader has words for. */
@@ -137,6 +159,7 @@ export function parseRefusalLine(line: string): Refusal | null {
   if (needBytes !== undefined && freeBytes !== undefined) {
     refusal.needBytes = needBytes;
     refusal.freeBytes = freeBytes;
+    Object.assign(refusal, appsPart(d));
   }
   return refusal;
 }

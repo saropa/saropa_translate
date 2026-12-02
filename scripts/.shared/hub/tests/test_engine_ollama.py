@@ -257,6 +257,21 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), FakeResources(
             vram={"Fake GPU": (8 * GIB, 8 * GIB)})), [])
 
+    def test_refusal_and_status_name_the_apps_to_close(self):
+        """Both readings carry the apps that cover the shortfall; an unreadable counter adds nothing."""
+        from hub.cli import engines as engines_cli
+        apps = [("Big", 600 * MIB), ("Small", 200 * MIB), ("Tiny", 20 * MIB)]
+        short = FakeResources(vram={"Fake GPU": (5 * GIB, 8 * GIB)}, apps=apps)
+        with self.assertRaises(ollama.NotEnoughVram) as caught:
+            self.backend(FakeTransport(ps=[]), short).prepare(MODEL, 2048, "10m")
+        facts = caught.exception.facts()
+        self.assertEqual(([a["name"] for a in facts["apps"]], facts["apps_enough"]), (["Big", "Small"], True))
+        row = engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), short)[0]
+        self.assertEqual(row["apps"], facts["apps"])
+        unread = FakeResources(vram={"Fake GPU": (5 * GIB, 8 * GIB)})
+        row = engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), unread)[0]
+        self.assertNotIn("apps", row)
+
     def test_out_of_memory_retries_once_at_half_context(self):
         """Plan 6.7: one retry with num_ctx halved; a second failure refuses."""
         transport = FakeTransport(load_fail=1)
