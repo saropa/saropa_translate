@@ -246,8 +246,9 @@ def read_last_server_start(log_path: Path) -> tuple[str | None, dict]:
     values = {}
     for key in SERVER_LOG_KEYS:
         # The value runs to the next "KEY:" (two or more capitals), not to the next space: a model folder
-        # such as C:\Users\Jo Smith\models holds a space, and cutting it there read as a different folder
+        # with a space in it (a user folder named "Jo Smith") would be cut there and read as a different folder
         # (a false mismatch warning after the restart). A drive letter is one capital, so it never ends a value.
+        # The comment avoids a literal drive path on purpose: the packaging check refuses one in bundled files.
         m = re.search(rf"(?:^| ){key}:(.*?)(?= [A-Z][A-Z0-9_]+:|$)", found.group(1))
         if m:
             values[key] = m.group(1).replace("\\\\", "\\")
