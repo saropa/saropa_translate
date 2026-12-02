@@ -37,9 +37,14 @@
     "params": {},
     "preview": [],
     "instructions": [
-      "With NVIDIA App: open it and go to Graphics > Global Settings (if the setting is not listed, turn on \"Show Legacy Settings\").",
+      "With NVIDIA App: open it and go to Graphics > Global Settings > Driver Settings.",
       "Set CUDA Memory Fallback to \"Prefer no fallback\".",
-      "Without NVIDIA App: right-click the desktop, open NVIDIA Control Panel (administrator rights needed), go to Manage 3D settings > Global Settings, set CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback, and click Apply."
+      "Without NVIDIA App: right-click the desktop, open NVIDIA Control Panel (administrator rights needed), go to Manage 3D settings > Global Settings, set CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback, and click Apply.",
+      "Quit Ollama from its tray icon, then start it again so it reads the change.",
+      "If this warning is still here after Re-check, set the same value in NVIDIA Control Panel (the \"Without NVIDIA App\" step) if it is installed, then press Re-check again."
+    ],
+    "facts": [
+     "Read from the driver, Global Settings: not set, so the driver decides."
     ],
     "needs_admin": false,
     "download_bytes": null,

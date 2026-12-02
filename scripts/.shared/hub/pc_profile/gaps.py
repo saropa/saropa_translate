@@ -14,7 +14,8 @@ from pathlib import Path
 
 from hub.l10n import t
 from hub.pc_profile import model_store
-from hub.pc_profile.nvidia_drs import OLLAMA_PROGRAMS, PREFER_NO_FALLBACK
+from hub.pc_profile.nvidia_drs import (DRIVER_DEFAULT, OLLAMA_PROGRAMS, PREFER_FALLBACK,
+                                       PREFER_NO_FALLBACK)
 
 # Context the hub sends per request (plan 5.6): the default above it wastes VRAM.
 HUB_CONTEXT = 4096
@@ -44,6 +45,53 @@ def _fix_key(platform_name: str) -> str:
 def _ok(section: dict | None) -> bool:
     """True when the section exists and its probe did not fail."""
     return isinstance(section, dict) and "error" not in section
+
+
+def sysmem_overrides(gpu: dict) -> list[str]:
+    """The Ollama programs whose own profile value is not "prefer no fallback".
+
+    Why: a program's value wins over Global Settings, so steps that change only the global value
+    can never clear the warning for such a program; the fix texts have to name it.
+    """
+    overrides = gpu.get("sysmem_fallback_programs") or {}
+    # A program without its own value follows Global Settings; a preferred one needs no change.
+    return [name for name in OLLAMA_PROGRAMS
+            if name in overrides and overrides[name] != PREFER_NO_FALLBACK]
+
+
+def sysmem_effective(gpu: dict) -> set:
+    """The policy names the Ollama programs get: each one's own value, else the global one.
+
+    A program whose own value could not be read is left out: what it gets is not known.
+    """
+    overrides = gpu.get("sysmem_fallback_programs") or {}
+    # Program name to the reason its read failed.
+    unread = gpu.get("sysmem_fallback_unread") or {}
+    return {overrides.get(name, gpu.get("sysmem_fallback")) for name in OLLAMA_PROGRAMS
+            if name not in unread}
+
+
+def sysmem_blocks(gpu: dict) -> bool:
+    """True when a policy that was really read lets an Ollama program spill into system RAM."""
+    # Only the two known spilling values warn: after an unknown number or a failed global read there
+    # is no step known to clear the warning (UI style guide 7.11).
+    spilling = {DRIVER_DEFAULT, PREFER_FALLBACK}
+    effective = sysmem_effective(gpu)
+    if effective & spilling:
+        return True
+    # Bug fixed: with every program lookup failed the effective set is empty, and a spilling global
+    # value that was read raised nothing. It stands unless a program is read as "prefer no fallback";
+    # setting the global value clears it.
+    return gpu.get("sysmem_fallback") in spilling and PREFER_NO_FALLBACK not in effective
+
+
+def sysmem_unchecked(gpu: dict) -> bool:
+    """True when some part of the policy could not be read or understood (neutral information only)."""
+    # No error and no value: not an NVIDIA GPU or not Windows, so there is nothing to report.
+    if gpu.get("sysmem_fallback") is None:
+        return bool(gpu.get("sysmem_fallback_error"))
+    known = {DRIVER_DEFAULT, PREFER_FALLBACK, PREFER_NO_FALLBACK}
+    return bool(gpu.get("sysmem_fallback_unread")) or not sysmem_effective(gpu) <= known
 
 
 def inside_git_repo(path: Path) -> bool:
@@ -395,13 +443,12 @@ def find_gaps(profile: dict, expected_models: list | None = None,
         add("gpu.none", "warning", "gpu.devices", "gpu_none", _fix_key(plat))
     if plat == "macos" and _ok(system) and system.get("apple_silicon") is False:
         add("gpu.mac_intel", "warning", "system.apple_silicon", "mac_intel")
-    # D10: only reported when the policy could be read. What counts is what the
-    # Ollama programs get: their own profile value, else the global one.
-    policy = gpu.get("sysmem_fallback")
-    overrides = gpu.get("sysmem_fallback_programs") or {}
-    effective = {overrides.get(name, policy) for name in OLLAMA_PROGRAMS}
-    if policy is not None and effective != {PREFER_NO_FALLBACK}:
-        add("gpu.sysmem_fallback", "warning", "gpu.sysmem_fallback", "sysmem_fallback")
+    # D10: only a value that was read warns; what counts is what the Ollama programs get.
+    if sysmem_blocks(gpu):
+        # A blocking per-program value needs the advice that names it; Global Settings alone is not enough.
+        own = sysmem_overrides(gpu)
+        add("gpu.sysmem_fallback", "warning", "gpu.sysmem_fallback", "sysmem_fallback",
+            "fix_program" if own else "fix", programs=", ".join(own))
 
     ram = profile.get("ram") or {}
     total = ram.get("visible_total_bytes")

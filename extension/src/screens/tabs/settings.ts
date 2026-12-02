@@ -1600,6 +1600,7 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     level,
     detail: item.detail,
     params,
+    facts: item.facts || [],
     // Python's preview lines name the tag; the version replaces it where one is known.
     preview: (item.preview || []).map((line) => (tag && version ? line.split(tag).join(version) : line)),
     // Fix: "no model selected" sent the tool's command-line steps (a scripts/ path an installed copy
@@ -1808,7 +1809,9 @@ function state(ctx: TabContext) {
       facts: pcData ? facts(pcData) : null,
       setup: setup ? {
         open: setup.filter((i) => i.state !== "ok").map((i) => setupRow(i, ctx)),
-        fine: setup.filter((i) => i.state === "ok").map((i) => setupRow(i, ctx)),
+        fine: setup.filter((i) => i.state === "ok" && !i.neutral).map((i) => setupRow(i, ctx)),
+        // What could not be checked is neither open nor fine: plain information.
+        notes: setup.filter((i) => i.state === "ok" && i.neutral).map((i) => setupRow(i, ctx)),
       } : null,
     },
     dev: developer(ctx),

@@ -253,10 +253,17 @@ class OpsTests(unittest.TestCase):
     def test_setup_items(self):
         view = ops_views.setup_view(load("setup_items.json"))
         by_id = {i["item_id"]: i for i in view["items"]}
-        admin = by_id["gpu.sysmem_fallback"]
-        self.assertFalse(admin["fixable"])
-        self.assertEqual(admin["preview"], [])
-        self.assertTrue(admin["instructions"])
+        # An instructions-only item: no fix button, no preview, steps to follow.
+        sysmem = by_id["gpu.sysmem_fallback"]
+        self.assertFalse(sysmem["fixable"])
+        self.assertEqual(sysmem["preview"], [])
+        self.assertTrue(sysmem["instructions"])
+        # The value read from the driver travels to the page.
+        self.assertIn("Read from the driver", sysmem["facts"][0])
+        self.assertFalse(sysmem["neutral"])
+        note = ops_views.setup_view([{"item_id": "x", "state": "ok", "detail": "setup.gpu.sysmem_unread",
+                                      "neutral": True}])["items"][0]
+        self.assertEqual((note["state_label"], note["facts"]), ("Not checked", []))
         download = by_id["models.installed:fixture/measured:q4"]
         self.assertTrue(download["fixable"])
         self.assertEqual(download["download_bytes"], 6442450944)

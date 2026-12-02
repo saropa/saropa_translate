@@ -17,6 +17,7 @@ import _isolation  # noqa: E402,F401
 sys.path.insert(0, str(_TESTS))
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import ctypes  # noqa: E402
 import json  # noqa: E402
 import plistlib  # noqa: E402
 import sqlite3  # noqa: E402
@@ -243,8 +244,9 @@ class WindowsLogicTests(unittest.TestCase):
                     return stored
 
                 def program_value(self, name):
-                    """The canned program value."""
-                    return programs.get(name)
+                    """The canned program value: a number is the program's own, a pair is passed on."""
+                    found = programs.get(name)
+                    return (found, True) if isinstance(found, int) else found
 
                 def close(self):
                     """Record that the session was released."""
@@ -254,11 +256,17 @@ class WindowsLogicTests(unittest.TestCase):
         read = nvidia_drs.read_sysmem_fallback
         self.assertEqual(read(session(None, {})),
                          {"sysmem_fallback": "driver_default", "sysmem_fallback_programs": {}})
+        # Every own value is listed, also one equal to the global value.
         self.assertEqual(read(session(1, {"ollama.exe": 2, "llama-server.exe": 1})),
                          {"sysmem_fallback": "prefer_no_sysmem_fallback",
-                          "sysmem_fallback_programs": {"ollama.exe": "prefer_sysmem_fallback"}})
+                          "sysmem_fallback_programs": {"ollama.exe": "prefer_sysmem_fallback",
+                                                       "llama-server.exe": "prefer_no_sysmem_fallback"}})
+        # An inherited value is listed only when it differs from the global one.
+        self.assertEqual(read(session(2, {"ollama.exe": (2, False), "llama-server.exe": (1, False)})),
+                         {"sysmem_fallback": "prefer_sysmem_fallback",
+                          "sysmem_fallback_programs": {"llama-server.exe": "prefer_no_sysmem_fallback"}})
         self.assertEqual(read(session(7, {}))["sysmem_fallback"], "unknown_7")
-        self.assertEqual(len(closed), 3)
+        self.assertEqual(len(closed), 4)
 
     def test_sysmem_policy_failure_is_unknown(self):
         """No driver library: None plus the reason, never an exception."""
@@ -320,6 +328,122 @@ class CommonTests(unittest.TestCase):
                                     "system": {"measured": NOW}})
         self.assertTrue(any("profile_version" in x for x in problems))
         self.assertIn("system: source missing", problems)
+
+
+class SettingReadTests(unittest.TestCase):
+    """Every branch of one driver read: found, not set, and each way of not being able to read."""
+
+    NEW = nvidia_drs._FN_GET_SETTING
+    OLD = nvidia_drs._FN_GET_SETTING_LEGACY
+    NOT_FOUND = nvidia_drs._SETTING_NOT_FOUND
+
+    def read(self, answers: dict, kind: int = 0):
+        """Run the real read over a fake driver; *answers* maps present entry points to their status.
+
+        Returns (value or the OSError, calls as (entry point, argument count)).
+        """
+        calls: list[tuple[int, int]] = []
+        session = nvidia_drs.NvapiSession.__new__(nvidia_drs.NvapiSession)
+        session._handle = ctypes.c_void_p(1)
+        session._query = lambda number: 1 if number in answers else 0
+
+        def call(number, argtypes):
+            """A fake entry point that, on success, stores "prefer no fallback"."""
+            def run(*args):
+                calls.append((number, len(args)))
+                if answers[number] == 0:
+                    args[3]._obj.current.u32 = 1
+                    args[3]._obj.setting_type = kind
+                return answers[number]
+            return run
+
+        session._call = call
+        try:
+            return session._value(ctypes.c_void_p(2)), calls
+        except OSError as exc:
+            return exc, calls
+
+    def test_newer_entry_point_found(self):
+        """The newer entry point is asked first, with its extra argument."""
+        self.assertEqual(self.read({self.NEW: 0, self.OLD: 0}), (1, [(0xEA99498D, 5)]))
+
+    def test_newer_not_found_is_unset(self):
+        """Only the newer entry point may say that nothing is stored."""
+        self.assertEqual(self.read({self.NEW: self.NOT_FOUND, self.OLD: 0}), (None, [(self.NEW, 5)]))
+
+    def test_newer_fails_and_older_finds_a_value(self):
+        """A value the older one really found is used."""
+        self.assertEqual(self.read({self.NEW: -1, self.OLD: 0}), (1, [(self.NEW, 5), (self.OLD, 4)]))
+
+    def test_newer_fails_and_older_finds_nothing(self):
+        """The older "not found" never turns a failed read into "unset"."""
+        for older in (self.NOT_FOUND, -3):
+            result, _ = self.read({self.NEW: -1, self.OLD: older})
+            self.assertIsInstance(result, OSError)
+            self.assertIn("status -1", str(result))
+
+    def test_newer_fails_without_older(self):
+        """Nothing to fall back to: unread."""
+        self.assertIsInstance(self.read({self.NEW: -1})[0], OSError)
+
+    def test_older_only(self):
+        """Without the newer entry point a found value counts; "not found" and errors are unread."""
+        self.assertEqual(self.read({self.OLD: 0}), (1, [(0x73BF8338, 4)]))
+        self.assertIsInstance(self.read({self.OLD: self.NOT_FOUND})[0], OSError)
+        self.assertIsInstance(self.read({self.OLD: -1})[0], OSError)
+
+    def test_no_entry_point(self):
+        """Neither entry point: the real call helper raises."""
+        session = nvidia_drs.NvapiSession.__new__(nvidia_drs.NvapiSession)
+        session._handle = ctypes.c_void_p(1)
+        session._query = lambda number: 0
+        with self.assertRaises(OSError):
+            session._value(ctypes.c_void_p(2))
+
+    def test_value_that_is_not_a_number(self):
+        """Another setting type is not the policy: unread."""
+        self.assertIsInstance(self.read({self.NEW: 0}, kind=2)[0], OSError)
+
+    def test_program_failure_keeps_the_global_value(self):
+        """One unreadable program is listed; the rest of the answer stays."""
+        class Fake:
+            """Global reads; the first program raises."""
+
+            def global_value(self):
+                """Prefer no fallback."""
+                return 1
+
+            def program_value(self, name):
+                """Fail for ollama.exe only."""
+                if name == "ollama.exe":
+                    raise OSError("boom")
+                return None
+
+            def close(self):
+                """Nothing to release."""
+
+        self.assertEqual(nvidia_drs.read_sysmem_fallback(Fake),
+                         {"sysmem_fallback": "prefer_no_sysmem_fallback", "sysmem_fallback_programs": {},
+                          "sysmem_fallback_unread": {"ollama.exe": "OSError: boom"}})
+
+    def test_program_value_reports_its_own_location(self):
+        """Location 0 means the program's profile stores the value; any other means it is inherited."""
+        for location, own in ((0, True), (1, False), (2, False)):
+            session = nvidia_drs.NvapiSession.__new__(nvidia_drs.NvapiSession)
+            session._handle = ctypes.c_void_p(1)
+            session._query = lambda number: 1
+
+            def call(number, argtypes, location=location):
+                """The program lookup succeeds; the read stores 2 at *location*."""
+                def run(*args):
+                    if number == nvidia_drs._FN_GET_SETTING:
+                        args[3]._obj.current.u32 = 2
+                        args[3]._obj.location = location
+                    return 0
+                return run
+
+            session._call = call
+            self.assertEqual(session.program_value("ollama.exe"), (2, own), location)
 
 
 if __name__ == "__main__":

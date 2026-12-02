@@ -156,7 +156,9 @@ def setup_view(items: Iterable[Mapping] | None) -> dict:
         fixable = item["state"] == "fixable" and not item.get("needs_admin")
         size = item.get("download_bytes")
         out.append({"item_id": item["item_id"], "state": item["state"],
-                    "state_label": t(f"setup.state.{item['state']}"),
+                    # A neutral item was not checked: "ok" would claim it passed.
+                    "state_label": t(f"setup.state.{'not_checked' if item.get('neutral') else item['state']}"),
+                    "neutral": bool(item.get("neutral")), "facts": list(item.get("facts") or []),
                     "text": t(item["detail"], **dict(item.get("params") or {})),
                     "preview": list(item.get("preview") or []) if fixable else [],
                     "instructions": list(item.get("instructions") or []),

@@ -77,6 +77,9 @@ def human_summary(profile: dict) -> str:
     # The policy line appears only for a PC whose GPU probe looked for it.
     if "sysmem_fallback" in gpu:
         overrides = "".join(f"; {k}={v}" for k, v in (gpu.get("sysmem_fallback_programs") or {}).items())
+        # Programs whose own value could not be read are named, so "no override" is not assumed.
+        overrides += "".join(f"; {p}=unread ({why})"
+                             for p, why in (gpu.get("sysmem_fallback_unread") or {}).items())
         lines.append(f"Fallback: {gpu.get('sysmem_fallback') or 'unknown'}{overrides}"
                      f" {gpu.get('sysmem_fallback_error') or ''}".rstrip())
     # Module list is Windows only; a failed read says why.

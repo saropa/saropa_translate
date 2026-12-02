@@ -20,6 +20,10 @@ export interface SetupItemData {
   /** The same lines with a marker: `copy` is the literal to paste (command, path, variable name), null for prose. */
   steps?: { text: string; copy: string | null }[];
   needs_admin: boolean;
+  /** What the check read, in the tool's words; absent when there is nothing to show. */
+  facts?: string[];
+  /** An "ok" item that only says something could not be checked: shown plainly, counted nowhere. */
+  neutral?: boolean;
   download_bytes: number | null;
   fix_kind: string | null;
 }
