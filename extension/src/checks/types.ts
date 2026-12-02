@@ -515,5 +515,6 @@ export interface EnginesStatus {
   online: null | Record<string, unknown>;
   redo_count: number;
   /** Installed models short of graphics memory now (read only); absent from an older tool. */
-  memory?: { tag: string; code: "vram" | "vram_unknown"; need_bytes?: number; free_bytes?: number }[];
+  memory?: { tag: string; code: "vram" | "vram_unknown"; need_bytes?: number; free_bytes?: number;
+    apps?: { name: string; bytes: number }[]; apps_enough?: boolean }[];
 }

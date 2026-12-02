@@ -65,7 +65,9 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
                "state": "ready|attention|missing|unknown", "detail": "running|...", "version": "0.40.16|null"}],
   "memory": [{"tag": "qwen3.5:9b", "code": "vram",                // installed models a load would be refused for now;
               "need_bytes": 7087696462, "free_bytes": 7029653504,  // code "vram_unknown" has no numbers
-              "card": "NVIDIA ..."}],                              // read only; [] unless Ollama is running
+              "card": "NVIDIA ...",                                 // read only; [] unless Ollama is running
+              "apps": [{"name": "Firefox", "bytes": 609222656}],    // closable apps to close, largest first
+              "apps_enough": true}],                                // both absent when unreadable; false: not enough
   "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3:8b - OLD. ...", "..."]
 }
 ```

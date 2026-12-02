@@ -49,6 +49,10 @@ saropa-refusal: {"v":1,"code":"vram","model":"qwen3.5:9b","need_bytes":708769646
 | `not_resident` | Loaded partly on the CPU, then unloaded | none |
 | `load_failed` | Ollama could not load it | none |
 
+A `vram` line may also carry `apps` (`[{"name":"Firefox","bytes":609222656}]`, the apps the person can
+close, largest first, enough to cover the shortfall) and `apps_enough` (false: closing apps cannot
+cover it, `apps` is empty). Both are absent when per-app memory cannot be read.
+
 A reader ignores codes it does not know. Helper: `hub.cli._common.refusal(code, model, facts)`.
 
 ## Step ids

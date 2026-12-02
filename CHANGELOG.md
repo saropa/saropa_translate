@@ -37,6 +37,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.4.2] - Unreleased
+
+Graphics memory warnings say which apps to close.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
+
+### Fixed
+
+- The graphics memory warnings on Run > Translate name the apps to close and how much each holds, largest first, without Windows system processes, and say so when closing apps cannot free enough.
+
+---
+
 ## [0.4.1] - 2026-12-02
 
 The sidebar sections now have their own icons.

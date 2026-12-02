@@ -84,6 +84,9 @@ export interface CliMemoryRow {
   code: "vram" | "vram_unknown";
   need_bytes?: number;
   free_bytes?: number;
+  /** Apps to close, and whether that is enough; absent when the per-app reading is unavailable. */
+  apps?: { name: string; bytes: number }[];
+  apps_enough?: boolean;
 }
 
 /** `engines status --format json` (engines-status.v1 as built). */

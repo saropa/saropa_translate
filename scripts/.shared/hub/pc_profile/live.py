@@ -91,6 +91,9 @@ class LiveResources(Protocol):
     def free_ram(self) -> LiveReading:
         """Available system RAM."""
 
+    def gpu_apps(self) -> list[tuple[str, int]] | None:
+        """(app, bytes) of apps the person can close to free graphics memory; None when unreadable."""
+
     def free_disk(self, folder: Path | str) -> LiveReading:
         """Free space on the volume holding *folder*."""
 
@@ -178,6 +181,15 @@ class SystemResources:
                                         None if free is not None else "free value not reported"))
         return readings
 
+    def gpu_apps(self) -> list[tuple[str, int]] | None:
+        """Closable apps holding graphics memory, largest first; None when it cannot be read."""
+        # Only Windows reports graphics memory per process this way.
+        if self._ctx.platform_name != "windows":
+            return None
+        from hub.pc_profile import gpu_apps  # noqa: PLC0415 - needed only when memory is short
+        code, out = self._ctx.run(gpu_apps.QUERY)
+        return gpu_apps.parse(out) if code == 0 else None
+
     def free_ram(self) -> LiveReading:
         """Available RAM through the platform's own counter."""
         name = self._ctx.platform_name
@@ -249,6 +261,7 @@ class FakeResources:
     fail: set = field(default_factory=set)
     reads: list = field(default_factory=list)
     now: str = FAKE_NOW
+    apps: list | None = None
 
     def _make(self, kind: str, target: str, pair: tuple) -> LiveReading:
         """A fake reading, or an error reading when *kind* is set to fail."""
@@ -261,6 +274,11 @@ class FakeResources:
         """One reading per configured GPU."""
         self.reads.append(KIND_VRAM)
         return [self._make(KIND_VRAM, name, pair) for name, pair in self.vram.items()]
+
+    def gpu_apps(self) -> list[tuple[str, int]] | None:
+        """The configured apps; None stands for an unreadable counter."""
+        self.reads.append("apps")
+        return self.apps
 
     def free_ram(self) -> LiveReading:
         """The configured RAM pair."""
