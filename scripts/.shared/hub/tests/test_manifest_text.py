@@ -247,6 +247,88 @@ class RealShapeTests(_Case):
         self.assertNotIn("\n", created.replace("\r\n", ""))
 
 
+# Shapes seen in real manifests, anonymized: every case writes a small manifest and runs plan then apply.
+RS_HEAD = '{\n  "name": "demo",\n  "engines": { "vscode": "^1.90.0" },\n  "contributes": {\n'
+
+
+class RealShapeTests(_Case):
+    """Defects found by trying the fix on real extension manifests (copies, never the projects)."""
+
+    def write(self, body: str, eol: str = "\n") -> None:
+        """Write a manifest whose contributes block is *body* and drop the sibling nls file."""
+        text = RS_HEAD + body + "\n  }\n}\n"
+        self.manifest.write_bytes(text.replace("\n", eol).encode("utf-8"))
+        if self.nls.exists():
+            self.nls.unlink()
+
+    def fix_and_check(self) -> dict:
+        """Plan, apply, then prove: files parse, texts byte-equal, nothing literal left, a second plan is empty."""
+        doc = manifest_text.plan(self.project)
+        manifest_text.apply(self.project, doc)
+        text = self.manifest.read_bytes().decode("utf-8")
+        nls = json.loads(self.nls.read_bytes().decode("utf-8"))
+        data = json.loads(text)
+        self.assertEqual(rules_manifest.literals(text, data), [])
+        for entry in doc["keys"]:
+            self.assertEqual(nls[entry["key"]], entry["text"])
+        again = manifest_text.plan(self.project)
+        self.assertEqual((again["keys"], again["skipped"], again["_write"]), ([], [], []))
+        return doc
+
+    def test_one_category_one_key(self):
+        """Many commands in one category share a single key and a single nls line."""
+        self.write('    "commands": [\n'
+                   '      { "command": "d.a", "title": "A one", "category": "Demo Tools" },\n'
+                   '      { "command": "d.b", "title": "B two", "category": "Demo Tools" }\n    ]')
+        doc = self.fix_and_check()
+        cats = [k for k in doc["keys"] if k["where"].endswith(".category")]
+        self.assertEqual([(k["key"], k["reused"]) for k in cats], [("category.demoTools", False), ("category.demoTools", True)])
+        self.assertEqual(len(json.loads(self.nls.read_text(encoding="utf-8"))), 3)
+
+    def test_any_json_escaping_is_found(self):
+        """Uppercase hex, an escaped slash and \u0027 are the same string as the plain text and are fixed."""
+        self.write('    "commands": [\n'
+                   '      { "command": "d.a", "title": "Caf\u00C9 \/ it\u0027s on" }\n    ]')
+        doc = self.fix_and_check()
+        self.assertEqual((len(doc["keys"]), doc["skipped"]), (1, []))
+        self.assertEqual(doc["keys"][0]["text"], "Caf\u00c9 / it's on")
+
+    def test_equal_texts_in_two_fields_of_one_minified_line(self):
+        """The same text under title and category on one line, and two commands with one title, all place."""
+        self.write('    "commands": [{"command":"d.a","title":"Open","category":"Open"},'
+                   '{"command":"d.b","title":"Open","category":"Other"}]')
+        doc = self.fix_and_check()
+        self.assertEqual((len(doc["keys"]), doc["skipped"]), (4, []))
+
+    def test_raw_line_separator_inside_a_text(self):
+        """U+2028 is legal raw in a JSON string; it must not tear the text over two lines."""
+        self.write('    "commands": [\n      { "command": "d.a", "title": "First\u2028second line" }\n    ]')
+        doc = self.fix_and_check()
+        self.assertEqual((len(doc["keys"]), doc["skipped"]), (1, []))
+        # The audit cites the editor's line (4), not a line shifted by the separator.
+        text = self.manifest.read_bytes().decode("utf-8")
+        self.assertEqual(rules_manifest.literals(text.replace("%command.a%", "First\u2028second line"),
+                                                 json.loads(text.replace("%command.a%", "First\u2028second line")))[0][2], 5)
+
+    def test_language_model_tool_texts(self):
+        """displayName, userDescription and the parameter descriptions are found and keyed like the extension's own."""
+        self.write('    "languageModelTools": [\n      {\n        "name": "demo_open",\n'
+                   '        "displayName": "Open a thing",\n        "modelDescription": "For the model only.",\n'
+                   '        "userDescription": "Opens a thing.",\n'
+                   '        "inputSchema": { "type": "object", "properties": {\n'
+                   '          "file": { "type": "string", "description": "The file to open." } } }\n      }\n    ]')
+        doc = self.fix_and_check()
+        self.assertEqual(sorted(k["key"] for k in doc["keys"]),
+                         ["tool.demo_open.displayName", "tool.demo_open.param.file", "tool.demo_open.userDescription"])
+
+    def test_new_nls_takes_the_manifest_line_ending(self):
+        """A CRLF manifest without an nls file gets a CRLF nls file."""
+        self.write('    "commands": [\n      { "command": "d.a", "title": "A one" }\n    ]', eol="\r\n")
+        doc = manifest_text.plan(self.project)
+        created = next(text for p, text in doc["_write"] if p.name == "package.nls.json")
+        self.assertNotIn("\n", created.replace("\r\n", ""))
+
+
 class CommandTests(_Case):
     """The command: preview writes nothing, apply needs approval, the audit finds nothing after."""
 
