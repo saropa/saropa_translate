@@ -9,6 +9,7 @@
  * The record itself belongs to the tool (docs/contracts/issues.v1.md): this file never decides that an
  * issue is fixed; it only shows what the tool says and offers the actions the contract allows.
  */
+import { CauseCard } from "../../causes";
 import { Issue, IssueEvent, IssueSample, IssuesDoc, IssuesFixAllItem } from "../../checks/kinds/issues";
 import { ProjectCheck, ProjectConfig } from "../../checks/types";
 import { ApprovalState, ApprovalSwitch } from "../approval";
@@ -130,7 +131,7 @@ export interface IssuesState {
   /** Not available: the card's words and its one way out (a VS Code command or another tab). */
   unavailable?: { title: string; why: string; action: { label: string; command?: string; tab?: string } | null };
   /** Failed: one plain line, the fix, the log path and a token to open it. */
-  error?: { line: string; fix: string; log: string | null; logRef: string | null };
+  error?: { line: string; fix: string; log: string | null; logRef: string | null; cause?: CauseCard };
   /** True when the rows below a failure are the last good list, not the current one. */
   stale: boolean;
   /** The project check could not update the record: the line, shown with Update Issue List. */

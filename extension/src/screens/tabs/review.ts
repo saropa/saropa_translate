@@ -26,6 +26,7 @@
  * No vscode import at load time: the one VS Code call (the file picker for Import Corrections, choice
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
+import { CauseCard, causeCard } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
@@ -131,7 +132,7 @@ export interface ReviewView {
   prereq: string | null;
   checkedAt: string | null;
   /** The newest check failed: its line and log; the last good list (when any) stays below. */
-  failure: { line: string; log: string | null; logRef: string | null } | null;
+  failure: { line: string; log: string | null; logRef: string | null; cause?: CauseCard } | null;
   /** True when rows below come from the last good check, not this one. */
   lastGood: boolean;
   project: string;
@@ -385,7 +386,9 @@ function state(ctx: TabContext): ReviewView {
   const broken = [everyResult, result].find((r) => r && !r.ok);
   // The card names the log's path as well as offering Open Log (style guide 4, Failed).
   const failed = broken ? { line: broken.error?.line || "", log: broken.error?.log || null,
-    logRef: broken.error?.log ? ctx.ref(broken.error.log) : null } : null;
+    logRef: broken.error?.log ? ctx.ref(broken.error.log) : null,
+    // Only a named or quoted cause is added; without one the card keeps its own words.
+    ...(broken.error?.cause ? { cause: causeCard(ctx, broken.error.cause) } : {}) } : null;
   // A missing prerequisite wins; otherwise a list (even a last good one) beats "not checked yet".
   const status: ReviewView["status"] = base.status === "not_available" ? "unavailable"
     : data ? "ready" : failed ? "failed" : "not_checked";

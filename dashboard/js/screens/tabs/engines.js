@@ -1259,8 +1259,8 @@
       // The line is the screen's own plain sentence, never Python's raw words (visual pass 1 showed
       // "Python" and a file name), and Open Log opens the log the path names.
       redraw("error", view.error, function (e) {
-        return [kit.failure({ line: ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix"), log: e.log,
-          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
+        return [kit.failure(Object.assign(kit.causeProps(e, ctx, { line: ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix") }),
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
       redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked } : null, function () {

@@ -530,6 +530,8 @@ class OllamaBackend:
     def __post_init__(self) -> None:
         """No model loaded yet; digests are read once per model."""
         self.loaded: str | None = None
+        # The server's words for the last 5xx answer; a stopped run reads them to name a full memory.
+        self.last_error = ""
         # Models whose measured size was dropped by a load that still succeeded; the run says so.
         self.dropped: list[str] = []
         self._digests: dict[str, str | None] = {}
@@ -637,6 +639,7 @@ class OllamaBackend:
         except OllamaError as exc:
             # A server error mid-run (often memory) is transient; a 4xx is a real error.
             if exc.status >= 500:
+                self.last_error = str(exc)
                 raise Transient("server_error") from exc
             raise
         message = resp.get("message") or {}

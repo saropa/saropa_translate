@@ -20,6 +20,7 @@
  *
  * No vscode import: the browser opener is injected, so the tests never start one.
  */
+import { CauseCard, causeCard } from "../../causes";
 import { spawn } from "child_process";
 import * as path from "path";
 
@@ -67,6 +68,8 @@ export interface ReleaseView {
   error: string | null;
   log?: string | null;
   logRef: string | null;
+  /** The failed run's named cause, worded for this card (causes.ts). */
+  cause?: CauseCard;
   /** The last good readiness, shown below a failure. */
   lastGood: ReleaseView | null;
 }
@@ -97,6 +100,8 @@ export interface ReportsView {
     error: string | null;
     /** The failed listing's log path, shown on its card. */
     log?: string | null;
+    /** The failed listing's named cause (causes.ts). */
+    cause?: CauseCard;
     logRef: string | null;
   };
   guard: { state: "loading" | "unknown" | "installed" | "absent"; refused: Refusal[]; preview: GuardStatus["preview"]; note: Note | null };
@@ -185,7 +190,7 @@ export function releaseView(ctx: TabContext): ReleaseView {
   }
   return { ...empty, state: "failed", error: result.error?.line || null,
     log: result.error?.log || null,
-    logRef: result.error?.log ? ctx.ref(result.error.log) : null,
+    logRef: result.error?.log ? ctx.ref(result.error.log) : null, cause: causeCard(ctx, result.error?.cause),
     lastGood: result.lastGood ? readiness(result.lastGood.data, result.lastGood.at) : null };
 }
 
@@ -239,7 +244,8 @@ function filesView(ctx: TabContext, data: ReportsData | null): ReportsView["file
   return { state: failed ? "failed" : result ? "ready" : "loading", rows, total: data?.total || 0, folder: data?.folder || null, where,
     error: failed ? result!.error?.line || null : null,
     log: failed ? result!.error?.log || null : null,
-    logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null };
+    logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null,
+    cause: failed ? causeCard(ctx, result!.error?.cause) : undefined };
 }
 
 /** The chosen format, remembered for this project; the web page is the default. */

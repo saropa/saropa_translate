@@ -90,11 +90,15 @@
       dismissed = current && current.run ? current.run.id : null;
       runBox.hidden = true;
     }, { class: "run-dismiss" });
+    // The button that clears a failed run's cause (frame.run.fix); filled when a run brings one.
+    const runFix = el("span", { class: "run-fix", hidden: true });
+    // The same button alone, for a run whose tab words the result itself: only the fix is added to its card.
+    const lone = el("div", { class: "kit-actions run-fix-only", hidden: true });
     const runBox = el("div", { class: "run-bar", hidden: true }, [
       el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
       el("div", { class: "run-progress" }, [runBar.node, runElapsed]),
       runLog,
-      el("div", { class: "run-actions" }, [runStop, runOpenLog, runDismiss])
+      el("div", { class: "run-actions" }, [runStop, runFix, runOpenLog, runDismiss])
     ]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -278,6 +282,26 @@
       return Array.prototype.slice.call(panel.querySelectorAll(".run-slot")).filter(function (slot) { return slot.dataset.anchor === run.anchor; })[0] || null;
     }
 
+    /** The fix button of an ended run, or null. */
+    function fixNode(run) {
+      return run && run.phase !== "running" && run.fix ? kit.button({ label: run.fix.label, busyOnClick: false,
+        onClick: function () { if (o.onFix) { o.onFix(run.fix); } } }) : null;
+    }
+
+    /** Draw the lone fix button in the clicked card of a run whose tab shows the result itself. */
+    function paintLone(run) {
+      // A tab with its own button (run.ownFix) and a run with no card get nothing here.
+      const slot = run && run.inTab && !run.ownFix ? slotOf(run) : null;
+      const node = slot ? fixNode(run) : null;
+      lone.replaceChildren.apply(lone, node ? [node] : []);
+      lone.hidden = !node;
+      if (node) {
+        if (lone.parentNode !== slot) { slot.appendChild(lone); }
+      } else if (lone.parentNode) {
+        lone.remove();
+      }
+    }
+
     /**
      * Put the run bar where its action lives. Why: the bar sat at the top of the screen, so a failure,
      * progress or result for a button far down the page was out of view and the person had to scroll up
@@ -287,6 +311,8 @@
      */
     function placeRun() {
       const run = current && current.run;
+      // A redraw of the tab replaces the slot, so the lone button is placed again with the bar.
+      paintLone(run);
       const slot = slotOf(run);
       if (slot) {
         if (runBox.parentNode !== slot) { slot.appendChild(runBox); }
@@ -306,6 +332,7 @@
       // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
       // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
       if (!run || dismissed === run.id || (run.inTab && run.phase !== "running")) {
+        paintLone(run);
         runBox.hidden = true;
         stopRunTimer();
         return;
@@ -348,6 +375,9 @@
       placeRun();
       runLog.hidden = true;
       runStop.hidden = !running;
+      const fix = fixNode(run);
+      runFix.replaceChildren.apply(runFix, fix ? [fix] : []);
+      runFix.hidden = !fix;
       runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
       if (running) { startRunTimer(); } else { stopRunTimer(); }

@@ -14,6 +14,7 @@
  * Ordinary users choose size and models only; every other comparison option shows with the developer
  * functions. No vscode import.
  */
+import { causeCard } from "../../causes";
 import * as path from "path";
 
 import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_CANDIDATES, SIZES, modelName, parseTotal,
@@ -235,7 +236,8 @@ function view(ctx: TabContext): object {
   }
   const data = result.ok ? result.data : result.lastGood?.data || null;
   const failure = result.ok ? null
-    : { line: result.error?.line || "", log: result.error?.log || null, logRef: result.error?.log ? ctx.ref(result.error.log) : null };
+    : { line: result.error?.line || "", log: result.error?.log || null, logRef: result.error?.log ? ctx.ref(result.error.log) : null,
+      cause: causeCard(ctx, result.error?.cause) };
   if (!data) {
     return { status: "failed", failure };
   }

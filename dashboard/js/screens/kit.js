@@ -1496,6 +1496,29 @@
   }
 
   /**
+   * The one button that helps with a failure cause (extension causes.ts): it opens a Saropa tab, an
+   * allowed command or a file token. Null without an action. ctx is the tab context from host.js.
+   */
+  function fixButton(action, ctx) {
+    if (!action) { return null; }
+    return button({ label: action.label, busyOnClick: false, onClick: function () {
+      if (action.ref) { ctx.openRef(action.ref); return; }
+      if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
+      ctx.command(action.command);
+    } });
+  }
+
+  /**
+   * failure() spec fields from a failed check's error: a known cause's words and button replace the
+   * screen's own; an unknown one adds the tool's error line. fallback: {line, fix}.
+   */
+  function causeProps(error, ctx, fallback) {
+    const cause = (error && error.cause) || {};
+    return { line: cause.line || fallback.line, fix: cause.fix || fallback.fix, reason: cause.reason || null,
+      fixButton: fixButton(cause.action, ctx) };
+  }
+
+  /**
    * The failed state: red error icon, one plain line, the fix when known, the log path and Open Log;
    * the last good result stays below, marked "Last good check" (style guide 4, plan 4A.3).
    * spec: {line, fix, log (path text), onOpenLog, lastGood: {at, node}}.
@@ -1505,11 +1528,15 @@
     const card = el("div", { class: "kit-card kit-failure tone-bad", role: "alert" }, [
       el("h2", { class: "kit-headline-title" }, [icon("error", { tone: "bad" }), el("span", { text: s.line }),
         status({ level: "problem" }).node]),
+      // The tool's own error line, when no known cause words the failure.
+      s.reason ? el("p", { class: "kit-failure-reason", text: s.reason }) : null,
       s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
       s.log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: s.log })]) : null,
       // retry: {label, onClick} puts the fix inside the card that failed (never "use the refresh icon").
       // Merge: agent/prb's refresh icon on the retry button is kept inside agent/trl's actions row.
-      s.retry || s.onOpenLog ? el("div", { class: "kit-actions" }, [
+      s.retry || s.onOpenLog || s.fixButton ? el("div", { class: "kit-actions" }, [
+        // The button that clears the cause comes first.
+        s.fixButton || null,
         // Open Log first: it is the tab's primary after a failed check.
         s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null,
         s.retry ? button({ label: s.retry.label, icon: "refresh", onClick: s.retry.onClick, busyOnClick: false }) : null]) : null
@@ -1870,7 +1897,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
-    unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,

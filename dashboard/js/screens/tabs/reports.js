@@ -153,8 +153,9 @@
     if (r.state === "failed") {
       // Only the last good headline sits here; its rows go below the actions (see update).
       const good = r.lastGood ? { at: r.lastGood.checkedAt, node: readinessHeadline(r.lastGood) } : null;
-      return kit.failure({ line: r.error || t("reports.release.failed"), fix: t("reports.release.failed_fix"), log: r.log, lastGood: good,
-        onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null });
+      return kit.failure(Object.assign(kit.causeProps(r, ctx, { line: r.error || t("reports.release.failed"),
+        fix: t("reports.release.failed_fix") }), { log: r.log, lastGood: good,
+        onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null }));
     }
     return readinessHeadline(r);
   }
@@ -305,8 +306,9 @@
         f.folder ? el("p", { class: "kit-muted", text: t("reports.files.where", { folder: folderWords(f.where) }) }) : null]
       : kit.empty(t("reports.files.empty"));
     // The failed listing names its fix (read the log, then check again) with the button in this card.
-    const failure = f.state === "failed" ? [kit.failure({ line: f.error || t("reports.files.failed"), fix: t("reports.files.failed_fix"), log: f.log,
-      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }), recheckButton(ctx)] : null;
+    const failure = f.state === "failed" ? [kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.error || t("reports.files.failed"),
+      fix: t("reports.files.failed_fix") }), { log: f.log,
+      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })), recheckButton(ctx)] : null;
     // A failed listing, or the worst outcome among the files, colors the closed header.
     const outcomes = f.rows.map(function (row) { return row.outcome ? OUTCOME_LEVELS[row.outcome] : null; });
     const level = f.state === "failed" || outcomes.indexOf("problem") >= 0 ? "problem"

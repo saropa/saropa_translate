@@ -18,7 +18,8 @@
  */
 import { ChildProcess, SpawnOptions } from "child_process";
 
-import { ProgressEvent, ProgressStream } from "../progressLine";
+import { pickCause } from "../causes";
+import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { CheckCache } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
@@ -30,6 +31,24 @@ const MAX_CHECK_OUTPUT = 50_000_000;
  * switching does not repeat a failure (and its log); short enough that a passing cause clears itself.
  */
 export const FAILED_RETRY_MS = 5 * 60 * 1000;
+
+/**
+ * Why a failed check command failed: what the tool named, else a start failure or the time limit,
+ * else its own last error line as an unknown cause. Undefined when it said nothing at all.
+ */
+export function checkCause(r: CliResult): Cause | undefined {
+  if (r.cause) {
+    return r.cause;
+  }
+  if (r.reason === "spawn") {
+    return { code: "python_missing", facts: {} };
+  }
+  if (r.reason === "timeout") {
+    return { code: "timeout", facts: {} };
+  }
+  const line = reasonLine(r.stderr.split("\n"));
+  return line ? { code: "unknown", facts: { detail: line } } : undefined;
+}
 
 /**
  * Run one read-only check child: no shell, no stdin, stdout kept whole for the JSON, stderr read for
@@ -59,7 +78,8 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
         // Not JSON: the kind decides what that means (usually a failed check with the stderr line).
         json = null;
       }
-      resolve({ code, stdout, stderr, json, reason });
+      const cause = pickCause(stream.causes());
+      resolve({ code, stdout, stderr, json, reason, ...(cause ? { cause } : {}) });
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -378,6 +398,8 @@ export class Scheduler {
     this.running.add(kind);
     const previous = this.get(kind);
     let result: CheckResult | null = null;
+    // Why the last failing command of this run failed, kept for the failure card.
+    let cause: Cause | undefined;
     try {
       const ctx = this.deps.context(kind, (event) => {
         // Progress of an old project's run would describe the wrong folder.
@@ -385,7 +407,15 @@ export class Scheduler {
           this.emitProgress(kind, event);
         }
       }, previous);
-      const data = await def.run(ctx);
+      const cli = ctx.cli;
+      const data = await def.run({ ...ctx, cli: async (args) => {
+        const answer = await cli(args);
+        // A command that ended well explains no failure.
+        if (answer.reason !== "exit" || answer.code !== 0) {
+          cause = checkCause(answer) ?? cause;
+        }
+        return answer;
+      } });
       result = { kind, at: this.deps.now().toISOString(), ok: true, data, lastGood: null };
     } catch (err) {
       // A kind not built yet stores nothing, so the screen says "not checked yet", not "failed".
@@ -398,7 +428,7 @@ export class Scheduler {
         const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
         const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
-          error: log ? { line, log } : { line } };
+          error: { line, ...(log ? { log } : {}), ...(cause ? { cause } : {}) } };
         // A failure that still produced something (settings notes beside a load error) keeps it, so a
         // screen can show it with the error instead of only the older last good result.
         if (err instanceof CheckFailed && err.partial !== undefined) {

@@ -33,7 +33,7 @@ export interface CheckResult<T = unknown> {
   /** The newest successful result, kept while a recheck fails (plan 4A.3 "Last good check"). */
   lastGood: { at: string; data: T } | null;
   /** One plain line and, when one was written, the failure log (choice C6). */
-  error?: { line: string; log?: string };
+  error?: { line: string; log?: string; cause?: { code: string; facts: Record<string, string | number> } };
   /**
    * What a failed run still produced, when its kind hands it over (the project check's settings
    * notes beside a load error). Never counts: screens read only the parts the kind documents.
@@ -51,6 +51,8 @@ export interface CliResult {
   json: unknown;
   /** Why it ended: a normal exit, a start failure, the time limit or a cancel. */
   reason: "exit" | "spawn" | "timeout" | "cancel";
+  /** The failure cause the tool named (contract C-A); absent when it named none. */
+  cause?: { code: string; facts: Record<string, string | number> };
 }
 
 /** The project a check works on: the folder open in the window (never chosen). */

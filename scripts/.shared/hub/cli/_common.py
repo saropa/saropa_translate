@@ -12,7 +12,7 @@ from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from hub import project_config, settings
+from hub import causes, project_config, settings
 from hub.l10n import t
 from hub.settings import paths, registry
 
@@ -109,12 +109,29 @@ def write_refusal(target: Target, root: Path) -> str | None:
     from hub.write import approval  # noqa: PLC0415
 
     reason = approval.write_refusal(target, root)
-    # None: allowed. Otherwise the reason's plain line, naming the project.
-    return None if reason is None else approval.refusal_text(reason, target.name)
+    # None: allowed.
+    if reason is None:
+        return None
+    # The screens get the reason as a cause code, so each can offer the fix (Allow Changes).
+    causes.report(_REFUSAL_CAUSES[reason], project=target.name)
+    # The reason's plain line, naming the project.
+    return approval.refusal_text(reason, target.name)
+
+
+# hub.write.approval's reasons as cause codes (contract C-A, "Failure cause").
+_REFUSAL_CAUSES = {"not_registered": "project_not_registered", "protected_folder": "project_protected",
+                   "not_approved": "changes_not_allowed"}
 
 
 def err(message: str) -> None:
-    """Print one error line to stderr."""
+    """Print one error line to stderr.
+
+    Called inside an ``except`` block, it also sends the caught exception's
+    cause when that is a known one (``hub.causes``). Done here, once, so every
+    command that catches and words an error tells the screens why, and a new
+    command cannot forget to.
+    """
+    causes.report_handled(sys.exc_info()[1])
     print(message, file=sys.stderr)
 
 

@@ -15,6 +15,8 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { registeredName } from "../../project";
+import { Cause } from "../../progressLine";
+import { checkCause } from "../scheduler";
 import { CheckContext, CheckDefinition, CliResult } from "../types";
 
 /** Texts kept per language for the preview; the screen shows at most this many in all. */
@@ -77,6 +79,10 @@ export interface TranslateFacts {
   flutter: boolean;
   manifest: { stale: boolean; differences: string[] } | null;
   manifestError: string | null;
+  /** Why each part that gave no answer failed (causes.ts words it). */
+  planCause?: Cause;
+  regionalCause?: Cause;
+  manifestCause?: Cause;
   /** The failure log of each part that gave no answer; absent when none was written. */
   planLog?: string;
   regionalLog?: string;
@@ -169,6 +175,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   } else {
     facts.planError = failureLine(plan);
     facts.planLog = partLog(ctx, "the texts to translate", plan);
+    facts.planCause = checkCause(plan);
   }
 
   const variants = await ctx.cli(["variants", project, "--dry-run", "--json"]);
@@ -178,6 +185,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   } else {
     facts.regionalError = failureLine(variants);
     facts.regionalLog = partLog(ctx, "regional English", variants);
+    facts.regionalCause = checkCause(variants);
   }
 
   // Only a Flutter project has a text list; other projects are not asked.
@@ -190,6 +198,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     } else {
       facts.manifestError = failureLine(manifest);
       facts.manifestLog = partLog(ctx, "the Flutter text list", manifest);
+      facts.manifestCause = checkCause(manifest);
     }
   }
   return facts;
