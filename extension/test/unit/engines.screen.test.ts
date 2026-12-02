@@ -789,7 +789,7 @@ describe("engines screen: Disk space row at the top", () => {
     const scrolled = recordScroll();
     const r = row(l);
     assert.equal(r.textContent.includes("Scanned 9 days ago."), true, r.textContent);
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files", "Scan Again"]);
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files", "Check Again"]);
     assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
     buttons(r)[1].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "blobsScan", args: null });
@@ -799,7 +799,7 @@ describe("engines screen: Disk space row at the top", () => {
 
   it("an old scan that found nothing still offers Scan Again", () => {
     const r = row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 7 }, old: true }) }));
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Scan Again"]);
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Check Again"]);
   });
 
   it("while scanning: spinner and Scanning the drives, no age and no button even for an old scan", () => {
