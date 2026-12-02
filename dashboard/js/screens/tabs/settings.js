@@ -448,6 +448,9 @@
     return el("div", { class: "set-result", role: result.level === "problem" ? "alert" : "status" }, [
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "set-result-text", text: result.line }),
+      // The restart's neutral "could not confirm the folder yet" line: Re-check reads Ollama's log again.
+      result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "link", icon: "refresh",
+        onClick: function () { context.op("recheckFolder", { id: result.id }); } }) : null,
       result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
       kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })

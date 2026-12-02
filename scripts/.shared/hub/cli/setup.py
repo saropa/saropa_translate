@@ -5,6 +5,7 @@ Commands::
     setup check [--profile PATH] [--settings PATH] [--json]
     setup fix <item_id> --preview [--profile PATH] [--settings PATH]
     setup fix <item_id> [--expect TEXT] [--profile PATH] [--settings PATH]
+    setup verify [--folder PATH] [--since ID] [--json]   (read Ollama's log: which model folder it uses)
 
 Why a typed confirmation: ``setup fix`` is the CLI form of the screen's
 button, so it asks for "yes" on an interactive terminal and refuses when
@@ -49,7 +50,8 @@ from hub.l10n import get_localizer  # noqa: E402
 from hub.settings import SettingsError  # noqa: E402
 from hub.pc_profile.loader import default_profile_path, load_profile  # noqa: E402
 from hub.pc_profile.probes_windows import overlay_live_user_env  # noqa: E402
-from hub.setup import c15, live  # noqa: E402
+from hub.pc_profile import active_store  # noqa: E402
+from hub.setup import c15, live, restart as restart_fix  # noqa: E402
 from hub.setup import (  # noqa: E402
     FIXABLE,
     INSTRUCTIONS,
@@ -141,6 +143,8 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         process_controller=live.WindowsProcessController() if sys.platform == "win32" else None,
                         job_running=live.job_running_probe(root),
                         live_user_env=_live_user_env if sys.platform == "win32" else None,
+                        # Ollama's own server log is the only place its model folder is printed.
+                        server_start=active_store.server_start,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 
@@ -149,7 +153,14 @@ def configure(p: argparse.ArgumentParser) -> None:
     """Add the ``check`` and ``fix`` arguments to *p* (the hub subparser or the direct-run parser)."""
     # metavar keeps the usage line as "{check,fix}" and makes a missing action
     # read "required: {check,fix}" instead of the internal dest name.
-    sub = p.add_subparsers(dest=ACTION_DEST, required=True, metavar="{check,fix}")
+    sub = p.add_subparsers(dest=ACTION_DEST, required=True, metavar="{check,fix,verify}")
+    # The Re-check of an unconfirmed restart: reads Ollama's log again (read only).
+    v = sub.add_parser("verify")
+    v.add_argument("--root", type=Path, default=None)
+    # The folder the restart was meant to apply, and the id of the old start (both from the restart's result).
+    v.add_argument("--folder", default=None)
+    v.add_argument("--since", default=None)
+    v.add_argument("--json", action="store_true")
     for name in ("check", "fix"):
         s = sub.add_parser(name)
         s.add_argument("--profile", type=Path, default=None)
@@ -205,6 +216,9 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     """The check or fix for parsed *args*; shared by :func:`main` and :func:`run`."""
     stdin = stdin or sys.stdin
     out = stdout or sys.stdout
+    # The log re-read needs no profile or settings: it answers before they are loaded.
+    if getattr(args, ACTION_DEST) == "verify":
+        return _verify(args, stdout=out, context=context)
     profile_path = args.profile or default_profile_path(_platform(), dict(os.environ), Path.home())
     profile = _load_json(profile_path) if args.profile else load_profile(profile_path)
     loc = (context.localizer if context else get_localizer())
@@ -298,7 +312,36 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     # A fix that failed says why; a click refused above already put its own line on stderr.
     if not result.applied:
         return refuse(ctx.t(result.reason, **result.params))
-    out.write(ctx.t(result.reason, **result.params) + "\n")
+    # The restart's proof of the model folder replaces the plain "restarted" line: it already says so,
+    # and printing both would repeat the sentence.
+    if isinstance(result.follow_up, dict):
+        _print_follow_up(ctx, result.follow_up, out, as_json=clicked)
+    else:
+        out.write(ctx.t(result.reason, **result.params) + "\n")
+    return EXIT_OK
+
+
+def _print_follow_up(ctx: SetupContext, follow_up: dict, out, *, as_json: bool) -> None:
+    """Print the proof sentence; with *as_json* a last JSON line carries it for the screens.
+
+    Why a JSON last line: the screens read the run's last stdout line as JSON (``parseJson``), so the
+    sentence, its level and the values the Re-check needs reach them without a second wording.
+    """
+    level, text = restart_fix.follow_up_line(ctx, follow_up)
+    out.write(text + "\n")
+    if as_json:
+        out.write(json.dumps({"follow_up": {**follow_up, "level": level, "text": text}}, ensure_ascii=False) + "\n")
+
+
+def _verify(args: argparse.Namespace, *, stdout=None, context: SetupContext | None = None) -> int:
+    """``setup verify``: read Ollama's log once and say which model folder the restarted Ollama uses.
+
+    Read only (it never starts or contacts Ollama); the Re-check button of an unconfirmed restart runs it.
+    """
+    out = stdout or sys.stdout
+    ctx = context or default_context({}, root=args.root)
+    follow_up = restart_fix.verify_now(ctx, args.folder, args.since)
+    _print_follow_up(ctx, follow_up, out, as_json=args.json)
     return EXIT_OK
 
 

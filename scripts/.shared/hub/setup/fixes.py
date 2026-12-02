@@ -98,8 +98,10 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
             # Without the go-ahead record the download must not start.
             return FixResult(item_id, False, "setup.fix.log_failed",
                              {"error": type(exc).__name__})
+    follow_up = None
     try:
-        _run(item.fix_kind, item.fix_args, context)
+        # Only the restart returns something: the proof of the model folder the new server took.
+        follow_up = _run(item.fix_kind, item.fix_args, context)
     except FixRefused as exc:
         # The fixer declined for a reason the person can act on (a job is running, a program would
         # not quit): nothing was started, a plain sentence is the outcome, and the refusal is logged.
@@ -122,21 +124,28 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
                          {"item_id": item_id, "error": type(exc).__name__}, log_record=record)
     record = {**base, "event": EVENT_FIX, "result": "applied", "changes": list(item.preview),
               "args": _loggable(item.fix_args)}
+    # The proof state goes in the record: a mismatch means the restart did not settle the folder, so
+    # the check offers Restart Ollama again (see restart.restarted_after_env_write).
+    if follow_up:
+        record["verified"] = follow_up.get("state")
     try:
         _append(context.log_path, record)
     except OSError as exc:
         # The change happened; say so, and say the record could not be written.
         return FixResult(item_id, True, "setup.fix.applied_log_failed",
                          {"item_id": item_id, "error": type(exc).__name__},
-                         changes=list(item.preview))
+                         changes=list(item.preview), follow_up=follow_up)
     # The restart has its own outcome sentence: "Fixed <id>." says nothing about what happened.
     ok_reason = "setup.fix.restarted" if item.fix_kind == RESTART_OLLAMA else "setup.fix.applied"
     return FixResult(item_id, True, ok_reason, {"item_id": item_id},
-                     changes=list(item.preview), log_record=record)
+                     changes=list(item.preview), log_record=record, follow_up=follow_up)
 
 
-def _run(kind: str | None, args: dict, ctx: SetupContext) -> None:
-    """Carry out one fix kind; raise on failure (``apply`` turns it into a result)."""
+def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
+    """Carry out one fix kind; raise on failure (``apply`` turns it into a result).
+
+    Returns the restart's folder proof, None for every other kind.
+    """
     # Create a hub folder (or the missing model store folder).
     if kind == CREATE_FOLDER:
         Path(args["path"]).mkdir(parents=True, exist_ok=True)
@@ -175,8 +184,7 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> None:
         return
     # Quit Ollama (exact program names only) and start it again; refuses while a job runs.
     if kind == RESTART_OLLAMA:
-        restart_fix.restart(ctx, args)
-        return
+        return restart_fix.restart(ctx, args)
     raise ValueError(f"unknown fix kind {kind!r}")
 
 

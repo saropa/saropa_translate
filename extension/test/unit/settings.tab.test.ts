@@ -702,6 +702,74 @@ describe("settings screen", () => {
     assert.ok(done.line.startsWith("Done: Ollama was quit and started again."), done.line);
   });
 
+  /** The tool's last stdout line after a restart: the proof of the model folder, with its wording, level and values. */
+  const proof = (state: string, level: string, text: string, extra: Record<string, unknown> = {}) =>
+    ({ follow_up: { state, level, text, folder: "F:\\Ollama", expected: "F:\\Ollama", since: "abc123", ...extra } });
+
+  it("Restart Ollama match: one success line in the card names the folder the new Ollama uses", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: { json: proof("match", "ok", "Ollama was quit and started again. It now uses F:\\Ollama.") } });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    const done = r.state().fixResult;
+    assert.equal(done.level, "ok");
+    // The tool's sentence is the whole line: the old "Done: ..." wording is not repeated beside it.
+    assert.equal(done.line, "Ollama was quit and started again. It now uses F:\\Ollama.");
+    assert.equal(done.recheck, undefined);
+  });
+
+  it("Restart Ollama mismatch: a warning line that names the fix, in the same row as the button", async () => {
+    const text = "Ollama was started again, but it uses D:\\Old, not F:\\Ollama. Open Ollama's Settings, set Model location to F:\\Ollama, then restart Ollama again.";
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: { json: proof("mismatch", "attention", text, { folder: "D:\\Old" }) } });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    const s = r.state();
+    assert.equal(s.fixResult.level, "attention");
+    assert.equal(s.fixResult.line, text);
+    // The next check still lists the card (the tool does not settle a mismatch), so the line and the Restart Ollama
+    // button sit in one row.
+    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(text));
+    assert.equal(row.length, 1);
+    assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Restart Ollama").length, 1);
+  });
+
+  it("Restart Ollama unconfirmed: a neutral line with Re-check, which reads the log again and replaces the line", async () => {
+    const outcome: Partial<RunOutcome> = { json: proof("unconfirmed", "neutral", "Ollama was quit and started again. Its log has not shown the model folder yet.", { folder: null }) };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) }, outcome });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    const first = r.state().fixResult;
+    assert.equal(first.level, "neutral");
+    assert.deepEqual(first.recheck, { folder: "F:\\Ollama", since: "abc123" });
+    const drawn = screen(r.state()).root.findAll((e) => e.classList.contains("set-result"));
+    assert.equal(drawn.length, 1);
+    assert.equal(drawn[0].findAll((e) => e.tagName === "button" && e.textContent === "Re-check").length, 1);
+    // Re-check: a read-only verify run with the values from the first answer; the log now shows the folder.
+    outcome.json = proof("match", "ok", "Ollama was quit and started again. It now uses F:\\Ollama.");
+    await r.op("recheckFolder", { id: "ollama.store_conflict" });
+    assert.deepEqual(r.runs.at(-1)!.args, ["setup", "verify", "--json", "--folder", "F:\\Ollama", "--since", "abc123"]);
+    assert.equal(r.runs.at(-1)!.ownerGo, undefined);
+    const second = r.state().fixResult;
+    assert.equal(second.level, "ok");
+    assert.equal(second.line, "Ollama was quit and started again. It now uses F:\\Ollama.");
+    assert.equal(second.recheck, undefined);
+  });
+
+  it("Restart Ollama unconfirmed: a Re-check that cannot read the log says so and keeps the button", async () => {
+    const outcome: Partial<RunOutcome> = { json: proof("unconfirmed", "neutral", "Not shown yet.", { folder: null }) };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) }, outcome });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    outcome.ok = false;
+    outcome.json = null;
+    await r.op("recheckFolder", { id: "ollama.store_conflict" });
+    const line = r.state().fixResult;
+    assert.equal(line.level, "neutral");
+    assert.ok(line.line.includes("could not be read"), line.line);
+    assert.ok(line.recheck);
+  });
+
   it("Restart Ollama refused while a job runs says why in the card, with Open Log", async () => {
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
       outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.",

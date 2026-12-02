@@ -229,8 +229,12 @@ class HubBackend:
         from hub.l10n import t  # noqa: PLC0415
         from hub.setup.fixes import apply  # noqa: PLC0415
         settings = self._setup_settings()
-        result = apply(action["item_id"], "click", profile=dict(profile), settings=settings,
-                       context=default_context(settings))
+        ctx = default_context(settings)
+        result = apply(action["item_id"], "click", profile=dict(profile), settings=settings, context=ctx)
+        # The restart's proof of the model folder replaces the plain "restarted" sentence (it says so too).
+        if isinstance(result.follow_up, dict):
+            from hub.setup.restart import follow_up_line  # noqa: PLC0415
+            return {"applied": result.applied, "text": follow_up_line(ctx, result.follow_up)[1]}
         return {"applied": result.applied, "text": t(result.reason, **dict(result.params or {}))}
 
     def _keyscan(self, action: Mapping, remove: bool, *, confirmed_by: str | None = None, provenance=None,
