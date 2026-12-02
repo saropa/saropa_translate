@@ -63,6 +63,8 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "ollama_install": {"executable": "path|null", "install_dir": "path|null"},
   "engines": [{"id": "ollama|nllb", "name": "Ollama", "where": "local", "dev_only": false,
                "state": "ready|attention|missing|unknown", "detail": "running|...", "version": "0.40.16|null"}],
+  // need_bytes: the model's measured loaded size at the set num_ctx, else its file size, plus 0.5 GiB.
+  // A model found fully loaded is measured into <hub folder>/engines/loaded_sizes.json.
   "memory": [{"tag": "qwen3.5:9b", "code": "vram",                // installed models a load would be refused for now;
               "need_bytes": 7087696462, "free_bytes": 7029653504,  // code "vram_unknown" has no numbers
               "card": "NVIDIA ...",                                 // read only; [] unless Ollama is running

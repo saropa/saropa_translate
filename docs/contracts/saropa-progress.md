@@ -53,6 +53,9 @@ A `vram` line may also carry `apps` (`[{"name":"Firefox","bytes":609222656}]`, t
 close, largest first, enough to cover the shortfall) and `apps_enough` (false: closing apps cannot
 cover it, `apps` is empty). Both are absent when per-app memory cannot be read.
 
+A `not_resident` or `load_failed` line carries `"measured_dropped": true` when a measured loaded size
+had admitted that load; the size is no longer used.
+
 A reader ignores codes it does not know. Helper: `hub.cli._common.refusal(code, model, facts)`.
 
 ## Step ids

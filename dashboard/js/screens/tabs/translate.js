@@ -424,6 +424,10 @@
     const lines = causes.map(function (c) {
       return el("p", { text: t("translate.cause." + c.code, { model: c.model, need: c.need || "", free: c.free || "" }) });
     });
+    // Said once, however many models: why the next check may ask for more memory than this one did.
+    if (causes.some(function (c) { return c.measuredDropped; })) {
+      lines.push(el("p", { text: t("translate.cause.measured_dropped") }));
+    }
     // One fix per kind: two models short of memory need one instruction, for the larger shortfall.
     const codes = causes.map(function (c) { return c.code; }).filter(function (c, i, all) { return all.indexOf(c) === i; });
     codes.forEach(function (code) {

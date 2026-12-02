@@ -21,6 +21,8 @@ blocks them):
 * **Free VRAM measured again before every load** through the WS18 live
   readers (``hub.pc_profile.live``); an unknown reading refuses the load.
   A model already fully on the card is not measured: it needs no new room.
+  The need is the model's measured loaded size for this ``num_ctx``
+  (``hub.engines.loaded_sizes``), else its file size, plus ``VRAM_HEADROOM``.
 * **Go-ahead.** The client refuses to exist without a ``GoAhead``
   (``hub.engines.gate``) and checks it again before every request, so an
   agent session or a run without the owner's go-ahead never loads, runs,
@@ -56,6 +58,7 @@ from dataclasses import dataclass
 
 from .base import RUNAWAY_DONE, ModelCall, ModelReply, Stalled, Transient
 from .gate import GoAhead
+from .loaded_sizes import LoadedSizes, full_size
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 11434
@@ -106,14 +109,18 @@ class LoadRefused(RuntimeError):
 
     code = "load_failed"
 
-    def __init__(self, message: str, *, model: str = "") -> None:
-        """Keep the model apart from the message, so a screen can name it once."""
-        super().__init__(message)
+    def __init__(self, message: str, *, model: str = "", measured_dropped: bool = False) -> None:
+        """Keep the model apart from the message, so a screen can name it once.
+
+        *measured_dropped*: a measured size had admitted this load and is no longer used.
+        """
+        super().__init__(message + ("; its measured size is no longer used" if measured_dropped else ""))
         self.model = model
+        self.measured_dropped = measured_dropped
 
     def facts(self) -> dict:
-        """The numbers behind the refusal; none for a plain load failure."""
-        return {}
+        """The numbers behind the refusal; for a plain load failure only the dropped measurement."""
+        return {"measured_dropped": True} if self.measured_dropped else {}
 
 
 class ModelNotPulled(LoadRefused):
@@ -137,9 +144,10 @@ class NotResident(LoadRefused):
 
     code = "not_resident"
 
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, *, measured_dropped: bool = False) -> None:
         """The message and the tag."""
-        super().__init__(f"{model} is not fully on the GPU (size_vram < size); unloaded", model=model)
+        super().__init__(f"{model} is not fully on the GPU (size_vram < size); unloaded", model=model,
+                         measured_dropped=measured_dropped)
 
 
 class VramUnknown(LoadRefused):
@@ -244,16 +252,20 @@ def fully_resident(loaded: list[dict], model: str) -> bool:
     return False
 
 
-def vram_refusal(model: str, size: int, readings: list) -> "LoadRefused | None":
-    """Why *model* (file size *size*) may not load on *readings*, or None when a card has room.
+def vram_refusal(model: str, size: int, readings: list, measured: int | None = None) -> "LoadRefused | None":
+    """Why *model* may not load on *readings*, or None when a card has room.
 
-    One rule for the gate before a load and for the screen's earlier warning, so they cannot disagree.
+    The need is *measured* (its size when last seen fully on the card) when known, else the file size
+    *size*; ``VRAM_HEADROOM`` stays on top of either, since free memory moves and the card's own
+    overhead is not in the loaded figure. One rule for the gate before a load and for the screen's
+    earlier warning, so they cannot disagree.
     """
+    need = measured or size
     from hub.pc_profile.live import (
         has_room,  # noqa: PLC0415 - WS18 reader, loaded on use
     )
     # Fail closed: no readable GPU is not "enough" memory (plan 6.4, 6.7).
-    if any(has_room(r, size, VRAM_HEADROOM) for r in readings):
+    if any(has_room(r, need, VRAM_HEADROOM) for r in readings):
         return None
     known = [r for r in readings if r.ok]
     # "Could not read" and "too little" have different fixes, so they are different refusals.
@@ -261,7 +273,7 @@ def vram_refusal(model: str, size: int, readings: list) -> "LoadRefused | None":
         return VramUnknown(model, "; ".join(str(r.error) for r in readings) or "no GPU reading")
     # The card with the most room is the one the shortfall is measured against.
     best = max(known, key=lambda r: r.free)
-    return NotEnoughVram(model, size + VRAM_HEADROOM, best.free, best.target)
+    return NotEnoughVram(model, need + VRAM_HEADROOM, best.free, best.target)
 
 
 def read_gpu_apps(resources) -> list | None:
@@ -504,6 +516,7 @@ class OllamaBackend:
         stream: stream chat answers for stall and runaway detection (the
             engine setting defaults to on; off here so a test opts in).
         stall_seconds: the stall limit between streamed tokens (plan 6.7).
+        sizes: the measured loaded sizes; None checks by file size and records nothing.
     """
 
     client: OllamaClient
@@ -512,10 +525,13 @@ class OllamaBackend:
     offload_ok: tuple[str, ...] = ()
     stream: bool = False
     stall_seconds: float = DEFAULT_STALL_SECONDS
+    sizes: LoadedSizes | None = None
 
     def __post_init__(self) -> None:
         """No model loaded yet; digests are read once per model."""
         self.loaded: str | None = None
+        # Models whose measured size was dropped by a load that still succeeded; the run says so.
+        self.dropped: list[str] = []
         self._digests: dict[str, str | None] = {}
 
     def model_digest(self, model: str) -> str | None:
@@ -539,10 +555,14 @@ class OllamaBackend:
         # The hub never pulls: an unpulled model stops here.
         if size is None:
             raise ModelNotPulled(model)
+        digest = self.model_digest(model) if self.sizes is not None else None
+        measured = self.sizes.get(model, digest, num_ctx) if self.sizes is not None else None
+        asked_ctx, admitted_by_measure = num_ctx, False
         # A copy already fully on the card holds the memory itself: measuring free VRAM then
         # refused a model that needed no new room.
         if self.resources is not None and not self._already_loaded(model):
-            self._check_vram(model, size)
+            self._check_vram(model, size, measured)
+            admitted_by_measure = measured is not None
         try:
             self.client.load(model, num_ctx, keep_alive)
         except OllamaError as first:
@@ -551,14 +571,34 @@ class OllamaBackend:
             try:
                 self.client.load(model, num_ctx, keep_alive)
             except OllamaError as second:
+                self._forget(model, digest, asked_ctx, admitted_by_measure)
                 raise LoadRefused(f"{model} did not load ({first}); retry at num_ctx {num_ctx}: {second}",
-                                  model=model) from second
+                                  model=model, measured_dropped=admitted_by_measure) from second
+            # The measured size admitted a load that failed at that context size.
+            if self._forget(model, digest, asked_ctx, admitted_by_measure):
+                self.dropped.append(model)
+            admitted_by_measure = False
         self.loaded = model
-        if model not in self.offload_ok and not self.client.resident(model):
+        entry = next((e for e in self.client.ps() if model in (e.get("name"), e.get("model"))), None)
+        if entry is not None and full_size(entry) is not None:
+            if self.sizes is not None:
+                self.sizes.record(model, digest, num_ctx, entry)
+            return num_ctx
+        dropped = self._forget(model, digest, asked_ctx, admitted_by_measure)
+        if model not in self.offload_ok:
             # Plan 5.6: size_vram must equal size, or the model spills to the CPU.
             self.finish()
-            raise NotResident(model)
+            raise NotResident(model, measured_dropped=dropped)
+        if dropped:
+            self.dropped.append(model)
         return num_ctx
+
+    def _forget(self, model: str, digest: str | None, num_ctx: int, admitted_by_measure: bool) -> bool:
+        """Drop the measured size when it admitted a load that went wrong; True when it did."""
+        if not admitted_by_measure or self.sizes is None:
+            return False
+        self.sizes.failed(model, digest, num_ctx)
+        return True
 
     def _already_loaded(self, model: str) -> bool:
         """True when *model* is fully on the card now; an unanswered question means no, so VRAM is measured."""
@@ -567,9 +607,9 @@ class OllamaBackend:
         except (OllamaUnavailable, OllamaError):
             return False
 
-    def _check_vram(self, model: str, size: int) -> None:
+    def _check_vram(self, model: str, size: int, measured: int | None = None) -> None:
         """Measure free VRAM now (WS18 live reader); refuse when unknown or too small."""
-        refused = vram_refusal(model, size, self.resources.free_vram())
+        refused = vram_refusal(model, size, self.resources.free_vram(), measured)
         if isinstance(refused, NotEnoughVram):
             refused.name_apps(read_gpu_apps(self.resources))
         if refused is not None:

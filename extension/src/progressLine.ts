@@ -131,6 +131,8 @@ export interface Refusal {
   freeBytes?: number;
   apps?: HeldApp[];
   appsEnough?: boolean;
+  /** A measured size had admitted the load and is no longer used. */
+  measuredDropped?: boolean;
 }
 
 /** Parse one line; null when it is not a refusal line this reader has words for. */
@@ -154,6 +156,9 @@ export function parseRefusalLine(line: string): Refusal | null {
     return null;
   }
   const refusal: Refusal = { code, model };
+  if (d.measured_dropped === true) {
+    refusal.measuredDropped = true;
+  }
   const needBytes = count(d.need_bytes);
   const freeBytes = count(d.free_bytes);
   if (needBytes !== undefined && freeBytes !== undefined) {

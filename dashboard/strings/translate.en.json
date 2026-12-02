@@ -108,6 +108,7 @@
   "translate.fix.not_pulled": "Download it on Engines. Then press {button}.",
   "translate.fix.not_resident": "Close apps that use the graphics card, such as browsers. Then press {button}.",
   "translate.fix.load_failed": "Quit Ollama and start it again. Then press {button}.",
+  "translate.cause.measured_dropped": "The measured memory size did not hold, so the memory check no longer uses it.",
   "translate.cause.smaller": "Or choose a smaller model under {picker}.",
   "translate.memory.one": "Too little free graphics memory to load this model: {need} GB needed, {free} GB free.",
   "translate.memory.line.vram": "{model} needs {need} GB of free graphics memory, and {free} GB is free.",
