@@ -31,6 +31,14 @@ from hub.l10n import t
 NLS_NAME = "package.nls.json"
 SCHEMA = "project-config-manifest-text.v1"
 
+# A diff line longer than this is a minified or one-line manifest: the preview then carries only the changed
+# fragments (the one place that decides it; screens draw ``before``/``after`` as given, never re-cut them).
+LONG_LINE_LIMIT = 160
+# Characters kept on each side of a changed text in a fragment, so the reader can find the place.
+FRAGMENT_CONTEXT = 24
+# Marks every cut of a fragment.
+ELLIPSIS = "…"
+
 # The key prefix of each contribution point, as the extension's own nls keys name them.
 _PREFIX = {
     "commands": "command", "configuration": "config", "views": "view", "viewsContainers": "viewContainer",
@@ -199,6 +207,51 @@ def _read(path: Path) -> tuple[str, bool] | None:
         return None
 
 
+def _clip(text: str) -> str:
+    """*text* cut to :data:`LONG_LINE_LIMIT` characters with an ellipsis; shorter text is returned as it is."""
+    return text if len(text) <= LONG_LINE_LIMIT else text[:LONG_LINE_LIMIT - 1] + ELLIPSIS
+
+
+def _window(line: str, start: int, end: int) -> str:
+    """``line[start:end]`` widened by the context on both sides, an ellipsis where the line goes on, clipped."""
+    low, high = max(0, start - FRAGMENT_CONTEXT), min(len(line), end + FRAGMENT_CONTEXT)
+    return (ELLIPSIS if low else "") + _clip(line[low:high]) + (ELLIPSIS if high < len(line) else "")
+
+
+def fragment_pair(before: str, after: str) -> tuple[str, str]:
+    """The ``(before, after)`` to show for one changed line: whole lines, or the changed fragments of a long one.
+
+    A line within :data:`LONG_LINE_LIMIT` is returned whole (a normal multi-line manifest keeps whole-line
+    diffs). A longer line is a minified manifest where the whole line would bury the change, so only each
+    changed text is kept, with :data:`FRAGMENT_CONTEXT` characters around it; changed texts closer together
+    than the two contexts share one fragment, and separate fragments are joined by an ellipsis.
+    """
+    if len(before) <= LONG_LINE_LIMIT and len(after) <= LONG_LINE_LIMIT:
+        return before, after
+    old = list(rules_manifest.STRING_TOKEN.finditer(before))
+    new = list(rules_manifest.STRING_TOKEN.finditer(after))
+    # The fix only swaps one string for another, so both lines hold the same strings in the same places and
+    # everything between them is identical; the changed strings are the ones that differ by position.
+    changed = [i for i in range(min(len(old), len(new))) if old[i].group() != new[i].group()]         if len(old) == len(new) else []
+    if not changed:
+        # No string-by-string match (a shape the fix did not produce): cut around the common start and end instead.
+        head = next((i for i, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+        tail = 0
+        while tail < min(len(before), len(after)) - head and before[-1 - tail] == after[-1 - tail]:
+            tail += 1
+        return _window(before, head, len(before) - tail), _window(after, head, len(after) - tail)
+    # Neighbors whose gap fits inside the two contexts are one fragment.
+    groups: list[list[int]] = [[changed[0]]]
+    for index in changed[1:]:
+        if old[index].start() - old[groups[-1][-1]].end() <= 2 * FRAGMENT_CONTEXT:
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    shown_before = f" {ELLIPSIS} ".join(_window(before, old[g[0]].start(), old[g[-1]].end()) for g in groups)
+    shown_after = f" {ELLIPSIS} ".join(_window(after, new[g[0]].start(), new[g[-1]].end()) for g in groups)
+    return shown_before, shown_after
+
+
 def _plan_one(root: Path, path: Path) -> dict:
     """The plan of one ``package.json``: keys, changes, skipped, and the two new texts (``None`` when no edit)."""
     rel = files.rel(root, path)
@@ -269,14 +322,15 @@ def _plan_one(root: Path, path: Path) -> dict:
         out["keys"] = []
         return out
     for index in sorted(touched):
-        out["changes"].append({"file": rel, "line": index + 1,
-                               "before": lines[index].strip(), "after": current[index].strip()})
+        # A long (minified) line is shown as its changed fragments, cut once here for every screen.
+        shown = fragment_pair(lines[index].strip(), current[index].strip())
+        out["changes"].append({"file": rel, "line": index + 1, "before": shown[0], "after": shown[1]})
     # The lines the nls file gains, numbered as in its new text (found by key, so a changed layout cannot skew them).
     new_nls_lines = (new_nls_text or "").split("\n")
     for key, value in taken.items():
         at = next((n for n, line in enumerate(new_nls_lines, start=1) if line.lstrip().startswith(json.dumps(key) + ":")), 0)
         out["changes"].append({"file": nls_rel, "line": at, "before": "",
-                               "after": f"{json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}"})
+                               "after": _clip(f"{json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}")})
     bom = "﻿" if had_bom else ""
     out["write"] = {"package": (path, bom + new_text),
                     "nls": (nls_path, (bom if nls_read[1] else "") + new_nls_text) if taken else None}

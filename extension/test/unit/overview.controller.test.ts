@@ -592,6 +592,44 @@ describe("overview actions", () => {
     assert.match(state.result?.line || "", /changed since the preview/);
   });
 
+  it("a write refused for a missing digest drops the plan and offers Preview Again; a new preview clears it", async () => {
+    const memory = {};
+    const noDigest = manifestPlan({ refused: [{ reason_key: "projconf.refused.no_digest", reason: "Writing needs the digest of a preview. Preview first, then write that plan." }] });
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan() }, { ok: false, code: 1, json: noDigest }, { json: manifestPlan() }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    let state = overviewState(ctx).manifestText;
+    assert.deepEqual([state.plan, state.stale, state.result?.level], [null, true, "problem"]);
+    // Preview Again is the same op as the first preview, and the plan returns with the stale flag cleared.
+    await c.handle("previewManifestText", null, ctx);
+    state = overviewState(ctx).manifestText;
+    assert.deepEqual([!!state.plan, state.stale], [true, false]);
+  });
+
+  it("a plan with no digest is never sent to the tool: the write is dropped locally and the card offers Preview Again", async () => {
+    const memory = {};
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan({ digest: "" }) }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    assert.equal(rec.runs.length, 1, "only the preview ran; no --apply without a digest");
+    const state = overviewState(ctx).manifestText;
+    assert.deepEqual([state.plan, state.stale, state.result?.level], [null, true, "problem"]);
+  });
+
+  it("a write of files that changed since the preview also marks the plan stale", async () => {
+    const memory = {};
+    const stale = manifestPlan({ refused: [{ reason_key: "projconf.refused.changed", reason: "The package files changed since the preview. Preview again before writing." }] });
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan() }, { ok: false, code: 1, json: stale }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    assert.equal(overviewState(ctx).manifestText.stale, true);
+    await c.handle("cancelManifestText", null, ctx);
+    assert.equal(overviewState(ctx).manifestText.stale, false);
+  });
+
   it("the tab declares the control for the tool's manifest-text function", () => {
     assert.ok(CONTROLS.some((x) => x.fn === "projconf.manifest_text" && x.gate === "write"));
     assert.equal(inventoryEntry("projconf.manifest_text")?.reach, "control");

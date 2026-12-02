@@ -413,6 +413,29 @@ describe("overview screen", () => {
     assert.ok(one(one(l.panel, "ov-note-group"), "ov-result").textContent.includes("2 texts now point at package.nls.json."));
   });
 
+  it("a stale plan leaves one button named Preview Again in the card, beside the tool's sentence", () => {
+    const l = load();
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan: null, stale: true,
+      result: { level: "problem", line: "The package files changed since the preview. Preview again before writing." } } }));
+    const card = one(l.panel, "ov-note-group");
+    assert.equal(buttonsNamed(card, "Fix Literal Text").length, 0);
+    const again = buttonsNamed(card, "Preview Again");
+    assert.equal(again.length, 1);
+    again[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "previewManifestText", args: null });
+    assert.ok(card.textContent.includes("changed since the preview"));
+  });
+
+  it("a long line's fragments from the tool are drawn as given, not re-cut", () => {
+    const l = load();
+    const fragment = { digest: "d1", written: [], refused: [], skipped: [], keys: [plan.keys[0]],
+      changes: [{ file: "package.json", line: 1, before: '…"command":"a.b","title":"Open","cat…', after: '…"command":"a.b","title":"%command.open%","cat…' }] };
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan: fragment, result: null } }));
+    const text = one(l.panel, "ov-note-group").textContent;
+    assert.ok(text.includes('…"command":"a.b","title":"Open","cat…'));
+    assert.ok(text.includes('"title":"%command.open%"'));
+  });
+
   it("the literal-text card never holds a warning without its fix: Allow Changes when held, a plain sentence when read-only", () => {
     const l = load();
     // Changes not allowed yet: Allow Changes stands where the write button would be, in the same card.
