@@ -392,7 +392,17 @@ def parallel_requests() -> int:
 
 
 def _daemon_popen_kwargs(ollama_bin: str) -> dict[str, object]:
+    """Popen options for a started ``ollama serve``: detached, quiet, with the saved OLLAMA_* values."""
     env = os.environ.copy()
+    try:
+        from hub.pc_profile import active_store  # the hub package sits beside this one on sys.path
+
+        # Fix: the server inherited a possibly stale OLLAMA_MODELS from the editor that started this process (an old
+        # model folder the owner moved away from), so it read and wrote that old folder. The saved values win.
+        env = active_store.live_ollama_env(env)
+    except Exception:  # noqa: BLE001 - outside the hub (the original saropa_lints layout) the process env stays
+        pass
+    # Set after the saved values, so the parallel count this engine needs is never overridden by a saved one.
     env["OLLAMA_NUM_PARALLEL"] = str(parallel_requests())
     kw: dict[str, object] = {
         "stdout": subprocess.DEVNULL,

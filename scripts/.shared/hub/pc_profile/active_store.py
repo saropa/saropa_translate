@@ -32,15 +32,86 @@ def _app_files(env: dict, home: Path) -> tuple[Path, Path]:
     return home / ".ollama" / "db.sqlite", home / ".ollama" / "logs" / "server.log"
 
 
+def _live_scopes() -> dict[str, dict[str, str]]:
+    """The saved ``OLLAMA_*`` variables per scope (``user``, ``machine``), read from the live Windows registry.
+
+    Why: a program inherits its environment when it starts and never sees later changes, so this process's copy of
+    OLLAMA_MODELS can be stale (on the owner's PC a VS Code window still carried ``D:\\Ollama\\models`` after the
+    saved variable moved to ``F:\\Ollama``). The registry holds what Ollama's next start reads. Off Windows there is
+    no saved scope to read, so both are empty and the process value stays the answer. Read only (KEY_READ).
+    """
+    if os.name != "nt":
+        return {"user": {}, "machine": {}}
+    from hub.pc_profile import probes_windows  # noqa: PLC0415 - Windows only
+
+    reg = probes_windows.WinRegistry()
+    out: dict[str, dict[str, str]] = {}
+    for scope, hive, key in (("user", probes_windows.HKCU, probes_windows.USER_ENV_KEY),
+                             ("machine", probes_windows.HKLM, probes_windows.MACHINE_ENV_KEY)):
+        try:
+            values = reg.values(hive, key)
+        except OSError:
+            # An unreadable hive counts as unset: the process value then stays the answer, as before this fix.
+            values = {}
+        # Only Ollama's own variables matter here; names compare without case (Windows variables ignore case).
+        out[scope] = {str(k).upper(): str(v) for k, v in values.items() if str(k).upper().startswith("OLLAMA_") and v}
+    return out
+
+
+def _scopes_for(env: dict | None, scopes: dict | None) -> dict[str, dict[str, str]]:
+    """The saved scopes to judge with: the given ones, none for an injected *env*, else the live registry.
+
+    Why an injected *env* reads no registry: a caller that passes its own environment (the tests, a profile
+    snapshot) describes a whole world; mixing in this PC's real registry would make the answer depend on the PC.
+    """
+    if scopes is not None:
+        return scopes
+    if env is not None:
+        return {"user": {}, "machine": {}}
+    return _live_scopes()
+
+
+def env_folders_in_force(env: dict, scopes: dict) -> list[str]:
+    """The OLLAMA_MODELS folders Ollama's next start may read: user, then machine; the process copy only when alone.
+
+    Same rule as ``gaps.env_models_in_force`` (one rule for every reader): a saved scope names the folder, so the
+    process copy is a stale snapshot whenever user or machine sets it. Expanded; empty when nothing names a folder.
+    """
+    user = model_store.expand_folder((scopes.get("user") or {}).get("OLLAMA_MODELS"))
+    machine = model_store.expand_folder((scopes.get("machine") or {}).get("OLLAMA_MODELS"))
+    # The process copy counts only when neither saved scope sets the variable (a launcher exported it).
+    process = None if (user or machine) else model_store.expand_folder(env.get("OLLAMA_MODELS"))
+    return [v for v in (user, process, machine) if v]
+
+
+def live_ollama_env(base: dict | None = None, scopes: dict | None = None) -> dict:
+    """A copy of *base* (default: this process's environment) with the saved ``OLLAMA_*`` values put in.
+
+    Why: anything this hub starts (the Ollama server or app) inherits the hub's environment, and the hub inherits a
+    possibly stale one from VS Code. Started with the stale OLLAMA_MODELS, Ollama would read and write the old
+    folder, which is how a deleted model folder can come back. Machine values first, then user values over them
+    (user wins, as on Windows). A variable no saved scope sets keeps its process value (a launcher exported it).
+    """
+    env = dict(os.environ if base is None else base)
+    saved = scopes if scopes is not None else _live_scopes()
+    for scope in ("machine", "user"):
+        for name, value in (saved.get(scope) or {}).items():
+            # Saved values may be REG_EXPAND_SZ text (%USERPROFILE%...): expanded so Ollama gets a real folder.
+            env[name] = os.path.expandvars(value)
+    return env
+
+
 def resolve(env: dict | None = None, home: Path | None = None,
-            files: tuple[Path, Path] | None = None) -> tuple[Path, str]:
+            files: tuple[Path, Path] | None = None, scopes: dict | None = None) -> tuple[Path, str]:
     """The model folder Ollama uses and its source, most trustworthy first.
 
     Order: what the server printed at its last start (what it actually used),
-    then the app's Model location (what its next start will use), then this
-    process's OLLAMA_MODELS, then the per-user default. Each reader fails
+    then the app's Model location (what its next start will use), then the
+    saved OLLAMA_MODELS (user, machine; this process's copy only when neither
+    is set), then the per-user default. Each reader fails
     alone: a locked database or an unreadable log just moves to the next.
     """
+    explicit_env = env is not None
     env = dict(os.environ if env is None else env)
     home = home or Path(os.path.expanduser("~"))
     # Tests pass the two files so a real Ollama install on the test PC is never read.
@@ -57,9 +128,11 @@ def resolve(env: dict | None = None, home: Path | None = None,
         value = None
     if value:
         return Path(value), SOURCE_APP
-    value = model_store.expand_folder(env.get("OLLAMA_MODELS"))
-    if value:
-        return Path(value), SOURCE_ENV
+    # Fix: this read the raw process OLLAMA_MODELS, which is a snapshot taken when the parent program (VS Code)
+    # started and can name a folder the owner moved away from. The saved scopes outrank it (env_folders_in_force).
+    in_force = env_folders_in_force(env, _scopes_for(env if explicit_env else None, scopes))
+    if in_force:
+        return Path(in_force[0]), SOURCE_ENV
     return home / ".ollama" / "models", SOURCE_DEFAULT
 
 
@@ -84,13 +157,14 @@ def server_start(env: dict | None = None, home: Path | None = None,
 
 
 def all_named(env: dict | None = None, home: Path | None = None,
-              files: tuple[Path, Path] | None = None) -> list[str]:
-    """Every folder any source names for Ollama (server log, app setting, variable), not only the winner.
+              files: tuple[Path, Path] | None = None, scopes: dict | None = None) -> list[str]:
+    """Every folder any source names for Ollama (server log, app setting, saved variables), not only the winner.
 
     Why: ``resolve`` returns the one the server printed at its LAST start. The app setting or the variable may
     already name another folder that Ollama reads at its NEXT start; deleting or moving that one whole would
     break the next start. Callers protect all of them. Each reader fails alone, like ``resolve``.
     """
+    explicit_env = env is not None
     env = dict(os.environ if env is None else env)
     home = home or Path(os.path.expanduser("~"))
     db, log = files or _app_files(env, home)
@@ -103,5 +177,9 @@ def all_named(env: dict | None = None, home: Path | None = None,
         named.append(model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models")))
     except Exception:  # noqa: BLE001 - sqlite3.Error, OSError: the app database is optional
         pass
-    named.append(model_store.expand_folder(env.get("OLLAMA_MODELS")))
+    # Fix (owner: "could not delete D:\Ollama\models"): this appended the raw process OLLAMA_MODELS. The hub runs
+    # with VS Code's environment, which still held the old D:\Ollama\models after the saved variable moved to
+    # F:\Ollama, so that folder was "protected" and every Delete was refused as "the store Ollama uses" while the
+    # card said it was not in use. Now the saved scopes decide; the process copy counts only when neither is set.
+    named.extend(env_folders_in_force(env, _scopes_for(env if explicit_env else None, scopes)))
     return [n for n in named if n]

@@ -841,16 +841,66 @@
     return key ? ctx.t(key, { name: w.name }) : null;
   }
 
-  /** One store: its path and facts once, then its actions. */
+  /**
+   * One model of a folder: a native checkbox with the name and size when the folder can be changed, else the plain
+   * name (the folder Ollama uses lists its models as information only). A model whose size is unknown shows its name
+   * only ("0 MB" would read as a real, empty model).
+   */
+  function blobsModel(ctx, m, pickable) {
+    const words = m.sizeText ? m.tag + " · " + m.sizeText : m.tag;
+    if (!pickable) { return el("li", { class: "engines-blobs-model", text: words }); }
+    const box = el("input", { type: "checkbox", checked: m.checked, "aria-label": ctx.t(m.toggle.label, m.toggle.params || {}),
+      on: { change: function () { ctx.op(m.toggle.op, m.toggle.args); } } });
+    return el("li", { class: "engines-blobs-model" }, [el("label", {}, [box, el("span", { text: " " + words })])]);
+  }
+
+  /**
+   * Where Move sends the checked models: a native select of the other Ollama folders (the one Ollama uses is chosen by
+   * default), plus "Other folder…", which opens VS Code's own folder picker.
+   */
+  function blobsDest(ctx, s) {
+    const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.blobs.move_to") },
+      s.dests.map(function (d) { return el("option", { value: d.path, text: d.path, selected: d.selected }); })
+        .concat([el("option", { value: "", text: ctx.t("engines.blobs.dest_other") })]));
+    select.addEventListener("change", function () { ctx.op("blobsDest", { path: s.path, dest: select.value }); });
+    return el("label", { class: "engines-blobs-dest" }, [el("span", { text: ctx.t("engines.blobs.move_to") + " " }), select]);
+  }
+
+  /**
+   * One store: its path and facts once, its models (checkboxes where they can be changed), then its actions, the
+   * armed question, the one warning and the last change's verdict, all inside this row (never a top banner).
+   */
   function blobsStore(ctx, s) {
     const facts = [kit.tp("engines.blobs.store_facts", s.count, { size: s.sizeText }), blobsWhere(ctx, s.where),
       s.created && s.updated ? ctx.t("engines.blobs.store_dates", { created: s.created, updated: s.updated }) : null,
       s.active ? ctx.t("engines.blobs.store_active") : null, s.chosen ? ctx.t("engines.blobs.store_chosen") : null,
       s.program ? ctx.t("engines.blobs.store_program") : null].filter(Boolean).join(" · ");
+    const models = s.models || [];
+    // A row that can be changed always has actions (Ignore at least); the store in use and project folders have none.
+    const pickable = !s.active && s.actions.length > 0;
+    const list = models.length ? el("ul", { class: "engines-blobs-models", "aria-label": ctx.t("engines.blobs.models_in", { folder: s.path }) },
+      (pickable && s.pickAll ? [(function () {
+        const all = el("input", { type: "checkbox", checked: s.allChecked, on: { change: function () { ctx.op(s.pickAll.op, s.pickAll.args); } } });
+        // Some but not all checked: the native mixed state, like VS Code's own select-all boxes.
+        all.indeterminate = !s.allChecked && models.some(function (m) { return m.checked; });
+        return el("li", { class: "engines-blobs-model" }, [el("label", {}, [all, el("span", { text: " " + ctx.t(s.pickAll.label) })])]);
+      })()] : []).concat(models.map(function (m) { return blobsModel(ctx, m, pickable); }))) : null;
+    const anyChecked = models.some(function (m) { return m.checked; });
+    const out = s.outcome;
     return el("li", { class: "engines-blobs-store" }, [
       el("span", { class: "engines-blobs-path", text: s.path }), el("span", { class: "kit-muted", text: " " + facts }),
+      list,
+      pickable && anyChecked && s.dests && s.dests.length ? blobsDest(ctx, s) : null,
       s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
-      s.note ? el("span", { class: "kit-muted", role: "status", text: blobsSay(ctx, s.note) }) : null]);
+      s.note ? el("span", { class: "kit-muted", role: "status", text: blobsSay(ctx, s.note) }) : null,
+      // The one warning of this row: a checked model in use that no other folder holds. The fix is in the sentence
+      // (uncheck it, or move it), and the checkbox and Move button are right above.
+      s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning"), el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
+      out ? el("div", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
+        out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(out.logRef); } }) : null,
+        out.actions.length ? el("span", { class: "kit-actions" }, out.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
+        out.say ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.say) }) : null]) : null]);
   }
 
   function blobsPart(ctx, b) {

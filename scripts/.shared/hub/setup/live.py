@@ -48,8 +48,13 @@ class SubprocessRunner:
         the refusal has to sit where the process would start.
         """
         _refuse_in_agent_session()
+        from hub.pc_profile import active_store  # noqa: PLC0415 - registry read only when a start is clicked
+
+        # Fix: the started server inherited this process's environment, which can carry a stale OLLAMA_MODELS from
+        # the editor that launched the hub (an old folder). The saved OLLAMA_* values are put in, so Ollama starts on
+        # the folder the owner set, never the old one (which it would otherwise recreate and write to).
         kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                        "stderr": subprocess.DEVNULL, "close_fds": True}
+                        "stderr": subprocess.DEVNULL, "close_fds": True, "env": active_store.live_ollama_env()}
         # Windows: no console window and no tie to this console's Ctrl+C.
         if sys.platform == "win32":
             kwargs["creationflags"] = _DETACHED
