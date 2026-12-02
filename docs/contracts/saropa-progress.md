@@ -87,6 +87,7 @@ exit shows only `all_held` and `writes_refused`. Helper: `hub.causes.report(code
 | `report` | `build` |
 | `bench_run` | `load`, `compare` |
 | `bench_report`, `bench_rescore`, `bench_blind_export` | `read`, `write` |
+| `bench_speed` | `load`, then `speed` (texts done of total); `--report`: `read`, `write` |
 
 A reader accepts step ids it does not know and shows the `label`.
 

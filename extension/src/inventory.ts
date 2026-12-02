@@ -224,6 +224,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
+  // The speed settings card: requests at once against texts per request.
+  control("bench_speed.dry_run", "benchmark"),
+  control("bench_speed.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
+  control("bench_speed.report", "benchmark"),
   control("models.quality_import", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----

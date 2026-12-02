@@ -21,9 +21,11 @@ limits are stated in the refusal. Registry reading is Windows-only
 from __future__ import annotations
 
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 NAME = "OLLAMA_NUM_PARALLEL"
 # Registry places, in the order Windows applies them to a new process
@@ -110,3 +112,36 @@ def queueing_only(slots: int, recorded: dict | None) -> bool:
     """True when a timing row's slot count exceeds the recorded server setting (or the setting is unknown)."""
     value = (recorded or {}).get("value")
     return slots > 1 and (value is None or slots > value)
+
+
+# llama-server states its real slot count when it loads a model.
+_SLOT_LINE = re.compile(r"\bn_slots\s*=\s*(\d+)")
+# Only the end of the server log is read: it grows with every request.
+LOG_TAIL_BYTES = 4 * 1024 * 1024
+
+
+def server_log_path(environ: dict | None = None) -> Path | None:
+    """Ollama's server log on Windows, None where its folder is not known."""
+    base = (os.environ if environ is None else environ).get("LOCALAPPDATA")
+    return Path(base) / "Ollama" / "server.log" if base else None
+
+
+def loaded_slots(path: Path | None = None) -> int | None:
+    """Slot count of the newest model load in the server log, or None when it cannot be read.
+
+    The configured setting is not proof: a server started before the change,
+    or a model Ollama runs with fewer slots, loads with fewer.
+    """
+    path = path or server_log_path()
+    if path is None:
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - LOG_TAIL_BYTES))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        # No log (another install, or no right to read it): the count stays unconfirmed.
+        return None
+    found = _SLOT_LINE.findall(text)
+    return int(found[-1]) if found else None

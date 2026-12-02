@@ -22,6 +22,7 @@ import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, D
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { TabContext, TabController } from "../tab";
+import { SpeedPending, speedConfirm, speedHandle, speedView } from "./benchmarkSpeed";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
 export const DEV_LISTS = {
@@ -255,6 +256,7 @@ function view(ctx: TabContext): object {
     selected: chosenModels(sel).length,
     requests: knownRequests(sel, ctx.dev, data, memory.counted),
     dev: devView(ctx, data, sel),
+    speed: speedView(ctx, data),
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
     result: run ? resultView(ctx, run) : null,
     note: memory.note || null,
@@ -397,6 +399,9 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     controls: [
       { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
       { fn: "bench_run.real", label: "Run Comparison", gate: "model" },
+      { fn: "bench_speed.dry_run", label: "Preview Speed Test", gate: "read" },
+      { fn: "bench_speed.real", label: "Run Speed Test", gate: "model" },
+      { fn: "bench_speed.report", label: "Write Speed Report", gate: "write" },
       { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Again", gate: "write" },
@@ -411,6 +416,10 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
      * card holds the tools that work on the shown results.
      */
     anchor(op) {
+      // The speed settings card holds all of its own buttons.
+      if (op.startsWith("speed")) {
+        return "speed";
+      }
       switch (op) {
         case "compare":
         case "preview":
@@ -435,6 +444,10 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
       const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
       const memory = memoryOf(ctx);
+      if (op.startsWith("speed")) {
+        await speedHandle(op, args, ctx, data, files);
+        return;
+      }
       if (op === "show") {
         memory.run = data.runs.find((r) => r.name === a.value)?.name;
         say(ctx, null);
@@ -500,10 +513,14 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     },
 
     async confirm(_confirmId, ctx) {
-      const pending = ctx.confirmData() as Pending | null;
+      const pending = ctx.confirmData() as Pending | SpeedPending | null;
       const data = dataOf(ctx);
       if (!pending || !data) {
         ctx.refresh();
+        return;
+      }
+      if (pending.kind === "speed" || pending.kind === "speedSheets") {
+        await speedConfirm(pending, ctx, data, files, now);
         return;
       }
       if (pending.kind !== "compare") {

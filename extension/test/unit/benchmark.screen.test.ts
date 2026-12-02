@@ -154,3 +154,35 @@ describe("benchmark screen", () => {
     assert.ok(!note.classList.contains("level-attention"));
   });
 });
+
+describe("benchmark screen, speed settings", () => {
+  const row = (slots: number, batch: number, rate: number) => ({ setting: `slots${slots}-batch${batch}`, slots, batch, strings: 40,
+    strings_per_min: rate, speedup: rate / 100, parked: 1, hard: 0, changed: 2, compared: 39, transient: 0, judged: 0, wrong: null });
+  const speed = (over: object = {}) => ({
+    lists: { slots: { values: ["1", "2", "4"], chosen: ["1", "2", "4"] }, batches: { values: ["1", "4"], chosen: ["1", "4"] } },
+    languages: { values: ["de", "fr"], chosen: "fr" },
+    picks: { size: { values: ["small", "full"], chosen: "small" }, repeats: { values: ["1", "3"], chosen: "1" } },
+    ready: true, note: null, result: null, ...over,
+  });
+  const noIds = (text: string) => assert.ok(!/benchmark\.[a-z_]+\.[A-Za-z]/.test(text), "shows a string id");
+
+  it("draws the choices, and the fix button of a refused slot count", () => {
+    const s = show({ ...fixture("success"), speed: speed({ note: { level: "attention", key: "benchmark.speed.note.slots",
+      params: { count: 270, slots: "4" }, fix: "speedOne" } }) });
+    assert.match(s.screen.textContent, /OLLAMA_NUM_PARALLEL to 4/);
+    assert.ok(s.primaries().length <= 1);
+    s.buttons("Test One Request at a Time")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "speedOne", args: null });
+    noIds(s.screen.textContent);
+  });
+
+  it("says which setting is fastest and what to do next", () => {
+    const s = show({ ...fixture("success"), speed: speed({ result: { name: "n", error: null, errorLog: null, errorRef: null, sheets: false,
+      sheetRef: null, reportRef: "r", locale: "fr", strings: 40, started: "2026-12-02T13:00:00", complete: true,
+      best: "slots1-batch4", rows: [row(1, 1, 100), row(1, 4, 150)] } }) });
+    assert.match(s.screen.textContent, /1 at once, 4 per request, 1\.5 times the speed/);
+    assert.match(s.screen.textContent, /Rate the meaning/);
+    assert.equal(s.buttons("Make Judging Sheets").length >= 1, true);
+    noIds(s.screen.textContent);
+  });
+});

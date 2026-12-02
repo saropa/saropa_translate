@@ -502,6 +502,23 @@ class OllamaClient:
         return fully_resident(self.ps(), model)
 
 
+def chat_body(call: ModelCall, think_off: bool) -> dict:
+    """The /api/chat body of one call: the one shape runs and the speed test (``bench.speed``) send."""
+    body: dict = {"model": call.model, "messages": list(call.messages), "stream": False,
+                  "keep_alive": call.keep_alive, "options": dict(call.options)}
+    # Hybrid thinkers answer with reasoning unless told not to.
+    if think_off:
+        body["think"] = False
+    if call.structured:
+        from hub.prompts.builder import (  # noqa: PLC0415 - one schema definition
+            BATCH_SCHEMA,
+            STRUCTURED_SCHEMA,
+        )
+        # A batch answers with a list, one string with a single field.
+        body["format"] = BATCH_SCHEMA if call.batch else STRUCTURED_SCHEMA
+    return body
+
+
 @dataclass
 class OllamaBackend:
     """The ``Backend`` over ``OllamaClient``: prepare (load and check), complete, finish (unload).
@@ -619,16 +636,7 @@ class OllamaBackend:
 
     def complete(self, call: ModelCall) -> ModelReply:
         """One chat request; connection failures and timeouts are ``Transient``."""
-        body: dict = {"model": call.model, "messages": list(call.messages), "stream": False,
-                      "keep_alive": call.keep_alive, "options": dict(call.options)}
-        if self.think_off:
-            body["think"] = False
-        if call.structured:
-            from hub.prompts.builder import (  # noqa: PLC0415 - one schema definition
-                BATCH_SCHEMA,
-                STRUCTURED_SCHEMA,
-            )
-            body["format"] = BATCH_SCHEMA if call.batch else STRUCTURED_SCHEMA
+        body = chat_body(call, self.think_off)
         try:
             if self.stream:
                 resp = self.client.chat_stream(body, stall_seconds=self.stall_seconds, max_chars=call.max_chars)
