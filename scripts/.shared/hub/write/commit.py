@@ -162,11 +162,15 @@ class _Change:
 
 @dataclass
 class _Run:
-    """State of one run: backups per project and every change in order."""
+    """State of one run: backups and level stores per project and every change in order."""
 
     run_id: str
     backups: dict[str, RunBackup] = field(default_factory=dict)
     changes: list[_Change] = field(default_factory=list)
+    # One level store per project root for the whole run (see _level_store).
+    levels: dict[Path, lv.LevelStore] = field(default_factory=dict)
+    # (project name, resource path, locale, key) -> the value before the run's first change of it.
+    originals: dict[tuple[str, str, str, str], str | None] = field(default_factory=dict)
 
 
 # Open runs by id. A run starts at its first commit_value and ends at end_run.
@@ -235,6 +239,20 @@ def _backup(run: _Run, project: ProjectRef) -> RunBackup:
     return run.backups[project.name]
 
 
+def _level_store(run: _Run, project: ProjectRef) -> lv.LevelStore:
+    """The run's level history of *project*.
+
+    Fix: a new store per value parsed the whole ``levels.jsonl`` every time, so the model waited
+    longer with every string of a run. The kept store still checks the file on every question,
+    so a change by another process is seen.
+    """
+    root = Path(project.root)
+    # Made at the run's first value for this project, reused for the rest of the run.
+    if root not in run.levels:
+        run.levels[root] = lv.LevelStore.for_project(root)
+    return run.levels[root]
+
+
 def _actor_kind(provenance: prov.Provenance) -> str:
     """C12 actor kind of a write: owner, engine or import (the provenance actor)."""
     return provenance.actor
@@ -280,7 +298,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     sid = StringId(resource.path, key, locale)
     protected = ProtectedStore.for_project(project.root)
     known_bad = KnownBadStore.for_project(project.root)
-    levels = lv.LevelStore.for_project(project.root)
+    levels = _level_store(run, project)
     previous = entry.value
     # C12 open point 11: a value the hub never recorded counts as translated.
     initial = "translated" if previous is not None else "missing"
@@ -503,11 +521,9 @@ def _record(project, sid, provenance, value, previous, run_id, protected, levels
 
 def _before_run(run: _Run, project, resource, key, previous):
     """The value before the run: the first change of this key in the run, else *previous*."""
-    for change in run.changes:
-        # The earliest change holds the pre-run value.
-        if change.project.name == project.name and change.resource == resource and change.key == key:
-            return change.before_run
-    return previous
+    # Looked up, not searched in run.changes: walking every change for every value grew with the run.
+    # setdefault keeps the earliest value, which is the pre-run one.
+    return run.originals.setdefault((project.name, resource.path, resource.locale, key), previous)
 
 
 @dataclass(frozen=True)
