@@ -70,7 +70,7 @@
     const toggle = ui.button("", function () {
       theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
       applyTheme(theme, toggle);
-    });
+    }, "secondary");  // a standalone choice, not the forward action: the grey look
     toggle.classList.add("theme-toggle");
     applyTheme(theme, toggle);
     const nav = ui.el("nav", { class: "nav", "aria-label": t("nav.label") }, pages.nav.map(function (name) {

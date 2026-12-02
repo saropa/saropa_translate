@@ -50,6 +50,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Updated
 
+- Buttons now have one shared look per kind on every screen: real actions (Allow Changes, Stop Allowing Changes, Start, Run, the Settings jump buttons, icon-only actions) are the VS Code blue primary button, every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log) is the gray secondary button, only an inline Show details or More toggle is a text-only link in the theme's link color (the link kind no longer renders as a blue button, on the standalone dashboard page too, which now shares one button stylesheet with the screens), and list-like controls (issue rows, filter chips, Translate segments, progress legend keys, group toggles) use VS Code's native list and option colors instead of the blue fill; a test fails if a stylesheet defines another look, a look twice, a button on the wrong class, a Cancel-type button that is not gray, a link that is not an inline toggle, or two blue primary buttons in one button row.
 - Setup > Settings now opens on the open project: a first section titled with the project's folder name holds its Allow Changes or Stop Allowing Changes (refusals under the button; a protected project gets a plain read-only sentence instead of a button), its languages with Open Overview, and its own assistant choices; every app-wide setting now sits in one "App-wide settings" section below, closed by default, whose header shows the worst status inside it and how many sections need attention.
 
 ### Internal

@@ -59,7 +59,7 @@
    * (style guide 7.11); the op asks for a new reports check.
    */
   function recheckButton(ctx) {
-    return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.next.recheck"), kind: "link", busyOnClick: true,
+    return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.next.recheck"), kind: "action", busyOnClick: true,
       onClick: function () { ctx.op("recheckReports"); } }));
   }
 
@@ -77,7 +77,7 @@
     return el("p", { class: "reports-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
       el("span", { text: fixWords ? text + " " + fixWords : text }),
-      n.logRef && ctx ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+      n.logRef && ctx ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.openRef(n.logRef); } }) : null
     ]);
   }
@@ -218,7 +218,7 @@
         step, select, main,
         x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
           onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
-        x.dev ? kit.button({ label: t("reports.dev.all"), kind: "link", busyOnClick: true,
+        x.dev ? kit.button({ label: t("reports.dev.all"), kind: "secondary", busyOnClick: true,
           onClick: function () { ctx.op("exportAll", { format: select.value }); } }) : null
       ]),
       // Export progress, failure and result appear under the buttons that started them.
@@ -227,7 +227,7 @@
       x.note ? note(x.note, words(x.note, where), ctx) : null,
       // The all-projects report always goes to the tool's own folder.
       x.dev && x.allNote ? [note(x.allNote, words(x.allNote, "tool"), ctx),
-        x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "link",
+        x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
     ];
   }
@@ -273,7 +273,7 @@
       g.state === "unknown" ? [el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }), recheckButton(ctx)] : null,
       // "Would block" names its fix: open Problems for the counted texts, or untick a rule above.
       g.state === "blocked" ? [el("p", { class: "kit-muted", text: t("reports.gate.blocked_fix") }),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "link", busyOnClick: false,
+        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "action", busyOnClick: false,
           onClick: function () { goTo(ctx, "problems"); } }))] : null
     ]);
   }
@@ -283,7 +283,7 @@
     const title = f.outcome === "check_failed" ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
     const level = f.outcome ? OUTCOME_LEVELS[f.outcome] : null;
     const web = f.type === "web";
-    const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "link",
+    const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "secondary",
       ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
       onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
     const row = el("li", { class: "reports-row" }, [

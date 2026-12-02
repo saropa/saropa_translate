@@ -3,7 +3,10 @@
  *   - banned words (3.3) in screen strings;
  *   - no pop-up dialog, terminal or output panel (2.5, 2.6);
  *   - no time-estimate wording (6.2);
- *   - raw color values only in dashboard/css/tokens.css (5.1).
+ *   - raw color values only in dashboard/css/tokens.css (5.1);
+ *   - button looks: action buttons are the blue .btn (grey .btn-secondary for non-primary actions, text-only
+ *     .btn-link for inline Show details), list-like controls are the native .pick / .list-btn, one shared rule
+ *     per look, no raw hex (5.2); Cancel/Dismiss/Back-type buttons are secondary; one blue primary per card.
  *
  * Source files older than the screens still use some banned words; they are listed in the allow-list
  * below, which only ever shrinks. Everything else is checked in full, colors in every file.
@@ -250,6 +253,369 @@ describe("raw colors only in tokens.css (style guide 5.1)", () => {
     for (const file of filesUnder(path.join(EXTENSION, "src"), [".ts"])) {
       look(file, code(file));
     }
+    assert.deepEqual(bad, []);
+  });
+});
+
+// ---- button looks (style guide 5.2) --------------------------------------------
+
+/**
+ * ARIA widgets that are not buttons: a tab, a switch and a menu item announce themselves as such, so
+ * they keep their own widget look. Every other <button> carries one of the three base classes below.
+ */
+const WIDGET_ROLES = ["tab", "switch", "menuitem"];
+
+/**
+ * Class names that used to be a second action look; .btn-primary (marker), .btn-secondary (grey) and .btn-link
+ * (text only) are the only kinds beside the blue .btn itself.
+ */
+const BANNED_VARIANTS = /\.(?:btn-(?!(?:primary|secondary|link)(?![\w-]))[\w-]+|icon-btn|[\w-]*ghost[\w-]*)(?![\w-])/;
+
+/**
+ * Layout classes and the ONE base class each must be built on: an action button is the blue .btn, a
+ * toggle-like choice is the native .pick, a list item is the native .list-btn. Their own rules may place
+ * the control (size, gap, alignment) but may not recolor it: no background, color or border declarations.
+ */
+const BASE_OF: Record<string, "btn" | "pick" | "list-btn"> = {
+  "set-jump-button": "btn",
+  "kit-chip": "pick", "translate-segment": "pick", "progress-key": "pick",
+  "is-row": "list-btn", "kit-group-toggle": "list-btn", "kit-filter-remove": "list-btn"
+};
+const BUTTON_LAYOUT_CLASSES = Object.keys(BASE_OF);
+
+/** Declarations that would give a button its own look. */
+const LOOK_DECLARATION = /(?:^|;)\s*(?:background(?:-color)?|color|border(?:-color|-style)?)\s*:/;
+
+/** The fills a .btn rule may use: the primary-button tokens (shared tokens or the VS Code variables behind them). */
+const PRIMARY_FILL = /^var\(--(?:accent|accent-hover|color-accent|vscode-button-background|vscode-button-hoverBackground)\b/;
+/** The fills .btn-secondary may use: the VS Code secondary-button tokens. */
+const SECONDARY_FILL = /^var\(--(?:button2-bg|button2-hover)\b/;
+/** The text color .btn-link may use: the theme's link tokens. */
+const LINK_COLOR = /^var\(--screen-link(?:-active)?\)/;
+/** The fills a native .pick or .list-btn may use: transparent or the list, option and hover tokens, never the button fill. */
+const NATIVE_FILL = /^(?:transparent|var\(--(?:screen-hover|toggle-on-bg|list-active-bg)\b)/;
+
+/** One CSS rule: selector list and declarations (comments already stripped; innermost blocks only). */
+type CssRule = { selectors: string[]; body: string };
+
+/** The rules of a stylesheet text with its comments already removed. */
+function cssRulesOf(text: string): CssRule[] {
+  const rules: CssRule[] = [];
+  for (const found of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    rules.push({ selectors: found[1].split(",").map((s) => s.trim()).filter(Boolean), body: found[2] });
+  }
+  return rules;
+}
+
+/** The last compound selector of one selector ("a .b.c:hover" gives ".b.c:hover"). */
+const lastCompound = (selector: string): string => selector.split(/[\s>+~]+/).filter(Boolean).pop() || "";
+
+/** The background fill a rule body declares, or null. */
+const fillOf = (body: string): string | null => {
+  const fill = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/.exec(body);
+  return fill ? fill[1].trim() : null;
+};
+
+/** Problems of one stylesheet's rules against the button-look rules; empty when it is clean. */
+function buttonCssProblems(file: string, rules: CssRule[]): string[] {
+  const bad: string[] = [];
+  for (const rule of rules) {
+    for (const selector of rule.selectors) {
+      const where = `${file}: ${selector}`;
+      const last = lastCompound(selector);
+      const focusOnly = /:focus/.test(last);
+      // A second action look under any name.
+      if (BANNED_VARIANTS.test(selector)) {
+        bad.push(`${where} is a non-primary button variant`);
+      }
+      // Toolkit buttons and form-style buttons bring their own look.
+      if (/vscode-button|input\[type=["']?(?:button|submit)|\[role=["']?button/.test(selector)) {
+        bad.push(`${where} styles a button other than the shared classes`);
+      }
+      // A bare <button> rule that recolors (a focus ring carries no fill and is fine).
+      if (/^button(?![\w-])/.test(last) && !focusOnly && LOOK_DECLARATION.test(rule.body)) {
+        bad.push(`${where} gives every <button> its own look`);
+      }
+      // A layout class may not recolor its base class.
+      if (BUTTON_LAYOUT_CLASSES.some((c) => new RegExp(`\\.${c}(?![\\w-])(?::[\\w-]+)*$`).test(last))
+        && !focusOnly && LOOK_DECLARATION.test(rule.body)) {
+        bad.push(`${where} recolors its base class (layout only)`);
+      }
+      const fill = fillOf(rule.body);
+      // The .btn itself may only be filled from the primary button tokens.
+      if (/^\.btn(?::[\w-]+)*$/.test(last) && !/:disabled/.test(last) && fill && !PRIMARY_FILL.test(fill)) {
+        bad.push(`${where} fills a button with ${fill}, not the primary tokens`);
+      }
+      // The one grey look uses the secondary tokens only.
+      if (/^\.btn-secondary(?::[\w-]+)*$/.test(last) && fill && !SECONDARY_FILL.test(fill)) {
+        bad.push(`${where} fills the secondary button with ${fill}, not the secondary tokens`);
+      }
+      // The link look is text only: transparent fill, and the theme's link color for its text.
+      if (/^\.btn-link(?::[\w-]+)*$/.test(last)) {
+        if (fill && fill !== "transparent") {
+          bad.push(`${where} fills a link button with ${fill}; a link is text only`);
+        }
+        const color = /(?:^|;)\s*color\s*:\s*([^;]+)/.exec(rule.body);
+        if (color && !LINK_COLOR.test(color[1].trim())) {
+          bad.push(`${where} colors a link button ${color[1].trim()}, not the link tokens`);
+        }
+      }
+      // The native looks never take the blue button fill.
+      if (/^\.(?:pick|list-btn)(?:\.[\w-]+|:[\w-]+(?:\([^)]*\))?)*$/.test(last) && fill && !NATIVE_FILL.test(fill)) {
+        bad.push(`${where} fills a native control with ${fill}, not a list or option token`);
+      }
+    }
+  }
+  return bad;
+}
+
+/** True when the class attribute text of a call carries `cls` as a whole token. */
+const hasToken = (props: string, cls: string): boolean => new RegExp(`(?:^|["\\s])${cls}(?=["\\s])`).test(props);
+
+/** Every button-building spot of one script or page text that is not a shared class; empty when clean. */
+function buttonMarkupProblems(name: string, text: string): string[] {
+  const bad: string[] = [];
+  // el("button", { ... }) in the screens and the legacy dashboard.
+  for (const call of text.matchAll(/el\(\s*"button"\s*,\s*\{([^}]*)/g)) {
+    const props = call[1];
+    const role = /role\s*:\s*"([a-z]+)"/.exec(props);
+    if (role && WIDGET_ROLES.includes(role[1])) { continue; }
+    if (role) {
+      bad.push(`${name}: a <button> with role ${role[1]}, which is not a widget role`);
+      continue;
+    }
+    if (!/class\s*:\s*(?:(?:kit\.)?names\(\s*)?"(?:btn|pick|list-btn)[\s"]/.test(props)) {
+      bad.push(`${name}: a <button> without a shared base class (btn, pick or list-btn): ${props.slice(0, 70).trim()}`);
+    }
+    // A layout class must sit on its own base: a chip on .pick, a row on .list-btn, a jump button on .btn.
+    for (const [layout, base] of Object.entries(BASE_OF)) {
+      if (hasToken(props, layout) && !hasToken(props, base)) {
+        bad.push(`${name}: .${layout} must be built on .${base}`);
+      }
+    }
+    // Action and native looks never mix on one element.
+    if (hasToken(props, "btn") && (hasToken(props, "pick") || hasToken(props, "list-btn"))) {
+      bad.push(`${name}: a <button> mixes the blue .btn with a native look`);
+    }
+    if (/\bstyle\s*:/.test(props)) { bad.push(`${name}: an inline-styled <button>`); }
+  }
+  // A button chosen through a variable (the ring) is the chrome-free ring, never a .btn.
+  for (const ring of text.matchAll(/el\(tag,\s*\{([^}]*)/g)) {
+    if (/"button"/.test(ring[1]) && (!/"kit-ring"/.test(ring[1]) || hasToken(ring[1], "btn"))) {
+      bad.push(`${name}: a button chosen by variable must be the chrome-free .kit-ring`);
+    }
+  }
+  // Markup strings, role=button, input buttons, toolkit elements and the old variant class names.
+  for (const tag of text.matchAll(/<button\b([^>]*)>/g)) {
+    if (!/class\s*=\s*["'][^"']*\b(?:btn|pick|list-btn)\b/.test(tag[1]) && !WIDGET_ROLES.some((r) => tag[1].includes(`role="${r}"`))) {
+      bad.push(`${name}: a <button> in markup without a shared base class`);
+    }
+    if (/\bstyle\s*=/.test(tag[1])) { bad.push(`${name}: an inline-styled <button> in markup`); }
+  }
+  if (/role\s*[:=]\s*\\?["']button\\?["']/.test(text)) { bad.push(`${name}: role=button (use a <button class="btn">)`); }
+  if (/<input\b[^>]*type\s*=\s*["'](?:button|submit)["']/.test(text)) { bad.push(`${name}: an input button`); }
+  if (/<vscode-button|webview-ui-toolkit/.test(text)) { bad.push(`${name}: a webview-ui-toolkit button`); }
+  if (/["'](?:icon-btn|btn-danger|btn-ghost)["' ]/.test(text)) {
+    bad.push(`${name}: names a removed button variant class`);
+  }
+  return bad;
+}
+
+describe("button looks (style guide 5.2)", () => {
+  it("the CSS matcher catches a second look, and passes the shared ones", () => {
+    const check = (css: string) => buttonCssProblems("x.css", cssRulesOf(css));
+    assert.ok(check(".icon-btn { width: 22px; }").length > 0);
+    assert.ok(check("button { background: grey; }").length > 0);
+    assert.ok(check(".is-row { background: red; }").length > 0);
+    assert.ok(check(".kit-chip { border: 1px solid; }").length > 0);
+    assert.ok(check(".btn { background: var(--screen-hover); }").length > 0);
+    assert.ok(check(".btn-secondary { background: var(--accent); }").length > 0);
+    // A link button with a fill or a non-link text color is a second blue/grey button, not a link.
+    assert.ok(check(".btn-link { background: var(--accent); }").length > 0);
+    assert.ok(check(".btn-link { color: var(--accent-fg); }").length > 0);
+    assert.deepEqual(check(".btn-link { background: transparent; color: var(--screen-link); } .btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); }"), []);
+    assert.ok(check(".pick.is-on { background: var(--accent); }").length > 0);
+    assert.ok(check(".list-btn { background: var(--accent-hover); }").length > 0);
+    assert.deepEqual(check(".btn { background: var(--accent); } .btn:hover:enabled { background: var(--accent-hover); } .is-row { width: 100%; }"), []);
+    assert.deepEqual(check(".btn-secondary { background: var(--button2-bg); } .btn-secondary:hover:enabled { background: var(--button2-hover); }"), []);
+    assert.deepEqual(check(".pick { background: transparent; } .pick.is-on { background: var(--toggle-on-bg); } .list-btn.is-picked { background: var(--list-active-bg); }"), []);
+    assert.deepEqual(check(".btn-primary { } :is(button, input):focus-visible { outline-offset: 2px; }"), []);
+  });
+
+  it("the markup matcher catches an unstyled or mixed button, and passes the shared ones", () => {
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "chip" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", role: "button" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", '<button class="x">a</button>').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn", style: "x" })').length > 0);
+    // A chip on the blue button, a row on the pick look, and a mix are all wrong.
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn kit-chip" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("pick", "is-row") })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn pick" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "list-btn set-jump-button" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el(tag, { class: names("kit-ring", s.onClick && "btn"), type: "button" }, "button")').length > 0);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: "pick kit-chip", dataset: {} })'), []);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: kit.names("list-btn", "is-row") })'), []);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn set-jump-button" })'), []);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("btn", "is-icon") })'), []);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", role: "tab", class: "screen-tab" })'), []);
+  });
+
+  it("no stylesheet defines a button look other than .btn, .btn-secondary, .pick and .list-btn", () => {
+    const files = filesUnder(path.join(DASHBOARD, "css"), [".css"]);
+    assert.ok(files.length > 0, "stylesheets found");
+    const bad = files.flatMap((file) => buttonCssProblems(rel(file), cssRulesOf(markup(file))));
+    assert.deepEqual(bad, []);
+  });
+
+  it("each secondary and native look has exactly one shared rule across all stylesheets", () => {
+    const rules = filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
+    // The base rule of a look: its class alone as a selector, declaring a fill or a border.
+    for (const cls of [".btn-secondary", ".btn-link", ".pick", ".list-btn"]) {
+      const bases = rules.filter((r) => r.selectors.includes(cls) && /(?:^|;)\s*(?:background|border)\s*:/.test(r.body));
+      assert.equal(bases.length, 1, `${cls} base rules`);
+    }
+  });
+
+  it("the clickable ring has no button chrome", () => {
+    const rules = filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
+    const ring = rules.filter((r) => r.selectors.some((s) => /^\.kit-ring(?:\.is-button)?(?::[\w-]+)*$/.test(s)));
+    assert.ok(ring.length > 0, "ring rules found");
+    // Transparent only; a hover or fill would make it a button look.
+    for (const r of ring) {
+      const fill = fillOf(r.body);
+      assert.ok(!fill || fill === "transparent", `ring fill ${fill}`);
+    }
+    assert.ok(!ring.some((r) => r.selectors.some((s) => /:hover/.test(s))), "ring has no hover chrome");
+  });
+
+  it("kit.button maps kind secondary to .btn-secondary and primary to .btn-primary", () => {
+    const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
+    assert.ok(/kind === "primary" && "btn-primary"/.test(kit));
+    assert.ok(/kind === "secondary" && "btn-secondary"/.test(kit));
+    // The link kind is the text-only look, never a blue button (it used to render as one by accident).
+    assert.ok(/kind === "link" && "btn-link"/.test(kit));
+  });
+
+  it("the link look is text only: transparent, link-colored, no fill anywhere", () => {
+    const rules = filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
+    const link = rules.filter((r) => r.selectors.includes(".btn-link"));
+    assert.ok(link.length > 0, "a .btn-link rule exists");
+    const base = link.find((r) => fillOf(r.body));
+    assert.equal(fillOf(base ? base.body : ""), "transparent");
+    assert.ok(base && /(?:^|;)\s*color\s*:\s*var\(--screen-link\)/.test(base.body), "link text uses the link token");
+  });
+
+  it("the standalone page and the screens load the one shared button stylesheet", () => {
+    for (const page of ["index.html", "screens.html"]) {
+      assert.ok(/href="css\/buttons\.css"/.test(fs.readFileSync(path.join(DASHBOARD, page), "utf8")), page);
+    }
+    // No other sheet restates the blue .btn fill: buttons.css is the one copy (layout-only .btn rules are fine).
+    const fills = filesUnder(path.join(DASHBOARD, "css"), [".css"]).filter((file) => path.basename(file) !== "buttons.css")
+      .flatMap((file) => cssRulesOf(markup(file)).filter((r) => r.selectors.some((x) => /(?:^|[\s>])\.btn(?::[\w-]+)*$/.test(x)) && fillOf(r.body))
+        .map(() => rel(file)));
+    assert.deepEqual(fills, []);
+  });
+
+  /** The balanced text from an opening bracket at `start` to its match; "" when unbalanced. */
+  const balanced = (text: string, start: number): string => {
+    const pairs: Record<string, string> = { "{": "}", "[": "]", "(": ")" };
+    const stack: string[] = [];
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (pairs[c]) { stack.push(pairs[c]); }
+      else if (stack.length && c === stack[stack.length - 1]) {
+        stack.pop();
+        if (!stack.length) { return text.slice(start, i + 1); }
+      }
+    }
+    return "";
+  };
+
+  /** Every kit.button({...}) call of a script: its label key (when literal) and its kind (null = default secondary). */
+  const kitButtons = (text: string): { key: string | null; kind: string | null; call: string }[] =>
+    [...text.matchAll(/\bbutton\(\{/g)].map((m) => {
+      const call = balanced(text, m.index! + m[0].length - 1);
+      // The label's own text keys: a ternary label (show or hide) names two, so all of them are joined.
+      const labelPart = /\blabel:([\s\S]*?)(?:,\s*\n?\s*(?:kind|busyOnClick|onClick|icon|title|ariaLabel|disabled)\s*:|$)/.exec(call);
+      const keys = labelPart ? [...labelPart[1].matchAll(/\btp?\(\s*(?:[^"()]*\?\s*)?"([^"]+)"(?:\s*:\s*"([^"]+)")?/g)].flatMap((k) => [k[1], k[2]]).filter(Boolean) : [];
+      const kind = /\bkind:\s*"(\w+)"/.exec(call);
+      return { key: keys.length ? keys.join(" ") : null, kind: kind ? kind[1] : null, call };
+    });
+
+  /** Label keys of the choices that decline, close or go back: always the grey secondary, never blue or a link. */
+  const DECLINE_KEY = /(?:^|[._\s])(?:cancel|dismiss|back|skip|not_now|keep)(?:$|[._\s])/;
+  /** Label keys that may be a text-only link: an inline show/hide, more/fewer or "learn more" style toggle. */
+  const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review)/;
+
+  const screenScripts = () => [path.join(DASHBOARD, "js", "screens", "kit.js"),
+    ...filesUnder(path.join(DASHBOARD, "js", "screens", "tabs"), [".js"])];
+
+  it("Cancel, Dismiss, Back, Skip and Keep buttons are secondary (grey), never blue or a link", () => {
+    const bad: string[] = [];
+    for (const file of screenScripts()) {
+      for (const b of kitButtons(code(file))) {
+        if (b.key && DECLINE_KEY.test(b.key) && b.kind && b.kind !== "secondary") {
+          bad.push(`${rel(file)}: ${b.key} is kind ${b.kind}`);
+        }
+      }
+    }
+    // The standalone page's ui.button(label, onClick, kind): a decline label needs "secondary" as the kind.
+    for (const file of [path.join(DASHBOARD, "js", "pages.js"), path.join(DASHBOARD, "js", "app.js")]) {
+      const text = code(file);
+      for (const m of text.matchAll(/\bui\.button\(\s*t\("([^"]+)"/g)) {
+        const call = balanced(text, text.indexOf("(", m.index!));
+        if (DECLINE_KEY.test(m[1]) && !/,\s*"secondary"\s*\)$/.test(call)) {
+          bad.push(`${rel(file)}: ${m[1]} is not secondary`);
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  it("the decline matcher sees a bad kind and passes a good one", () => {
+    const find = (src: string) => kitButtons(src).filter((b) => b.key && DECLINE_KEY.test(b.key) && b.kind && b.kind !== "secondary");
+    assert.equal(find('kit.button({ label: t("x.cancel"), kind: "link" })').length, 1);
+    assert.equal(find('kit.button({ label: t("x.dismiss"), kind: "primary" })').length, 1);
+    assert.equal(find('kit.button({ label: t("x.cancel"), kind: "secondary" })').length, 0);
+    assert.equal(find('kit.button({ label: t("x.cancel") })').length, 0);
+  });
+
+  it("a link-kind button is an inline show/hide or more/fewer toggle, not a standalone choice", () => {
+    const bad: string[] = [];
+    for (const file of screenScripts()) {
+      for (const b of kitButtons(code(file))) {
+        if (b.kind === "link" && !(b.key && LINK_KEY.test(b.key))) {
+          bad.push(`${rel(file)}: ${b.key || "(computed label)"} is a link but not an inline toggle`);
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  it("at most one blue primary button in one button row (card)", () => {
+    const bad: string[] = [];
+    const primaries = (call: string) => (call.match(/kind:\s*"primary"|\bkit\.primary\(|,\s*"primary"\s*\)/g) || []).length;
+    for (const file of [...screenScripts(), path.join(DASHBOARD, "js", "pages.js")]) {
+      const text = code(file);
+      // A button row is the el("div", { class: "kit-actions" | "actions" }, [...]) call that holds the buttons.
+      for (const m of text.matchAll(/el\(\s*"div"\s*,\s*\{\s*class:\s*"(?:kit-actions|actions)"/g)) {
+        const call = balanced(text, text.lastIndexOf("(", m.index! + 4));
+        if (primaries(call) > 1) {
+          bad.push(`${rel(file)}: a button row has ${primaries(call)} primary buttons`);
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  it("every <button>, role=button, input button and toolkit button in a screen or page uses a shared base class", () => {
+    const files = [
+      ...filesUnder(path.join(DASHBOARD, "js"), [".js"]),
+      ...filesUnder(DASHBOARD, [".html"]),
+      ...filesUnder(path.join(EXTENSION, "src"), [".ts"])
+    ];
+    assert.ok(files.length > 0, "sources found");
+    const bad = files.flatMap((file) => buttonMarkupProblems(rel(file), file.endsWith(".html") ? markup(file) : code(file)));
     assert.deepEqual(bad, []);
   });
 });

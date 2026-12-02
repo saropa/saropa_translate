@@ -282,62 +282,60 @@ body.vscode-high-contrast .kit-bar {
 
 /* ------------------------------------------------------------------ buttons */
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  box-sizing: border-box;
-  min-height: 26px;
-  padding: 4px 14px;
-  border: 1px solid var(--accent-border);
-  border-radius: 2px;
-  background: var(--button2-bg);
-  color: var(--button2-fg);
-  font: inherit;
-  line-height: 16px;
-  cursor: pointer;
-  transition: background-color 150ms ease-out;
-}
-.btn:hover:enabled { background: var(--button2-hover); }
-.btn-primary {
-  background: var(--accent);
-  color: var(--accent-fg);
-}
-.btn-primary:hover:enabled { background: var(--accent-hover); }
-/* A tertiary action: a text link that is still a real button for the keyboard. */
-.btn-link {
-  min-height: 0;
-  padding: 0 2px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--screen-link);
-}
-.btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
-.btn:disabled { opacity: 0.4; cursor: default; }
+/* The three looks (.btn blue, .btn-secondary grey, .btn-link text) are ONE shared copy in css/buttons.css, loaded
+   by this page and the standalone dashboard alike (style guide 5.2). Only screen modifiers stay below. */
+/* Focus ring comes from the shared :focus-visible rule above (--screen-focus = focusBorder). */
 /* A busy button keeps full strength (it is working, not off) and shows its spinner. */
 .btn.is-busy { opacity: 1; cursor: progress; }
+.btn.is-icon.is-busy .codicon { animation: kit-spin 1s linear infinite; }
 .btn .codicon { flex: none; }
 /* A press shows at once (style guide 7.9), before the extension answers. */
 .btn:active:enabled { transform: translateY(1px); }
+/* Size modifier, not a look: an icon-only ACTION button is the blue button shrunk to its icon (its label
+   is the aria-label and the tooltip). */
+.btn.is-icon { min-width: 26px; padding: 4px; }
 
-/* A quiet toolbar icon button, as in VS Code's view titles. */
-.icon-btn {
+/* ONE native look for toggle-like choices (filter chip, Translate segment, progress legend key): VS Code's
+   input-option look. Off is transparent with the input border; on (aria-pressed / .is-on) uses the
+   inputOption active tokens, so the choice is not a blue action button. Not a .btn on purpose. */
+.pick {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
   background: transparent;
   color: var(--screen-fg);
+  font: inherit;
   cursor: pointer;
-  transition: background-color 150ms ease-out;
 }
-.icon-btn:hover { background: var(--screen-hover); }
-.icon-btn.is-busy .codicon { animation: kit-spin 1s linear infinite; }
+/* The on state keeps its fill on hover (a hover must not make a pressed choice look off). */
+.pick:not(.is-on):hover:enabled { background: var(--screen-hover); }
+.pick.is-on { background: var(--toggle-on-bg); border-color: var(--toggle-on-border); color: var(--toggle-on-fg); }
+.pick:disabled { opacity: 0.4; cursor: default; }
+
+/* ONE native look for list-like controls (issue row, group disclosure toggle, filter remove x): a
+   transparent list item with VS Code's list hover and selection tokens. Not a .btn on purpose. */
+.list-btn {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 22px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.list-btn:hover:enabled { background: var(--screen-hover); }
+.list-btn.is-picked { background: var(--list-active-bg); color: var(--list-active-fg); }
+/* List items show VS Code's focus border inside the row, as its trees do. */
+.list-btn:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 
 .kit-actions {
   display: flex;
@@ -706,28 +704,8 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   flex-wrap: wrap;
   gap: 8px;
 }
-.kit-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  padding: 2px 10px;
-  border: 1px solid var(--screen-border);
-  border-radius: 13px;
-  background: transparent;
-  color: var(--screen-fg);
-  font: inherit;
-  cursor: pointer;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out;
-}
-.kit-chip:hover { background: var(--screen-hover); }
-.kit-chip.is-on {
-  border-color: var(--screen-focus);
-  background: var(--screen-selected);
-  font-weight: 600;
-}
-.kit-chip .kit-count { color: var(--screen-muted); }
-.kit-chip.is-on .kit-count { color: var(--screen-fg); }
+/* Chip look is the shared .pick (native toggle); the count text only softens inside it. */
+.kit-chip .kit-count { color: inherit; opacity: 0.85; }
 .kit-filter {
   display: inline-flex;
   align-items: center;
@@ -738,20 +716,8 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   transition: opacity 200ms ease-in;
 }
 .kit-filter.is-leaving { opacity: 0; }
-.kit-filter-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  color: var(--screen-fg);
-  cursor: pointer;
-}
-.kit-filter-remove:hover { background: var(--screen-hover); }
+/* The remove x of a filter is a .list-btn (native); only its size is trimmed to fit the filter. */
+.kit-filter-remove { justify-content: center; min-width: 20px; min-height: 20px; padding: 0; }
 
 /* ------------------------------------------------------------------ grouped list */
 
@@ -764,18 +730,8 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   gap: 4px 8px;
   padding: 4px 0;
 }
-.kit-group-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--screen-fg);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
+/* The disclosure toggle is a .list-btn (native tree twistie look); only its gap and weight are set here. */
+.kit-group-toggle { gap: 4px; font-weight: 600; }
 .kit-chevron { transition: transform 150ms ease-out; }
 .kit-group.is-collapsed .kit-chevron { transform: rotate(-90deg); }
 .kit-group-head .kit-count {
@@ -846,14 +802,12 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  background: transparent;
-  color: var(--screen-fg);
   font: inherit;
 }
+/* The ring, clickable or not, has no button chrome: transparent, no edge. A clickable one only gets a
+   pointer and the native focus ring (shared :focus-visible rule); it was wrongly given the blue button look. */
+.kit-ring { border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--screen-fg); }
 .kit-ring.is-button { cursor: pointer; }
-.kit-ring.is-button:hover { background: var(--screen-hover); }
 .kit-ring-graphic { position: relative; display: block; width: 96px; height: 96px; }
 .kit-ring-svg { display: block; width: 100%; height: 100%; }
 .kit-ring-track, .kit-ring-arc { fill: none; stroke-width: 10; }
@@ -906,8 +860,8 @@ body.vscode-reduce-motion *::after {
 /* ------------------------------------------------------------------ high contrast */
 
 /* Every control keeps an edge, and hover shows VS Code's dashed outline. */
-body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .kit-ring.is-button) { border-color: var(--screen-contrast); }
-body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .screen-tab, .kit-ring.is-button):hover {
+body.vscode-high-contrast :is(.btn, .pick) { border-color: var(--screen-contrast); }
+body.vscode-high-contrast :is(.btn, .pick, .list-btn, .screen-tab):hover {
   outline: 1px dashed var(--screen-contrast-active);
   outline-offset: -1px;
 }
@@ -1039,7 +993,6 @@ html:not(.codicons-ready) .codicon-ellipsis::before { content: "..."; line-heigh
 .translate-tab, .translate-body, .translate-card, .pr-tab, .pr-body, .review-top, .kit-card, .kit-failed {
   grid-template-columns: minmax(0, 1fr);
 }
-.btn { max-width: 100%; }
 .kit-log > * { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   /* Fix: at 380 px a row's status badge held its own column and squeezed the texts to half the width;
@@ -1064,7 +1017,7 @@ body.vscode-high-contrast :is(.kit-filter, .pr-tag, .kit-group-head .kit-count, 
   outline-offset: -1px;
 }
 /* Fix: the shared edge rule above outranked the pressed chip's border, so it looked like the rest. */
-body.vscode-high-contrast .kit-chip.is-on {
+body.vscode-high-contrast :is(.pick.is-on, .list-btn.is-picked) {
   outline: 2px solid var(--screen-contrast-active);
   outline-offset: 1px;
 }
@@ -1078,7 +1031,7 @@ body.vscode-high-contrast .kit-row:hover {
   outline-offset: -1px;
 }
 /* The keyboard's focus ring stays on top of those outlines. */
-body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .screen-tab):focus-visible {
+body.vscode-high-contrast :is(.btn, .pick, .list-btn, .screen-tab):focus-visible {
   outline: 2px solid var(--screen-focus);
   outline-offset: 1px;
 }

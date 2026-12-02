@@ -231,7 +231,7 @@
       ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
         el("span", { class: "translate-grow", text: state.approvalError }),
         // A failed approval change keeps its log reachable (the run bar is gone by now).
-        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
@@ -635,7 +635,7 @@
   function segments(s, items) {
     return el("div", { class: "translate-segments", role: "group", "aria-label": s.label }, items.map(function (item) {
       const pressed = item[0] === s.value;
-      const button = el("button", { type: "button", class: "translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
+      const button = el("button", { type: "button", class: "pick translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
         text: item[1] });
       button.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
       button.addEventListener("click", function () {
@@ -712,6 +712,7 @@
   function setPrimary(node, on) {
     if (!node) { return; }
     node.classList.toggle("btn-primary", on);
+    // Not the primary now: the grey secondary look (restored; the prior pass had dropped it).
     node.classList.toggle("btn-secondary", !on);
   }
 

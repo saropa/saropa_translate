@@ -115,7 +115,7 @@
     const box = el("div", { class: "ov-result", role: "status" }, [
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "ov-result-text", text: result.line }),
-      result.ref ? kit.button({ label: t("overview.result.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
+      result.ref ? kit.button({ label: t("overview.result.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(result.ref); } }) : null,
       kit.iconButton("close", t("overview.result.dismiss"), function () {
         // The line fades at once, so the click is seen before the extension answers.
@@ -363,6 +363,7 @@
       const link = h.action.querySelectorAll("button")[0];
       if (link) {
         link.classList.toggle("btn-primary", state.approval !== "needed");
+        // Grey while Allow Changes is the tab's blue action (restored; the prior pass had dropped it).
         link.classList.toggle("btn-secondary", state.approval === "needed");
       }
       h.approval.replaceChildren();
@@ -731,7 +732,7 @@
         // Allow Changes replaces the write button while the project may not be written; read-only has neither.
         allow || (readOnly ? null : kit.button({ label: t("overview.manifest_text.write"), icon: "save",
           onClick: function () { ctx.op("writeManifestText", null); } })),
-        kit.button({ label: t("overview.manifest_text.cancel"), kind: "link", busyOnClick: false,
+        kit.button({ label: t("overview.manifest_text.cancel"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("cancelManifestText", null); } })]));
       if (readOnly) { parts.push(el("p", { class: "kit-muted", text: t("overview.manifest_text.read_only") })); }
     }
@@ -972,7 +973,7 @@
       } });
       // Nothing new means nothing to write; the counts above say why.
       go.disabled = saving || result.fresh === 0;
-      const cancel = kit.button({ label: t("overview.settings.preview.cancel"), kind: "link", busyOnClick: false, onClick: function () {
+      const cancel = kit.button({ label: t("overview.settings.preview.cancel"), kind: "secondary", busyOnClick: false, onClick: function () {
         // The draft in the paste box is kept so it can be edited; an imported file is simply dropped.
         ui.previewText = "";
         renderPreview();
@@ -1091,7 +1092,7 @@
         // beside it (UI guide 7.11). No tick can overwrite it; only Replace with ticks clears it.
         const custom = item.custom ? el("div", { class: "set-row ov-variety-custom" }, [
           el("span", { class: "kit-muted", text: t("overview.settings.custom_value", { value: item.custom }) }),
-          kit.button({ label: t("overview.settings.custom_replace"), busyOnClick: false, kind: "link",
+          kit.button({ label: t("overview.settings.custom_replace"), busyOnClick: false, kind: "secondary",
             onClick: function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, replace: true }); } })]) : null;
         return el("div", { class: "ov-variety", role: "group", "aria-label": item.name }, [
           el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })]),

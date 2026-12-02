@@ -284,7 +284,7 @@ describe("overview screen", () => {
     assert.ok(line.textContent.includes("German: done."));
     line.findAll((el) => el.tagName === "button" && el.textContent.includes("Open Log"))[0].click();
     assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref-1" });
-    one(line, "icon-btn").click();
+    one(line, "is-icon").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "dismiss", args: { target: "lang:de" } });
   });
 

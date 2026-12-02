@@ -1,0 +1,51 @@
+/*
+ * The ONE copy of the three button looks (style guide 5.2), loaded by BOTH pages: the screens
+ * (screens.html) and the standalone dashboard (index.html). Colors are tokens only (tokens.css), which
+ * resolve to the VS Code button variables inside VS Code and to the page palette outside it.
+ *
+ *   .btn            blue primary: the one action that moves the task forward (Save, Run, Install, Allow Changes).
+ *                   .btn-primary is a marker class only (the screens host counts it per tab); it has no rules.
+ *   .btn-secondary  grey: every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log).
+ *   .btn-link       text only, no fill and no edge, the theme's link color: an inline Show details / Learn more.
+ *
+ * style.guards.test.ts fails on a fourth look, a second rule for one look, or a raw color.
+ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 4px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+.btn:hover:enabled { background: var(--accent-hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Declared after .btn so each wins at equal specificity. */
+.btn-secondary { background: var(--button2-bg); color: var(--button2-fg); }
+.btn-secondary:hover:enabled { background: var(--button2-hover); }
+
+/* A true link look: text only. Padding and height are dropped so it sits inline in a sentence; hover
+   underlines, as VS Code's own links do. The edge is transparent (not removed) so a focus ring and the
+   high contrast edge keep working. */
+.btn-link {
+  min-height: 0;
+  padding: 0 2px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--screen-link);
+}
+.btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
+/* High contrast gives every .btn an edge; a link stays text only. */
+body.vscode-high-contrast .btn.btn-link { border-color: transparent; }

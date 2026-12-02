@@ -75,28 +75,9 @@
   gap: 4px 8px;
 }
 
-.progress-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  color: var(--color-text);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 2px;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-
-.progress-key[aria-pressed="false"] {
-  color: var(--color-muted);
-  border-style: dashed;
-}
-
-.progress-key:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+/* A legend key is a .pick (native toggle look, style guide 5.2); a shown language is .is-on. Only its
+   gap and padding are set here. */
+.progress-key { gap: 4px; padding: 2px 8px; }
 
 .progress-block :focus-visible {
   outline: 2px solid var(--color-focus);

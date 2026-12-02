@@ -155,7 +155,7 @@
       missing.length ? el("div", { class: "bench-missing" }, [
         el("p", {}, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
           el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]),
-        kit.button({ label: t("benchmark.model.install"), kind: "link",
+        kit.button({ label: t("benchmark.model.install"), kind: "action", busyOnClick: false,
           onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } })]) : null,
       // No level on the header: the line above is the single warning and holds the fix (one warning level).
       fold("models", t("benchmark.models.change"), [list, tags], { count: chosen.length })]);
@@ -346,7 +346,7 @@
       run.hidden = Boolean(state.confirm);
       // The key lets redraw() put the keyboard back on this button after the card is rebuilt.
       run.dataset.key = "run";
-      const preview = kit.button({ label: t("benchmark.action.preview"), kind: "link", disabled: locked || !state.selected,
+      const preview = kit.button({ label: t("benchmark.action.preview"), kind: "secondary", busyOnClick: false, disabled: locked || !state.selected,
         onClick: function () { ctx.op("preview"); } });
       preview.dataset.key = "preview";
       return [
@@ -372,7 +372,7 @@
       return button;
     };
     const open = function (ref, key) {
-      return ref ? kit.button({ label: t(key), kind: "link", onClick: function () { ctx.openRef(ref); } }) : null;
+      return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
     };
     return [
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
@@ -415,7 +415,7 @@
         // NOT filled in, and filled-in sheets the report has not read yet look the same as empty ones.
         // The screen cannot tell those apart, so one sentence covers both and both buttons are offered.
         line = "next.fill";
-        controls = [result.sheetRef ? kit.button({ label: t("benchmark.open.sheet"), kind: "link",
+        controls = [result.sheetRef ? kit.button({ label: t("benchmark.open.sheet"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(result.sheetRef); } }) : null, act("report")];
       }
     }
