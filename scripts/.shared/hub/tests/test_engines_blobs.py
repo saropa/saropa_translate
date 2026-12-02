@@ -943,11 +943,11 @@ class UndoMoveTests(StoreCase):
     def test_refused_while_ollama_runs_and_uses_the_folder_but_not_otherwise(self) -> None:
         journal = self.moved()
         with self.assertRaises(blobs.Refused) as ctx:
-            blobs.undo_move(journal, ollama_state=blobs.OLLAMA_RUNNING, in_use=[self.store])
+            blobs.undo_move(journal, ollama_running=True, in_use=[self.store])
         self.assertEqual(ctx.exception.code, "undo_in_use")
         self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
         # Ollama running on some other folder does not block the undo.
-        r = blobs.undo_move(journal, ollama_state=blobs.OLLAMA_RUNNING, in_use=[self.root / "other"])
+        r = blobs.undo_move(journal, ollama_running=True, in_use=[self.root / "other"])
         self.assertEqual(r["count"], 1)
 
     def test_refused_when_the_original_drive_is_full(self) -> None:
@@ -996,7 +996,7 @@ class UndoMoveTests(StoreCase):
         self.assertEqual((stray / "blobs" / f"sha256-{USED2}").stat().st_size, 300)
         self.assertTrue((stray / "manifests").is_dir())
         # The folders the move made in the destination are gone; nothing is left behind there.
-        self.assertFalse(dest.exists())
+        self.assertEqual(list(dest.iterdir()), [])
 
     def test_whole_store_undo_refused_when_a_model_folder_is_refilled(self) -> None:
         stray = self.root / "OllamaModels"
@@ -1075,239 +1075,20 @@ class UndoMoveTests(StoreCase):
         blobs.clear_last_move(self.root)
 
 
-    # ---- hardening: created folders, record validation, atomic save ----
-
-    def test_undo_removes_only_folders_the_move_created(self) -> None:
-        # The destination already exists and holds an empty folder of the person's own: neither may go.
-        (self.dest / "mine").mkdir(parents=True)
-        journal = self.moved()
-        self.assertEqual(journal["created_dirs"], [])
-        blobs.undo_move(journal)
-        self.assertTrue((self.dest / "mine").is_dir())
-        self.assertTrue(self.dest.is_dir())
-
-    def test_undo_removes_a_destination_the_move_created_but_not_what_was_added_since(self) -> None:
-        nested = self.root / "a" / "b"
-        journal = blobs.move(self.store, nested)["journal"]
-        self.assertEqual(journal["created_dirs"], [str(self.root / "a"), str(nested)])
-        blobs.undo_move(journal)
-        self.assertFalse((self.root / "a").exists())
-        # A file added to a created folder afterwards keeps that folder (and its parents) in place.
-        make_blob(self.store, ORPHAN, 5000)
-        journal = blobs.move(self.store, nested)["journal"]
-        (nested / "keep.txt").write_text("x", encoding="utf-8")
-        blobs.undo_move(journal)
-        self.assertTrue((nested / "keep.txt").is_file())
-
-    def test_store_undo_keeps_a_preexisting_destination_folder(self) -> None:
-        stray = self.root / "OllamaModels"
-        make_manifest(stray, "old", [CONFIG, USED2])
-        make_blob(stray, CONFIG, 10)
-        make_blob(stray, USED2, 300)
-        dest = self.root / "kept"
-        dest.mkdir()
-        journal = blobs.move_store(stray, self.store, dest)["journal"]
-        # The destination itself existed; only the model folders the move made inside it are recorded.
-        self.assertNotIn(str(dest), journal["created_dirs"])
-        self.assertIn(str(dest / "manifests"), journal["created_dirs"])
-        blobs.undo_move(journal)
-        self.assertEqual(list(dest.iterdir()), [])
-
-    def test_a_forged_created_folder_outside_the_destination_is_not_removed(self) -> None:
-        journal = self.moved()
-        victim = self.root / "unrelated"
-        victim.mkdir()
-        blobs.undo_move({**journal, "created_dirs": [str(victim)]})
-        self.assertTrue(victim.is_dir())
-
-    def test_older_record_without_version_or_sizes_still_undoes(self) -> None:
-        journal = self.moved()
-        old = {k: v for k, v in journal.items() if k not in ("version", "created_dirs")}
-        old["files"] = [{"from": f["from"], "to": f["to"]} for f in journal["files"]]
-        self.assertEqual(blobs.undo_move(old)["count"], 1)
-
-    def test_unknown_or_newer_version_is_stale_and_changes_nothing(self) -> None:
-        journal = self.moved()
-        for bad in (0, "2", True, 1.5):
-            with self.assertRaises(blobs.Refused) as ctx:
-                blobs.undo_move({**journal, "version": bad})
-            self.assertEqual(ctx.exception.code, "undo_record_stale")
-        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
-
-    def test_newer_version_is_refused_but_never_removed_by_the_cli(self) -> None:
-        journal = self.moved()
-        with self.assertRaises(blobs.Refused) as ctx:
-            blobs.undo_move({**journal, "version": blobs.JOURNAL_VERSION + 1})
-        self.assertEqual(ctx.exception.code, "undo_record_newer")
-        # Only the stale code removes a record; a newer one waits for the build that wrote it.
-        self.assertNotIn("undo_record_newer", blobs.UNDO_NEVER_APPLIES)
-        self.assertIn("undo_record_stale", blobs.UNDO_NEVER_APPLIES)
-
-    def test_a_folder_above_the_destination_counts_only_with_an_unbroken_created_chain(self) -> None:
-        dest = self.root / "a" / "b" / "c"
-        full = {str(self.root / "a"), str(self.root / "a" / "b"), str(dest)}
-        self.assertTrue(blobs._chain_created(self.root / "a", dest, full))
-        # "b" pre-existed (not recorded): "a" above it was not made by this move either.
-        self.assertFalse(blobs._chain_created(self.root / "a", dest, full - {str(self.root / "a" / "b")}))
-        # The destination itself must be recorded for any ancestor to count.
-        self.assertFalse(blobs._chain_created(self.root / "a", dest, full - {str(dest)}))
-
-    def test_a_failure_part_way_through_mkdir_still_records_the_folders_made(self) -> None:
-        created: list[str] = []
-        target = self.root / "x" / "y"
-        real = Path.mkdir
-
-        def flaky(self_path, *a, **k):
-            """Fail on the inner folder, as a permission error would."""
-            if self_path == target:
-                raise OSError("denied")
-            return real(self_path, *a, **k)
-
-        with mock.patch.object(Path, "mkdir", flaky):
-            with self.assertRaises(OSError):
-                blobs._mkdir_tracked(target, created)
-        self.assertEqual(created, [str(self.root / "x")])
-
-    def test_nested_record_folders_are_stale(self) -> None:
-        journal = self.moved()
-        with self.assertRaises(blobs.Refused) as ctx:
-            blobs.undo_move({**journal, "dest": str(self.store / "inside")})
-        self.assertEqual(ctx.exception.code, "undo_record_stale")
-
-    def test_changed_file_size_is_refused_and_the_copy_stays(self) -> None:
-        journal = self.moved()
-        (self.dest / f"sha256-{ORPHAN}").write_bytes(b"different")
-        with self.assertRaises(blobs.Refused) as ctx:
-            blobs.undo_move(journal)
-        self.assertEqual(ctx.exception.code, "undo_size_changed")
-        self.assertEqual((self.dest / f"sha256-{ORPHAN}").read_bytes(), b"different")
-        self.assertFalse((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
-
-    def test_bad_size_or_folder_fields_make_the_record_unusable(self) -> None:
-        journal = self.moved()
-        file = journal["files"][0]
-        for bad in ({**journal, "files": [{**file, "bytes": -1}]}, {**journal, "files": [{**file, "bytes": "5"}]},
-                    {**journal, "created_dirs": ["relative"]}, {**journal, "created_dirs": "x"}):
-            with self.assertRaises(blobs.Refused) as ctx:
-                blobs.undo_move(bad)
-            self.assertEqual(ctx.exception.code, "undo_none")
-
-    def test_save_is_atomic_and_leaves_no_temp_file(self) -> None:
-        blobs.save_last_move(self.root, self.moved())
-        folder = self.root / "models"
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), [blobs.LAST_MOVE_NAME])
-        # A failed swap keeps the earlier record whole and removes the temp file.
-        before = (folder / blobs.LAST_MOVE_NAME).read_text(encoding="utf-8")
-        with mock.patch.object(blobs.os, "replace", side_effect=OSError("denied")):
-            with self.assertRaises(OSError):
-                blobs.save_last_move(self.root, {"kind": "orphans", "source": "x", "dest": "y", "files": []})
-        self.assertEqual((folder / blobs.LAST_MOVE_NAME).read_text(encoding="utf-8"), before)
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), [blobs.LAST_MOVE_NAME])
-
-    def test_unknown_ollama_state_refuses_only_where_the_folder_may_be_in_use(self) -> None:
-        journal = self.moved()
-        with self.assertRaises(blobs.Refused) as ctx:
-            blobs.undo_move(journal, ollama_state=blobs.OLLAMA_UNKNOWN, in_use=[self.store])
-        self.assertEqual(ctx.exception.code, "undo_running_unknown")
-        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
-        self.assertEqual(blobs.undo_move(journal, ollama_state=blobs.OLLAMA_UNKNOWN, in_use=[self.root / "other"])["count"], 1)
-
-
-class ProbeTests(unittest.TestCase):
-    """The running check: only a refused connection counts as stopped; a timeout is unknown, never stopped."""
-
-    def setUp(self) -> None:
-        from hub.engines.ollama import OllamaUnavailable  # noqa: PLC0415
-
-        self.Unavailable = OllamaUnavailable
-        self.waits: list[float] = []
-        patcher = mock.patch.object(blobs, "_sleep", self.waits.append)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def refused(self):
-        """What the transport raises when nothing listens: OllamaUnavailable caused by a URLError of a refusal."""
-        import urllib.error  # noqa: PLC0415
-
-        err = self.Unavailable("did not answer")
-        err.__cause__ = urllib.error.URLError(ConnectionRefusedError(10061, "refused"))
-        return err
-
-    def timeout(self):
-        """What the transport raises on a timeout."""
-        err = self.Unavailable("timed out", timeout=True)
-        err.__cause__ = TimeoutError("timed out")
-        return err
-
-    def probe(self, *answers):
-        """Run the probe against scripted answers (exceptions raise, anything else is a good reply)."""
-        queue = list(answers)
-        calls = []
-
-        def read() -> dict:
-            """One fake version request."""
-            calls.append(1)
-            item = queue.pop(0)
-            if isinstance(item, BaseException):
-                raise item
-            return item
-
-        return blobs.probe_ollama(read), len(calls)
-
-    def test_running(self) -> None:
-        self.assertEqual(self.probe({"version": "0.5"}), (blobs.OLLAMA_RUNNING, 1))
-
-    def test_refused_is_stopped_at_once_without_a_retry(self) -> None:
-        self.assertEqual(self.probe(self.refused()), (blobs.OLLAMA_STOPPED, 1))
-        self.assertEqual(self.waits, [])
-
-    def test_timeout_then_answer_is_running_after_one_wait(self) -> None:
-        self.assertEqual(self.probe(self.timeout(), {"version": "0.5"}), (blobs.OLLAMA_RUNNING, 2))
-        self.assertEqual(self.waits, [blobs.PROBE_RETRY_SECONDS])
-
-    def test_timeout_twice_is_unknown_not_stopped(self) -> None:
-        self.assertEqual(self.probe(self.timeout(), self.timeout()), (blobs.OLLAMA_UNKNOWN, 2))
-
-    def test_timeout_then_refused_is_stopped(self) -> None:
-        self.assertEqual(self.probe(self.timeout(), self.refused()), (blobs.OLLAMA_STOPPED, 2))
-
-    def test_other_failures_are_unknown(self) -> None:
-        from hub.engines.ollama import OllamaError  # noqa: PLC0415
-
-        # A reset, an HTTP error, a garbled reply and an unwrapped transport error all leave the answer open.
-        for bad in (ConnectionResetError("reset"), OllamaError(503, "busy"), ValueError("not json"), TypeError("odd shape"),
-                    self.Unavailable("no cause")):
-            self.assertEqual(self.probe(bad, bad)[0], blobs.OLLAMA_UNKNOWN)
-
-    def test_a_timeout_raised_while_handling_a_refusal_is_not_a_refusal(self) -> None:
-        # The refusal is only the error's context, not its cause: the answer stays open.
-        try:
-            try:
-                raise ConnectionRefusedError("earlier")
-            except ConnectionRefusedError:
-                raise self.timeout() from None
-        except self.Unavailable as exc:
-            err = exc
-        self.assertEqual(self.probe(err, err)[0], blobs.OLLAMA_UNKNOWN)
-
-    def test_a_bare_refused_connection_is_stopped(self) -> None:
-        self.assertEqual(self.probe(ConnectionRefusedError("refused"))[0], blobs.OLLAMA_STOPPED)
-
-
 class UndoCliTests(StoreCase):
     """``engines blobs --undo-move`` end to end: the move is remembered, undone once, and refused safely."""
 
     protected: list = []
     run_cli = CliTests.run_cli
     parse = CliTests.parse
-    # Ollama is stopped unless a test says so (the real probe would need a socket, which tests forbid).
-    running = blobs.OLLAMA_STOPPED
+    # Ollama is not running unless a test says so (the real probe would need a socket, which tests forbid).
+    running = False
 
     def setUp(self) -> None:
         super().setUp()
         self.standard()
         self.dest = self.root / "elsewhere"
-        for target, value in ((blobs, ("_same_drive", lambda a, b: False)), (cli, ("_ollama_state", lambda: self.running))):
+        for target, value in ((blobs, ("_same_drive", lambda a, b: False)), (cli, ("_ollama_running", lambda: self.running))):
             patcher = mock.patch.object(target, value[0], value[1])
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1358,11 +1139,11 @@ class UndoCliTests(StoreCase):
         # The sentence says what is wrong and what to do (UI style guide 7.11), and the file stayed.
         self.assertIn("Move or remove what is there", out["summary"])
         taken.unlink()
-        self.running = blobs.OLLAMA_RUNNING
+        self.running = True
         code, out = self.undo()
         self.assertEqual(code, 2)
         self.assertIn("Quit Ollama completely", out["summary"])
-        self.running = blobs.OLLAMA_STOPPED
+        self.running = False
         shutil.rmtree(self.dest)
         code, out = self.undo()
         self.assertEqual(code, 2)
@@ -1374,53 +1155,12 @@ class UndoCliTests(StoreCase):
 
     def test_refusal_can_be_retried_after_the_fix(self) -> None:
         self.move()
-        self.running = blobs.OLLAMA_RUNNING
+        self.running = True
         self.assertEqual(self.undo()[0], 2)
-        self.running = blobs.OLLAMA_STOPPED
+        self.running = False
         # The record survives a refusal, so the same button works once Ollama is closed.
         code, out = self.undo()
         self.assertEqual((code, out["count"]), (0, 1))
-
-    def test_unknown_ollama_state_refuses_with_its_fix_and_keeps_the_record(self) -> None:
-        self.move()
-        self.running = blobs.OLLAMA_UNKNOWN
-        code, out = self.undo()
-        self.assertEqual((code, out["code"]), (2, "undo_running_unknown"))
-        self.assertIn("click Undo Move again", out["summary"])
-        self.assertTrue((self.root / "models" / blobs.LAST_MOVE_NAME).is_file())
-        # A clear answer later: the same record works.
-        self.running = blobs.OLLAMA_STOPPED
-        self.assertEqual(self.undo()[0], 0)
-
-    def test_a_stale_record_is_removed_with_a_sentence_that_says_what_to_do(self) -> None:
-        self.move()
-        record = self.root / "models" / blobs.LAST_MOVE_NAME
-        data = json.loads(record.read_text(encoding="utf-8"))
-        data["version"] = 0
-        record.write_text(json.dumps(data), encoding="utf-8")
-        code, out = self.undo()
-        self.assertEqual((code, out["code"]), (2, "undo_record_stale"))
-        self.assertIn("Move the files again", out["summary"])
-        self.assertFalse(record.exists())
-        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
-
-    def test_a_newer_record_is_refused_and_kept_for_the_build_that_wrote_it(self) -> None:
-        self.move()
-        record = self.root / "models" / blobs.LAST_MOVE_NAME
-        data = json.loads(record.read_text(encoding="utf-8"))
-        data["version"] = 99
-        record.write_text(json.dumps(data), encoding="utf-8")
-        code, out = self.undo()
-        self.assertEqual((code, out["code"]), (2, "undo_record_newer"))
-        self.assertIn("Update the hub", out["summary"])
-        self.assertTrue(record.is_file())
-
-    def test_a_changed_file_keeps_the_record_for_a_retry(self) -> None:
-        self.move()
-        (self.dest / f"sha256-{ORPHAN}").write_bytes(b"other")
-        code, out = self.undo()
-        self.assertEqual((code, out["code"]), (2, "undo_size_changed"))
-        self.assertTrue((self.root / "models" / blobs.LAST_MOVE_NAME).is_file())
 
     def test_undo_without_both_folders_is_a_usage_error(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:

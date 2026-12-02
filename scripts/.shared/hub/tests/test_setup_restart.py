@@ -16,6 +16,7 @@ sys.path.insert(0, str(_TESTS))
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import tempfile  # noqa: E402
+import os
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -224,6 +225,52 @@ class ApplyTests(RestartBase):
         self.assertTrue(result.applied)
         self.assertEqual(self.controller.ended, [])
         self.assertEqual(len(self.runner.spawned), 1)
+
+
+class AfterRestartTests(RestartBase):
+    """Re-check after an applied restart, and the environment the new Ollama inherits."""
+
+    def stale_profile(self):
+        """User variable names the folder; the stored process scope still holds the old one."""
+        profile = self.profile()
+        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        return profile
+
+    def test_button_gone_after_an_applied_restart(self):
+        """Fix: the stale process scope no longer re-offers the button once the log shows the restart."""
+        profile = self.stale_profile()
+        self.assertEqual(find_item(check_all(profile, self.settings, self.ctx()), ENV).fix_kind, RESTART_OLLAMA)
+        result = apply(ENV, "click", profile=profile, settings=self.settings, context=self.ctx())
+        self.assertTrue(result.applied)
+        items = check_all(profile, self.settings, self.ctx())
+        self.assertIsNone(find_item(items, ENV))
+        # The store card does not repeat the button either.
+        self.assertTrue(all(i.fix_kind != RESTART_OLLAMA for i in items))
+
+    def test_a_later_write_reopens_the_restart(self):
+        """A write after the restart means the new value needs another restart."""
+        profile = self.stale_profile()
+        apply(ENV, "click", profile=profile, settings=self.settings, context=self.ctx())
+        with self.log.open("a", encoding="utf-8") as fh:
+            fh.write('{"event": "fix", "result": "applied", "fix_kind": "set_user_env", '
+                     '"args": {"name": "OLLAMA_MODELS", "value": "S:/store"}}\n')
+        self.assertEqual(find_item(check_all(profile, self.settings, self.ctx()), ENV).fix_kind, RESTART_OLLAMA)
+
+    def test_one_restart_button_when_both_cards_apply(self):
+        """env.ollama_models owns the restart; the store card is instructions only."""
+        items = check_all(self.stale_profile(), self.settings, self.ctx())
+        self.assertEqual([i.item_id for i in items if i.fix_kind == RESTART_OLLAMA], [ENV])
+
+    def test_new_ollama_inherits_the_live_user_variable(self):
+        """The old value in this program's environment must not reach the started Ollama."""
+        seen = {}
+        self.runner.spawn = lambda argv: seen.update(value=os.environ.get("OLLAMA_MODELS"))
+        ctx = self.ctx()
+        ctx.live_user_env = lambda: {"OLLAMA_MODELS": r"S:\store", "PATH": "ignored"}
+        with mock.patch.dict(os.environ, {"OLLAMA_MODELS": r"U:\old-store"}):
+            restart.restart(ctx, {"argv": ["x"]})
+            self.assertNotEqual(os.environ.get("PATH"), "ignored")
+        self.assertEqual(seen["value"], r"S:\store")
 
 
 if __name__ == "__main__":

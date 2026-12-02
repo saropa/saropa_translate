@@ -36,7 +36,7 @@ from hub.pc_profile.gaps import (
 
 from . import instructions as ins
 from . import tools as prereq
-from .restart import restart_argv, restart_item
+from .restart import restart_argv, restart_item, restarted_after_env_write
 from .items import (
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
@@ -321,6 +321,10 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     # different is the process one (programs started before the write keep their old copy until they
     # restart). Offering the button again would write the same value; the only open step is the restart.
     if target and values["user"] and _same_folder(values["user"], target):
+        # Fix: the process scope of a stored profile is the probing program's own environment and never
+        # changes with an Ollama restart. A restart already applied after the write settles the item.
+        if restarted_after_env_write(ctx.log_path):
+            return []
         # The restart is the only open step: a Restart Ollama button when this PC can do it safely.
         button = restart_item(ctx, plat, profile, item_id, "setup.env.models_differ",
                               {"values": ", ".join(sorted(distinct))})
@@ -422,6 +426,11 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
                           fix_args={"name": "OLLAMA_MODELS", "value": folder})]
     lines = ins.store_conflict(ctx, fix, folder)
     # Variable already set: the only open step is restarting Ollama so the server reads it.
+    # One owner for the restart too: when env.ollama_models exists its card carries the restart, so this
+    # card would repeat the button. After an applied restart no restart step is left at all.
+    if already_set and (env_owns_write or restarted_after_env_write(ctx.log_path)):
+        return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other", params,
+                          instructions=lines)]
     if already_set:
         # A button when this PC can restart Ollama safely; else the tray-icon sentence stays.
         button = restart_item(ctx, plat, profile, "ollama.store_conflict", "setup.gap.other", params, lines)
