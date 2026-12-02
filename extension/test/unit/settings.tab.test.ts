@@ -477,8 +477,11 @@ describe("settings controller", () => {
     const r = rig({ dev: true, outcome: { ok: false, summary: "Refused.", log: "x.log" } });
     r.state();
     await r.clickOneClick("approval:old_site");
-    assert.equal(r.state().notice, "Refused.");
-    assert.equal(r.state().noticeLogRef, "ref1");
+    // The refusal sits in the clicked project's own row, not in the top notice.
+    assert.equal(r.state().notice, null);
+    const rows = r.state().dev.projects as { name: string; refusal: { line: string; logRef: string } | null }[];
+    assert.deepEqual(rows.find((p) => p.name === "old_site")!.refusal, { line: "Refused.", logRef: "ref1" });
+    assert.equal(rows.find((p) => p.name === "my_app")!.refusal, null);
   });
 
   // The developer list: a stale row click names that row's button as it is now; a busy row waits.
