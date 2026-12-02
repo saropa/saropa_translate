@@ -139,6 +139,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ---
 - A new test fails when any string key used by a screen has no English string (this exposed the raw "engines.blobs.trash_confirm" label and the missing permanent-delete sentences); the scan reports each folder's created and updated days and a disk label per platform.
+- Fix: `test_manifest_text.py` expected line 5 for the command entry in the raw U+2028 test; the entry is on line 6 (4-line header plus the `commands` line), so the test now expects 6.
 - The hub-repo settings skip finds the hub by its marker file (`scripts/.shared/hub/health/check.py`) instead of a path match, so a renamed folder, symlink or second clone is skipped too; one helper decides the skip for the early states and the full check.
 
 ## [0.2.5] - 2026-12-01
