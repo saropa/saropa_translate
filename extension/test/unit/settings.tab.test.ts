@@ -1976,7 +1976,7 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
   // Reasons that raise a yellow or red group level; "waits" and "helper_stopped" are information or
   // already carry their button name and are checked separately below.
-  for (const code of ["paused", "override", "refused", "no_language", "unattended", "not_approved", "helper_stopped"]) {
+  for (const code of ["paused", "override", "refused", "no_language", "unattended", "helper_stopped"]) {
     it(`reason note "${code}" says what to do`, () => {
       const note = strings[`settings.reason_note.${code}`];
       assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);
@@ -2282,28 +2282,43 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
 
   // Bug: "App-wide settings needs attention" with nothing marked inside once opened.
   it("the closed fold names the section at fault; opened, its marker moves there and that section opens", () => {
-    const l = screen(rig({ dev: true, project: MY_APP }).state());
-    assert.match(head(appwide(l)).textContent, /need[s]? attention: .*Checked projects/);
+    const state = calm(rig({ project: MY_APP, results: { pc: noSetup() } }).state());
+    const group = state.settings.catalog.find((g: Any) => g.id === "languages");
+    group.level = "attention";
+    group.reasons = ["no_language"];
+    const l = screen(state);
+    assert.ok(head(appwide(l)).textContent.includes(`needs attention: ${group.label}.`), head(appwide(l)).textContent);
     head(appwide(l)).fire("click");
     // The open fold has no frame of its own, so the one-marker rule leaves the section's marker drawn.
     assert.equal(appwide(l).classList.contains("kit-framed"), false, appwide(l).className);
     assert.doesNotMatch(head(appwide(l)).textContent, /Open this/);
-    const checked = section(l, "checked_projects");
-    assert.ok(checked.classList.contains("level-attention"), checked.className);
-    assert.ok(checked.hasAttribute("open"), "the section at fault opens with the fold");
-    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    const faulty = section(l, "languages");
+    assert.ok(faulty.classList.contains("level-attention"), faulty.className);
+    assert.ok(faulty.hasAttribute("open"), "the section at fault opens with the fold");
     // Closing the fold puts the marker back on its header.
     head(appwide(l)).fire("click");
     assert.ok(appwide(l).classList.contains("level-attention"), appwide(l).className);
   });
 
-  it("a protected project is not a warning and has no Allow Changes button", () => {
-    const data = settingsData();
-    data.projects[1].protected = true;
-    const r = rig({ dev: true, project: MY_APP, results: { settings: good("settings", data) } });
-    const state = r.state();
+  // Owner ruling: a locked project, usually not the one being worked on, never leaves a standing warning.
+  it("another project that does not allow changes is neutral, with Allow Changes as an option", () => {
+    const state = rig({ dev: true, project: MY_APP, results: { pc: noSetup() } }).state();
     const group = state.settings.catalog.find((g: Any) => g.id === "checked_projects");
     assert.deepEqual([group.level, group.reasons], ["ok", []]);
+    const l = screen(state);
+    const checked = section(l, "checked_projects");
+    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    assert.equal(checked.findAll((e) => e.classList.contains("level-attention")).length, 0);
+    assert.doesNotMatch(head(appwide(l)).textContent, /Checked projects/);
+    // The "Needs attention" view leaves it out too.
+    attention(l, true);
+    assert.equal(section(l, "checked_projects").hidden, true);
+  });
+
+  it("a protected project is read-only information with no Allow Changes button", () => {
+    const data = settingsData();
+    data.projects[1].protected = true;
+    const state = rig({ dev: true, project: MY_APP, results: { settings: good("settings", data) } }).state();
     assert.equal(state.dev.projects[1].token, null);
     const checked = section(screen(state), "checked_projects");
     assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 0);

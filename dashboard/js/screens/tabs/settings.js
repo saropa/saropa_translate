@@ -115,10 +115,12 @@
     return node;
   }
 
-  /** True for a checked project that needs the person: not allowed, refused, or its click still running. */
+  /**
+   * True for a checked project that needs the person: their click on it was refused or is still running.
+   * Not allowing changes is not enough: a locked project elsewhere is a choice, never a warning.
+   */
   function projectWants(p) {
-    // A protected project is never "to be allowed": nothing can change that, so it asks for nothing.
-    return (!p.approved && !p.protected) || Boolean(p.refusal || p.busy);
+    return Boolean(p.refusal || p.busy);
   }
 
   /**
@@ -809,7 +811,10 @@
               el("p", { class: "set-approval" }, [kit.icon("lock"),
                 el("span", { text: t("settings.project.protected", { name: p.name }) })])]), false);
           }
-          const level = p.approved ? "ok" : "attention";
+          // Fix (owner ruling): another project that does not allow changes drew a yellow warning that stood
+          // forever. It is a neutral fact with an optional Allow Changes button; the open project's own
+          // warning lives in the "This project" section.
+          const level = p.approved ? "ok" : "neutral";
           // Badge only, no border: one signal per project row.
           return keep(tag(el("li", { class: "set-item" }, [
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
