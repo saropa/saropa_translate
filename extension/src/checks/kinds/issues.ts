@@ -52,6 +52,12 @@ export interface Issue {
   title_key: string;
   title_params: Record<string, unknown>;
   title: string;
+  /** Settings issues: what the problem is, where the title is not enough; absent from an older tool. */
+  about?: string | null;
+  /** Settings issues: what to change and where; null otherwise. */
+  fix?: string | null;
+  /** Settings issues the tool can fix itself: the `issues fix --choice` ids, the default first. */
+  fix_choices?: string[];
   severity: "broken" | "warning" | string;
   status: IssueStatus | string;
   origin: "auto" | "manual" | string;
@@ -140,6 +146,21 @@ export function parseIssues(result: CliResult): IssuesDoc {
     throw new CheckFailed(result.json.error?.reason || "The issue list could not be read.", output);
   }
   return result.json;
+}
+
+/** issues-fix.v1 (`issues fix <folder> N --preview|--apply --json`). */
+export interface IssuesFix {
+  schema: "issues-fix.v1";
+  ok: boolean;
+  reason: string | null;
+  applied: boolean;
+  changes: { file: string; line: number; before: string | null; after: string }[];
+}
+
+/** True for an issues-fix.v1 document. */
+export function isFix(json: unknown): json is IssuesFix {
+  const doc = json as IssuesFix | null;
+  return !!doc && typeof doc === "object" && doc.schema === "issues-fix.v1" && Array.isArray(doc.changes);
 }
 
 /** True for an issues-change.v1 document (sync, add, note, close, ignore, unignore answers). */

@@ -1,4 +1,4 @@
-# `issues.v1` and `issues-change.v1`
+# `issues.v1`, `issues-change.v1` and `issues-fix.v1`
 
 `translate.py issues <action> <folder> ... --json`
 
@@ -16,6 +16,8 @@ project; nothing depends on any project's bug files.
 | `close <folder> NUMBER [--by WHO]` | `issues-change.v1` | "Mark fixed" for a hand-made issue. An automatic issue is refused (`issues.refuse.auto_close`) |
 | `ignore <folder> NUMBER --reason TEXT [--by WHO]` | `issues-change.v1` | Ignores an `open` or `reopened` issue of any origin (see Lifecycle). An empty reason or one over 500 characters exits 2 |
 | `unignore <folder> NUMBER [--by WHO]` | `issues-change.v1` | Stops ignoring: back to `reopened` when its last `opened`/`reopened` event was a reopen, else `open` |
+
+| `fix <folder> NUMBER (--preview \| --apply) [--choice ID]` | `issues-fix.v1` | Makes the change that clears a settings issue, for the rules in `hub/issues/setting_fixes.py`. `--apply` writes into the project: name the registered project (a path is refused), changes must be allowed, a protected folder is never written; each file is backed up first |
 
 `<folder>` is a project folder or a registered project name. `--by` defaults to `user`.
 
@@ -69,6 +71,7 @@ The tool applies it on every sync; one sync is one transaction.
 | Open or reopened issue seen again | `count`, `samples`, `severity`, `title_params`, `last_seen_at`, `last_checked_at` updated. No new number, no event |
 | Automatic issue absent, its source ran completely | `closed`, `close_reason` `check_passed`, `closed_by` `tool`, `closed` event |
 | Its source did not run | Unchanged, `last_checked_at` stays old ("not rechecked since") |
+| The check says it skips settings in this folder (`hub_repo`) | The rules of the settings issues already listed are run by the sync, so they update and close as usual; no other rule runs |
 | Its source ran but its list was cut (`problems_truncated` when read from a file; `extra_keys.count` larger than its items), or its settings rule crashed | Unchanged |
 | Closed issue's signature seen again | `reopened` under the same number, closure fields cleared, `reopened` event (`check_fired`) |
 | Manual issue: a check fires on its text | Stays open (`last_seen_at`); a closed one is reopened (`check_fired`) |
@@ -125,7 +128,10 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `locale`, `resource`, `key` | string or null | null where the source has none |
 | `title_key` | string | Catalog key in `hub/l10n/locales/en/issues.json` (`issues.title.*`) |
 | `title_params` | object | Parameters of the title |
-| `title` | string | The title in the UI language |
+| `title` | string | The title in the UI language. For `settings` issues: the rule's plain problem sentence (`health.title.<rule>`) |
+| `about` | string or null | `settings` issues: what the problem is, where the title is not enough |
+| `fix` | string or null | `settings` issues: one sentence saying what to change and where |
+| `fix_choices` | list | `settings` issues the tool can fix itself: the `--choice` ids (`apply`; or `br`, `pt`); `[]` otherwise |
 | `severity` | string | `broken`, `warning` |
 | `status` | string | `open`, `reopened`, `ignored`, `closed` |
 | `origin` | string | `auto`, `manual` |
@@ -151,6 +157,19 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `changes` | object | `opened`, `reopened`, `closed`, `updated`: issue numbers, ascending (`ignore` and `unignore` list their issue under `updated`) |
 | `sources_ran` | list | `sync`: the sources that ran (sorted); `[]` otherwise |
 | `issue` | object or null | `add`, `note`, `close`, `ignore`, `unignore`: the issue as in `issues[]` (`events` null) |
+
+## `issues-fix.v1`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `"issues-fix.v1"` | |
+| `generated_at`, `project` | | As above |
+| `number`, `choice` | integer, string | What was asked |
+| `ok` | boolean | false when refused; exit 1 |
+| `reason` | string or null | Why, in the UI language |
+| `applied` | boolean | true only after `--apply` wrote |
+| `changes` | list | `{file, line, before, after}`; `before` null for an added line |
+| `backup` | string or null | The backup folder after `--apply` |
 
 ## Fixtures
 

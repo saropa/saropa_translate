@@ -27,12 +27,25 @@ def fix_for(rule_id: str) -> str:
 
 
 def title_for(rule_id: str, summaries: dict[str, str]) -> str:
-    """The group title of *rule_id*: the registry summary, or the check's own text for its own kinds."""
-    own = _OWN_TITLES.get(rule_id)
-    if own:
-        return t(own)
-    # A rule with no summary (a test rule) is titled by its id, so the group is never untitled.
+    """The title of *rule_id*: a plain sentence saying the problem.
+
+    The registry summaries are written for developers ("OLLAMA_HOST not read"), so each rule has its
+    own ``health.title.<rule id>`` text; the two kinds the check makes itself keep their own keys.
+    """
+    key = _OWN_TITLES.get(rule_id) or f"health.title.{rule_id}"
+    text = t(key)
+    # An unknown key comes back as the key itself: a rule without a title falls back to its summary.
+    if text != key:
+        return text
+    # A rule with no summary either (a test rule) is titled by its id, so the group is never untitled.
     return summaries.get(rule_id) or rule_id
+
+
+def about_for(rule_id: str) -> str | None:
+    """What the problem is, in a sentence or two, or None when the title already says all there is."""
+    key = f"health.about.{rule_id}"
+    text = t(key)
+    return None if text == key else text
 
 
 def decorate(notes: list[dict], summaries: dict[str, str]) -> list[dict]:

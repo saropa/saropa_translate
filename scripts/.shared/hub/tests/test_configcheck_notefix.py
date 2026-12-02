@@ -43,11 +43,11 @@ class NoteFixTests(unittest.TestCase):
         self.assertEqual(notefix.fix_for("test.unknown_rule"), t("health.fix._generic"))
 
     def test_decorate_adds_fix_and_title(self):
-        """decorate fills both fields from the registry summaries."""
+        """decorate fills the fix and the plain title."""
         notes = [{"rule_id": "manifest.literal_string", "severity": "medium", "detail": "d", "evidence": "package.json:3"}]
         summaries = {r.rule_id: r.summary for r in runner.all_rules()}
         out = notefix.decorate(notes, summaries)
-        self.assertEqual(out[0]["title"], summaries["manifest.literal_string"])
+        self.assertEqual(out[0]["title"], t("health.title.manifest.literal_string"))
         self.assertIn("package.nls.json", out[0]["fix"])
 
 

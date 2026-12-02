@@ -41,26 +41,37 @@
 .is-search { flex: 1 1 160px; min-width: 0; }
 .is-area { width: 100%; resize: vertical; }
 
-/* Groups: a plain heading with the group's one marker, then plain rows. */
+/* Groups: a plain heading, then the expanders. */
 .is-groups { display: grid; gap: 12px; min-width: 0; }
 .is-group { display: grid; gap: 4px; min-width: 0; }
 .is-group-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
 .is-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .is-item { min-width: 0; }
 
-/* A row is one .list-btn (native list look, style guide 5.2): the whole line picks the issue. Only its
-   layout is set here (full width, wrapped content, left-aligned); hover and the picked state come from
-   the shared .list-btn rule (VS Code's list hover and active selection tokens). */
+/* One issue is a native details: its summary is a .list-btn row (VS Code's list look, style guide 5.2).
+   Only layout is set here; hover comes from the shared .list-btn rule. */
+.is-issue { min-width: 0; }
 .is-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-start;
-  gap: 4px 8px;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
   width: 100%;
   min-height: 26px;
   padding: 4px 8px;
   text-align: start;
+  list-style: none;
+  cursor: pointer;
 }
+.is-row::-webkit-details-marker { display: none; }
+.is-head { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.is-chevron { flex: 0 0 auto; transition: transform 150ms ease-out; }
+.is-issue[open] .is-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .is-chevron { transition: none; } }
+.is-body { display: grid; gap: 12px; min-width: 0; padding: 8px 8px 16px 32px; }
+.is-body:empty { display: none; }
 .is-num { flex: 0 0 auto; }
 .is-row-title { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .is-row-meta { flex: 0 0 auto; }
@@ -71,11 +82,12 @@
   font-size: 12px;
 }
 
-/* The detail card's parts. */
-.is-detail-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+/* The parts of an open issue. */
 .is-when, .is-next { margin: 0; }
 .is-sample, .is-event { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.is-path, .is-id { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+.is-path, .is-id, .is-line { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+/* The project file's own line, under its place. */
+.is-line { flex: 1 0 100%; min-width: 0; white-space: pre-wrap; }
 .is-id { font-size: 12px; }
 .is-event-what { font-weight: 600; }
 
@@ -104,8 +116,8 @@
 .is-confirm-box { display: grid; gap: 8px; }
 .is-qa-change { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
-/* Ignore: the inline reason field (one line, full width) and an ignored issue's reason line. Plain parts of
-   the detail card: the card's neutral frame is the one status signal, so no border or color of their own. */
+/* Ignore: the inline reason field (one line, full width) and an ignored issue's reason line: plain parts of
+   the issue's body, with no border or color of their own. */
 .is-ignore { gap: 8px; }
 .is-reason { width: 100%; }
 .is-ignored { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }

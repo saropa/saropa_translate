@@ -11,6 +11,7 @@
  */
 import { Issue, IssueEvent, IssueSample, IssuesDoc } from "../../checks/kinds/issues";
 import { ProjectCheck, ProjectConfig } from "../../checks/types";
+import { ApprovalState, ApprovalSwitch } from "../approval";
 import { QaStateView } from "./problemsModel";
 
 /** One issue row as the screen draws it. */
@@ -25,6 +26,11 @@ export interface IssueRowView {
   titleKey: string;
   titleParams: Record<string, string>;
   title: string;
+  /** Settings issues, worded by the tool: what the problem is, and what to change and where. */
+  about: string | null;
+  fix: string | null;
+  /** Settings issues the tool can fix itself: the choice ids, the default first; empty otherwise. */
+  fixChoices: string[];
   severity: "broken" | "warning";
   status: "open" | "reopened" | "ignored" | "closed";
   origin: "auto" | "manual";
@@ -47,6 +53,8 @@ export interface SampleView {
   /** The text's ID, shown small and gray beside the file (style guide 3.3). */
   id: string | null;
   ref: string | null;
+  /** A settings example's line as the file has it now, so the card shows what to change; absent when unread. */
+  text?: string;
 }
 
 /** One history row: what happened, when, and who did it ("tool" or a person). */
@@ -63,8 +71,12 @@ export interface EventView {
 export type NextStep =
   /** Fix the texts on Problems, with the filter Problems applies. */
   | { kind: "problems"; focus: Record<string, string> }
-  /** A project setting: Overview shows the settings check and its fixes. */
-  | { kind: "settings" }
+  /** Texts not translated yet: a translation run of this language, started only by its confirm click. */
+  | { kind: "translate"; locale: string }
+  /** A project file: the tool's own fix when `choices` has one, and the first file that can be opened. */
+  | { kind: "settings"; choices: string[]; ref: string | null }
+  /** Manifest files left out of the tool's settings: Add to Settings, the same change Overview makes. */
+  | { kind: "manifest"; files: string[] }
   /** Texts only a language file has: open the first example and remove or add it by hand. */
   | { kind: "example"; ref: string | null }
   /** Fixed: nothing to do. */
@@ -72,7 +84,7 @@ export type NextStep =
   /** Ignored on purpose: nothing to fix; Stop Ignoring is the only way back. */
   | { kind: "ignored" };
 
-/** The selected issue with what only the detail card shows. */
+/** One expanded issue: what only its open card shows. */
 export interface IssueDetailView extends IssueRowView {
   samples: SampleView[];
   /** The issue's history: the tool's events once read, else the dates the list already carries. */
@@ -87,11 +99,14 @@ export interface IssueDetailView extends IssueRowView {
   canIgnore: boolean;
   /** Stop Ignoring is offered: the issue is ignored. */
   canUnignore: boolean;
+  /** The project's language codes, for the rule that asks for a written list of them; null otherwise. */
+  codes: string | null;
 }
 
 /** The outcome of the last click of one card; the screen words the code, `text` is the tool's line. */
 export interface IssueNote {
-  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "refused" | "failed" | "gone" | "empty" | "invalid";
+  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "fixed" | "translated" | "refused" | "failed" | "history"
+    | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
 }
@@ -125,13 +140,24 @@ export interface IssuesState {
   issues: IssueRowView[];
   /** The languages that occur among the issues, for the language filter. */
   languages: { locale: string; name: string }[];
-  selected: number | null;
-  detail: IssueDetailView | null;
+  /** The expanded issues, and what each one's card shows. Opening one changes nothing elsewhere. */
+  open: number[];
+  details: IssueDetailView[];
+  /** Whether the project may be written, with the one-click Allow Changes when it may be allowed. */
+  approval: ApprovalState;
+  approvalSwitch: ApprovalSwitch | null;
+  approvalError: string | null;
+  /** The issue whose card's Allow Changes was clicked. */
+  approvalAt: number | null;
+  /** True when this build can run translations. */
+  translation: boolean;
+  /** The lines the open fix question would change. */
+  fixPreview: { number: number; changes: { file: string; line: number; after: string }[] } | null;
   form: { languages: FormLanguage[]; note: IssueNote | null };
-  /** The outcome lines of the detail card and of Update Issue List. */
+  /** The outcome lines of an issue's card (its `number`) and of Update Issue List. */
   notes: { detail: IssueNote | null; sync: IssueNote | null };
-  /** Which change an open confirmation belongs to ("close" is Mark Fixed, "ignore" is Ignore). */
-  pending: "close" | "ignore" | "qaClose" | null;
+  /** Which change an open confirmation belongs to ("close" is Mark Fixed, "fix" a file change). */
+  pending: "close" | "ignore" | "fix" | "manifest" | "translate" | "qaClose" | null;
   /** A number to select and show, from another tab (Problems' issue link), once per sequence number. */
   focus: { seq: number; number: number } | null;
   /** Busy parts: a write under way in the form, the detail card or the summary (spinner, no second click). */
@@ -224,12 +250,19 @@ export function languageNames(check: ProjectCheck | null, config: ProjectConfig 
   return names;
 }
 
+/** The settings rule whose fix changes the tool's own settings, not a project file. */
+const MANIFEST_RULE = "settings.manifest_not_listed";
+/** The settings rule whose card lists the project's language codes. */
+export const DISK_LIST_RULE = "locales.discovered_from_disk";
+
 /** One row from one issue. */
 export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView {
   return {
     number: issue.number, source: issue.source, rule: issue.rule, locale: issue.locale,
     language: issue.locale ? names.get(issue.locale) || issue.locale : null,
     titleKey: issue.title_key, titleParams: params(issue.title_params), title: issue.title || "",
+    // An older tool sends none of the three: the card then has its general sentence and no fix button.
+    about: issue.about || null, fix: issue.fix || null, fixChoices: Array.isArray(issue.fix_choices) ? issue.fix_choices : [],
     severity: severityOf(issue.severity), status: statusOf(issue.status), origin: issue.origin === "manual" ? "manual" : "auto",
     count: issue.count, resource: issue.resource, key: issue.key,
     openedAt: issue.opened_at, lastSeenAt: issue.last_seen_at, closedAt: issue.closed_at, closeReason: issue.close_reason,
@@ -265,12 +298,29 @@ export function rowLanguages(rows: IssueRowView[]): { locale: string; name: stri
 /** How a sample's file becomes a token: the controller passes ctx.ref with the project folder applied. */
 export type SampleRef = (file: string, line?: number) => string;
 
+/** The same for a settings evidence line: its token and current text, or null when it names no file. */
+export type EvidencePlace = (file: string, line?: number) => { ref: string; text?: string } | null;
+
+/** A settings evidence line ("path" or "path:line") as a project file and line, or null when it is neither. */
+export function evidencePlace(evidence: string): { file: string; line?: number } | null {
+  const match = /^(.*?)(?::(\d+))?$/.exec(evidence.trim());
+  // Absolute paths and paths leaving the project are never opened.
+  const file = match && match[1] ? relativeFile(match[1]) : null;
+  if (!file) {
+    return null;
+  }
+  const line = Number(match![2]);
+  return line > 0 ? { file, line } : { file };
+}
+
 /** The examples of an issue, each with a token for its file and line where it has one. */
-export function sampleViews(samples: IssueSample[], ref: SampleRef): SampleView[] {
+export function sampleViews(samples: IssueSample[], ref: SampleRef, evidence?: EvidencePlace): SampleView[] {
   return (samples || []).map((s) => {
-    // A settings issue's example is the evidence line the rule gave; there is no file to open.
+    // A settings issue's example is the evidence line the rule gave; it opens when it names a project file.
     if (s.evidence !== undefined && !s.resource) {
-      return { label: String(s.evidence), id: null, ref: null };
+      const place = evidencePlace(String(s.evidence));
+      const found = place && evidence ? evidence(place.file, place.line) : null;
+      return { label: String(s.evidence), id: null, ref: found?.ref || null, ...(found?.text ? { text: found.text } : {}) };
     }
     const file = s.resource || "";
     const line = typeof s.line === "number" && s.line > 0 ? s.line : undefined;
@@ -305,8 +355,9 @@ function ignoreReasonOf(detail: Record<string, unknown> | null): string | null {
 }
 
 /**
- * The one next step of an issue. Texts, unused texts and saved translations are fixed on Problems
- * (filtered to the issue's kind and language); a setting on Overview's settings check; texts only a
+ * The one next step of an issue. Untranslated texts are translated from the card; other texts, unused
+ * texts and saved translations are fixed on Problems (filtered to the issue's kind and language); a
+ * setting by the tool's fix or in the file its rule named; texts only a
  * language file has by hand in that file; a hand-made issue at its text on Problems.
  */
 export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
@@ -319,6 +370,10 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
   }
   switch (issue.source) {
     case "texts": {
+      // Not translated yet: the card's own button starts the run, after its confirm click.
+      if (issue.rule === "missing" && issue.locale) {
+        return { kind: "translate", locale: issue.locale };
+      }
       const focus: Record<string, string> = { kind: issue.rule };
       if (issue.locale) {
         focus.locale = issue.locale;
@@ -342,7 +397,11 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
       return { kind: "problems", focus };
     }
     case "settings":
-      return { kind: "settings" };
+      // Fix: every settings issue used to send the person to Overview, which only repeated the sentence.
+      if (issue.rule === MANIFEST_RULE) {
+        return { kind: "manifest", files: samples.map((s) => s.label) };
+      }
+      return { kind: "settings", choices: issue.fixChoices, ref: samples.find((s) => s.ref)?.ref || null };
     case "extra":
       return { kind: "example", ref: samples.find((s) => s.ref)?.ref || null };
     default:
@@ -476,6 +535,16 @@ export function relativeFile(value: string): string | null {
 }
 
 // ---- command lines -------------------------------------------------------------------
+
+/** `issues fix <project> N --preview|--apply --choice C --json`: the tool's own fix of a settings issue. */
+export function fixArgs(project: string, number: number, choice: string, apply: boolean): string[] {
+  return ["issues", "fix", project, String(number), apply ? "--apply" : "--preview", `--choice=${choice}`, "--json"];
+}
+
+/** `projconf <folder> change --op add-resource`: one left-out manifest file into the tool's settings. */
+export function addResourceArgs(folder: string, file: string): string[] {
+  return ["projconf", folder, "change", "--op", "add-resource", "--value", file, "--json"];
+}
 
 /** `issues sync <folder> --json`: run the project check, which updates the record (issues-change.v1). */
 export function syncArgs(folder: string): string[] {

@@ -96,10 +96,13 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(problems, "dismiss"), null);
   });
 
-  it("Issues: the picked issue's actions name the detail card, the form, the summary and the developer card", () => {
-    for (const op of ["select", "note", "close", "fix"]) {
-      assert.equal(at(issues, op, { number: 1 }), "detail", op);
+  it("Issues: an issue's actions name its own card, then the form, the summary and the developer card", () => {
+    for (const op of ["select", "note", "close", "ignore", "unignore", "fix", "applyFix", "manifest", "translate", "approveProject"]) {
+      assert.equal(at(issues, op, { number: 1 }), "issue-1", op);
     }
+    // Allow Changes is one click for the project: it reports in the card it was pressed in.
+    assert.equal(at(issues, "oneClick", "approval", { approvalAt: 2 }), "issue-2");
+    assert.equal(at(issues, "oneClick", "approval"), null);
     assert.equal(at(issues, "add"), "form");
     assert.equal(at(issues, "sync"), "summary");
     assert.equal(at(issues, "qaClose"), "dev");

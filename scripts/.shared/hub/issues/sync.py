@@ -50,6 +50,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from hub.configcheck import runner as _rules
 from hub.health.store import folder_id
 
 from . import signatures as S
@@ -120,6 +121,8 @@ class Scan:
     keep: set[str] = field(default_factory=set)
     found: dict[str, Candidate] = field(default_factory=dict)
     texts_rows: list[dict] = field(default_factory=list)
+    # The check says it never checks settings in this folder (``hub_repo``).
+    skipped_settings: bool = False
 
 
 @dataclass
@@ -215,6 +218,28 @@ def _settings(scan: Scan, notes: list[dict], folder: str | None, doctor: bool | 
         scan.found[cand.signature] = cand
 
 
+def _recheck_listed(scan: Scan, folder: Path, existing: dict[str, dict]) -> None:
+    """Run the rules of the listed settings issues when the check skipped the settings (``hub_repo``).
+
+    Fix: an issue raised before the check began to skip the tool's own folder stayed open for good,
+    because nothing ran its rule again: no fix could ever close it. Only rules that already have an
+    issue are run, so the skipped check still raises nothing new.
+    """
+    listed = {row["rule"]: sig for sig, row in existing.items() if row["source"] == S.SETTINGS}
+    # No settings issue on record: nothing to recheck, and the skip stands as it is.
+    if not listed:
+        return
+    rules = [rule for rule in _rules.all_rules() if rule.rule_id in listed]
+    failures: list[tuple[str, str]] = []
+    found = _rules.run(folder, folder.name, rules=rules, failures=failures)
+    notes = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence} for f in found]
+    # A crashed rule is said the way the full check says it, so its issue is kept.
+    notes += [{"rule_id": _CHECK_FAILED, "severity": "high", "evidence": rule_id} for rule_id, _error in failures]
+    _settings(scan, notes, str(folder), True)
+    # An issue whose rule this build does not register was not rechecked: it must not close on silence.
+    scan.keep |= {sig for rule_id, sig in listed.items() if rule_id not in {r.rule_id for r in rules}}
+
+
 def _unused(scan: Scan, doc: dict) -> None:
     """Unused-text candidates, one per English file, when the unused scan finished."""
     totals = doc.get("totals") or {}
@@ -285,6 +310,7 @@ def scan_document(doc: dict, *, rows: list[dict] | None = None, doctor: bool | N
     infers it from a non-empty ``settings_notes``.
     """
     scan = Scan()
+    scan.skipped_settings = doc.get("hub_repo") is True
     state = doc.get("state")
     folder = (doc.get("project") or {}).get("folder")
     # Settings notes are filled in every state with --doctor.
@@ -435,6 +461,10 @@ def sync(hub: Path, folder: Path, doc: dict, *, at: str, rows: list[dict] | None
     project = folder_id(folder)
     with _store.open_store(hub) as db, db.transaction():
         existing = {row["signature"]: row for row in db.issues(project)}
+        # The check skips settings in the tool's own folder; the issues already listed are still rechecked.
+        if scan.skipped_settings:
+            _recheck_listed(scan, Path(folder), existing)
+            result.sources_ran = sorted(scan.ran)
         _apply_auto(db, project, scan, existing, at, result)
         _apply_manual(db, scan, existing, at, values_fn, result)
     for numbers in (result.opened, result.reopened, result.closed, result.updated):
