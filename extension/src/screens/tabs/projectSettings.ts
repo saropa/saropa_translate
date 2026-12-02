@@ -49,6 +49,13 @@ const PENDING = "projectSettings.pending";
 export const MAX_WORD = 100;
 
 /**
+ * Longest entry the tool takes in a pasted or imported list, in characters (projconf.py `_MAX_ENTRY`; a
+ * test pins the two together). Sent with the list rows so the screen's import preview applies the same
+ * limit and no second copy of the number lives in the screen.
+ */
+export const MAX_ENTRY = 200;
+
+/**
  * Longest pasted or imported list taken in one click, in characters. A larger paste is refused with a
  * plain line (split the file) rather than sent: it bounds the message and the stdin write.
  */
@@ -102,8 +109,8 @@ export interface OverviewSettingsView {
   /** `chosen` is the ticked subset of `choices`; the list is only the languages with several varieties. */
   varieties: (RowBase & { items: (NamedLanguage & { chosen: string[]; choices: string[] })[] }) | null;
   variants: (RowBase & { on: boolean }) | null;
-  keepKeys: (RowBase & { items: string[] }) | null;
-  phrases: (RowBase & { items: string[] }) | null;
+  keepKeys: (RowBase & { items: string[]; maxEntry: number }) | null;
+  phrases: (RowBase & { items: string[]; maxEntry: number }) | null;
   runLocales: (RowBase & { items: (NamedLanguage & { on: boolean })[] }) | null;
 }
 
@@ -246,8 +253,8 @@ export function overviewSettingsView(ctx: TabContext): OverviewSettingsView | nu
       chosen: ticked(c.language_names?.[l.locale] || "", strings(c.varieties?.[l.locale])),
       choices: strings(c.varieties?.[l.locale]) })) } : null,
     variants: d12 && variants ? { ...base(ctx, d12), on: shownSwitch(ctx, d12.id, variants.enabled !== false) } : null,
-    keepKeys: d10 && variants ? { ...base(ctx, d10), items: strings(variants.keep_us_keys) } : null,
-    phrases: d11 && variants ? { ...base(ctx, d11), items: strings(variants.protected_phrases) } : null,
+    keepKeys: d10 && variants ? { ...base(ctx, d10), items: strings(variants.keep_us_keys), maxEntry: MAX_ENTRY } : null,
+    phrases: d11 && variants ? { ...base(ctx, d11), items: strings(variants.protected_phrases), maxEntry: MAX_ENTRY } : null,
     // The registry entry is needed for its name and its list; an unlisted project has no row.
     runLocales: e3 && entry && listed.length ? { ...base(ctx, e3), items: listed.map((l) => ({ ...l,
       on: strings(entry.run_locales).includes(l.locale) })) } : null,

@@ -15,7 +15,7 @@ import { INVENTORY } from "../../src/inventory";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext, TabController } from "../../src/screens/tab";
 import { OverviewState, controller as overview } from "../../src/screens/tabs/overview";
-import { MAX_LIST_CHARS } from "../../src/screens/tabs/projectSettings";
+import { MAX_ENTRY, MAX_LIST_CHARS } from "../../src/screens/tabs/projectSettings";
 import { TranslateState, controller as translate } from "../../src/screens/tabs/translate";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -375,7 +375,11 @@ describe("project choices (screens)", () => {
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", add: "legal_*" });
     // Several lines or commas go as a list, in one op.
     input.value = "a_*\nb_*, c_*";
+    const before = ops(l.posted).length;
     row(l.root, "D10").findAll((e) => e.tagName === "button" && e.textContent.includes("Add"))[0].click();
+    // A list is previewed first: nothing is sent until the preview's own Add button.
+    assert.equal(ops(l.posted).length, before);
+    row(l.root, "D10").findAll((e) => e.tagName === "button" && e.textContent === "Add 2 entries")[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", addMany: "a_*\nb_*, c_*" });
     // The import button and its file picker (.txt and .csv) are there for both lists.
     for (const id of ["D10", "D11"]) {
@@ -429,6 +433,90 @@ describe("project choices (screens)", () => {
     const roSection = ro.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
     assert.ok(roSection.classList.contains("level-neutral"));
     assert.equal(roSection.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
+  });
+
+  /** The screen's pure import preview, taken from the fake window the scripts ran in. */
+  function previewOf(text: string, items: string[], max = 200): Any {
+    const l = show("audit", "overview", { confirm: null }, ["kit.en.json", "overview.en.json"]);
+    // JSON round trip: the result is built inside the fake window's realm.
+    return JSON.parse(JSON.stringify((l.win as Any).SaropaImportPreview(text, items, max)));
+  }
+
+  it("the import preview counts new, listed, repeated and refused entries by the tool's rules", () => {
+    const long = "x".repeat(201);
+    const p = previewOf(["a", "b", "a", "listed", " ", "bad\u0007", long, "ok one"].join("\n"), ["listed"]);
+    assert.deepEqual([p.fresh, p.already, p.repeated, p.rejected], [3, 1, 1, 2]);
+    assert.deepEqual(p.samples.fresh, ["a", "b", "ok one"]);
+    assert.deepEqual(p.samples.rejected.map((r: Any) => r.reason), ["control", "long"]);
+    // A single line splits on commas (a blank part is dropped, not counted); a line break wins over commas.
+    assert.equal(previewOf("a, b,, c", []).fresh, 3);
+    assert.equal(previewOf("Dear Sir, thank you\nLabor Day", []).fresh, 2);
+    // The limit is the one sent with the row: exactly the limit is accepted, one over is refused.
+    assert.equal(previewOf("x".repeat(200), []).rejected, 0);
+    assert.equal(previewOf("x".repeat(201), []).rejected, 1);
+    // Characters, not UTF-16 units: 150 astral characters are 300 units but under the limit.
+    assert.equal(previewOf("\u{1F600}".repeat(150), []).rejected, 0);
+    // A tab or a no-break space is not printable for the tool, a plain inner space is.
+    assert.equal(previewOf("a\tb\nc d\ne f", []).rejected, 2);
+  });
+
+  it("the preview limit sent to the screen is the tool's own _MAX_ENTRY", () => {
+    const py = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "scripts", ".shared", "hub", "cli", "projconf.py"), "utf8");
+    assert.equal(Number(/^_MAX_ENTRY = (\d+)/m.exec(py)![1]), MAX_ENTRY);
+  });
+
+  it("a paste shows a preview in the card; Add writes once and Cancel writes nothing", () => {
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
+    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const d10 = row(l.root, "D10");
+    const button = (label: string) => d10.findAll((e) => e.tagName === "button" && e.textContent === label)[0];
+    const box = d10.findAll((e) => e.tagName === "textarea")[0];
+    const preview = () => d10.findAll((e) => e.classList.contains("ov-import-preview"))[0];
+    const before = ops(l.posted).length;
+    box.value = "brand_*\nnew_*\nnew_*\n" + "y".repeat(201);
+    button("Add").click();
+    // Counts, plain sentence for the refused one, two act-named buttons; nothing sent.
+    assert.equal(preview().hidden, false);
+    for (const label of ["New", "Already in the list", "Repeated in the paste", "Left out"]) { assert.ok(preview().textContent.includes(label), label); }
+    assert.ok(preview().textContent.includes("Shorten each to 200 characters or fewer"));
+    assert.ok(preview().textContent.includes("over 200 characters"));
+    assert.equal(ops(l.posted).length, before);
+    // Cancel: preview closes, nothing sent, the paste stays in the box for editing.
+    button("Cancel").click();
+    assert.equal(preview().hidden, true);
+    assert.equal(ops(l.posted).length, before);
+    assert.equal(box.value.startsWith("brand_*"), true);
+    // Add again, then the preview's Add sends the original text once.
+    button("Add").click();
+    button("Add 1 entry").click();
+    assert.equal(ops(l.posted).length, before + 1);
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", addMany: "brand_*\nnew_*\nnew_*\n" + "y".repeat(201) });
+    assert.equal(preview().hidden, true);
+  });
+
+  it("a paste with nothing new cannot be added, and 5000 entries draw counts and capped samples only", () => {
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
+    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const d10 = row(l.root, "D10");
+    const box = d10.findAll((e) => e.tagName === "textarea")[0];
+    const find = (label: string) => d10.findAll((e) => e.tagName === "button" && e.textContent === label)[0];
+    box.value = "brand_*\nbrand_*";
+    find("Add").click();
+    assert.equal(find("Add 0 entries").disabled, true);
+    find("Cancel").click();
+    box.value = Array.from({ length: 5000 }, (_, i) => `k${i}_*`).join("\n");
+    find("Add").click();
+    assert.ok(find("Add 5,000 entries"), "count in the button");
+    // Collapsed: three examples inline, no chips; expanded: at most 50 rows, however long the paste.
+    const rows = () => d10.findAll((e) => e.classList.contains("ov-import-preview"))[0].findAll((e) => e.tagName === "li").length;
+    assert.equal(rows(), 0);
+    find("Show more").click();
+    assert.equal(rows(), 50);
+    assert.ok(d10.textContent.includes("Showing 50 of 5,000"));
+    find("Show fewer").click();
+    assert.equal(rows(), 0);
   });
 
   it("a long US spelling list shows its count, a filter and one page with Show more", () => {

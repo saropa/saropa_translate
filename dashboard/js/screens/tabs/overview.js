@@ -710,6 +710,52 @@
     return node;
   }
 
+  // The import preview keeps only this many examples of each kind, however long the paste is, so a file
+  // of thousands of entries costs counts and a short list, never thousands of rows.
+  const PREVIEW_SAMPLES = 50;
+  // Examples shown before the person expands a kind.
+  const PREVIEW_FEW = 3;
+  // An example longer than this is cut for display (the entry itself is untouched).
+  const PREVIEW_CLIP = 60;
+
+  /**
+   * What a pasted or imported list would do, before anything is written. It mirrors the tool's own rules
+   * (projconf.py _split_entries and _add_many): a text with a line break is split on lines only, else on
+   * commas; entries are trimmed and blank ones dropped; one with a control character or longer than
+   * maxEntry (the tool's limit, sent with the row) is refused; one already listed or seen earlier in the
+   * same text adds nothing. Returns counts of every kind and the first PREVIEW_SAMPLES examples of each.
+   */
+  function importPreview(text, items, maxEntry) {
+    const body = String(text || "");
+    // Same split as the tool, so the preview and the add never disagree on what an entry is.
+    const parts = /[\r\n]/.test(body) ? body.split(/\r\n|\r|\n/) : body.split(",");
+    // A set keeps thousands of membership tests cheap.
+    const listed = new Set(items || []);
+    const seen = new Set();
+    const out = { fresh: 0, already: 0, repeated: 0, rejected: 0,
+      samples: { fresh: [], already: [], repeated: [], rejected: [] } };
+    const note = function (kind, value) {
+      out[kind] += 1;
+      if (out.samples[kind].length < PREVIEW_SAMPLES) { out.samples[kind].push(value); }
+    };
+    parts.forEach(function (raw) {
+      const entry = raw.trim();
+      // Blank entries (a trailing line break, "a,,b") are dropped by the tool without a count.
+      if (!entry) { return; }
+      // Python's str.isprintable allows a plain space but no other separator or control character; the
+      // length is in characters (code points), like the tool's.
+      if (/[\p{C}\p{Z}]/u.test(entry.replace(/ /g, ""))) { note("rejected", { text: entry, reason: "control" }); return; }
+      if (Array.from(entry).length > maxEntry) { note("rejected", { text: entry, reason: "long" }); return; }
+      if (listed.has(entry)) { note("already", entry); return; }
+      if (seen.has(entry)) { note("repeated", entry); return; }
+      seen.add(entry);
+      note("fresh", entry);
+    });
+    return out;
+  }
+  // The pure part is shared with the unit tests (and nothing else) through one named global.
+  root.SaropaImportPreview = importPreview;
+
   /**
    * A list of free words (US spelling keys or phrases): chips with Remove, and a short text box with
    * Add, like the words kept in English on Setup > Settings. The words are the user's own, so nothing
@@ -720,7 +766,7 @@
     const hint = s.id === "D10" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
     // The filter, the page and the unsent paste of this list survive the redraw that follows a save
     // (the whole section is rebuilt when its data changes), so a filtered view is not lost by an add.
-    const ui = listUi[s.id] || (listUi[s.id] = { filter: "", shown: LIST_PAGE, draft: "", sent: false });
+    const ui = listUi[s.id] || (listUi[s.id] = { filter: "", shown: LIST_PAGE, draft: "", sent: false, previewText: "", previewOpen: {} });
     // The paste went in and the tool took it: the box starts empty again. A refusal keeps the draft,
     // so thousands of pasted lines are never lost to one failed save.
     // Any settled outcome ends the pending send: a refusal must not leave `sent` set, or a later unrelated
@@ -730,6 +776,70 @@
       ui.sent = false;
     }
     const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+    // The preview of a pasted or imported list, drawn in this card in place of the paste row while open.
+    const previewBox = el("div", { class: "ov-import-preview", role: "group", "aria-label": t("overview.settings.preview.title") });
+    const pasteRow = el("div", { class: "set-row set-paste-row" });
+    const clip = function (text) { return text.length > PREVIEW_CLIP ? text.slice(0, PREVIEW_CLIP) + "…" : text; };
+    // One example as plain text; a refused one says why, in words, next to it.
+    const sampleText = function (kind, item) {
+      if (kind !== "rejected") { return clip(item); }
+      return clip(item.text) + " (" + (item.reason === "long"
+        ? t("overview.settings.preview.why_long", { max: kit.number(s.maxEntry) }) : t("overview.settings.preview.why_control")) + ")";
+    };
+    const renderPreview = function () {
+      previewBox.replaceChildren();
+      const open = Boolean(ui.previewText);
+      previewBox.hidden = !open;
+      pasteRow.hidden = open;
+      if (!open) { return; }
+      const result = importPreview(ui.previewText, s.items, s.maxEntry);
+      previewBox.appendChild(el("p", { class: "set-label", text: t("overview.settings.preview.title") }));
+      [["fresh", "overview.settings.preview.new"], ["already", "overview.settings.preview.already"],
+        ["repeated", "overview.settings.preview.repeated"], ["rejected", "overview.settings.preview.rejected"]].forEach(function (pair) {
+        const kind = pair[0];
+        const total = result[kind];
+        const samples = result.samples[kind];
+        const expanded = Boolean(ui.previewOpen[kind]);
+        const part = el("div", { class: "ov-import-part" }, [el("div", { class: "ov-import-kind" },
+          [el("strong", { text: t(pair[1]) }), el("span", { class: "kit-count", text: kit.number(total) })])]);
+        if (total) {
+          // A few examples inline; Show more opens up to PREVIEW_SAMPLES of them, never every row.
+          const shown = samples.slice(0, expanded ? PREVIEW_SAMPLES : PREVIEW_FEW);
+          part.appendChild(expanded
+            ? el("ul", { class: "set-chips" }, shown.map(function (item) { return el("li", { class: "set-chip", text: sampleText(kind, item) }); }))
+            : el("p", { class: "kit-muted", text: shown.map(function (item) { return sampleText(kind, item); }).join(", ") }));
+          if (total > PREVIEW_FEW) {
+            if (expanded && total > PREVIEW_SAMPLES) {
+              part.appendChild(el("span", { class: "kit-muted", text: t("overview.settings.showing", { shown: kit.number(PREVIEW_SAMPLES), total: kit.number(total) }) }));
+            }
+            part.appendChild(kit.button({ label: expanded ? t("overview.settings.preview.fewer") : t("overview.settings.more"), kind: "link", busyOnClick: false,
+              onClick: function () { ui.previewOpen[kind] = !expanded; renderPreview(); } }));
+          }
+        }
+        previewBox.appendChild(part);
+      });
+      // Refused entries are neutral information: the plain sentence says what to change, and Cancel
+      // returns to the paste to change it (no warning state without its fix).
+      if (result.rejected) {
+        previewBox.appendChild(el("p", { class: "kit-muted", text: t("overview.settings.preview.fix", { max: kit.number(s.maxEntry) }) }));
+      }
+      const go = kit.button({ label: tp("overview.settings.preview.add", result.fresh), icon: "add", busyOnClick: false, onClick: function () {
+        // The one write: the original text goes through the same add path as before.
+        const text = ui.previewText;
+        ui.previewText = "";
+        ui.sent = true;
+        renderPreview();
+        ctx.op("projectSetting", { id: s.id, addMany: text });
+      } });
+      // Nothing new means nothing to write; the counts above say why.
+      go.disabled = saving || result.fresh === 0;
+      const cancel = kit.button({ label: t("overview.settings.preview.cancel"), kind: "link", busyOnClick: false, onClick: function () {
+        // The draft in the paste box is kept so it can be edited; an imported file is simply dropped.
+        ui.previewText = "";
+        renderPreview();
+      } });
+      previewBox.appendChild(el("div", { class: "set-row" }, [go, cancel]));
+    };
     const box = el("textarea", { class: "set-input set-paste", rows: "2", dataset: { focus: "ov-word-" + s.id },
       "aria-label": hint, placeholder: hint, spellcheck: "false" });
     box.value = ui.draft;
@@ -741,12 +851,18 @@
     const send = function (text, asList) {
       const body = String(text || "");
       if (!body.trim()) { return; }
-      ui.sent = true;
       // Phrases (D11) may hold a comma ("Dear Sir, thank you"), so only a line break makes a phrase list;
       // keys and patterns (D10) never do, so a comma also separates them.
       const listLike = s.id === "D11" ? /[\r\n]/.test(body) : /[\r\n,]/.test(body);
-      if (asList || listLike) { ctx.op("projectSetting", { id: s.id, addMany: body }); }
-      else { ctx.op("projectSetting", { id: s.id, add: body.trim() }); }
+      if (asList || listLike) {
+        // A list is shown first, in this card; nothing is written until Add on the preview.
+        ui.previewText = body;
+        ui.previewOpen = {};
+        renderPreview();
+        return;
+      }
+      ui.sent = true;
+      ctx.op("projectSetting", { id: s.id, add: body.trim() });
     };
     // Ctrl+Enter adds from the keyboard; plain Enter stays a line break so a list can be typed.
     box.addEventListener("keydown", function (event) { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { send(box.value, false); } });
@@ -797,11 +913,13 @@
       filter.value = ui.filter;
       filter.addEventListener("input", function () { ui.filter = filter.value; ui.shown = LIST_PAGE; draw(); });
     }
+    [box, add, importer, file].forEach(function (node) { pasteRow.appendChild(node); });
+    renderPreview();
     return el("div", { class: "ov-setting-body" }, [
       s.items.length ? el("p", { class: "kit-muted", text: t("overview.settings.count", { count: kit.number(s.items.length) }) })
         : el("p", { class: "kit-muted", text: t("overview.settings.none") }),
       filter, s.items.length ? chips : null, s.items.length ? more : null,
-      el("div", { class: "set-row set-paste-row" }, [box, add, importer, file]), note]);
+      previewBox, pasteRow, note]);
   }
 
   /**
