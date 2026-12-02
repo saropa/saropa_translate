@@ -57,6 +57,11 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
     "mcp/server.py": "the MCP protocol stream on this process's own stdout (WS25); never a file",
     "mcp/requests.py": "agent requests, proposals, results and log under <hub>/agents (WS25); never a catalog",
+    # Fix: the program-folder move and the old-settings-file repair arrived without their rows, so this scan failed.
+    "engines/program_move.py": "Ollama program-folder move: its recovery journal, the downloaded installer and the "
+                               "Startup shortcut (with backup); never a catalog",
+    "pc_profile/legacy_settings.py": "the old Ollama app's settings.json (model folder only, backup first), from the "
+                                     "setup fix; never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {
