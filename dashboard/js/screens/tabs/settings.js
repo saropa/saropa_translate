@@ -7,8 +7,8 @@
  * chosen by position.
  *
  * Settings UI plan steps 4 and 5: the setting sections are the groups of the tool's settings catalog,
- * in its order, each with its status. A jump strip at the top names every section with its status
- * icon; a search box filters rows by label, explanation and group name; every row has an (i) button
+ * in its order, each with its status. A search box filters rows by label, explanation and group name,
+ * and the "Needs attention" box beside it leaves only what needs attention; every row has an (i) button
  * that opens the catalog's explanation inline; every on/off row is a switch that saves on one click.
  */
 (function (root) {
@@ -40,19 +40,19 @@
     C8: "settings.value.same_as_shared", B1: "settings.value.same_as_vscode" };
 
   let holder = null;
-  // The headline above everything (status, next step, check time).
-  let head = null;
-  // The jump strip: one button per section with its status icon (plan 4.7 item 3).
-  let jump = null;
-  let jumpSignature = null;
+  // The box for failed checks at the top of the tab (each with its fix and log); empty otherwise.
+  let failures = null;
   // The section order last put in the page, so sections move only when it changes.
   let placed = null;
   let top = null;
   let search = null;
   let searchBox = null;
+  // The "Needs attention" checkbox beside the search box.
+  let onlyBox = null;
   let nothing = null;
-  // The words of the empty-search message, which name the search text.
+  // The words of the nothing-to-show line, and its Clear Search button (shown only while there is text).
   let nothingText = null;
+  let nothingClear = null;
   let sections = {};
   let signatures = {};
   // The section ids in page order, as last placed (catalog groups change with the tool's catalog).
@@ -61,8 +61,10 @@
   let openInfo = {};
   // Where a row's confirmation bar goes (a confirm-marked switch), by row id; rebuilt with each group.
   let rowSlots = {};
-  // True while the search box holds text, so closing the search can restore the user's own choices.
-  let searching = false;
+  // True while the search box or the checkbox narrows the list, so ending that restores the user's own folds.
+  let narrowed = false;
+  // True while a setup fix runs or shows its outcome, so the "Needs attention" view keeps the setup list.
+  let fixOnShow = false;
   let context = null;
   let built = false;
   // The key of the "create all folders" confirmation (the controller's ALL_FOLDERS).
@@ -74,14 +76,40 @@
   // The one "App-wide settings" fold that holds every section but the open project's. Closed by default;
   // the user's open or closed choice is remembered by its id like every other section.
   let appwide = null;
-  // The fold's own entry in the jump strip while it is closed: its title and the worst status inside it.
-  let appwideEntry = { title: "", level: null };
-
   /** A row-level box for a confirmation bar and a run bar, as a card slot named by anchor. */
   function slotBox(anchor) {
     const box = kit.runSlot(anchor);
     box.classList.add("set-item-confirm");
     return box;
+  }
+
+  /**
+   * Tag a node for the "Needs attention" view: "set-wants" stays, "set-calm" (fine, or with no status of
+   * its own) is hidden while another node of the same section wants attention. Returns the node.
+   */
+  function tag(node, wants) {
+    if (node) { node.classList.add(wants ? "set-wants" : "set-calm"); }
+    return node;
+  }
+
+  /** True for a checked project that needs the person: not allowed, refused, or its click still running. */
+  function projectWants(p) {
+    return !p.approved || Boolean(p.refusal || p.busy);
+  }
+
+  /**
+   * True when a setting row is itself why its section needs attention (`reasons` are the section's), or
+   * is saving right now, so a click's progress never drops out of the "Needs attention" view.
+   */
+  function rowWants(row, reasons, state) {
+    const has = function (code) { return reasons.indexOf(code) >= 0; };
+    const phase = row.outcome && row.outcome.phase;
+    if (row.override || (row.env && row.env.level === "attention") || phase === "refused" || phase === "saving") { return true; }
+    if (row.part === "languages") { return has("no_language"); }
+    if (row.part === "projects") { return Boolean(state.dev && (state.dev.projects || []).some(projectWants)); }
+    // "Acting on their own" is cleared at the level pick: B59 for all projects, C8 for the open one.
+    if (row.id === "B59" || row.id === "C8") { return has("unattended"); }
+    return row.kind === "action" && has("paused");
   }
 
   /** The language's name in the screen's language; the code when the browser has none. */
@@ -290,7 +318,7 @@
       el("span", { text: t("settings.protected.always", { name: p.builtIn }) })])];
     p.saved.forEach(function (s, i) {
       lines.push(el("li", { class: "set-protected-line" }, [el("code", { class: "kit-path", text: s.folder }),
-        s.removable ? kit.button({ label: t("settings.protected.remove"), kind: "link", icon: "close", disabled: busy,
+        s.removable ? kit.button({ label: t("settings.protected.remove"), kind: "secondary", icon: "close", disabled: busy,
           busyOnClick: false, onClick: function () { context.op("removeProtected", { index: i }); } })
           : el("span", { class: "set-note", text: t("settings.protected.fixed") })]));
     });
@@ -315,7 +343,7 @@
         el("span", { class: "set-value set-path", text: o.folder ? o.folder : t("settings.ollama.own") }),
         kit.button({ label: t("settings.choose_folder"), icon: "folder-opened", disabled: busy,
           onClick: function () { context.op("chooseOllama", {}); } }),
-        o.folder ? kit.button({ label: t("settings.ollama.clear"), kind: "link", icon: "close", disabled: busy,
+        o.folder ? kit.button({ label: t("settings.ollama.clear"), kind: "secondary", icon: "close", disabled: busy,
           busyOnClick: false, onClick: function () { context.op("clearOllama", {}); } }) : null]),
       el("p", { class: "set-note", text: t("settings.ollama.hint") }),
       o.folder ? copyLine(o.command) : null];
@@ -340,7 +368,7 @@
     return [text === null ? null : el("span", { class: "set-value", text: text }),
       note ? el("span", { class: "set-note", text: note }) : null,
       // VS Code values open VS Code's own settings until this tab has their controls (plan step 6).
-      row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "link", icon: "settings-gear",
+      row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "secondary", icon: "settings-gear",
         busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } }) : null];
   }
 
@@ -353,7 +381,7 @@
     return [el("span", { class: "set-value set-path", text: row.path ? row.path : t("settings.automatic") }),
       kit.button({ label: t(row.folders ? "settings.choose_folder" : "settings.choose_program"), icon: "folder-opened",
         onClick: function () { context.op("choosePath", { id: row.id }); } }),
-      row.path ? kit.button({ label: t("settings.use_automatic"), kind: "link", busyOnClick: false,
+      row.path ? kit.button({ label: t("settings.use_automatic"), kind: "secondary", busyOnClick: false,
         onClick: function () { context.op("resetPath", { id: row.id }); } }) : null];
   }
 
@@ -450,6 +478,11 @@
     return i18n.has(key) ? t(key, item.params) : t("settings.setup.other", { id: item.id });
   }
 
+  /** The lines saying what a setup check read, muted; none for most items. */
+  function factLines(item) {
+    return (item.facts || []).map(function (line) { return el("p", { class: "kit-muted", text: line }); });
+  }
+
   /** A fix's outcome beside the click: status, words, Open Log when there is a log, and close. */
   function fixLine(result) {
     // One signal per status: the icon says the level, so the row carries no colored border on top of it.
@@ -457,9 +490,9 @@
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "set-result-text", text: result.line }),
       // The restart's neutral "could not confirm the folder yet" line: Re-check reads Ollama's log again.
-      result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "link", icon: "refresh",
+      result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "action", busyOnClick: false, icon: "refresh",
         onClick: function () { context.op("recheckFolder", { id: result.id }); } }) : null,
-      result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+      result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
       kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })
     ]);
@@ -470,7 +503,7 @@
    * a run has no time limit.
    */
   function runningLine(words, withStop, batch) {
-    const stop = kit.button({ label: t("kit.run.stop"), kind: "link", icon: "debug-stop", busyOnClick: false, onClick: function () {
+    const stop = kit.button({ label: t("kit.run.stop"), kind: "secondary", icon: "debug-stop", busyOnClick: false, onClick: function () {
       const run = context.run();
       // "Create all" must hear Stop even between two runs, so the controller is told first.
       if (batch) {
@@ -624,8 +657,7 @@
     },
 
     /**
-     * The setup list. The tab headline above everything already says how many items are open and when
-     * it was checked, so this section starts straight with the items. primaryOk: no save bar or
+     * The setup list. Its header counts the open items, so this section starts straight with them. primaryOk: no save bar or
      * confirmation holds the primary, so the first fix is the tab's one primary button.
      * fix: {fixing: item id or null, result: the last fix's outcome or null, folderRun: "create all"
      * progress or null, folderResults: its outcome per folder}.
@@ -635,7 +667,6 @@
       slots = {};
       if (!s) { return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") })]; }
       let primaryUsed = !primaryOk;
-      // Nothing open: the tab headline already says "this PC is ready", so the section adds no second statement.
       const rows = s.open.map(function (item) {
         const size = item.downloadBytes ? (item.downloadBytes / 1e9).toFixed(1) : null;
         // Only the first fixable item gets the primary look; the rest stay secondary (one primary per tab).
@@ -646,9 +677,11 @@
         // The same box also takes the fix's run bar (progress, failure), so both stay beside the button.
         slots[item.id] = slotBox("fix:" + item.id);
         // One signal per item: the badge in its head. The item has no colored border of its own.
-        return el("li", { class: "set-item", dataset: { id: item.id } }, [
+        return tag(el("li", { class: "set-item", dataset: { id: item.id } }, [
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
+          // What the check read, under the sentence: plain text, so the card keeps its one status signal.
+          factLines(item),
           item.admin ? el("p", { text: t("settings.setup.admin") }) : null,
           // A fix shows what it changes; a step the person follows can be copied. Choosing a model is a
           // control on Setup > Engines, so it gets a button there instead of a command to copy.
@@ -674,10 +707,15 @@
           ]),
           fix.result && fix.result.id === item.id ? fixLine(fix.result) : null,
           slots[item.id]
-        ]);
+        ]), item.level === "attention" || item.level === "problem");
       });
-      const fine = s.fine.length ? more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
-        s.fine.map(function (i) { return el("li", { text: sentence(i) }); })) : null;
+      // What could not be checked: muted text with no status icon, and no count anywhere (rule 7.11).
+      const notes = (s.notes || []).map(function (i) {
+        return tag(el("div", { class: "set-note" }, [el("p", { class: "kit-muted", text: sentence(i) })].concat(factLines(i))), false);
+      });
+      // The items that are fine are exactly what the "Needs attention" view leaves out.
+      const fine = s.fine.length ? tag(more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
+        s.fine.map(function (i) { return el("li", { text: sentence(i) }); })), false) : null;
       // A fixed item leaves the open list, so its outcome then stands above the list.
       const listed = function (id) { return s.open.some(function (i) { return i.id === id; }); };
       const gone = fix.result && !listed(fix.result.id) ? fixLine(fix.result) : null;
@@ -691,7 +729,8 @@
         : folders > 1 ? el("div", { class: "set-row" }, kit.button({ label: t("settings.setup.create_all"), icon: "new-folder",
           disabled: Boolean(fix.fixing), onClick: function () { context.op("fixFolders"); } })) : null;
       const outcomes = fix.folderResults.map(fixLine);
-      return [orphan, gone, all, slots[ALL_FOLDERS]].concat(outcomes, [rows.length ? el("ul", { class: "set-list" }, rows) : null, fine]);
+      return [orphan, gone, all, slots[ALL_FOLDERS]].concat(outcomes,
+        [rows.length ? el("ul", { class: "set-list" }, rows) : null], notes, [fine]);
     },
 
     history: function (records) {
@@ -736,7 +775,7 @@
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
           const level = p.approved ? "ok" : "attention";
           // Badge only, no border: one signal per project row.
-          return el("li", { class: "set-item" }, [
+          return tag(el("li", { class: "set-item" }, [
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
               kit.status({ level: level, word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
             el("code", { class: "kit-path", text: p.path }),
@@ -754,11 +793,11 @@
             // tool's sentence names the fix; the icon is the only signal (no extra border or pill).
             p.refusal ? el("p", { class: "set-notice", role: "alert" },
               [kit.status({ level: "problem", compact: true }).node, el("span", { text: p.refusal.line }),
-                p.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+                p.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
                   onClick: function () { context.openRef(p.refusal.logRef); } }) : null]) : null,
             // The approval change's progress appears in this project's row.
             kit.runSlot("approval:" + p.name)
-          ]);
+          ]), projectWants(p));
         }));
     },
 
@@ -859,18 +898,24 @@
    */
   function drawProject(p, g, state) {
     if (!p || !p.name) { return [el("p", { class: "kit-muted", text: t("settings.project.none") })]; }
-    return [projectApproval(p.approval, p.name),
+    const a = p.approval;
+    // The approval line wants attention while it is not allowed (and allowable), or has something to say about a click.
+    const approvalWants = Boolean(a && ((a.known && !a.protected && !a.allowed) || a.refusal || a.busy || a.note));
+    const reasons = p.reasons || [];
+    return [tag(projectApproval(a, p.name), approvalWants),
       // The approval click's progress or failure appears under its button, in this section.
       kit.runSlot("approval"),
-      projectLanguages(p.languages),
-      p.rows.length ? el("ul", { class: "set-settings" }, p.rows.map(function (row) { return drawRow(row, g, state); })) : null];
+      // The languages line has no status, so the "Needs attention" view can leave it out.
+      tag(projectLanguages(p.languages), false),
+      p.rows.length ? el("ul", { class: "set-settings" }, p.rows.map(function (row) { return drawRow(row, g, state, reasons); })) : null];
   }
 
   /**
    * One setting row: its label, (i), control and the lines that belong to it (override, unsaved, the
-   * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason.
+   * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason; `reasons`
+   * (the section's) say which row that is for the "Needs attention" view.
    */
-  function drawRow(row, g, state) {
+  function drawRow(row, g, state, reasons) {
     const info = infoParts(row);
     const status = el("span", { class: "set-row-status", role: "status" });
     let control = null;
@@ -917,7 +962,7 @@
       row.env && row.env.fix ? copyLine(row.env.fix) : null,
       rowSlots[row.id]
     ]);
-    return node;
+    return tag(node, rowWants(row, reasons, state));
   }
 
   /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
@@ -937,18 +982,20 @@
     const extras = groupExtras(group.id, g, state);
     const found = [];
     const rows = group.rows.map(function (row) {
-      const node = drawRow(row, g, state);
+      const node = drawRow(row, g, state, group.reasons || []);
       found.push({ node: node, text: searchText(row) });
       return node;
     });
-    const wrap = function (parts) {
+    const wrap = function (parts, wants) {
       if (!parts) { return null; }
-      const node = el("div", { class: "set-extra" }, parts);
+      const node = tag(el("div", { class: "set-extra" }, parts), wants);
       found.push({ node: node, text: null });
       return node;
     };
-    const before = wrap(extras.before);
-    const after = wrap(extras.after);
+    // Only the helper's part carries a status: a stopped helper shows its badge and Start button there.
+    const stopped = Boolean(group.id === "helper" && state.dev && state.dev.helper && !state.dev.helper.running);
+    const before = wrap(extras.before, false);
+    const after = wrap(extras.after, stopped);
     section.rows = found;
     section.text = (group.label + " " + group.about).toLowerCase();
     return [el("p", { class: "set-intro", text: group.about }), before,
@@ -969,7 +1016,7 @@
 
   /** What stands above a part's content while its check has no data yet, or has failed. */
   function partNotes(part, hasData) {
-    // The failure card itself stands at the top of the tab (paintHead); the section only marks its
+    // The failure card itself stands at the top of the tab (paintFailures); the section only marks its
     // values as the last good ones, so one failure is not shown twice.
     if (part.phase === "failed") {
       return [hasData && part.lastGood ? el("p", { class: "kit-last-good-label" }, kit.relTime(part.lastGood, "settings.last_good")) : null];
@@ -1047,24 +1094,28 @@
       return part.phase === "failed" ? "problem" : hasData ? null : "checking";
     };
     const bad = checkLevel(settings, Boolean(settings.groups));
+    // A header turned red by a failed check says where its fix is (UI guide 7.11): the failure card on top.
+    const failedNote = function (part) { return part.phase === "failed" ? t("settings.failed_note") : null; };
     groups.forEach(function (g) {
       const reason = g.reasons[0];
-      put(g.id, null, bad || g.level, reason ? t("settings.reason_note." + reason) : null);
+      put(g.id, null, bad || g.level, failedNote(settings) || (reason ? t("settings.reason_note." + reason) : null));
     });
     // The placeholder section only says the tool sent no catalog (nothing on screen clears that), so it is
     // information, never a warning color.
-    put("catalog", null, bad || null);
+    put("catalog", null, bad || null, failedNote(settings));
     const facts = pc.facts;
     const missing = facts && facts.ollama && !facts.ollama.installed;
     // Fix (7.11): a missing Ollama or Python used to mark this section yellow, but this section holds only
     // facts and no control that clears them; the Setup section below carries the warning with its Fix button.
     // So here it stays green (or neutral while reading), never a warning without its fix.
-    put("pc", null, checkLevel(pc, Boolean(facts)) || "ok");
+    put("pc", null, checkLevel(pc, Boolean(facts)) || "ok", failedNote(pc));
     const setup = pc.setup;
     const open = setup ? setup.open : [];
     // The worst open item sets the header: red only when an item itself is red.
     const worst = open.some(function (i) { return i.level === "problem"; }) ? "problem" : open.length ? "attention" : "ok";
-    put("setup", setup ? open.length : null, pc.phase === "failed" ? "problem" : setup ? worst : "checking");
+    // A closed setup list with open items still says what to do on its header (UI guide 7.11).
+    put("setup", setup ? open.length : null, pc.phase === "failed" ? "problem" : setup ? worst : "checking",
+      failedNote(pc) || (open.length ? t("settings.setup.note") : null));
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
@@ -1077,7 +1128,7 @@
     const project = settings.project;
     const projectReason = project && project.reasons[0];
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
-      projectReason ? t("settings.reason_note." + projectReason) : null);
+      failedNote(settings) || (projectReason ? t("settings.reason_note." + projectReason) : null));
     paintAppwide();
   }
 
@@ -1093,24 +1144,36 @@
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
       : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
     appwide.update({ level: level, note: bad ? kit.tp("settings.appwide.note", bad) : null });
-    appwideEntry = { title: t("settings.appwide.title"), level: level };
   }
 
   /**
-   * The search (plan 4.7 item 1): a catalog group whose name or explanation holds the text shows all its
-   * rows; otherwise only the rows whose label or explanation holds it. Groups with a hit open; the others
-   * hide, and so do their jump buttons. The other sections match on their words. Clearing the box puts
-   * every section back as the user had it.
+   * The search (plan 4.7 item 1) and the "Needs attention" box, applied together. Search: a catalog group
+   * whose name or explanation holds the text shows all its rows, otherwise only the rows whose words hold
+   * it; the other sections match on their words. "Needs attention": only sections that are yellow or red,
+   * or hold something that is, and inside them only those parts; a section whose status no single part
+   * carries (a failed check) stays whole. Sections still checking, fine or without a status are hidden.
+   * Shown sections open; ending both puts every section back as the user had it.
    */
   function filter() {
     const raw = String(search.value || "").trim();
     const wanted = raw.toLowerCase();
+    const only = Boolean(onlyBox.checked);
+    const narrowing = Boolean(wanted) || only;
     let shown = 0;
     // Sections inside the app-wide fold that are shown, so the fold itself can follow them.
     let inner = 0;
+    // A section still being checked has no verdict yet, so the empty view must not claim all is well.
+    let checking = false;
     order.forEach(function (id) {
       const section = sections[id];
       const there = signatures[id] !== undefined && signatures[id] !== "null";
+      const marked = Array.prototype.slice.call(section.body.querySelectorAll(".set-wants"));
+      // A question on screen, or a setup fix running or just finished, stays visible whatever its status.
+      const pinned = Boolean((id === "setup" && fixOnShow) || (confirmNode && section.node.contains(confirmNode)));
+      const needs = section.level === "attention" || section.level === "problem" || marked.length > 0 || pinned;
+      // Calm parts hide only when something else in the section can stand for its status.
+      const trim = only && (marked.length > 0 || pinned);
+      Array.prototype.forEach.call(section.body.querySelectorAll(".set-calm"), function (node) { node.hidden = trim; });
       let hit;
       if (section.rows) {
         const whole = !wanted || section.text.indexOf(wanted) >= 0;
@@ -1118,88 +1181,52 @@
         section.rows.forEach(function (r) {
           // An extra (the drive test, the helper state) is matched on its own words.
           const words = r.text === null ? r.node.textContent.toLowerCase() : r.text;
-          const on = whole || words.indexOf(wanted) >= 0;
+          const on = (whole || words.indexOf(wanted) >= 0) && !(trim && r.node.classList.contains("set-calm"));
           r.node.hidden = !on;
           any = any || on;
         });
-        hit = whole || any;
+        // A group with no rows matches on its own name only.
+        hit = section.rows.length ? any || pinned : whole;
       } else {
-        hit = !wanted || section.node.textContent.toLowerCase().indexOf(wanted) >= 0;
+        // While trimmed, only the title and the parts still shown can match the search.
+        const words = trim ? [section.title].concat(marked.map(function (n) { return n.textContent; })).join(" ")
+          : section.node.textContent;
+        hit = !wanted || words.toLowerCase().indexOf(wanted) >= 0;
       }
+      hit = hit && (!only || needs);
       section.node.hidden = !there || !hit;
       if (there && hit) { shown += 1; }
       if (there && hit && id !== PROJECT) { inner += 1; }
-      // A search hit is shown open; clearing the search puts each section back as the user had it.
-      if (wanted && hit) { section.fold.reveal(); } else if (!wanted && searching) { section.fold.restore(); }
+      if (section.level === "checking") { checking = true; }
+      // A shown section is opened; ending the narrowing puts each section back as the user had it.
+      if (narrowing && there && hit) { section.fold.reveal(); } else if (!narrowing && narrowed) { section.fold.restore(); }
     });
-    // The app-wide fold follows its sections: open while one of them holds a hit, hidden when none does,
-    // and back to the user's own choice when the search is cleared.
-    appwide.node.hidden = Boolean(wanted) && inner === 0;
-    if (wanted && inner > 0) { appwide.reveal(); } else if (!wanted && searching) { appwide.restore(); }
-    // The jump strip lists the app-wide sections only while their fold is open, so it follows the fold.
-    paintJump();
-    hideJumps();
-    searching = Boolean(wanted);
-    nothing.hidden = !wanted || shown > 0;
-    nothingText.textContent = wanted ? t("settings.none_found_for", { text: raw }) : "";
+    // The app-wide fold follows its sections: open while one of them is shown, hidden when none is, and
+    // back to the user's own choice when the narrowing ends.
+    appwide.node.hidden = narrowing && inner === 0;
+    if (narrowing && inner > 0) { appwide.reveal(); } else if (!narrowing && narrowed) { appwide.restore(); }
+    narrowed = narrowing;
+    // Fix: the filtering after paintConfirm hid a question's row again; the row holding it is shown anyway.
+    if (narrowing && confirmNode) {
+      for (let at = confirmNode.parentNode; at && at !== holder; at = at.parentNode) { at.hidden = false; }
+    }
+    // Nothing left: one neutral line says why. Clear Search shows only when there is search text to clear.
+    nothing.hidden = !narrowing || shown > 0;
+    nothingClear.hidden = !wanted;
+    let line = "";
+    if (wanted) {
+      line = t(only ? "settings.none_attention_for" : "settings.none_found_for", { text: raw });
+    } else if (only) {
+      line = t(checking ? "settings.attention_checking" : "settings.none_attention");
+    }
+    nothingText.textContent = line;
   }
 
-  /** Empty the search box and show everything again, with the keyboard back in the box. */
+  /** Empty the search box and apply what is left, with the keyboard back in the box. */
   function clearSearch() {
     search.value = "";
     filter();
     search.focus();
-  }
-
-  /**
-   * The jump strip (plan 4.7 item 3): every section by name with its status icon. A click opens the
-   * section, scrolls it into view and puts the keyboard on its header. Rebuilt only when a name, a
-   * status or the order changes, so a keyboard user moving along it keeps their place.
-   */
-  function paintJump() {
-    // The open project first; then the app-wide sections only while their fold is open, else the fold as one
-    // entry, so app-wide names never crowd the top of the tab (owner ruling: project first, app-wide collapsed).
-    const ids = appwide.isOpen() ? order : order.filter(function (id) { return id === PROJECT; }).concat(["appwide"]);
-    const entries = ids.map(function (id) {
-      const s = id === "appwide" ? appwideEntry : sections[id];
-      return { id: id, title: s.title, level: s.level || null };
-    });
-    const next = JSON.stringify(entries);
-    if (jumpSignature === next) { return; }
-    jumpSignature = next;
-    const active = root.document.activeElement;
-    const focus = active && active.getAttribute && jump.contains(active) ? active.getAttribute("data-focus") : null;
-    const list = el("ul", { class: "set-jump-list" }, entries.map(function (e) {
-      const button = el("button", { type: "button", class: "set-jump-button", dataset: { focus: "jump-" + e.id } }, [
-        e.level ? kit.status({ level: e.level, compact: true }).node : null, el("span", { text: e.title })]);
-      button.addEventListener("click", function () {
-        const section = e.id === "appwide" ? { node: appwide.node, fold: appwide } : sections[e.id];
-        // A section inside the app-wide fold needs the fold open too, or it would stay out of sight.
-        if (e.id !== PROJECT && e.id !== "appwide") { appwide.reveal(); }
-        section.fold.reveal();
-        if (typeof section.node.scrollIntoView === "function") { section.node.scrollIntoView({ block: "start" }); }
-        const header = section.node.saropaSection && section.node.saropaSection.head;
-        if (header && typeof header.focus === "function") { header.focus(); }
-        // Opening the fold changes which entries the strip lists.
-        paintJump();
-        hideJumps();
-      });
-      return el("li", { dataset: { section: e.id } }, button);
-    }));
-    jump.replaceChildren(list);
-    if (focus) {
-      const again = Array.prototype.find.call(jump.querySelectorAll("button"), function (n) { return n.getAttribute("data-focus") === focus; });
-      if (again) { again.focus(); }
-    }
-  }
-
-  /** The jump button of a section the search hides hides with it (the app-wide entry with its fold). */
-  function hideJumps() {
-    Array.prototype.forEach.call(jump.querySelectorAll("li"), function (li) {
-      const id = li.getAttribute("data-section");
-      const node = id === "appwide" ? appwide.node : sections[id] && sections[id].node;
-      li.hidden = Boolean(node && node.hidden);
-    });
   }
 
   /**
@@ -1237,7 +1264,7 @@
     const item = state.confirmItem;
     const row = item ? (state.confirmAt === "setup" ? slots[item] : rowSlots[item]) : null;
     if (row && row.parentNode) {
-      // The row may be hidden by a search; the question is shown anyway.
+      // The row may be hidden by the search or the "Needs attention" box; the question is shown anyway.
       for (let at = row.parentNode; at && at !== section.node; at = at.parentNode) { at.hidden = false; }
     }
     confirmNode = context.confirmBar({ id: c.id, text: c.text, label: c.action });
@@ -1245,37 +1272,16 @@
   }
 
   /**
-   * The tab's headline: status, one line on what to do, and the check time (visual pass 1: the tab had
-   * no status, headline or check time). Left out while nothing has been read yet, since the first-check rows
-   * speak then.
+   * A failed check at the top of the tab: its own card (plain line, the fix, log path, Open Log), so what
+   * failed and its log are on top, not in a section below the fold. Nothing is drawn otherwise: each
+   * item's own card carries its warning and fix, and the frame header carries the check time.
    */
-  function paintHead(state) {
-    head.replaceChildren();
-    const settings = state.settings || {};
-    const pc = state.pc || {};
-    if (settings.phase === "loading" && pc.phase === "loading") { return; }
-    const open = (pc.setup && pc.setup.open) || [];
-    const serious = open.some(function (i) { return i.level === "problem"; });
-    // A failed part: its own failure card (plain line, the fix, log path, Open Log) is the headline, so
-    // what failed and its log are on top, not in a section below the fold.
-    const failedParts = [settings, pc].filter(function (p) { return p.phase === "failed"; });
-    if (failedParts.length) {
-      failedParts.forEach(function (p) {
-        head.appendChild(kit.failure({ line: p.line, fix: t("settings.head.failed_detail"), log: p.log,
-          onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null }));
-      });
-      return;
-    }
-    let spec;
-    if (open.length) {
-      // The fixes sit in the Setup check section inside the collapsed app-wide fold, so the headline says
-      // where they are (UI guide 7.11: a warning says what to do and where).
-      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length), detail: t("settings.head.fix_below") };
-    } else {
-      spec = { tone: "ok", title: t("settings.head.ok"), detail: t("kit.state.nothing") };
-    }
-    spec.checkedAt = settings.checkedAt || pc.checkedAt || null;
-    head.appendChild(kit.headline(spec));
+  function paintFailures(state) {
+    failures.replaceChildren();
+    [state.settings || {}, state.pc || {}].filter(function (p) { return p.phase === "failed"; }).forEach(function (p) {
+      failures.appendChild(kit.failure({ line: p.line, fix: t("settings.head.failed_detail"), log: p.log,
+        onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null }));
+    });
   }
 
   /**
@@ -1297,14 +1303,13 @@
     });
   }
 
-  /** Put the headline, save bar, search box, jump strip and sections into the tab (once, or again after the unavailable card). */
+  /** Put the failure cards, save bar, search row and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
-    holder.replaceChildren(head, top, searchBox, jump);
+    holder.replaceChildren(failures, top, searchBox);
     // The app-wide fold sits under the open project's section (placed before it by placeSections).
     holder.appendChild(appwide.node);
     holder.appendChild(nothing);
     placed = null;
-    jumpSignature = null;
     built = true;
   }
 
@@ -1332,7 +1337,7 @@
       return;
     }
     if (!built) { frameUp(); }
-    paintHead(state);
+    paintFailures(state);
     paintSave(state);
     const settings = state.settings;
     const groups = settings.catalog || [];
@@ -1381,16 +1386,16 @@
     const fix = { fixing: state.fixing || null, result: state.fixResult || null, folderRun: state.folderRun || null,
       folderResults: state.folderResults || [] };
     // A setup list with nothing open, nothing fine and no fix outcome or run to show would draw an empty
-    // section (a heading over nothing); the headline already says the PC is ready, so no signature hides it.
+    // section (a heading over nothing); so no signature hides it.
     const sl = pc.setup;
-    const setupEmpty = Boolean(sl) && !sl.open.length && !sl.fine.length && !fix.fixing && !fix.result && !fix.folderRun
+    const setupEmpty = Boolean(sl) && !sl.open.length && !sl.fine.length && !(sl.notes || []).length && !fix.fixing && !fix.result && !fix.folderRun
       && !fix.folderResults.length;
     paint("setup", pc.facts && !setupEmpty ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
       function () { return draw.setup(pc, primaryOk, fix); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev ? { dev: true } : null, function () { return draw.dev(); });
     paintSummaries(state, groups);
-    paintJump();
+    fixOnShow = fixShown(state);
     paintConfirm(state);
     filter();
   }
@@ -1405,27 +1410,29 @@
       openInfo = {};
       order = [];
       built = false;
-      searching = false;
+      narrowed = false;
+      fixOnShow = false;
+      confirmNode = null;
       holder = el("div", { class: "kit-tab set-tab" });
       search = el("input", { type: "search", class: "set-input set-search", "aria-label": t("settings.find"), placeholder: t("settings.find") });
       search.addEventListener("input", function () { if (built) { filter(); } });
       // Escape in the box clears the search, as in VS Code's own settings search.
       search.addEventListener("keydown", function (event) { if (event.key === "Escape" && search.value) { clearSearch(); } });
-      searchBox = el("div", { class: "set-search-box" }, search);
-      jump = el("nav", { class: "set-jump", "aria-label": t("settings.jump") });
-      jumpSignature = null;
+      // The box beside the search: ticked, only what needs attention stays. Its words are the status word itself.
+      onlyBox = el("input", { type: "checkbox", class: "set-only-box" });
+      onlyBox.addEventListener("change", function () { if (built) { filter(); } });
+      searchBox = el("div", { class: "set-search-box" }, [search,
+        el("label", { class: "set-only" }, [onlyBox, el("span", { text: t("kit.status.attention") })])]);
       top = el("div", { class: "set-top" });
-      head = el("div", { class: "set-head" });
+      failures = el("div", { class: "set-failures" });
       // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
-      // remembered by its id like every section's). Opening or closing it changes what the jump strip lists.
-      appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",
-        onToggle: function () { paintJump(); hideJumps(); } });
-      appwideEntry = { title: t("settings.appwide.title"), level: null };
+      // remembered by its id like every section's).
+      appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title" });
       placed = null;
-      // No match names the search text and offers Clear Search (plan 4.7 item 1).
+      // Nothing to show says why in one neutral line; with search text it also offers Clear Search (plan 4.7 item 1).
       nothingText = el("span", {});
-      nothing = el("div", { class: "set-nothing", role: "status", hidden: true }, [kit.icon("search"), nothingText,
-        kit.button({ label: t("settings.clear_search"), icon: "close", busyOnClick: false, onClick: clearSearch })]);
+      nothingClear = kit.button({ label: t("settings.clear_search"), icon: "close", busyOnClick: false, onClick: clearSearch });
+      nothing = el("div", { class: "set-nothing", role: "status", hidden: true }, [kit.icon("info"), nothingText, nothingClear]);
       node.appendChild(holder);
       holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
     },

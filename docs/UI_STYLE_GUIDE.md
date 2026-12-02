@@ -196,7 +196,7 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
   the standalone dashboard page (no second copy anywhere; inside VS Code the colors are the `--vscode-button-*`
   variables through `tokens.css`):
   - Primary (`.btn`, blue): the one action that moves the task forward, one per card or prompt: Save, Run,
-    Install, Allow Changes, Stop Allowing Changes on a project row, Start, the Settings jump buttons and
+    Install, Allow Changes, Stop Allowing Changes on a project row, Start and
     icon-only action buttons (`.btn.is-icon`, with an `aria-label` and tooltip). `--accent`
     (`--vscode-button-background`), `--accent-fg`, hover `--accent-hover`, focus ring `--vscode-focusBorder`,
     disabled at reduced opacity. Destructive actions use it too and are guarded by their inline confirmation
