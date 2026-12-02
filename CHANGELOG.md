@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.4.2] - Unreleased
+## [0.4.2] - 2026-12-02
 
 A run or check that fails now says why and how to fix it, graphics memory warnings say which apps to close, and translation runs no longer slow down between texts.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
