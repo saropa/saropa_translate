@@ -44,6 +44,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 This version makes the release script wait for the Open VSX publish and report whether it worked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-6)
 ### Added
 
+- Overview explains the missing settings notes on the tool's own folder: one neutral line says the settings check does not apply there, with a Choose Project button that opens the folder picker.
 - The two US spelling lists on Overview (texts and phrases that keep US spelling) take a whole list at once: paste one entry per line or separated by commas, or use Import from file for a .txt or .csv, and one click adds everything deduplicated and says "Added 240, 12 already there".
 - Long US spelling lists show a count, a filter box and one page of 50 with Show more instead of every row.
 - Setup: a step card whose own check is older than the screen's "Checked" time now shows "Checked 2 min ago" (the Files card reads the project check); a card as fresh as the header shows nothing.
@@ -117,6 +118,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ---
 - A new test fails when any string key used by a screen has no English string (this exposed the raw "engines.blobs.trash_confirm" label and the missing permanent-delete sentences); the scan reports each folder's created and updated days and a disk label per platform.
+- The hub-repo settings skip finds the hub by its marker file (`scripts/.shared/hub/health/check.py`) instead of a path match, so a renamed folder, symlink or second clone is skipped too; one helper decides the skip for the early states and the full check.
 
 ## [0.2.5] - 2026-12-01
 This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)

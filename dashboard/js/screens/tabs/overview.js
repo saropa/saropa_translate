@@ -595,13 +595,28 @@
   }
 
   /**
+   * The neutral line shown where the notes card would be when the project is the tool's own folder.
+   * Neutral (UI guide 7.11): nothing is wrong, so no warning marker; the one button names the act that
+   * moves on, opening VS Code's folder picker (the same command the no-folder card uses).
+   */
+  function hubRepoNotice(ctx) {
+    return card("neutral", t("overview.notes.hub_repo"), null,
+      [kit.button({ label: t("overview.notes.choose_project"), icon: "folder-opened", busyOnClick: false,
+        onClick: function () { ctx.command("vscode.openFolder"); } })]);
+  }
+
+  /**
    * The settings notes: a collapsible part that is already filled (no Show button; plan 7.4). Its
    * header carries the count and the worst note's color, border and icon (green when there are none),
    * so the part reads closed. Returns null when the notes are hidden (the gear option).
    */
   function notesBlock(state, ctx) {
     const notes = state.notes;
-    if (!notes) { return null; }
+    if (!notes) {
+      // The tool's own folder has no settings check: say so in the card's place instead of letting it
+      // vanish unexplained (null notes also mean "hidden by the gear option", which stays silent).
+      return state.hubRepo ? hubRepoNotice(ctx) : null;
+    }
     // The worst note sets the part's level: one red note makes it red, else yellow, else green.
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
       : notes.length ? "attention" : "ok";

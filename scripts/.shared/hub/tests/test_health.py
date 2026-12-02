@@ -594,6 +594,96 @@ class SettingsInEveryStateTests(_Base):
         self.assertEqual(len(doc["settings_notes"]), 1)
         self.assert_nothing_written()
 
+    def make_hub_copy(self, folder: Path) -> None:
+        """Put the hub marker file into *folder*, as any renamed folder or second clone of the hub has it."""
+        from hub.health import check  # noqa: PLC0415 - the module that names the marker
+        marker = folder / check.HUB_MARKER
+        marker.parent.mkdir(parents=True)
+        marker.write_text("# marker copy\n", encoding="utf-8")
+
+    def doctor_with_rule(self) -> dict:
+        """A --doctor check with one always-finding rule, so a skipped check is told from an empty one."""
+        from hub.configcheck.runner import finding  # noqa: PLC0415 - the finding maker of the contract
+        rule = _rule("test.always", lambda root: [finding(rule, "README.md", "seen")])
+        with mock.patch("hub.configcheck.runner.all_rules", return_value=[rule]):
+            return self.check("--doctor")
+
+    def test_hub_copy_no_files_is_not_checked(self):
+        """A renamed or copied hub folder (marker present, no files): notes are null, not a list.
+
+        Why: opening the hub folder as the project showed 18 notes about the tool's own engine files,
+        which the user cannot act on. The folder is told by its marker file, not by its location.
+        """
+        self.make_hub_copy(self.project)
+        doc = self.doctor_with_rule()
+        self.assertEqual(doc["state"], "no_files")
+        self.assertIsNone(doc["settings_notes"])
+
+    def test_hub_copy_sets_hub_repo_and_normal_project_does_not(self):
+        """The hub copy says so in ``hub_repo`` (the screen's reason line); a normal project never sets it.
+
+        Why: null notes alone also mean "hidden", so the screen needs an explicit field to explain the
+        missing notes card instead of guessing.
+        """
+        self.flutter()
+        normal = self.doctor_with_rule()
+        self.assertFalse(normal.get("hub_repo", False))
+        # Without --doctor nothing is decided: no field, even in a hub copy.
+        self.make_hub_copy(self.project)
+        self.assertFalse(self.check().get("hub_repo", False))
+        hub = self.doctor_with_rule()
+        self.assertIs(hub["hub_repo"], True)
+
+    def test_hub_copy_only_english_is_not_checked(self):
+        """A hub copy with only English files: null notes."""
+        self.make_hub_copy(self.project)
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        doc = self.doctor_with_rule()
+        self.assertEqual(doc["state"], "only_english")
+        self.assertIsNone(doc["settings_notes"])
+
+    def test_hub_copy_failed_is_not_checked(self):
+        """A hub copy whose file fails to load: failed with its error, and null notes beside it."""
+        self.make_hub_copy(self.project)
+        (self.project / "lib" / "l10n").mkdir(parents=True)
+        (self.project / "lib" / "l10n" / "app_en.arb").write_text(
+            '{"@@locale": "en", "a": "x", "a": "y"}', encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--json", "--doctor")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["state"]), (1, "failed"))
+        self.assertIsNone(doc["settings_notes"])
+
+    def test_hub_copy_full_check_is_not_checked(self):
+        """A hub copy that is a full project (ok state): null notes."""
+        self.flutter()
+        self.make_hub_copy(self.project)
+        doc = self.doctor_with_rule()
+        self.assertEqual(doc["state"], "ok")
+        self.assertIsNone(doc["settings_notes"])
+
+    def test_hub_symlink_is_not_checked(self):
+        """A symlink to a hub copy is judged by the tree it points at (skipped where links are not allowed)."""
+        real = self.project.parent / "real_hub"
+        real.mkdir()
+        self.make_hub_copy(real)
+        link = self.project.parent / "linked_hub"
+        try:
+            link.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this platform or account cannot create symlinks")
+        from hub.health import check  # noqa: PLC0415
+        self.assertTrue(check._is_hub_repo(link))
+
+    def test_normal_project_is_still_checked(self):
+        """A project without the marker keeps its settings notes: the skip never hides a user project."""
+        doc = self.doctor_with_rule()
+        self.assertEqual([n["rule_id"] for n in doc["settings_notes"]], ["test.always"])
+
+    def test_hub_skip_without_doctor_is_not_decided(self):
+        """Without --doctor the hub copy keeps the normal empty list: null only means 'asked, not checked'."""
+        self.make_hub_copy(self.project)
+        self.assertEqual(self.check()["settings_notes"], [])
+
     def test_load_failure_keeps_its_error(self):
         """A duplicate key in the only (English) file: failed with its error, and the notes beside it."""
         (self.project / "lib" / "l10n").mkdir(parents=True)

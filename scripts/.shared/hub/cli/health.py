@@ -52,6 +52,9 @@ def _settings_summary(doc: dict) -> None:
     state; a project with no translation files can still have notes.
     """
     notes = doc["settings_notes"]
+    # None means the check was skipped (the hub's own repo); saying "no notes" would claim a pass.
+    if notes is None:
+        return
     # A clean result says so, so "no lines" is never mistaken for "not checked".
     if not notes:
         print(t("health.summary.settings_none"))

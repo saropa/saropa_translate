@@ -94,6 +94,46 @@ def _project_block(found: project.Found) -> dict:
     return {"name": found.name, "folder": str(found.folder), "kind": found.kind, "registered": found.registered}
 
 
+# Marker of the hub's own repository: a file that exists in the hub checkout and in no user project.
+# This module is itself that file, so the marker cannot drift out of sync with the code it guards, and
+# it is found by content under the folder, not by where this checkout lives: a renamed folder, a
+# symlinked checkout or a second clone of the hub all carry it, while a user project never does.
+# Overridable so a test can name another marker.
+HUB_MARKER = Path("scripts") / ".shared" / "hub" / "health" / "check.py"
+
+
+def _is_hub_repo(folder: Path) -> bool:
+    """True when *folder* is a checkout of the hub's own repository (the settings check skips it).
+
+    The hub's code is not a user project: the settings rules read it as one and produce notes about
+    the tool's internals (engine files, build scripts) that the user cannot act on.
+    """
+    try:
+        # resolve() first so a symlinked folder is judged by the real tree it points at.
+        return (Path(folder).resolve() / HUB_MARKER).is_file()
+    except OSError:
+        # An unresolvable path is not the hub; the check runs as for any project.
+        return False
+
+
+def _skip_hub_settings(doc: dict, folder: Path, doctor: bool) -> bool:
+    """True when the settings check is skipped because *folder* is the hub repo; sets the notes to null.
+
+    The one place that decides the skip (single source of truth for the early states and the full
+    check). null (not an empty list) says "not checked", so the screen hides the notes card instead
+    of showing a green "no notes" it never earned. Without ``doctor`` nothing is decided here: the
+    notes keep their normal not-requested value.
+
+    ``hub_repo`` is set here too, so a screen can say why the notes are absent (an explicit field, not
+    a guess from the null notes: null also means "hidden" for other reasons).
+    """
+    if not doctor or not _is_hub_repo(folder):
+        return False
+    doc["settings_notes"] = None
+    doc["hub_repo"] = True
+    return True
+
+
 def _failed_note(detail: str, evidence: str = "") -> dict:
     """A red settings note that says part of the settings check could not run (never a pass)."""
     return {"rule_id": SETTINGS_CHECK_FAILED, "severity": "high", "detail": detail, "evidence": evidence}
@@ -177,6 +217,9 @@ def _add_settings(doc: dict, found: project.Found, doctor: bool, progress: Progr
     """
     # The settings check reads the whole project tree; only on request.
     if not doctor:
+        return
+    # The hub's own repo is not a user project: notes become null ("not checked").
+    if _skip_hub_settings(doc, found.folder, doctor):
         return
     progress(STEP_SETTINGS, None, None, None, None)
     doc["settings_notes"] = _settings_notes(found)[0]
@@ -272,6 +315,11 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     c5_extra: list[dict] = []
     checked: list[str] | None = None
     # The settings check reads the whole project tree; only on request.
+    # Fix: the hub's own repo was checked as a user project, so a user who opened the hub folder got
+    # 18 notes about the tool's internals. It is skipped and the notes read "not checked" (null).
+    # doctor is then False for the issue sync below too, so existing settings issues are left as they are.
+    if _skip_hub_settings(doc, found.folder, doctor):
+        doctor = False
     if doctor:
         progress(STEP_SETTINGS, None, None, None, None)
         doc["settings_notes"], c5_extra, checked = _settings_notes(found)

@@ -369,6 +369,30 @@ describe("overview screen", () => {
     assert.equal(allButtons(l.panel).length, 0);
   });
 
+  it("says why the notes are absent on the tool's own folder: one neutral line and Choose Project, nothing otherwise", () => {
+    const l = load();
+    const chooseButtons = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Choose Project");
+    const line = "The settings check does not apply to the tool's own folder.";
+    const hub = { ...fixture<ProjectCheck>("project-check.ok.json"), settings_notes: null, hub_repo: true };
+    l.tab(state({ project: passed("project", hub) }, {}, { notes: null, hubRepo: true }));
+    assert.equal(byClass(l.panel, "ov-notes").length, 0, "no notes card");
+    assert.equal(l.panel.textContent.split(line).length - 1, 1, "the sentence appears once");
+    const buttons = chooseButtons(l.panel);
+    assert.equal(buttons.length, 1);
+    buttons[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "vscode.openFolder" });
+    // No warning marker: the line sits in a neutral frame, never attention or problem.
+    assert.equal(l.panel.findAll((el) => /\b(attention|problem)\b/.test(String(el.getAttribute("class") || "")) && el.textContent.includes(line)).length, 0);
+    // Hidden notes without the hub case (gear option off): silent, as before.
+    l.tab(state({}, {}, { notes: null, hubRepo: false }));
+    assert.equal(chooseButtons(l.panel).length, 0);
+    assert.ok(!l.panel.textContent.includes(line));
+    // A normal project with notes: the notes card, no explanation line.
+    l.tab(state());
+    assert.equal(byClass(l.panel, "ov-notes").length, 1);
+    assert.ok(!l.panel.textContent.includes(line));
+  });
+
   it("shows the Save to Project bar only after a change", () => {
     const l = load();
     l.tab(state());
@@ -445,7 +469,7 @@ describe("overview screen", () => {
     let notes = one(l.panel, "ov-notes");
     assert.ok(notes.classList.contains("level-attention"));
     assert.ok(notes.textContent.includes("Empty default values."));
-    assert.ok(notes.textContent.includes("Each note names the file to change"));
+    assert.ok(notes.textContent.includes("Each card says what to change and where"));
     // Only English with a red note: the part is red.
     l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [low, red] }) }));
     notes = one(l.panel, "ov-notes");
