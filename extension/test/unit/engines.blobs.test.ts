@@ -637,3 +637,123 @@ describe("Undo Move", () => {
     assert.equal(blobsView(h.ctx).ask, null);
   });
 });
+
+describe("models inside an Ollama folder", () => {
+  const MODELS = [{ tag: "a:8b", bytes: 3_000_000_000 }, { tag: "b:4b", bytes: 1_000_000_000, only_here: true },
+    { tag: "hf.co/x/Y-GGUF:Q4_K_M", bytes: 500_000_000 }];
+  /** The standard scan with models in the stray folder and one in the folder Ollama uses. */
+  const withModels = () => scanAnswer({ stores: [
+    { ...scan().stores[0], models: [{ tag: "kept:1b", bytes: 1 }] },
+    { ...scan().stores[1], models: MODELS },
+  ] });
+  /** The held question (the host keeps the same object the token carries). */
+  const held = (h: ReturnType<typeof harness>) => (h.ctx.memory["engines.blobs"] as { ask: unknown }).ask;
+
+  it("lists each folder's models, neutral, with checkboxes only where the folder can change", async () => {
+    const v = await scanned(harness(withModels()));
+    const [active, stray] = v.result!.stores;
+    assert.deepEqual(active.models.map((m) => m.tag), ["kept:1b"]);
+    assert.equal(active.pickAll, null);
+    assert.deepEqual(stray.models.map((m) => [m.tag, m.sizeText, m.checked]), [["a:8b", "3.0 GB", false], ["b:4b", "1.0 GB", false], ["hf.co/x/Y-GGUF:Q4_K_M", "500 MB", false]]);
+    // Nothing checked: no Delete or Move yet, no warning (a model in use that is not checked is plain information).
+    assert.deepEqual(stray.actions.map((a) => a.label), ["engines.blobs.ignore", "engines.blobs.use"]);
+    assert.equal(stray.warn, null);
+    assert.equal(v.level, "ok");
+  });
+
+  it("checks models, offers Delete and Move by count, and warns only for a checked model in use found nowhere else", async () => {
+    const h = harness(withModels());
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    let stray = blobsView(h.ctx).result!.stores[1];
+    assert.deepEqual(stray.actions.map((a) => a.label), ["engines.blobs.delete_model", "engines.blobs.move_model", "engines.blobs.ignore", "engines.blobs.use"]);
+    assert.equal(stray.warn, null);
+    // The Move destination defaults to the folder Ollama uses.
+    assert.deepEqual(stray.dests, [{ path: ACTIVE, selected: true }]);
+    await handleBlobsOp("blobsPickAll", { path: STRAY }, h.ctx);
+    const v = blobsView(h.ctx);
+    stray = v.result!.stores[1];
+    assert.equal(stray.allChecked, true);
+    assert.equal(stray.actions[0].params?.count, 3);
+    assert.deepEqual(stray.warn, { key: "engines.blobs.only_here", params: { tags: "b:4b" } });
+    assert.equal(v.level, "attention");
+    // All models again: everything unchecked.
+    await handleBlobsOp("blobsPickAll", { path: STRAY }, h.ctx);
+    assert.equal(blobsView(h.ctx).result!.stores[1].models.some((m) => m.checked), false);
+  });
+
+  it("arms Delete in place, then runs exactly the checked models of that folder", async () => {
+    const h = harness((args) => (args.includes("--model") ? { json: { summary: "Models deleted for good: 1.", models: ["a:8b"] } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    const armed = blobsView(h.ctx).result!.stores[1].actions[0];
+    assert.equal(armed.label, SURE_KEY);
+    assert.ok(armed.token);
+    assert.equal(h.runs.length, 1);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--delete", "--store", STRAY, "--model", "a:8b", "--format", "json"]);
+    assert.equal(blobsView(h.ctx).outcome?.text, "Models deleted for good: 1.");
+  });
+
+  it("moves to the chosen folder and never runs a token for a question no longer on screen", async () => {
+    const h = harness((args) => (args.includes("--model") ? { json: { summary: "Moved." } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "b:4b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "move", path: STRAY }, h.ctx);
+    const stale = held(h);
+    // Checking another model drops the armed question; the old token then runs nothing.
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: stale as never }, h.ctx);
+    assert.equal(h.runs.length, 1);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "move", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--move", ACTIVE, "--store", STRAY, "--model", "a:8b", "--model", "b:4b", "--format", "json"]);
+  });
+
+  it("keeps a failure in the row with the reason, Try Again and a close button for the named program", async () => {
+    const fail = { summary: "Models deleted for good: 0. Files left in place: 1 (3.0 GB). Models still there: a:8b. These programs have the files open: Viewer.",
+      models: [], remaining_models: ["a:8b"], failed: [{ name: "x" }], reason: "locked",
+      holders: [{ pid: 7, name: "Viewer", closable: true }, { pid: 9, name: "Visual Studio Code", closable: false }] };
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 1, json: fail } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const v = blobsView(h.ctx);
+    const row = v.result!.stores[1];
+    assert.equal(row.outcome?.text, fail.summary);
+    assert.deepEqual(row.outcome?.actions.map((a) => [a.label, a.params?.name]), [["engines.blobs.try_again", undefined], ["engines.blobs.close_retry", "Viewer"]]);
+    assert.deepEqual(row.outcome?.say, { key: "engines.blobs.close_self", params: { names: "Visual Studio Code" } });
+    assert.equal(v.level, "attention");
+    // The close button runs one click, with that program only, and the same model.
+    const memory = h.ctx.memory["engines.blobs"] as { rows: Record<string, { offers: { ask: unknown }[] }> };
+    const offer = memory.rows[STRAY.toLowerCase()].offers[1].ask;
+    await runBlobsPending({ kind: "blobs", ask: offer as never, offer: true }, h.ctx);
+    assert.deepEqual(h.runs[2].args, ["engines", "blobs", "--delete", "--store", STRAY, "--model", "a:8b", "--close-pid", "7", "--format", "json"]);
+  });
+
+  it("offers Replace and Move only after the destination holds another copy", async () => {
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 2, json: { summary: "Nothing was changed: a different copy of a:8b is already in the destination folder.", code: "manifest_conflict" } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "move", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.deepEqual(row.outcome?.actions.map((a) => a.label), ["engines.blobs.replace_move"]);
+  });
+
+  it("retries only the leftover files once the models are gone", async () => {
+    const h = harness((args) => (args.includes("--model") ? { ok: false, code: 1, json: { summary: "partly", models: ["a:8b"], remaining_models: [], failed: [{ name: "x" }] } } : withModels()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsPick", { path: STRAY, tag: "a:8b" }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "models", act: "delete", path: STRAY }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: held(h) as never }, h.ctx);
+    const row = blobsView(h.ctx).result!.stores[1];
+    // The model that went is off the row; Try Again removes only what no model names.
+    assert.deepEqual(row.models.map((m) => m.tag), ["b:4b", "hf.co/x/Y-GGUF:Q4_K_M"]);
+    const memory = h.ctx.memory["engines.blobs"] as { rows: Record<string, { offers: { ask: unknown }[] }> };
+    await runBlobsPending({ kind: "blobs", ask: memory.rows[STRAY.toLowerCase()].offers[0].ask as never, offer: true }, h.ctx);
+    assert.deepEqual(h.runs[2].args, ["engines", "blobs", "--delete", "--store", STRAY, "--leftovers", "--format", "json"]);
+  });
+});

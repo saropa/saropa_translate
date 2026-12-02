@@ -413,3 +413,10 @@ body.vscode-reduce-motion .engines-node { animation: none; }
 .engines-blobs-path { font-family: var(--kit-mono, monospace); overflow-wrap: anywhere; }
 .engines-blobs-head { margin: 12px 0 4px; font-weight: 600; }
 .engines-blobs-outcome { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+/* A folder's models: a plain indented list on its own line under the path (native checkboxes, no box around it).
+   flex-basis 100% puts the list, the Move-to choice, the warning and the verdict each on a full line of the row. */
+.engines-blobs-models { list-style: none; margin: 0; padding: 0 0 0 16px; flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; }
+.engines-blobs-model label { display: inline-flex; gap: 4px; align-items: center; }
+.engines-blobs-dest, .engines-blobs-warn, .engines-blobs-store > .engines-blobs-outcome { flex-basis: 100%; margin: 0; }
+/* The row's one warning: the warning color on its icon only (text stays the body color), as VS Code draws warnings. */
+.engines-blobs-warn .codicon { color: var(--state-warn); }

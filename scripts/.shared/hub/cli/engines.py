@@ -13,7 +13,7 @@ Command (``scripts/translate.py engines ...``)::
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
     engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST) [--store PATH] [--permanent] [--dry-run]
-                         [--format text|json]
+                         [--model TAG ...] [--replace] [--close-pid PID ...] [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -48,6 +48,10 @@ Command (``scripts/translate.py engines ...``)::
   the active store itself is never touched whole, and a ``--store`` the scan does not list is refused.
   ``--undo-move SOURCE DEST`` sends the one remembered last move back (copy, check sizes, remove the copy); it
   refuses when the original place is taken, the files left the destination, or Ollama is running and uses a folder.
+  ``--model TAG`` (with ``--store`` and ``--delete`` or ``--move FOLDER``) acts on those models only: delete keeps every
+  blob another model there names; move copies and checks each blob (size and sha256) into FOLDER (usually the folder
+  Ollama uses), refuses a different manifest there unless ``--replace``, then removes the source. ``--close-pid PID``
+  closes the named program holding the folder's files (only one that holds them now) before the run.
   ``--delete`` sends files to the Recycle Bin (Windows) when the bin has room and refuses otherwise; ``--permanent``
   (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
@@ -195,6 +199,15 @@ def configure(parser) -> None:
             mode.add_argument("--undo-move", dest="undo_move", nargs=2, default=None, metavar=("SOURCE", "DEST"),
                               help=t("engines.opt.blobs_undo"))
             p.add_argument("--store", default=None, metavar="PATH", help=t("engines.opt.blobs_store"))
+            # Only some models of a --store folder (repeat per model): delete or move those, keep shared blobs.
+            p.add_argument("--model", action="append", default=[], metavar="TAG", help=t("engines.opt.blobs_model"))
+            # A different manifest of the same model at the move destination is replaced only with this flag.
+            p.add_argument("--replace", action="store_true", help=t("engines.opt.blobs_replace"))
+            # Retry after a partial failure: remove only the files no model in the --store folder names.
+            p.add_argument("--leftovers", action="store_true", help=t("engines.opt.blobs_leftovers"))
+            # Programs (by process id, as the last failure named them) to close before the delete or move runs again.
+            p.add_argument("--close-pid", dest="close_pid", action="append", type=int, default=[], metavar="PID",
+                           help=t("engines.opt.blobs_close_pid"))
             p.add_argument("--permanent", action="store_true", help=t("engines.opt.blobs_permanent"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
         if name == "old-strings":
@@ -671,6 +684,39 @@ def _unused_models(args, root: Path) -> list[dict]:
     return blobs.unused_models(installed, lambda tag: model_registry.find_version(models, tag)[0] is not None, keep)
 
 
+def _selected_tags(args, root: Path) -> set[str]:
+    """Lowercase tags of the models in use: the default the tool picks (choice, pin or automatic) and the hub model.
+
+    Why: a folder's model list is neutral information except for these. Only a model in use that exists nowhere but
+    in the folder being changed deserves attention (owner: "if those models are not the current selection then why
+    would i care?"). A failure to read the choice answers "none" rather than warning about everything.
+    """
+    try:
+        models, meta = _registry(args)
+        folder = Path(root) / "models"
+        default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                                  selection=model_settings.load_selection(folder),
+                                  pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+        return {t.lower() for t in (default.tag, str(engine_settings.load(root).model or "")) if t}
+    except Exception:  # noqa: BLE001 - a damaged registry or card reader must not stop the scan
+        return set()
+
+
+def _mark_selected(rows: list[dict], selected: set[str]) -> None:
+    """Flag, per model of each folder Ollama does not use, whether it is in use AND found in no other listed folder.
+
+    ``only_here`` is the one fact that turns the neutral model list into a warning on the page; every other model
+    (not in use, or also in the folder Ollama uses) stays plain information.
+    """
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    for row in rows:
+        others = [r for r in rows if not model_store.same_folder(r["path"], row["path"])]
+        elsewhere = {m["tag"].lower() for r in others for m in r.get("models") or [] if not m.get("error")}
+        for m in row.get("models") or []:
+            m["only_here"] = (not row["active"]) and m["tag"].lower() in selected and m["tag"].lower() not in elsewhere
+
+
 def _blobs_refused(args, exc: "blobs.Refused") -> int:
     """Say why a blobs action changed nothing (page: JSON ``summary``) and exit with the refusal code."""
     eventlog.write("engines.blobs.refused", {"code": exc.code, "detail": exc.detail})
@@ -785,6 +831,120 @@ def _blobs_undo(args, root: Path, store: Path) -> int:
     return _common.FAILED if result["failed"] else _common.OK
 
 
+def _holder_names(holders: list[dict]) -> str:
+    """The programs holding files, by name, once each (for the failure sentence)."""
+    names: list[str] = []
+    for h in holders:
+        name = str(h.get("name") or h.get("image") or h.get("pid"))
+        if name not in names:
+            names.append(name)
+    return ", ".join(names)
+
+
+def _models_summary(result: dict) -> str:
+    """The verdict of a model delete or move: what went, then (when anything failed) what remains and why.
+
+    Never silently partial (owner rule): a partial result names the count left, its size, the reason and, for files
+    another program holds, that program. Each sentence is its own string; nothing is built from fragments.
+    """
+    moved = result["action"] == "move"
+    count = len(result.get("models") or [])
+    if result.get("dry_run"):
+        said = t("engines.blobs.dry", count=result["count"], size=_size_text(result["freed_bytes"]))
+    elif result.get("target") == "leftovers":
+        # A retry of leftover files names files, not models (the models were already gone).
+        said = t("engines.blobs.leftovers_removed", count=result["count"], size=_size_text(result["freed_bytes"]))
+    elif moved:
+        said = t("engines.blobs.models_moved", count=count, destination=result["destination"],
+                 copied=_size_text(result.get("copied_bytes")), present=result.get("already_there", 0))
+    elif result.get("trashed"):
+        said = t("engines.blobs.models_trashed", count=count, size=_size_text(result["freed_bytes"]))
+    else:
+        said = t("engines.blobs.models_deleted", count=count, size=_size_text(result["freed_bytes"]))
+    failed = result.get("failed") or []
+    left = result.get("left_in_source") or []
+    if failed:
+        remaining = result.get("remaining_models") or []
+        said += " " + t("engines.blobs.models_remain", files=len(failed), size=_size_text(result.get("remaining_bytes")),
+                        models=", ".join(remaining) or "-")
+        reason = result.get("reason") or "other"
+        names = _holder_names(result.get("holders") or [])
+        # The reason sentence: the holder by name when Windows could say who holds the files.
+        key = f"engines.blobs.why.{reason}_by" if names and reason in ("locked", "denied") else f"engines.blobs.why.{reason}"
+        said += " " + t(key, names=names, error=str(failed[0].get("error") or ""))
+    elif left:
+        # The models arrived and are checked; only some source files stayed behind (reported, never hidden).
+        said += " " + t("engines.blobs.models_left_in_source", files=len(left), path=result["path"],
+                        names=_holder_names(result.get("holders") or []) or "-")
+    return said
+
+
+def _blobs_models(args, root: Path, store: Path) -> int:
+    """``--store PATH --model TAG ... (--delete | --move FOLDER)``: delete or move some models of a folder.
+
+    ``--close-pid`` first closes the named programs that hold the folder's files (only those that hold them now),
+    then the same delete or move runs again. Refusals and partial failures say why, in the page's own sentence.
+    """
+    from hub.engines import store_models  # noqa: PLC0415
+
+    moving = args.move is not None
+    # The model choice only makes sense for a listed folder, with one of the two changing modes.
+    if not args.store or not (args.delete or moving) or (args.leftovers and not args.delete):
+        return _blobs_refused(args, blobs.Refused("model_needs_store", ""))
+    if args.permanent and not args.delete:
+        return _blobs_refused(args, blobs.Refused("permanent_needs_delete", ""))
+    to_trash = bool(args.delete) and not args.permanent
+    label = t("engines.progress.blobs_move_models" if moving else "engines.progress.blobs_delete_models")
+    step = "blobs_move" if moving else "blobs_delete"
+
+    def progress(done: int, total: int, name: str) -> None:
+        """The run bar's line: done of total in MB, the file being worked on as the item."""
+        _common.progress(label, done=done // MB, total=total // MB, item=name[:19] or None, step=step)
+
+    folder = Path(args.store)
+    closed_left: list[dict] = []
+    try:
+        blobs.require_listed(folder, store, _known_stores(root))
+        protect = _protected_stores(root)
+        if args.close_pid and not args.dry_run:
+            # Explicit click only: the page sends the pids it named. The files are asked about again right now.
+            files = [p for p, _s in blobs._tree(blobs._check_store_target(folder, store, protect))]  # noqa: SLF001
+            # Blobs first: the large model files are the ones a program keeps open (the list is capped).
+            files.sort(key=lambda p: 0 if p.parent.name == "blobs" else 1)
+            closed_left = store_models.close_holders(files[:store_models.HOLDER_FILES_MAX], list(args.close_pid))
+            eventlog.write("engines.blobs.close_holders", {"pids": list(args.close_pid), "still": [h["pid"] for h in closed_left]})
+        # No --model (a --close-pid retry of a whole-folder delete): every model of the folder, as the page showed it.
+        tags = list(args.model) or [m["tag"] for m in store_models.list_models(folder)]
+        if args.leftovers:
+            result = store_models.delete_models(folder, store, [], protect=protect, to_trash=to_trash,
+                                                dry_run=args.dry_run, leftovers=True, progress=progress)
+        elif moving:
+            result = store_models.move_models(folder, store, tags, Path(args.move), protect=protect, replace=args.replace,
+                                              dry_run=args.dry_run, progress=progress)
+        else:
+            result = store_models.delete_models(folder, store, tags, protect=protect, to_trash=to_trash,
+                                                dry_run=args.dry_run, progress=progress)
+    except blobs.Refused as exc:
+        return _blobs_refused(args, exc)
+    except OSError as exc:
+        eventlog.write("engines.blobs.failed", {"error": str(exc)})
+        _stopped(args, t("engines.error.damaged", detail=str(exc)), reason=store_models.reason_of(exc))
+        return _common.FAILED
+    if closed_left:
+        # A program that would not close: said by the run's verdict below (its files are still among the failures).
+        result["not_closed"] = closed_left
+    eventlog.write(f"engines.blobs.{result['action']}_models", {
+        "dry_run": args.dry_run, "path": str(folder), "models": result.get("models"),
+        "remaining": result.get("remaining_models"), "failed": len(result["failed"]), "reason": result.get("reason"),
+        "holders": [h.get("image") for h in result.get("holders") or []]})
+    result["summary"] = _models_summary(result)
+    if args.format == "json":
+        _common.print_json(result)
+    else:
+        _say(result["summary"])
+    return _common.FAILED if result["failed"] else _common.OK
+
+
 def _blobs(args, root: Path) -> int:
     """``blobs``: scan, delete or move the Ollama files no model uses (the mode flag is required)."""
     store, _source = _active_store()
@@ -810,6 +970,9 @@ def _blobs(args, root: Path) -> int:
         hidden = blobs.load_ignored(root)
         rows, cut = blobs.discover(store, _known_stores(root))
         found["stores"] = [r for r in rows if r["active"] or not any(model_store.same_folder(r["path"], h) for h in hidden)]
+        # Each folder's models carry ``only_here`` (in use, and in no other folder, hidden ones included): the one
+        # case the page warns about before a delete. Every other model is listed as plain information.
+        _mark_selected(rows, _selected_tags(args, root))
         # The "before you delete" preview: where each unused file came from, read from the OTHER stores' manifests (all
         # found stores, hidden ones too: hiding only declutters the list) and from the server log. Fields are added, none replaced.
         found["orphans"] = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]),
@@ -841,7 +1004,13 @@ def _blobs(args, root: Path) -> int:
         for st in found["stores"]:
             _say(t("engines.blobs.scan.store", path=st["path"], size=_size_text(st["bytes"]), count=st["blob_count"],
                    state=t("engines.blobs.store.active") if st["active"] else t("engines.blobs.store.stray")))
+            # The models of each folder, one line each (the text form of the page's model list).
+            for m in st.get("models") or []:
+                _say("    " + t("engines.blobs.scan.store_model", tag=m["tag"], size=_size_text(m["bytes"])))
         return _common.OK
+    # Some models of a folder, a retry of only its leftover files, or a retry after closing a program: one handler.
+    if args.model or args.close_pid or args.leftovers:
+        return _blobs_models(args, root, store)
     moving = args.move is not None
     # Permanent delete is its own flag, and only for --delete: no other mode may carry it.
     if args.permanent and not args.delete:

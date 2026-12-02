@@ -306,5 +306,20 @@
   "engines.blobs.ignore": "Ignore",
   "engines.blobs.use": "Use This Folder for Ollama",
   "engines.blobs.use_saved": "{folder} is saved as the chosen model folder. Ollama keeps its current folder until these steps are done:",
-  "engines.blobs.cut": "The search stopped early on a slow disk; other folders may exist."
+  "engines.blobs.cut": "The search stopped early on a slow disk; other folders may exist.",
+  "engines.blobs.models_in": "Models in {folder}",
+  "engines.blobs.pick_model": "Select {tag}",
+  "engines.blobs.pick_all": "All models",
+  "engines.blobs.delete_model": "Delete 1 Model",
+  "engines.blobs.delete_models": "Delete {count} Models",
+  "engines.blobs.move_model": "Move 1 Model",
+  "engines.blobs.move_models": "Move {count} Models",
+  "engines.blobs.move_to": "Move to",
+  "engines.blobs.dest_other": "Other folder…",
+  "engines.blobs.only_here": "{tags} is the model in use and is in no other folder. Uncheck it to keep it, or move it to the folder Ollama uses.",
+  "engines.blobs.try_again": "Try Again",
+  "engines.blobs.remove_leftovers": "Remove Leftover Files",
+  "engines.blobs.close_retry": "Close {name} and Try Again",
+  "engines.blobs.close_self": "Close {names} yourself, then click Try Again.",
+  "engines.blobs.replace_move": "Replace and Move"
 }

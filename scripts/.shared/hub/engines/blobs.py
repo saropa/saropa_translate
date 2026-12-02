@@ -139,13 +139,13 @@ def resolve_store(store: Path) -> Path:
     return store
 
 
-def _digests_of(manifest: Path) -> set[str]:
-    """Every digest one manifest names, as blob file names (``sha256-<hex>``); raises ValueError when unreadable."""
-    data = json.loads(manifest.read_text(encoding="utf-8"))
+def _digests_in(data: object) -> set[str]:
+    """Every digest one manifest document names (config, layers, and the entries of a manifest list), as blob names."""
     if not isinstance(data, dict):
         raise ValueError("not a manifest object")
     found: set[str] = set()
-    parts = [data.get("config")] + list(data.get("layers") or [])
+    # ``manifests`` is the list form Ollama writes to manifests-v2: each entry is another manifest, kept as a blob.
+    parts = [data.get("config")] + list(data.get("layers") or []) + list(data.get("manifests") or [])
     for part in parts:
         digest = part.get("digest") if isinstance(part, dict) else None
         # A digest is written sha256:<hex>; the blob file is sha256-<hex>. Lower case: a manifest that spells
@@ -155,8 +155,63 @@ def _digests_of(manifest: Path) -> set[str]:
     return found
 
 
+def _digests_of(manifest: Path) -> set[str]:
+    """Every digest one manifest file names, as blob file names (``sha256-<hex>``); raises ValueError when unreadable."""
+    return _digests_in(json.loads(manifest.read_text(encoding="utf-8")))
+
+
+# A manifest kept as a blob (the entry of a manifest list) is small; anything larger is a weight file, never parsed.
+CHILD_MANIFEST_MAX = 1_000_000
+
+
+def manifest_digests(store: Path, manifest: Path) -> set[str]:
+    """Every blob one manifest needs, following manifest lists into the manifests they name (kept as blobs).
+
+    Fix: a manifests-v2 file is a LIST naming other manifests by digest; those manifests are blobs, and THEIR layers
+    are the model's files. Reading only config and layers missed both, so a model known only through manifests-v2
+    looked like it needed no blobs: its files could be listed as unused, and a move would leave them behind.
+    """
+    blob_dir = Path(store) / "blobs"
+
+    def needs(data: object) -> tuple[set[str], set[str]]:
+        """(blobs this document needs, list entries to follow). A list entry for a variant that was never downloaded
+        (another runner's manifest, absent here) is not needed: the model runs from the entry that is present."""
+        direct = _digests_in({k: v for k, v in data.items() if k != "manifests"}) if isinstance(data, dict) else set()
+        listed = _digests_in({"manifests": data.get("manifests") or []}) if isinstance(data, dict) else set()
+        present = {d for d in listed if (blob_dir / d).is_file()}
+        return direct | present, present
+
+    top = json.loads(manifest.read_text(encoding="utf-8"))
+    # Same rule as before for the file itself: anything but a JSON object is an unreadable manifest.
+    if not isinstance(top, dict):
+        raise ValueError("not a manifest object")
+    found, _listed = needs(top)
+    queue = set(found)
+    seen: set[str] = set()
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        blob = blob_dir / name
+        try:
+            # Only a small blob can be a manifest; weights are never opened.
+            if not blob.is_file() or blob.stat().st_size > CHILD_MANIFEST_MAX:
+                continue
+            data = json.loads(blob.read_bytes().decode("utf-8"))
+        except (OSError, ValueError):
+            # Not JSON (a template, a license text): an ordinary blob, nothing more to follow.
+            continue
+        if isinstance(data, dict) and ("layers" in data or "manifests" in data):
+            more, _listed = needs(data)
+            more -= found
+            found |= more
+            queue |= more
+    return found
+
+
 def referenced(store: Path) -> tuple[set[str], list[str]]:
-    """Digests named by any manifest of either layout, and the manifests that could not be read."""
+    """Digests named by any manifest of either layout (manifest lists followed), and the manifests that could not be read."""
     names: set[str] = set()
     bad: list[str] = []
     for folder in MANIFEST_DIRS:
@@ -165,7 +220,7 @@ def referenced(store: Path) -> tuple[set[str], list[str]]:
             continue
         for path in sorted(p for p in root.rglob("*") if p.is_file()):
             try:
-                names |= _digests_of(path)
+                names |= manifest_digests(store, path)
             except (OSError, ValueError):
                 # Unknown contents: the scan cannot say what is unused, so it is marked unsafe.
                 bad.append(str(path))
@@ -625,7 +680,16 @@ def store_row(folder: Path, active: bool) -> dict:
             "bytes": sum(s for _p, s in files),
             "blob_count": sum(1 for p, _s in files if p.parent == blob_dir),
             # An install folder (ollama.exe beside the store) keeps its program: only the model folders are ever touched.
-            "holds_program": model_store.holds_program(folder), "in_project": model_store.inside_git_repo(folder)}
+            "holds_program": model_store.holds_program(folder), "in_project": model_store.inside_git_repo(folder),
+            # The models it holds, by name (owner: "the UI needs to tell me those models"), from its own manifests.
+            "models": _store_models().model_rows(folder)}
+
+
+def _store_models():
+    """The store_models module (imported on use: it imports this one)."""
+    from hub.engines import store_models  # noqa: PLC0415
+
+    return store_models
 
 
 def discover(active: Path, extra: list | None = None, *, roots: list[Path] | None = None,
@@ -734,6 +798,10 @@ def _check_store_target(folder: Path, active: Path, protect: list | None = None)
     # The store Ollama uses is never touched whole: only its unused blobs may go (delete/move without --store).
     if model_store.same_folder(folder, active) or any(model_store.same_folder(folder, p) for p in protect or [] if p):
         raise Refused("active_store", str(folder))
+    # The folder itself is a link or junction: its files live elsewhere (possibly the store in use), so it is never
+    # acted on. Checked before is_dir, which follows the link.
+    if _is_link(folder):
+        raise Refused("link_inside", str(folder))
     if not folder.is_dir() or not model_store.holds_store(folder):
         raise Refused("not_a_store", str(folder))
     # A source project's folder holds code and history, never a store to clear.
@@ -748,6 +816,11 @@ def _check_store_target(folder: Path, active: Path, protect: list | None = None)
     link = find_link(parts)
     if link is not None:
         raise Refused("link_inside", str(link))
+    # A program file inside a model folder (ollama.exe, a DLL) is not model data: the folder was not made by Ollama
+    # for models alone, so nothing in it is removed. The install folder BESIDE the parts is fine: only parts are touched.
+    for part in parts:
+        if model_store.holds_program(part):
+            raise Refused("program_inside", str(part))
     return parts
 
 
@@ -765,6 +838,20 @@ def _store_busy(folder: Path) -> None:
                 raise Refused("busy", "recent")
         except OSError:
             continue
+
+
+def _reason(exc: OSError) -> str:
+    """The stable reason id of a failed removal (``locked``, ``denied``, ``missing``, ``other``): one rule, in store_models."""
+    from hub.engines import store_models  # noqa: PLC0415 - store_models imports this module
+
+    return store_models.reason_of(exc)
+
+
+def _unlink_file(path: Path) -> None:
+    """Remove one file, clearing a Windows read-only mark first when that is what refused it (store_models._unlink)."""
+    from hub.engines import store_models  # noqa: PLC0415
+
+    store_models._unlink(path)  # noqa: SLF001 - the one removal helper
 
 
 def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash: bool = False,
@@ -790,8 +877,10 @@ def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash:
                 try:
                     trash.send(part)
                 except OSError as exc:
-                    # The whole folder stays; each file in it is reported as left in place.
-                    failed.extend({"name": p.name, "error": str(exc), "bytes": s} for p, s in inside)
+                    # The whole folder stays; each file in it is reported as left in place, with its path and the
+                    # reason id, so the page can say why and ask who holds the files.
+                    failed.extend({"name": p.name, "path": str(p), "error": str(exc), "bytes": s,
+                                   "reason": _reason(exc)} for p, s in inside)
             done += sum(s for _p, s in inside)
     else:
         for path, size in files:
@@ -799,9 +888,14 @@ def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash:
                 progress(done, total, path.name)
             if not dry_run:
                 try:
-                    path.unlink()
+                    _unlink_file(path)
+                except FileNotFoundError:
+                    # Already gone (removed meanwhile): the goal is met, so it is not a failure.
+                    pass
                 except OSError as exc:
-                    failed.append({"name": path.name, "error": str(exc), "bytes": size})
+                    # Kept with its path and reason id so the page can say why and who holds it (never silent).
+                    failed.append({"name": path.name, "path": str(path), "error": str(exc), "bytes": size,
+                                   "reason": _reason(exc)})
             done += size
         if not dry_run:
             _remove_empty(parts)

@@ -611,7 +611,9 @@ class CliTests(StoreCase):
                 mock.patch.object(cli, "_origin_logs", lambda: list(self.logs)), \
                 mock.patch.object(blobs, "fixed_roots", lambda: [self.root]), \
                 mock.patch.object(cli, "_unused_models", lambda a, r: [{"tag": "old:1b", "bytes": 9}]), \
+                mock.patch.object(cli, "_selected_tags", lambda a, r: set()), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            # _selected_tags is a fake: the real one reads the model choice and this PC's graphics card.
             code = cli._blobs(args, self.root)
         return code, out.getvalue(), err.getvalue()
 

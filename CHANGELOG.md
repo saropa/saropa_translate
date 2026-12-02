@@ -44,8 +44,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-1)
 
+### Added
+
+- Setup > Engines, Free up disk space: each Ollama folder now lists the models it holds (hf.co models included); in a folder Ollama does not use, checked models can be deleted or moved (to the folder Ollama uses by default, or another folder), with an All models checkbox for the whole folder, an inline confirm, blobs shared with other models kept, each moved file checked by size and sha256 before the source is removed, and a different copy at the destination replaced only after Replace and Move; a failure stays in that folder's row with what was removed, what remains and why, plus Try Again and, when a program holds the files, Close (program) and Try Again; a warning appears only when a checked model is the one in use and no other folder holds it.
+
 ### Fixed
 
+- Deleting an Ollama folder that Free up disk space showed as not in use (D:\Ollama\models) was refused as "the store Ollama uses": the check counted the OLLAMA_MODELS value VS Code had when it started, which still named the old folder after the saved variable moved to F:\Ollama; the saved user and machine values now decide, and the process value counts only when neither is set.
+- Ollama started by the tool (Start Ollama, the setup Start fix and the translation engine) now gets the saved OLLAMA_* values instead of a stale copy inherited from VS Code, so it cannot start on an old model folder.
+- Find Unused Ollama Files now follows the model lists newer Ollama writes (manifests-v2), so a manifest Ollama keeps as a file, and the weights it names, are never listed as unused when no older-style manifest names them.
+- Deleting an Ollama folder's files now clears a Windows read-only mark that blocked the delete, refuses a model folder that holds program files or is itself a link, and reports each file it could not remove with its reason instead of only a count.
 - The graphics driver memory fallback check now warns when Global Settings lets models spill and neither Ollama program's own value can be read, names every program that stores its own value, counts an unchecked result as not checked in the setup summary, and shows why a program's value could not be read in the PC profile.
 - The setup and PC profile steps for the NVIDIA CUDA memory fallback setting now lead with NVIDIA App, where NVIDIA moved it (Graphics > Global Settings > Driver Settings, CUDA Memory Fallback: Prefer no fallback), and keep the NVIDIA Control Panel path for PCs without NVIDIA App.
 - The NVIDIA CUDA memory fallback warning now clears after the setting is changed: on current NVIDIA drivers the check could not see the stored value and kept reporting the driver default.
@@ -67,6 +75,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Internal
 
 - `projects list --json` (projects-list.v1) now reports `protected` for each project, so Settings can tell a permanently read-only project from one that can be allowed.
+- `engines blobs` gains `--model TAG`, `--leftovers`, `--replace` and `--close-pid PID` for one listed folder (`hub.engines.store_models`); the scan's store rows carry `models` with `only_here`, and results carry `reason`, `holders`, `remaining_models` and `remaining_bytes` (docs/ENGINES_CLI.md).
 - New `issues fix <project> N --preview|--apply [--choice C]` (issues-fix.v1) writes the mechanical settings fixes with a backup behind the project write gate, `issues list` adds `about`, `fix` and `fix_choices`, and every settings rule has a plain title in the English catalog (docs/contracts/issues.v1.md).
 
 ---
