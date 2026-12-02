@@ -20,12 +20,13 @@ blocks them):
   models the owner listed in the ``step_down`` setting.
 * **Free VRAM measured again before every load** through the WS18 live
   readers (``hub.pc_profile.live``); an unknown reading refuses the load.
+  A model already fully on the card is not measured: it needs no new room.
 * **Go-ahead.** The client refuses to exist without a ``GoAhead``
   (``hub.engines.gate``) and checks it again before every request, so an
   agent session or a run without the owner's go-ahead never loads, runs,
   pulls or removes a model.
 * **Status reads** need no go-ahead (owner ruling: checks run by themselves).
-  ``OllamaReader`` can send only ``GET /api/version`` and ``GET /api/tags``.
+  ``OllamaReader`` can send only ``GET /api/version``, ``/api/tags`` and ``/api/ps``.
 * It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
   fix the owner clicked (ruling R30), and ``pull_stream`` and ``delete`` only
   for the Engines page's Download and Remove clicks (PLAN_engine_upgrade.md
@@ -225,6 +226,36 @@ def http_stream(url: str, body: bytes, first_timeout: float, idle_timeout: float
         conn.close()
 
 
+def fully_resident(loaded: list[dict], model: str) -> bool:
+    """True when the ``/api/ps`` rows list *model* with ``size_vram == size`` (fully on the GPU)."""
+    for entry in loaded:
+        # Ollama lists the tag under "name" and "model"; either may match.
+        if model in (entry.get("name"), entry.get("model")):
+            size, vram = entry.get("size"), entry.get("size_vram")
+            return isinstance(size, int) and size > 0 and size == vram
+    return False
+
+
+def vram_refusal(model: str, size: int, readings: list) -> "LoadRefused | None":
+    """Why *model* (file size *size*) may not load on *readings*, or None when a card has room.
+
+    One rule for the gate before a load and for the screen's earlier warning, so they cannot disagree.
+    """
+    from hub.pc_profile.live import (
+        has_room,  # noqa: PLC0415 - WS18 reader, loaded on use
+    )
+    # Fail closed: no readable GPU is not "enough" memory (plan 6.4, 6.7).
+    if any(has_room(r, size, VRAM_HEADROOM) for r in readings):
+        return None
+    known = [r for r in readings if r.ok]
+    # "Could not read" and "too little" have different fixes, so they are different refusals.
+    if not known:
+        return VramUnknown(model, "; ".join(str(r.error) for r in readings) or "no GPU reading")
+    # The card with the most room is the one the shortfall is measured against.
+    best = max(known, key=lambda r: r.free)
+    return NotEnoughVram(model, size + VRAM_HEADROOM, best.free, best.target)
+
+
 def _require_options(body: Mapping) -> None:
     """Refuse a body without num_ctx or keep_alive (plan 5.6)."""
     options = body.get("options")
@@ -236,9 +267,9 @@ def _require_options(body: Mapping) -> None:
 
 
 class OllamaReader:
-    """What a status check may ask a running Ollama: its version and what is installed.
+    """What a status check may ask a running Ollama: its version, what is installed and what is loaded.
 
-    No go-ahead: both are GETs to 127.0.0.1 that start, load, run, pull and
+    No go-ahead: all are GETs to 127.0.0.1 that start, load, run, pull and
     change nothing, and this class has no way to send anything else. A server
     that is not running stays that way (``OllamaUnavailable``).
     """
@@ -267,6 +298,10 @@ class OllamaReader:
     def models(self) -> list[dict]:
         """Installed models with name, size and digest (GET /api/tags)."""
         return list(self._get("/api/tags").get("models") or [])
+
+    def loaded(self) -> list[dict]:
+        """Loaded models with size and size_vram (GET /api/ps); reading it loads nothing."""
+        return list(self._get("/api/ps").get("models") or [])
 
 
 class OllamaClient:
@@ -438,12 +473,7 @@ class OllamaClient:
 
     def resident(self, model: str) -> bool:
         """True when /api/ps lists *model* with ``size_vram == size`` (fully on the GPU)."""
-        for entry in self.ps():
-            # Ollama lists the tag under "name" and "model"; either may match.
-            if model in (entry.get("name"), entry.get("model")):
-                size, vram = entry.get("size"), entry.get("size_vram")
-                return isinstance(size, int) and size > 0 and size == vram
-        return False
+        return fully_resident(self.ps(), model)
 
 
 @dataclass
@@ -495,7 +525,9 @@ class OllamaBackend:
         # The hub never pulls: an unpulled model stops here.
         if size is None:
             raise ModelNotPulled(model)
-        if self.resources is not None:
+        # A copy already fully on the card holds the memory itself: measuring free VRAM then
+        # refused a model that needed no new room.
+        if self.resources is not None and not self._already_loaded(model):
             self._check_vram(model, size)
         try:
             self.client.load(model, num_ctx, keep_alive)
@@ -514,22 +546,18 @@ class OllamaBackend:
             raise NotResident(model)
         return num_ctx
 
+    def _already_loaded(self, model: str) -> bool:
+        """True when *model* is fully on the card now; an unanswered question means no, so VRAM is measured."""
+        try:
+            return self.client.resident(model)
+        except (OllamaUnavailable, OllamaError):
+            return False
+
     def _check_vram(self, model: str, size: int) -> None:
         """Measure free VRAM now (WS18 live reader); refuse when unknown or too small."""
-        from hub.pc_profile.live import (
-            has_room,  # noqa: PLC0415 - WS18 reader, loaded on use
-        )
-        readings = self.resources.free_vram()
-        # Fail closed: no readable GPU is not "enough" memory (plan 6.4, 6.7).
-        if any(has_room(r, size, VRAM_HEADROOM) for r in readings):
-            return
-        known = [r for r in readings if r.ok]
-        # "Could not read" and "too little" have different fixes, so they are different refusals.
-        if not known:
-            raise VramUnknown(model, "; ".join(str(r.error) for r in readings) or "no GPU reading")
-        # The card with the most room is the one the shortfall is measured against.
-        best = max(known, key=lambda r: r.free)
-        raise NotEnoughVram(model, size + VRAM_HEADROOM, best.free, best.target)
+        refused = vram_refusal(model, size, self.resources.free_vram())
+        if refused is not None:
+            raise refused
 
     def complete(self, call: ModelCall) -> ModelReply:
         """One chat request; connection failures and timeouts are ``Transient``."""

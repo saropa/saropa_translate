@@ -89,6 +89,29 @@
 
   // ------------------------------------------------------------ the parts
 
+  /**
+   * Graphics memory too short for the next run, said before the confirm click (UI style guide 7.11). The
+   * card's badge is the one warning marker; the fix is a sentence, and Check Again measures once more.
+   * With one model on the card its line is not repeated by name.
+   */
+  function memoryLines(engine) {
+    const memory = busy() ? [] : engine.memory || [];
+    if (!memory.length) { return null; }
+    const alone = engine.models.length === 1 && memory[0].model === engine.models[0].tag;
+    const lines = memory.map(function (m) {
+      const key = alone && m.code === "vram" ? "translate.memory.one" : "translate.memory.line." + m.code;
+      return el("p", { text: t(key, { model: m.model, need: m.need || "", free: m.free || "" }) });
+    });
+    const short = Math.max.apply(null, memory.map(function (m) { return m.short || 0; }));
+    lines.push(el("p", { class: "kit-muted", text: t("translate.memory.fix." + memory[0].code, { short: kit.number(short) }) }));
+    if (memory.some(function (m) { return m.smaller; })) {
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
+    }
+    lines.push(el("div", { class: "kit-actions" }, kit.button({ label: t("translate.memory.again"), kind: "secondary",
+      busyOnClick: false, onClick: function () { ctx.send({ type: "refresh" }); } })));
+    return lines;
+  }
+
   /** The engine: the model when ready, else the checklist and one button that goes to fix it. */
   function drawEngine() {
     const engine = state.engine;
@@ -104,12 +127,14 @@
     // With no model chosen the button says that is what it is for (a fresh setup's first step);
     // the model is chosen on Setup > Engines either way.
     const choose = engine.items.some(function (item) { return item.id === "no_model"; });
+    const memory = memoryLines(engine);
     const body = [
       ready ? null : el("p", { text: t(choose ? "translate.engine.choose_why" : "translate.engine.not_ready") }),
       lines.length ? el("ul", { class: "translate-checks" }, lines) : null,
       fixable ? el("div", { class: "kit-actions" }, kit.button({ label: t(choose ? "translate.engine.choose" : "translate.engine.open"),
         icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false })) : null,
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
+      memory,
       engine.better ? el("div", { class: "translate-better" }, [
         // Fix: a better model is an optional offer, not a warning, so it is neutral (was yellow).
         kit.status({ level: "neutral", compact: true }).node,
@@ -120,7 +145,7 @@
       ]) : null
     ];
     // Open only while the engine needs something; a ready engine is a closed line.
-    view.engine.replaceChildren(card("engine", t("translate.engine.title"), engine.level, undefined, body, !ready,
+    view.engine.replaceChildren(card("engine", t("translate.engine.title"), engine.level, undefined, body, !ready || Boolean(memory),
       lines.length || null));
   }
 

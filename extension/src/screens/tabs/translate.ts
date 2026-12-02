@@ -121,7 +121,9 @@ export interface TranslateState {
   approvalDone: string;
   /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
   approvalSwitch: ApprovalSwitch | null;
-  engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null };
+  engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null;
+    /** Models of the next run that cannot load right now for lack of graphics memory; a warning, not a block. */
+    memory?: CauseView[] };
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
@@ -414,6 +416,33 @@ function causeViews(ctx: TabContext, refusals: readonly Refusal[]): CauseView[] 
   });
 }
 
+/**
+ * The graphics memory warning of the engine card: the models the next run would load that cannot load
+ * right now. It never blocks the button (the check at model load is the gate). Only a current, successful
+ * check speaks, since free memory changes by the minute.
+ */
+function memoryWarnings(ctx: TabContext, engine: TranslateState["engine"], waiting: number,
+  result: ResultView | null): CauseView[] {
+  const check = ctx.check<EnginesStatus>("engines");
+  // A checklist problem comes first (one signal per status); during a run the model itself holds the memory.
+  if (!check?.ok || !check.data || engine.items.length || ctx.memory.running || !waiting) {
+    return [];
+  }
+  const picked = runNarrow(ctx, waiting).model;
+  const tags = picked ? [picked] : engine.models.map((m) => m.tag);
+  // A result card that already names this cause says it with its fix: not twice on one screen.
+  const said = new Set((result?.causes || []).filter((c) => c.code === "vram" || c.code === "vram_unknown").map((c) => c.model));
+  const rows = (check.data.memory || []).filter((m) => tags.includes(m.tag) && !said.has(m.tag));
+  return causeViews(ctx, rows.map((m) => ({ code: m.code, model: m.tag, needBytes: m.need_bytes, freeBytes: m.free_bytes })));
+}
+
+/** The engine card: the checklist, plus the memory warning when the checklist is clear. */
+function engineView(ctx: TabContext, rows: LanguageRow[], result: ResultView | null): TranslateState["engine"] {
+  const engine = engineReadiness(ctx, rows);
+  const memory = memoryWarnings(ctx, engine, selection(rows).texts, result);
+  return memory.length ? { ...engine, level: "attention", memory } : engine;
+}
+
 /** The result card of the last run of this tab; counted from the first check made after it. */
 function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   const ended = ctx.memory.ended as Ended | undefined;
@@ -533,6 +562,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
+  const result = resultView(ctx, rows);
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
@@ -545,7 +575,7 @@ export function translateState(ctx: TabContext): TranslateState {
     approvalLogRef: sw?.stale ? null : (ctx.memory.approvalLogRef as string | undefined) ?? null,
     approvalDone: sw?.stale ? "" : (ctx.memory.approvalDone as string | undefined) || "",
     approvalSwitch: sw,
-    engine: engineReadiness(ctx, rows),
+    engine: engineView(ctx, rows, result),
     languages: rows,
     focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -554,7 +584,7 @@ export function translateState(ctx: TabContext): TranslateState {
     run: { limit: runNarrow(ctx, picked.texts).limit, model: runNarrow(ctx, picked.texts).model, models: installedModels(ctx),
       picked: pickedKeys(ctx).size },
     running: (ctx.memory.running as string[] | undefined) || null,
-    result: resultView(ctx, rows),
+    result,
     regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
@@ -613,6 +643,8 @@ function askTranslate(ctx: TabContext): void {
       : ctx.t("Translate {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
     if (model) text = `${text} ${ctx.t("This run uses {model}.", args)}`;
   }
+  // Free graphics memory is read again as the question opens, so the warning above it is current.
+  ctx.requestCheck("engines", "translate asked");
   const action = count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
   const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts, narrow };
   ctx.askConfirm({ text, action, data });
@@ -814,6 +846,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   ctx.memory.ended = ended;
   // The run service asks for the project check; this tab's own facts are asked for here.
   ctx.requestCheck("flutter", "translate tab run ended");
+  // The run unloaded its model: the memory warning is measured again.
+  ctx.requestCheck("engines", "translate tab run ended");
   ctx.refresh();
 }
 
