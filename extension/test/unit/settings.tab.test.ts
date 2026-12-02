@@ -2280,6 +2280,36 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     assert.ok(section(l, "setup").hasAttribute("open"));
   });
 
+  // Bug: "App-wide settings needs attention" with nothing marked inside once opened.
+  it("the closed fold names the section at fault; opened, its marker moves there and that section opens", () => {
+    const l = screen(rig({ dev: true, project: MY_APP }).state());
+    assert.match(head(appwide(l)).textContent, /need[s]? attention: .*Checked projects/);
+    head(appwide(l)).fire("click");
+    // The open fold has no frame of its own, so the one-marker rule leaves the section's marker drawn.
+    assert.equal(appwide(l).classList.contains("kit-framed"), false, appwide(l).className);
+    assert.doesNotMatch(head(appwide(l)).textContent, /Open this/);
+    const checked = section(l, "checked_projects");
+    assert.ok(checked.classList.contains("level-attention"), checked.className);
+    assert.ok(checked.hasAttribute("open"), "the section at fault opens with the fold");
+    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    // Closing the fold puts the marker back on its header.
+    head(appwide(l)).fire("click");
+    assert.ok(appwide(l).classList.contains("level-attention"), appwide(l).className);
+  });
+
+  it("a protected project is not a warning and has no Allow Changes button", () => {
+    const data = settingsData();
+    data.projects[1].protected = true;
+    const r = rig({ dev: true, project: MY_APP, results: { settings: good("settings", data) } });
+    const state = r.state();
+    const group = state.settings.catalog.find((g: Any) => g.id === "checked_projects");
+    assert.deepEqual([group.level, group.reasons], ["ok", []]);
+    assert.equal(state.dev.projects[1].token, null);
+    const checked = section(screen(state), "checked_projects");
+    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 0);
+    assert.ok(checked.textContent.includes("never changes old_site"), checked.textContent);
+  });
+
   it("a failed settings check is not counted as a section holding a fix", () => {
     const failed = { kind: "settings" as const, at: "a", ok: false, data: null,
       lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" } } as Any;

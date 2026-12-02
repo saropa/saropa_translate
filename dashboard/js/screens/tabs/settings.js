@@ -117,7 +117,8 @@
 
   /** True for a checked project that needs the person: not allowed, refused, or its click still running. */
   function projectWants(p) {
-    return !p.approved || Boolean(p.refusal || p.busy);
+    // A protected project is never "to be allowed": nothing can change that, so it asks for nothing.
+    return (!p.approved && !p.protected) || Boolean(p.refusal || p.busy);
   }
 
   /**
@@ -801,6 +802,13 @@
       return !dev.projects ? unknown() : !dev.projects.length
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
+          // Fix (7.11): a protected project was drawn "Changes not allowed" with an Allow Changes button the
+          // tool always refuses, a warning nothing could clear. It is plain information: lock, sentence, no button.
+          if (p.protected) {
+            return tag(el("li", { class: "set-item" }, [el("strong", { text: p.name }), el("code", { class: "kit-path", text: p.path }),
+              el("p", { class: "set-approval" }, [kit.icon("lock"),
+                el("span", { text: t("settings.project.protected", { name: p.name }) })])]), false);
+          }
           const level = p.approved ? "ok" : "attention";
           // Badge only, no border: one signal per project row.
           return keep(tag(el("li", { class: "set-item" }, [
@@ -1167,28 +1175,55 @@
     const projectReason = project && project.reasons[0];
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
       failedNote(settings) || (projectReason ? t("settings.reason_note." + projectReason) : null));
-    paintAppwide();
+    // The app-wide header is painted by filter(), which follows every state and knows whether the fold is open.
+  }
+
+  /** The app-wide sections that are yellow or red and hold their own fix, in page order. */
+  function appwideWarnings() {
+    return order.filter(function (id) {
+      const s = id === PROJECT ? null : sections[id];
+      // Fix: failed-check sections were counted under "Open this to use the fixes", but hold no fix.
+      return Boolean(s && !s.failed && (s.level === "problem" || s.level === "attention"));
+    });
   }
 
   /**
-   * The "App-wide settings" header carries the worst status of the sections inside it, so a warning is never
-   * hidden by the fold being closed (UI guide 7.11: opening it shows each warning beside its fix). The note
-   * counts the sections that hold a fix; a section turned red by a failed check is not counted, because its
-   * fix is the card at the top, and with only such sections the note says that instead.
+   * The "App-wide settings" header carries the worst status of the sections inside it while it is closed, so
+   * a warning is never hidden by the fold (UI guide 2.9). Its note counts and names the sections that hold a
+   * fix; a section turned red by a failed check is not counted, because its fix is the card at the top, and
+   * with only such sections the note says that instead. Once open, the marker moves to those sections.
    */
   function paintAppwide() {
     const inner = order.filter(function (id) { return id !== PROJECT && sections[id]; });
     const levels = inner.map(function (id) { return sections[id].level; });
-    // Fix: failed-check sections were counted under "Open this to use the fixes", but hold no fix.
-    const bad = inner.filter(function (id) {
-      const s = sections[id];
-      return !s.failed && (s.level === "problem" || s.level === "attention");
-    }).length;
+    const warning = appwideWarnings();
+    const bad = warning.length;
     const failed = inner.some(function (id) { return sections[id].failed; });
     const level = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention"
       : levels.indexOf("checking") >= 0 ? "checking" : levels.indexOf("ok") >= 0 ? "ok" : null;
+    // Fix: the open fold kept the marker, so the one-marker rule drew the section at fault plain while the
+    // fine ones kept green badges, and it could not be found. An open fold hands its marker to the sections.
+    // With a failed check the header keeps it: every section would otherwise repeat that one failure in red.
+    if (bad && !failed && appwide.isOpen()) {
+      appwide.update({ level: null, note: null });
+      return;
+    }
     appwide.update({ level: level,
-      note: bad ? kit.tp("settings.appwide.note", bad) : failed ? t("settings.failed_note") : null });
+      // The sections are named, so one far down the list is known before the fold is opened.
+      note: bad ? kit.tp("settings.appwide.note", bad, { names: warning.map(function (id) { return sections[id].title; }).join(", ") })
+        : failed ? t("settings.failed_note") : null });
+  }
+
+  /**
+   * The person's own open or close of the app-wide fold. Opening it also opens each section that needs
+   * attention, so its fix is on screen without hunting; that opening is not remembered as their choice.
+   */
+  function appwideToggled(open) {
+    // The person's own close holds while the filter stays as it is.
+    appwideClosed = !open;
+    if (open) { appwideWarnings().forEach(function (id) { sections[id].fold.reveal(); }); }
+    // The marker moves between the header and the sections at once, without waiting for the next state.
+    paintAppwide();
   }
 
   /** The run bar's slot in this tab while the bar is on show, else null. */
@@ -1351,6 +1386,8 @@
       line = t(checking ? "settings.attention_checking" : "settings.none_attention");
     }
     nothingText.textContent = line;
+    // Last: the passes above may have opened or closed the fold, which decides where its marker stands.
+    paintAppwide();
   }
 
   /** Empty the search box and apply what is left, with the keyboard back in the box. */
@@ -1579,8 +1616,8 @@
       // Every app-wide section goes inside this one fold, closed until the person opens it (the choice is
       // remembered by its id like every section's).
       appwide = kit.fold({ id: "settings.appwide", title: t("settings.appwide.title"), class: "set-appwide", titleClass: "set-title",
-        // The person's own close holds while the filter stays as it is.
-        onToggle: function (open) { appwideClosed = !open; } });
+        // Moves the marker and opens the sections that need attention.
+        onToggle: appwideToggled });
       placed = null;
       // Nothing to show says why in one neutral line; with search text it also offers Clear Search (plan 4.7 item 1).
       nothingText = el("span", {});
