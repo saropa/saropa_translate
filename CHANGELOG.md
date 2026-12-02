@@ -46,6 +46,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
+- The setup and PC profile steps for the NVIDIA CUDA memory fallback setting now lead with NVIDIA App, where NVIDIA moved it (Graphics > Global Settings, CUDA Memory Fallback: Prefer no fallback), and keep the NVIDIA Control Panel path for PCs without NVIDIA App.
 - A refused Allow Changes on a protected project (such as saropa_lints) now shows its reason inside that project's own row, right under the button, with the next step (choose a different project folder), instead of in a line at the top of Settings; the redo refusal for a protected project gives the same next step.
 
 ### Updated

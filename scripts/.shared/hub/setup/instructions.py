@@ -99,11 +99,14 @@ def user_env_set(ctx: SetupContext, plat: str, name: str, value: str) -> list[st
 
 
 def sysmem_fallback(ctx: SetupContext, plat: str) -> list[str]:
-    """D10: NVIDIA Sysmem Fallback Policy; a driver setting behind administrator rights."""
+    """D10: the NVIDIA CUDA memory fallback policy, a driver setting the user changes by hand."""
     # Only the Windows NVIDIA driver has this policy; the WS18 gap fires only there.
-    return [ctx.t("setup.instr.sysmem.open"),
-            ctx.t("setup.instr.sysmem.set"),
-            ctx.t("setup.instr.sysmem.apply"),
+    # NVIDIA App 11.0.9 took the setting over from the Control Panel, so its steps lead; the
+    # Control Panel path stays as one line for PCs without NVIDIA App. Only that line names
+    # administrator rights: whether NVIDIA App needs them is unverified.
+    return [ctx.t("setup.instr.sysmem.app_open"),
+            ctx.t("setup.instr.sysmem.app_set"),
+            ctx.t("setup.instr.sysmem.panel"),
             restart_ollama(ctx, plat)]
 
 

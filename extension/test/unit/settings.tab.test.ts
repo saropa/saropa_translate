@@ -609,7 +609,7 @@ describe("settings screen", () => {
   it("Copy appears only on steps marked as pasteable text, never on instructions to follow", () => {
     // Steps as the tool sends them: a click path and a restart (prose) around one command and one folder path.
     const steps = [
-      { text: "Right-click the desktop and open NVIDIA Control Panel (administrator rights needed).", copy: null },
+      { text: "With NVIDIA App: open it and go to Graphics > Global Settings.", copy: null },
       { text: "Run: setx OLLAMA_MODELS \"F:\Ollama\" /M", copy: "setx OLLAMA_MODELS \"F:\Ollama\" /M" },
       { text: "Click Apply.", copy: null },
       { text: "F:\Ollama", copy: "F:\Ollama" },

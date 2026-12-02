@@ -26,7 +26,7 @@ from hub.l10n import Localizer  # noqa: E402
 from hub.setup import INSTRUCTIONS, SetupContext, apply, check_all, find_item, read_log  # noqa: E402
 
 FIX = _hub_env.fixture_dir("setup")
-ADMIN_ITEMS = ("env.ollama_models", "gpu.sysmem_fallback", "ollama.network_exposed")
+ADMIN_ITEMS = ("env.ollama_models", "ollama.network_exposed")
 MACHINE_KEY = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 
 
@@ -113,11 +113,17 @@ class AdminTests(unittest.TestCase):
         self.assertIn("tray icon", lines[-1])
 
     def test_sysmem_fallback_click_path(self):
-        """D10: the NVIDIA Control Panel click path to Prefer No Sysmem Fallback."""
-        lines = find_item(self.items(), "gpu.sysmem_fallback").instructions
-        text = " ".join(lines)
-        self.assertIn("NVIDIA Control Panel", text)
-        self.assertIn("CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback", text)
+        """D10: NVIDIA App steps lead, the Control Panel path follows, then the Ollama restart."""
+        item = find_item(self.items(), "gpu.sysmem_fallback")
+        lines = item.instructions
+        self.assertIn("With NVIDIA App", lines[0])
+        self.assertIn('CUDA Memory Fallback to "Prefer no fallback"', lines[1])
+        self.assertIn("Without NVIDIA App", lines[2])
+        self.assertIn("CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback", lines[2])
+        self.assertIn("tray icon", lines[-1])
+        # Instructions only, and no card-wide administrator claim (unverified for NVIDIA App).
+        self.assertEqual(item.state, INSTRUCTIONS)
+        self.assertFalse(item.needs_admin)
 
     def test_network_exposure_machine_host(self):
         """Exposure via the app switch and a Machine OLLAMA_HOST: both steps, admin for the second."""
@@ -159,7 +165,7 @@ class CopyMarkerTests(unittest.TestCase):
         return check_all(profile, {"paths": {"root": tempfile.gettempdir()}}, ctx)
 
     def test_sysmem_steps_are_all_prose(self):
-        """The NVIDIA steps ("Click Apply.", the click path) have nothing to paste."""
+        """The NVIDIA steps (both click paths and the restart) have nothing to paste."""
         item = find_item(self.items(load("profile_admin")), "gpu.sysmem_fallback")
         self.assertTrue(item.instructions)
         for step in item.instructions:

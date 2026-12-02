@@ -18,7 +18,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D7 | Default model | Phases 5-6, ETAs | waits on E1 |
 | D8 | Placeholder representation default (raw, tag, sentinel) | prompt adapters | waits on E1 |
 | D9 | Ollama settings: local connections only, context 4096, max loaded models 1, parallel from benchmark, one consistent `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
-| D10 | NVIDIA Sysmem Fallback "Prefer No Sysmem Fallback" | honest VRAM fit | open; owner's action |
+| D10 | NVIDIA CUDA memory fallback: "Prefer no fallback" (NVIDIA App) or "Prefer No Sysmem Fallback" (Control Panel) | honest VRAM fit | open; owner's action |
 | D11 | Pull for round 1 | E1b | decided: download only Index-Translate-9B (about 6 GB, estimate); the pull command is shown first; the owner starts benchmark runs from a command we give |
 | D12 | Model licenses (Hy-MT2) | none | decided: licenses are handled by the app, not by per-model owner decisions; it learns model licenses, prefers engines accordingly, shows a table and lets users choose the model and version (plan 5.11) |
 | D13 | Who judges quality; named native reviewers | locale certification | decided: blind judge from a different model family, plus native speakers for de, ar, ja, zh, he, hi; reviewers not yet named. Judge model is a user setting (R32), default: an installed model from a different family than the translator, else judging off and the screen says so |
