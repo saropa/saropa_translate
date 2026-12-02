@@ -49,7 +49,10 @@ const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
 /** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engines. */
 const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
-const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer"]);
+// Restart Ollama starts the server again, so it takes the same go-ahead as Start Ollama.
+const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer", "restart_ollama"]);
+/** The fix kind that quits the running Ollama and starts it again (hub/setup/restart.py). */
+const RESTART_FIX = "restart_ollama";
 /** The fix kind of a missing folder; two or more of them can be created with one confirmation. */
 const FOLDER_FIX = "create_folder";
 /** The merged "app and server disagree on the model folder" item (hub/setup/checks.py): its fix button is Set Model Folder. */
@@ -1455,7 +1458,9 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     fixable: item.state === "fixable" && !item.needs_admin,
     // The button's own name when the item's fix is not the generic one (null keeps the generic label).
     // Why: "Fix" says nothing about writing the OLLAMA_MODELS variable; the act is named on the button.
-    fixLabel: item.item_id === STORE_CONFLICT_ID ? ctx.t("Set Model Folder") : null,
+    // The restart is named for its act on any card that offers it; the store card's own write is Set Model Folder.
+    fixLabel: item.fix_kind === RESTART_FIX ? ctx.t("Restart Ollama")
+      : item.item_id === STORE_CONFLICT_ID ? ctx.t("Set Model Folder") : null,
     // A missing folder the "create all" button covers.
     folder: isMissingFolder(item),
     admin: !!item.needs_admin,
@@ -1705,9 +1710,15 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
   const changes = item.preview.join(" ");
   if (outcome.ok) {
     // Starting a server only sends the command; the next check says whether it answers.
-    return item.fix_kind === "start_ollama"
-      ? { ...base, level: "attention", line: ctx.t("Start command sent. The list is being checked again.") }
-      : { ...base, level: "ok", line: ctx.t("Done: {changes}", { changes }) };
+    if (item.fix_kind === "start_ollama") {
+      return { ...base, level: "attention", line: ctx.t("Start command sent. The list is being checked again.") };
+    }
+    // The restart's preview is the confirmation text (quit, start, work stops); the result is one plain line,
+    // and the check that follows shows whether the new setting took effect.
+    if (item.fix_kind === RESTART_FIX) {
+      return { ...base, level: "ok", line: ctx.t("Done: Ollama was quit and started again. The list is being checked again.") };
+    }
+    return { ...base, level: "ok", line: ctx.t("Done: {changes}", { changes }) };
   }
   // A run that never started (another one is going, say) is not a failed fix and has no log.
   if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
@@ -1948,6 +1959,10 @@ function fixLabel(ctx: TabContext, item: SetupItemData): string {
       return size ? ctx.t("Download Model, {size} GB", { size }) : ctx.t("Download Model");
     case "create_folder":
       return ctx.t("Create Folder");
+  // The restart button names its act on every card that offers it.
+  if (item.fix_kind === RESTART_FIX) {
+    return ctx.t("Restart Ollama");
+  }
     case "start_ollama":
       return ctx.t("Start Ollama");
     case "run_installer":

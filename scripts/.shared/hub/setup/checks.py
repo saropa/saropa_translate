@@ -36,6 +36,7 @@ from hub.pc_profile.gaps import (
 
 from . import instructions as ins
 from . import tools as prereq
+from .restart import restart_argv, restart_item
 from .items import (
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
@@ -320,6 +321,11 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     # different is the process one (programs started before the write keep their old copy until they
     # restart). Offering the button again would write the same value; the only open step is the restart.
     if target and values["user"] and _same_folder(values["user"], target):
+        # The restart is the only open step: a Restart Ollama button when this PC can do it safely.
+        button = restart_item(ctx, plat, profile, item_id, "setup.env.models_differ",
+                              {"values": ", ".join(sorted(distinct))})
+        if button is not None:
+            return [button]
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
                           {"values": ", ".join(sorted(distinct))},
                           instructions=[ins.restart_ollama(ctx, plat)])]
@@ -328,9 +334,12 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
         old = values["user"] or ctx.t("setup.value.unset")
         return [SetupItem(item_id, FIXABLE, "setup.env.models_differ",
                           {"values": ", ".join(sorted(distinct))},
+                          # The tray-icon sentence is dropped when the Restart Ollama button follows
+                          # the write: the restart is then offered in this card, not told.
                           preview=[ctx.t("setup.preview.user_env", name="OLLAMA_MODELS",
                                          value=target, old=old),
-                                   ins.restart_ollama(ctx, plat)],
+                                   *([] if restart_argv(ctx, plat, profile) else
+                                     [ins.restart_ollama(ctx, plat)])],
                           fix_kind=SET_USER_ENV,
                           fix_args={"name": "OLLAMA_MODELS", "value": target})]
     # No writer here (or no target known): the same change by hand.
@@ -403,15 +412,21 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
         # repeats after the click. The advice and the pasteable folder stay as steps (the app's own
         # Model location is still entered by hand).
         return [SetupItem("ollama.store_conflict", FIXABLE, "setup.gap.other", params,
+                          # Same as the env item: no tray-icon sentence when the button follows the write.
                           preview=[ctx.t("setup.preview.user_env", name="OLLAMA_MODELS", value=folder,
                                          old=old),
-                                   ins.restart_ollama(ctx, plat)],
+                                   *([] if restart_argv(ctx, plat, profile) else
+                                     [ins.restart_ollama(ctx, plat)])],
                           instructions=ins.store_conflict(ctx, fix, folder),
                           fix_kind=SET_USER_ENV,
                           fix_args={"name": "OLLAMA_MODELS", "value": folder})]
     lines = ins.store_conflict(ctx, fix, folder)
     # Variable already set: the only open step is restarting Ollama so the server reads it.
     if already_set:
+        # A button when this PC can restart Ollama safely; else the tray-icon sentence stays.
+        button = restart_item(ctx, plat, profile, "ollama.store_conflict", "setup.gap.other", params, lines)
+        if button is not None:
+            return [button]
         lines.append(ins.restart_ollama(ctx, plat))
     return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other", params,
                       instructions=lines)]

@@ -38,8 +38,10 @@ DOWNLOAD_MODEL = "download_model"
 RUN_INSTALLER = "run_installer"
 # Start the Ollama server (the old scripts ran ``ollama serve`` when it was down).
 START_OLLAMA = "start_ollama"
+# Quit the running Ollama (tray app and server) and start it again, so it reads a changed variable.
+RESTART_OLLAMA = "restart_ollama"
 FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL, RUN_INSTALLER,
-             START_OLLAMA)
+             START_OLLAMA, RESTART_OLLAMA)
 
 # Who confirmed a fix. "click": the setup screen button. "cli": the owner
 # answered the typed prompt of ``setup fix``. Nothing else applies a fix.
@@ -179,6 +181,35 @@ class CommandRunner(Protocol):
         """Start *argv* detached (it keeps running after the hub exits); raise on failure."""
 
 
+class FixRefused(Exception):
+    """A fixer that declines to act for a reason the person can act on (a job is running, say).
+
+    Why not a plain failure: ``apply`` turns this into a "Not applied" outcome with a plain
+    sentence (catalog key *reason*), not the generic "failed (ErrorName)" line, and logs it.
+    """
+
+    def __init__(self, reason: str, params: dict | None = None):
+        """*reason*: catalog key (area ``setup``); *params*: its placeholder values."""
+        super().__init__(reason)
+        self.reason = reason
+        self.params = dict(params or {})
+
+
+class ProcessController(Protocol):
+    """Lists and ends running programs, for the Restart Ollama fix (tests use a fake).
+
+    LOCAL-VERIFY: the real one (``hub.setup.live.WindowsProcessController``) ends real
+    processes, so only the owner's PC can confirm it. It only does what it is told: the
+    choice of which program names may be ended lives in ``hub.setup.restart``.
+    """
+
+    def list_processes(self) -> list[tuple[int, str]]:
+        """Every running program as ``(process id, executable name)``."""
+
+    def terminate(self, pid: int) -> None:
+        """End the process *pid*; raise OSError when it cannot be ended."""
+
+
 def _utc_now() -> str:
     """Current time in UTC, ISO 8601, for log records."""
     return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
@@ -215,6 +246,10 @@ class SetupContext:
             server check unknown.
         upgrade_available: package id to the newer version the package manager
             offers, or None; set only when the user asked to check for updates.
+        process_controller: lists and ends running programs; None means no
+            Restart Ollama button is offered (the step stays an instruction).
+        job_running: True while a translation job is running (or cannot be ruled
+            out); the restart refuses then. None counts as "no job known".
     """
 
     localizer: Localizer
@@ -230,6 +265,8 @@ class SetupContext:
     which: Callable[[str], str | None] | None = None
     ollama_up: Callable[[], bool | None] | None = None
     upgrade_available: Callable[[str], str | None] | None = None
+    process_controller: ProcessController | None = None
+    job_running: Callable[[], bool] | None = None
 
     def t(self, key: str, **params: object) -> str:
         """Shortcut for ``localizer.t``."""
