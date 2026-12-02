@@ -218,6 +218,39 @@ def read_server_log(log_path: Path) -> dict:
     return {"server_log": str(log_path), "server": values}
 
 
+def read_last_server_start(log_path: Path) -> tuple[str | None, dict]:
+    """The newest ``server config`` line of the log as ``(marker, values)``; ``(None, {})`` when there is none.
+
+    Why a second reader: ``read_server_log`` reads the head of the file, so on a log past the cap it
+    would keep returning an old start. A restart check needs the NEWEST start, so this reads the tail.
+    The marker is the whole line up to the config (it starts with the log's own time stamp), so two
+    starts with the same settings still differ and a new start can be told from the old one.
+    """
+    # No log: the server has not run under this account.
+    if not log_path.is_file():
+        return None, {}
+    with log_path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        # Only the tail: the newest start is at the end, however large the log has grown.
+        handle.seek(max(0, size - SERVER_LOG_MAX_BYTES))
+        text = handle.read().decode("utf-8", errors="replace")
+    found = None
+    for found in _SERVER_CONFIG.finditer(text):
+        pass
+    # A log without the line (rotated just now) gives no start.
+    if found is None:
+        return None, {}
+    line_start = text.rfind("\n", 0, found.start()) + 1
+    marker = text[line_start:found.end()]
+    values = {}
+    for key in SERVER_LOG_KEYS:
+        m = re.search(rf"(?:^| ){key}:(\S*)", found.group(1))
+        if m:
+            values[key] = m.group(1).replace("\\\\", "\\")
+    return marker, values
+
+
 def ollama_settings_section(ctx: Context, db_path: Path, log_path: Path,
                             legacy_json: Path | None = None) -> dict:
     """C14 extension: Ollama app settings and server log values read from disk."""

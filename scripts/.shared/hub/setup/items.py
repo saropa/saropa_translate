@@ -139,6 +139,9 @@ class FixResult:
         params: values for *reason*'s placeholders.
         changes: the preview lines that were carried out (empty when refused).
         log_record: the JSON record appended to the fix log, or None.
+        follow_up: what the fix could check afterwards (the Restart Ollama proof of the model
+            folder: ``{"state", "folder", "expected"}``), or None. Rendered by
+            ``hub.setup.restart.follow_up_line`` so every surface shows the same words.
     """
 
     item_id: str
@@ -147,6 +150,7 @@ class FixResult:
     params: dict = field(default_factory=dict)
     changes: list[str] = field(default_factory=list)
     log_record: dict | None = None
+    follow_up: dict | None = None
 
 
 class EnvWriter(Protocol):
@@ -252,6 +256,10 @@ class SetupContext:
             out); the restart refuses then. None counts as "no job known".
         live_user_env: returns the User-scope variables as the registry holds them now;
             the restart copies the OLLAMA_ ones into the environment the new Ollama inherits.
+        server_start: reads Ollama's own server log: ``(marker of the newest start, model folder it
+            printed)``, ``(None, None)`` when there is no start line. None leaves the restart without
+            the "which folder is it using" proof (the Done line then says only that it restarted).
+        verify_wait: ``(sleep, clock)`` the proof waits with; None uses the real ones (tests pass fakes).
     """
 
     localizer: Localizer
@@ -270,6 +278,8 @@ class SetupContext:
     process_controller: ProcessController | None = None
     job_running: Callable[[], bool] | None = None
     live_user_env: Callable[[], dict] | None = None
+    server_start: Callable[[], tuple[str | None, str | None]] | None = None
+    verify_wait: tuple[Callable[[float], None], Callable[[], float]] | None = None
 
     def t(self, key: str, **params: object) -> str:
         """Shortcut for ``localizer.t``."""

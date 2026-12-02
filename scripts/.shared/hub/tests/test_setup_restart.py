@@ -273,5 +273,143 @@ class AfterRestartTests(RestartBase):
         self.assertEqual(seen["value"], r"S:\store")
 
 
+class FakeServerLog:
+    """Stands in for Ollama's server log: shows the old start, then (after the restart) the given one."""
+
+    def __init__(self, old=("old-line", r"U:\old-store"), new=None):
+        """*old*: the start before the restart; *new*: the start after it, or None for no new line."""
+        self.old, self.new, self.started = old, new, False
+
+    def read(self):
+        """The newest start as ``(marker, folder)``; the new one once the fake runner has started Ollama."""
+        return (self.new if (self.started and self.new) else self.old)
+
+
+class FolderProofTests(RestartBase):
+    """After the restart: which model folder the new server printed (match, mismatch, nothing yet)."""
+
+    def proof_ctx(self, log: FakeServerLog, expected=r"S:\store"):
+        """A context whose runner flips the fake log to its new start, with a fake clock (no real waiting)."""
+        ctx = self.ctx()
+        self.runner.spawn = lambda argv: setattr(log, "started", True)
+        ctx.server_start = log.read
+        ctx.live_user_env = lambda: {"OLLAMA_MODELS": expected} if expected else {}
+        now = [0.0]
+        ctx.verify_wait = (lambda s: now.__setitem__(0, now[0] + s), lambda: now[0])
+        return ctx
+
+    def run_restart(self, ctx):
+        """Apply the restart through the shared fix path."""
+        return apply(STORE, "click", profile=self.profile(), settings=self.settings, context=ctx)
+
+    def test_match_says_which_folder_ollama_uses(self):
+        """The new start printed the folder just written: a plain success line naming it."""
+        result = self.run_restart(self.proof_ctx(FakeServerLog(new=("new-line", "s:\\STORE\\"))))
+        self.assertEqual(result.follow_up["state"], restart.STATE_MATCH)
+        level, text = restart.follow_up_line(self.ctx(), result.follow_up)
+        self.assertEqual(level, "ok")
+        self.assertIn("now uses", text)
+        self.assertEqual(read_log(self.log)[-1]["verified"], "match")
+
+    def test_mismatch_is_a_warning_with_its_fix_and_reopens_the_button(self):
+        """Another folder: attention, the sentence says where to fix it, and the card offers Restart Ollama again."""
+        profile = self.profile()
+        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        ctx = self.proof_ctx(FakeServerLog(new=("new-line", r"F:\Other")))
+        result = apply(ENV, "click", profile=profile, settings=self.settings, context=ctx)
+        self.assertEqual(result.follow_up["state"], restart.STATE_MISMATCH)
+        level, text = restart.follow_up_line(ctx, result.follow_up)
+        self.assertEqual(level, "attention")
+        # The sentence names both folders and the manual fix (where to look and what to set).
+        self.assertIn(r"F:\Other", text)
+        self.assertIn(r"S:\store", text)
+        self.assertIn("Model location", text)
+        # The mismatch is not settled: the button comes back in the same card.
+        self.assertFalse(restart.restarted_after_env_write(self.log))
+        self.assertEqual(find_item(check_all(profile, self.settings, self.ctx()), ENV).fix_kind, RESTART_OLLAMA)
+
+    def test_a_later_good_restart_settles_after_a_mismatch(self):
+        """Mismatch first, then a restart that matches: the card is settled again."""
+        profile = self.profile()
+        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        apply(ENV, "click", profile=profile, settings=self.settings,
+              context=self.proof_ctx(FakeServerLog(new=("n1", r"F:\Other"))))
+        apply(ENV, "click", profile=profile, settings=self.settings,
+              context=self.proof_ctx(FakeServerLog(new=("n2", r"S:\store"))))
+        self.assertTrue(restart.restarted_after_env_write(self.log))
+
+    def test_no_new_start_line_is_neutral_not_a_warning(self):
+        """No new line within the wait: unconfirmed, neutral, and the restart still counts as applied."""
+        ctx = self.proof_ctx(FakeServerLog(new=None))
+        result = self.run_restart(ctx)
+        self.assertTrue(result.applied)
+        self.assertEqual(result.follow_up["state"], restart.STATE_UNCONFIRMED)
+        self.assertEqual(restart.follow_up_line(ctx, result.follow_up)[0], "neutral")
+        self.assertTrue(restart.restarted_after_env_write(self.log))
+
+    def test_the_old_start_is_never_taken_for_the_new_one(self):
+        """The log still ends with the pre-restart line: not a match, even when it names the expected folder."""
+        result = self.run_restart(self.proof_ctx(FakeServerLog(old=("same-line", r"S:\store"), new=None)))
+        self.assertEqual(result.follow_up["state"], restart.STATE_UNCONFIRMED)
+
+    def test_without_an_expected_folder_it_only_names_the_folder(self):
+        """No live variable to compare with: the line says what Ollama uses and never calls it wrong."""
+        result = self.run_restart(self.proof_ctx(FakeServerLog(new=("n", r"F:\Any")), expected=None))
+        self.assertEqual(result.follow_up["state"], restart.STATE_USES)
+
+    def test_no_log_reader_leaves_the_plain_done_line(self):
+        """A context without the reader: no follow-up, the old outcome sentence."""
+        result = self.run_restart(self.ctx())
+        self.assertIsNone(result.follow_up)
+        self.assertEqual(result.reason, "setup.fix.restarted")
+
+    def test_an_unreadable_log_is_unconfirmed_not_a_failure(self):
+        """A reader that raises OSError (locked log) leaves the restart applied and unconfirmed."""
+        ctx = self.proof_ctx(FakeServerLog())
+        ctx.server_start = mock.Mock(side_effect=OSError("locked"))
+        result = self.run_restart(ctx)
+        self.assertTrue(result.applied)
+        self.assertEqual(result.follow_up["state"], restart.STATE_UNCONFIRMED)
+
+    def test_recheck_reads_once_and_finds_the_new_start(self):
+        """The Re-check: no waiting; a start that is not the old one gives the real answer."""
+        ctx = self.ctx()
+        ctx.server_start = lambda: ("new-line", r"S:\store")
+        done = restart.verify_now(ctx, r"S:\store", restart.fingerprint("old-line"))
+        self.assertEqual(done["state"], restart.STATE_MATCH)
+        ctx.server_start = lambda: ("old-line", r"U:\old-store")
+        self.assertEqual(restart.verify_now(ctx, r"S:\store", restart.fingerprint("old-line"))["state"],
+                         restart.STATE_UNCONFIRMED)
+
+    def test_the_real_log_reader_takes_the_newest_start(self):
+        """Ollama's own log format: the newest ``server config`` line wins, empty OLLAMA_MODELS means the default."""
+        from hub.pc_profile import active_store
+        log = self.root / "server.log"
+        old = 'time=2026-01-01T10:00:00 level=INFO source=routes.go:1 msg="server config" env="map[OLLAMA_HOST:x OLLAMA_MODELS:U:\\\\old]"\n'
+        new = 'time=2026-01-01T11:00:00 level=INFO source=routes.go:1 msg="server config" env="map[OLLAMA_HOST:x OLLAMA_MODELS:S:\\\\store]"\n'
+        files = (self.root / "none.sqlite", log)
+        self.assertEqual(active_store.server_start(files=files, home=self.root), (None, None))
+        log.write_text(old + new, encoding="utf-8")
+        marker, folder = active_store.server_start(files=files, home=self.root)
+        self.assertEqual(folder, "S:\\store")
+        self.assertIn("11:00:00", marker)
+        log.write_text(new.replace("OLLAMA_MODELS:S:\\\\store", "OLLAMA_MODELS:"), encoding="utf-8")
+        self.assertEqual(active_store.server_start(files=files, home=self.root)[1],
+                         str(self.root / ".ollama" / "models"))
+
+    def test_cli_prints_one_line_and_a_json_line_for_a_click(self):
+        """``setup verify --json``: the sentence, then the JSON the screens read (level, text, values)."""
+        import io, json
+        from hub.cli import setup as cli
+        ctx = self.ctx()
+        ctx.server_start = lambda: ("new-line", r"F:\Other")
+        out = io.StringIO()
+        cli.main(["verify", "--folder", r"S:\store", "--json"], stdout=out, context=ctx)
+        lines = out.getvalue().strip().splitlines()
+        self.assertEqual(len(lines), 2)
+        data = json.loads(lines[-1])["follow_up"]
+        self.assertEqual((data["state"], data["level"], data["text"]), ("mismatch", "attention", lines[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

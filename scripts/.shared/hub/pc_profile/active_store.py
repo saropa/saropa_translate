@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from hub.pc_profile import model_store
-from hub.pc_profile.probes_common import read_app_settings, read_server_log
+from hub.pc_profile.probes_common import read_app_settings, read_last_server_start, read_server_log
 
 # Where the answer came from; the page words each one.
 SOURCE_SERVER = "server"     # the store the running or last-run server printed at start
@@ -61,6 +61,26 @@ def resolve(env: dict | None = None, home: Path | None = None,
     if value:
         return Path(value), SOURCE_ENV
     return home / ".ollama" / "models", SOURCE_DEFAULT
+
+
+def server_start(env: dict | None = None, home: Path | None = None,
+                 files: tuple[Path, Path] | None = None) -> tuple[str | None, str | None]:
+    """The newest server start in Ollama's own log as ``(marker, model folder it printed)``.
+
+    Why: Ollama has no API that names its model folder, but it prints it when the server starts.
+    After a restart this is the proof of which folder the new server took. ``(None, None)``: no log
+    or no start line yet. A start whose ``OLLAMA_MODELS`` is empty used the per-user default, so the
+    default folder is returned (an empty value is an answer, not "unknown"). Read only.
+    """
+    env = dict(os.environ if env is None else env)
+    home = home or Path(os.path.expanduser("~"))
+    _db, log = files or _app_files(env, home)
+    marker, values = read_last_server_start(log)
+    # No start line: the caller waits or says it could not confirm.
+    if marker is None:
+        return None, None
+    folder = model_store.expand_folder(values.get("OLLAMA_MODELS"))
+    return marker, folder or str(home / ".ollama" / "models")
 
 
 def all_named(env: dict | None = None, home: Path | None = None,

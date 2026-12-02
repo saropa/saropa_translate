@@ -156,9 +156,15 @@ interface ToggleLine {
 /** One fix's outcome line: its item, status, plain words and the log to open. */
 interface FixLine {
   id: string;
-  level: StatusLevel;
+  /** "neutral" is a plain fact that is not a warning (the restart's "could not confirm the folder yet"). */
+  level: StatusLevel | "neutral";
   line: string;
   logRef: string | null;
+  /**
+   * Set on the restart's neutral "could not confirm yet" line: the Re-check reads Ollama's log again with
+   * these (the folder the restart meant to apply, and the id of the old server start).
+   */
+  recheck?: { folder: string | null; since: string | null };
   /** The setup check this line was written against; a newer one makes it out of date. */
   until?: string | null;
 }
@@ -1713,6 +1719,47 @@ function currentLine(ctx: TabContext, result: FixLine | null | undefined): FixLi
  */
 const fixArgs = (id: string, changes: string): string[] => ["setup", "fix", id, "--expect", changes];
 
+/** The restart's folder proof as the tool printed it (last stdout line), or null when the run printed none. */
+function followUp(json: unknown): { state: string; level: FixLine["level"]; text: string; expected: string | null; since: string | null } | null {
+  const raw = (json as { follow_up?: Record<string, unknown> } | null)?.follow_up;
+  // A tool without the proof, or a line of another shape, leaves the plain Done line.
+  if (!raw || typeof raw.text !== "string" || typeof raw.state !== "string") {
+    return null;
+  }
+  const level = raw.level === "attention" || raw.level === "neutral" ? raw.level : "ok";
+  return { state: raw.state, level, text: raw.text,
+    expected: typeof raw.expected === "string" ? raw.expected : null, since: typeof raw.since === "string" ? raw.since : null };
+}
+
+/**
+ * The Re-check of an unconfirmed restart: the tool reads Ollama's log again (read only, no restart) and the
+ * row's line is replaced by the answer. The click always ends in a visible line.
+ */
+async function recheckFolder(ctx: TabContext, id: string): Promise<void> {
+  const memory = memoryOf(ctx);
+  const line = memory.fixResult;
+  // The line may have been dismissed or replaced since the button was drawn: nothing to re-check then.
+  if (!line || line.id !== id || !line.recheck) {
+    return;
+  }
+  const args = ["setup", "verify", "--json"];
+  if (line.recheck.folder) {
+    args.push("--folder", line.recheck.folder);
+  }
+  if (line.recheck.since) {
+    args.push("--since", line.recheck.since);
+  }
+  const outcome = await ctx.run({ label: ctx.t("Checking the model folder"), script: "translate", args, log: "onFailure", resultInTab: true });
+  const proof = outcome.ok ? followUp(outcome.json) : null;
+  if (!proof) {
+    // The read itself failed: say so plainly and keep the Re-check, so the person can try again.
+    memory.fixResult = { ...line, level: "neutral", line: ctx.t("The model folder could not be read from Ollama's log. Try Re-check again.") };
+    return;
+  }
+  memory.fixResult = { id, level: proof.level, logRef: null, line: proof.text,
+    ...(proof.state === "unconfirmed" ? { recheck: { folder: proof.expected ?? line.recheck.folder, since: proof.since ?? line.recheck.since } } : {}) };
+}
+
 /** The line for a finished fix run: what was done, or why not and what to do next. */
 function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): FixLine {
   const logRef = outcome.log ? ctx.ref(outcome.log) : null;
@@ -1726,6 +1773,13 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
     // The restart's preview is the confirmation text (quit, start, work stops); the result is one plain line,
     // and the check that follows shows whether the new setting took effect.
     if (item.fix_kind === RESTART_FIX) {
+      // The tool read Ollama's log after the restart: its sentence (one wording, from the tool) says which model
+      // folder the new server took. A mismatch carries its own fix in the sentence; the card's Restart Ollama
+      // button returns with the next check.
+      const proof = followUp(outcome.json);
+      if (proof) {
+        return { ...base, level: proof.level, line: proof.text, ...(proof.state === "unconfirmed" ? { recheck: { folder: proof.expected, since: proof.since } } : {}) };
+      }
       return { ...base, level: "ok", line: ctx.t("Done: Ollama was quit and started again. The list is being checked again.") };
     }
     return { ...base, level: "ok", line: ctx.t("Done: {changes}", { changes }) };
@@ -2146,6 +2200,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return testSpeed(ctx);
   } else if (op === "recheck") {
     ctx.requestCheck("pc", "re-check");
+  } else if (op === "recheckFolder" && typeof a.id === "string") {
+    await recheckFolder(ctx, a.id);
   } else if (op === "fixFolders") {
     const items = openItems(ctx).filter(isMissingFolder);
     if (memory.fixing) {
