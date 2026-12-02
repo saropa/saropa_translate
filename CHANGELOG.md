@@ -39,11 +39,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.4.2] - Unreleased
 
-Graphics memory warnings say which apps to close.
+Graphics memory warnings say which apps to close, and translation runs no longer slow down between texts.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
 
 ### Fixed
 
+- A translation run asks the model for the next text while the previous one is being checked and saved, and no longer rereads its whole history after every text, so the model does not wait longer as the run goes on.
 - The graphics memory check uses the measured size of each model on the card, per context size, instead of an estimate from its file size, and returns to the estimate when a load does not fit.
 - The graphics memory warnings on Run > Translate name the apps to close and how much each holds, largest first, without Windows system processes, and say so when closing apps cannot free enough.
 
