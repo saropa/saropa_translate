@@ -292,7 +292,13 @@
       },
       onRefresh: function () { send({ type: "refresh" }); },
       onStop: function (runId) { send({ type: "stop", runId: runId }); },
-      onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); }
+      onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); },
+      // A failed run's fix button: a file token, a Saropa tab or an allowed command (extension causes.ts).
+      onFix: function (fix) {
+        if (fix.ref) { send({ type: "openRef", ref: fix.ref }); return; }
+        if (fix.tab) { send({ type: "command", command: "saropaTranslate.openScreen", args: fix.tab }); return; }
+        send({ type: "command", command: fix.command });
+      }
     });
     // create() shows the first tab before `frame` is assigned, so that tab is mounted here.
     mount(frame.active());

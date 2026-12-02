@@ -27,6 +27,7 @@
  *
  * No vscode import.
  */
+import { CauseCard, causeCard } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -146,7 +147,7 @@ export interface OverviewState {
   checkedAt: string | null;
   prereq: { state: PrereqData["state"]; version: string | null; minimum: string; path: string | null } | null;
   /** The failure line and a token for its log, in the failed view. */
-  error: { line: string; log?: string; logRef?: string } | null;
+  error: { line: string; log?: string; logRef?: string; cause?: CauseCard } | null;
   project: { name: string; kind: string } | null;
   totals: ProjectCheck["totals"] | null;
   /** Texts the unused scan could not call unused (code may still read them); kept apart from totals.unused. */
@@ -558,7 +559,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     // settings notes the failed run still made (a file that does not load hides no settings note).
     if (projectResult && !projectResult.ok) {
       return { ...base, view: "failed", error: { line: projectResult.error?.line || "", log: projectResult.error?.log,
-        logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined },
+        logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined, cause: causeCard(ctx, projectResult.error?.cause) },
         notes: notesOf(projectResult.partial, ctx), hubRepo: hubRepoOf(projectResult.partial, ctx) };
     }
     return base;
@@ -566,7 +567,7 @@ export function overviewState(ctx: TabContext): OverviewState {
   const failed = !projectResult.ok;
   const checkedAt = failed ? projectResult.lastGood?.at || null : projectResult.at;
   const error = failed ? { line: projectResult.error?.line || "", log: projectResult.error?.log,
-    logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
+    logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined, cause: causeCard(ctx, projectResult.error?.cause) } : null;
   // A failed run's own notes are newer than the last good result's, so they win when it has them.
   const notesDoc = failed && projectResult.partial ? projectResult.partial : check;
   const notes = notesOf(notesDoc, ctx);

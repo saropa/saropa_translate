@@ -350,8 +350,8 @@ describe("screen host", () => {
     await p.send({ type: "op", tab: "problems", op: "boom", args: null });
     const run = of(p.posted, "frame").pop()!.frame.run!;
     assert.equal(run.phase, "failed");
-    // The thrown error's own words stay in the extension log.
-    assert.equal(run.summary, "The action did not finish.");
+    // The thrown error's own line is the reason shown, closed as a sentence, then what to do.
+    assert.equal(run.summary, "The action did not finish: exploded. Press the button again.");
   });
 
   it("the clicked control's card is carried by its confirmation, its run and its failure report", async () => {
@@ -546,24 +546,34 @@ describe("run service (contract C-C)", () => {
     spawn.last.child.err("Traceback (most recent call last):\n  File \"x\"\nValueError: no key store\n").close(2);
     const out = await bad;
     assert.equal(out.ok, false);
-    // The error line is in the log only; the run bar points at the log.
-    assert.equal(out.summary, "The run did not finish. Open the log for details.");
+    // The error line itself is the reason shown (no traceback); the log is the backup.
+    assert.equal(out.summary, "The run did not finish: no key store. Press the button again. If it fails again, open the log.");
     assert.ok(logs[0].includes("ValueError: no key store"));
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
   });
 
-  it("a failure never quotes the system, and offers the log only when one was written", async () => {
+  it("input sent to the tool is never quoted back on a screen", async () => {
+    const { s, spawn } = service();
+    const bad = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "plain-secret", log: "onFailure" });
+    spawn.last.child.err("ValueError: bad value plain-secret\n").close(2);
+    const out = await bad;
+    assert.ok(!out.summary.includes("plain-secret"));
+    assert.ok(!JSON.stringify(out.cause).includes("plain-secret"));
+  });
+
+  it("a failure quotes one clean line, and offers the log only when one was written", async () => {
     // A log that cannot be written: nothing to open, so the line must not offer it.
     const unwritten = service({ writeLog: () => { throw new Error("disk full"); } });
     const failed = unwritten.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
     unwritten.spawn.last.child.err("ValueError: no key store\n").close(2);
-    assert.equal((await failed).summary, "The run did not finish. The log file could not be written.");
+    assert.equal((await failed).summary,
+      "The run did not finish: no key store. Press the button again. If it fails again, open the log. The log file could not be written.");
     // Python itself cannot be started: Setup is named, the system error goes to the log.
     const broken = service({ spawn: () => { throw new Error("spawn py ENOENT"); } });
     const out = await broken.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
     assert.equal(out.reason, "spawn");
-    assert.equal(out.summary, "Python could not be started. Check Setup.");
+    assert.equal(out.summary, "Python could not be started. Check Python on Setup > Settings. Then try again.");
     assert.ok(broken.logs[0].includes("spawn py ENOENT"));
   });
 

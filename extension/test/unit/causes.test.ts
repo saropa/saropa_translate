@@ -1,0 +1,103 @@
+/*
+ * Failure causes (src/causes.ts, contract C-A "Failure cause"): every code has words and a fix, an
+ * unknown one quotes the tool's own line, and a run that fails carries its cause and button.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { causeCard, causeText, pickCause } from "../../src/causes";
+import { Cause, ProgressStream } from "../../src/progressLine";
+import { RunService } from "../../src/screens/runService";
+import { FakeSpawn } from "./fakeChild";
+import { REPO, t } from "./helpers";
+
+/** The codes the tool can send, read from its own list, so a new one cannot go unworded. */
+function toolCodes(): string[] {
+  const source = fs.readFileSync(path.join(REPO, "scripts", ".shared", "hub", "causes.py"), "utf8");
+  const list = /CODES[^=]*=\s*\(([\s\S]*?)\n\)/.exec(source)![1];
+  const names = Array.from(list.matchAll(/"([a-z_]+)"|\bUNKNOWN\b/g)).map((m) => m[1] || "unknown");
+  assert.ok(names.length > 30, String(names.length));
+  return names;
+}
+
+describe("failure causes: words and fixes", () => {
+  it("every code has what happened and what clears it, with no placeholder left", () => {
+    const facts = { model: "m:1b", file: "a.json", module: "babel", detail: "odd", need_bytes: 2 * 1024 ** 3, free_bytes: 1024 ** 3 };
+    const unworded = t("The run did not finish: {detail}", { detail: "odd." });
+    for (const code of [...toolCodes(), "python_missing", "tool_missing", "timeout", "ended_outside"]) {
+      const text = causeText(t, { code, facts });
+      assert.ok(text.line && text.fix, code);
+      assert.doesNotMatch(`${text.line} ${text.fix}`, /\{\w+\}/, code);
+      // Only the unknown code may fall through to the generic sentence.
+      assert.equal(text.line === unworded, code === "unknown", code);
+    }
+  });
+
+  it("an unknown cause quotes one cleaned line, never a class path", () => {
+    const card = causeCard({ t, project: null, ref: () => "r" }, { code: "unknown", facts: { detail: "TypeError: boom" } });
+    assert.deepEqual(card, { reason: "Reason: boom." });
+    assert.equal(causeCard({ t, project: null, ref: () => "r" }, { code: "unknown", facts: {} }), undefined);
+  });
+
+  it("a button that would only open the tab it is on is left out", () => {
+    const cause: Cause = { code: "not_pulled", facts: { model: "m:1b" } };
+    assert.equal(causeText(t, cause, "translate").action?.tab, "engines");
+    assert.equal(causeText(t, cause, "engines").action, undefined);
+  });
+
+  it("a file that does not exist gets no button, and its path is never sent", () => {
+    const where = { t, project: { folder: path.join(REPO, "extension") }, ref: () => "token" };
+    const bad = (file: string) => causeCard(where, { code: "file_unreadable", facts: { file, detail: "x" } })!;
+    assert.deepEqual(bad("package.json").action, { label: "Open File", ref: "token" });
+    assert.equal(bad("no_such_file.json").action, undefined);
+  });
+
+  it("a refused load wins, then the last known cause", () => {
+    const sent: Cause[] = [{ code: "disk_full", facts: {} }, { code: "unknown", facts: {} }];
+    assert.equal(pickCause(sent)?.code, "disk_full");
+    assert.equal(pickCause(sent, [{ code: "not_pulled", model: "m:1b" }])?.code, "not_pulled");
+    assert.equal(pickCause([]), undefined);
+  });
+
+  it("the cause line is read from the child and kept out of the plain lines", () => {
+    const stream = new ProgressStream(() => undefined);
+    stream.push('saropa-cause: {"v":1,"code":"disk_full"}\nplain\nsaropa-cause: not json\n');
+    stream.end();
+    assert.deepEqual(stream.causes().map((c) => c.code), ["disk_full"]);
+    assert.ok(!stream.otherLines().join("\n").includes('"disk_full"'));
+  });
+});
+
+describe("failure causes: a run that fails", () => {
+  /** A run service over a fake child. */
+  function service() {
+    const spawn = new FakeSpawn();
+    const s = new RunService({
+      t, repo: () => "T", python: () => ["py"], logRoot: () => "L", env: () => ({}), now: () => new Date(0),
+      suspendWatch: () => ({ dispose: () => undefined }), requestCheck: () => undefined,
+      onChange: () => undefined, spawn: spawn.spawn, newId: () => "r1", writeLog: () => "L",
+    });
+    return { s, spawn };
+  }
+
+  it("says the named cause and its fix, never the log alone", async () => {
+    const { s, spawn } = service();
+    const run = s.start({ tab: "translate", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"disk_full"}\n').close(2);
+    const out = await run;
+    assert.equal(out.cause?.code, "disk_full");
+    assert.equal(out.summary, "The disk is full. Free disk space. Then try again.");
+    assert.equal(out.message, out.summary);
+  });
+
+  it("a run that ended well says why nothing was written", async () => {
+    const { s, spawn } = service();
+    const run = s.start({ tab: "overview", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"all_held","count":2}\n').close(0);
+    const out = await run;
+    assert.equal(out.ok, true);
+    assert.equal(out.cause?.action?.tab, "review");
+  });
+});

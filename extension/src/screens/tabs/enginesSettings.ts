@@ -18,6 +18,7 @@
  *
  * No vscode import: tested without VS Code.
  */
+import { thrownReason } from "../../causes";
 import { CliModelRow, EnginesData } from "../../checks/kinds/engines";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData } from "../../checks/types";
@@ -258,10 +259,10 @@ export async function saveSetting(ctx: TabContext, key: string, path: string, va
     outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
       args: ["settings", "set", "shared", path, JSON.stringify(value)], log: "always", resultInTab: true });
   } catch (err) {
-    // The error text is code wording, so it is only logged; the row says the action did not finish.
+    // The whole error is logged; the row quotes its first line, so the log is not the only place it is.
     ctx.log?.(`engines setting ${key} threw: ${String((err as Error)?.message || err)}`);
     set({ phase: "refused", level: "problem", logRef: null,
-      line: ctx.t("Not saved. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) });
+      line: ctx.t("Not saved. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) });
     ctx.refresh();
     return;
   }

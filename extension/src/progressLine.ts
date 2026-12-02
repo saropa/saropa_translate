@@ -169,6 +169,50 @@ export function parseRefusalLine(line: string): Refusal | null {
   return refusal;
 }
 
+/** The marker of a failure cause (contract C-A, "Failure cause"). */
+export const CAUSE_PREFIX = "saropa-cause:";
+
+/** Why a command failed or stopped, as the tool named it; extension/src/causes.ts words it. */
+export interface Cause {
+  code: string;
+  /** Plain texts and counts only (file, line, model, detail, written, left, need_bytes, free_bytes). */
+  facts: Record<string, string | number>;
+}
+
+/** Longest fact kept: an error line is bounded by the tool already. */
+const MAX_FACT = 400;
+
+/** Parse one line; null when it is not a cause line of version 1. */
+export function parseCauseLine(line: string): Cause | null {
+  const trimmed = line.replace(/\r$/, "").trimStart();
+  if (!trimmed.startsWith(CAUSE_PREFIX)) {
+    return null;
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(trimmed.slice(CAUSE_PREFIX.length));
+  } catch {
+    // A damaged line is dropped; the plain error line and the log still say it.
+    return null;
+  }
+  const d = (doc && typeof doc === "object" ? doc : {}) as Record<string, unknown>;
+  if (d.v !== PROGRESS_VERSION || typeof d.code !== "string" || !/^[a-z_]{1,40}$/.test(d.code)) {
+    return null;
+  }
+  const facts: Cause["facts"] = {};
+  for (const [name, value] of Object.entries(d)) {
+    if (name === "v" || name === "code") {
+      continue;
+    }
+    if (typeof value === "string" && value) {
+      facts[name] = value.slice(0, MAX_FACT);
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      facts[name] = value;
+    }
+  }
+  return { code: d.code, facts };
+}
+
 /**
  * Splits a stream of chunks into whole lines. Chunks from a pipe end anywhere, so a progress line can
  * arrive in two pieces; only complete lines are handed on, and the rest waits for the next chunk.
@@ -210,6 +254,7 @@ export class ProgressStream {
   private readonly splitter: LineSplitter;
   private readonly other: string[] = [];
   private readonly refused: Refusal[] = [];
+  private readonly caused: Cause[] = [];
   /** The newest progress event, for a screen that opens while the run is under way. */
   latest: ProgressEvent | null = null;
 
@@ -237,7 +282,18 @@ export class ProgressStream {
     return this.refused.slice();
   }
 
+  /** The failure causes the child reported, in order. */
+  causes(): Cause[] {
+    return this.caused.slice();
+  }
+
   private line(line: string): void {
+    const cause = parseCauseLine(line);
+    // Data for the screen, like a refusal.
+    if (cause) {
+      this.caused.push(cause);
+      return;
+    }
     const refusal = parseRefusalLine(line);
     // Data for the screen, so it never becomes the one-line failure reason.
     if (refusal) {
