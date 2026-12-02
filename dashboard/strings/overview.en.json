@@ -121,6 +121,7 @@
   "overview.notes.fix_generic": "Open the file named on this card, change the line it points to, then click the refresh icon in the header to check again.",
   "overview.notes.add_all": "Add All {count} to Settings",
   "overview.manifest_text.fix": "Fix Literal Text",
+  "overview.manifest_text.preview_again": "Preview Again",
   "overview.manifest_text.summary.one": "{count} text moves into package.nls.json:",
   "overview.manifest_text.summary.other": "{count} texts move into package.nls.json:",
   "overview.manifest_text.where": "{file}, line {line}",

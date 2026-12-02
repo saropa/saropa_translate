@@ -91,6 +91,7 @@ PROTECTED = "projconf.refused.protected"
 INVALID = "projconf.refused.invalid_value"
 UNREADABLE = "projconf.refused.unreadable"
 CHANGED = "projconf.refused.changed"
+NO_DIGEST = "projconf.refused.no_digest"
 # The parts of a settings file these commands change. A save replaces only
 # these, so every other key of the project's file survives.
 MANAGED = ("locales", "resources", "dnt_terms", "english_only",
@@ -122,8 +123,8 @@ def configure(parser) -> None:
     text_mode = text.add_mutually_exclusive_group(required=True)
     text_mode.add_argument("--preview", action="store_true", help=t("projconf.opt.preview"))
     text_mode.add_argument("--apply", action="store_true", help=t("projconf.opt.apply"))
-    # The digest of the preview the owner saw: a write of any other plan is refused, so the files that change
-    # are always the ones that were shown.
+    # The digest of the preview the owner saw: required with --apply, and a write of any other plan is refused,
+    # so the files that change are always the ones that were shown.
     text.add_argument("--expect", metavar="DIGEST", default=None, help=t("projconf.opt.expect"))
     text.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
 
@@ -931,7 +932,11 @@ def _manifest_text(state: _State, apply: bool, expect: str | None = None) -> tup
     document = manifest_text.plan(state.folder)
     refused: list[dict] = []
     written: list[str] = []
-    if document["changes"]:
+    if apply and not expect:
+        # No path may write a plan nobody previewed: a missing (or empty) digest is refused before anything
+        # else is looked at, even when the plan holds nothing to write, so the rule has no exception to learn.
+        refused.append(_reason(NO_DIGEST))
+    elif document["changes"]:
         # The same gate as Save to Project: a protected folder is never written, and an unapproved project
         # is refused. A preview still reports it, so a screen can offer Allow Changes before the click.
         outside = any(not path.resolve().is_relative_to(state.folder) for path, _text in document["_write"])
@@ -939,7 +944,7 @@ def _manifest_text(state: _State, apply: bool, expect: str | None = None) -> tup
             refused.append(_reason(PROTECTED))
         elif not _approved(state):
             refused.append(_reason(NOT_APPROVED))
-        elif apply and expect is not None and expect != document["digest"]:
+        elif apply and expect != document["digest"]:
             # The files changed after the preview (or the digest is not the preview's): nothing is written.
             refused.append(_reason(CHANGED))
         elif apply:

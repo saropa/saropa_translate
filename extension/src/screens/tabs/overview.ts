@@ -188,7 +188,8 @@ export interface OverviewState {
    * The literal-text fix of the manifest note card: the previewed plan (its diff is drawn inline in that card)
    * and the result of the write, shown in that card too.
    */
-  manifestText: { plan: ManifestTextPlan | null; result: ResultLine | null };
+  /** `stale`: the last write was refused for a missing or outdated digest, so the card offers Preview Again. */
+  manifestText: { plan: ManifestTextPlan | null; result: ResultLine | null; stale?: boolean };
   /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
   approval: ApprovalState;
   /** The result of Allow Changes, shown under the approval line. */
@@ -217,6 +218,8 @@ interface Memory {
   confirmFor?: string | null;
   /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
   manifestPlan?: ManifestTextPlan | null;
+  /** True while the plan was dropped as stale (changed files or no digest); the card then says Preview Again. */
+  manifestStale?: boolean;
 }
 
 /** What a confirm click carries back (kept in the extension, never sent to the screen). */
@@ -537,7 +540,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
     saveResult: m.results?.save || null, notesResult: m.results?.notes || null,
-    manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
+    manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
@@ -971,6 +974,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const m = mem(ctx);
     // An older plan or result would read as the answer to this click.
     m.manifestPlan = null;
+    m.manifestStale = false;
     if (m.results?.manifestText) {
       const next = { ...m.results };
       delete next.manifestText;
@@ -1012,14 +1016,24 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (refused(ctx, "manifestText")) {
       return;
     }
+    // The tool refuses a write with no digest; a plan without one is never sent, it is dropped the same way as a
+    // stale plan, so the card offers Preview Again instead of a button that could only fail.
+    if (!plan.digest) {
+      m.manifestPlan = null;
+      m.manifestStale = true;
+      setResult(ctx, "manifestText", { level: "problem", line: ctx.t("This preview cannot be checked before writing. Preview again.") });
+      return;
+    }
     const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
     const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Moving the texts into package.nls.json"), script: "translate",
       args: ["projconf", folder, "manifest-text", "--apply", "--expect", plan.digest, "--json"], writesProject: true, log: "always" });
     const doc = outcome.json as ManifestTextPlan | null;
     if (doc && doc.refused && doc.refused.length) {
-      // The files changed since the preview: that plan is stale, so the button to preview again returns.
-      if (doc.refused[0].reason_key === "projconf.refused.changed") {
+      // The files changed since the preview, or the tool got no digest: that plan is stale, so it is dropped
+      // and the card's button becomes Preview Again.
+      if (doc.refused[0].reason_key === "projconf.refused.changed" || doc.refused[0].reason_key === "projconf.refused.no_digest") {
         m.manifestPlan = null;
+        m.manifestStale = true;
       }
       setResult(ctx, "manifestText", { level: "problem", line: doc.refused[0].reason });
     } else if (doc && doc.written && doc.written.length) {
@@ -1307,6 +1321,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "cancelManifestText":
           // Dropping the plan is the whole act: the card goes back to its Fix Literal Text button.
           mem(ctx).manifestPlan = null;
+          mem(ctx).manifestStale = false;
           ctx.refresh();
           return;
         case "pickSource":

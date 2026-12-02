@@ -74,11 +74,11 @@ class _Case(unittest.TestCase):
         """Remove them."""
         self._tmp.cleanup()
 
-    def run_cli(self, mode: str) -> tuple[int, dict]:
-        """``(exit code, document)`` of ``projconf manifest-text --preview|--apply``."""
+    def run_cli(self, mode: str, expect: str | None = None) -> tuple[int, dict]:
+        """``(exit code, document)`` of ``projconf manifest-text --preview|--apply [--expect DIGEST]``."""
         out, err = io.StringIO(), io.StringIO()
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(self.project),
-                "manifest-text", mode, "--json"]
+                "manifest-text", mode, *(["--expect", expect] if expect else []), "--json"]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(line)
         return code, json.loads(out.getvalue())
@@ -263,8 +263,10 @@ class CommandTests(_Case):
     def test_apply_refused_without_approval(self):
         """Apply exits 1 and writes nothing."""
         before = (self.manifest.read_bytes(), self.nls.read_bytes())
-        code, doc = self.run_cli("--apply")
-        self.assertEqual((code, doc["written"]), (1, []))
+        # The digest is given, so the refusal is the approval's and not the missing digest's.
+        code, doc = self.run_cli("--apply", manifest_text.plan(self.project)["digest"])
+        self.assertEqual((code, doc["written"], [r["reason_key"] for r in doc["refused"]]),
+                         (1, [], ["projconf.refused.not_approved"]))
         self.assertEqual((self.manifest.read_bytes(), self.nls.read_bytes()), before)
 
     def test_approved_apply_fixes_the_manifest(self):
@@ -272,7 +274,7 @@ class CommandTests(_Case):
         self.approve()
         _code, preview = self.run_cli("--preview")
         self.assertEqual(preview["refused"], [])
-        code, doc = self.run_cli("--apply")
+        code, doc = self.run_cli("--apply", preview["digest"])
         self.assertEqual((code, doc["written"]), (0, ["package.nls.json", "package.json"]))
         text = self.manifest.read_text(encoding="utf-8")
         self.assertEqual(rules_manifest.literals(text, json.loads(text)), [])
@@ -286,7 +288,7 @@ class CommandTests(_Case):
             if change["file"] == "package.json":
                 self.assertIn(change["after"], text)
         # A second run has nothing left to do.
-        again_code, again = self.run_cli("--apply")
+        again_code, again = self.run_cli("--apply", self.run_cli("--preview")[1]["digest"])
         self.assertEqual((again_code, again["changes"], again["written"]), (0, [], []))
 
     def test_a_write_of_another_plan_than_the_shown_one_is_refused(self):

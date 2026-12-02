@@ -686,7 +686,8 @@
     if (!plan) {
       // Read-only: the fix sentence above already says what to edit by hand; the button would only lead to a refusal.
       parts.push(readOnly ? el("p", { class: "kit-muted", text: t("overview.manifest_text.read_only") })
-        : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.manifest_text.fix"), icon: "wand",
+        // A stale or digest-less plan was dropped: the same button, named Preview Again, previews the files as they are now.
+        : el("div", { class: "kit-actions" }, kit.button({ label: t(mt.stale ? "overview.manifest_text.preview_again" : "overview.manifest_text.fix"), icon: "wand",
           onClick: function () { ctx.op("previewManifestText", null); } })));
     } else {
       const rows = plan.changes.map(manifestChangeRow);

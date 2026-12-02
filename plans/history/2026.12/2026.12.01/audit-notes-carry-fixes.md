@@ -153,3 +153,10 @@ Checks per applied copy: both files parse, every `%key%` reference resolves, eve
 ### Tests
 
 `D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_manifest_text.py hub/tests/test_configcheck_manifest.py` in `scripts/.shared`: 22 passed (6 new in `RealShapeTests`; one existing key assertion updated for the shared category key). No translation, model or Ollama call; the owner go-ahead variable was not set.
+
+## Follow-up 4: digest mandatory, fragment diffs for long lines
+
+- The tool now refuses `projconf manifest-text --apply` with no or an empty `--expect` (`projconf.refused.no_digest`) before any other check, so no path writes an unpreviewed plan. A wrong digest stays `projconf.refused.changed`.
+- The card drops the plan on either refusal (and never sends `--apply` for a plan without a digest); its one button then reads Preview Again, beside the tool's sentence in the same card.
+- Long lines (over `manifest_text.LONG_LINE_LIMIT`, 160) appear in `changes` as fragments: each changed text with `FRAGMENT_CONTEXT` (24) characters around it, an ellipsis at each cut. Screens draw `before` and `after` as given; the limit lives only in the tool.
+- Tests: `test_manifest_text_hardening.py` (11, new), `test_manifest_text.py` adjusted to pass a digest; extension `overview.controller` and `overview.screen` tests extended. No translation, model or Ollama call.
