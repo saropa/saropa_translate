@@ -617,6 +617,7 @@
   "Type the translation first, or use Remove Translation to show English.": "Type the translation first, or use Remove Translation to show English.",
   "Undoing": "Undoing",
   "Undone.": "Undone.",
+  "Undoing the move of Ollama files": "Undoing the move of Ollama files",
   "Unknown daemon state: {state}": "Unknown daemon state: {state}",
   "Unknown page.": "Unknown page.",
   "Unknown page. Pages: {pages}": "Unknown page. Pages: {pages}",

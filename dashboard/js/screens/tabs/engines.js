@@ -812,6 +812,9 @@
         b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(b.outcome.logRef); } }) : null]));
     }
+    // Undo Move sits right under the Move's verdict, in this same card: one secondary button that confirms in place
+    // like every other button here. It is absent once used or replaced by the next Move (the host drops it).
+    if (b.undo) { children.push(el("div", { class: "kit-actions" }, [blobsButton(ctx, b.undo, "secondary")])); }
     if (r) {
       // The store in use: its unused blobs (count and size said once), why they cannot change, their actions.
       children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
@@ -848,11 +851,12 @@
     }
     // A failed scan or change said what went wrong above; this says what to do, so the warning never
     // stands without its fix (UI style guide 7.11). The Find button is in this same card.
-    if (b.outcome && !b.outcome.ok) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.retry") })); }
+    // An Undo Move refusal (outcome.fixed) already says what to do and where in its own sentence, so no second line.
+    if (b.outcome && !b.outcome.ok && !b.outcome.fixed) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.retry") })); }
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.blobs.title") }, children);
     // One marker for the whole part, and only once there is something to report. The level is "ok"
     // (green) unless a scan is blocked or failed, so the idle card is never drawn as a warning.
-    const card = r || b.outcome ? kit.statusFrame(box, b.level) : box;
+    const card = r || b.outcome || b.undo ? kit.statusFrame(box, b.level) : box;
     // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
     // card would be a second box. The part is the last one on the tab (see mount), so it is not lost
     // among the engine and model status cards.

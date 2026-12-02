@@ -875,5 +875,298 @@ OriginPreviewTests.parse = CliTests.parse
 OriginPreviewTests.run_cli = CliTests.run_cli
 
 
+class UndoMoveTests(StoreCase):
+    """Undo Move: the last move goes back, or is refused before anything changes (temp folders only)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.standard()
+        self.dest = self.root / "elsewhere"
+        # Another drive is simulated so the move's own space rule passes; the undo has its own free-space rule.
+        self._drive = mock.patch.object(blobs, "_same_drive", lambda a, b: False)
+        self._drive.start()
+        self.addCleanup(self._drive.stop)
+
+    def moved(self) -> dict:
+        """Run a real move and return the record the CLI would keep."""
+        result = blobs.move(self.store, self.dest)
+        return result["journal"]
+
+    def test_move_result_carries_the_record_but_dry_run_and_empty_moves_do_not(self) -> None:
+        self.assertNotIn("journal", blobs.move(self.store, self.root / "dry", dry_run=True))
+        journal = self.moved()
+        self.assertEqual((journal["kind"], journal["source"], journal["dest"]), ("orphans", str(self.store), str(self.dest)))
+        # Nothing unused is left, so a second move moves nothing and records nothing.
+        self.assertNotIn("journal", blobs.move(self.store, self.root / "again"))
+
+    def test_undo_sends_the_files_back_and_removes_the_copies(self) -> None:
+        journal = self.moved()
+        self.assertFalse((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
+        r = blobs.undo_move(journal)
+        self.assertEqual((r["count"], r["failed"], r["remaining"]), (1, [], []))
+        self.assertEqual((self.store / "blobs" / f"sha256-{ORPHAN}").stat().st_size, 5000)
+        self.assertFalse((self.dest / f"sha256-{ORPHAN}").exists())
+        # No half-copied file is left on either side.
+        self.assertEqual([p.name for p in (self.store / "blobs").iterdir() if p.name.endswith(blobs.MOVING_SUFFIX)], [])
+
+    def test_undo_dry_run_changes_nothing(self) -> None:
+        journal = self.moved()
+        r = blobs.undo_move(journal, dry_run=True)
+        self.assertEqual(r["count"], 1)
+        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
+        self.assertFalse((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refused_when_the_original_file_exists_again(self) -> None:
+        journal = self.moved()
+        taken = make_blob(self.store, ORPHAN, 3)
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.undo_move(journal)
+        self.assertEqual(ctx.exception.code, "undo_source_taken")
+        # Nothing was overwritten and the moved copy is still where it was sent.
+        self.assertEqual(taken.stat().st_size, 3)
+        self.assertEqual((self.dest / f"sha256-{ORPHAN}").stat().st_size, 5000)
+
+    def test_refused_when_the_destination_vanished(self) -> None:
+        journal = self.moved()
+        shutil.rmtree(self.dest)
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.undo_move(journal)
+        self.assertEqual(ctx.exception.code, "undo_dest_missing")
+
+    def test_refused_when_the_moved_files_left_the_destination(self) -> None:
+        journal = self.moved()
+        (self.dest / f"sha256-{ORPHAN}").unlink()
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.undo_move(journal)
+        self.assertEqual(ctx.exception.code, "undo_dest_missing")
+
+    def test_refused_while_ollama_runs_and_uses_the_folder_but_not_otherwise(self) -> None:
+        journal = self.moved()
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.undo_move(journal, ollama_running=True, in_use=[self.store])
+        self.assertEqual(ctx.exception.code, "undo_in_use")
+        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
+        # Ollama running on some other folder does not block the undo.
+        r = blobs.undo_move(journal, ollama_running=True, in_use=[self.root / "other"])
+        self.assertEqual(r["count"], 1)
+
+    def test_refused_when_the_original_drive_is_full(self) -> None:
+        journal = self.moved()
+        with mock.patch.object(blobs, "_free_bytes", lambda p: 10):
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.undo_move(journal)
+        self.assertEqual(ctx.exception.code, "undo_low_space")
+
+    def test_damaged_or_escaping_record_is_no_record(self) -> None:
+        journal = self.moved()
+        for bad in ({**journal, "files": [{"from": "../x", "to": "x"}]}, {**journal, "files": []},
+                    {**journal, "kind": "other"}, {"kind": "orphans"}, None, "text"):
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.undo_move(bad)  # type: ignore[arg-type]
+            self.assertEqual(ctx.exception.code, "undo_none")
+
+    def test_partial_restore_keeps_the_rest_on_record(self) -> None:
+        make_blob(self.store, ORPHAN2, 40)
+        journal = self.moved()
+        real = blobs._copy_verified
+
+        def flaky(src: Path, target: Path, on_bytes) -> None:
+            """Fail the larger file only, as a locked file would."""
+            if src.name.endswith(ORPHAN):
+                raise OSError("locked")
+            real(src, target, on_bytes)
+
+        with mock.patch.object(blobs, "_copy_verified", flaky):
+            r = blobs.undo_move(journal)
+        self.assertEqual((r["count"], len(r["failed"])), (1, 1))
+        self.assertEqual([f["to"] for f in r["remaining"]], [f"sha256-{ORPHAN}"])
+        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
+
+    def test_whole_store_move_goes_back_with_its_layout(self) -> None:
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, CONFIG, 10)
+        make_blob(stray, USED2, 300)
+        dest = self.root / "kept"
+        journal = blobs.move_store(stray, self.store, dest)["journal"]
+        self.assertEqual(journal["kind"], "store")
+        self.assertFalse((stray / "blobs").exists())
+        r = blobs.undo_move(journal)
+        self.assertEqual(r["failed"], [])
+        self.assertEqual((stray / "blobs" / f"sha256-{USED2}").stat().st_size, 300)
+        self.assertTrue((stray / "manifests").is_dir())
+        # The folders the move made in the destination are gone; nothing is left behind there.
+        self.assertEqual(list(dest.iterdir()), [])
+
+    def test_whole_store_undo_refused_when_a_model_folder_is_refilled(self) -> None:
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, CONFIG, 10)
+        make_blob(stray, USED2, 300)
+        journal = blobs.move_store(stray, self.store, self.root / "kept")["journal"]
+        # A new pull put a different file into the emptied folder.
+        make_blob(stray, ORPHAN2, 5)
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.undo_move(journal)
+        self.assertEqual(ctx.exception.code, "undo_source_taken")
+
+    def test_file_gone_from_the_destination_is_dropped_from_the_record(self) -> None:
+        # Fix check: a file the person removed from the destination used to stay on record and fail every later Undo.
+        make_blob(self.store, ORPHAN2, 40)
+        journal = self.moved()
+        (self.dest / f"sha256-{ORPHAN2}").unlink()
+        r = blobs.undo_move(journal)
+        self.assertEqual((r["count"], len(r["failed"])), (1, 1))
+        self.assertEqual(r["remaining"], [])
+
+    def test_whole_store_retry_after_a_partial_undo_is_not_refused_for_its_own_files(self) -> None:
+        # Fix check: the refilled-folder test used to see the files an earlier partial Undo restored and refuse forever.
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, CONFIG, 10)
+        make_blob(stray, USED2, 300)
+        journal = blobs.move_store(stray, self.store, self.root / "kept")["journal"]
+        real = blobs._copy_verified
+
+        def flaky(src: Path, target: Path, on_bytes) -> None:
+            """Fail the big blob once, as a locked file would."""
+            if src.name.endswith(USED2):
+                raise OSError("locked")
+            real(src, target, on_bytes)
+
+        with mock.patch.object(blobs, "_copy_verified", flaky):
+            first = blobs.undo_move(journal)
+        self.assertEqual(len(first["failed"]), 1)
+        # What the CLI keeps after a partial Undo: the rest on record, the restored files known at the original place.
+        again = {**journal, "files": first["remaining"], "known": [*journal.get("known", []), *first["restored"]]}
+        second = blobs.undo_move(again)
+        self.assertEqual((second["failed"], second["remaining"]), ([], []))
+        self.assertEqual((stray / "blobs" / f"sha256-{USED2}").stat().st_size, 300)
+
+    def test_files_left_behind_by_a_partly_failed_store_move_do_not_block_its_undo(self) -> None:
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, CONFIG, 10)
+        make_blob(stray, USED2, 300)
+        real = blobs._copy_verified
+
+        def flaky(src: Path, target: Path, on_bytes) -> None:
+            """The big blob cannot be copied during the move, so it stays in the original store."""
+            if src.name.endswith(USED2):
+                raise OSError("locked")
+            real(src, target, on_bytes)
+
+        with mock.patch.object(blobs, "_copy_verified", flaky):
+            result = blobs.move_store(stray, self.store, self.root / "kept")
+        self.assertEqual(len(result["failed"]), 1)
+        r = blobs.undo_move(result["journal"])
+        self.assertEqual(r["failed"], [])
+
+    def test_record_is_replaced_by_the_next_move_and_cleared_once_undone(self) -> None:
+        blobs.save_last_move(self.root, self.moved())
+        self.assertEqual(blobs.load_last_move(self.root)["dest"], str(self.dest))
+        second = {"kind": "orphans", "source": str(self.store), "dest": str(self.root / "two"),
+                  "files": [{"from": "blobs/x", "to": "x"}]}
+        blobs.save_last_move(self.root, second)
+        self.assertEqual(blobs.load_last_move(self.root)["dest"], str(self.root / "two"))
+        blobs.clear_last_move(self.root)
+        self.assertIsNone(blobs.load_last_move(self.root))
+        # Clearing twice is harmless.
+        blobs.clear_last_move(self.root)
+
+
+class UndoCliTests(StoreCase):
+    """``engines blobs --undo-move`` end to end: the move is remembered, undone once, and refused safely."""
+
+    protected: list = []
+    run_cli = CliTests.run_cli
+    parse = CliTests.parse
+    # Ollama is not running unless a test says so (the real probe would need a socket, which tests forbid).
+    running = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.standard()
+        self.dest = self.root / "elsewhere"
+        for target, value in ((blobs, ("_same_drive", lambda a, b: False)), (cli, ("_ollama_running", lambda: self.running))):
+            patcher = mock.patch.object(target, value[0], value[1])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.logs = []
+
+    def move(self) -> dict:
+        code, out, _ = self.run_cli("blobs", "--move", str(self.dest), "--format", "json")
+        self.assertEqual(code, 0)
+        return json.loads(out)
+
+    def undo(self, source: str | None = None, dest: str | None = None) -> tuple[int, dict]:
+        code, out, _ = self.run_cli("blobs", "--undo-move", source or str(self.store), dest or str(self.dest), "--format", "json")
+        return code, json.loads(out)
+
+    def test_move_reports_the_two_folders_and_undo_restores_once(self) -> None:
+        doc = self.move()
+        self.assertEqual(doc["undo"], {"source": str(self.store), "dest": str(self.dest)})
+        # The record is a small file in the hub's own models folder; the result does not carry the file list.
+        self.assertTrue((self.root / "models" / blobs.LAST_MOVE_NAME).is_file())
+        self.assertNotIn("journal", doc)
+        code, out = self.undo()
+        self.assertEqual(code, 0)
+        self.assertIn("Move undone", out["summary"])
+        self.assertTrue((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
+        # Used once: the record is gone, so a second Undo has nothing to send back.
+        code, out = self.undo()
+        self.assertEqual(code, 2)
+        self.assertIn("no recorded move", out["summary"])
+
+    def test_dry_run_move_records_nothing(self) -> None:
+        code, out, _ = self.run_cli("blobs", "--move", str(self.dest), "--dry-run", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertNotIn("undo", json.loads(out))
+        self.assertFalse((self.root / "models" / blobs.LAST_MOVE_NAME).exists())
+
+    def test_a_different_pair_of_folders_is_not_undone(self) -> None:
+        self.move()
+        code, out = self.undo(dest=str(self.root / "someplace"))
+        self.assertEqual(code, 2)
+        self.assertTrue((self.dest / f"sha256-{ORPHAN}").exists())
+        self.assertIn("no recorded move", out["summary"])
+
+    def test_every_refusal_names_its_fix(self) -> None:
+        self.move()
+        taken = make_blob(self.store, ORPHAN, 3)
+        code, out = self.undo()
+        self.assertEqual(code, 2)
+        # The sentence says what is wrong and what to do (UI style guide 7.11), and the file stayed.
+        self.assertIn("Move or remove what is there", out["summary"])
+        taken.unlink()
+        self.running = True
+        code, out = self.undo()
+        self.assertEqual(code, 2)
+        self.assertIn("Quit Ollama completely", out["summary"])
+        self.running = False
+        shutil.rmtree(self.dest)
+        code, out = self.undo()
+        self.assertEqual(code, 2)
+        self.assertIn("Reconnect that drive or put the files back", out["summary"])
+
+    def test_refusal_carries_a_code_the_page_can_act_on(self) -> None:
+        code, out = self.undo()
+        self.assertEqual((code, out["code"]), (2, "undo_none"))
+
+    def test_refusal_can_be_retried_after_the_fix(self) -> None:
+        self.move()
+        self.running = True
+        self.assertEqual(self.undo()[0], 2)
+        self.running = False
+        # The record survives a refusal, so the same button works once Ollama is closed.
+        code, out = self.undo()
+        self.assertEqual((code, out["count"]), (0, 1))
+
+    def test_undo_without_both_folders_is_a_usage_error(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            self.parse("blobs", "--undo-move", str(self.store))
+        self.assertEqual(ctx.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,7 @@ Command (``scripts/translate.py engines ...``)::
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
-    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH) [--store PATH] [--permanent] [--dry-run]
+    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST) [--store PATH] [--permanent] [--dry-run]
                          [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
@@ -46,6 +46,8 @@ Command (``scripts/translate.py engines ...``)::
   ``--scan`` also lists every Ollama store on the fixed drives (shallow, read only). ``--store PATH`` points
   ``--delete``/``--move`` at a stray (non-active) store's model folders instead of the active store's unused blobs;
   the active store itself is never touched whole, and a ``--store`` the scan does not list is refused.
+  ``--undo-move SOURCE DEST`` sends the one remembered last move back (copy, check sizes, remove the copy); it
+  refuses when the original place is taken, the files left the destination, or Ollama is running and uses a folder.
   ``--delete`` sends files to the Recycle Bin (Windows) when the bin has room and refuses otherwise; ``--permanent``
   (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
@@ -189,6 +191,9 @@ def configure(parser) -> None:
             mode.add_argument("--move", default=None, metavar="FOLDER", help=t("engines.opt.blobs_move"))
             mode.add_argument("--ignore", default=None, metavar="PATH", help=t("engines.opt.blobs_ignore"))
             mode.add_argument("--use", default=None, metavar="PATH", help=t("engines.opt.blobs_use"))
+            # Undo Move names the move it sends back (both folders), so a stale click can never undo a different one.
+            mode.add_argument("--undo-move", dest="undo_move", nargs=2, default=None, metavar=("SOURCE", "DEST"),
+                              help=t("engines.opt.blobs_undo"))
             p.add_argument("--store", default=None, metavar="PATH", help=t("engines.opt.blobs_store"))
             p.add_argument("--permanent", action="store_true", help=t("engines.opt.blobs_permanent"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
@@ -203,7 +208,7 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
-def _stopped(args, message: str) -> None:
+def _stopped(args, message: str, **extra: str) -> None:
     """Say why an action stopped: on stderr (the log) and, for the page, as the JSON ``summary``.
 
     The run bar shows only a JSON ``summary`` from stdout; with stderr alone it said just
@@ -213,7 +218,8 @@ def _stopped(args, message: str) -> None:
     # Text output already has the line above; only the page's formats need the second copy.
     if getattr(args, "format", "text") in ("json", "jsonl"):
         # One line, so it parses both as a whole document and as the last line of a JSON-lines stream.
-        _say(json.dumps({"summary": message}, ensure_ascii=False))
+        # ``extra`` carries a stable id (``code``) beside the sentence when the page must act on the kind of refusal.
+        _say(json.dumps({"summary": message, **extra}, ensure_ascii=False))
 
 
 def _no_go(args, exc: Exception) -> None:
@@ -668,7 +674,7 @@ def _unused_models(args, root: Path) -> list[dict]:
 def _blobs_refused(args, exc: "blobs.Refused") -> int:
     """Say why a blobs action changed nothing (page: JSON ``summary``) and exit with the refusal code."""
     eventlog.write("engines.blobs.refused", {"code": exc.code, "detail": exc.detail})
-    _stopped(args, t(f"engines.blobs.refused.{exc.code}", detail=exc.detail))
+    _stopped(args, t(f"engines.blobs.refused.{exc.code}", detail=exc.detail), code=exc.code)
     return _common.USAGE
 
 
@@ -702,9 +708,74 @@ def _blobs_use(args, root: Path, active: Path) -> int:
     return _common.OK
 
 
+def _ollama_running() -> bool:
+    """True when Ollama answers on this PC (a read-only version request, the same one the status check makes)."""
+    return upgrade.read_ollama(_read_client, installed=True).state == upgrade.RUNNING
+
+
+def _blobs_undo(args, root: Path, store: Path) -> int:
+    """``--undo-move SOURCE DEST``: send the remembered last move back, or refuse with a sentence that names the fix."""
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    source, dest = args.undo_move
+    label = t("engines.progress.blobs_undo")
+
+    def progress(done: int, total: int, name: str) -> None:
+        """The run bar's line: done of total in MB, the file being sent back as the item."""
+        _common.progress(label, done=done // MB, total=total // MB, item=name[:19] or None, step="blobs_undo")
+
+    try:
+        journal = blobs.load_last_move(root)
+        # Only the one remembered move, and only when the caller names exactly its two folders.
+        if journal is None or not (model_store.same_folder(journal["source"], source) and model_store.same_folder(journal["dest"], dest)):
+            raise blobs.Refused("undo_none")
+        result = blobs.undo_move(journal, dry_run=args.dry_run, ollama_running=_ollama_running(),
+                                 in_use=[store, *_protected_stores(root)], progress=progress)
+    except blobs.Refused as exc:
+        return _blobs_refused(args, exc)
+    except OSError as exc:
+        eventlog.write("engines.blobs.failed", {"error": str(exc)})
+        _stopped(args, t("engines.error.damaged", detail=str(exc)))
+        return _common.FAILED
+    if not args.dry_run:
+        # Everything is back: forget the move. Some files left: the record keeps just those, so Undo can be tried again.
+        try:
+            if result["remaining"]:
+                # Files already back are "known" at the original place, so a retry for the rest does not refuse them.
+                blobs.save_last_move(root, {**journal, "files": result["remaining"],
+                                            "known": [*journal.get("known", []), *result["restored"]]})
+            else:
+                blobs.clear_last_move(root)
+        except OSError:
+            # The files are already back. A record that could not be updated would still list them and make the next
+            # Undo refuse for files it already restored, so the record is dropped instead (best effort).
+            try:
+                blobs.clear_last_move(root)
+            except OSError:
+                pass
+    eventlog.write("engines.blobs.undo_move", {"dry_run": args.dry_run, "count": result["count"], "failed": len(result["failed"])})
+    if args.dry_run:
+        summary = t("engines.blobs.dry", count=result["count"], size=_size_text(result["bytes"]))
+    else:
+        summary = t("engines.blobs.undone", count=result["count"], source=result["source"])
+    if result["failed"]:
+        summary += " " + t("engines.blobs.failed_some", count=len(result["failed"]))
+    result["summary"] = summary
+    # The remaining and restored lists are for the record above; the page does not need them.
+    result.pop("remaining", None)
+    result.pop("restored", None)
+    if args.format == "json":
+        _common.print_json(result)
+    else:
+        _say(summary)
+    return _common.FAILED if result["failed"] else _common.OK
+
+
 def _blobs(args, root: Path) -> int:
     """``blobs``: scan, delete or move the Ollama files no model uses (the mode flag is required)."""
     store, _source = _active_store()
+    if args.undo_move is not None:
+        return _blobs_undo(args, root, store)
     if args.ignore is not None:
         blobs.ignore(root, args.ignore)
         eventlog.write("engines.blobs.ignore", {"path": args.ignore})
@@ -792,6 +863,16 @@ def _blobs(args, root: Path) -> int:
         eventlog.write("engines.blobs.failed", {"error": str(exc)})
         _stopped(args, t("engines.error.damaged", detail=str(exc)))
         return _common.FAILED
+    # A move that put files somewhere new is remembered (the hub's one last-move record) so the page can offer Undo Move;
+    # the record is not part of the page's result, only the two folders are.
+    journal = result.pop("journal", None)
+    if journal and not args.dry_run:
+        try:
+            blobs.save_last_move(root, journal)
+            result["undo"] = {"source": journal["source"], "dest": journal["dest"]}
+        except OSError:
+            # The move itself succeeded; without a record there is simply no Undo button.
+            pass
     eventlog.write(f"engines.blobs.{result['action']}", {"dry_run": args.dry_run, "count": result["count"],
                                                           "freed_bytes": result["freed_bytes"],
                                                           "failed": len(result["failed"]),

@@ -271,6 +271,7 @@
   "engines.blobs.partial.other": "{count} partial files were skipped.",
   "engines.blobs.delete": "Delete",
   "engines.blobs.move": "Move to Folder…",
+  "engines.blobs.undo": "Undo Move",
   "engines.blobs.keep": "Keep",
   "engines.blobs.sure": "ARE YOU SURE",
   "engines.blobs.ask_move": "Move {size} to {folder}?",

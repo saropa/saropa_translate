@@ -357,8 +357,13 @@ def move(store: Path, dest: Path, *, dry_run: bool = False,
         progress(total, total, "")
     done_names = set(moved)
     freed = sum(i["bytes"] for i in found["orphans"] if i["name"] in done_names)
-    return {"schema": SCHEMA, "action": "move", "dry_run": dry_run, "destination": str(dest), "count": len(moved),
-            "freed_bytes": freed, "moved": moved, "failed": failed, "partial_skipped": found["partial_count"]}
+    result = {"schema": SCHEMA, "action": "move", "dry_run": dry_run, "destination": str(dest), "count": len(moved),
+              "freed_bytes": freed, "moved": moved, "failed": failed, "partial_skipped": found["partial_count"]}
+    # What Undo Move needs to send exactly these files back (only what really moved, never a dry run).
+    if moved and not dry_run:
+        result["journal"] = {"kind": "orphans", "source": str(Path(found["store"])), "dest": str(dest),
+                             "files": [{"from": f"blobs/{n}", "to": n} for n in moved]}
+    return result
 
 
 def unused_models(installed: list[dict], known: Callable[[str], bool], keep: set[str]) -> list[dict]:
@@ -741,6 +746,10 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
     state = {"done": 0}
     failed: list[dict] = []
     moved = 0
+    # Relative paths (posix spelling, so the journal reads the same on every platform) of the files that really moved.
+    moved_rel: list[str] = []
+    # Files that failed to move stay in the original store; Undo must not mistake them for something added later.
+    left_rel: list[str] = []
     for path, size in files:
         rel = path.relative_to(folder)
         if progress:
@@ -764,15 +773,209 @@ def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
             # The original goes only after the copy's size matched.
             path.unlink()
             moved += 1
+            moved_rel.append(rel.as_posix())
         except OSError as exc:
             failed.append({"name": path.name, "error": str(exc), "bytes": size})
+            left_rel.append(rel.as_posix())
             state["done"] = before + size
     if not dry_run:
         _remove_empty(parts)
     if progress:
         progress(total, total, "")
-    return {"schema": SCHEMA, "action": "move", "target": "store", "path": str(folder), "destination": str(dest),
-            "dry_run": dry_run, "count": moved, "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+    result = {"schema": SCHEMA, "action": "move", "target": "store", "path": str(folder), "destination": str(dest),
+              "dry_run": dry_run, "count": moved, "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+    # What Undo Move needs to send exactly these files back (the same relative path on both sides).
+    if moved_rel and not dry_run:
+        result["journal"] = {"kind": "store", "source": str(folder), "dest": str(dest),
+                             "files": [{"from": r, "to": r} for r in moved_rel], "known": left_rel}
+    return result
+
+
+# ---- Undo Move: send the last move back (the hub remembers only that one move) --------------------------------------
+
+# Where the hub remembers the last move; one file in the folder that already holds ignored_stores.json. A new move
+# overwrites it, so only the last move can be undone and nothing accumulates.
+LAST_MOVE_NAME = "last_move.json"
+
+
+def _last_move_file(root: Path) -> Path:
+    """Where the hub keeps the record of the last move (replaced by every move, removed once undone)."""
+    return Path(root) / "models" / LAST_MOVE_NAME
+
+
+def _safe_rel(rel: object) -> bool:
+    """True for a plain relative path inside its folder (no drive, no leading slash, no ``..``): a damaged or edited
+    record must never make Undo write or remove files outside the two folders it names."""
+    if not isinstance(rel, str) or not rel:
+        return False
+    parts = rel.split("/")
+    return not any(p in ("", ".", "..") or ":" in p or "\\" in p for p in parts)
+
+
+def _valid_journal(data: object) -> dict | None:
+    """The record when it has the expected shape and every path is safe, else None (treated as no record)."""
+    if not isinstance(data, dict) or data.get("kind") not in ("orphans", "store"):
+        return None
+    if not isinstance(data.get("source"), str) or not isinstance(data.get("dest"), str) or not data["source"] or not data["dest"]:
+        return None
+    files = data.get("files")
+    if not isinstance(files, list) or not files:
+        return None
+    for item in files:
+        if not isinstance(item, dict) or not _safe_rel(item.get("from")) or not _safe_rel(item.get("to")):
+            return None
+    # ``known``: files that may already sit in the original store without being "something new" (left behind by a
+    # partly failed move, or restored by an earlier partial Undo). Optional; same safety rule as the file paths.
+    known = data.get("known", [])
+    if not isinstance(known, list) or not all(_safe_rel(k) for k in known):
+        return None
+    return data
+
+
+def save_last_move(root: Path, journal: dict) -> None:
+    """Remember *journal* as the one move that can be undone (replaces any earlier one)."""
+    target = _last_move_file(root)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(journal, indent=2) + "\n", encoding="utf-8")
+
+
+def load_last_move(root: Path) -> dict | None:
+    """The remembered move, or None when there is none or the file is damaged (nothing to undo is the safe answer)."""
+    try:
+        return _valid_journal(json.loads(_last_move_file(root).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+
+
+def clear_last_move(root: Path) -> None:
+    """Forget the remembered move (it was undone, so a second Undo has nothing to send back)."""
+    _last_move_file(root).unlink(missing_ok=True)
+
+
+def _nearest_existing(path: Path) -> Path:
+    """The folder itself or its closest parent that exists (free space and drive are read from it)."""
+    probe = path
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    return probe
+
+
+def undo_move(journal: dict, *, dry_run: bool = False, ollama_running: bool = False, in_use: list | None = None,
+              progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Send the files of the remembered move back to where they came from (copy, check the size, remove the copy).
+
+    Refuses, before anything is copied, when: the record is unusable (``undo_none``); the moved files are gone from
+    the destination (``undo_dest_missing``); the original location is taken, that is a file is already there or a
+    model folder of the original store holds files (``undo_source_taken``); Ollama is running and either folder is
+    one it uses (``undo_in_use``); the original drive is missing or full (``undo_source_missing``,
+    ``undo_low_space``). Nothing is ever overwritten: a file already at the original path is a refusal, not a merge.
+    """
+    from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
+
+    journal = _valid_journal(journal)  # type: ignore[assignment]
+    if journal is None:
+        raise Refused("undo_none")
+    source, dest = Path(journal["source"]), Path(journal["dest"])
+    # (where the file is now, where it came from): the record says both per file, relative to its folder.
+    pairs = [(dest.joinpath(*f["to"].split("/")), source.joinpath(*f["from"].split("/"))) for f in journal["files"]]
+    present = [(cur, orig) for cur, orig in pairs if cur.is_file()]
+    # The moved files were removed or the destination drive is gone: there is nothing to send back.
+    if not dest.is_dir() or not present:
+        raise Refused("undo_dest_missing", str(dest))
+    # Original location taken: never overwrite or merge into something that is there now.
+    for _cur, orig in present:
+        if orig.exists():
+            raise Refused("undo_source_taken", str(orig))
+    if journal["kind"] == "store":
+        # A whole-store move removed the emptied model folders; a file in one of them that this move did not put there
+        # (a new pull) means the place is taken. Fix: files this very move left behind or an earlier partial Undo
+        # restored are expected there, otherwise a retry after a partial Undo would be refused for its own files.
+        expected = {f["from"] for f in journal["files"]} | set(journal.get("known", []))
+        for name in sorted({f["from"].split("/")[0] for f in journal["files"]}):
+            part = source / name
+            if part.exists() and not part.is_dir():
+                raise Refused("undo_source_taken", str(part))
+            for found in (part.rglob("*") if part.is_dir() else []):
+                if found.is_file() and found.relative_to(source).as_posix() not in expected:
+                    raise Refused("undo_source_taken", str(found))
+    # Ollama reads the folder while it runs: files must not move in or out from under it.
+    if ollama_running:
+        folders = [Path(s) for s in (in_use or []) if s]
+        for mine in (source, dest):
+            if any(model_store.same_folder(mine, s) or model_store.folder_within(mine, s) or model_store.folder_within(s, mine)
+                   for s in folders):
+                raise Refused("undo_in_use", str(mine))
+    probe = _nearest_existing(source)
+    if not probe.exists():
+        raise Refused("undo_source_missing", str(source))
+    total = sum(cur.stat().st_size for cur, _orig in present)
+    free = _free_bytes(probe)
+    # The copy needs room before the copy in the destination is removed.
+    if free < total:
+        raise Refused("undo_low_space", str(free))
+    state = {"done": 0}
+    # Bytes of the files that really came back (read before each copy is removed, so the size is still known).
+    sizes = {"restored": 0}
+    restored: list[str] = []
+    failed: list[dict] = []
+    here = {c for c, _o in present}
+    # Files that are no longer in the destination: reported once, then dropped from the record (nothing can send them
+    # back, and keeping them would make every later Undo fail on them).
+    gone: set[str] = set()
+    for cur, orig in pairs:
+        if cur not in here:
+            failed.append({"name": cur.name, "error": "not found in the destination"})
+            gone.add(orig.relative_to(source).as_posix())
+            continue
+        if progress:
+            progress(state["done"], total, cur.name)
+        try:
+            size = cur.stat().st_size
+        except OSError as exc:
+            # Fix: a file removed by another process mid-run aborted the whole undo and left the record stale;
+            # it is now reported for itself and the rest continue.
+            failed.append({"name": cur.name, "error": str(exc)})
+            gone.add(orig.relative_to(source).as_posix())
+            continue
+        if dry_run:
+            restored.append(orig.relative_to(source).as_posix())
+            sizes["restored"] += size
+            state["done"] += size
+            continue
+
+        def tick(n: int, name: str = cur.name) -> None:
+            """Count copied bytes so the bar moves inside a multi-gigabyte file."""
+            state["done"] += n
+            if progress:
+                progress(state["done"], total, name)
+
+        before = state["done"]
+        try:
+            orig.parent.mkdir(parents=True, exist_ok=True)
+            _copy_verified(cur, orig, tick)
+            # The copy in the destination goes only after the restored file's size matched.
+            cur.unlink()
+            restored.append(orig.relative_to(source).as_posix())
+            sizes["restored"] += size
+            # Folders the move made in the destination (not the destination itself) go once empty.
+            for parent in cur.parents:
+                if parent == dest:
+                    break
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+        except OSError as exc:
+            failed.append({"name": cur.name, "error": str(exc)})
+            state["done"] = before + size
+    if progress:
+        progress(total, total, "")
+    done = set(restored)
+    # Files still at the destination stay on record, so Undo Move can be tried again for them.
+    remaining = [f for f in journal["files"] if f["from"] not in done and f["from"] not in gone]
+    return {"schema": SCHEMA, "action": "undo_move", "dry_run": dry_run, "source": str(source), "destination": str(dest),
+            "count": len(restored), "bytes": sizes["restored"], "failed": failed, "remaining": remaining,
+            "restored": restored}
 
 
 def _remove_empty(parts: list[Path]) -> None:

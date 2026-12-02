@@ -249,3 +249,132 @@ describe("unused Ollama files", () => {
     assert.equal(isBlobsPending(null), false);
   });
 });
+
+/** The two folders a finished Move reports for Undo Move. */
+const MOVED = { source: ACTIVE, dest: "E:\\kept" };
+const MOVE_ARGS = ["engines", "blobs", "--move", "E:\\kept", "--format", "json"];
+const UNDO_ARGS = ["engines", "blobs", "--undo-move", MOVED.source, MOVED.dest, "--format", "json"];
+
+/** Answers a scan, a Move that reports its undo folders, and an Undo with `undone` (default: it worked). */
+function undoAnswer(undone: Partial<RunOutcome> = { json: { summary: "Move undone: 2 files are back." } }) {
+  return (args: string[]) => {
+    if (args.includes("--move")) {
+      return { json: { summary: "Freed 9.3 GB: 2 unused files moved.", undo: MOVED } };
+    }
+    return args.includes("--undo-move") ? undone : scanAnswer()(args);
+  };
+}
+
+/** A scan, then a confirmed Move (as the two clicks do); returns the harness with the move finished. */
+async function movedHarness(answer = undoAnswer()) {
+  const h = harness(answer);
+  await scanned(h);
+  await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+  await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "E:\\kept" } }, h.ctx);
+  return h;
+}
+
+describe("Undo Move", () => {
+  it("offers no Undo before a Move, and one secondary Undo Move button in the same card after it", async () => {
+    const h = harness(undoAnswer());
+    assert.equal((await scanned(h)).undo, null);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "E:\\kept" } }, h.ctx);
+    assert.deepEqual(h.runs[1].args, MOVE_ARGS);
+    const v = blobsView(h.ctx);
+    // The scan is spent by the Move, yet the button is still there (it does not depend on the scan).
+    assert.equal(v.result, null);
+    assert.deepEqual(v.undo, { op: "blobsAsk", args: { kind: "undo" }, label: "engines.blobs.undo" });
+    assert.equal(v.outcome?.ok, true);
+  });
+
+  it("the first click turns the button into the confirm label with a token and runs nothing", async () => {
+    const h = await movedHarness();
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.equal(v.undo?.label, SURE_KEY);
+    assert.equal(v.undo?.armed, true);
+    assert.ok(v.undo?.token);
+    // The disarm listeners key off the open question, so Escape or an outside click can revert it.
+    assert.deepEqual(v.ask, { say: null, path: null });
+    assert.equal(h.runs.length, 2);
+  });
+
+  it("Escape or an outside click (blobsCancel) puts the label back, and the token no longer runs", async () => {
+    const h = await movedHarness();
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    await handleBlobsOp("blobsCancel", null, h.ctx);
+    assert.equal(blobsView(h.ctx).undo?.label, "engines.blobs.undo");
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    assert.equal(h.runs.length, 2);
+  });
+
+  it("the second click sends the two folders back, then the button and the remembered move are gone", async () => {
+    const h = await movedHarness();
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    assert.deepEqual(h.runs[2].args, UNDO_ARGS);
+    assert.equal(h.runs[2].ownerGo, undefined);
+    const v = blobsView(h.ctx);
+    assert.equal(v.undo, null);
+    assert.deepEqual([v.outcome?.ok, v.outcome?.text], [true, "Move undone: 2 files are back."]);
+    // Used once: a second token does nothing.
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    assert.equal(h.runs.length, 3);
+  });
+
+  it("a refusal shows the tool's sentence in the card, keeps the button, and adds no second 'run again' line", async () => {
+    const sentence = "Nothing was changed: Ollama is running and uses F:\Ollama. Quit Ollama completely, then click Undo Move again.";
+    const h = await movedHarness(undoAnswer({ ok: false, code: 2, json: { summary: sentence } }));
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.deepEqual([v.outcome?.ok, v.outcome?.text, v.outcome?.fixed], [false, sentence, true]);
+    assert.equal(v.level, "attention");
+    // The fix is in the same card: the sentence says what to do, and the button can be clicked again after it.
+    assert.equal(v.undo?.label, "engines.blobs.undo");
+  });
+
+  it("a refusal that says no record exists removes the button, since it could only repeat the same sentence", async () => {
+    const h = await movedHarness(undoAnswer({ ok: false, code: 2, json: { summary: "Nothing was changed: there is no recorded move to undo.", code: "undo_none" } }));
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.equal(v.undo, null);
+    assert.equal(v.outcome?.ok, false);
+  });
+
+  it("the next Move replaces the remembered one; a Move that reported nothing leaves it alone", async () => {
+    const h = await movedHarness();
+    assert.deepEqual(blobsView(h.ctx).undo?.args, { kind: "undo" });
+    const next = harness((args) => (args.includes("--move") ? { json: { summary: "moved", undo: { source: ACTIVE, dest: "G:\\two" } } } : scanAnswer()(args)), "G:\\two");
+    await scanned(next);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, next.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "G:\\two" } }, next.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, next.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, next.ctx);
+    assert.deepEqual(next.runs[2].args, ["engines", "blobs", "--undo-move", ACTIVE, "G:\\two", "--format", "json"]);
+    // A move that moved nothing carries no folders: the older record stays offered.
+    const quiet = harness((args) => (args.includes("--move") ? { json: { summary: "nothing moved" } } : undoAnswer()(args)));
+    quiet.ctx.memory = h.ctx.memory;
+    await scanned(quiet);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, quiet.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "E:\\kept" } }, quiet.ctx);
+    assert.ok(blobsView(quiet.ctx).undo);
+  });
+
+  it("a delete or an unused-model removal does not offer or drop Undo, and only a Move records one", async () => {
+    const h = harness((args) => (args.includes("--delete") ? { json: { summary: "gone", undo: MOVED } } : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null } }, h.ctx);
+    assert.equal(blobsView(h.ctx).undo, null);
+  });
+
+  it("a stray Undo op with no remembered move arms nothing", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    assert.equal(blobsView(h.ctx).ask, null);
+  });
+});

@@ -51,6 +51,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Problems: untranslated texts are grouped by language ("French: 4,660 not translated") with a Translate These button that opens Run > Translate, a next-step line with Check Again, and each language's texts as one-line rows (ID, English, Edit) shown 50 at a time.
 - Overview: the "manifest strings are not in the settings" note card has an Add All button (for example "Add All 3 to Settings") when two or more files are left out; it asks inline, adds each file to the tool's own copy of the settings, stops at the first refusal, and the Save to Project bar still asks before anything is written to the project.
 - Setup: the merged model-folder warning (the Ollama app and server use different model folders) has a Set Model Folder button that writes the OLLAMA_MODELS user variable to the folder the server last started with (else the active store), with the confirmation in the same card and an outcome line that says to quit and restart Ollama from its tray icon; no model folder is moved, renamed or deleted.
+- Engines: after Move to Folder or a store Move, the same card shows an Undo Move button (click once, then ARE YOU SURE) that sends the files back; it refuses with a plain sentence and its fix when the original place is taken, the files left the destination, or Ollama is running and uses the folder, and only the last move can be undone.
 
 ### Fixed
 
