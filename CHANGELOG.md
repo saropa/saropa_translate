@@ -104,6 +104,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Setup: the Set Model Folder fix is hardened: only the OLLAMA_MODELS item owns the variable write (the model-folder conflict card no longer shows a second button for it), the check re-reads the User variables from the registry so a fresh write clears the button and leaves only the Ollama restart step, and a test writes and removes a throwaway variable in the real registry.
 - Setup: Restart Ollama is hardened: after an applied restart the card no longer comes back because the stored profile still holds the old process-scope OLLAMA_MODELS (the fix log settles it until the next write), the restarted Ollama inherits the live OLLAMA_ user variables instead of this program's stale copy, and only one card carries the Restart Ollama button.
 - Engines: Undo Move is hardened: a timed-out or unclear "is Ollama running" check is retried once and then refuses with a sentence that says what to do (it no longer counts as not running), Undo removes only the folders the Move created and only when empty, the saved move record carries a version and file sizes and is checked before anything is copied (a stale one is removed, a newer one is kept), and the record is saved atomically.
+- Setup: the model-folder proof after Restart Ollama reads a folder name with a space whole (it cut "C:\Users\Jo Smith\models" at the space and showed a false "uses a different folder" warning after a correct restart).
 
 ### Updated
 

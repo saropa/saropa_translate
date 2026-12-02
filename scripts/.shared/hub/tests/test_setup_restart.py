@@ -397,6 +397,32 @@ class FolderProofTests(RestartBase):
         self.assertEqual(active_store.server_start(files=files, home=self.root)[1],
                          str(self.root / ".ollama" / "models"))
 
+    def test_the_log_reader_keeps_a_folder_with_a_space_whole(self):
+        """A folder with a space is read whole (cutting at the space read as a false mismatch)."""
+        from hub.pc_profile import probes_common
+        log = self.root / "server.log"
+        line = ('time=2026-01-01T11:00:00 level=INFO msg="server config" '
+                'env="map[OLLAMA_HOST:x OLLAMA_MODELS:C:\\\\Users\\\\Jo Smith\\\\models OLLAMA_NUM_PARALLEL:1]"\n')
+        log.write_text(line, encoding="utf-8")
+        _marker, values = probes_common.read_last_server_start(log)
+        self.assertEqual(values["OLLAMA_MODELS"], "C:\\Users\\Jo Smith\\models")
+
+    def test_the_log_reader_reads_only_the_tail_of_a_large_log(self):
+        """Past the size cap the newest start still wins, and the cut first line is not mistaken for a start."""
+        from hub.pc_profile import probes_common
+        log = self.root / "server.log"
+        old = 'time=2026-01-01T10:00:00 msg="server config" env="map[OLLAMA_MODELS:U:\\\\old]"\n'
+        new = 'time=2026-01-01T11:00:00 msg="server config" env="map[OLLAMA_MODELS:S:\\\\store]"\n'
+        filler = "x" * 80 + "\n"
+        pad = filler * (probes_common.SERVER_LOG_MAX_BYTES // len(filler) + 10)
+        log.write_text(old + pad + new + filler * 5, encoding="utf-8")
+        marker, values = probes_common.read_last_server_start(log)
+        self.assertEqual(values["OLLAMA_MODELS"], "S:\\store")
+        self.assertTrue(marker.startswith("time=2026-01-01T11"))
+        # Only an old start, pushed out of the tail by later lines: no start is reported (never a stale one).
+        log.write_text(old + pad, encoding="utf-8")
+        self.assertEqual(probes_common.read_last_server_start(log), (None, {}))
+
     def test_cli_prints_one_line_and_a_json_line_for_a_click(self):
         """``setup verify --json``: the sentence, then the JSON the screens read (level, text, values)."""
         import io, json
