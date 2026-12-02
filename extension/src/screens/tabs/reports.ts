@@ -439,7 +439,9 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   ctx.memory.approvalNote = null;
   ctx.refresh();
   const result = await changeApproval(ctx, name, allow);
-  ctx.memory.approvalNote = result.ok ? { code: "allowed", text: result.line }
+  // Success adds no note (one fact, once): the approval row already shows the new state at once
+  // (approvedNow). Only a refusal gets a note, because it carries the tool's reason and the log.
+  ctx.memory.approvalNote = result.ok ? null
     : { code: "failed", text: result.line, ...(result.log ? { logRef: ctx.ref(result.log) } : {}) };
   ctx.requestCheck("reports", "changes allowed");
   ctx.refresh();

@@ -469,7 +469,9 @@ describe("review tab: other actions", () => {
     await r.clickOneClick("approval");
     assert.deepEqual(r.runs[1].args, ["projects", "revoke", "my_app"]);
     assert.equal(r.runs[1].click, true);
-    assert.match(r.view().notice!.text, /no longer allowed/);
+    // Success adds no notice (one fact, once); the button already reads Allow Changes again.
+    assert.equal(r.view().notice, null);
+    assert.equal(r.view().approvalSwitch!.allowed, false);
     // Not allowed: one click allows, with no confirm bar first.
     const off = rig({ checks: { review: ok("review", reviewData(false)) } });
     off.view();

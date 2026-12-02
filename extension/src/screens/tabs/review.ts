@@ -639,8 +639,13 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       m.notice = null;
       ctx.refresh();
       const result = await changeApproval(ctx, a.name, a.allow);
-      notify(ctx, { tone: result.ok ? "ok" : "problem", text: result.line,
-        ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+      // Success adds no notice (one fact, once): the approval row already shows the new state. Only a
+      // refusal gets one, because it carries the tool's reason and the log.
+      if (result.ok) {
+        ctx.refresh();
+      } else {
+        notify(ctx, { tone: "problem", text: result.line, ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
+      }
       return;
     }
     case "every":

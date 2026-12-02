@@ -657,10 +657,10 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   ctx.refresh();
   const result = await changeApproval(ctx, name, allow);
   if (result.ok) {
-    ctx.memory.approvalDone = result.line;
-    ctx.memory.approvalRecorded = allow;
-    // The result on hand when the change ended: any other one was checked later.
-    ctx.memory.approvalCheckAt = ctx.check("review")?.at ?? null;
+    // Success says nothing extra (one fact, once): the approval row already flips to the new state
+    // (approvedNow), so a green "Changes to X are allowed" line beside it repeated it. Only a
+    // refusal gets a line, because it names what to do. approvalDone stays unset, which also leaves
+    // dropOutdatedApprovalDone with nothing to retire.
   } else {
     ctx.memory.approvalError = result.line;
     // The run bar steps aside for this run, so the line carries the failure's log.
