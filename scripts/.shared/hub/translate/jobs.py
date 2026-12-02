@@ -68,9 +68,9 @@ def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings, *, ag
         OllamaBackend,
         OllamaClient,
     )
-    from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
+    from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
     client = OllamaClient(GoAhead.owner_job(job, agent_level=agent_level), port=settings.port, timeout=float(settings.timeout_seconds))
-    return OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
+    return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
                          offload_ok=tuple(settings.offload_models), stream=settings.stream,
                          stall_seconds=float(settings.stall_seconds))
 

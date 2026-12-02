@@ -271,3 +271,15 @@ class FakeResources:
         """The pair for *folder*, else the default pair."""
         self.reads.append(KIND_DISK)
         return self._make(KIND_DISK, str(folder), self.disk.get(str(folder), self.disk_default))
+
+
+def real_resources() -> "SystemResources":
+    """SystemResources bound to this machine's real context.
+
+    Bug fixed: backend builders called ``SystemResources()`` with no context,
+    which raised TypeError and crashed every real run. One builder keeps the
+    context choice in a single place for run, redo and daemon jobs.
+    """
+    # Lazy import: collect pulls in the probes; only real runs need them.
+    from hub.pc_profile import collect  # noqa: PLC0415
+    return SystemResources(collect.default_context())
