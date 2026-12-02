@@ -142,9 +142,12 @@ def _list(root, as_json: bool = False) -> int:
     projects = registry.load(root)
     # JSON comes before the "no projects" text: an empty registry is an empty list, not a sentence.
     if as_json:
+        # "protected": the tool never writes this project (target_paths), so Setup > Settings shows a plain
+        # read-only sentence instead of an Allow Changes button that the approve command would always refuse.
+        protected = _target_paths().is_protected
         _common.print_json({"schema": "projects-list.v1", "projects": [
             {"name": p.name, "path": str(p.path), "active": p.active, "migration_approved": p.migration_approved,
-             "locales": list(p.locales)} for p in projects]})
+             "protected": protected(p.path), "locales": list(p.locales)} for p in projects]})
         return _common.OK
     if not projects:
         print(t("projects.list.empty"))

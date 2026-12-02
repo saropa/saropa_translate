@@ -48,6 +48,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - A refused Allow Changes on a protected project (such as saropa_lints) now shows its reason inside that project's own row, right under the button, with the next step (choose a different project folder), instead of in a line at the top of Settings; the redo refusal for a protected project gives the same next step.
 
+### Updated
+
+- Setup > Settings now opens on the open project: a first section titled with the project's folder name holds its Allow Changes or Stop Allowing Changes (refusals under the button; a protected project gets a plain read-only sentence instead of a button), its languages with Open Overview, and its own assistant choices; every app-wide setting now sits in one "App-wide settings" section below, closed by default, whose header shows the worst status inside it and how many sections need attention.
+
+### Internal
+
+- `projects list --json` (projects-list.v1) now reports `protected` for each project, so Settings can tell a permanently read-only project from one that can be allowed.
+
 ---
 
 ## [0.3.0] - 2026-12-01

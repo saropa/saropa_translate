@@ -90,6 +90,9 @@ const controls: ControlSpec[] = [
   // Same wording as Review's approval button, so the user meets one name for one action.
   { fn: "projects.approve", label: "Allow Changes", gate: "dev" },
   { fn: "projects.revoke", label: "Stop Allowing Changes", gate: "dev" },
+  // The same two commands for the open project only, in the "This project" section, for everyone.
+  { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
+  { fn: "projects.revoke", label: "Stop Allowing Changes (this project)", gate: "write" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -126,6 +129,15 @@ interface Memory {
    * by the next attempt on any row; the log link is only for the same line.
    */
   approvalRefusal?: { name: string; line: string; ref: string | null } | null;
+  /**
+   * The open project's own Allow Changes / Stop Allowing Changes (the "This project" section). `refusal`:
+   * the tool's reason for the last refused click, drawn under that button. `note`: a click that changed
+   * nothing (an outdated or token-less click), said beside the button so no click looks dead.
+   * `override`: the state a successful click wrote, shown at once until the settings check it was made
+   * against is replaced by a newer one (UI guide 7.12: the screen takes the new state when the write succeeds).
+   */
+  openApproval?: { refusal?: { line: string; ref: string | null } | null; note?: string | null;
+    override?: { name: string; allowed: boolean; basis: unknown } | null };
   /** Which section asked the open confirmation, so the bar appears there. */
   confirmAt?: string;
   /** The setup item the open confirmation is about, so the bar appears in its row. */
@@ -176,7 +188,9 @@ interface FixLine {
 }
 
 /** What a confirm click does. */
-type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" } | { op: "release" }
+// `open`: the click came from the "This project" section (the open project's own button, for everyone);
+// without it the click came from the developer list of every project.
+type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string; open?: true } | { op: "package" } | { op: "screens" } | { op: "release" }
   | { op: "speed"; folders: string[] }
   // A confirm-marked toggle (a change that widens what the tool may do): saved only from its confirm click.
   | { op: "toggle"; id: string; value: unknown }
@@ -887,7 +901,29 @@ function openProject(ctx: TabContext, data: SettingsData): OpenProject | null {
   // settings.v1 projects[] is not in the shared SettingsView type (another tab owns that file).
   const entries = ((data.view as unknown as { projects?: ProjectSettings[] }).projects || []);
   const entry = entries.find((p) => p && p.name === name) || null;
-  return { name, entry, editable: !!entry && entry.editable === true };
+  // A just-successful Allow / Stop Allowing click counts at once, so the picks below the button unlock (or
+  // lock) with the button instead of waiting for the settings to be read again (UI guide 7.12).
+  const override = approvalOverride(ctx, name);
+  return { name, entry, editable: !!entry && (override ?? entry.editable === true) };
+}
+
+/**
+ * The approval the last successful click on this project's own button wrote, while the settings check on
+ * screen is still the one the click was made against; null otherwise. A newer check is the truth, so the
+ * shortcut is dropped then.
+ */
+function approvalOverride(ctx: TabContext, name: string): boolean | null {
+  const memory = memoryOf(ctx);
+  const o = memory.openApproval?.override;
+  if (!o) {
+    return null;
+  }
+  // The settings were read again since the click: they now say what the tool recorded.
+  if (ctx.check<SettingsData>("settings") !== o.basis) {
+    memory.openApproval!.override = null;
+    return null;
+  }
+  return o.name === name ? o.allowed : null;
 }
 
 /** The saved value of a project row ("settings.agents.access" read inside the project's settings). */
@@ -918,7 +954,8 @@ function projectRefusal(ctx: TabContext, open: OpenProject): string | null {
     return ctx.t("{name} is not in the tool's project list yet. Open Overview to check it first.", { name: open.name });
   }
   // The tool refuses a change to a project that does not allow changes; the row says so before the click.
-  return open.editable ? null : ctx.t("{name} does not allow changes yet. Allow Changes on the Overview tab first.", { name: open.name });
+  // The fix is the Allow Changes button at the top of the same "This project" section.
+  return open.editable ? null : ctx.t("{name} does not allow changes yet. Press Allow Changes at the top of this section first.", { name: open.name });
 }
 
 /**
@@ -1067,9 +1104,10 @@ function unattendedHere(ctx: TabContext, data: SettingsData): boolean {
 /** The rows of one group: the catalog's rows, or for "Set on this PC" one row per variable that is set. */
 function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): RowView[] {
   const rows = data.view.catalog?.rows || [];
+  // The open project's own rows (C8-C11) are drawn in the "This project" section (projectView), not in
+  // the app-wide group they share a catalog group with (owner ruling: Settings focuses on the open project).
   const mine = orderUnderMaster(rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer)
-    // The caps for acting alone (C9-C11) show only when assistants may act alone in the open project.
-    && (!(projectAssistantRow(r) && r.confirm) || unattendedHere(ctx, data))));
+    && !projectAssistantRow(r)));
   if (group.id !== SET_ON_PC) {
     return mine.map((r) => rowView(ctx, data, rows, r));
   }
@@ -1118,9 +1156,10 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (group.id === "schedule") {
     info("waits");
   }
-  // Assistants acting on their own is the widest access, so the group says it is on.
-  // The open project's own choice counts too (C8), since it replaces the shared one there.
-  if (group.id === "assistants" && (value("B59") === "unattended" || unattendedHere(ctx, data))) {
+  // Assistants acting on their own is the widest access, so the group says it is on. Only the level for
+  // all projects (B59) counts here: its fix is in this group. The open project's own level (C8) is
+  // flagged in the "This project" section, beside its own pick (projectView).
+  if (group.id === "assistants" && value("B59") === "unattended") {
     add("unattended", "attention");
   }
   const pc = shown(ctx.check<PcData>("pc"));
@@ -1153,6 +1192,102 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
       const rows = groupRows(ctx, data, g);
       return { id: g.id, label: g.label, about: g.about, developer: g.developer, rows, ...groupStatus(ctx, data, g, rows) };
     });
+}
+
+/** The one-click key of the open project's own approval button ("approval"; the developer list uses "approval:<name>"). */
+const OPEN_APPROVAL_KEY = approvalKey();
+/** The section id of the open project's settings (the confirm bar of a C9-C11 cap opens there). */
+export const PROJECT_SECTION = "project";
+
+/** The open project's approval as the "This project" section draws it. */
+export interface ProjectApprovalView {
+  /** False when the tool has not checked this folder yet: no approval exists to change. */
+  known: boolean;
+  /** True when the tool never writes this project: a plain read-only sentence, never a button. */
+  protected: boolean;
+  allowed: boolean;
+  /** The one-click token of the button (allow when not allowed, stop allowing when allowed); null: no button. */
+  token: string | null;
+  busy: boolean;
+  /** The tool's reason for the last refused click, under the button, with its log. */
+  refusal: { line: string; logRef: string | null } | null;
+  /** A click that changed nothing, said beside the button. */
+  note: string | null;
+}
+
+/** The "This project" section: the open project's approval, languages and own assistant rows. */
+export interface ProjectView {
+  /** The open folder's name (the section title), or null with no folder open. */
+  name: string | null;
+  approval: ProjectApprovalView | null;
+  /** The project's languages as the tool read them from its files; null before the tool knows the project. */
+  languages: string[] | null;
+  rows: RowView[];
+  level: StatusLevel | null;
+  reasons: string[];
+}
+
+/**
+ * The open project's own settings (owner ruling: Settings focuses on the open project; app-wide settings
+ * are collapsed below it). With no folder open the section holds one neutral sentence, so it is all null.
+ */
+export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
+  if (!ctx.project) {
+    return { name: null, approval: null, languages: null, rows: [], level: null, reasons: [] };
+  }
+  const folder = ctx.project.folder;
+  // The section is titled with the folder's own name (UI guide 2.4), not the tool's registry name.
+  const name = nodePath.basename(folder) || ctx.project.name;
+  const open = openProject(ctx, data)!;
+  const listed = (data.projects || []).find((p) => typeof p.path === "string" && sameFolder(p.path, folder))
+    || (data.projects || []).find((p) => p.name === open.name) || null;
+  const memory = memoryOf(ctx);
+  const rows = data.view.catalog?.rows || [];
+  // C8 always; the caps for acting alone (C9-C11) only while assistants may act alone in this project.
+  const own = rows.filter((r) => projectAssistantRow(r) && (ctx.dev || !r.developer) && (!r.confirm || unattendedHere(ctx, data)))
+    .map((r) => rowView(ctx, data, rows, r));
+  let approval: ProjectApprovalView | null = null;
+  if (listed) {
+    const isProtected = listed.protected === true;
+    // A successful click shows at once; the next settings check confirms it (approvalOverride).
+    const allowed = approvalOverride(ctx, listed.name) ?? listed.migration_approved === true;
+    // A protected project gets no button: the tool would refuse Allow Changes every time.
+    const pending: Pending = { op: allowed ? "revoke" : "approve", name: listed.name, open: true };
+    const token = !isProtected && ctx.oneClick ? ctx.oneClick(OPEN_APPROVAL_KEY, pending) : null;
+    const extras = oneClickExtras(ctx, OPEN_APPROVAL_KEY);
+    const refusal = memory.openApproval?.refusal || null;
+    // A click whose token was out of date changed nothing; the line names what the button says now.
+    const stale = extras.stale ? approvalStaleLine(ctx, approvalLabel(ctx, allowed, true)) : null;
+    approval = { known: true, protected: isProtected, allowed, token, busy: Boolean(extras.busy),
+      refusal: refusal ? { line: refusal.line, logRef: refusal.ref } : null, note: stale || memory.openApproval?.note || null };
+  } else {
+    approval = { known: false, protected: false, allowed: false, token: null, busy: false, refusal: null, note: null };
+  }
+  // The project's languages, read by the tool from its translation files; changed on the Overview tab.
+  const languages = open.entry ? list(open.entry.settings?.locales).map(String) : null;
+  // The section's status: red for a refusal, yellow for a state whose fix is in this section.
+  const reasons: string[] = [];
+  let level: StatusLevel = "ok";
+  const add = (code: string, at: StatusLevel) => {
+    reasons.push(code);
+    level = level === "problem" || at === "problem" ? "problem" : "attention";
+  };
+  if (approval.refusal) {
+    add("approval_refused", "problem");
+  }
+  if (own.some((r) => r.outcome?.phase === "refused")) {
+    add("refused", "problem");
+  }
+  // Not allowed (and allowable): the Allow Changes button at the top of this section clears it.
+  if (approval.known && !approval.protected && !approval.allowed) {
+    add("not_allowed_here", "attention");
+  }
+  // Assistants acting on their own here (its own level, or the one for all projects it follows): the C8
+  // pick in this section clears it.
+  if (unattendedHere(ctx, data)) {
+    add("unattended", "attention");
+  }
+  return { name, approval, languages, rows: own, level, reasons };
 }
 
 /**
@@ -1664,6 +1799,8 @@ function state(ctx: TabContext) {
       groups: data ? groups(ctx, data) : null,
       // The catalog groups with their rows and status (plan step 4); null from an older tool.
       catalog: data ? catalogView(ctx, data) : null,
+      // The open project's own settings, drawn first; everything in `catalog` is app-wide (owner ruling).
+      project: data ? projectView(ctx, data) : null,
       history: data ? history(data.history) : null,
     },
     pc: {
@@ -2133,7 +2270,8 @@ async function projectPick(ctx: TabContext, data: SettingsData, id: unknown, ind
   }
   // Widening is a value that is neither unset nor the default, the same rule `settings set` applies.
   if (row.confirm && value !== null && !same(value, row.default)) {
-    ask(ctx, row.group, row.confirm, ctx.t("Allow Within This Limit"), { op: "project", id: row.id, name: open.name, value });
+    // The bar opens in the "This project" section, where the row is drawn (not the app-wide assistants group).
+    ask(ctx, PROJECT_SECTION, row.confirm, ctx.t("Allow Within This Limit"), { op: "project", id: row.id, name: open.name, value });
     ctx.refresh();
     return;
   }
@@ -2253,6 +2391,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (at >= 0) {
       memory.folderResults!.splice(at, 1);
     }
+  } else if ((op === "approve" || op === "revoke") && a.open === true) {
+    // The open project's own button sent an op instead of its token (a host that issues none): an op is
+    // not a click, so nothing changes, and the line beside the button says so rather than looking dead.
+    memory.openApproval = { ...(memory.openApproval || {}), note: approvalStaleLine(ctx) };
   } else if (op === "approve" || op === "revoke") {
     // An op is not a click (ctx.clicked is false), so it never changes an approval: only the row
     // button's one-click token does. The screen sends the op only without a token, so the notice says
@@ -2283,6 +2425,38 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     return build(ctx, a.mode as string);
   }
+  ctx.refresh();
+}
+
+/**
+ * The open project's own Allow Changes / Stop Allowing Changes click (the "This project" section). It is
+ * acted on only for the project open now, and never for a protected one (the tool would refuse it anyway;
+ * the screen draws no button there). Success flips the button at once (approvalOverride); a refusal says
+ * the tool's reason under the button, with its log.
+ */
+async function openApprovalClick(ctx: TabContext, name: string, allow: boolean): Promise<void> {
+  const memory = memoryOf(ctx);
+  const data = shown(ctx.check<SettingsData>("settings"));
+  const open = data ? openProject(ctx, data) : null;
+  const listed = data?.projects?.find((p) => p.name === name) || null;
+  // The window's folder changed since the button was drawn, or the project became protected: nothing runs,
+  // and the line beside the button says the screen was out of date.
+  if (!open || open.name !== name || !listed || listed.protected === true) {
+    memory.openApproval = { note: approvalStaleLine(ctx) };
+    ctx.refresh();
+    return;
+  }
+  // A new attempt clears the last refusal and note, so an old line never sits beside a fresh click.
+  memory.openApproval = {};
+  const result = await changeApproval(ctx, name, allow);
+  if (result.ok) {
+    // The button takes the new state now; the settings check it was made against is the basis.
+    memory.openApproval = { override: { name, allowed: allow, basis: ctx.check<SettingsData>("settings") } };
+  } else {
+    memory.openApproval = { refusal: { line: result.line, ref: result.log ? ctx.ref(result.log) : null } };
+  }
+  // The picks below the button (C8-C11) depend on the approval, so the settings are read again.
+  ctx.requestCheck("settings", "approval changed");
   ctx.refresh();
 }
 
@@ -2336,6 +2510,9 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
         return;
       }
     }
+  } else if ((pending.op === "approve" || pending.op === "revoke") && pending.open === true) {
+    await openApprovalClick(ctx, pending.name, pending.op === "approve");
+    return;
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
     return;
@@ -2412,9 +2589,17 @@ export const controller: TabController = {
         return "section:dev";
       case "approve":
       case "revoke":
+        // The open project's own button runs in the "This project" section's approval slot.
+        if (a.open === true) {
+          return OPEN_APPROVAL_KEY;
+        }
         return typeof a.name === "string" ? "approval:" + a.name : null;
       case "oneClick":
         // `args` is the one-click key; a project row's approval key is "approval:<name>", the anchor too.
+        // The open project's own key ("approval") is the anchor of its slot in the "This project" section.
+        if (args === OPEN_APPROVAL_KEY) {
+          return OPEN_APPROVAL_KEY;
+        }
         return typeof args === "string" && args.startsWith("approval:") ? args : null;
       default:
         return null;

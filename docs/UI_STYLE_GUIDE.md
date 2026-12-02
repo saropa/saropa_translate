@@ -99,6 +99,9 @@ sheet.
 8. **Developer functions** (the tool's own build and tests, benchmark internals, background helper
    signals, all-projects tools) are shown only when the Setup gear option "Show tool developer
    functions" is ticked.
+9. **Settings is project first.** Setup > Settings opens on the open project's own section (its approval,
+   languages and assistant choices), titled with the folder name. Every app-wide setting sits in one
+   "App-wide settings" section below it, closed by default; its header shows the worst status inside it.
 
 ## 3. Words
 

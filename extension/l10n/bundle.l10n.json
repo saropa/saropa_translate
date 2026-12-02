@@ -734,7 +734,7 @@
   "{language}: the report was saved in the reports folder.": "{language}: the report was saved in the reports folder.",
   "{line}, {skipped} skipped": "{line}, {skipped} skipped",
   "{name} ({code})": "{name} ({code})",
-  "{name} does not allow changes yet. Allow Changes on the Overview tab first.": "{name} does not allow changes yet. Allow Changes on the Overview tab first.",
+  "{name} does not allow changes yet. Press Allow Changes at the top of this section first.": "{name} does not allow changes yet. Press Allow Changes at the top of this section first.",
   "{name} is not in the tool's project list yet. Open Overview to check it first.": "{name} is not in the tool's project list yet. Open Overview to check it first.",
   "{projects} projects checked: every text is translated and clean.": "{projects} projects checked: every text is translated and clean.",
   "{projects} projects checked: {broken} broken and {missing} missing texts.": "{projects} projects checked: {broken} broken and {missing} missing texts.",

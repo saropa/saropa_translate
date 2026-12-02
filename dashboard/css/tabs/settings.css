@@ -167,6 +167,15 @@
 .set-running { display: inline-flex; align-items: center; gap: 6px; }
 .set-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; }
 .set-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+/*
+ * The "App-wide settings" fold (owner ruling: project first, app-wide collapsed). It is a header, not a
+ * card: the sections inside keep their own cards, so no box is drawn around boxes. Its body stacks them
+ * with the same gap as the tab.
+ */
+.set-appwide > .kit-fold-body { display: grid; gap: 12px; padding-top: 8px; }
+/* The open project's approval line: its icon and sentence on one wrapping line, beside its button. */
+.set-approval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.set-approval-block { display: grid; gap: 8px; }
 .set-item-confirm:empty { display: none; }
 
 /* A job kind switch (B30-B32) stands indented under the master switch it depends on, with a guide line. */
