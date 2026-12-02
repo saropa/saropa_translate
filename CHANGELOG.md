@@ -40,7 +40,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.3.0]  -Unreleased
+## [0.3.0] - 2026-12-01
 
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-0)
 
