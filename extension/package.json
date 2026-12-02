@@ -584,15 +584,18 @@
       "saropaTranslate": [
         {
           "id": "saropaTranslate.setup",
-          "name": "%view.setup%"
+          "name": "%view.setup%",
+          "icon": "$(tools)"
         },
         {
           "id": "saropaTranslate.audit",
-          "name": "%view.audit%"
+          "name": "%view.audit%",
+          "icon": "$(checklist)"
         },
         {
           "id": "saropaTranslate.run",
-          "name": "%view.run%"
+          "name": "%view.run%",
+          "icon": "$(play)"
         }
       ]
     },
