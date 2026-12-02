@@ -83,6 +83,33 @@ def server_store(profile: dict) -> str | None:
     return model_store.expand_folder(server.get("OLLAMA_MODELS"))
 
 
+def authoritative_store(profile: dict) -> str | None:
+    """The one model folder every check treats as the owner's active store; None when nothing names one.
+
+    Order: the store the running server used (its log) > the user-scope
+    OLLAMA_MODELS > the process variable (only when the user scope is unset,
+    so it is no longer a stale override) > the Ollama app's Model location >
+    the machine variable. Never a built-in default folder.
+
+    Bug fixed: the active store was the PROCESS variable alone, else the
+    default folder. A process copy is a stale snapshot taken when the parent
+    program started (here it still held D:\\Ollama\\models after the owner moved
+    to F:\\Ollama), so the check nominated D: as the fix target, said the
+    server used F: and the active store was D: in one row, and kept undoing the
+    owner's choice. The server's own store and the user's saved settings are
+    what the owner configured, so they outrank the snapshot; one function
+    now answers "which store is active" for every row.
+    """
+    scopes = env_models(profile)
+    app = ((profile.get("ollama_settings") or {}).get("app") or {}).get("models")
+    for candidate in (server_store(profile), scopes["user"], scopes["process"],
+                      model_store.expand_folder(app), scopes["machine"]):
+        # First scope that names a folder wins; blanks (unset scopes) are skipped.
+        if candidate:
+            return candidate
+    return None
+
+
 def configured_stores(profile: dict) -> list[str]:
     """Every folder some Ollama setting names as its store: each OLLAMA_MODELS scope and the app.
 
@@ -302,7 +329,9 @@ def find_gaps(profile: dict, expected_models: list | None = None,
 
     # The app's model folder differing from the active store means two stores in use.
     app_models = app.get("models")
-    active = store.get("active_path")
+    # The same single answer as every other row (a stored profile's active_path may predate it),
+    # so this sentence can never contradict the one that names the server's store.
+    active = authoritative_store(profile) or store.get("active_path")
     # Compared as folder values: case and a trailing slash name the same folder on Windows.
     if app_models and active and not _same(app_models, active):
         used = server_store(profile)
