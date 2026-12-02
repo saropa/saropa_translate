@@ -120,8 +120,12 @@ interface Memory {
   speed?: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
   notice?: string | null;
-  /** The log of a refused approval change, shown only while `notice` is still that refusal's line. */
-  noticeLog?: { line: string; ref: string } | null;
+  /**
+   * The last refused Allow/Stop Allowing click, kept with its project so the line renders inside that
+   * project's own row, right beside the button (UI guide 7.11), not in the notice at the top. Replaced
+   * by the next attempt on any row; the log link is only for the same line.
+   */
+  approvalRefusal?: { name: string; line: string; ref: string | null } | null;
   /** Which section asked the open confirmation, so the bar appears there. */
   confirmAt?: string;
   /** The setup item the open confirmation is about, so the bar appears in its row. */
@@ -1584,6 +1588,8 @@ function developer(ctx: TabContext) {
   }
   const pc = shown(ctx.check<PcData>("pc"));
   const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
+  // Read for each row's own refusal line.
+  const memory = memoryOf(ctx);
   return {
     helper: pc?.helper ? { running: pc.helper.running, state: pc.helper.status?.daemon?.state || null,
       jobs: (pc.helper.status?.jobs || []).length,
@@ -1597,7 +1603,10 @@ function developer(ctx: TabContext) {
     projects: projects ? projects.map((p) => {
       const data: Pending = { op: p.migration_approved ? "revoke" : "approve", name: p.name };
       const key = approvalKey(p.name);
+      // The row's own refusal (e.g. a protected project): rendered under that row's button, never at the top.
+      const refusal = memory.approvalRefusal && memory.approvalRefusal.name === p.name ? memory.approvalRefusal : null;
       return { name: p.name, path: p.path, approved: p.migration_approved,
+        refusal: refusal ? { line: refusal.line, logRef: refusal.ref } : null,
         token: ctx.oneClick ? ctx.oneClick(key, data) : null, busy: Boolean(oneClickExtras(ctx, key).busy) };
     }) : null,
   };
@@ -1613,11 +1622,6 @@ function staleApprovalLine(ctx: TabContext): string | null {
   const row = projects.find((p) => Boolean(oneClickExtras(ctx, approvalKey(p.name)).stale));
   // The row's button allows, or stops allowing, by its current approval (settings.dev.* labels).
   return row ? approvalStaleLine(ctx, approvalLabel(ctx, row.migration_approved, true)) : null;
-}
-
-/** True when a developer-list approval click arrived with an outdated token (see staleApprovalLine). */
-function staleApprovalClick(ctx: TabContext): boolean {
-  return staleApprovalLine(ctx) !== null;
 }
 
 /** The card shown when nothing on this tab can work (no Python, or the tool's files are missing). */
@@ -1649,9 +1653,6 @@ function state(ctx: TabContext) {
     status: "ready",
     // A developer-list approval click with an outdated token changed nothing; the notice says so.
     notice: staleApprovalLine(ctx) || memory.notice || null,
-    // Matched on the line, so a later notice never carries an older failure's log.
-    noticeLogRef: !staleApprovalClick(ctx) && memory.noticeLog && memory.noticeLog.line === memory.notice
-      ? memory.noticeLog.ref : null,
     confirmAt: memory.confirmAt || null,
     confirmItem: memory.confirmItem || null,
     fixing: memory.fixing || null,
@@ -2345,13 +2346,14 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     // --yes carries the owner's click (ruling O1); the command still refuses protected folders.
     const memory = memoryOf(ctx);
     memory.notice = null;
-    memory.noticeLog = null;
+    // A new attempt clears the previous refusal, so a stale line never sits beside a fresh click.
+    memory.approvalRefusal = null;
     const result = await changeApproval(ctx, pending.name, pending.op === "approve");
-    // A refusal says the tool's own reason; a success shows as the row's new state after the recheck.
+    // A refusal says the tool's own reason, shown in this project's row beside the button (fix: it used
+    // to land in the notice at the top, far from the button that caused it); a success shows as the
+    // row's new state after the recheck. The run bar steps aside, so the refusal carries the log.
     if (!result.ok) {
-      memory.notice = result.line;
-      // The run bar steps aside for this run, so the notice carries the failure's log.
-      memory.noticeLog = result.log ? { line: result.line, ref: ctx.ref(result.log) } : null;
+      memory.approvalRefusal = { name: pending.name, line: result.line, ref: result.log ? ctx.ref(result.log) : null };
     }
     ctx.requestCheck("settings", "approval changed");
   }

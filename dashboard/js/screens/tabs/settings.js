@@ -742,7 +742,13 @@
                 if (p.token) { context.confirm(p.token); return; }
                 context.op(p.approved ? "revoke" : "approve", { name: p.name });
               } })),
-            // The approval change's progress or failure appears in this project's row.
+            // A refusal (such as a protected project) stands right under the button that caused it. The
+            // tool's sentence names the fix; the icon is the only signal (no extra border or pill).
+            p.refusal ? el("p", { class: "set-notice", role: "alert" },
+              [kit.status({ level: "problem", compact: true }).node, el("span", { text: p.refusal.line }),
+                p.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+                  onClick: function () { context.openRef(p.refusal.logRef); } }) : null]) : null,
+            // The approval change's progress appears in this project's row.
             kit.runSlot("approval:" + p.name)
           ]);
         }));
@@ -1079,10 +1085,7 @@
       top.appendChild(el("p", { class: "set-notice", role: "status" },
         // Fix (7.11): a notice reports what just happened (often "Saved."); it is information, not a state a
         // control here clears, so it carries the neutral marker. Notices that need an act name it in words.
-        [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice }),
-          // A refused approval change keeps its log reachable (the run bar is gone by now).
-          state.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
-            onClick: function () { context.openRef(state.noticeLogRef); } }) : null]));
+        [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice })]));
     }
     // The run bar of a row-less save (anchor "save") stands under the notice.
     top.appendChild(kit.runSlot("save"));

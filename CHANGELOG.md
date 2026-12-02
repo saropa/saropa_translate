@@ -40,6 +40,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.3.1] - Unreleased
+
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-1)
+
+### Fixed
+
+- A refused Allow Changes on a protected project (such as saropa_lints) now shows its reason inside that project's own row, right under the button, with the next step (choose a different project folder), instead of in a line at the top of Settings; the redo refusal for a protected project gives the same next step.
+
+---
+
 ## [0.3.0] - 2026-12-01
 
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-0)

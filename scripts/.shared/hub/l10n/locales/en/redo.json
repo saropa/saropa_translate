@@ -28,7 +28,7 @@
   "redo.opt.resource": "translation file or resource name (repeat for several)",
   "redo.error.old_cache": "An old cache cannot be read: {detail}",
   "redo.error.not_registered": "{project} is not a registered project, so it is never changed. Register it with: translate.py projects add <folder>",
-  "redo.error.protected": "{project} is a protected project; the hub never changes its files.",
+  "redo.error.protected": "{project} is a protected project, so Saropa Translate never changes its files and cannot redo texts in it. Open a different project folder to redo texts.",
   "redo.error.not_approved": "{project} is not approved for changes. The owner approves it with: translate.py projects approve {project}",
   "redo.error.journal": "The redo journal cannot be read: {detail}",
   "redo.note.qwen_version_unknown": "Old records say only \"qwen\": they cannot tell qwen2.5 from qwen3.",
