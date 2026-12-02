@@ -553,7 +553,9 @@ class WatchReleaseRunTests(unittest.TestCase):
         def runner(args):
             if args[1] == "auth":
                 return self._done()
-            if args[1] == "list":
+            # args is ["gh", "run", "list"|"view", ...]: the subcommand is args[2]. The fake used to test
+            # args[1] ("run" for both), so every call got the view answer and no run was ever matched.
+            if args[2] == "list":
                 return self._done(json.dumps(runs.pop(0) if len(runs) > 1 else runs[0]))
             return self._done(json.dumps(view))
         return runner

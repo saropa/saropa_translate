@@ -135,6 +135,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - The pre-commit hook now runs `check_locale_garbage.py` (leaked prompts, loops, wrong script) when a locale catalog is staged and confirms `locale_catalog_check.py` still imports, so the configcheck audit sees both checks wired; `test_locale_list_sync.py` fails when the extension picker, project picker, flag table or Qwen list differs from `TARGET_LOCALES`.
 - Fix: the server-log parser comment in `probes_common.py` held a literal drive path, so the packaging check failed `test_the_real_tool_files_pass_the_check`; the comment is reworded and the code is unchanged.
 - Every settings-check note now carries `fix` and `title` fields from `hub/configcheck/notefix.py` (one sentence per rule in `health.json` under `health.fix.*`, a generic sentence for a rule without one); the unit test fails when a registered rule has none.
+- Fix: the release-watch tests used a fake `gh` that read the wrong argument position, so every call got the run-view answer and no run was matched; the fake now reads the subcommand correctly and the three `WatchReleaseRunTests` pass (test-only, code unchanged).
 
 ---
 - A new test fails when any string key used by a screen has no English string (this exposed the raw "engines.blobs.trash_confirm" label and the missing permanent-delete sentences); the scan reports each folder's created and updated days and a disk label per platform.
