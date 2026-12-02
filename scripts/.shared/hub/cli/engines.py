@@ -268,6 +268,32 @@ def _registry(args) -> tuple[list[dict], dict]:
 # ---- status ------------------------------------------------------------------------------
 
 
+def load_memory(reader, resources) -> list[dict]:
+    """Installed models a load would be refused for right now, with the refusal's code and numbers.
+
+    Read only (two GETs and the graphics card query; nothing is loaded or run), so a screen can warn
+    before the confirm click. The check at model load stays the gate. A model already fully on the
+    card is left out, as the gate skips it too.
+    """
+    from hub.engines.ollama import OllamaError, OllamaUnavailable, fully_resident, vram_refusal  # noqa: PLC0415
+
+    try:
+        installed, loaded = reader.models(), reader.loaded()
+    except (OllamaError, OllamaUnavailable):
+        # No answer means nothing is known: no warning is invented, and the gate still decides.
+        return []
+    readings = resources.free_vram()
+    rows = []
+    for model in installed:
+        tag, size = model.get("name") or model.get("model"), model.get("size")
+        if not tag or not isinstance(size, int) or fully_resident(loaded, tag):
+            continue
+        refused = vram_refusal(tag, size, readings)
+        if refused is not None:
+            rows.append({"tag": tag, "code": refused.code, **refused.facts()})
+    return rows
+
+
 def gather_status(args, root: Path) -> dict:
     """Everything ``status`` reads, then ``upgrade.build_status``; also logs the check."""
     models, meta = _registry(args)
@@ -297,6 +323,8 @@ def gather_status(args, root: Path) -> dict:
         quality=_quality)
     # The page's commands, licenses, measured numbers and engine rows (owner rulings; hub.engines.commands).
     commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
+    # Free graphics memory against each installed model, only while the server can say what it holds.
+    status["memory"] = load_memory(_read_client(), resources) if local.state == upgrade.RUNNING else []
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status

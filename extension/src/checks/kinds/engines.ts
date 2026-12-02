@@ -78,6 +78,14 @@ export interface CliEngineRow {
   folder_source?: "env" | "saved" | "default" | null;
 }
 
+/** An installed model a load would be refused for right now (`engines status` "memory"). */
+export interface CliMemoryRow {
+  tag: string;
+  code: "vram" | "vram_unknown";
+  need_bytes?: number;
+  free_bytes?: number;
+}
+
 /** `engines status --format json` (engines-status.v1 as built). */
 export interface CliStatus {
   schema: "engines-status.v1";
@@ -110,6 +118,8 @@ export interface CliStatus {
   ollama_install?: { executable: string | null; install_dir: string | null };
   engines?: CliEngineRow[];
   lines: string[];
+  /** Models short of graphics memory now; absent from an older tool. */
+  memory?: CliMemoryRow[];
 }
 
 /** `engines online --format json` (engines-online.v1). */
@@ -199,6 +209,7 @@ export function legacyView(cli: CliStatus, online: CliOnline | null, oldStrings:
     list_age_days: cli.model_list.age_days ?? 0,
     online: online as unknown as Record<string, unknown> | null,
     redo_count: oldStrings ? oldStrings.total : 0,
+    memory: cli.memory || [],
   };
 }
 

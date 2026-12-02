@@ -353,6 +353,25 @@ describe("translate screen: every warning has its fix", () => {
     }
   });
 
+  it("low graphics memory warns once in the engine card, with the MB to free and Check Again", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const tag = base.engine.models[0].tag;
+    const l = show("ready", { engine: { ...base.engine, level: "attention",
+      memory: [{ code: "vram", model: tag, need: "6.60", free: "6.55", short: 56, smaller: false }] } });
+    assert.match(l.panel.textContent, /Too little free graphics memory to load this model: 6\.60 GB needed, 6\.55 GB free\./);
+    assert.match(l.panel.textContent, /Free 56 MB or more: close apps that use the graphics card, such as browsers\./);
+    button(l.panel, "Check Again").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "refresh" });
+    // The warning blocks nothing: Translate stays the primary and is on.
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
+    assert.equal(button(l.panel, "Translate 114 Texts").disabled, false);
+    const unknown = show("ready", { engine: { ...base.engine, level: "attention",
+      memory: [{ code: "vram_unknown", model: tag, need: null, free: null, short: null, smaller: false }] } });
+    assert.match(unknown.panel.textContent, /Restart the PC, or reinstall the NVIDIA driver\./);
+    assert.deepEqual([...l.win.warnings, ...unknown.win.warnings].filter((w) => w.startsWith("missing-string")), []);
+    assert.doesNotMatch(show("ready").panel.textContent, /graphics memory/);
+  });
+
   it("with translation off the headline is plain info, not a warning", () => {
     const l = show("translation_off");
     assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);

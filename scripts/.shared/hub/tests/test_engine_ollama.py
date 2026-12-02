@@ -207,20 +207,21 @@ class BackendTests(unittest.TestCase):
     def test_free_vram_measured_before_load(self):
         """Too little or unknown free VRAM refuses the load before it is sent (WS18 live reader)."""
         small = FakeResources(vram={"Fake GPU": (2 * GIB, 8 * GIB)})
-        transport = FakeTransport()
+        # Nothing loaded yet: a model already on the card would not be measured at all.
+        transport = FakeTransport(ps=[])
         with self.assertRaises(ollama.LoadRefused):
             self.backend(transport, small).prepare(MODEL, 2048, "10m")
         self.assertIn("vram", small.reads)
         unknown = FakeResources(fail={"vram"})
         with self.assertRaises(ollama.LoadRefused):
-            self.backend(FakeTransport(), unknown).prepare(MODEL, 2048, "10m")
+            self.backend(FakeTransport(ps=[]), unknown).prepare(MODEL, 2048, "10m")
         self.assertFalse(any(u.endswith("/api/generate") for _m, u, _d in transport.requests))
 
     def test_vram_refusal_is_readable_and_names_the_model_once(self):
         """Sizes in GB, the shortfall in MB, one mention of the model, and the raw facts for a screen."""
         short = FakeResources(vram={"Fake GPU": (5 * GIB, 8 * GIB)})
         with self.assertRaises(loading.NoModelLoaded) as caught:
-            loading.prepare(self.backend(FakeTransport(), short), MODEL, es.resolve({}))
+            loading.prepare(self.backend(FakeTransport(ps=[]), short), MODEL, es.resolve({}))
         self.assertEqual(str(caught.exception),
                          f"{MODEL} needs 5.50 GB of free graphics memory; 5.00 GB is free on Fake GPU (512 MB short)")
         error = caught.exception.errors[0]
@@ -230,8 +231,31 @@ class BackendTests(unittest.TestCase):
     def test_unreadable_vram_is_its_own_refusal(self):
         """No reading is not "too little": the fix differs, so the code does too."""
         with self.assertRaises(ollama.VramUnknown) as caught:
-            self.backend(FakeTransport(), FakeResources(fail={"vram"})).prepare(MODEL, 2048, "10m")
+            self.backend(FakeTransport(ps=[]), FakeResources(fail={"vram"})).prepare(MODEL, 2048, "10m")
         self.assertEqual((caught.exception.code, caught.exception.facts()), ("vram_unknown", {}))
+
+    def test_resident_model_skips_the_vram_check(self):
+        """A copy already fully on the card is loaded without measuring free memory (owner ruling)."""
+        full = FakeResources(vram={"Fake GPU": (GIB, 8 * GIB)})
+        self.assertEqual(self.backend(FakeTransport(), full).prepare(MODEL, 2048, "10m"), 2048)
+        self.assertNotIn("vram", full.reads)
+        # Partly on the CPU is not "already loaded": the check still refuses.
+        partly = FakeTransport(ps=[{"name": MODEL, "size": 5 * GIB, "size_vram": 3 * GIB}])
+        with self.assertRaises(ollama.NotEnoughVram):
+            self.backend(partly, full).prepare(MODEL, 2048, "10m")
+
+    def test_status_memory_rows_only_read(self):
+        """The screen's earlier warning: two GETs, the same rule as the gate, resident models left out."""
+        from hub.cli import engines as engines_cli
+        full = FakeResources(vram={"Fake GPU": (GIB, 8 * GIB)})
+        transport = FakeTransport(ps=[])
+        rows = engines_cli.load_memory(ollama.OllamaReader(transport=transport), full)
+        self.assertEqual([(r["tag"], r["code"], r["need_bytes"], r["free_bytes"]) for r in rows],
+                         [(MODEL, "vram", 5 * GIB + GIB // 2, GIB)])
+        self.assertEqual({(m, u.rsplit("/", 1)[1]) for m, u, _d in transport.requests}, {("GET", "tags"), ("GET", "ps")})
+        self.assertEqual(engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport()), full), [])
+        self.assertEqual(engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), FakeResources(
+            vram={"Fake GPU": (8 * GIB, 8 * GIB)})), [])
 
     def test_out_of_memory_retries_once_at_half_context(self):
         """Plan 6.7: one retry with num_ctx halved; a second failure refuses."""

@@ -445,6 +445,27 @@ describe("translate tab runs", () => {
     assert.equal(r.state().run.limit, 2);
   });
 
+  it("short graphics memory warns in the engine card before the click and never blocks the question", async () => {
+    const short = { ...engines(), memory: [{ tag: "qwen3:8b", code: "vram" as const, need_bytes: 7087696462, free_bytes: 7029653504 }] };
+    const r = await rig({ engines: short });
+    assert.equal(r.state().engine.level, "attention");
+    assert.deepEqual(r.state().engine.memory, [{ code: "vram", model: "qwen3:8b", need: "6.60", free: "6.55", short: 56, smaller: false }]);
+    // The check at model load is the gate: the question still opens, and nothing has run.
+    await r.op("translate");
+    assert.equal(r.state().confirm!.action, "Translate 6 Texts");
+    assert.equal(r.spawn.calls.length, 0);
+    // While the run goes its own model holds the memory, so nothing warns.
+    await r.confirm();
+    assert.equal(r.state().engine.memory, undefined);
+    // The refused run says the cause in its result card, so the engine card does not say it again.
+    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504 })}\n`);
+    r.spawn.last.child.close(1);
+    await flush(60);
+    assert.equal(r.state().result!.causes!.length, 1);
+    assert.equal(r.state().engine.memory, undefined);
+  });
+
   it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
     const r = await rig();
     for (const value of ["0", "-3", "1.5", "abc", ""]) {

@@ -219,6 +219,10 @@ class FakeClient:
             raise OllamaUnavailable("refused")
         return {"version": "0.41.0"}
 
+    def loaded(self):
+        """GET /api/ps: the status reads it for the memory warning; nothing is loaded here."""
+        return []
+
     def models(self):
         """GET /api/tags."""
         if self.down:

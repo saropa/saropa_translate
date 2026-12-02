@@ -63,6 +63,9 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "ollama_install": {"executable": "path|null", "install_dir": "path|null"},
   "engines": [{"id": "ollama|nllb", "name": "Ollama", "where": "local", "dev_only": false,
                "state": "ready|attention|missing|unknown", "detail": "running|...", "version": "0.40.16|null"}],
+  "memory": [{"tag": "qwen3.5:9b", "code": "vram",                // installed models a load would be refused for now;
+              "need_bytes": 7087696462, "free_bytes": 7029653504,  // code "vram_unknown" has no numbers
+              "card": "NVIDIA ..."}],                              // read only; [] unless Ollama is running
   "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3:8b - OLD. ...", "..."]
 }
 ```
