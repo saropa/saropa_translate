@@ -291,6 +291,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("pc_profile.live", "settings"),
   auto("setup.check", "settings"),
   control("setup.fix", "settings"),
+  // The Re-check button on an unconfirmed Ollama restart: reads Ollama's log again, changes nothing. Needs its own
+  // row because `setup` has a third subcommand (verify) beyond check and fix, and every subcommand is pinned.
+  control("setup.verify", "settings"),
   auto("profile_storage.list", "settings", { by: "pc_profile.write" }),
   // Test Drive Speed runs it first and asks with its answer before anything is written.
   auto("profile_storage.dry_run", "settings", { by: "profile_storage.measure" }),

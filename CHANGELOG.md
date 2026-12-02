@@ -63,6 +63,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- The Re-check button on an unconfirmed Ollama restart (`setup verify`) now has its own function row and declared control, so the inventory test that pins every subcommand passes again.
 - Fix Literal Text, tried on copies of nine real extension manifests, now finds texts written with any JSON escaping or a raw U+2028, places equal texts on one minified line, gives all commands of one category a single `category.<name>` key, names tool parameters `tool.<tool>.param.<name>`, and gives a new package.nls.json the manifest's line ending; the audit now also names literal `displayName` and `userDescription`.
 - Fix Literal Text can no longer write a plan nobody previewed: `projconf manifest-text --apply` is refused without `--expect DIGEST`, and a missing or outdated digest drops the preview and leaves one Preview Again button beside the reason in the same card.
 - Fix Literal Text on a minified or one-line package.json shows only the changed fragments with a little context and an ellipsis at each cut (lines over 160 characters), where it showed the whole line; normal manifests keep whole-line diffs.
