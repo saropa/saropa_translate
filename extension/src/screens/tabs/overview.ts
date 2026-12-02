@@ -123,6 +123,22 @@ export interface SuggestionCard {
   blocked: boolean;
 }
 
+/**
+ * project-config-manifest-text.v1 (`translate.py projconf <folder> manifest-text --preview|--apply --json`): the
+ * %key% fix of literal text in an extension's package.json. Declared here, with its only reader.
+ */
+export interface ManifestTextPlan {
+  /** Names exactly the planned keys; the write sends it back so only the previewed plan is written. */
+  digest: string;
+  keys: { file: string; where: string; key: string; text: string; line: number; reused: boolean }[];
+  /** Each changed line of package.json and each line added to package.nls.json (`before` empty). */
+  changes: { file: string; line: number; before: string; after: string }[];
+  /** Texts the fix leaves as they are, each with the tool's reason. */
+  skipped: { file: string; where: string; text: string; reason: string }[];
+  written: string[];
+  refused: { reason_key: string; reason: string }[];
+}
+
 /** The whole state of the tab. */
 export interface OverviewState {
   view: OverviewView;
@@ -168,6 +184,11 @@ export interface OverviewState {
   saveResult: ResultLine | null;
   /** The result of the notes card's Add All, shown in that card. */
   notesResult: ResultLine | null;
+  /**
+   * The literal-text fix of the manifest note card: the previewed plan (its diff is drawn inline in that card)
+   * and the result of the write, shown in that card too.
+   */
+  manifestText: { plan: ManifestTextPlan | null; result: ResultLine | null };
   /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
   approval: ApprovalState;
   /** The result of Allow Changes, shown under the approval line. */
@@ -194,6 +215,8 @@ interface Memory {
   busy?: string;
   results?: Record<string, ResultLine>;
   confirmFor?: string | null;
+  /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
+  manifestPlan?: ManifestTextPlan | null;
 }
 
 /** What a confirm click carries back (kept in the extension, never sent to the screen). */
@@ -513,7 +536,8 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
-    saveResult: m.results?.save || null, notesResult: m.results?.notes || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
+    saveResult: m.results?.save || null, notesResult: m.results?.notes || null,
+    manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
@@ -582,6 +606,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "bad_translations.check", label: "Cleanup needed", gate: "auto" },
   { fn: "projconf.change", label: "Add Language", gate: "write" },
   { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  { fn: "projconf.manifest_text", label: "Fix Literal Text", gate: "write" },
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // The project choices (settings UI plan 4.5): languages in background runs, a registry-only write.
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
@@ -936,6 +961,82 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: added }) });
   }
 
+  /**
+   * Fix Literal Text, step one: ask the tool what it would change (read only) and keep the plan. The card then
+   * draws the package.json and package.nls.json lines inline, with the button that writes them. Nothing is
+   * written here, so it needs no approval; the click's outcome is the plan appearing in the card, or a line
+   * saying why there is none (never silent).
+   */
+  async function previewManifestText(ctx: TabContext): Promise<void> {
+    const m = mem(ctx);
+    // An older plan or result would read as the answer to this click.
+    m.manifestPlan = null;
+    if (m.results?.manifestText) {
+      const next = { ...m.results };
+      delete next.manifestText;
+      m.results = next;
+    }
+    const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
+    const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Reading the texts in package.json"), script: "translate",
+      args: ["projconf", folder, "manifest-text", "--preview", "--json"], log: "onFailure" });
+    const doc = outcome.json as ManifestTextPlan | null;
+    if (!doc || !Array.isArray(doc.changes)) {
+      setResult(ctx, "manifestText", outcomeLine(ctx, outcome, ""));
+      return;
+    }
+    if (!doc.changes.length) {
+      // Every text was left as it is (damaged files or an ambiguous line): the card's own fix sentence still says what to edit by hand.
+      setResult(ctx, "manifestText", { level: "neutral", line: doc.skipped.length
+        ? ctx.t("None of the texts can be moved without guessing. Edit them by hand as described above.")
+        : ctx.t("No text in package.json still needs moving. Check again to refresh this list.") });
+      return;
+    }
+    m.manifestPlan = doc;
+    ctx.refresh();
+  }
+
+  /**
+   * Fix Literal Text, step two: write the previewed plan. The button that calls this is the inline confirmation,
+   * named for the act and drawn beside the diff. The write goes through the same gate as Save to Project (the
+   * project's approval, checked again here and again by the tool) and sends the preview's digest, so only the
+   * plan the owner saw can be written; files that changed since then are refused and the plan is dropped.
+   */
+  async function writeManifestText(ctx: TabContext): Promise<void> {
+    const m = mem(ctx);
+    const plan = m.manifestPlan;
+    if (!plan) {
+      // A stale click (the plan was cancelled or written): the redraw shows the card as it is now.
+      ctx.refresh();
+      return;
+    }
+    if (refused(ctx, "manifestText")) {
+      return;
+    }
+    const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
+    const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Moving the texts into package.nls.json"), script: "translate",
+      args: ["projconf", folder, "manifest-text", "--apply", "--expect", plan.digest, "--json"], writesProject: true, log: "always" });
+    const doc = outcome.json as ManifestTextPlan | null;
+    if (doc && doc.refused && doc.refused.length) {
+      // The files changed since the preview: that plan is stale, so the button to preview again returns.
+      if (doc.refused[0].reason_key === "projconf.refused.changed") {
+        m.manifestPlan = null;
+      }
+      setResult(ctx, "manifestText", { level: "problem", line: doc.refused[0].reason });
+    } else if (doc && doc.written && doc.written.length) {
+      m.manifestPlan = null;
+      const count = plan.keys.length;
+      setResult(ctx, "manifestText", { level: "ok", line: count === 1
+        // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
+        ? ctx.t("{count} text now points at package.nls.json. Check again to refresh the notes.", { count })
+        : ctx.t("{count} texts now point at package.nls.json. Check again to refresh the notes.", { count }),
+      ref: ctx.ref(path.join(folder, doc.written[doc.written.length - 1])) });
+      // The notes come from the project check, so it runs again and the fixed note goes away by itself.
+      ctx.requestCheck("project", "manifest texts written");
+    } else {
+      setResult(ctx, "manifestText", outcomeLine(ctx, outcome, ctx.t("Nothing needed writing.")));
+    }
+  }
+
   /** "Choose Translation File": VS Code's picker, only on that click; the choice becomes the English file. */
   async function pickSource(ctx: TabContext): Promise<void> {
     const folder = ctx.project?.folder;
@@ -1116,6 +1217,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "addAllResources":
           // The notes card holds the button, so its question, run bar and result open there.
           return "notes";
+        case "previewManifestText":
+        case "writeManifestText":
+          // The literal-text note card holds both buttons, the diff and the result.
+          return "manifestText";
         case "save":
           return "save";
         case "approveProject":
@@ -1192,6 +1297,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         }
         case "addAllResources":
           askAddAll(ctx);
+          return;
+        case "previewManifestText":
+          await previewManifestText(ctx);
+          return;
+        case "writeManifestText":
+          await writeManifestText(ctx);
+          return;
+        case "cancelManifestText":
+          // Dropping the plan is the whole act: the card goes back to its Fix Literal Text button.
+          mem(ctx).manifestPlan = null;
+          ctx.refresh();
           return;
         case "pickSource":
           await pickSource(ctx);

@@ -508,6 +508,95 @@ describe("overview actions", () => {
     assert.ok(rec.runs.every((r) => !r.writesProject));
   });
 
+  /** A project-config-manifest-text.v1 document as the tool prints it for two fixed texts (one key reused). */
+  function manifestPlan(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return { schema: "project-config-manifest-text.v1", digest: "abc123", written: [], refused: [], skipped: [],
+      keys: [{ file: "package.json", where: "contributes.commands[0].title", key: "command.open", text: "Open", line: 6, reused: false },
+        { file: "package.json", where: "contributes.commands[1].title", key: "command.close", text: "Close", line: 7, reused: false }],
+      changes: [{ file: "package.json", line: 6, before: '"title": "Open"', after: '"title": "%command.open%"' },
+        { file: "package.json", line: 7, before: '"title": "Close"', after: '"title": "%command.close%"' },
+        { file: "package.nls.json", line: 2, before: "", after: '"command.open": "Open"' },
+        { file: "package.nls.json", line: 3, before: "", after: '"command.close": "Close"' }], ...overrides };
+  }
+
+  it("Fix Literal Text previews through the tool (no write), keeps the plan for the card, and answers every click", async () => {
+    const memory = {};
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan() }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    // A preview only reads: the command is the tool's own, and the run is not a project write.
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "manifest-text", "--preview", "--json"]);
+    assert.ok(!rec.runs[0].writesProject);
+    const plan = overviewState(ctx).manifestText.plan;
+    assert.equal(plan?.changes.length, 4, "the diff is in the state, so the card draws it inline");
+    assert.equal(c.anchor!("previewManifestText", null, ctx), "manifestText");
+    assert.equal(c.anchor!("writeManifestText", null, ctx), "manifestText");
+    // Cancel drops the plan: the card returns to its one button.
+    await c.handle("cancelManifestText", null, ctx);
+    assert.equal(overviewState(ctx).manifestText.plan, null);
+    // Nothing to move: the click ends in a plain line, not in silence.
+    const none = fakeCtx(results(), { memory: {}, outcomes: [{ json: manifestPlan({ changes: [], keys: [] }) }] });
+    await controllerWith(none.rec).handle("previewManifestText", null, none.ctx);
+    assert.equal(overviewState(none.ctx).manifestText.plan, null);
+    assert.equal(overviewState(none.ctx).manifestText.result?.level, "neutral");
+    // A tool failure with no document is a red line with the log.
+    const bad = fakeCtx(results(), { memory: {}, outcomes: [{ ok: false, code: 2, summary: "The tool stopped." }] });
+    await controllerWith(bad.rec).handle("previewManifestText", null, bad.ctx);
+    assert.equal(overviewState(bad.ctx).manifestText.result?.level, "problem");
+  });
+
+  it("Write Texts to Project sends the previewed digest, writes through the approval gate, and refreshes the notes", async () => {
+    const memory = {};
+    const written = manifestPlan({ written: ["package.nls.json", "package.json"] });
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan() }, { json: written }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    assert.deepEqual(rec.runs[1].args, ["projconf", FOLDER, "manifest-text", "--apply", "--expect", "abc123", "--json"]);
+    assert.ok(rec.runs[1].writesProject, "the run is marked as a project write, so the run service enforces its own gate");
+    const state = overviewState(ctx).manifestText;
+    assert.equal(state.plan, null, "a written plan is gone");
+    assert.equal(state.result?.level, "ok");
+    assert.equal(state.result?.line, "2 texts now point at package.nls.json. Check again to refresh the notes.");
+    assert.ok(rec.requested.includes("project"), "the notes are checked again, so the fixed note goes away");
+    // A click with no plan (stale, or after Cancel) runs nothing.
+    const before = rec.runs.length;
+    await c.handle("writeManifestText", null, ctx);
+    assert.equal(rec.runs.length, before);
+  });
+
+  it("Write Texts to Project is refused before the tool is asked while changes are not allowed, and keeps the plan", async () => {
+    const checks = results();
+    checks.review = passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: manifestPlan() }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    assert.equal(rec.runs.length, 1, "only the preview ran");
+    const state = overviewState(ctx).manifestText;
+    assert.equal(state.result?.level, "attention", "the line is yellow because Allow Changes in the card clears it");
+    assert.ok(state.plan, "the diff stays so the owner can allow and write");
+  });
+
+  it("a write of files that changed since the preview drops the stale plan and says so in red", async () => {
+    const memory = {};
+    const stale = manifestPlan({ refused: [{ reason_key: "projconf.refused.changed", reason: "The package files changed since the preview. Preview again before writing." }] });
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ json: manifestPlan() }, { ok: false, code: 1, json: stale }] });
+    const c = controllerWith(rec);
+    await c.handle("previewManifestText", null, ctx);
+    await c.handle("writeManifestText", null, ctx);
+    const state = overviewState(ctx).manifestText;
+    assert.equal(state.plan, null);
+    assert.equal(state.result?.level, "problem");
+    assert.match(state.result?.line || "", /changed since the preview/);
+  });
+
+  it("the tab declares the control for the tool's manifest-text function", () => {
+    assert.ok(CONTROLS.some((x) => x.fn === "projconf.manifest_text" && x.gate === "write"));
+    assert.equal(inventoryEntry("projconf.manifest_text")?.reach, "control");
+  });
+
   it("a refused settings change says why in red", async () => {
     const memory = {};
     const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });

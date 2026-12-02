@@ -5,6 +5,7 @@ Command (``scripts/translate.py projconf ...``)::
     projconf <folder> show --json
     projconf <folder> change --op OP --value V --json
     projconf <folder> save --preview|--apply --json
+    projconf <folder> manifest-text --preview|--apply --json
 
 Settings UI plan step 8 (section 4.5, ruling O-S2) adds the project choices
 shown where they are used: ``set-language-name``, ``set-register``,
@@ -43,6 +44,7 @@ from hub.l10n import t
 from hub.locale_tags import fold
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
+from hub.project_config import manifest_text
 from hub.project_config.schema import LANGUAGE_NAMES
 from hub.prompts import languages
 from hub.settings import paths, register, registry
@@ -88,6 +90,7 @@ NOT_APPROVED = "projconf.refused.not_approved"
 PROTECTED = "projconf.refused.protected"
 INVALID = "projconf.refused.invalid_value"
 UNREADABLE = "projconf.refused.unreadable"
+CHANGED = "projconf.refused.changed"
 # The parts of a settings file these commands change. A save replaces only
 # these, so every other key of the project's file survives.
 MANAGED = ("locales", "resources", "dnt_terms", "english_only",
@@ -114,6 +117,15 @@ def configure(parser) -> None:
     mode.add_argument("--preview", action="store_true", help=t("projconf.opt.preview"))
     mode.add_argument("--apply", action="store_true", help=t("projconf.opt.apply"))
     save.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
+    # The one-click fix of literal manifest text: a preview (the diff), then the approved write.
+    text = actions.add_parser("manifest-text", help=t("projconf.manifest_text.help"))
+    text_mode = text.add_mutually_exclusive_group(required=True)
+    text_mode.add_argument("--preview", action="store_true", help=t("projconf.opt.preview"))
+    text_mode.add_argument("--apply", action="store_true", help=t("projconf.opt.apply"))
+    # The digest of the preview the owner saw: a write of any other plan is refused, so the files that change
+    # are always the ones that were shown.
+    text.add_argument("--expect", metavar="DIGEST", default=None, help=t("projconf.opt.expect"))
+    text.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
 
 
 # ---- what is on disk and in the tool's data folder -----------------------------------
@@ -914,6 +926,30 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
     return doc, _common.FAILED if apply and refused else _common.OK
 
 
+def _manifest_text(state: _State, apply: bool, expect: str | None = None) -> tuple[dict, int]:
+    """``manifest-text``: preview, or write, the %key% fix of literal text in extension manifests."""
+    document = manifest_text.plan(state.folder)
+    refused: list[dict] = []
+    written: list[str] = []
+    if document["changes"]:
+        # The same gate as Save to Project: a protected folder is never written, and an unapproved project
+        # is refused. A preview still reports it, so a screen can offer Allow Changes before the click.
+        outside = any(not path.resolve().is_relative_to(state.folder) for path, _text in document["_write"])
+        if _target_paths().is_protected(state.folder) or outside:
+            refused.append(_reason(PROTECTED))
+        elif not _approved(state):
+            refused.append(_reason(NOT_APPROVED))
+        elif apply and expect is not None and expect != document["digest"]:
+            # The files changed after the preview (or the digest is not the preview's): nothing is written.
+            refused.append(_reason(CHANGED))
+        elif apply:
+            written = manifest_text.apply(state.folder, document)
+    # The new file texts are for the writer only; they never reach the JSON.
+    public = {k: v for k, v in document.items() if k != "_write"}
+    public.update(written=written, refused=refused)
+    return public, _common.FAILED if apply and refused else _common.OK
+
+
 def run(args) -> int:
     """0 done, 1 refused or unreadable (document printed), 2 not a folder or cannot run."""
     folder = Path(args.folder)
@@ -934,6 +970,8 @@ def run(args) -> int:
                 # UTF-8 with or without a BOM, whatever the console's code page is.
                 value = f"{action}:" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
             doc, code = _change(state, args.op, value, shown)
+        elif args.action == "manifest-text":
+            doc, code = _manifest_text(state, args.apply, args.expect)
         else:
             doc, code = _save(state, args.apply)
     except registry.RegistryError as exc:

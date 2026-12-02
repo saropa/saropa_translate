@@ -65,11 +65,15 @@ def _is_literal(value: object) -> bool:
             and not _REFERENCE.match(value.strip()) and value.strip() not in DEFAULT_DNT)
 
 
-def _strings(node: object, where: str, in_views: bool) -> Iterator[tuple[str, str]]:
-    """(location, literal text) for every user-facing string under *node*."""
+def _strings(node: object, where: str, in_views: bool, trail: tuple = ()) -> Iterator[tuple[str, str, tuple]]:
+    """(location, literal text, trail) for every user-facing string under *node*.
+
+    *trail* is the same location as a tuple of dict keys and list indexes: a setting named
+    ``a.b`` holds a dot of its own, so the dotted location cannot be split back reliably.
+    """
     if isinstance(node, list):
         for index, item in enumerate(node):
-            yield from _strings(item, f"{where}[{index}]", in_views)
+            yield from _strings(item, f"{where}[{index}]", in_views, (*trail, index))
         return
     if not isinstance(node, dict):
         return
@@ -80,14 +84,14 @@ def _strings(node: object, where: str, in_views: bool) -> Iterator[tuple[str, st
         # "name" is UI text only for a view; elsewhere it is mostly an identifier.
         text_field = key in _TEXT_FIELDS or (in_views and key == "name")
         if text_field and _is_literal(value):
-            yield here, value
+            yield here, value, (*trail, key)
         elif key in _LIST_FIELDS and isinstance(value, list):
             for index, item in enumerate(value):
                 if _is_literal(item):
-                    yield f"{here}[{index}]", item
+                    yield f"{here}[{index}]", item, (*trail, key, index)
         else:
             # A setting may itself be named "title"; its value is then an object to walk.
-            yield from _strings(value, here, in_views or (where == "contributes" and key == "views"))
+            yield from _strings(value, here, in_views or (where == "contributes" and key == "views"), (*trail, key))
 
 
 def _line_of(lines: list[str], value: str, used: set[int]) -> int | None:
@@ -102,15 +106,31 @@ def _line_of(lines: list[str], value: str, used: set[int]) -> int | None:
     return None
 
 
+def literals(text: str, data: dict) -> list[tuple[str, str, int | None, tuple]]:
+    """(location, literal text, 1-based line or None, trail) of every contributed literal string of one manifest.
+
+    One place for the walk, so the audit finding and the one-click fix
+    (``hub.project_config.manifest_text``) always agree on which strings
+    are literal and which line each one sits on.
+    """
+    lines = text.splitlines()
+    # "used" keeps two equal strings from citing the same line.
+    used: set[int] = set()
+    return [(where, value, _line_of(lines, value, used), trail)
+            for where, value, trail in _strings(data.get("contributes"), "contributes", False, ("contributes",))]
+
+
+def manifests(root: Path) -> list[tuple[Path, str, dict]]:
+    """(path, text, parsed object) of each VS Code extension ``package.json`` under *root*."""
+    return _extension_manifests(root)
+
+
 def _check_literals(root: Path) -> list[ConfigFinding]:
     """One finding per contributed literal string."""
     out = []
     for path, text, data in _extension_manifests(root):
-        lines = text.splitlines()
-        used: set[int] = set()
-        for where, value in _strings(data.get("contributes"), "contributes", False):
-            number = _line_of(lines, value, used)
-            rel = files.rel(root, path)
+        rel = files.rel(root, path)
+        for where, value, number, _trail in literals(text, data):
             shown = value if len(value) <= 60 else value[:57] + "..."
             out.append(finding(LITERAL_STRING, f"{rel}:{number}" if number else rel,
                                f"{where}: literal text {shown!r} cannot be translated; use a %key% "

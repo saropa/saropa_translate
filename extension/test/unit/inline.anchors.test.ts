@@ -73,6 +73,9 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(overview, "save"), "save");
     // Add All lives in the notes card, so its question, run bar and result open there.
     assert.equal(at(overview, "addAllResources"), "notes");
+    // The literal-text fix lives in its own note card: preview, write, diff and result open there.
+    assert.equal(at(overview, "previewManifestText"), "manifestText");
+    assert.equal(at(overview, "writeManifestText"), "manifestText");
     assert.equal(at(overview, "approveProject"), "approval");
     assert.equal(at(overview, "projectSetting", { id: "x" }), "settings");
     assert.equal(at(overview, "oneClick", "approval"), "approval");

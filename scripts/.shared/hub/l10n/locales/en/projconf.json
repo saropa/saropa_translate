@@ -13,6 +13,12 @@
   "projconf.refused.protected": "This folder is protected from changes.",
   "projconf.refused.invalid_value": "This value cannot be used.",
   "projconf.refused.unreadable": "The settings file of the project cannot be read.",
+  "projconf.skipped.unreadable": "package.json or package.nls.json cannot be read, so this text is left as it is.",
+  "projconf.skipped.no_line": "This text was not found on a line of its own, so it is left as it is.",
+  "projconf.skipped.ambiguous": "This text cannot be replaced without guessing, so it is left as it is.",
+  "projconf.manifest_text.help": "move literal text of package.json into package.nls.json under new keys, after a preview",
+  "projconf.refused.changed": "The package files changed since the preview. Preview again before writing.",
+  "projconf.opt.expect": "write only when the plan has this digest (the one the preview printed)",
   "projconf.error.not_folder": "Not a folder: {folder}",
   "projconf.error.write": "The settings could not be written: {detail}",
   "projconf.unlisted.next": "{file} is not in the translation settings, so its missing language files are not reported or created. Next: in Overview click Add to Settings, then Save to Project; or run: translate.py projconf \"{folder}\" change --op add-resource --value {file}, then projconf \"{folder}\" save --apply."
