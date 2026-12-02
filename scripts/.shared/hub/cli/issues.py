@@ -9,7 +9,8 @@ Commands (``scripts/translate.py issues ...``)::
     issues close <folder> NUMBER [--by WHO] [--json]
     issues ignore <folder> NUMBER --reason TEXT [--by WHO] [--json]
     issues unignore <folder> NUMBER [--by WHO] [--json]
-    issues fix <folder> NUMBER (--preview | --apply) [--choice ID] [--json]
+    issues fix <folder> NUMBER (--preview | --apply) [--choice ID] [--expect DIGEST] [--json]
+    issues fix-all <folder> (--preview | --apply --expect DIGEST) [--choice NUMBER=ID]... [--json]
 
 The database is the tool's own (``hub.issues.store``), in its data folder;
 nothing is written into the project. ``list`` prints ``issues.v1`` (with
@@ -23,7 +24,9 @@ is still updated by checks, but no longer counts as open; ``unignore``
 restores it. ``fix`` makes the change that clears a settings issue, for the
 few rules where that is mechanical (``hub.issues.setting_fixes``); it is the
 one action that writes into the project, so it passes the write approval gate
-and keeps a backup; it prints ``issues-fix.v1``.
+and keeps a backup; it prints ``issues-fix.v1``. ``fix-all`` does the same for
+every open issue the tool can fix, as one previewed change
+(``_issue_fix_all``); it prints ``issues-fix-all.v1``.
 
 Exit codes: 0 done; 1 refused or the database cannot be used (the JSON
 document is still printed); 2 used wrongly (nothing on stdout).
@@ -42,8 +45,9 @@ from hub.issues import store as _store
 from hub.issues import sync as _sync
 from hub.l10n import t
 from hub.settings import registry
+from hub.write.backup import BackupError
 
-from . import _common
+from . import _common, _issue_fix_all
 
 NAME = "issues"
 HELP = "issues.help"
@@ -72,7 +76,7 @@ _OPTIONAL_TEXT = ("locale", "resource", "key")
 
 
 def configure(parser) -> None:
-    """The eight actions and their options."""
+    """The nine actions and their options."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     listing = actions.add_parser("list", help=t("issues.list.help"))
     listing.add_argument("folder", help=t("issues.opt.folder"))
@@ -111,10 +115,21 @@ def configure(parser) -> None:
     mode.add_argument("--preview", action="store_true", help=t("issues.opt.preview"))
     mode.add_argument("--apply", action="store_true", help=t("issues.opt.apply"))
     fixing.add_argument("--choice", default="apply", help=t("issues.opt.choice"))
+    fixing.add_argument("--expect", metavar="DIGEST", help=t("issues.opt.expect"))
     fixing.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("repair.opt.backup_root"))
+    every = actions.add_parser("fix-all", help=t("issues.fix_all.help"))
+    every.add_argument("folder", help=t("issues.opt.folder"))
+    # As for one fix: nothing is ever written by leaving a flag out.
+    batch = every.add_mutually_exclusive_group(required=True)
+    batch.add_argument("--preview", action="store_true", help=t("issues.opt.preview"))
+    batch.add_argument("--apply", action="store_true", help=t("issues.opt.apply"))
+    every.add_argument("--choice", action="append", default=[], metavar="NUMBER=ID", help=t("issues.opt.choice_all"))
+    every.add_argument("--expect", metavar="DIGEST", help=t("issues.opt.expect_all"))
+    every.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                       help=t("repair.opt.backup_root"))
     # Every action prints JSON on request; the hand-change actions name who made them.
-    for child in (listing, syncing, adding, noting, closing, ignoring, unignoring, fixing):
+    for child in (listing, syncing, adding, noting, closing, ignoring, unignoring, fixing, every):
         child.add_argument("--json", action="store_true", help=t("issues.opt.json"))
     for child in (adding, noting, closing, ignoring, unignoring):
         child.add_argument("--by", default=DEFAULT_ACTOR, help=t("issues.opt.by"))
@@ -146,17 +161,20 @@ def _relative(path: str) -> str | None:
     return PurePosixPath(*parts).as_posix()
 
 
-def issue_view(row: dict, events: list[dict] | None = None) -> dict:
+def issue_view(row: dict, events: list[dict] | None = None, folder: Path | None = None) -> dict:
     """One issue as the contract prints it: stored fields, the title in the UI language, events or null."""
     out = {name: row.get(name) for name in _FIELDS}
     for name in _OPTIONAL_TEXT:
         # "" means "does not apply" in the database; the contract says null.
         out[name] = out[name] or None
     out["title"] = t(row["title_key"], **(row.get("title_params") or {}))
-    out.update(about=None, fix=None, fix_choices=[])
+    out.update(about=None, fix=None, fix_choices=[], fix_file=None, translatable=None)
     # A settings issue is worded from its rule here, at read time, so issues stored before get it too.
     if row["title_key"] == _sync.TITLE_SETTINGS:
         out.update(_setting_words(row["rule"], out["title"]))
+        # A button that could only refuse is replaced by what to edit and the file to open.
+        if folder is not None and out["fix_choices"] and row["status"] in _store.ACTIVE:
+            out.update(_blocked_words(folder, row["rule"]))
     out["events"] = events
     return out
 
@@ -173,6 +191,37 @@ def _setting_words(rule: str, fallback: str) -> dict:
         "fix": t("issues.fix.manifest_not_listed") if manifest else notefix.fix_for(rule),
         "fix_choices": _fixes.choices(rule),
     }
+
+
+def _blocked_words(folder: Path, rule: str) -> dict:
+    """The fields of a settings issue whose fix button could only refuse; empty while the button works."""
+    refusal = _fixes.blocked(folder, rule)
+    if refusal is None:
+        return {}
+    return {"fix_choices": [], "fix": t("issues.fix.files_list", files=", ".join(refusal.files)),
+            "fix_file": refusal.files[0] if refusal.files else None}
+
+
+def _add_translatable(views: list[dict], hub: Path, arg: str) -> None:
+    """Set ``translatable`` on each open "missing texts" issue: how many texts a run of its language takes.
+
+    The issue counts every text without a value; ``run --level missing`` leaves out texts recorded as
+    failed or blocked, kept in English by setting, or made by spelling rules. The Translate button
+    must name the run's number, so it is counted with the run's own rule.
+    """
+    wanted = [v for v in views if v["source"] == "texts" and v["rule"] == "missing"
+              and v["status"] in _store.ACTIVE]
+    # Reading every language file is only worth it when a Translate button will be drawn.
+    if not wanted:
+        return
+    from . import run as _run  # noqa: PLC0415 - the run's planner, loaded only for this count
+
+    try:
+        counts = _run.missing_counts(arg, hub)
+    except Exception:  # noqa: BLE001 - the list must still be read; a run that cannot plan says why on its click
+        return
+    for view in wanted:
+        view["translatable"] = counts.get(view["locale"], 0)
 
 
 def _summary(rows: list[dict]) -> dict:
@@ -259,15 +308,18 @@ def run(args) -> int:
         return run_unignore(args, hub, folder)
     if args.action == "fix":
         return run_fix(args, hub, folder)
+    if args.action == "fix-all":
+        return _issue_fix_all.run(args, hub, folder, _print_json)
     return run_close(args, hub, folder)
 
 
 def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dict] | None = None,
-             backup: str | None = None) -> int:
+             backup: str | None = None, digest: str | None = None, left: str | None = None) -> int:
     """Print an ``issues-fix.v1`` document (or its lines) and return the exit code."""
     doc = {"schema": FIX_SCHEMA, "generated_at": _audit.utc_stamp(), "project": _project_ref(folder),
            "number": args.number, "choice": args.choice, "ok": reason is None, "reason": reason,
-           "applied": bool(args.apply and reason is None), "changes": changes or [], "backup": backup}
+           "applied": bool(args.apply and reason is None), "changes": changes or [], "backup": backup,
+           "digest": digest, "left": left}
     if args.json:
         _print_json(doc)
     elif reason is None:
@@ -275,6 +327,9 @@ def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dic
             print(t("issues.summary.fix_line", file=change["file"], line=change["line"], after=change["after"]))
         if doc["applied"]:
             print(t("issues.summary.fixed", count=len(doc["changes"]), backup=backup))
+        # A step the write leaves to the person is said with the result, not only by the next check.
+        if left:
+            print(left)
     # The reason goes to stderr in both forms, as the other actions do.
     if reason is not None:
         _common.err(reason)
@@ -284,6 +339,14 @@ def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dic
 
 def run_fix(args, hub: Path, folder: Path) -> int:
     """``fix``: preview, or write, the change that clears one settings issue."""
+    try:
+        entry = registry.find(registry.load(hub), args.folder)
+    except registry.RegistryError as exc:
+        return _fix_doc(folder, args, reason=str(exc))
+    # A registered name always means that project: a folder of the same name under the working
+    # directory would otherwise be planned and written under the other project's approval.
+    if entry is not None:
+        folder = Path(entry.path).resolve()
     try:
         row, _events = _sync.issue_events(hub, folder, args.number)
     except _store.IssuesStoreError:
@@ -297,8 +360,12 @@ def run_fix(args, hub: Path, folder: Path) -> int:
         made = _fixes.plan(folder, row["rule"], args.choice)
     except _fixes.FixError as exc:
         return _fix_doc(folder, args, reason=t(exc.key))
+    left = t(made.left, files=", ".join(made.left_files)) if made.left else None
     if args.preview:
-        return _fix_doc(folder, args, changes=made.changes)
+        return _fix_doc(folder, args, changes=made.changes, digest=made.digest(), left=left)
+    # The files changed since the preview: lines nobody was shown are never written.
+    if args.expect and args.expect != made.digest():
+        return _fix_doc(folder, args, reason=t("issues.fix_error.changed"))
     # The write gate: only a registered project named by the caller, approved by the owner, never a protected one.
     try:
         target = _common.resolve_project(args.folder, hub)
@@ -310,9 +377,13 @@ def run_fix(args, hub: Path, folder: Path) -> int:
     run_id = "issue-fix-" + _audit.utc_stamp().replace(":", "")
     try:
         backup = _fixes.apply(folder, made, target.name, run_id, args.backup_root)
-    except OSError:
-        return _fix_doc(folder, args, reason=t("issues.fix_error.write"))
-    return _fix_doc(folder, args, changes=made.changes, backup=str(backup))
+    except BackupError:
+        # No backup, so nothing was written (setting_fixes.apply backs up everything first).
+        return _fix_doc(folder, args, reason=t("issues.fix_error.backup"))
+    except _fixes.WriteFailed as exc:
+        return _fix_doc(folder, args, reason=t("issues.fix_error.write", folder=str(exc.folder)),
+                        backup=str(exc.folder))
+    return _fix_doc(folder, args, changes=made.changes, backup=str(backup), left=left)
 
 
 def run_list(args, hub: Path, folder: Path) -> int:
@@ -325,10 +396,10 @@ def run_list(args, hub: Path, folder: Path) -> int:
         # One issue asked for: it alone, with its history.
         if args.number is not None:
             row, events = _sync.issue_events(hub, folder, args.number)
-            rows, views = ([row], [issue_view(row, events)]) if row is not None else ([], [])
+            rows, views = ([row], [issue_view(row, events, folder)]) if row is not None else ([], [])
         else:
             rows = _sync.list_issues(hub, folder)
-            views = [issue_view(r) for r in rows]
+            views = [issue_view(r, folder=folder) for r in rows]
     except _store.IssuesStoreError as exc:
         # A damaged database is said, never shown as "no issues" (nor as a trend with no checks).
         doc["error"] = {"reason_key": ERROR_STORE, "reason": t(ERROR_STORE)}
@@ -336,6 +407,7 @@ def run_list(args, hub: Path, folder: Path) -> int:
         _print_list(doc, args)
         _common.err(t("issues.summary.error", line=t(ERROR_STORE), detail=str(exc)))
         return _common.FAILED
+    _add_translatable(views, hub, args.folder)
     # The summary counts every issue of the project, before the status filter.
     doc["summary"] = _summary(rows)
     doc["issues"] = [v for v in views if not args.status or v["status"] in args.status]

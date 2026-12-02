@@ -218,10 +218,14 @@ class SavedSettingsTests(_Temp):
         self.assertEqual((entry["source"], entry["file_tags"]), ("package.nls.json", {"pt-BR": "pt-br"}))
         self.assertNotIn("locales", entry)
         self.assertEqual(_tree(self.root), project_before)
+        # The project has its own settings file, which the check reads first: a save is still needed.
+        self.assertTrue(doc["needs_save"])
         # A second add is "already so", not a duplicate resource.
         _code, again = self.cli("change", "--op", "add-resource", "--value", "package.nls.json", "--json")
         self.assertFalse(again["applied"])
         self.assertEqual(again["refused"], [])
+        # Still only in the tool's copy, so still not done.
+        self.assertTrue(again["needs_save"])
 
     def test_add_resource_refuses_other_files(self):
         """Only a left-out manifest can be added; any other path is refused and nothing is kept."""

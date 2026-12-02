@@ -9,7 +9,7 @@
  * The record itself belongs to the tool (docs/contracts/issues.v1.md): this file never decides that an
  * issue is fixed; it only shows what the tool says and offers the actions the contract allows.
  */
-import { Issue, IssueEvent, IssueSample, IssuesDoc } from "../../checks/kinds/issues";
+import { Issue, IssueEvent, IssueSample, IssuesDoc, IssuesFixAllItem } from "../../checks/kinds/issues";
 import { ProjectCheck, ProjectConfig } from "../../checks/types";
 import { ApprovalState, ApprovalSwitch } from "../approval";
 import { QaStateView } from "./problemsModel";
@@ -31,6 +31,10 @@ export interface IssueRowView {
   fix: string | null;
   /** Settings issues the tool can fix itself: the choice ids, the default first; empty otherwise. */
   fixChoices: string[];
+  /** The file to edit by hand where the tool's own fix could only refuse; null otherwise. */
+  fixFile: string | null;
+  /** Missing texts a translation run would take now, or null when the tool did not count them. */
+  translatable: number | null;
   severity: "broken" | "warning";
   status: "open" | "reopened" | "ignored" | "closed";
   origin: "auto" | "manual";
@@ -105,7 +109,7 @@ export interface IssueDetailView extends IssueRowView {
 
 /** The outcome of the last click of one card; the screen words the code, `text` is the tool's line. */
 export interface IssueNote {
-  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "fixed" | "translated" | "refused" | "failed" | "history"
+  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "fixed" | "unsaved" | "partial" | "translated" | "refused" | "failed" | "history"
     | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
@@ -157,11 +161,19 @@ export interface IssuesState {
   /** The outcome lines of an issue's card (its `number`) and of Update Issue List. */
   notes: { detail: IssueNote | null; sync: IssueNote | null };
   /** Which change an open confirmation belongs to ("close" is Mark Fixed, "fix" a file change). */
-  pending: "close" | "ignore" | "fix" | "manifest" | "translate" | "qaClose" | null;
+  pending: "close" | "ignore" | "fix" | "fixAll" | "manifest" | "translate" | "qaClose" | null;
+  /** Fix All Mechanical Issues: how many open issues have a tool fix, and those that need a choice. */
+  fixAll: { count: number; picks: { number: number; title: string; choices: string[] }[] };
+  /** The issues the open Fix All question would change. */
+  allPreview: IssuesFixAllItem[] | null;
+  /** The result of each issue of the last Fix All, shown where its button is. */
+  allResult: IssuesFixAllItem[] | null;
+  /** A Fix All that was refused or failed as a whole. */
+  allNote: IssueNote | null;
   /** A number to select and show, from another tab (Problems' issue link), once per sequence number. */
   focus: { seq: number; number: number } | null;
   /** Busy parts: a write under way in the form, the detail card or the summary (spinner, no second click). */
-  busy: ("form" | "detail" | "sync")[];
+  busy: ("form" | "detail" | "sync" | "all")[];
   dev: boolean;
   /** Developer only: the tool's own reported bugs (moved here from Problems), or null. */
   qa: QaStateView | null;
@@ -263,6 +275,8 @@ export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView
     titleKey: issue.title_key, titleParams: params(issue.title_params), title: issue.title || "",
     // An older tool sends none of the three: the card then has its general sentence and no fix button.
     about: issue.about || null, fix: issue.fix || null, fixChoices: Array.isArray(issue.fix_choices) ? issue.fix_choices : [],
+    // An older tool sends neither: the Translate button then names the issue's own count.
+    fixFile: issue.fix_file || null, translatable: typeof issue.translatable === "number" ? issue.translatable : null,
     severity: severityOf(issue.severity), status: statusOf(issue.status), origin: issue.origin === "manual" ? "manual" : "auto",
     count: issue.count, resource: issue.resource, key: issue.key,
     openedAt: issue.opened_at, lastSeenAt: issue.last_seen_at, closedAt: issue.closed_at, closeReason: issue.close_reason,
@@ -371,7 +385,8 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
   switch (issue.source) {
     case "texts": {
       // Not translated yet: the card's own button starts the run, after its confirm click.
-      if (issue.rule === "missing" && issue.locale) {
+      // A run that would take none of them gets no Translate button: Problems shows why they are held.
+      if (issue.rule === "missing" && issue.locale && issue.translatable !== 0) {
         return { kind: "translate", locale: issue.locale };
       }
       const focus: Record<string, string> = { kind: issue.rule };
@@ -409,6 +424,14 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
       return { kind: "problems", focus: {} };
   }
 }
+
+/** The open issues the tool can fix without a model: its file fixes and the left-out manifest files. */
+export function toolFixable(rows: IssueRowView[]): IssueRowView[] {
+  return rows.filter((r) => isActive(r) && r.source === "settings" && (r.rule === MANIFEST_RULE || r.fixChoices.length > 0));
+}
+
+/** Fewest fixes Fix All is offered for: one alone has its own button in its card. */
+export const MIN_FIX_ALL = 2;
 
 /** True when Mark Fixed may be offered: only a hand-made issue that is still open (contract: auto issues refuse). */
 export function canMarkFixed(issue: Pick<IssueRowView, "origin" | "status">): boolean {
@@ -537,8 +560,16 @@ export function relativeFile(value: string): string | null {
 // ---- command lines -------------------------------------------------------------------
 
 /** `issues fix <project> N --preview|--apply --choice C --json`: the tool's own fix of a settings issue. */
-export function fixArgs(project: string, number: number, choice: string, apply: boolean): string[] {
-  return ["issues", "fix", project, String(number), apply ? "--apply" : "--preview", `--choice=${choice}`, "--json"];
+export function fixArgs(project: string, number: number, choice: string, apply: boolean, expect?: string): string[] {
+  // The preview's digest ties the write to the lines the question showed.
+  return ["issues", "fix", project, String(number), apply ? "--apply" : "--preview", `--choice=${choice}`,
+    ...(expect ? [`--expect=${expect}`] : []), "--json"];
+}
+
+/** `issues fix-all <project> --preview|--apply [--choice=N=ID]... --json`: every tool fix as one change. */
+export function fixAllArgs(project: string, apply: boolean, choices: string[], expect?: string): string[] {
+  return ["issues", "fix-all", project, apply ? "--apply" : "--preview", ...choices.map((c) => `--choice=${c}`),
+    ...(expect ? [`--expect=${expect}`] : []), "--json"];
 }
 
 /** `projconf <folder> change --op add-resource`: one left-out manifest file into the tool's settings. */

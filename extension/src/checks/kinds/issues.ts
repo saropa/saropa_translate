@@ -58,6 +58,10 @@ export interface Issue {
   fix?: string | null;
   /** Settings issues the tool can fix itself: the `issues fix --choice` ids, the default first. */
   fix_choices?: string[];
+  /** The file to edit by hand where the tool's own fix could only refuse; null otherwise. */
+  fix_file?: string | null;
+  /** Open "missing texts" issues: the texts `run --level missing` would take now; null when not counted. */
+  translatable?: number | null;
   severity: "broken" | "warning" | string;
   status: IssueStatus | string;
   origin: "auto" | "manual" | string;
@@ -155,6 +159,41 @@ export interface IssuesFix {
   reason: string | null;
   applied: boolean;
   changes: { file: string; line: number; before: string | null; after: string }[];
+  /** A preview's fingerprint of the planned files, sent back with the apply; absent from an older tool. */
+  digest?: string | null;
+  /** A step the write leaves to a person, as the tool words it; null when the fix is complete. */
+  left?: string | null;
+}
+
+/** One issue of issues-fix-all.v1 `items[]`. */
+export interface IssuesFixAllItem {
+  number: number;
+  rule: string;
+  title: string;
+  kind: "files" | "settings" | string;
+  choice: string | null;
+  status: "planned" | "fixed" | "unsaved" | "partial" | "failed" | "skipped" | string;
+  reason: string | null;
+  changes: IssuesFix["changes"];
+  /** Files an item of kind "settings" adds to the tool's copy of the settings. */
+  settings_files: string[];
+}
+
+/** issues-fix-all.v1 (`issues fix-all <folder> --preview|--apply --json`). */
+export interface IssuesFixAll {
+  schema: "issues-fix-all.v1";
+  ok: boolean;
+  reason: string | null;
+  applied: boolean;
+  digest: string | null;
+  backup: string | null;
+  items: IssuesFixAllItem[];
+}
+
+/** True for an issues-fix-all.v1 document. */
+export function isFixAll(json: unknown): json is IssuesFixAll {
+  const doc = json as IssuesFixAll | null;
+  return !!doc && typeof doc === "object" && doc.schema === "issues-fix-all.v1" && Array.isArray(doc.items);
 }
 
 /** True for an issues-fix.v1 document. */

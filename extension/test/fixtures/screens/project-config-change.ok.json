@@ -3,6 +3,7 @@
   "applied": true,
   "op": "add-dnt",
   "value": "Fahrenheit",
+  "needs_save": false,
   "refused": [],
   "view": {
     "schema": "project-config.v1",

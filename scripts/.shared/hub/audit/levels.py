@@ -133,11 +133,14 @@ def _known_source(history: list[dict]) -> str | None:
     return None
 
 
-def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None) -> list[Row]:
+def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None, *,
+            check: bool = True) -> list[Row]:
     """Every string of the project with its level, in config, file and locale order.
 
     A missing locale file yields ``missing`` rows (every key); an unreadable
-    file raises AuditError, as in the audit.
+    file raises AuditError, as in the audit. ``check=False`` skips validating
+    present values, for a caller that only needs the ``missing`` rows: an
+    unrecorded value then reads ``translated`` and has no findings.
     """
     store = store or lv.LevelStore.for_project(root)
     by_string: dict[StringId, list[dict]] = {}
@@ -165,17 +168,17 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
                 except base.AdapterError as exc:
                     raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
                 for entry in entries:
-                    rows.append(_row(config, resource, ref, entry, by_string))
+                    rows.append(_row(config, resource, ref, entry, by_string, check))
     return rows
 
 
-def _row(config, resource, ref, entry, by_string) -> Row:
+def _row(config, resource, ref, entry, by_string, check: bool = True) -> Row:
     """One Row: findings, recorded or derived level, source hashes."""
     sid = StringId(ref.path, entry.key, ref.locale)
     history = by_string.get(sid, [])
     hard: tuple[str, ...] = ()
     # Only present values that are not allowed copies of English are validated (audit rule).
-    if entry.value is not None and not (entry.value == entry.english
+    if check and entry.value is not None and not (entry.value == entry.english
                                         and config.identical_ok(resource.name, entry.key, ref.locale)):
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,

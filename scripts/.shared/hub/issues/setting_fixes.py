@@ -16,6 +16,8 @@ question (``hub.write.approval``), asked before :func:`apply`.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,11 +41,23 @@ _TMP_PROBE = "bundle.l10n.de.tmp"
 
 
 class FixError(ValueError):
-    """The fix cannot be made; ``key`` is the catalog line that says why (``issues.fix_error.*``)."""
+    """The fix cannot be made; ``key`` is the catalog line that says why (``issues.fix_error.*``).
 
-    def __init__(self, key: str, detail: str = ""):
+    ``files`` names the project files a person has to edit instead, when the refusal is about them.
+    """
+
+    def __init__(self, key: str, detail: str = "", files: tuple[str, ...] = ()):
         super().__init__(detail or key)
         self.key = key
+        self.files = files
+
+
+class WriteFailed(OSError):
+    """A planned file could not be written; ``folder`` holds the earlier copies."""
+
+    def __init__(self, folder: Path, detail: str):
+        super().__init__(detail)
+        self.folder = folder
 
 
 @dataclass
@@ -52,6 +66,26 @@ class Plan:
 
     writes: dict[str, bytes] = field(default_factory=dict)
     changes: list[dict] = field(default_factory=list)
+    # A catalog key naming a step the write leaves to a person (in ``left_files``), or None.
+    left: str | None = None
+    left_files: tuple[str, ...] = ()
+    # Contents planned by earlier fixes of the same batch: read instead of the disk, so two fixes
+    # of one file add up instead of the second one undoing the first.
+    over: dict[str, bytes] = field(default_factory=dict)
+
+    def text(self, root: Path, rel: str) -> str:
+        """The content *rel* has before this plan's next edit: planned here, planned earlier or on disk."""
+        held = self.writes.get(rel, self.over.get(rel))
+        return held.decode("utf-8") if held is not None else _read(root, rel)
+
+    def digest(self) -> str:
+        """A fingerprint of every file name and new content, so an apply can insist on the previewed plan."""
+        total = hashlib.sha256()
+        for rel in sorted(self.writes):
+            # The length keeps one file's name and content from running into the next.
+            total.update(f"{rel}\0{len(self.writes[rel])}\0".encode("utf-8"))
+            total.update(self.writes[rel])
+        return total.hexdigest()
 
 
 def choices(rule: str) -> list[str]:
@@ -74,7 +108,7 @@ def _read(root: Path, rel: str) -> str:
 
 def _append(plan: Plan, root: Path, rel: str, lines: list[str]) -> None:
     """Add *lines* at the end of the file *rel* (created when missing), keeping its newline style."""
-    text = plan.writes[rel].decode("utf-8") if rel in plan.writes else _read(root, rel)
+    text = plan.text(root, rel)
     newline = "\r\n" if "\r\n" in text else "\n"
     # A file without a final newline would otherwise glue the first new line onto its last one.
     if text and not text.endswith("\n"):
@@ -92,9 +126,10 @@ def _found(root: Path, rule) -> list[str]:
         return [f.evidence for f in rule.check(root)] if rule.applies(root) else []
 
 
-def _plan_tmp(root: Path, evidence: list[str]) -> Plan:
+def _plan_tmp(root: Path, evidence: list[str], plan: Plan) -> Plan:
     """The ignore lines each named bundle folder still lacks, in .gitignore and the package's .vscodeignore."""
-    plan = Plan()
+    # The package.json files whose "files" list a person has to edit.
+    by_hand: list[str] = []
     for place in evidence:
         bundles = root / place
         # The folder named by an old check may be gone by now: nothing to protect there.
@@ -106,19 +141,43 @@ def _plan_tmp(root: Path, evidence: list[str]) -> Plan:
             _append(plan, root, ".gitignore", [f"{files.rel(root, bundles)}/*.tmp"])
         ignore = extension / ".vscodeignore"
         local = files.rel(extension, bundles / _TMP_PROBE)
-        if not ignore.is_file() or not files.is_ignored(files.ignore_patterns(ignore), local):
+        # vsce refuses to package an extension that has both a .vscodeignore and a "files" list,
+        # so the file is never created beside such a list.
+        manifest = None if ignore.is_file() else _manifest(root, extension)
+        if manifest is not None and "files" in manifest:
+            # A list that already leaves temp files out needs no edit.
+            if rules_code.files_list_packs(manifest, local):
+                by_hand.append(files.rel(root, extension / "package.json"))
+        elif not ignore.is_file() or not files.is_ignored(files.ignore_patterns(ignore), local):
             _append(plan, root, files.rel(root, ignore), [f"{files.rel(extension, bundles)}/*.tmp"])
+    # Nothing left that may be written: say why, never "the files need no change".
+    if by_hand and not plan.writes:
+        raise FixError("issues.fix_error.files_list", files=tuple(dict.fromkeys(by_hand)))
+    # Something is written and something is not: the caller must not call the issue fixed.
+    if by_hand:
+        plan.left, plan.left_files = "issues.fix_error.files_left", tuple(dict.fromkeys(by_hand))
     return plan
 
 
-def _plan_requirements(root: Path, evidence: list[str]) -> Plan:
+def _manifest(root: Path, extension: Path) -> dict:
+    """The extension's package.json as read now."""
+    rel = files.rel(root, extension / "package.json")
+    text = _read(root, rel)
+    try:
+        data = json.loads(text.lstrip("\ufeff"))
+    except ValueError as exc:
+        # An unreadable manifest cannot say which packing method it uses: nothing is guessed.
+        raise FixError("issues.fix_error.unreadable", f"{rel}: {exc}") from exc
+    return data if isinstance(data, dict) else {}
+
+
+def _plan_requirements(root: Path, evidence: list[str], plan: Plan) -> Plan:
     """The packages the rule finds imported and undeclared now, added to requirements.txt."""
-    plan = Plan()
     # The rule's own import pattern and package table name the package of each reported line.
     wanted: list[str] = []
     for place in evidence:
         rel, _sep, number = place.rpartition(":")
-        lines = _read(root, rel).splitlines()
+        lines = plan.text(root, rel).splitlines()
         index = int(number) - 1
         match = rules_qa_code._IMPORT.search(lines[index]) if 0 <= index < len(lines) else None
         if match:
@@ -128,18 +187,23 @@ def _plan_requirements(root: Path, evidence: list[str]) -> Plan:
     return plan
 
 
-def _plan_pt(root: Path, evidence: list[str], choice: str) -> Plan:
-    """Every bare "Portuguese" label of ``pt`` in the named files, reworded to the chosen variant."""
-    plan = Plan()
+def _plan_pt(root: Path, evidence: list[str], choice: str, plan: Plan) -> Plan:
+    """The bare "Portuguese" label of ``pt`` on each reported line, reworded to the chosen variant."""
     name = _PT_NAMES[choice]
-    for rel in sorted({place.rpartition(":")[0] or place for place in evidence}):
-        text = _read(root, rel)
+    # Only reported lines change: the rule skips comment lines, so a matching pair quoted there stays.
+    reported: dict[str, set[int]] = {}
+    for place in evidence:
+        rel, _sep, number = place.rpartition(":")
+        reported.setdefault(rel, set()).add(int(number))
+    for rel in sorted(reported):
+        text = plan.text(root, rel)
         changed: list[dict] = []
         out: list[str] = []
         for number, line in enumerate(text.splitlines(keepends=True), start=1):
             # Only the name inside the matched "pt -> Portuguese" pair changes, never other uses of the word.
             new = rules_locales._PT_PLAIN.sub(lambda m: m.group(0).replace("Portuguese", name).replace(
-                "PORTUGUESE", name.upper()).replace("portuguese", name.lower()), line)
+                "PORTUGUESE", name.upper()).replace("portuguese", name.lower()), line) \
+                if number in reported[rel] else line
             if new != line:
                 changed.append({"file": rel, "line": number, "before": line.strip(), "after": new.strip()})
             out.append(new)
@@ -149,17 +213,41 @@ def _plan_pt(root: Path, evidence: list[str], choice: str) -> Plan:
     return plan
 
 
-def plan(root: Path, rule: str, choice: str) -> Plan:
-    """What fixing the settings issue of *rule* would write; FixError when it cannot or need not be fixed."""
+def blocked(root: Path, rule: str) -> FixError | None:
+    """The refusal a fix button of *rule* could only answer with, or None while the button can work.
+
+    Asked when the list is read, so such a card shows what to edit instead of a button that only
+    refuses. Only the temp-file rule has a standing refusal (a package.json ``files`` list); the
+    other rules are not planned here, which would scan the whole project on every list read.
+    """
+    if rule != TMP_IGNORED:
+        return None
+    try:
+        plan(root, rule, CHOICES[rule][0])
+    except FixError as exc:
+        # "Nothing to change" passes with the next check; only the files list stays refused.
+        return exc if exc.key == "issues.fix_error.files_list" else None
+    except OSError:
+        # A folder that cannot be read now: the click says why.
+        return None
+    return None
+
+
+def plan(root: Path, rule: str, choice: str, over: dict[str, bytes] | None = None) -> Plan:
+    """What fixing the settings issue of *rule* would write; FixError when it cannot or need not be fixed.
+
+    *over* holds the contents earlier fixes of the same batch planned (``Plan.over``).
+    """
     # An unknown choice must never fall through to a default edit.
     if choice not in CHOICES.get(rule, ()):
         raise FixError("issues.fix_error.no_fix")
+    start = Plan(over=dict(over or {}))
     if rule == TMP_IGNORED:
-        made = _plan_tmp(root, _found(root, rules_code.TMP_IGNORED))
+        made = _plan_tmp(root, _found(root, rules_code.TMP_IGNORED), start)
     elif rule == UNDECLARED:
-        made = _plan_requirements(root, _found(root, rules_qa_code.UNDECLARED))
+        made = _plan_requirements(root, _found(root, rules_qa_code.UNDECLARED), start)
     else:
-        made = _plan_pt(root, _found(root, rules_locales.PT_NO_VARIANT), choice)
+        made = _plan_pt(root, _found(root, rules_locales.PT_NO_VARIANT), choice, start)
     # Already fixed by hand since the check: said plainly instead of an empty write.
     if not made.writes:
         raise FixError("issues.fix_error.nothing")
@@ -167,14 +255,46 @@ def plan(root: Path, rule: str, choice: str) -> Plan:
 
 
 def apply(root: Path, made: Plan, project: str, run_id: str, backup_root: Path | None = None) -> Path:
-    """Write the planned files, each backed up first; returns the backup folder. Raises OSError."""
+    """Write the planned files, each backed up first; returns the backup folder.
+
+    Raises BackupError (nothing written) or WriteFailed (earlier files may be written; their copies are kept).
+    """
+    backup = _backed_up(root, made.writes, project, run_id, backup_root)
+    for rel, data in made.writes.items():
+        try:
+            atomic_write_bytes(root / rel, data)
+        except OSError as exc:
+            # The caller names the backup folder, so the earlier copies can be found.
+            raise WriteFailed(backup.folder, f"{rel}: {exc}") from exc
+    return backup.folder
+
+
+def apply_each(root: Path, writes: dict[str, bytes], project: str, run_id: str,
+               backup_root: Path | None = None) -> tuple[Path, set[str]]:
+    """Write a batch's files, each atomically; ``(backup folder, files that could not be written)``.
+
+    Unlike :func:`apply` a failed file does not stop the others, so each issue of the batch gets
+    its own result. Raises BackupError (nothing written).
+    """
+    backup = _backed_up(root, writes, project, run_id, backup_root)
+    failed: set[str] = set()
+    for rel, data in writes.items():
+        try:
+            atomic_write_bytes(root / rel, data)
+        except OSError:
+            # The atomic write left the old file in place; the issues using it are reported as failed.
+            failed.add(rel)
+    return backup.folder, failed
+
+
+def _backed_up(root: Path, writes: dict[str, bytes], project: str, run_id: str,
+               backup_root: Path | None) -> RunBackup:
+    """A backup run already holding every file about to be written."""
     backup = RunBackup(backup_root or default_root(), project, run_id)
     # Every backup is made before the first write, so a failing backup leaves the project untouched.
-    for rel in made.writes:
+    for rel in writes:
         backup.ensure(root, rel)
-    for rel, data in made.writes.items():
-        atomic_write_bytes(root / rel, data)
-    return backup.folder
+    return backup
 
 
 # The tmp rule is named here so a renamed rule id fails at import instead of silently losing its button.

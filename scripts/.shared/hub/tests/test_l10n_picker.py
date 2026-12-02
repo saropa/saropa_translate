@@ -51,7 +51,9 @@ _ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
             ("configcheck/rules_locales.py", ("tw", "hk", "mo")),
             # projconf VARIETIES (settings UI plan step 8): which listed languages have several
             # varieties to name; a rule about a language once chosen, never a list of offered targets.
-            ("cli/projconf.py", ("pt", "zh", "es", "fr"))}
+            ("cli/projconf.py", ("pt", "zh", "es", "fr")),
+            # The two choice ids of the Portuguese variant fix: the answer to one rule, not offered targets.
+            ("issues/setting_fixes.py", ("br", "pt"))}
 # Packages of per-language rules (CLDR plural forms, scripts, number
 # formats): they say how a language behaves once it is chosen, never which
 # languages are offered, so they are not a language list.

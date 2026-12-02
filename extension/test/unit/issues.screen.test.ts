@@ -429,6 +429,54 @@ describe("Issues screen", () => {
     assert.equal(field().value, "");
   });
 
+  it("an old ignored issue opened elsewhere does not move under Open; its result above the list reads right", () => {
+    const s = screen();
+    const state = model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }, [4]);
+    s.show(state);
+    assert.deepEqual(rowNumbers(s.panel()), [3], "expanded while ignored: it stays in its own segment");
+    s.show({ ...state, notes: { sync: null, detail: { code: "unignored", number: 4 } } });
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Issue 4 counts as open again."));
+    assert.ok(!text.includes("The change did not go through."));
+  });
+
+  it("an unsaved settings change offers the way to Save to Project beside its line", () => {
+    const s = screen();
+    s.show({ ...model({}, [1]), notes: { sync: null, detail: { code: "unsaved", number: 1 } } });
+    assert.ok(item(s.panel(), 1).textContent.includes("press Save to Project"));
+    buttons(item(s.panel(), 1), "Open Overview")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "overview" });
+  });
+
+  it("Fix All shows for two or more fixes, sends the picked variant and lists each result", () => {
+    const s = screen();
+    const base = model();
+    const offer = { count: 2, picks: [{ number: 1, title: "Portuguese has no variant", choices: ["br", "pt"] }] };
+    s.show({ ...base, approval: "ok_or_unknown", fixAll: { count: 1, picks: [] } });
+    assert.equal(buttons(s.panel(), "Fix All Mechanical Issues").length, 0, "one fix keeps its own card button");
+    s.show({ ...base, approval: "ok_or_unknown", fixAll: offer });
+    const select = s.panel().findAll((el) => el.tagName === "select" && el.parentNode!.textContent.includes("issue #1"))[0];
+    assert.equal(select.value, "br", "the default variant is selected");
+    buttons(s.panel(), "Fix All Mechanical Issues")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "fixAll", args: { choices: { 1: "br" } } });
+    s.show({ ...base, approval: "ok_or_unknown", fixAll: offer, allResult: [
+      { number: 1, title: "First", status: "unsaved", reason: "Added to the copy.", changes: [], settings_files: [] },
+      { number: 2, title: "Second", status: "failed", reason: "Held open.", changes: [], settings_files: [] }] });
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Not saved to the project") && text.includes("Held open.") && text.includes("Press Fix All Mechanical Issues again"));
+    buttons(s.panel(), "Open Overview")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "overview" });
+  });
+
+  it("a result that arrives on a collapsed card is shown under its header", () => {
+    const s = screen();
+    s.show({ ...model(), notes: { sync: null, detail: { code: "noted", number: 1 } } });
+    const card = item(s.panel(), 1);
+    assert.equal(card.getAttribute("open"), null);
+    const after = card.parentNode!.findAll((el) => el.classList.contains("is-after"))[0];
+    assert.ok(after.textContent.length > 0 && shown(after));
+  });
+
   it("an ignored issue's card: its reason and Stop Ignoring, no fix pushed", () => {
     const s = screen();
     const r = issuesRig({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });

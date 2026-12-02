@@ -131,6 +131,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("issues.ignore", "issues"),
   control("issues.unignore", "issues"),
   control("issues.fix", "issues"),
+  // Fix All Mechanical Issues: the same fixes as one previewed change.
+  control("issues.fix_all", "issues"),
   // The tool's own bug reports sit on the Issues tab's developer card (owner ruling), developer only.
   control("findings.qa", "issues", { dev: true }),
   control("findings.qa_close", "issues", { dev: true }),

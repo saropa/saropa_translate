@@ -1,4 +1,4 @@
-# `issues.v1`, `issues-change.v1` and `issues-fix.v1`
+# `issues.v1`, `issues-change.v1`, `issues-fix.v1` and `issues-fix-all.v1`
 
 `translate.py issues <action> <folder> ... --json`
 
@@ -17,7 +17,8 @@ project; nothing depends on any project's bug files.
 | `ignore <folder> NUMBER --reason TEXT [--by WHO]` | `issues-change.v1` | Ignores an `open` or `reopened` issue of any origin (see Lifecycle). An empty reason or one over 500 characters exits 2 |
 | `unignore <folder> NUMBER [--by WHO]` | `issues-change.v1` | Stops ignoring: back to `reopened` when its last `opened`/`reopened` event was a reopen, else `open` |
 
-| `fix <folder> NUMBER (--preview \| --apply) [--choice ID]` | `issues-fix.v1` | Makes the change that clears a settings issue, for the rules in `hub/issues/setting_fixes.py`. `--apply` writes into the project: name the registered project (a path is refused), changes must be allowed, a protected folder is never written; each file is backed up first |
+| `fix <folder> NUMBER (--preview \| --apply) [--choice ID] [--expect DIGEST]` | `issues-fix.v1` | Makes the change that clears a settings issue, for the rules in `hub/issues/setting_fixes.py`. `--apply` writes into the project: name the registered project (a path is refused), changes must be allowed, a protected folder is never written; each file is backed up first. `--expect` refuses the write when the planned change no longer matches the previewed `digest` |
+| `fix-all <folder> (--preview \| --apply) [--choice NUMBER=ID]... [--expect DIGEST] [--backup-root DIR]` | `issues-fix-all.v1` | Every fix the tool can make for the open and reopened settings issues, as one change (see below). Nothing is translated and no model is started. `--apply` requires `--expect`; a `--choice` not of the form `NUMBER=ID` exits 2 |
 
 `<folder>` is a project folder or a registered project name. `--by` defaults to `user`.
 
@@ -136,7 +137,9 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `status` | string | `open`, `reopened`, `ignored`, `closed` |
 | `origin` | string | `auto`, `manual` |
 | `count` | integer | Rows behind the issue (exact) |
-| `samples` | list | At most 20. `texts`, `unused`, `extra`, `manual`: `{resource, key, line}` (project-relative file, line from 1 or null); `settings`: `{evidence}`; `saved`: `[]` |
+| `fix_file` | string or null | `settings` issues whose fix button could only refuse: the project file to edit by hand (`fix` says what to change, `fix_choices` is `[]`) |
+| `translatable` | integer or null | Open `missing` text issues: the texts `run --level missing` takes for that language now; null for every other issue, and when it cannot be counted |
+| `samples` | list | At most 20, except `settings.manifest_not_listed`, which keeps every left-out file. `texts`, `unused`, `extra`, `manual`: `{resource, key, line}` (project-relative file, line from 1 or null); `settings`: `{evidence}`; `saved`: `[]` |
 | `opened_at` | time | |
 | `last_seen_at`, `last_checked_at` | time or null | Last sighting; last time its source ran |
 | `closed_at`, `close_reason`, `closed_by` | time, string, string, or null | Set while closed. Reasons: `check_passed`, `value_changed`, `marked_fixed` |
@@ -169,7 +172,31 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `reason` | string or null | Why, in the UI language |
 | `applied` | boolean | true only after `--apply` wrote |
 | `changes` | list | `{file, line, before, after}`; `before` null for an added line |
-| `backup` | string or null | The backup folder after `--apply` |
+| `backup` | string or null | The backup folder after `--apply`, also after a write that failed partway |
+| `digest` | string or null | A successful `--preview` only: fingerprint of the planned files, for `--apply --expect` |
+| `left` | string or null | A step the change leaves to a person, in the UI language; the issue is not fixed until it is taken |
+
+## `issues-fix-all.v1`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `"issues-fix-all.v1"` | |
+| `generated_at`, `project` | | As above |
+| `ok` | boolean | false when the whole batch is refused (nothing changed, `items` is `[]`); exit 1 |
+| `reason` | string or null | Why the batch is refused, in the UI language |
+| `applied` | boolean | true after `--apply` changed at least one item |
+| `digest` | string or null | A successful `--preview` only: fingerprint of the planned files, items, choices and settings files |
+| `backup` | string or null | The backup folder, when project files were written |
+| `items` | list | By issue number: `{number, rule, title, kind, choice, status, reason, changes, settings_files}` |
+
+`kind` is `files` (project files) or `settings` (`settings.manifest_not_listed`: files added to the
+tool's copy of the settings). `changes` is as in `issues-fix.v1`; `choice` is the picked or default
+id of a `files` item. `status`: `planned` (preview), `fixed`, `unsaved` (added to the tool's copy,
+Save to Project still needed), `partial` (a step is left by hand, or only some of the item's files
+were written), `failed`, `skipped` (not written; `reason` says why). An issue whose fix could only
+refuse is not an item. `--apply` passes the write approval gate once for the batch, backs up every
+file before the first write and writes each file atomically; a file that cannot be written does not
+stop the others. Exit 1 when the batch is refused or any file or item failed.
 
 ## Fixtures
 

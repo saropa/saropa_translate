@@ -191,6 +191,20 @@ class LifecycleTests(_Base):
         self.assertEqual((row["count"], len(row["samples"])), (30, 20))
 
 
+class ManifestSampleTests(_Base):
+    """The left-out manifest files are the fix's work list, so none is cut from the issue."""
+
+    def test_every_left_out_manifest_is_kept(self):
+        """More files than the sample limit: the manifest rule keeps all, another rule is cut."""
+        count = sync.SAMPLE_LIMIT + 5
+        notes = [{"rule_id": rule, "severity": "high", "evidence": f"p{n}/package.nls.json"}
+                 for rule in ("settings.manifest_not_listed", "engine.num_ctx_missing") for n in range(count)]
+        sync.sync(self.hub, self.project, check_doc(self.project, notes=notes), at=T1)
+        kept = {r["rule"]: len(r["samples"]) for r in sync.list_issues(self.hub, self.project)}
+        self.assertEqual((kept["settings.manifest_not_listed"], kept["engine.num_ctx_missing"]),
+                         (count, sync.SAMPLE_LIMIT))
+
+
 class OtherSourceTests(_Base):
     """settings, unused, extra and saved."""
 

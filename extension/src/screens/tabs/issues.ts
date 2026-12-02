@@ -18,6 +18,8 @@
  *   Fix in Problems        opens Problems filtered to the issue    (controller focus; nothing runs)
  *   Add Ignore Lines, Add to Requirements, Apply Portuguese Name
  *                          issues fix <project> N --preview, then --apply from the confirm click
+ *   Fix All Mechanical Issues
+ *                          issues fix-all <project> --preview, then --apply from the one confirm click
  *   Add to Settings        projconf change --op add-resource (inline confirm; the tool's own settings)
  *   Translate N Texts      run <project> --locale L, only from the confirm click (the owner go-ahead)
  *   Open File to Fix       opens the file a settings issue names, at its line (nothing runs)
@@ -32,14 +34,14 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { IssueEvent, IssuesDoc, isChange, isFix } from "../../checks/kinds/issues";
+import { IssueEvent, IssuesDoc, IssuesFixAllItem, isChange, isFix, isFixAll } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
-import { CheckResult, PrereqData, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import {
-  DISK_LIST_RULE, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
+  DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
   trendView, unignoreArgs,
@@ -60,6 +62,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "issues.unignore", label: "Stop Ignoring", gate: "write" },
   // The tool's own fix of a settings issue: preview, then the confirm click writes with a backup.
   { fn: "issues.fix", label: "Apply Fix", gate: "write" },
+  // Every tool fix of the open issues as one previewed and confirmed change.
+  { fn: "issues.fix_all", label: "Fix All Mechanical Issues", gate: "write" },
   // Moved from Problems: the tool's own bug reports are a developer matter, beside the project's issues.
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
@@ -75,6 +79,10 @@ interface Memory {
   /** Full histories by issue number, each valid only for the list it was read beside (`at` of the issues check). */
   history: Record<number, { at: string; events: IssueEvent[] }>;
   fixPreview: IssuesState["fixPreview"];
+  /** Fix All: what the open question would change, the last result per issue, and a whole-batch line. */
+  allPreview: IssuesState["allPreview"];
+  allResult: IssuesState["allResult"];
+  allNote: IssueNote | null;
   /** The tool's reason for a refused Allow Changes click. */
   approvalError: string | null;
   /** The issue whose card's Allow Changes was clicked: its run bar and any refusal show there. */
@@ -94,7 +102,8 @@ interface Memory {
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
 type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number }
-  | { kind: "fix"; number: number; choice: string; project: string }
+  | { kind: "fix"; number: number; choice: string; project: string; digest?: string }
+  | { kind: "fixAll"; project: string; choices: string[]; digest: string }
   | { kind: "manifest"; number: number; files: string[] }
   | { kind: "translate"; number: number; locale: string; project: string }
   | { kind: "approve"; name: string; allow: boolean };
@@ -107,6 +116,9 @@ function memoryOf(ctx: TabContext): Memory {
   m.focusNumber ??= null;
   m.history ??= {};
   m.fixPreview ??= null;
+  m.allPreview ??= null;
+  m.allResult ??= null;
+  m.allNote ??= null;
   m.approvalError ??= null;
   m.approvalAt ??= null;
   m.formNote ??= null;
@@ -221,6 +233,7 @@ export function issuesState(ctx: TabContext): IssuesState {
     approval: approvalState(ctx), approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approve", name, allow })),
     approvalError: mem.approvalError, approvalAt: mem.approvalAt, translation: ctx.translation, fixPreview: mem.fixPreview,
     form: { languages: formLanguages(check, config, doc, names), note: mem.formNote },
+    fixAll: fixAllOffer(rows), allPreview: mem.allPreview, allResult: mem.allResult, allNote: mem.allNote,
     notes: { detail: mem.detailNote, sync: mem.syncNote }, pending: mem.pending,
     focus: mem.focusNumber !== null ? { seq: mem.focusSeq, number: mem.focusNumber } : null,
     busy: mem.busy.slice(), dev: ctx.dev, qa, qaPreview: mem.qaPreview, qaNote: mem.qaNote,
@@ -252,6 +265,13 @@ export function issuesState(ctx: TabContext): IssuesState {
   return { ...filled, status: base.level === "ok" ? "success" : "attention", checkedAt: result.at };
 }
 
+/** What Fix All would cover now: the count, and the issues whose fix needs a choice, in number order. */
+function fixAllOffer(rows: IssueRowView[]): IssuesState["fixAll"] {
+  const found = toolFixable(rows).slice().sort((a, b) => a.number - b.number);
+  return { count: found.length,
+    picks: found.filter((r) => r.fixChoices.length > 1).map((r) => ({ number: r.number, title: r.title, choices: r.fixChoices })) };
+}
+
 /** The expanded issues of a usable list, each with what its card shows. */
 function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | null): IssuesState {
   if (!doc) {
@@ -267,8 +287,13 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
     const held = mem.history[row.number];
     const history = held && held.at === at ? held.events : null;
     const samples = sampleViews(issue.samples, (file, line) => refFor(ctx, mem, file, line), (file, line) => placeOf(ctx, mem, file, line));
+    const next = nextStep(row, samples);
+    // Where the card only explains an edit, its Open button goes to the file the tool named.
+    if (next.kind === "settings" && row.fixFile) {
+      next.ref = placeOf(ctx, mem, row.fixFile)?.ref || next.ref;
+    }
     details.push({ ...row, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
-      next: nextStep(row, samples), canClose: canMarkFixed(row), canIgnore: canIgnore(row), canUnignore: canUnignore(row),
+      next, canClose: canMarkFixed(row), canIgnore: canIgnore(row), canUnignore: canUnignore(row),
       codes: row.rule === DISK_LIST_RULE && codes ? codes : null });
   }
   return { ...base, open: details.map((d) => d.number), details };
@@ -559,9 +584,9 @@ async function unignore(ctx: TabContext, args: unknown): Promise<void> {
   ctx.refresh();
 }
 
-/** The slot of one issue's card: its run bar, question and result render there. */
+/** The slot of one issue's card: its run bar, question and result render there. 0 is Fix All's own slot. */
 function anchorFor(number: number): string {
-  return `issue-${number}`;
+  return number ? `issue-${number}` : "fixall";
 }
 
 /** The expanded issue named by args.number, or null (a button exists only on an expanded issue). */
@@ -630,9 +655,15 @@ async function askFix(ctx: TabContext, args: unknown): Promise<void> {
   }
   mem.fixPreview = { number: d.number, changes: doc.changes };
   mem.pending = "fix";
+  // The question is the preview's result: a card collapsed during the run opens again, or nobody sees it.
+  if (!mem.open.includes(d.number)) {
+    mem.open.push(d.number);
+  }
   const files = new Set(doc.changes.map((c) => c.file)).size;
-  ctx.askConfirm({ text: ctx.t("Write these changes to the project? Lines: {lines}. Files: {files}. A backup is kept.", { lines: doc.changes.length, files }),
-    action: fixLabel(ctx, d.rule), anchor: anchorFor(d.number), data: { kind: "fix", number: d.number, choice, project } as Pending });
+  const question = ctx.t("Write these changes to the project? Lines: {lines}. Files: {files}. A backup is kept.", { lines: doc.changes.length, files });
+  // A step the write will leave to the person is said before the click.
+  ctx.askConfirm({ text: doc.left ? `${question} ${doc.left}` : question,
+    action: fixLabel(ctx, d.rule), anchor: anchorFor(d.number), data: { kind: "fix", number: d.number, choice, project, digest: doc.digest || undefined } as Pending });
 }
 
 /** The confirmed file fix; the project check that follows rechecks the rule. */
@@ -641,12 +672,96 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   mem.pending = null;
   mem.fixPreview = null;
   startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Writing the fix"), script: "translate", args: fixArgs(data.project, data.number, data.choice, true),
+  const out = await ctx.run({ label: ctx.t("Writing the fix"), script: "translate", args: fixArgs(data.project, data.number, data.choice, true, data.digest),
     writesProject: true, log: "always", resultInTab: true });
   endBusy(mem, "detail");
   const doc = isFix(out.json) ? out.json : null;
-  mem.detailNote = doc?.ok ? { code: "fixed", number: data.number }
+  // A fix that left a step by hand is never reported as done.
+  mem.detailNote = doc?.ok ? (doc.left ? { code: "partial", text: doc.left, number: data.number } : { code: "fixed", number: data.number })
     : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { code: "failed", text: out.summary, number: data.number };
+  ctx.refresh();
+}
+
+/** Fix All Mechanical Issues: one preview of every tool fix (nothing written), then one question. */
+async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const rows = toolFixable(issuesState(ctx).issues);
+  mem.allNote = null;
+  mem.allResult = null;
+  mem.allPreview = null;
+  // The button exists only with two or more fixes; the list may have changed since it was drawn.
+  if (rows.length < MIN_FIX_ALL) {
+    mem.allNote = { code: "refused", text: ctx.t("Fewer than two fixes are open now, so nothing changed.") };
+    ctx.refresh();
+    return;
+  }
+  const project = approvalName(ctx) || ctx.project?.folder || null;
+  if (!project || approvalState(ctx) !== "ok_or_unknown") {
+    mem.allNote = { code: "refused", text: ctx.t("Changes to this project are not allowed, so nothing changed.") };
+    ctx.refresh();
+    return;
+  }
+  const picked = record(record(args).choices);
+  // Only a choice the tool offered for that issue reaches the command; anything else is its default.
+  const choices = rows.filter((r) => r.fixChoices.length > 1).sort((a, b) => a.number - b.number)
+    .map((r) => `${r.number}=${r.fixChoices.find((c) => c === picked[String(r.number)]) || r.fixChoices[0]}`);
+  startBusy(ctx, mem, "all");
+  const out = await ctx.run({ label: ctx.t("Previewing the fixes"), script: "translate", args: fixAllArgs(project, false, choices),
+    log: "onFailure", resultInTab: true });
+  endBusy(mem, "all");
+  const doc = isFixAll(out.json) ? out.json : null;
+  if (!doc || !doc.ok) {
+    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : { code: "failed", text: out.summary };
+    ctx.refresh();
+    return;
+  }
+  const planned = doc.items.filter((i) => i.status === "planned");
+  // Fix: the issues can close between the list read and the press; an empty answer drew an empty list.
+  if (!doc.items.length) {
+    mem.allNote = { code: "refused", text: ctx.t("No open issue has a fix the tool can make now, so nothing changed. The list is being checked again.") };
+    ctx.requestCheck("issues", "no fix left");
+    ctx.refresh();
+    return;
+  }
+  // Nothing to write: each issue says why, where the button is.
+  if (!planned.length || !doc.digest) {
+    mem.allResult = doc.items;
+    ctx.refresh();
+    return;
+  }
+  mem.allPreview = doc.items;
+  mem.pending = "fixAll";
+  ctx.askConfirm({ text: fixAllQuestion(ctx, planned),
+    action: planned.length === 1 ? ctx.t("Fix 1 Issue") : ctx.t("Fix {count} Issues", { count: planned.length }),
+    anchor: anchorFor(0), data: { kind: "fixAll", project, choices, digest: doc.digest } as Pending });
+}
+
+/** The one question of Fix All: how many issues, lines and files, and the files added to the settings. */
+function fixAllQuestion(ctx: TabContext, planned: IssuesFixAllItem[]): string {
+  const changes = planned.flatMap((i) => i.changes);
+  const settings = planned.reduce((sum, i) => sum + i.settings_files.length, 0);
+  return ctx.t("Apply these fixes? Issues: {issues}. Project lines: {lines}. Project files: {files}. Files added to the tool's settings: {settings}. A backup of changed project files is kept.",
+    { issues: planned.length, lines: changes.length, files: new Set(changes.map((c) => c.file)).size, settings });
+}
+
+/** The confirmed Fix All: the tool writes only the previewed plan and answers per issue. */
+async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixAll" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  mem.allPreview = null;
+  startBusy(ctx, mem, "all");
+  const out = await ctx.run({ label: ctx.t("Writing the fixes"), script: "translate", args: fixAllArgs(data.project, true, data.choices, data.digest),
+    writesProject: true, log: "always", resultInTab: true });
+  endBusy(mem, "all");
+  const doc = isFixAll(out.json) ? out.json : null;
+  if (doc?.ok) {
+    mem.allResult = doc.items;
+  } else {
+    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : { code: "failed", text: out.summary };
+  }
+  // A settings item changes only the tool's copy, which a project write does not announce.
+  ctx.requestCheck("projconf", "project setting changed");
+  ctx.requestCheck("project", "issues fixed");
   ctx.refresh();
 }
 
@@ -675,6 +790,7 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
   }
   startBusy(ctx, mem, "detail");
   mem.detailNote = { code: "fixed", number: data.number };
+  let needsSave = false;
   for (const file of data.files) {
     const out = await ctx.run({ label: ctx.t("Adding {file} to the settings", { file }), script: "translate",
       args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true });
@@ -682,8 +798,15 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
       mem.detailNote = { code: "failed", text: out.summary, number: data.number };
       break;
     }
+    // The tool says it from the files as they are after this change; without its word nothing is "done".
+    needsSave = needsSave || (out.json as ProjectConfigChange | null)?.needs_save !== false;
   }
   endBusy(mem, "detail");
+  // A project with its own settings file is checked from that file: the change counts only after
+  // Save to Project, so the card says so instead of reporting the issue as fixed.
+  if (mem.detailNote.code === "fixed" && needsSave) {
+    mem.detailNote = { code: "unsaved", number: data.number };
+  }
   ctx.requestCheck("projconf", "project setting changed");
   ctx.requestCheck("project", "project setting changed");
   ctx.refresh();
@@ -704,9 +827,11 @@ function askTranslate(ctx: TabContext, args: unknown): void {
   }
   mem.detailNote = null;
   mem.pending = "translate";
+  // The number the run takes, which can be smaller than the issue's (texts held back are not translated).
+  const count = d.translatable ?? d.count;
   ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with a local model? Files in this project change. A backup is kept.",
-    { count: d.count, language: d.language || d.next.locale }),
-    action: d.count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", { count: d.count }),
+    { count, language: d.language || d.next.locale }),
+    action: count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", { count }),
     anchor: anchorFor(d.number), data: { kind: "translate", number: d.number, locale: d.next.locale, project } as Pending });
 }
 
@@ -721,7 +846,8 @@ async function translate(ctx: TabContext, data: Extract<Pending, { kind: "transl
   }
   startBusy(ctx, mem, "detail");
   const out = await ctx.run({ label: ctx.t("Translating one language"), script: "translate",
-    args: runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), ownerGo: true, writesProject: true, log: "always" });
+    // Missing texts only: without a level the run also redoes failed and outdated ones the question never counted.
+    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, writesProject: true, log: "always" });
   endBusy(mem, "detail");
   mem.detailNote = out.ok ? { code: "translated", number: data.number }
     : { code: "failed", text: out.message || out.summary, number: data.number };
@@ -806,6 +932,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "manifest":
       askManifest(ctx, args);
       return;
+    case "fixAll":
+      await askFixAll(ctx, args);
+      return;
     case "translate":
       askTranslate(ctx, args);
       return;
@@ -852,7 +981,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (part === "detail" || part === undefined) { mem.detailNote = null; }
       if (part === "sync" || part === undefined) { mem.syncNote = null; }
       if (part === "dev" || part === undefined) { mem.qaNote = null; mem.qaPreview = null; }
-      if (part === undefined) { mem.fixPreview = null; }
+      if (part === "all" || part === undefined) { mem.allNote = null; mem.allResult = null; }
+      if (part === undefined) { mem.fixPreview = null; mem.allPreview = null; }
       ctx.refresh();
       return;
     }
@@ -902,6 +1032,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         const at = (ctx.memory as Partial<Memory>).approvalAt;
         return typeof args === "string" && args.startsWith("approval") && typeof at === "number" ? anchorFor(at) : null;
       }
+      case "fixAll":
+        return anchorFor(0);
       case "add":
         return "form";
       case "sync":
@@ -926,6 +1058,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await ignore(ctx, data.number, data.reason);
     } else if (data.kind === "fix") {
       await applyFix(ctx, data);
+    } else if (data.kind === "fixAll") {
+      await applyFixAll(ctx, data);
     } else if (data.kind === "manifest") {
       await addManifest(ctx, data);
     } else if (data.kind === "translate") {

@@ -373,6 +373,8 @@ export interface ProjectConfigChange {
   op: string;
   value: string;
   refused: Refusal[];
+  /** True while the change takes effect only after Save to Project; absent from an older tool. */
+  needs_save?: boolean;
   /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
   counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;

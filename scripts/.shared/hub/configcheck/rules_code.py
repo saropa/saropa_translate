@@ -117,13 +117,26 @@ def _check_l10n_field(root: Path) -> list[ConfigFinding]:
     return out
 
 
+def files_list_packs(data: dict, local: str) -> bool:
+    """True when the ``files`` list of a package.json packs *local* (a path relative to the extension).
+
+    The list names what goes in, so a temp file ships only when an entry covers it. Negated entries
+    are not counted either way: the card's instruction is to name only what ships.
+    """
+    entries = data.get("files")
+    if not isinstance(entries, list):
+        return False
+    wanted = [e.removeprefix("./") for e in entries if isinstance(e, str) and not e.startswith("!")]
+    return files.is_ignored(wanted, local)
+
+
 def _check_tmp_ignored(root: Path) -> list[ConfigFinding]:
     """Bundle folders written through ``.tmp`` files that ``.gitignore`` or ``.vscodeignore`` does not exclude."""
     out = []
     # Only code that writes temp files can leave one behind.
     if not any(_TMP_SUFFIX.search(text) for _n, _p, text in files.code_files(root)):
         return out
-    for path, _text, _data in _extension_manifests(root):
+    for path, _text, data in _extension_manifests(root):
         folder = path.parent
         bundles = folder / "l10n"
         # VS Code bundles live in <extension>/l10n/bundle.l10n*.json.
@@ -135,8 +148,13 @@ def _check_tmp_ignored(root: Path) -> list[ConfigFinding]:
         if not files.git_ignored(root, probe):
             missing.append(".gitignore")
         vscodeignore = folder / ".vscodeignore"
+        if not vscodeignore.is_file() and "files" in data:
+            # Fix: an extension packed by a "files" list was always reported, since it can have no
+            # .vscodeignore; it is a finding only while an entry of that list covers the temp file.
+            if files_list_packs(data, local):
+                missing.append('the package.json "files" list')
         # Without a .vscodeignore vsce packs everything, so the temp file ships too.
-        if not vscodeignore.is_file() or not files.is_ignored(files.ignore_patterns(vscodeignore), local):
+        elif not vscodeignore.is_file() or not files.is_ignored(files.ignore_patterns(vscodeignore), local):
             missing.append(".vscodeignore")
         if missing:
             out.append(finding(TMP_IGNORED, files.rel(root, bundles),

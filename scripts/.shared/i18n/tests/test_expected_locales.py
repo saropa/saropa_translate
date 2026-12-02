@@ -56,7 +56,12 @@ class ExpectedLocaleTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(v.main(["--ext", str(self.ext)]), 1)
-        self.assertIn("fr", out.getvalue())
+        # The way out of a retired language is said, naming the entry and the file that holds it.
+        self.assertIn('delete the "fr" entry under "locales"', out.getvalue())
+        self.assertIn("locale_coverage.json", out.getvalue())
+        _write(self.ext / "src/i18n/locale_coverage.json", {"locales": {"en": {}, "de": {}}})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(v.main(["--ext", str(self.ext)]), 0)
 
 
 class OllamaUrlTests(unittest.TestCase):

@@ -31,6 +31,7 @@ Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 | `op`, `value` | string | As asked |
 | `refused` | list of `{reason_key, reason}` | `projconf.refused.invalid_value`, `projconf.refused.unreadable`; `[]` when not refused |
 | `counts` | `{added, already, skipped}` | Only for the `-many` actions: entries added, entries already listed (or repeated in the list), entries not kept (too long or control characters). Absent for every other op; `value` is echoed as given (`add-keep-many:-`, not the list) |
+| `needs_save` | boolean | `add-resource` only: true when the project has a saved settings file and the added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
 | `view` | object | The [project-config.v1](project-config.v1.md) view after the call |
 
 ## Fixtures

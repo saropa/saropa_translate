@@ -24,7 +24,16 @@ _HARDCODED_URL = re.compile(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0):11434")
 # expected value wrong.
 _CONNECTS = re.compile(
     r"""https?://|\burlopen\b|\brequests\.|\bHTTPConnection\b|\bHttpClient\b|\bfetch\s*\(|"""
-    r"""\bInvoke-(?:RestMethod|WebRequest)\b|\bcurl\b|\bsocket\.""")
+    r"""\bInvoke-(?:RestMethod|WebRequest)\b|\bcurl\b|\bsocket\.|"""
+    # Clients that take "host:port" with no scheme: Dart Uri.http, httpx, axios.
+    r"""\bUri\.https?\s*\(|\bhttpx\.|\baxios\b|"""
+    # The Ollama client library, and any client built with the address or a host argument. Fix: a bare
+    # "Client(" also matched unrelated clients (a language client, an MCP client), so a file that only
+    # shows the address to a person was flagged again.
+    r"""\bollama\.(?:Async)?Client\s*\(|\bfrom\s+ollama\s+import\b[^\n]*Client|\bnew\s+Ollama\s*\(|"""
+    # The argument need not be first: "Client(timeout=30, host=...)".
+    r"""Client\s*\(\s*(?:[^()]*?[,{]\s*|\{\s*)?(?:(?:host|base_?[uU][rR][lL]|uri|url|endpoint)\s*[:=]|"""
+    r"""["'](?:localhost|127\.0\.0\.1|0\.0\.0\.0):11434)""")
 
 # Reads of the OLLAMA_HOST variable in Python, TS/JS, Dart and PowerShell.
 _READS_HOST = re.compile(
