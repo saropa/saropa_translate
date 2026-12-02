@@ -92,6 +92,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - New `issues fix <project> N --preview|--apply [--choice C]` (issues-fix.v1) writes the mechanical settings fixes with a backup behind the project write gate, `issues list` adds `about`, `fix` and `fix_choices`, and every settings rule has a plain title in the English catalog (docs/contracts/issues.v1.md).
 - Added tests for a failed fix write, Fix All, the missing-text count, the client pattern, kept manifest samples and the retired-language hint.
 - Removed literal drive paths from comments in `hub/pc_profile/active_store.py`, which ships in the extension, so the packaging check passes the bundled tool files again.
+- Added tests for the run bar's "Done" line after a clean finish without a summary, with and without a start time.
 
 ---
 
