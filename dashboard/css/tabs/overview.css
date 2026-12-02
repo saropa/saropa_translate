@@ -228,3 +228,14 @@ body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
 /* The paste box takes the row; Add and Import sit beside it and wrap under it when narrow. */
 .set-paste-row { align-items: flex-start; }
 .set-paste { flex: 1 1 240px; min-width: 0; resize: vertical; }
+
+/*
+ * The literal-text fix inside its note card: each changed line is a small block (where, the line before,
+ * the line after), long lines wrap so nothing scrolls sideways at 380 px. No color of its own: the card's
+ * status frame carries the signal (one container, one signal); the old line is only struck through.
+ */
+.ov-mt-summary { margin: 0; font-weight: 600; }
+.ov-mt-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ov-mt-row { display: grid; gap: 2px; min-width: 0; }
+.ov-mt-row code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ov-mt-before { text-decoration: line-through; color: var(--screen-muted); }

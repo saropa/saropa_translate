@@ -229,6 +229,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Translate sets the tone per language with it (settings UI plan 4.5, D8).
   control("projconf.change", "overview", { also: ["problems", "review", "translate"] }),
   control("projconf.save", "overview"),
+  // The Overview note card for literal package.json text: preview the %key% fix, then write it.
+  control("projconf.manifest_text", "overview"),
   // The project's registry entry, where it is used (settings UI plan 4.5): E3 on Overview, E1 on Translate.
   control("projects.set_locales", "overview"),
   control("projects.set_active", "translate"),

@@ -83,3 +83,40 @@ Extension unit tests (`npm test` in `extension`) did not run: `tsc` stops with `
 
 - `npx tsc -p .` then `node --test` on `overview.kinds`, `overview.controller`, `overview.screen`, `project.settings`, `inline.anchors`, `screens.host`, `screens.status`, `screens.kit`, `engines.*` and `settings.tab`: the Overview, project-choices, kit and host tests pass. Failures in `engines.*`, `settings.*`, `inline.anchors` (Settings), and one Overview approval-wording assertion come from other sessions' uncommitted edits.
 - `D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_engines_commands.py hub/tests/test_setup_prereqs.py` in `scripts/.shared`: all pass. No translation, model or Ollama call; the owner go-ahead variable was not set.
+
+## Follow-up 2: test attribution and Fix Literal Text
+
+### Failure attribution (extension unit tests)
+
+Method: a clean worktree of 80ee47e and a clean worktree of the then-HEAD db8faa8 (each with the shared `node_modules` linked, `out/` rebuilt from scratch), compared with the shared tree. A first db8faa8 run was discarded because its `node_modules` link was dangling; the numbers below are from the rebuilt runs. The count of 19 failures plus one `tsc` error could not be reproduced as stated: the shared tree moved while the work ran (other sessions committed and fixed between runs).
+
+| Test | Clean at 80ee47e | Clean at db8faa8 | Shared tree | Verdict |
+| --- | --- | --- | --- | --- |
+| style.guards "new manifest strings use plain words" (`tool.openFinding.param.file/key/line`: "catalog", "key", "finding") | fails | fails | fails | This session's regression from 02477f1. Fixed: the three `package.nls.json` texts use plain words |
+| overview.controller approval-refusal wording | passes once the tree loads | passes | passes | Not failing; its wording was updated in eb1e59f. `approval.ts` holds the current text |
+| overview.screen, overview.kinds, problems.*, screens.host, inline.anchors, screens.kit | pass once the tree loads | pass | pass | No failure from this session's commits (cfd0817, de085c9, a5732be, 80ee47e) |
+| inventory (2), overview.controller, problems.kind, screens.host, settings.tab, style.guards, translate.controller as whole files | fail to load: `./helperClick` missing | pass | pass | Another session's commit referenced an untracked file; committed later |
+| translate.controller (about 17), translate.screen (1), project.settings (2) | fail: `translate.ts` has a syntax error (`focus is not defined`) | pass | pass | Another session's merge in 6de1072; repaired in eb1e59f |
+| settings.tab (about 12), strings.keys (`settings.dev.helper_*`, `settings.override_fix`) | fail | pass | pass | Settings session's work, repaired later |
+| contract "bundle" (2) | fail | pass | one test failed on a later HEAD (the committed bundle holds "Restart Ollama" out of sort order) | Another session's entry; not fixed here |
+| style.guards "screen string fragments" (`engines.diskrow.again`: "scan") | n/a | n/a | fails | Another session's `engines.en.json`; not fixed here |
+| engines.blobs (2: stray store `--store`, stale token) and the `tsc` error in `engines.blobs.test.ts` / `engines.screen.test.ts` | n/a | tsc error only (engines.screen 413) | pass, `tsc` clean at the end | Another session's Engines work |
+
+A mid-run shared-tree `npm install` was needed: `git worktree remove --force` on the verification worktrees followed their `node_modules` link and emptied `extension/node_modules`; `npm install` restored all 131 packages with `package.json` and the lock file unchanged.
+
+### Fix Literal Text (manifest literal-text note kind)
+
+- Hub: `projconf <folder> manifest-text --preview|--apply [--expect DIGEST] --json` (code in `scripts/.shared/hub/project_config/manifest_text.py`; no new file in `scripts/`). The preview reads only. Key names come from the place of each text in `contributes` in the style of the existing keys (`command.<id>`, `config.<setting>`, `<enum value>`, `view.<container>.<id>`); a key that holds the same text is reused, a key that holds other text is never changed (the new key gets `.2`, `.3`). Edits are made on the exact line, both files are proved to parse and to hold every reference and key before they are offered, texts that cannot be placed without guessing are listed as skipped, and CRLF and BOM are kept. The write goes through the same gate as Save to Project (registered, approved, not protected) and the digest of the previewed plan must match, so only the plan that was shown is written. `package.nls.json` is written first.
+- `rules_manifest.literals` is now the single walk shared by the audit finding and the fix.
+- Extension and screen: the `manifest.literal_string` note card has one Fix Literal Text button; after the preview the card shows the changed lines of both files inline, a Write Texts to Project button (the inline confirmation, no pop-up) and Cancel; the outcome and run bar open in the same card (`manifestText` target). While changes are not allowed, Allow Changes replaces the write button in the card; a read-only project gets a plain sentence and no button.
+- Contract `docs/contracts/project-config-manifest-text.v1.md`; inventory row and Overview control `projconf.manifest_text`.
+
+| Warning | Fix in the same card |
+| --- | --- |
+| Literal-text note card (problem or attention) | Fix Literal Text, then Write Texts to Project; Allow Changes while held; plain sentence when read-only |
+
+### Tests
+
+- `D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_manifest_text.py hub/tests/test_configcheck_manifest.py hub/tests/test_projconf.py hub/tests/test_configcheck_notefix.py hub/tests/test_l10n_picker.py` in `scripts/.shared`: all pass (new file `test_manifest_text.py`: 13 tests covering keys, collisions, reuse, same-line texts, missing and damaged nls, CRLF and BOM, preview writes nothing, refusal without approval, approved write then the audit finds nothing, digest mismatch).
+- `npx tsc -p .` clean; `node --test out/test/unit/*.test.js`: 1374 tests, 2 failures, both other sessions' (bundle sort order, `engines.diskrow.again`).
+- No translation, model or Ollama call; the owner go-ahead variable was not set.

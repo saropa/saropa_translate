@@ -84,6 +84,19 @@
     if (!notesSlotNode) { notesSlotNode = kit.runSlot(NOTES_TARGET); }
     return notesSlotNode;
   }
+  // The note kind (rule id from the tool) for literal text in an extension's package.json: its card holds the
+  // Fix Literal Text button, the diff of the fix and the button that writes it.
+  const MANIFEST_LITERAL = "manifest.literal_string";
+  // The result target of that card's own actions (its run bar, failure and result line).
+  const MANIFEST_TEXT_TARGET = "manifestText";
+  // The card's run slot, one node for the whole screen like the notes slot (the notes are redrawn on every update).
+  let manifestSlotNode = null;
+  function manifestSlot() {
+    if (!manifestSlotNode) { manifestSlotNode = kit.runSlot(MANIFEST_TEXT_TARGET); }
+    return manifestSlotNode;
+  }
+  // More changed lines than this go behind a closed part with their count, so a long fix does not push the screen away.
+  const MANIFEST_ROWS_OPEN = 6;
   // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
   const PYTHON_URL = "https://www.python.org/downloads/";
 
@@ -650,6 +663,59 @@
     });
   }
 
+  /** One changed line of the fix: the file and line, then the line before (struck out) and after, as the tool computed them. */
+  function manifestChangeRow(c) {
+    return el("li", { class: "ov-mt-row" }, [
+      el("code", { class: "kit-path", text: t("overview.manifest_text.where", { file: c.file, line: kit.number(c.line) }) }),
+      c.before ? el("code", { class: "ov-mt-before", text: c.before }) : null,
+      el("code", { class: "ov-mt-after", text: c.after })]);
+  }
+
+  /**
+   * The Fix Literal Text part of the literal-text note card (no warning without its fix): before the preview the
+   * one button names the act; after it the card shows the lines of package.json and package.nls.json that would
+   * change, right here, and the button that writes them. That button is the inline confirmation (no pop-up). While
+   * the project may not be written, the card holds Allow Changes in its place (the same one-click button as the
+   * Save bar); a read-only project gets a plain sentence, because nothing can be allowed.
+   */
+  function manifestTextBlock(state, ctx) {
+    const mt = state.manifestText || { plan: null, result: null };
+    const plan = mt.plan;
+    const readOnly = state.approval === "read_only";
+    const parts = [];
+    if (!plan) {
+      // Read-only: the fix sentence above already says what to edit by hand; the button would only lead to a refusal.
+      parts.push(readOnly ? el("p", { class: "kit-muted", text: t("overview.manifest_text.read_only") })
+        : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.manifest_text.fix"), icon: "wand",
+          onClick: function () { ctx.op("previewManifestText", null); } })));
+    } else {
+      const rows = plan.changes.map(manifestChangeRow);
+      parts.push(el("p", { class: "ov-mt-summary", text: tp("overview.manifest_text.summary", plan.keys.length,
+        { count: kit.number(plan.keys.length) }) }));
+      // A long list is one closed part with its count, so the card stays short.
+      parts.push(rows.length > MANIFEST_ROWS_OPEN
+        ? kit.fold({ id: "fold.overview.manifest_text", title: t("overview.manifest_text.show_all", { count: kit.number(rows.length) }),
+          class: "ov-mt-changes", children: el("ul", { class: "ov-mt-list" }, rows) }).node
+        : el("ul", { class: "ov-mt-list" }, rows));
+      if (plan.skipped.length) {
+        // Texts the tool could not place exactly are left as they are; each says why, and the places below name them.
+        parts.push(el("p", { class: "kit-muted", text: tp("overview.manifest_text.skipped", plan.skipped.length,
+          { count: kit.number(plan.skipped.length) }) }));
+      }
+      const allow = allowButton(state, ctx);
+      parts.push(el("div", { class: "kit-actions" }, [
+        // Allow Changes replaces the write button while the project may not be written; read-only has neither.
+        allow || (readOnly ? null : kit.button({ label: t("overview.manifest_text.write"), icon: "save",
+          onClick: function () { ctx.op("writeManifestText", null); } })),
+        kit.button({ label: t("overview.manifest_text.cancel"), kind: "link", busyOnClick: false,
+          onClick: function () { ctx.op("cancelManifestText", null); } })]));
+      if (readOnly) { parts.push(el("p", { class: "kit-muted", text: t("overview.manifest_text.read_only") })); }
+    }
+    // The outcome and the run bar open in this card, next to the button that asked.
+    parts.push(resultLine(mt.result, MANIFEST_TEXT_TARGET, ctx), manifestSlot());
+    return parts;
+  }
+
   /**
    * One kind's card: the kind's name with its count, what to do (always present: the tool's sentence,
    * else the generic one), the button when the tool can do it (manifest files left out of the settings),
@@ -691,6 +757,8 @@
       canAdd ? confirmFor(state, NOTES_TARGET, ctx) : null,
       canAdd ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
       canAdd ? notesSlot() : null,
+      // The literal-text kind: one-click fix with its diff inline.
+      g.key === MANIFEST_LITERAL ? manifestTextBlock(state, ctx) : null,
       placesNode]), g.level);
   }
 

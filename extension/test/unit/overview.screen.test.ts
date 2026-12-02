@@ -369,6 +369,70 @@ describe("overview screen", () => {
     assert.equal(allButtons(l.panel).length, 0);
   });
 
+  /** Two literal-text notes (one kind, one card) with the fix sentence the tool sends. */
+  function literalNotes() {
+    const notes = ["package.json:6", "package.json:7"].map((evidence) => ({ rule_id: "manifest.literal_string", severity: "medium",
+      detail: `contributes.commands: literal text at ${evidence}`, evidence, title: "package.json holds literal text instead of a reference",
+      fix: "In package.json, replace the literal text with a reference and add the text to package.nls.json." }));
+    return passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"), settings_notes: notes });
+  }
+  const buttonsNamed = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent.trim() === label);
+  const plan = { digest: "d1", written: [], refused: [], skipped: [],
+    keys: [{ file: "package.json", where: "w1", key: "command.open", text: "Open", line: 6, reused: false },
+      { file: "package.json", where: "w2", key: "command.close", text: "Close", line: 7, reused: false }],
+    changes: [{ file: "package.json", line: 6, before: '"title": "Open"', after: '"title": "%command.open%"' },
+      { file: "package.json", line: 7, before: '"title": "Close"', after: '"title": "%command.close%"' },
+      { file: "package.nls.json", line: 2, before: "", after: '"command.open": "Open"' },
+      { file: "package.nls.json", line: 3, before: "", after: '"command.close": "Close"' }] };
+
+  it("the literal-text card has one Fix Literal Text button, then shows the diff inline with a button named for the write", () => {
+    const l = load();
+    // Before the preview: the one button, named for the act; its click sends the op.
+    l.tab(state({ project: literalNotes() }));
+    let card = one(l.panel, "ov-note-group");
+    const fix = buttonsNamed(card, "Fix Literal Text");
+    assert.equal(fix.length, 1);
+    fix[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "previewManifestText", args: null });
+    // After it: the lines of both files, the count, the write button and Cancel, all in the same card (no dialog).
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan, result: null } }));
+    card = one(l.panel, "ov-note-group");
+    const text = card.textContent;
+    assert.ok(text.includes("2 texts move into package.nls.json:"));
+    assert.ok(text.includes('"title": "%command.open%"') && text.includes('"command.close": "Close"'), "both files' lines are shown");
+    assert.ok(text.includes("package.nls.json, line 2"));
+    assert.equal(buttonsNamed(card, "Fix Literal Text").length, 0, "the preview button gives way to the write button");
+    const write = buttonsNamed(card, "Write Texts to Project");
+    assert.equal(write.length, 1);
+    write[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "writeManifestText", args: null });
+    buttonsNamed(card, "Cancel")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "cancelManifestText", args: null });
+    // The outcome opens in the same card.
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan: null, result: { level: "ok", line: "2 texts now point at package.nls.json." } } }));
+    assert.ok(one(one(l.panel, "ov-note-group"), "ov-result").textContent.includes("2 texts now point at package.nls.json."));
+  });
+
+  it("the literal-text card never holds a warning without its fix: Allow Changes when held, a plain sentence when read-only", () => {
+    const l = load();
+    // Changes not allowed yet: Allow Changes stands where the write button would be, in the same card.
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan, result: null }, approval: "needed" }));
+    let card = one(l.panel, "ov-note-group");
+    assert.equal(buttonsNamed(card, "Write Texts to Project").length, 0);
+    assert.equal(buttonsNamed(card, "Allow Changes").length, 1);
+    // Read-only: nothing can be allowed, so no button, and the card says what to do by hand.
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan, result: null }, approval: "read_only" }));
+    card = one(l.panel, "ov-note-group");
+    assert.equal(buttonsNamed(card, "Write Texts to Project").length, 0);
+    assert.equal(buttonsNamed(card, "Allow Changes").length, 0);
+    assert.ok(card.textContent.includes("make this edit by hand"));
+    l.tab(state({ project: literalNotes() }, {}, { approval: "read_only" }));
+    assert.equal(buttonsNamed(one(l.panel, "ov-note-group"), "Fix Literal Text").length, 0, "a button that could only be refused is not drawn");
+    // Other kinds never get the fix button.
+    l.tab(state({ project: leftOutNotes(["package.nls.json"]) }));
+    assert.equal(buttonsNamed(l.panel, "Fix Literal Text").length, 0);
+  });
+
   it("says why the notes are absent on the tool's own folder: one neutral line and Choose Project, nothing otherwise", () => {
     const l = load();
     const chooseButtons = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Choose Project");
