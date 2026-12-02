@@ -476,7 +476,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd is None:
         print(f"{ENTRY}: unknown command {name!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
-    return run_command(cmd, rest)
+    # A command that lets an exception escape still tells the screens why (hub.causes); imported
+    # here so the usage text and menu stay free of the library.
+    from hub import causes  # noqa: PLC0415
+
+    return causes.guard(lambda: run_command(cmd, rest))
 
 
 if __name__ == "__main__":
