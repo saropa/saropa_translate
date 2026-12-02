@@ -382,14 +382,16 @@ def _go_ahead() -> GoAhead:
     return GoAhead.owner_run()
 
 
-def _backend(go: GoAhead, settings: engine_settings.EngineSettings):
+def _backend(go: GoAhead, settings: engine_settings.EngineSettings, root: Path | None = None):
     """The Ollama backend of a real run, built as ``translate.py run`` builds it (tests replace this)."""
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415 - real runs only
     from hub.engines.ollama import OllamaBackend, OllamaClient  # noqa: PLC0415 - real runs only
+    from hub.settings import paths  # noqa: PLC0415 - the hub folder rule
     from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
     return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
                          offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                         stall_seconds=float(settings.stall_seconds))
+                         stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(paths.hub_root(root)))
 
 
 def new_run_id() -> str:
@@ -421,7 +423,7 @@ def _run(args, root: Path) -> int:
     index = _by_id(found)
     run_id = new_run_id()
     try:
-        code = run_cli.run_models(plan, settings, _backend(go, settings), run_id)
+        code = run_cli.run_models(plan, settings, _backend(go, settings, root), run_id)
     except BackupError as exc:
         _common.err(t("engine.run.backup_error", error=str(exc)))
         return _common.USAGE

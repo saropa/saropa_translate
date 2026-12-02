@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import socket
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ from daemon import schema  # noqa: E402
 from hub import engines  # noqa: E402
 from hub.engines import base as eb  # noqa: E402
 from hub.engines import ollama  # noqa: E402
+from hub.engines.loaded_sizes import LoadedSizes  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.keystore.optin import CloudEngineRefused  # noqa: E402
@@ -271,6 +273,69 @@ class BackendTests(unittest.TestCase):
         unread = FakeResources(vram={"Fake GPU": (5 * GIB, 8 * GIB)})
         row = engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), unread)[0]
         self.assertNotIn("apps", row)
+
+    def measured_store(self):
+        """A size store in its own temp folder (never the real hub folder)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return LoadedSizes(folder.name)
+
+    @staticmethod
+    def entry(vram=3 * GIB, size=3 * GIB, digest="sha256:abc", ctx=2048):
+        """One /api/ps row."""
+        return {"name": MODEL, "size": size, "size_vram": vram, "digest": digest, "context_length": ctx}
+
+    def test_sizes_are_kept_per_build_and_context_and_only_when_full(self):
+        """Partial readings and other builds are never recorded; a re-pulled model starts unmeasured."""
+        sizes = self.measured_store()
+        sizes.record(MODEL, "sha256:abc", 2048, self.entry(vram=2 * GIB))
+        sizes.record(MODEL, "sha256:new", 2048, self.entry())
+        self.assertIsNone(sizes.get(MODEL, "sha256:abc", 2048))
+        sizes.record(MODEL, "sha256:abc", 2048, self.entry())
+        self.assertEqual(sizes.get(MODEL, "sha256:abc", 2048), 3 * GIB)
+        self.assertIsNone(sizes.get(MODEL, "sha256:abc", 4096))
+        self.assertIsNone(sizes.get(MODEL, "sha256:new", 2048))
+        sizes.path.write_text("not json", encoding="utf-8")
+        self.assertIsNone(sizes.get(MODEL, "sha256:abc", 2048))
+
+    def test_measured_size_is_the_need_plus_the_headroom(self):
+        """4 GiB free: refused by the 5 GiB file, admitted by a 3 GiB measurement; the margin stays."""
+        sizes = self.measured_store()
+        free = FakeResources(vram={"Fake GPU": (4 * GIB, 8 * GIB)})
+        sizes.record(MODEL, "sha256:abc", 2048, self.entry())
+        transport = FakeTransport(ps=[])
+        backend = self.backend(transport, free)
+        backend.sizes = sizes
+        # Not on the card before the load, fully there after it.
+        answers = iter([[], [self.entry()]])
+        backend.client.ps = lambda: next(answers)
+        self.assertEqual(backend.prepare(MODEL, 2048, "10m"), 2048)
+        tight = ollama.vram_refusal(MODEL, 5 * GIB, FakeResources(vram={"g": (3 * GIB, 8 * GIB)}).free_vram(), 3 * GIB)
+        self.assertEqual(tight.need_bytes, 3 * GIB + GIB // 2)
+
+    def test_measured_load_that_spills_drops_the_size_and_says_so(self):
+        """Partly on the CPU: refused, unloaded, the estimate again; twice and it is not re-measured."""
+        sizes = self.measured_store()
+        free = FakeResources(vram={"Fake GPU": (4 * GIB, 8 * GIB)})
+        for _round in range(2):
+            sizes.record(MODEL, "sha256:abc", 2048, self.entry())
+            backend = self.backend(FakeTransport(ps=[self.entry(vram=2 * GIB)]), free)
+            backend.sizes = sizes
+            with self.assertRaises(ollama.NotResident) as caught:
+                backend.prepare(MODEL, 2048, "10m")
+            self.assertEqual(caught.exception.facts(), {"measured_dropped": True})
+            self.assertIsNone(sizes.get(MODEL, "sha256:abc", 2048))
+        sizes.record(MODEL, "sha256:abc", 2048, self.entry())
+        self.assertIsNone(sizes.get(MODEL, "sha256:abc", 2048))
+
+    def test_status_measures_a_loaded_model_and_uses_the_figure(self):
+        """The read-only status records a fully loaded model; once unloaded, its figure is the need."""
+        from hub.cli import engines as engines_cli
+        sizes = self.measured_store()
+        free = FakeResources(vram={"Fake GPU": (GIB, 8 * GIB)})
+        engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[self.entry()])), free, sizes, 2048)
+        rows = engines_cli.load_memory(ollama.OllamaReader(transport=FakeTransport(ps=[])), free, sizes, 2048)
+        self.assertEqual(rows[0]["need_bytes"], 3 * GIB + GIB // 2)
 
     def test_out_of_memory_retries_once_at_half_context(self):
         """Plan 6.7: one retry with num_ctx halved; a second failure refuses."""

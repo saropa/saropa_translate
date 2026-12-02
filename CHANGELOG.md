@@ -44,6 +44,7 @@ Graphics memory warnings say which apps to close.
 
 ### Fixed
 
+- The graphics memory check uses the measured size of each model on the card, per context size, instead of an estimate from its file size, and returns to the estimate when a load does not fit.
 - The graphics memory warnings on Run > Translate name the apps to close and how much each holds, largest first, without Windows system processes, and say so when closing apps cannot free enough.
 
 ---

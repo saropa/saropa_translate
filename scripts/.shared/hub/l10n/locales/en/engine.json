@@ -21,6 +21,7 @@
   "engine.run.create_count": "  locale files to create: {count} (each only when its first translation passes the checks)",
   "engine.run.nothing": "Nothing to translate.",
   "engine.run.no_go": "Run refused: {error}",
+  "engine.run.measured_dropped": "The measured size of {model} did not hold for this load; the check uses the estimate again.",
   "engine.run.load_refused": "Model not loaded: {error}",
   "engine.run.backup_error": "No backup could be made, so nothing was written: {error}",
   "engine.run.item": "  {string} [{locale}]: {outcome} {detail}",

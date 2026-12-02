@@ -393,6 +393,15 @@ describe("translate screen: every warning has its fix", () => {
     assert.deepEqual([...card.win.warnings, ...fits.win.warnings].filter((w) => w.startsWith("missing-string")), []);
   });
 
+  it("a load that outgrew its measured size says once that the estimate is back", () => {
+    const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    const cause = { code: "not_resident", model: "m:1b", need: null, free: null, short: null, smaller: false, measuredDropped: true };
+    const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", causes: [cause] } });
+    assert.equal(l.panel.textContent.split("The measured memory size did not hold, so the memory check no longer uses it.").length, 2);
+    assert.match(l.panel.textContent, /Then press Translate 114 Texts\./);
+    assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string")), []);
+  });
+
   it("with translation off the headline is plain info, not a warning", () => {
     const l = show("translation_off");
     assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);

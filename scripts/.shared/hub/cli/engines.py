@@ -145,8 +145,9 @@ def _action_client():
     return OllamaClient(GoAhead.owner_run())
 
 
-def _backend_for(settings) -> Callable[[str], object]:
+def _backend_for(settings, root: Path) -> Callable[[str], object]:
     """Backend maker for a trial: the Ollama backend with the live VRAM check (tests pass a fake)."""
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import OllamaBackend  # noqa: PLC0415
 
     def make(_model: str):
@@ -154,7 +155,7 @@ def _backend_for(settings) -> Callable[[str], object]:
         client = _action_client()
         return OllamaBackend(client, resources=_resources(), think_off=settings.think_off,
                              offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                             stall_seconds=float(settings.stall_seconds))
+                             stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(root))
     return make
 
 
@@ -285,12 +286,13 @@ def _registry(args) -> tuple[list[dict], dict]:
 # ---- status ------------------------------------------------------------------------------
 
 
-def load_memory(reader, resources) -> list[dict]:
+def load_memory(reader, resources, sizes=None, num_ctx: int = 0) -> list[dict]:
     """Installed models a load would be refused for right now, with the refusal's code and numbers.
 
     Read only (two GETs and the graphics card query; nothing is loaded or run), so a screen can warn
     before the confirm click. The check at model load stays the gate. A model already fully on the
-    card is left out, as the gate skips it too.
+    card is left out, as the gate skips it too. With *sizes* (``LoadedSizes``) a model found loaded
+    is measured at its own context size, and the need at *num_ctx* uses the measured figure.
     """
     from hub.engines.ollama import (  # noqa: PLC0415
         NotEnoughVram,
@@ -306,6 +308,12 @@ def load_memory(reader, resources) -> list[dict]:
     except (OllamaError, OllamaUnavailable):
         # No answer means nothing is known: no warning is invented, and the gate still decides.
         return []
+    digests = {m.get("name") or m.get("model"): m.get("digest") for m in installed}
+    if sizes is not None:
+        # Read only: what is already loaded says what it holds. Ollama names the context size it used.
+        for entry in loaded:
+            tag = entry.get("name") or entry.get("model")
+            sizes.record(tag, digests.get(tag), entry.get("context_length"), entry)
     readings = resources.free_vram()
     rows = []
     # Read at most once, and only when some model is short: it lists every process.
@@ -314,7 +322,8 @@ def load_memory(reader, resources) -> list[dict]:
         tag, size = model.get("name") or model.get("model"), model.get("size")
         if not tag or not isinstance(size, int) or fully_resident(loaded, tag):
             continue
-        refused = vram_refusal(tag, size, readings)
+        measured = sizes.get(tag, model.get("digest"), num_ctx) if sizes is not None else None
+        refused = vram_refusal(tag, size, readings, measured)
         if isinstance(refused, NotEnoughVram):
             if not apps:
                 apps.append(read_gpu_apps(resources))
@@ -326,6 +335,8 @@ def load_memory(reader, resources) -> list[dict]:
 
 def gather_status(args, root: Path) -> dict:
     """Everything ``status`` reads, then ``upgrade.build_status``; also logs the check."""
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
+
     models, meta = _registry(args)
     now = _now()
     resources = _resources()
@@ -354,7 +365,8 @@ def gather_status(args, root: Path) -> dict:
     # The page's commands, licenses, measured numbers and engine rows (owner rulings; hub.engines.commands).
     commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
     # Free graphics memory against each installed model, only while the server can say what it holds.
-    status["memory"] = load_memory(_read_client(), resources) if local.state == upgrade.RUNNING else []
+    status["memory"] = (load_memory(_read_client(), resources, LoadedSizes(root), engine_settings.load(root).num_ctx)
+                        if local.state == upgrade.RUNNING else [])
     # The program-folder card (Setup > Engines): whether a move can be offered here and whether one stopped part way.
     # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
     status["program_move"] = {"windows": _platform() == commands.WINDOWS,
@@ -506,7 +518,7 @@ def _trial(args, root: Path) -> int:
     from hub.engines.ollama import LoadRefused, ModelNotPulled, OllamaError, OllamaUnavailable  # noqa: PLC0415
 
     try:
-        record = actions.run_trial(old, new, backend_for=_backend_for(settings), settings=settings, pairs=pairs,
+        record = actions.run_trial(old, new, backend_for=_backend_for(settings, root), settings=settings, pairs=pairs,
                                    now=_now())
     except ModelNotPulled as exc:
         # The trial compares the current default (old) with the model being tried (new). Name which of

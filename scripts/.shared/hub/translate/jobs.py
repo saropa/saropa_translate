@@ -64,15 +64,17 @@ def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings, *, ag
 
     *agent_level* is the agents.access level for an agent job (D36, WS25).
     """
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415 - owner's PC only
     from hub.engines.ollama import (  # noqa: PLC0415 - owner's PC only
         OllamaBackend,
         OllamaClient,
     )
     from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
+    from hub.settings import paths  # noqa: PLC0415 - the hub folder rule
     client = OllamaClient(GoAhead.owner_job(job, agent_level=agent_level), port=settings.port, timeout=float(settings.timeout_seconds))
     return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
                          offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                         stall_seconds=float(settings.stall_seconds))
+                         stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(paths.hub_root()))
 
 
 @dataclass

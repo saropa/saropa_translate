@@ -88,6 +88,8 @@ export interface CauseView {
   appsEnough?: boolean;
   /** A newer reading than the refusal found room for the model. */
   fits?: boolean;
+  /** The model's measured size did not hold for this load, so the check asks for the estimate again. */
+  measuredDropped?: boolean;
 }
 
 /** How a run of this tab ended, as the result card shows it. */
@@ -422,6 +424,7 @@ function causeViews(ctx: TabContext, refusals: readonly Refusal[]): CauseView[] 
       smaller: own !== null && installed.some((m) => m.size_gb !== null && m.size_gb < own),
       ...(r.apps ? { apps: r.apps.map((a) => ({ name: a.name, mb: Math.round(a.bytes / 1024 ** 2) })),
         appsEnough: r.appsEnough } : {}),
+      ...(r.measuredDropped ? { measuredDropped: true } : {}),
     };
   });
 }

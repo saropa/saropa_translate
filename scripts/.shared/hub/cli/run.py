@@ -207,7 +207,7 @@ def run(args) -> int:
     except NoGoAhead as exc:
         _common.err(t("engine.run.no_go", error=str(exc)))
         return EXIT_USAGE
-    code = _dispatch(plan, settings, go)
+    code = _dispatch(plan, settings, go, root)
     # Every translation run leaves a progress point, a stopped one included.
     record_run(root, plan.project)
     return code
@@ -220,8 +220,10 @@ def record_run(root: Path, project: ProjectRef) -> None:
         _common.err(t("cli.progress.not_recorded", project=project.name, detail=problem))
 
 
-def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead) -> int:
+def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead,
+              root: Path | None = None) -> int:
     """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only."""
+    from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import (  # noqa: PLC0415
         OllamaBackend,
         OllamaClient,
@@ -230,7 +232,8 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
     backend = OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                            stall_seconds=float(settings.stall_seconds))
+                            stall_seconds=float(settings.stall_seconds),
+                            sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
     return run_models(plan, settings, backend, new_run_id())
 
 
@@ -279,6 +282,10 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             _common.err(t("engine.run.load_refused", error=str(exc)))
             code = EXIT_STOPPED
             continue
+        # A load that succeeded only after dropping a measured size is still said.
+        for tag in getattr(backend, "dropped", []):
+            _say(t("engine.run.measured_dropped", model=tag))
+        getattr(backend, "dropped", []).clear()
         if loaded.stepped_down:
             _say(t("engine.run.step_down", model=model, smaller=loaded.model))
         items = [loading.retarget(i, loaded, settings, project_modes) for i in plan.items
