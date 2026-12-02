@@ -36,7 +36,8 @@ class StoreCacheTests(unittest.TestCase):
 
     def counting(self):
         """Patch the file reader with a call counter."""
-        return mock.patch.object(_jsonl, "read_records", wraps=_jsonl.read_records)
+        # _read_bytes is the one place a store file is read.
+        return mock.patch.object(_jsonl, "_read_bytes", wraps=_jsonl._read_bytes)
 
     def test_many_queries_read_once(self):
         """The gate asks per string; the file is read once per store, not once per question."""
