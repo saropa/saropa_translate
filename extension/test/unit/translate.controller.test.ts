@@ -425,6 +425,26 @@ describe("translate tab runs", () => {
     assert.deepEqual([r.state().run.limit, r.state().run.picked], [null, 0]);
   });
 
+  // The owner's report: the cause was only in the log, in bytes, and the failure showed no fix.
+  it("a refused model load reaches the result card in GB and MB, said once, and keeps the small batch", async () => {
+    const r = await rig();
+    await r.op("runLimit", { value: "2" });
+    await r.op("translate");
+    await r.confirm();
+    const call = r.spawn.last;
+    call.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504, card: "NVIDIA GeForce RTX 3070" })}\nModel not loaded: x\n`);
+    call.child.close(1);
+    await flush(60);
+    const result = r.state().result!;
+    assert.deepEqual(result.causes, [{ code: "vram", model: "qwen3:8b", need: "6.60", free: "6.55", short: 56, smaller: false }]);
+    assert.equal(result.phase, "failed");
+    // The card is the one place the ending is said: the run bar steps aside once the run ends.
+    assert.match(JSON.stringify(r.posted), /"inTab":true/);
+    // Nothing ran, so the retry after the fix is the same small batch.
+    assert.equal(r.state().run.limit, 2);
+  });
+
   it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
     const r = await rig();
     for (const value of ["0", "-3", "1.5", "abc", ""]) {

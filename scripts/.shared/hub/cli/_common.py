@@ -29,6 +29,8 @@ PROGRESS_ENV = "SAROPA_PROGRESS"
 PROGRESS_MODE = "json"
 PROGRESS_PREFIX = "saropa-progress: "
 PROGRESS_VERSION = 1
+# A refused model load, as data (same contract and switch as progress lines).
+REFUSAL_PREFIX = "saropa-refusal: "
 
 # The extension's click signal (owner ruling O1): a click on an inline confirm
 # button counts as the typed "yes". The extension sets it only for a child that
@@ -119,6 +121,25 @@ def err(message: str) -> None:
 def print_json(data: object) -> None:
     """JSON to stdout, UTF-8, two-space indent (the form tests snapshot)."""
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def refusal(code: str, model: str, facts: dict) -> None:
+    """One refused-load line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
+
+    A screen words the cause and its fix from these fields; the English error line stays for the console.
+    """
+    # A person at a console reads the plain error line; the machine line would only be noise there.
+    if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
+        return
+    record = {"v": PROGRESS_VERSION, "code": code, "model": model, **facts}
+    # ASCII escapes and one write call, for the same reasons as a progress line.
+    line = REFUSAL_PREFIX + json.dumps(record, ensure_ascii=True, separators=(",", ":"))
+    try:
+        sys.stderr.write(line + "\n")  # l10n-ignore: machine output (JSON)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        # The reader went away: the report never fails the run.
+        pass
 
 
 def progress(label: str, done: int | None = None, total: int | None = None, item: str | None = None,

@@ -97,6 +97,50 @@ export function percentOf(event: { done?: number; total?: number }): number | un
   return Math.min(100, Math.floor((event.done / event.total) * 100));
 }
 
+/** The marker of a refused model load (contract C-A, "Refused model load"). */
+export const REFUSAL_PREFIX = "saropa-refusal:";
+/** The refusal codes a screen has words for. */
+const REFUSAL_CODES = ["vram", "vram_unknown", "not_pulled", "not_resident", "load_failed"] as const;
+
+/** Why one model was not loaded, as the tool reported it. */
+export interface Refusal {
+  code: (typeof REFUSAL_CODES)[number];
+  model: string;
+  /** Model plus spare, and what the card had free; only for "vram". */
+  needBytes?: number;
+  freeBytes?: number;
+}
+
+/** Parse one line; null when it is not a refusal line this reader has words for. */
+export function parseRefusalLine(line: string): Refusal | null {
+  const trimmed = line.replace(/\r$/, "").trimStart();
+  if (!trimmed.startsWith(REFUSAL_PREFIX)) {
+    return null;
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(trimmed.slice(REFUSAL_PREFIX.length));
+  } catch {
+    // A damaged line is dropped; the plain error line and the log still say it.
+    return null;
+  }
+  const d = (doc && typeof doc === "object" ? doc : {}) as Record<string, unknown>;
+  const code = REFUSAL_CODES.find((c) => c === d.code);
+  const model = text(d.model);
+  // A newer protocol or an unknown code is not guessed at, and a cause with no model says nothing.
+  if (d.v !== PROGRESS_VERSION || !code || !model) {
+    return null;
+  }
+  const refusal: Refusal = { code, model };
+  const needBytes = count(d.need_bytes);
+  const freeBytes = count(d.free_bytes);
+  if (needBytes !== undefined && freeBytes !== undefined) {
+    refusal.needBytes = needBytes;
+    refusal.freeBytes = freeBytes;
+  }
+  return refusal;
+}
+
 /**
  * Splits a stream of chunks into whole lines. Chunks from a pipe end anywhere, so a progress line can
  * arrive in two pieces; only complete lines are handed on, and the rest waits for the next chunk.
@@ -137,6 +181,7 @@ export class LineSplitter {
 export class ProgressStream {
   private readonly splitter: LineSplitter;
   private readonly other: string[] = [];
+  private readonly refused: Refusal[] = [];
   /** The newest progress event, for a screen that opens while the run is under way. */
   latest: ProgressEvent | null = null;
 
@@ -159,7 +204,18 @@ export class ProgressStream {
     return this.other.slice();
   }
 
+  /** The refused model loads the child reported, in order. */
+  refusals(): Refusal[] {
+    return this.refused.slice();
+  }
+
   private line(line: string): void {
+    const refusal = parseRefusalLine(line);
+    // Data for the screen, so it never becomes the one-line failure reason.
+    if (refusal) {
+      this.refused.push(refusal);
+      return;
+    }
     const event = parseProgressLine(line);
     if (event) {
       this.latest = event;

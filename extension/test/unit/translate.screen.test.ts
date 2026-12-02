@@ -325,7 +325,32 @@ describe("translate screen: every warning has its fix", () => {
     assert.match(bare.panel.textContent, /Press the button again to finish/);
     const logged = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x" } });
     assert.doesNotMatch(logged.panel.textContent, /Press the button again to finish/);
+    assert.match(logged.panel.textContent, /Read the log, then press the button again\./);
     assert.ok(button(logged.panel, "Open Log"));
+  });
+
+  it("a model short of graphics memory is named once, in GB, with the MB to free and the button to press", () => {
+    const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    const cause = { code: "vram", model: "qwen3.5:9b", need: "6.60", free: "6.55", short: 56, smaller: true };
+    const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x", causes: [cause] } });
+    assert.match(l.panel.textContent, /qwen3\.5:9b was not loaded: it needs 6\.60 GB of free graphics memory, and 6\.55 GB is free\./);
+    assert.match(l.panel.textContent, /Free 56 MB or more: close apps that use the graphics card, such as browsers\. Then press Translate 114 Texts\./);
+    assert.match(l.panel.textContent, /Or choose a smaller model under Model for this run\./);
+    assert.equal(l.panel.textContent.split("qwen3.5:9b").length - 1, 1);
+    assert.doesNotMatch(l.panel.textContent, /Press the button again/);
+    assert.ok(button(l.panel, "Open Log"));
+    assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string")), []);
+  });
+
+  it("every other refusal has words and a fix; a missing download offers Open Engines", () => {
+    const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    for (const code of ["vram_unknown", "not_pulled", "not_resident", "load_failed"]) {
+      const cause = { code, model: "m:1b", need: null, free: null, short: null, smaller: false };
+      const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", causes: [cause] } });
+      assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string")), [], code);
+      assert.match(l.panel.textContent, /Then press Translate 114 Texts\./, code);
+      assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, code === "not_pulled" ? 1 : 0, code);
+    }
   });
 
   it("with translation off the headline is plain info, not a warning", () => {

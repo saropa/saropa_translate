@@ -44,6 +44,7 @@ The sidebar sections now have their own icons.
 
 ### Fixed
 
+- A translation run that could not load its model now says why on Run > Translate, with sizes in GB, the MB short and what to do, instead of only "The run did not finish"; the failure is said once and a retry keeps the chosen small batch.
 - The Setup, Audit and Run sidebar views each declare an icon, so a view moved out of the Saropa Translate container keeps a recognizable one and VS Code no longer reports a missing property.
 
 ---

@@ -271,7 +271,12 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         try:
             loaded = loading.prepare(backend, model, settings)
         except loading.NoModelLoaded as exc:
-            _common.err(t("engine.run.load_refused", model=model, error=str(exc)))
+            # The screens get each refused model's cause as data, ahead of the console's sentence.
+            for (tag, _reason), error in zip(exc.tried, exc.errors):
+                _common.refusal(getattr(error, "code", "load_failed"), tag,
+                                error.facts() if hasattr(error, "facts") else {})
+            # Only the reasons: each already names its model.
+            _common.err(t("engine.run.load_refused", error=str(exc)))
             code = EXIT_STOPPED
             continue
         if loaded.stepped_down:

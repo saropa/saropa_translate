@@ -33,6 +33,24 @@ prefix on stderr are ordinary text. The final result is the JSON document on std
 No time or time estimate is ever sent. `done` and `total` count the current step; a new `step` may
 restart them. There is no "finished" line: the process exit ends progress.
 
+## Refused model load
+
+Written by `run` and `redo run` when a model is not loaded, one line per model tried:
+
+```
+saropa-refusal: {"v":1,"code":"vram","model":"qwen3.5:9b","need_bytes":7087696462,"free_bytes":7029653504,"card":"NVIDIA GeForce RTX 3070"}
+```
+
+| `code` | Meaning | Extra fields |
+|---|---|---|
+| `vram` | Too little free graphics memory | `need_bytes` (model plus spare), `free_bytes`, `card` |
+| `vram_unknown` | Free graphics memory could not be read | none |
+| `not_pulled` | The model is not downloaded | none |
+| `not_resident` | Loaded partly on the CPU, then unloaded | none |
+| `load_failed` | Ollama could not load it | none |
+
+A reader ignores codes it does not know. Helper: `hub.cli._common.refusal(code, model, facts)`.
+
 ## Step ids
 
 | Command | Steps, in order |
