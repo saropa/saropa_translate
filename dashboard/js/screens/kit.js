@@ -1867,6 +1867,8 @@
     setBusy: setBusy, clearBusy: clearBusy,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections,
+    // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
+    foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,

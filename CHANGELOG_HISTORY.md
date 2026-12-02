@@ -2,6 +2,49 @@ For the latest changes see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 
+## [0.2.2] - 2026-11-30
+
+This release makes the extension start again after 0.2.1 and fixes text counting on a fresh setup, the Flutter text list for apps that keep their files in lib/l10n, and failed checks that filled the Reports tab. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-2)
+
+### Fixed
+
+- Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
+  folder (`out/src/siblings`) was left out of the install file. Packaging now also checks that every
+  module the code loads is in the install file, and starts the built install file once in a separate
+  VS Code window with its own profile, refusing it when it does not activate or a tab does not open.
+- Fixed Run > Translate saying "The texts to translate could not be counted" on a fresh setup with no
+  model chosen. The texts are counted, the engine checklist says "No model is chosen", and its button
+  Choose a Model opens Setup > Engines.
+- Fixed the Flutter text list on Run > Translate, and `manifest` ("no app_*.arb files with strings in
+  l10n"), failing for a Flutter app whose `l10n.yaml` names `arb-dir: lib/l10n`: the folder and
+  English file now come from `l10n.yaml`. Without `--arb-dir` and `--template`, `manifest` reads them
+  from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
+- Fixed a failing check running again on every tab switch and writing a new log into the project's
+  `reports` folder each time, filling Audit > Reports. A check now reruns only when one of its own
+  files changes, on Refresh, or a few minutes after it failed, and the same failure keeps one log.
+- Fixed Setup > Settings telling an installed copy to run `python scripts/translate.py models table`,
+  a path it does not have. "No model selected" now has a Choose a Model button that opens Setup >
+  Engines.
+- Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names
+  `translate.py models choose <model> --version <tag>`.
+- Fixed `qwen_status` stopping with UnicodeEncodeError when its output is piped on Windows.
+
+### Updated
+
+- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
+  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
+  A real run still refuses. The MCP `estimate_run` tool gives the same count.
+
+### Internal
+
+- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
+  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
+  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
+  refused when it does not activate, a command it lists is not registered, or a screen tab does not
+  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
+
+---
+
 ## [0.2.1] - 2026-11-30
 
 The first Marketplace release: a user README with screenshots, Allow Changes before any write, model license reading, clearer unused-text lists, more accurate project settings notes, findings with their file and line, and a rating request. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-1)

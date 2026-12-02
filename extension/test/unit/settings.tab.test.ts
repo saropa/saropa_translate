@@ -534,7 +534,7 @@ describe("settings controller", () => {
 // ---- the screen --------------------------------------------------------------------
 
 /** Load the real screen scripts, send init and one settings state. */
-function screen(state: unknown, frame: Record<string, unknown> = {}) {
+function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}) {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -551,7 +551,8 @@ function screen(state: unknown, frame: Record<string, unknown> = {}) {
   const strings = Object.assign({}, ...["kit", "settings"].map((a) =>
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  send({ type: "init", section: "setup", active: "settings", strings, features: {}, dev: true,
+  // folds: the open, closed and ticked choices the extension kept from an earlier visit.
+  send({ type: "init", section: "setup", active: "settings", strings, features: {}, dev: true, folds,
     tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [], ...frame } });
   if (state) {
@@ -1428,6 +1429,54 @@ describe("settings screen: search, Needs attention, (i) and switches", () => {
     assert.equal(visible(nothingLine(l)), false);
   });
 
+  const onlyBoxOf = (l: ReturnType<typeof screen>) =>
+    l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-only-box"))[0];
+  /** What the screen asked the extension to keep for the box, in order. */
+  const keptTicks = (l: ReturnType<typeof screen>) =>
+    l.posted.filter((m) => m.type === "fold" && m.id === "settings:only_attention").map((m) => m.open);
+  const KEPT = { "settings:only_attention": true };
+
+  it("the Needs attention tick is handed to the extension to keep, on and off", () => {
+    const l = screen(rig().state());
+    assert.equal(Boolean(onlyBoxOf(l).checked), false);
+    // Drawing alone is not a choice.
+    assert.deepEqual(keptTicks(l), []);
+    attention(l, true);
+    attention(l, false);
+    assert.deepEqual(keptTicks(l), [true, false]);
+  });
+
+  it("a kept tick comes back ticked and filtering, and clearing it shows everything again", () => {
+    const plain = screen(rig().state());
+    const l = screen(rig().state(), {}, KEPT);
+    assert.equal(onlyBoxOf(l).checked, true);
+    const ids = shownIds(l);
+    assert.ok(ids.includes("setup") && !ids.includes("pc") && !ids.includes("history"), ids.join(","));
+    assert.equal(visible(nothingLine(l)), false);
+    attention(l, false);
+    assert.deepEqual(shownIds(l), shownIds(plain));
+    assert.deepEqual(keptTicks(l), [false]);
+  });
+
+  it("a kept tick says it is still checking before statuses arrive, then that nothing needs attention", () => {
+    const early = rig({ results: { settings: undefined, pc: undefined } }).state();
+    const l = screen(early, {}, KEPT);
+    assert.equal(onlyBoxOf(l).checked, true);
+    assert.equal(shownIds(l).length, 0, shownIds(l).join(","));
+    assert.equal(visible(nothingLine(l)), true);
+    assert.ok(nothingLine(l).textContent.includes("Still checking."), nothingLine(l).textContent);
+    // The checks come back with every status fine.
+    const done = rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state();
+    for (const group of done.settings.catalog) {
+      group.level = "ok";
+      group.reasons = [];
+      for (const row of group.rows) { delete row.override; delete row.env; delete row.outcome; }
+    }
+    l.send({ type: "tab", tab: "settings", version: 2, state: done });
+    assert.equal(shownIds(l).length, 0, shownIds(l).join(","));
+    assert.ok(nothingLine(l).textContent.includes("Nothing needs attention."), nothingLine(l).textContent);
+  });
+
   it("search shows only matching rows, opens their group and hides the rest", () => {
     const l = screen(rig().state());
     type(l, "mains power");
@@ -2079,5 +2128,176 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(controller.anchor!("oneClick", "approval", rig().ctx), "approval");
     assert.equal(controller.anchor!("approve", { name: "old_site", open: true }, rig().ctx), "approval");
     assert.equal(controller.anchor!("oneClick", "approval:old_site", rig().ctx), "approval:old_site");
+  });
+});
+
+// Review of the "Needs attention" box: nothing the person is acting on may be filtered or folded away.
+describe("settings screen: Needs attention keeps results, runs and questions in view", () => {
+  type Screen = ReturnType<typeof screen>;
+  /** Shown, with no fold above it closed: what a person can actually see. */
+  const seen = (e: FakeElement) => {
+    for (let at: FakeElement | null = e; at; at = at.parentNode) {
+      if (at.hidden || (at !== e && at.tagName === "details" && !at.hasAttribute("open"))) { return false; }
+    }
+    return true;
+  };
+  /** Tick or clear the "Needs attention" box, as a person does. */
+  const attention = (l: Screen, on: boolean) => {
+    const box = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-only-box"))[0];
+    box.checked = on;
+    box.dispatch("change");
+  };
+  /** Type into the search box. */
+  const type = (l: Screen, text: string) => {
+    const box = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-search"))[0];
+    box.value = text;
+    box.dispatch("input");
+  };
+  const section = (l: Screen, id: string) => l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === id)[0];
+  const appwide = (l: Screen) => l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
+  const head = (node: FakeElement) => node.findAll((e) => e.tagName === "summary")[0];
+  const row = (l: Screen, id: string) => l.root.findAll((e) => e.getAttribute("data-row") === id)[0];
+  /** The state with every catalog group fine, so only what a test sets up wants attention. */
+  const calm = (state: Any) => {
+    for (const group of state.settings.catalog) {
+      group.level = "ok";
+      group.reasons = [];
+      for (const r of group.rows) { delete r.override; delete r.env; delete r.outcome; }
+    }
+    return state;
+  };
+  const noSetup = () => good("pc", { ...pcData(), setup: [] });
+  /** A copy of a state, to change as the next check would. */
+  const copy = (state: unknown): Any => JSON.parse(JSON.stringify(state));
+  /** Send the next tab state. */
+  const next = (l: Screen, state: unknown, version: number) => l.send({ type: "tab", tab: "settings", version, state });
+
+  it("a row saved with the box ticked stays, with Saved, until the box is ticked again", () => {
+    const state = calm(rig({ results: { pc: noSetup() } }).state());
+    const group = state.settings.catalog.find((g: Any) => g.rows.some((r: Any) => r.id === "B29"));
+    const target = group.rows.find((r: Any) => r.id === "B29");
+    group.level = "attention";
+    target.override = { name: "X", fix: null };
+    const l = screen(state);
+    attention(l, true);
+    row(l, "B29").findAll((e) => e.getAttribute("role") === "switch")[0].fire("click");
+    const after = copy(state);
+    const fixed = after.settings.catalog.find((g: Any) => g.id === group.id);
+    fixed.level = "ok";
+    const saved = fixed.rows.find((r: Any) => r.id === "B29");
+    delete saved.override;
+    saved.outcome = { phase: "saved", level: "ok", line: "Saved.", logRef: null };
+    next(l, after, 2);
+    assert.ok(seen(row(l, "B29")));
+    assert.ok(row(l, "B29").textContent.includes("Saved."));
+    attention(l, false);
+    attention(l, true);
+    assert.equal(seen(row(l, "B29")), false);
+  });
+
+  it("adding the first language keeps the languages list in view", () => {
+    const state = calm(rig({ results: { pc: noSetup() } }).state());
+    const group = state.settings.catalog.find((g: Any) => g.id === "languages");
+    group.level = "attention";
+    group.reasons = ["no_language"];
+    state.settings.groups.languages.selected = [];
+    const l = screen(state);
+    attention(l, true);
+    const add = () => l.root.findAll((e) => e.getAttribute("data-focus") === "lang-add")[0];
+    add().value = "de";
+    add().fire("change");
+    const after = copy(state);
+    const done = after.settings.catalog.find((g: Any) => g.id === "languages");
+    done.level = "ok";
+    done.reasons = [];
+    after.settings.groups.languages.selected = ["de"];
+    after.notice = "Saved.";
+    next(l, after, 2);
+    assert.ok(seen(add()));
+  });
+
+  it("Start Background Helper and Allow Changes keep their part in view once it is fine", () => {
+    const stoppedPc = good("pc", { ...pcData(), setup: [], helper: { running: false, status: null } });
+    const state = calm(rig({ dev: true, project: OLD_SITE, results: { pc: stoppedPc } }).state());
+    const l = screen(state);
+    attention(l, true);
+    l.buttons("Start Background Helper")[0].fire("click");
+    section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes")[0].fire("click");
+    const after = copy(state);
+    after.dev.helper.running = true;
+    after.settings.project.level = "ok";
+    after.settings.project.reasons = [];
+    after.settings.project.approval.allowed = true;
+    next(l, after, 2);
+    assert.ok(section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Stop Allowing Changes").some(seen));
+    assert.ok(l.buttons("Stop Background Helper").some(seen), "the helper's new state is in view");
+  });
+
+  it("a run bar with Stop is never filtered, searched or folded away", () => {
+    const l = screen(calm(rig({ results: { pc: noSetup() } }).state()));
+    attention(l, true);
+    const slot = () => l.root.findAll((e) => e.classList.contains("run-slot") && e.getAttribute("data-anchor") === "speed")[0];
+    assert.equal(seen(slot()), false);
+    const run = { id: "r1", tab: "settings", anchor: "speed", phase: "running", label: "Testing drive speed",
+      startedAt: "2026-11-30T18:00:00Z" };
+    l.send({ type: "frame", frame: { project: null, checkedAt: null, rechecking: null, run, tabs: [] } });
+    const bar = () => l.root.findAll((e) => e.classList.contains("run-bar"))[0];
+    assert.ok(slot().contains(bar()));
+    assert.ok(seen(bar()));
+    type(l, "zzzz nothing");
+    assert.ok(seen(bar()));
+    // Clearing both puts the folds back, but not over the running bar.
+    type(l, "");
+    attention(l, false);
+    assert.ok(seen(bar()));
+  });
+
+  it("clearing the box or the search with a question open leaves the question in view", () => {
+    const state = { ...rig().state(), confirm: { id: "c1", text: "Sure?", action: "Turn On" }, confirmAt: "notifications",
+      confirmItem: null };
+    const l = screen(state);
+    const bar = () => l.root.findAll((e) => e.classList.contains("kit-confirm"))[0];
+    attention(l, true);
+    attention(l, false);
+    assert.ok(seen(bar()));
+    type(l, "zzzz nothing");
+    type(l, "");
+    assert.ok(seen(bar()));
+  });
+
+  it("a section the person closes stays closed on a redraw, and opens again when the filter changes", () => {
+    const state = rig().state();
+    const l = screen(state);
+    attention(l, true);
+    head(section(l, "setup")).fire("click");
+    next(l, state, 2);
+    assert.equal(section(l, "setup").hasAttribute("open"), false);
+    head(appwide(l)).fire("click");
+    next(l, state, 3);
+    assert.equal(appwide(l).hasAttribute("open"), false);
+    type(l, "e");
+    assert.ok(appwide(l).hasAttribute("open"));
+    assert.ok(section(l, "setup").hasAttribute("open"));
+  });
+
+  it("a failed settings check is not counted as a section holding a fix", () => {
+    const failed = { kind: "settings" as const, at: "a", ok: false, data: null,
+      lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" } } as Any;
+    const onlyFailed = screen(rig({ results: { settings: failed, pc: noSetup() } }).state());
+    const words = head(appwide(onlyFailed)).textContent;
+    assert.ok(words.includes("This check failed. See the card at the top."), words);
+    assert.doesNotMatch(words, /Open this/);
+    // With setup items open too, only the section that holds a fix is counted.
+    const both = screen(rig({ results: { settings: failed } }).state());
+    assert.match(head(appwide(both)).textContent, /1 section needs attention/);
+  });
+
+  it("a PC check with no setup list says it is unreadable, with Re-check, not Checking for good", () => {
+    const l = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: null }) } }).state());
+    const setup = section(l, "setup");
+    assert.ok(setup.classList.contains("level-attention"), setup.className);
+    assert.ok(setup.textContent.includes("Use Re-check inside."));
+    setup.findAll((e) => e.tagName === "button" && e.textContent === "Re-check")[0].dispatch("click");
+    assert.equal(l.posted.filter((m) => m.type === "op").at(-1).op, "recheck");
   });
 });
