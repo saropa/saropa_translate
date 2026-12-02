@@ -61,6 +61,7 @@ The sidebar sections now have their own icons.
 ### Internal
 
 - The hub write-path source scan now lists the Ollama program-folder move and the old Ollama settings repair as non-catalog writers, so the release test run no longer fails on them.
+- The manifest-text escaping test no longer raises a Python SyntaxWarning for an invalid escape sequence; the text it feeds in is unchanged.
 
 ---
 

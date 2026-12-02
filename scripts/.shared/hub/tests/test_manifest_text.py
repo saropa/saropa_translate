@@ -288,7 +288,9 @@ class RealShapeTests(_Case):
     def test_any_json_escaping_is_found(self):
         """Uppercase hex, an escaped slash and \u0027 are the same string as the plain text and are fixed."""
         self.write('    "commands": [\n'
-                   '      { "command": "d.a", "title": "Caf\u00C9 \/ it\u0027s on" }\n    ]')
+                   '      { "command": "d.a", "title": "Caf\u00C9 \\/ it\u0027s on" }\n    ]')
+        # The slash escape above is doubled so the JSON file receives backslash-slash without Python warning about
+        # an invalid escape sequence. Python decodes the two Unicode escapes itself, so the file holds those raw.
         doc = self.fix_and_check()
         self.assertEqual((len(doc["keys"]), doc["skipped"]), (1, []))
         self.assertEqual(doc["keys"][0]["text"], "Caf\u00c9 / it's on")
