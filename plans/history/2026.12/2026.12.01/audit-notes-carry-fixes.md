@@ -160,3 +160,11 @@ Checks per applied copy: both files parse, every `%key%` reference resolves, eve
 - The card drops the plan on either refusal (and never sends `--apply` for a plan without a digest); its one button then reads Preview Again, beside the tool's sentence in the same card.
 - Long lines (over `manifest_text.LONG_LINE_LIMIT`, 160) appear in `changes` as fragments: each changed text with `FRAGMENT_CONTEXT` (24) characters around it, an ellipsis at each cut. Screens draw `before` and `after` as given; the limit lives only in the tool.
 - Tests: `test_manifest_text_hardening.py` (11, new), `test_manifest_text.py` adjusted to pass a digest; extension `overview.controller` and `overview.screen` tests extended. No translation, model or Ollama call.
+
+## Follow-up 5: full text on request, fallback cut tests, HEAD test file check
+
+- A change the preview cut (a minified line, or a text over `LONG_LINE_LIMIT`) now carries `full_before` and `full_after` beside the cut `before` and `after`, built by the same `fragment_pair` with `clip=False` (one rule, no second limit). A change nothing was cut from carries neither key.
+- The Fix Literal Text card shows a Show full text button in the row of each cut change; it swaps the complete text in place of the cut text (Hide full text swaps back), with no pop-up and no tooltip. The open rows survive a redraw.
+- Defect found and fixed by the new fallback tests: a clipped fragment on a line that continues ended in two ellipses; it now ends in one.
+- Tests: `test_manifest_text_hardening.py` gained 10 (the prefix/suffix cut for differing token counts, a change outside the strings, empty, identical, one ellipsis, very long, unclipped, full keys in the plan, no extra keys when nothing is cut, digest unchanged), 21 in all; `overview.screen.test.ts` gained 1.
+- The committed `test_manifest_text.py` was checked from a plain temporary checkout of HEAD: one `RealShapeTests` class, its 6 tests present, 19 tests green; no change was needed.

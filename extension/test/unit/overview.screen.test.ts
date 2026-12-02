@@ -436,6 +436,29 @@ describe("overview screen", () => {
     assert.ok(text.includes('"title":"%command.open%"'));
   });
 
+  it("a cut change has Show full text in its own row, which swaps in the complete text inline and back", () => {
+    const l = load();
+    const full = "Long text " + "w".repeat(400);
+    const cut = { digest: "d1", written: [], refused: [], skipped: [], keys: [plan.keys[0]],
+      changes: [{ file: "package.json", line: 1, before: "…" + "x".repeat(20) + "…", after: "…%command.open%…",
+        full_before: '"title": "' + full + '"', full_after: '"title": "%command.open%"' },
+      // A change nothing was cut from has no control and nothing extra.
+      { file: "package.nls.json", line: 2, before: "", after: '"command.open": "Open"' }] };
+    l.tab(state({ project: literalNotes() }, {}, { manifestText: { plan: cut, result: null } }));
+    let card = one(l.panel, "ov-note-group");
+    assert.equal(buttonsNamed(card, "Show full text").length, 1, "only the cut change offers it");
+    assert.ok(!card.textContent.includes(full), "the complete text is not drawn until asked for");
+    buttonsNamed(card, "Show full text")[0].click();
+    card = one(l.panel, "ov-note-group");
+    assert.ok(card.textContent.includes(full), "the complete replaced text is shown in the card");
+    assert.ok(!card.textContent.includes("x".repeat(20)), "the cut text gives way to it, not repeated beside it");
+    assert.equal(buttonsNamed(card, "Show full text").length, 0);
+    buttonsNamed(card, "Hide full text")[0].click();
+    card = one(l.panel, "ov-note-group");
+    assert.ok(!card.textContent.includes(full));
+    assert.equal(buttonsNamed(card, "Show full text").length, 1);
+  });
+
   it("the literal-text card never holds a warning without its fix: Allow Changes when held, a plain sentence when read-only", () => {
     const l = load();
     // Changes not allowed yet: Allow Changes stands where the write button would be, in the same card.

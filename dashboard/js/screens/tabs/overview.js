@@ -663,12 +663,35 @@
     });
   }
 
-  /** One changed line of the fix: the file and line, then the line before (struck out) and after, as the tool computed them. */
+  /** The changed lines whose full text the person asked to see, kept so a redraw does not fold them again. */
+  const manifestFullOpen = {};
+
+  /**
+   * One changed line of the fix: the file and line, then the line before (struck out) and after, as the tool
+   * computed them. A line the tool had to cut carries its complete text (full_before, full_after); the row then
+   * has one link-styled button that swaps the cut text for the complete text in place (no pop-up, no tooltip),
+   * so the person approving the write can read everything that is replaced. The tool decides what is cut; this
+   * only chooses between the two texts it sent.
+   */
   function manifestChangeRow(c) {
-    return el("li", { class: "ov-mt-row" }, [
-      el("code", { class: "kit-path", text: t("overview.manifest_text.where", { file: c.file, line: kit.number(c.line) }) }),
-      c.before ? el("code", { class: "ov-mt-before", text: c.before }) : null,
-      el("code", { class: "ov-mt-after", text: c.after })]);
+    const row = el("li", { class: "ov-mt-row" });
+    const id = c.file + ":" + c.line;
+    const hasFull = typeof c.full_after === "string";
+    function draw() {
+      const open = hasFull && Boolean(manifestFullOpen[id]);
+      const before = open ? c.full_before : c.before;
+      const after = open ? c.full_after : c.after;
+      // Null parts are dropped first: replaceChildren would draw them as the text "null".
+      row.replaceChildren.apply(row, [
+        el("code", { class: "kit-path", text: t("overview.manifest_text.where", { file: c.file, line: kit.number(c.line) }) }),
+        before ? el("code", { class: "ov-mt-before", text: before }) : null,
+        el("code", { class: "ov-mt-after", text: after }),
+        hasFull ? el("div", { class: "kit-actions" }, kit.button({
+          label: t(open ? "overview.manifest_text.hide_full" : "overview.manifest_text.show_full"), kind: "link", busyOnClick: false,
+          onClick: function () { manifestFullOpen[id] = !open; draw(); } })) : null].filter(Boolean));
+    }
+    draw();
+    return row;
   }
 
   /**

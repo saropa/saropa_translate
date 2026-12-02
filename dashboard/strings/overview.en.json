@@ -125,6 +125,8 @@
   "overview.manifest_text.summary.one": "{count} text moves into package.nls.json:",
   "overview.manifest_text.summary.other": "{count} texts move into package.nls.json:",
   "overview.manifest_text.where": "{file}, line {line}",
+  "overview.manifest_text.show_full": "Show full text",
+  "overview.manifest_text.hide_full": "Hide full text",
   "overview.manifest_text.show_all": "Show all {count} changed lines",
   "overview.manifest_text.skipped.one": "{count} text is left as it is, because it cannot be replaced without guessing. Edit it by hand.",
   "overview.manifest_text.skipped.other": "{count} texts are left as they are, because they cannot be replaced without guessing. Edit them by hand.",

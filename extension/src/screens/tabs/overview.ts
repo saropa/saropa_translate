@@ -131,8 +131,8 @@ export interface ManifestTextPlan {
   /** Names exactly the planned keys; the write sends it back so only the previewed plan is written. */
   digest: string;
   keys: { file: string; where: string; key: string; text: string; line: number; reused: boolean }[];
-  /** Each changed line of package.json and each line added to package.nls.json (`before` empty). */
-  changes: { file: string; line: number; before: string; after: string }[];
+  /** Each changed line of package.json and each line added to package.nls.json (`before` empty). `full_before`/`full_after` are present only when the tool cut the shown text: the complete text for the card's Show full text. */
+  changes: { file: string; line: number; before: string; after: string; full_before?: string; full_after?: string }[];
   /** Texts the fix leaves as they are, each with the tool's reason. */
   skipped: { file: string; where: string; text: string; reason: string }[];
   written: string[];
