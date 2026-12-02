@@ -66,7 +66,8 @@ def manifest_origins(stores: list[Path], wanted: set[str]) -> dict[str, dict]:
                 continue
             for path in sorted(p for p in root.rglob("*") if p.is_file()):
                 try:
-                    names = blobs._digests_of(path) & wanted  # noqa: SLF001 - one manifest parser for the whole module family
+                    # Manifest lists are followed, so a model known only through manifests-v2 is named too.
+                    names = blobs.manifest_digests(store, path) & wanted
                     mtime = path.stat().st_mtime
                 except (OSError, ValueError):
                     continue

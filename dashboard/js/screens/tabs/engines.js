@@ -877,7 +877,7 @@
       s.program ? ctx.t("engines.blobs.store_program") : null].filter(Boolean).join(" · ");
     const models = s.models || [];
     // A row that can be changed always has actions (Ignore at least); the store in use and project folders have none.
-    const pickable = !s.active && s.actions.length > 0;
+    const pickable = !s.active && !s.unreadable && s.actions.length > 0;
     const list = models.length ? el("ul", { class: "engines-blobs-models", "aria-label": ctx.t("engines.blobs.models_in", { folder: s.path }) },
       (pickable && s.pickAll ? [(function () {
         const all = el("input", { type: "checkbox", checked: s.allChecked, on: { change: function () { ctx.op(s.pickAll.op, s.pickAll.args); } } });
@@ -890,9 +890,14 @@
     return el("li", { class: "engines-blobs-store" }, [
       el("span", { class: "engines-blobs-path", text: s.path }), el("span", { class: "kit-muted", text: " " + facts }),
       list,
+      // Neutral information (not a warning): why this folder has no checkboxes; its Move and Delete are right below.
+      s.unreadable ? el("span", { class: "kit-muted engines-blobs-dest", text: ctx.t("engines.blobs.models_unreadable") }) : null,
       pickable && anyChecked && s.dests && s.dests.length ? blobsDest(ctx, s) : null,
       s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
       s.note ? el("span", { class: "kit-muted", role: "status", text: blobsSay(ctx, s.note) }) : null,
+      // What a failed run left: plain information with its own button.
+      s.leftover ? el("span", { class: "kit-muted engines-blobs-dest", text: blobsSay(ctx, s.leftover.say) }) : null,
+      s.leftover ? el("span", { class: "kit-actions" }, [blobsButton(ctx, s.leftover.remove)]) : null,
       // The one warning of this row: a checked model in use that no other folder holds. The fix is in the sentence
       // (uncheck it, or move it), and the checkbox and Move button are right above.
       s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning"), el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
@@ -900,7 +905,9 @@
         out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(out.logRef); } }) : null,
         out.actions.length ? el("span", { class: "kit-actions" }, out.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
-        out.say ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.say) }) : null]) : null]);
+        out.say ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.say) }) : null,
+        // What a button costs (unsaved work, no undo), as plain text beside it.
+        out.caution ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.caution) }) : null]) : null]);
   }
 
   function blobsPart(ctx, b) {
@@ -935,6 +942,11 @@
       }
       if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
       if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }
+      // Half copies of a canceled move: the sentence and the button that removes them, together.
+      if (r.unfinished) {
+        children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.unfinished.say) }),
+          el("div", { class: "kit-actions" }, [blobsButton(ctx, r.unfinished.remove)]));
+      }
       // A scan kept from an earlier session says so once, in plain words, so the first Delete or Move click that scans again is not a surprise.
       if (b.restored) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.restored") })); }
       // The actions stay where they are; the clicked one reads the confirm label in place (no separate question block).

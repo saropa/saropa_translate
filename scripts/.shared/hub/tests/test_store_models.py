@@ -200,9 +200,12 @@ class DeleteTests(Case):
     def test_leftovers_removes_only_unnamed_blobs(self) -> None:
         # What a failed run leaves: a blob no manifest names. Retry removes it and nothing a model still needs.
         stray_left = put_blob(self.stray, b"left-behind")
-        r = store_models.delete_models(self.stray, self.active, [], leftovers=True)
+        older = put_blob(self.stray, b"unused-long-before")
+        r = store_models.delete_models(self.stray, self.active, [], leftovers={stray_left: None})
         self.assertEqual((r["count"], r["failed"]), (1, []))
         self.assertFalse(self.blob(self.stray, stray_left).exists())
+        # A file that was unused before the failed run is not part of it and stays.
+        self.assertTrue(self.blob(self.stray, older).exists())
         self.assertTrue(self.blob(self.stray, self.shared).exists())
         self.assertTrue(self.blob(self.stray, self.only_a).exists())
 
@@ -211,6 +214,240 @@ class DeleteTests(Case):
         os.chmod(path, stat.S_IREAD)
         store_models.delete_models(self.stray, self.active, ["b:4b"])
         self.assertFalse(path.exists())
+
+
+class SafetyFixTests(Case):
+    """Each test pins one defect found in review: before the fix the asserted file or report was wrong."""
+
+    def locked(self, target: Path):
+        """A fake ``_unlink`` that refuses *target* as held by another program and removes everything else."""
+        real = store_models._unlink
+
+        def fake(path: Path) -> None:
+            if path == target:
+                err = PermissionError(13, "in use")
+                err.winerror = 32  # type: ignore[attr-defined]
+                raise err
+            real(path)
+
+        return mock.patch.object(store_models, "_unlink", fake)
+
+    def manifest(self, rel: str) -> Path:
+        """Path of the manifests/ file *rel* in the stray folder."""
+        return self.stray / "manifests" / Path(*rel.split("/"))
+
+    def test_all_models_with_a_locked_manifest_keeps_its_files_and_says_so(self) -> None:
+        tags = [m["tag"] for m in store_models.list_models(self.stray)]
+        with self.locked(self.manifest("registry.ollama.ai/library/a/8b")):
+            r = store_models.delete_models(self.stray, self.active, tags)
+        self.assertEqual((r["remaining_models"], sorted(r["models"])), (["a:8b"], ["b:4b", "hf.co/someone/Model-GGUF:Q4_K_M"]))
+        self.assertTrue(self.blob(self.stray, self.only_a).exists())
+        self.assertTrue(self.blob(self.stray, self.shared).exists())
+        self.assertFalse(self.blob(self.stray, self.only_b).exists())
+        self.assertEqual(r["count"], 4)
+
+    def test_trash_route_keeps_blobs_when_the_manifest_folder_stays(self) -> None:
+        def send(path: Path) -> None:
+            raise OSError("bin refused")
+
+        tags = [m["tag"] for m in store_models.list_models(self.stray)]
+        with mock.patch.object(trash, "send", send):
+            r = store_models.delete_models(self.stray, self.active, tags, to_trash=True)
+        self.assertEqual((r["models"], r["freed_bytes"]), ([], 0))
+        # Only manifest files are reported; the blob folder was never sent.
+        self.assertTrue(r["failed"] and all("manifests" in Path(f["path"]).parts for f in r["failed"]))
+        self.assertTrue(self.blob(self.stray, self.only_a).exists())
+
+    def test_unreadable_listed_manifest_blocks_instead_of_freeing_its_weights(self) -> None:
+        weights = put_blob(self.stray, b"c-weights")
+        damaged = put_blob(self.stray, b"{not json", name="sha256-" + "a" * 64)
+        lst = self.stray / "manifests-v2" / "ollama.com" / "library" / "c" / "1b"
+        lst.parent.mkdir(parents=True)
+        lst.write_text(json.dumps({"manifests": [{"digest": damaged.replace("-", ":", 1)}]}), encoding="utf-8")
+        self.assertEqual(blobs.scan(self.stray)["blocked"], "unreadable")
+        with self.assertRaises(blobs.Refused) as ctx:
+            store_models.delete_models(self.stray, self.active, ["a:8b"])
+        self.assertEqual(ctx.exception.code, "unreadable")
+        self.assertTrue(self.blob(self.stray, weights).exists())
+
+    def test_blob_named_by_an_unlisted_manifest_file_is_kept(self) -> None:
+        put_manifest(self.stray, "registry.ollama.ai/odd", [self.only_a])
+        store_models.delete_models(self.stray, self.active, ["a:8b"])
+        self.assertTrue(self.blob(self.stray, self.only_a).exists())
+
+    def test_leftover_metadata_without_its_blob_is_removed(self) -> None:
+        meta = self.stray / "metadata" / ("sha256-" + "b" * 64 + ".json")
+        meta.parent.mkdir()
+        meta.write_text("{}", encoding="utf-8")
+        r = store_models.delete_models(self.stray, self.active, [], leftovers={meta.stem: None})
+        self.assertEqual((r["count"], meta.exists()), (1, False))
+
+    def test_move_with_a_locked_source_manifest_is_not_reported_moved(self) -> None:
+        with self.locked(self.manifest("registry.ollama.ai/library/a/8b")):
+            r = store_models.move_models(self.stray, self.active, ["a:8b"], self.active)
+        self.assertEqual((r["models"], r["remaining_models"], len(r["left_in_source"])), ([], ["a:8b"], 1))
+        self.assertTrue(self.blob(self.stray, self.only_a).exists())
+
+    def test_copy_taken_from_the_destination_keeps_the_source(self) -> None:
+        real = store_models._copy_hashed
+
+        def copy_then_lose(src: Path, target: Path, on_bytes) -> None:
+            real(src, target, on_bytes)
+            # As if a starting Ollama pruned the not-yet-named blob.
+            target.unlink()
+
+        with mock.patch.object(store_models, "_copy_hashed", copy_then_lose):
+            r = store_models.move_models(self.stray, self.active, ["b:4b"], self.active)
+        self.assertEqual((r["models"], r["remaining_models"]), ([], ["b:4b"]))
+        self.assertTrue(self.blob(self.stray, self.only_b).exists())
+
+    def test_failed_copy_is_not_counted_as_copied(self) -> None:
+        def refuse(src: Path, target: Path, on_bytes) -> None:
+            raise OSError("disk error")
+
+        with mock.patch.object(store_models, "_copy_hashed", refuse):
+            r = store_models.move_models(self.stray, self.active, ["b:4b"], self.active)
+        self.assertEqual(r["copied_bytes"], 0)
+
+
+class HardeningTests(Case):
+    """Retry scope, verification, destination checks, unfamiliar layouts, canceled copies."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hub = self.root / "hub"
+
+    def test_copy_changed_after_the_copy_keeps_the_original_and_retry_repairs(self) -> None:
+        real = store_models._copy_small
+
+        def copy_then_damage(src: Path, target: Path) -> None:
+            real(src, target)
+            # Same size, different content, after the manifest is written: only a hash sees it.
+            (self.active / "blobs" / self.only_b).write_bytes(b"ONLY-B")
+
+        with mock.patch.object(store_models, "_copy_small", copy_then_damage):
+            r = store_models.move_models(self.stray, self.active, ["b:4b"], self.active)
+        self.assertEqual((r["models"], r["remaining_models"], r["unverified"]), ([], ["b:4b"], 1))
+        self.assertEqual(self.blob(self.stray, self.only_b).read_bytes(), b"only-b")
+        self.assertIn("b:4b", [m["tag"] for m in store_models.list_models(self.stray)])
+        again = store_models.move_models(self.stray, self.active, ["b:4b"], self.active)
+        self.assertEqual(again["models"], ["b:4b"])
+        self.assertEqual(self.blob(self.active, self.only_b).read_bytes(), b"only-b")
+
+    def test_move_leftover_stays_while_its_copy_does_not_match(self) -> None:
+        extra = put_blob(self.stray, b"left-by-move")
+        r = store_models.delete_models(self.stray, self.active, [], leftovers={extra: str(self.active)})
+        self.assertEqual((r["failed"][0]["reason"], list(r["leftover_files"])), ("unverified", [extra]))
+        self.assertTrue(self.blob(self.stray, extra).exists())
+        put_blob(self.active, b"left-by-move")
+        store_models.delete_models(self.stray, self.active, [], leftovers={extra: str(self.active)})
+        self.assertFalse(self.blob(self.stray, extra).exists())
+
+    def test_leftovers_without_a_record_refused(self) -> None:
+        with self.assertRaises(blobs.Refused) as ctx:
+            store_models.delete_models(self.stray, self.active, [], leftovers={})
+        self.assertEqual(ctx.exception.code, "leftovers_unknown")
+
+    def test_a_folder_with_only_metadata_left_can_be_retried(self) -> None:
+        folder = self.root / "bare"
+        meta = folder / "metadata" / ("sha256-" + "c" * 64 + ".json")
+        meta.parent.mkdir(parents=True)
+        meta.write_text("{}", encoding="utf-8")
+        r = store_models.delete_models(folder, self.active, [], leftovers={meta.stem: None})
+        self.assertEqual((r["count"], meta.exists()), (1, False))
+
+    def test_record_round_trip_and_forgetting(self) -> None:
+        store_models.save_leftovers(self.hub, self.stray, {self.only_a: None})
+        self.assertEqual(store_models.load_leftovers(self.hub, self.stray), {self.only_a: None})
+        store_models.save_leftovers(self.hub, self.stray, {})
+        self.assertEqual(store_models.load_leftovers(self.hub, self.stray), {})
+
+    def test_progress_while_hashing_present_and_before_removal(self) -> None:
+        put_blob(self.active, b"shared-weights")
+        seen: list = []
+        store_models.move_models(self.stray, self.active, ["a:8b"], self.active,
+                                 on_check=lambda done, total, name, stage: seen.append((stage, done, total)))
+        self.assertIn(("present", 14, 14), seen)
+        self.assertEqual([s for s in seen if s[0] == "verify"][-1], ("verify", 6, 6))
+
+    def test_unwritable_destination_refused(self) -> None:
+        # A file where the blobs folder would go: nothing can be created below it.
+        dest = self.root / "dest"
+        dest.mkdir()
+        (dest / "blobs").write_bytes(b"x")
+        with self.assertRaises(blobs.Refused) as ctx:
+            store_models.check_move(self.stray, self.active, ["a:8b"], dest)
+        self.assertEqual(ctx.exception.code, "dest_not_writable")
+
+    def test_unfamiliar_layout_keeps_its_blobs_even_with_every_model_checked(self) -> None:
+        odd = put_manifest(self.stray, "registry.ollama.ai/odd", [self.only_a])
+        tags = [m["tag"] for m in store_models.list_models(self.stray)]
+        r = store_models.delete_models(self.stray, self.active, tags)
+        self.assertEqual(r["kept_unlisted"], 1)
+        self.assertTrue(odd.exists() and self.blob(self.stray, self.only_a).exists())
+
+    def test_unreadable_unfamiliar_file_blocks_models_and_desktop_ini_does_not(self) -> None:
+        (self.stray / "manifests" / "desktop.ini").write_text("x", encoding="utf-8")
+        self.assertFalse(any(r["error"] for r in store_models.model_rows(self.stray)))
+        (self.stray / "manifests" / "strange").write_text("{bad", encoding="utf-8")
+        self.assertTrue(all(r["error"] for r in store_models.model_rows(self.stray)))
+        with self.assertRaises(blobs.Refused) as ctx:
+            store_models.delete_models(self.stray, self.active, ["a:8b"])
+        self.assertEqual(ctx.exception.code, "unreadable")
+
+    def test_list_entry_that_is_not_a_manifest_blocks(self) -> None:
+        other = put_blob(self.stray, b'{"something": 1}')
+        lst = self.stray / "manifests-v2" / "ollama.com" / "library" / "c" / "1b"
+        lst.parent.mkdir(parents=True)
+        lst.write_text(json.dumps({"manifests": [{"digest": other.replace("-", ":", 1)}]}), encoding="utf-8")
+        self.assertEqual(blobs.scan(self.stray)["blocked"], "unreadable")
+
+    def test_partly_refused_recycle_bin_reports_only_what_stayed_and_why(self) -> None:
+        keep = self.blob(self.stray, self.only_a)
+
+        def send(path: Path) -> None:
+            if path != keep:
+                path.unlink()
+            raise OSError("the Recycle Bin refused it")
+
+        plans = iter([{"mode": "trash", "reason": "", "free_bytes": 1}])
+
+        def plan(path: Path, need: int) -> dict:
+            return next(plans, {"mode": "permanent", "reason": "too_big", "free_bytes": 0})
+
+        with mock.patch.object(trash, "send", send), mock.patch.object(trash, "plan", plan):
+            r = store_models.delete_models(self.stray, self.active, ["a:8b"], to_trash=True)
+        self.assertEqual(([f["name"] for f in r["failed"]], r["trash_reason"]), ([self.only_a], "too_big"))
+
+    def test_canceled_copy_is_found_and_removed(self) -> None:
+        temp = self.active / "blobs" / ("sha256-" + "d" * 64 + blobs.MOVING_SUFFIX)
+        temp.write_bytes(b"half")
+        with blobs.tracking_copies(self.hub):
+            blobs._note_copy(temp, True)
+        # The writing run still lives: not a leftover. Once it ended, it is.
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: True):
+            self.assertEqual(blobs.unfinished_copies(self.hub), [])
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: False):
+            self.assertEqual(blobs.clean_copies(self.hub)["count"], 1)
+        self.assertFalse(temp.exists())
+
+
+    def test_a_copy_that_is_the_source_itself_never_frees_the_source(self) -> None:
+        extra = put_blob(self.stray, b"self-copy")
+        r = store_models.delete_models(self.stray, self.active, [], leftovers={extra: str(self.stray)})
+        self.assertEqual(r["failed"][0]["reason"], "unverified")
+        self.assertTrue(self.blob(self.stray, extra).exists())
+
+    def test_no_program_is_closed_for_a_delete_that_would_be_refused(self) -> None:
+        with self.assertRaises(blobs.Refused) as ctx:
+            store_models.check_delete(self.stray, self.active, ["gone:1b"], closing={7})
+        self.assertEqual(ctx.exception.code, "model_not_listed")
+        (self.stray / "manifests" / "registry.ollama.ai" / "library" / "b" / "4b").write_text("{bad", encoding="utf-8")
+        with self.assertRaises(blobs.Refused):
+            store_models.check_delete(self.stray, self.active, ["a:8b"], closing={7})
+        # Tolerated only while the program being closed holds that file.
+        with mock.patch.object(store_models, "holders_of", lambda p: [{"pid": 7, "name": "V", "image": "v.exe"}]):
+            store_models.check_delete(self.stray, self.active, ["a:8b"], closing={7})
 
 
 class CloseTests(Case):
@@ -228,6 +465,23 @@ class CloseTests(Case):
             left = store_models.close_holders([self.blob(self.stray, self.only_a)], [10, 11, 99])
         # 12 was not clicked, 11 is the editor (never closed), 99 holds nothing now.
         self.assertEqual((ended, left), ([10], []))
+
+    def test_a_program_that_stays_is_never_forced_without_its_own_click(self) -> None:
+        calls: list = []
+        held = [{"pid": 10, "name": "A", "image": "a.exe"}]
+
+        def end(pid: int, force: bool) -> None:
+            calls.append((pid, force))
+            if force:
+                held.clear()
+
+        path = self.blob(self.stray, self.only_a)
+        with mock.patch.object(store_models, "holders_of", lambda paths: list(held)), \
+                mock.patch.object(store_models, "end_process", end):
+            left = store_models.close_holders([path], [10])
+            self.assertEqual((calls, [h["pid"] for h in left]), ([(10, False)], [10]))
+            self.assertEqual(store_models.close_holders([path], [], [10]), [])
+        self.assertEqual(calls[-1], (10, True))
 
 
 class MoveTests(Case):
@@ -354,7 +608,7 @@ class CliTests(Case):
 
     def test_close_pid_closes_then_runs(self) -> None:
         calls: list = []
-        with mock.patch.object(store_models, "close_holders", lambda paths, pids: calls.append(pids) or []):
+        with mock.patch.object(store_models, "close_holders", lambda paths, pids, forced: calls.append(pids) or []):
             code, _doc = self.run_cli("blobs", "--delete", "--permanent", "--store", str(self.stray), "--model", "b:4b",
                                       "--close-pid", "7", "--format", "json")
         self.assertEqual((code, calls), (0, [[7]]))
@@ -365,6 +619,62 @@ class CliTests(Case):
         self.assertEqual((code, doc["models"]), (0, ["b:4b"]))
         self.assertIn("Models moved to", doc["summary"])
 
+    def test_files_left_in_the_source_after_a_move_fail_the_run(self) -> None:
+        def fake_unlink(path: Path) -> None:
+            raise PermissionError(13, "in use")
+
+        with mock.patch.object(store_models, "_unlink", fake_unlink):
+            code, doc = self.run_cli("blobs", "--move", str(self.active), "--store", str(self.stray), "--model", "b:4b",
+                                     "--format", "json")
+        self.assertEqual(code, 1)
+        self.assertTrue(doc["left_in_source"])
+
+    def test_retry_removes_only_the_recorded_files(self) -> None:
+        older = put_blob(self.stray, b"unused-long-before")
+        locked = self.blob(self.stray, self.only_a)
+        real = store_models._unlink
+
+        def fake(path: Path) -> None:
+            if path == locked:
+                raise PermissionError(13, "in use")
+            real(path)
+
+        base = ["blobs", "--delete", "--permanent", "--store", str(self.stray), "--format", "json"]
+        with mock.patch.object(store_models, "_unlink", fake):
+            code, _doc = self.run_cli(*base, "--model", "a:8b")
+        self.assertEqual(code, 1)
+        code, doc = self.run_cli(*base, "--leftovers")
+        self.assertEqual((code, doc["count"]), (0, 1))
+        self.assertFalse(locked.exists())
+        self.assertTrue(self.blob(self.stray, older).exists())
+
+    def test_a_move_never_deletes_what_a_failed_delete_left_and_the_record_survives(self) -> None:
+        left = put_blob(self.stray, b"left-by-delete")
+        store_models.save_leftovers(self.root, self.stray, {left: None})
+        code, _doc = self.run_cli("blobs", "--move", str(self.active), "--store", str(self.stray), "--model", "b:4b",
+                                  "--leftovers", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertTrue(self.blob(self.stray, left).exists())
+        self.assertEqual(store_models.load_leftovers(self.root, self.stray), {left: None})
+        _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(next(s for s in doc["stores"] if not s["active"])["leftovers"]["count"], 1)
+
+    def test_a_refused_retry_changes_nothing(self) -> None:
+        left = put_blob(self.stray, b"left-by-delete")
+        store_models.save_leftovers(self.root, self.stray, {left: None})
+        code, doc = self.run_cli("blobs", "--delete", "--permanent", "--store", str(self.stray), "--model", "gone:1b",
+                                 "--leftovers", "--format", "json")
+        self.assertEqual((code, doc["code"]), (2, "model_not_listed"))
+        self.assertTrue(self.blob(self.stray, left).exists())
+
+    def test_nothing_is_closed_when_the_destination_would_refuse(self) -> None:
+        calls: list = []
+        with mock.patch.object(blobs, "_free_bytes", lambda p: 10), \
+                mock.patch.object(store_models, "close_holders", lambda *a: calls.append(a) or []):
+            code, doc = self.run_cli("blobs", "--move", str(self.root / "elsewhere"), "--store", str(self.stray),
+                                     "--model", "b:4b", "--close-pid", "7", "--format", "json")
+        self.assertEqual((code, doc["code"], calls), (2, "dest_low_space", []))
+
     def test_model_without_store_refused(self) -> None:
         code, doc = self.run_cli("blobs", "--delete", "--model", "a:8b", "--format", "json")
         self.assertEqual((code, doc["code"]), (2, "model_needs_store"))
@@ -374,6 +684,111 @@ class CliTests(Case):
         stray = next(s for s in doc["stores"] if not s["active"])
         flags = {m["tag"]: m["only_here"] for m in stray["models"]}
         self.assertEqual(flags, {"a:8b": True, "b:4b": False, "hf.co/someone/Model-GGUF:Q4_K_M": False})
+
+
+class OneRunAtATimeTests(Case):
+    """The lock of model-folder changes, folders kept for their leftovers, and the stopped-move sentence."""
+
+    # The command runner of the CLI tests, borrowed (not inherited, so their tests do not run twice).
+    run_cli = CliTests.run_cli
+
+    DELETE_A = ("blobs", "--delete", "--permanent", "--store", "", "--model", "a:8b", "--format", "json")
+
+    def delete_a(self) -> tuple[int, dict]:
+        """Delete model a:8b of the stray folder for good, through the command."""
+        argv = list(self.DELETE_A)
+        argv[4] = str(self.stray)
+        return self.run_cli(*argv)
+
+    def test_a_second_run_is_refused_while_another_changes_folders(self) -> None:
+        with blobs.changing_folders(self.root):
+            code, doc = self.delete_a()
+        self.assertEqual((code, doc["code"]), (2, "folders_busy"))
+        # Refused before anything was read for change, and the sentence says what to do.
+        self.assertTrue(self.blob(self.stray, self.only_a).exists())
+        self.assertIn("Wait until it ends", doc["summary"])
+        code, doc = self.delete_a()
+        self.assertEqual((code, doc["models"]), (0, ["a:8b"]))
+
+    def test_a_lock_left_by_an_ended_run_never_blocks(self) -> None:
+        # The lock file stays on disk after every run (and after a crash); only a live holder's system lock counts.
+        lock = blobs._lock_file(self.root)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_bytes(b"left by a crashed run")
+        handle = open(lock, "a+b")  # noqa: SIM115
+        self.assertTrue(blobs._try_lock(handle))
+        # Closing without unlocking is what a process that ends abruptly does: the system releases the lock.
+        handle.close()
+        code, doc = self.delete_a()
+        self.assertEqual((code, doc["models"]), (0, ["a:8b"]))
+
+    def test_scan_is_not_blocked_by_a_running_change(self) -> None:
+        with blobs.changing_folders(self.root):
+            code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertTrue(doc["stores"])
+
+    def test_a_folder_with_only_metadata_left_stays_listed_until_its_leftovers_go(self) -> None:
+        bare = self.root / "bare"
+        meta = bare / "metadata" / ("sha256-" + "c" * 64 + ".json")
+        meta.parent.mkdir(parents=True)
+        meta.write_text("{}", encoding="utf-8")
+        store_models.save_leftovers(self.root, bare, {meta.stem: None})
+        _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        row = next(s for s in doc["stores"] if Path(s["path"]) == bare)
+        self.assertEqual((row["leftovers_only"], row["leftovers"]["count"]), (True, 1))
+        # A stray folder with a store keeps its normal actions (not marked as listed for leftovers only).
+        self.assertFalse(next(s for s in doc["stores"] if Path(s["path"]) == self.stray)["leftovers_only"])
+        code, _doc = self.run_cli("blobs", "--delete", "--permanent", "--store", str(bare), "--leftovers",
+                                  "--format", "json")
+        self.assertEqual((code, meta.exists()), (0, False))
+        _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertFalse(any(Path(s["path"]) == bare for s in doc["stores"]))
+
+    def recorded_copy(self, store: Path) -> Path:
+        """A half copy in *store*'s blobs folder, recorded as this tool's own (as a stopped move leaves it)."""
+        temp = store / "blobs" / ("sha256-" + "e" * 64 + blobs.MOVING_SUFFIX)
+        temp.write_bytes(b"half")
+        with blobs.tracking_copies(self.root):
+            blobs._note_copy(temp, True)
+        return temp
+
+    def test_blocked_scan_names_a_stopped_move_not_a_download(self) -> None:
+        self.recorded_copy(self.active)
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: False):
+            _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual((doc["blocked"], doc["unfinished"]["count"]), ("copies", 1))
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: True):
+            _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(doc["blocked"], "moving")
+        # One file the tool did not write: a download may be running after all.
+        (self.active / "blobs" / ("sha256-" + "f" * 64 + "-partial")).write_bytes(b"x")
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: False):
+            _code, doc = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(doc["blocked"], "partial")
+
+    def test_a_refusal_for_a_stopped_moves_copies_says_how_to_clear_it(self) -> None:
+        self.recorded_copy(self.stray)
+        with mock.patch.object(blobs, "pid_alive", lambda pid, stamp: False):
+            code, doc = self.delete_a()
+        self.assertEqual((code, doc["code"]), (2, "busy_copies"))
+        self.assertIn("Remove Unfinished Copies", doc["summary"])
+
+    def test_every_model_checked_asks_the_bin_for_the_whole_folder_before_a_close(self) -> None:
+        asked: list = []
+
+        def plan(path: Path, need: int) -> dict:
+            asked.append(need)
+            return {"mode": "trash", "reason": "", "free_bytes": 10**12}
+
+        unused = put_blob(self.stray, b"unused-in-the-folder")
+        tags = [m["tag"] for m in store_models.list_models(self.stray)]
+        with mock.patch.object(trash, "plan", plan):
+            store_models.check_delete(self.stray, self.active, tags, to_trash=True, closing={7})
+        # The whole-folder delete sends every file, the unused blob included.
+        whole = sum(p.stat().st_size for p in self.stray.rglob("*") if p.is_file())
+        self.assertEqual(asked, [whole])
+        self.assertTrue(self.blob(self.stray, unused).exists())
 
 
 if __name__ == "__main__":
