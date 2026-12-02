@@ -47,7 +47,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Fixed
 
 - `translate run`, `redo run` and daemon jobs crashed with a TypeError right after planning because the live resource reader was built without its context; one shared builder (`live.real_resources`) now serves all three, and a test runs each real builder.
-- The Setup check treated a stale process copy of OLLAMA_MODELS (D:\Ollama\models) as the active store and pushed the owner's chosen folder back to it; the active store is now the running server's folder, else the user variable, process variable, app Model location, then machine variable (never a default folder), and every Model folder row names that one folder.
+- The Setup check treated a stale process copy of OLLAMA_MODELS as the active store and pushed the owner's chosen folder back to it; the active store is now the running server's folder, else the user variable, process variable, app Model location, then machine variable (never a default folder), and every Model folder row names that one folder.
 
 ### Updated
 
