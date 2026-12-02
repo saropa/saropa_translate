@@ -414,18 +414,28 @@ describe("screen host", () => {
     await flush();
     // Settle: the checks that start by themselves have posted what they will.
     const frames = of(p.posted, "frame").length;
+    // Nothing in the frame changed, so repeated run notices post nothing (exact, not a loose bound).
     r.host.runChanged("audit");
     r.host.runChanged("audit");
-    assert.ok(of(p.posted, "frame").length <= frames + 1, "an identical frame is posted at most once more");
+    assert.equal(of(p.posted, "frame").length, frames, "an identical frame is never posted again");
+    // The tab's answer: a controllable state, so "identical" and "different" are both exact.
+    let answer = "first";
+    r.custom.state = () => ({ answer });
     const tabs = of(p.posted, "tab").length;
+    // The first send of a new state posts once; the same state again, check-driven, is dropped.
     r.host.sendTab("problems", true);
-    const afterFirst = of(p.posted, "tab").length;
     r.host.sendTab("problems", true);
-    assert.equal(of(p.posted, "tab").length, afterFirst, "same state, skipSame: dropped");
-    assert.ok(afterFirst <= tabs + 1);
-    // A click's answer is never dropped: delivering it ends the button's busy look.
+    assert.equal(of(p.posted, "tab").length, tabs + 1, "identical check result sent twice posts exactly once");
+    // A differing result posts again.
+    answer = "second";
+    r.host.sendTab("problems", true);
+    assert.equal(of(p.posted, "tab").length, tabs + 2, "a differing result posts again");
+    // A click's answer is never dropped, even identical: delivering it ends the button's busy look.
     r.host.sendTab("problems");
-    assert.equal(of(p.posted, "tab").length, afterFirst + 1);
+    assert.equal(of(p.posted, "tab").length, tabs + 3, "click answer with identical state still posts");
+    // After a click answer the cache holds that state, so a later identical check result is dropped.
+    r.host.sendTab("problems", true);
+    assert.equal(of(p.posted, "tab").length, tabs + 3, "identical check result after a click answer is dropped");
   });
 
   it("closing the panel and an init forget what was posted, so a fresh screen gets its frame and tab again", async () => {
