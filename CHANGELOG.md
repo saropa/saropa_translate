@@ -42,6 +42,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 A run or check that fails now says why and how to fix it, graphics memory warnings say which apps to close, and translation runs no longer slow down between texts.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
 
+### Added
+
+- Run > Benchmark, Speed settings (command `bench_speed`): times 1, 2 and 4 requests at once against 1 and 4 texts per request on qwen3.5:9b, shows texts per minute, failed and reworded texts, and makes judging sheets for the meaning.
+
 ### Fixed
 
 - A run or check that fails or stops early now says what happened and how to fix it, in the same card, with a button where a screen or file helps, instead of only naming a log file.

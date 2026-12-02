@@ -51,6 +51,8 @@
   max-width: 100%;
 }
 .bench-lang { display: inline-flex; align-items: center; gap: 4px; }
+/* The fastest setting that lost no quality. */
+.bench-best td { font-weight: 600; }
 .bench-dev summary { cursor: pointer; font-weight: 600; }
 .bench-dev[open] { display: flex; }
 /* Closed, the developer card is one line; the card's flex gap must not open it. */
