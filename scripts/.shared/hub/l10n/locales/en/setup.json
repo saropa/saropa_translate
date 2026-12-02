@@ -57,6 +57,8 @@
   "setup.preview.download_store": "Store it in the active model folder {store}.",
   "setup.preview.download_goahead": "Record this click as the go-ahead for this one download.",
   "setup.preview.user_env": "Set the user variable {name} to {value} (now: {old}).",
+  "setup.preview.legacy_location": "In Ollama's old settings file {file}, change modelLocation from {old} to {value}.",
+  "setup.preview.legacy_backup": "A copy of the file is kept first as {backup}. No model or model folder is moved or deleted.",
   "setup.preview.setting": "Change the hub setting {setting} from {old} to {new}.",
   "setup.preview.cache_left": "The cache starts empty in the new folder; the old folder is left as it is.",
   "setup.instr.admin_prompt": "Open Command Prompt as administrator: Start, type cmd, right-click Command Prompt, Run as administrator.",

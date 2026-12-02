@@ -726,6 +726,10 @@
             // copy does not have; the button opens the tab where the model is chosen.
             item.choose ? kit.button({ label: t("settings.setup.choose_model"), icon: "settings-gear", busyOnClick: false,
               onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } }) : null,
+            // The model-folder card names folders; this opens their list (Engines > Find Unused Ollama Files) and reads
+            // them at once, where each folder has Open Folder, Move and Delete. Fix: the card gave no way to reach them.
+            item.folders ? kit.button({ label: t("settings.setup.show_folders"), icon: "folder-opened", busyOnClick: false,
+              onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: ["engines", { blobs: "scan" }] }); } }) : null,
             // While its fix runs the row shows the run in place of the button.
             // During "create all" the one Stop is beside the count above the list.
             running ? runningLine(null, !fix.folderRun) : null,

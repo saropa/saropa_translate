@@ -242,6 +242,17 @@ class Extension {
         // Cancel gives undefined; the tab then says nothing was chosen.
         return picked?.[0]?.fsPath ?? null;
       },
+      // Open Folder on an Ollama model folder row: VS Code's own command shows the folder in File Explorer. Only a
+      // folder the tab's scan listed reaches here (enginesBlobs checks it). A refusal resolves false, so the row says
+      // the folder could not be opened instead of the click doing nothing.
+      revealFolder: async (folder) => {
+        try {
+          await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(folder));
+          return true;
+        } catch {
+          return false;
+        }
+      },
       // Setup > Settings shows this extension's VS Code settings with real controls (settings UI plan
       // step 6, owner ruling O-S1). Reading gives the value in use, the package.json default included.
       // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets

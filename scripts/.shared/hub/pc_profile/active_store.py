@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from hub.pc_profile import model_store
+from hub.pc_profile import legacy_settings, model_store
 from hub.pc_profile.probes_common import read_app_settings, read_last_server_start, read_server_log
 
 # Where the answer came from; the page words each one.
@@ -158,16 +158,24 @@ def server_start(env: dict | None = None, home: Path | None = None,
 
 
 def all_named(env: dict | None = None, home: Path | None = None,
-              files: tuple[Path, Path] | None = None, scopes: dict | None = None) -> list[str]:
-    """Every folder any source names for Ollama (server log, app setting, saved variables), not only the winner.
+              files: tuple[Path, Path] | None = None, scopes: dict | None = None,
+              legacy: Path | None = None) -> list[str]:
+    """Every folder any source names for Ollama (server log, app setting, saved variables, the old app's
+    settings file), not only the winner.
 
     Why: ``resolve`` returns the one the server printed at its LAST start. The app setting or the variable may
     already name another folder that Ollama reads at its NEXT start; deleting or moving that one whole would
     break the next start. Callers protect all of them. Each reader fails alone, like ``resolve``.
+
+    *legacy*: the old app's ``settings.json``. None with *files* given reads none (tests describe their own
+    world); None without *files* reads this PC's (``legacy_settings.default_path``).
     """
     explicit_env = env is not None
     env = dict(os.environ if env is None else env)
     home = home or Path(os.path.expanduser("~"))
+    # The old settings file is looked up only for a real run: injected files mean a test's own world.
+    if legacy is None and files is None:
+        legacy = legacy_settings.default_path(env)
     db, log = files or _app_files(env, home)
     named: list[str | None] = []
     try:
@@ -183,4 +191,8 @@ def all_named(env: dict | None = None, home: Path | None = None,
     # so the old one was "protected" and every Delete was refused as "the store Ollama uses" while the card said it
     # was not in use. Now the saved scopes decide; the process copy counts only when neither is set.
     named.extend(env_folders_in_force(env, _scopes_for(env if explicit_env else None, scopes)))
+    # Fix (the setup warning and Delete disagreed): the setup check counted the old app's settings.json as a
+    # setting that names a folder, so it warned "keep it", while Delete here did not protect that folder. Both now
+    # read the file through legacy_settings, so a folder the file names is protected exactly while it is warned about.
+    named.append(model_store.expand_folder(legacy_settings.read_location(legacy)))
     return [n for n in named if n]

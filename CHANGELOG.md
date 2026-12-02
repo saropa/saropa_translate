@@ -42,7 +42,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 The sidebar sections now have their own icons.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-1)
 
+### Added
+
+- Setup > Engines, Free up disk space: every Ollama folder row has Open Folder, which shows that folder in File Explorer.
+- Setup > Settings: the model-folder card has Show Model Folders, which opens Setup > Engines and lists the Ollama folders at once, each with Open Folder, Move and Delete.
+
 ### Fixed
+
+- Setup > Settings: the model-folder warning said another folder was named by an OLLAMA_MODELS variable or Ollama Settings > Model location even when only the old Ollama app's settings.json named it, so it could not be cleared; it now names the actual setting (the old file with its full path) and offers Update Old Ollama Settings, which keeps a backup copy beside the file and points its modelLocation at the folder in use (also `translate.py setup fix ollama.store_conflict`), and Delete in Free up disk space now protects exactly the folders the warning names.
 
 - Run > Translate warns before the confirm click when free graphics memory is too short for the model, with the MB to free and Check Again, and a model already fully on the card is no longer refused for lack of free memory.
 - A translation run that could not load its model now says why on Run > Translate, with sizes in GB, the MB short and what to do, instead of only "The run did not finish"; the failure is said once and a retry keeps the chosen small batch.

@@ -893,7 +893,10 @@
       // Neutral information (not a warning): why this folder has no checkboxes; its Move and Delete are right below.
       s.unreadable ? el("span", { class: "kit-muted engines-blobs-dest", text: ctx.t("engines.blobs.models_unreadable") }) : null,
       pickable && anyChecked && s.dests && s.dests.length ? blobsDest(ctx, s) : null,
-      s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
+      // Open Folder leads the row's buttons (every row has it, the folder in use included: finding a folder changes
+      // nothing), then the row's own changes. An older host sends no `open`, so only the changes are drawn.
+      s.open || s.actions.length ? el("span", { class: "kit-actions" }, (s.open ? [blobsButton(ctx, s.open)] : [])
+        .concat(s.actions.map(function (a) { return blobsButton(ctx, a); }))) : null,
       s.note ? el("span", { class: "kit-muted", role: "status", text: blobsSay(ctx, s.note) }) : null,
       // What a failed run left: plain information with its own button.
       s.leftover ? el("span", { class: "kit-muted engines-blobs-dest", text: blobsSay(ctx, s.leftover.say) }) : null,

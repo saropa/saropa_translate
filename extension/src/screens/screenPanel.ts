@@ -78,6 +78,11 @@ export interface ScreenHostDeps {
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
   /**
+   * Show a folder in the system file manager (extension.ts: revealFileInOS), for TabContext.revealFolder. Absent in
+   * tests and older hosts: TabContext.revealFolder is then left out and no Open Folder button is drawn.
+   */
+  revealFolder?(path: string): Promise<boolean>;
+  /**
    * The background helper's starter (extension.ts: services/helper.ts), for TabContext.helper. Absent in
    * tests and older hosts: the Translate tab then offers no Start button.
    */
@@ -568,6 +573,8 @@ export class ScreenHost {
       focus: () => this.focuses.get(tab) || null,
       // No picker in the host (tests, older hosts): nothing is chosen, so nothing changes.
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
+      // Only offered when the host can open folders, so a tab never draws an Open Folder button that does nothing.
+      revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
       // The helper's starter, handed on as is; the tab calls it only from a click's handler.
       helper: this.deps.helper,
       // Saved values survive a panel reload; left out when the host has no store.

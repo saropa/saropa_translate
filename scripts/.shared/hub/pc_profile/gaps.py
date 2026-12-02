@@ -196,12 +196,58 @@ def configured_stores(profile: dict) -> list[str]:
     named here can be the store of the next server start, so no advice may
     free it.
     """
+    # One list of sources (store_sources) so the folders protected here and the sources the advice names
+    # can never drift apart.
+    return model_store.distinct_folders(folder for folder, _source in store_sources(profile))
+
+
+# Source ids of store_sources, each worded by ``profile.gap.store_multiple.source_<id>``.
+SOURCE_USER = "user"
+SOURCE_MACHINE = "machine"
+SOURCE_PROCESS = "process"
+SOURCE_APP = "app"
+SOURCE_LEGACY = "legacy"
+
+
+def store_sources(profile: dict) -> list[tuple[str, str]]:
+    """Every ``(folder, source id)`` pair an Ollama setting names, expanded; unset sources left out.
+
+    Why the source and not only the folder: the advice said "named by an OLLAMA_MODELS variable or
+    by Ollama Settings > Model location" when only the old app's settings.json named the folder, so
+    the owner fixed both of those and the warning stayed. The advice now names the real source.
+    In-force scopes only: a stale process copy does not name the folder Ollama starts with next time.
+    """
     oset = profile.get("ollama_settings") or {}
     app = oset.get("app") or {}
-    # In-force scopes only: a stale process copy does not name the folder Ollama starts with next
-    # time (it was listed here, so a leftover folder was called "named by a variable").
-    named = [*env_models_in_force(profile).values(), app.get("models"), oset.get("legacy_model_location")]
-    return model_store.distinct_folders(model_store.expand_folder(v) for v in named)
+    scopes = env_models_in_force(profile)
+    pairs = [(scopes["user"], SOURCE_USER), (scopes["machine"], SOURCE_MACHINE),
+             (scopes["process"], SOURCE_PROCESS), (app.get("models"), SOURCE_APP),
+             (oset.get("legacy_model_location"), SOURCE_LEGACY)]
+    out: list[tuple[str, str]] = []
+    for value, source in pairs:
+        folder = model_store.expand_folder(value)
+        # An unset source names nothing.
+        if folder:
+            out.append((folder, source))
+    return out
+
+
+def sources_text(say: Callable[..., str], profile: dict, folder: str) -> str:
+    """The sources that name *folder*, as one plain phrase ("the User variable OLLAMA_MODELS and ...").
+
+    Joined through the catalog's ``source_pair`` so a translation can reorder the words. The old
+    settings file is named with its full path, so the owner can find it.
+    """
+    legacy = (profile.get("ollama_settings") or {}).get("legacy_path") or ""
+    names = [say(f"profile.gap.store_multiple.source_{source}", file=legacy)
+             for named, source in store_sources(profile) if _same(named, folder)]
+    # No source names it: the caller only asks for a folder it found among the named ones.
+    if not names:
+        return ""
+    joined = names[0]
+    for name in names[1:]:
+        joined = say("profile.gap.store_multiple.source_pair", first=joined, second=name)
+    return joined
 
 
 def store_in_use(value: str | None, profile: dict) -> bool:
@@ -232,7 +278,7 @@ def _parts_text(folder: str) -> str:
 
 
 def _store_cleanup_fix(say: Callable[..., str], inactive: list, server: str | None,
-                       named: list, protected: list, all_stores: list) -> str:
+                       named: list, protected: list, all_stores: list, profile: dict) -> str:
     """What to do about inactive stores, never deleting or moving a folder whole.
 
     Why: on the owner's PC the "inactive" store was the Ollama install
@@ -242,7 +288,8 @@ def _store_cleanup_fix(say: Callable[..., str], inactive: list, server: str | No
 
     *server* is the store from the server log (None: unknown), *named* the
     folders an Ollama setting names, *protected* every store that must keep
-    all of its parts (server, active, named).
+    all of its parts (server, active, named). *profile* says which setting
+    names each folder (store_sources).
     """
     lines = [say("profile.gap.store_multiple.fix_never")]
     # Server store unknown: any store may be the one in use, so nothing is freed.
@@ -254,9 +301,13 @@ def _store_cleanup_fix(say: Callable[..., str], inactive: list, server: str | No
         if _same(path, server):
             lines.append(say("profile.gap.store_multiple.fix_in_use", path=path))
             continue
-        # A store a variable scope or the app names can be the next start's store.
+        # A store a variable scope, the app or the old settings file names can be the next start's store.
+        # Fix: the sentence named "an OLLAMA_MODELS variable or Ollama Settings > Model location" whatever the
+        # source was, so a folder named only by the old settings.json could not be cleared by following it.
+        # It now names the actual source(s), the old file with its full path.
         if any(_same(path, n) for n in named):
-            lines.append(say("profile.gap.store_multiple.fix_configured", path=path))
+            lines.append(say("profile.gap.store_multiple.fix_configured", path=path, server=server,
+                             sources=sources_text(say, profile, path)))
             continue
         parts = model_store.parts_to_name(path)
         # A part that is, holds or sits in another store's parts would delete that store too.
@@ -388,7 +439,7 @@ def find_gaps(profile: dict, expected_models: list | None = None,
             _same(p, n) for p in paths if not _same(p, used) for n in named if not _same(n, used))
         gaps.append(_gap("store.multiple", "info" if leftover_only else "warning",
                          "model_store.stores", detail,
-                         _store_cleanup_fix(say, inactive, used, named, protected, all_paths)))
+                         _store_cleanup_fix(say, inactive, used, named, protected, all_paths, profile)))
     for s in stores:
         # A configured store folder that does not exist means Ollama re-downloads.
         if s.get("active") and not s.get("exists"):

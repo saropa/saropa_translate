@@ -102,6 +102,7 @@
   "settings.setup.create_all": "Create All Missing Folders",
   "settings.setup.creating": "Creating folder {done} of {total}…",
   "settings.setup.choose_model": "Choose a Model",
+  "settings.setup.show_folders": "Show Model Folders",
   "settings.setup.download": "Download Model, {size} GB",
   "settings.setup.unknown_word": "Not checked",
   "settings.setup.other": "Something on this PC needs attention ({id}).",

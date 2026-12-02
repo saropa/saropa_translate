@@ -40,8 +40,10 @@ RUN_INSTALLER = "run_installer"
 START_OLLAMA = "start_ollama"
 # Quit the running Ollama (tray app and server) and start it again, so it reads a changed variable.
 RESTART_OLLAMA = "restart_ollama"
+# Point the old Ollama app's settings.json (modelLocation) at the store in use, after a backup copy.
+UPDATE_LEGACY_SETTINGS = "update_legacy_settings"
 FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL, RUN_INSTALLER,
-             START_OLLAMA, RESTART_OLLAMA)
+             START_OLLAMA, RESTART_OLLAMA, UPDATE_LEGACY_SETTINGS)
 
 # Who confirmed a fix. "click": the setup screen button. "cli": the owner
 # answered the typed prompt of ``setup fix``. Nothing else applies a fix.

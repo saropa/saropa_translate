@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 
 from hub.l10n import get_localizer
-from hub.pc_profile import model_store
+from hub.pc_profile import legacy_settings, model_store
 from hub.pc_profile.gaps import (
     authoritative_store,
     configured_stores,
@@ -49,9 +49,11 @@ from .items import (
     OK,
     SET_USER_ENV,
     UNKNOWN,
+    UPDATE_LEGACY_SETTINGS,
     WRITE_SETTING,
     SetupContext,
     SetupItem,
+    Step,
 )
 
 # Hub folders every install needs (plan "Checks": settings, logs, backups, cache).
@@ -449,6 +451,11 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
                           instructions=ins.store_conflict(ctx, fix, folder),
                           fix_kind=SET_USER_ENV,
                           fix_args={"name": "OLLAMA_MODELS", "value": folder})]
+    # The variable already names the store in use, but the old Ollama app's settings.json still names
+    # another folder: that file is what keeps the warning up, so its update is this card's fix.
+    legacy = _legacy_settings_item(ctx, plat, profile, folder, params, fix)
+    if legacy is not None:
+        return [legacy]
     lines = ins.store_conflict(ctx, fix, folder)
     # Variable already set: the only open step is restarting Ollama so the server reads it.
     # One owner for the restart too: when env.ollama_models exists its card carries the restart, so this
@@ -464,6 +471,45 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
         lines.append(ins.restart_ollama(ctx, plat))
     return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other", params,
                       instructions=lines)]
+
+
+def _legacy_settings_item(ctx: SetupContext, plat: str, profile: dict, folder: str | None,
+                          params: dict, fix: str) -> SetupItem | None:
+    """The store-conflict card as "Update Old Ollama Settings", or None when that file is not the open cause.
+
+    Bug fixed: the owner's User variable, the app's Model location and the server all used one folder,
+    yet the card kept warning about another folder "named by an OLLAMA_MODELS variable or by Ollama
+    Settings > Model location". Only the old app's settings.json (modelLocation) still named it, and
+    no step on the card changed that file, so the warning had no fix. The fix points that one entry at
+    the store in use, after a backup copy beside the file (owner approval: back up first, on click).
+
+    None when: not Windows (only the Windows app wrote the file), no file or no entry, the entry already
+    names *folder*, no folder is known, or *folder* is inside a source project (the variable's own item
+    refuses that folder, so this card must not write it elsewhere).
+    """
+    oset = profile.get("ollama_settings") or {}
+    path = oset.get("legacy_path")
+    old = oset.get("legacy_model_location")
+    # Nothing to change, or nowhere to point it: the card keeps its other steps.
+    if plat != "windows" or not path or not old or not folder or _same_folder(old, folder):
+        return None
+    # Same refusal as the variable write: a store inside a source project is never made the target.
+    if inside_git_repo(Path(folder)):
+        return None
+    try:
+        # The name shown now is the one the fix uses; an existing backup is never overwritten.
+        backup = str(legacy_settings.backup_path(path))
+    except FileExistsError:
+        # Every backup name is taken: no button whose backup promise cannot be kept.
+        return None
+    return SetupItem("ollama.store_conflict", FIXABLE, "setup.gap.other", params,
+                     preview=[ctx.t("setup.preview.legacy_location", file=path, old=old, value=folder),
+                              ctx.t("setup.preview.legacy_backup", backup=backup)],
+                     # The gap's advice stays under the change (never delete or move a folder whole); the
+                     # folder to paste is left out: the click writes it, so there is nothing to type.
+                     instructions=[Step(fix)],
+                     fix_kind=UPDATE_LEGACY_SETTINGS,
+                     fix_args={"path": path, "value": folder, "backup": backup})
 
 
 def _key_items(ctx: SetupContext, settings: dict) -> list[SetupItem]:
