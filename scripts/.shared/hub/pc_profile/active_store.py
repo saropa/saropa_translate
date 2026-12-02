@@ -36,9 +36,10 @@ def _live_scopes() -> dict[str, dict[str, str]]:
     """The saved ``OLLAMA_*`` variables per scope (``user``, ``machine``), read from the live Windows registry.
 
     Why: a program inherits its environment when it starts and never sees later changes, so this process's copy of
-    OLLAMA_MODELS can be stale (on the owner's PC a VS Code window still carried ``D:\\Ollama\\models`` after the
-    saved variable moved to ``F:\\Ollama``). The registry holds what Ollama's next start reads. Off Windows there is
-    no saved scope to read, so both are empty and the process value stays the answer. Read only (KEY_READ).
+    OLLAMA_MODELS can be stale (a VS Code window kept the old folder after the saved variable moved to another
+    drive). The registry holds what Ollama's next start reads. Off Windows there is no saved scope to read, so both
+    are empty and the process value stays the answer. Read only (KEY_READ). No literal drive path here on purpose:
+    the packaging check refuses one in bundled files.
     """
     if os.name != "nt":
         return {"user": {}, "machine": {}}
@@ -177,9 +178,9 @@ def all_named(env: dict | None = None, home: Path | None = None,
         named.append(model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models")))
     except Exception:  # noqa: BLE001 - sqlite3.Error, OSError: the app database is optional
         pass
-    # Fix (owner: "could not delete D:\Ollama\models"): this appended the raw process OLLAMA_MODELS. The hub runs
-    # with VS Code's environment, which still held the old D:\Ollama\models after the saved variable moved to
-    # F:\Ollama, so that folder was "protected" and every Delete was refused as "the store Ollama uses" while the
-    # card said it was not in use. Now the saved scopes decide; the process copy counts only when neither is set.
+    # Fix (a leftover model folder could not be deleted): this appended the raw process OLLAMA_MODELS. The hub runs
+    # with VS Code's environment, which still held the old folder after the saved variable moved to another drive,
+    # so the old one was "protected" and every Delete was refused as "the store Ollama uses" while the card said it
+    # was not in use. Now the saved scopes decide; the process copy counts only when neither is set.
     named.extend(env_folders_in_force(env, _scopes_for(env if explicit_env else None, scopes)))
     return [n for n in named if n]
