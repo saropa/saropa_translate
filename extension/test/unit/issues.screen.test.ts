@@ -55,7 +55,9 @@ function screen(dev = false) {
   let version = 0;
   const panel = () => root.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "issues")[0];
   return {
-    win, posted, panel, warnings,
+    win, posted, panel, warnings, send,
+    /** The screen reader line of the frame. */
+    live: () => root.findAll((el) => el.classList.contains("sr-only") && el.getAttribute("role") === "status")[0],
     show(state: IssuesState | Record<string, unknown>, confirm: unknown = null) {
       version += 1;
       send({ type: "tab", tab: "issues", version, state: { ...state, confirm } });
@@ -64,9 +66,22 @@ function screen(dev = false) {
   };
 }
 
-/** The controller's view model from the fixtures. */
-function model(over: Parameters<typeof issuesRig>[0] = {}): IssuesState {
-  return JSON.parse(JSON.stringify(issuesRig(over).state()));
+/** The controller's view model from the fixtures, with the named issues opened. */
+function model(over: Parameters<typeof issuesRig>[0] = {}, open: number[] = []): IssuesState {
+  const r = issuesRig(over);
+  r.ctx.memory.open = open;
+  return JSON.parse(JSON.stringify(r.state()));
+}
+
+/** The fixture list with one issue rewritten, as the check result of the rig. */
+function listWith(number: number, over: Record<string, unknown>): CheckResult {
+  const doc = fixture("issues.ok.json") as { issues: { number: number }[] };
+  return passed("issues", { ...doc, issues: doc.issues.map((i) => (i.number === number ? { ...i, ...over } : i)) }) as CheckResult;
+}
+
+/** The expander of one issue. */
+function item(node: FakeElement, number: number): FakeElement {
+  return node.findAll((el) => el.tagName === "details" && el.getAttribute("data-number") === String(number))[0];
 }
 
 /** True when nothing between el and the document hides it. */
@@ -86,8 +101,8 @@ function buttons(node: FakeElement, label: string): FakeElement[] {
 
 /** The shown issue rows' numbers, in list order. */
 function rowNumbers(node: FakeElement): number[] {
-  return node.findAll((el) => el.tagName === "button" && el.classList.contains("is-row") && shown(el))
-    .map((el) => Number(el.getAttribute("data-number")));
+  return node.findAll((el) => el.tagName === "summary" && el.classList.contains("is-row") && shown(el))
+    .map((el) => Number(el.parentNode!.getAttribute("data-number")));
 }
 
 /** The visible primary buttons' labels. */
@@ -96,6 +111,17 @@ function primaries(node: FakeElement): string[] {
 }
 
 describe("Issues screen", () => {
+  it("a run whose tab shows the result leaves no stale started line behind", () => {
+    const s = screen();
+    const frame = (run: unknown) => s.send({ type: "frame",
+      frame: { project: { name: "my_app", folder: "D:\my_app" }, checkedAt: null, rechecking: null, run, tabs: [] } });
+    const run = { id: "r1", tab: "issues", label: "Reading the issue", phase: "running", inTab: true };
+    frame(run);
+    assert.ok(s.live().textContent.includes("Reading the issue"));
+    frame(null);
+    assert.equal(s.live().textContent, "");
+  });
+
   it("before the first read: the first-check skeleton", () => {
     const s = screen();
     s.show(model({ checks: { issues: null } }));
@@ -103,18 +129,22 @@ describe("Issues screen", () => {
     assert.deepEqual(rowNumbers(s.panel()), []);
   });
 
-  it("attention: a red summary, the open issues grouped by kind, and the picked issue's one next step", () => {
+  it("attention: a red summary, the open issues grouped by kind, each open one holding its own fix", () => {
     const s = screen();
-    s.show(model());
+    s.show(model({}, [1]));
     const text = s.panel().textContent;
     assert.ok(text.includes("3 broken issues open"));
     // Grouped by kind in the fixed order: texts, settings, unused, manual.
     assert.deepEqual(rowNumbers(s.panel()), [2, 4, 3, 1, 5, 6]);
     assert.ok(text.includes("Placeholder changed in German"), "titles are worded by the screen");
     assert.ok(text.includes("Back again"), "a reopened issue says so");
-    // Issue 1 (a project setting) is picked: its sentence and its one primary button.
-    assert.ok(text.includes("Correct the project setting"));
-    assert.deepEqual(primaries(s.panel()), ["Open Project Settings"]);
+    // Issue 1 (a project file, opened): its own title, what to change, and no trip to another tab.
+    assert.ok(item(s.panel(), 1).textContent.includes("A pubspec setting is missing"));
+    assert.ok(item(s.panel(), 1).textContent.includes("Change the file listed below."));
+    assert.ok(!text.includes("Open Project Settings"));
+    assert.ok(!text.includes("Pick an issue"));
+    // A closed expander holds nothing but its header.
+    assert.ok(!item(s.panel(), 4).textContent.includes("Fix in Problems"));
     assert.equal(s.warnings.filter((w) => /primary/.test(w)).length, 0);
   });
 
@@ -135,21 +165,58 @@ describe("Issues screen", () => {
     assert.deepEqual(rowNumbers(s.panel()), [6]);
   });
 
-  it("picking a row marks it at once and asks for its history", () => {
+  it("clicking an issue opens it in place, changes no other issue, and closes it again", () => {
     const s = screen();
-    s.show(model());
-    const row = s.panel().findAll((el) => el.tagName === "button" && el.getAttribute("data-number") === "4")[0];
-    row.click();
-    assert.ok(row.classList.contains("is-picked"));
+    s.show(model({}, [1]));
+    const other = item(s.panel(), 1).textContent;
+    const head = () => item(s.panel(), 4).findAll((el) => el.tagName === "summary")[0];
+    head().click();
+    assert.ok(item(s.panel(), 4).getAttribute("open") !== null);
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "select", args: { number: 4 } });
+    s.show(model({}, [1, 4]));
+    assert.ok(item(s.panel(), 4).textContent.includes("Fix in Problems"));
+    assert.equal(item(s.panel(), 1).textContent, other);
+    head().click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "collapse", args: { number: 4 } });
+  });
+
+  it("the Portuguese label: a picker with Brazilian first and one fix button", () => {
+    const s = screen();
+    s.show(model({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) } }, [1]));
+    const pick = item(s.panel(), 1).findAll((el) => el.tagName === "select")[0];
+    assert.equal(pick.value, "br");
+    pick.value = "pt";
+    pick.fire("change");
+    buttons(item(s.panel(), 1), "Apply Portuguese Name")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "applyFix", args: { number: 1, choice: "pt" } });
+  });
+
+  it("untranslated texts have a Translate button in their card", () => {
+    const s = screen();
+    s.show(model({}, [3]));
+    buttons(item(s.panel(), 3), "Translate 1 Text")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "translate", args: { number: 3 } });
+  });
+
+  it("a project that does not allow changes: Allow Changes sits in the card in place of the fix", () => {
+    const s = screen();
+    const m = model({}, [3]);
+    m.approval = "needed";
+    m.approvalSwitch = { allowed: false, token: "tok" };
+    s.show(m);
+    const card = item(s.panel(), 3);
+    assert.ok(card.textContent.includes("Allow changes to this project to use the fix button."));
+    assert.equal(buttons(card, "Translate 1 Text").length, 0);
+    buttons(card, "Allow Changes")[0].click();
+    assert.deepEqual(s.posted.filter((x) => x.type === "op").pop(), { type: "op", tab: "issues", op: "approvalAt", args: { number: 3 } });
+    assert.deepEqual(s.posted.filter((x) => x.type === "confirm").pop(), { type: "confirm", tab: "issues", confirmId: "tok" });
   });
 
   it("a hand-made issue offers Fix in Problems and Mark Fixed, and its note can be saved", () => {
     const s = screen();
-    const r = issuesRig();
-    r.ctx.memory.selected = 6;
-    s.show(JSON.parse(JSON.stringify(r.state())));
-    assert.deepEqual(primaries(s.panel()), ["Fix in Problems"]);
+    s.show(model({}, [6]));
+    buttons(s.panel(), "Fix in Problems")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "fix", args: { number: 6 } });
     buttons(s.panel(), "Mark Fixed")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "close", args: { number: 6 } });
     const area = s.panel().findAll((el) => el.tagName === "textarea" && el.getAttribute("aria-label") === "Note for this issue")[0];
@@ -159,13 +226,13 @@ describe("Issues screen", () => {
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "note", args: { number: 6, text: "Too stiff" } });
   });
 
-  it("Mark Fixed's question appears inside the detail card, in place of the button", () => {
+  it("Mark Fixed's question appears inside the issue's card, in place of the button", () => {
     const s = screen();
     const r = issuesRig();
-    r.ctx.memory.selected = 6;
+    r.ctx.memory.open = [6];
     r.ctx.memory.pending = "close";
-    s.show(JSON.parse(JSON.stringify(r.state())), { id: "c1", text: "Mark issue 6 as fixed?", action: "Mark Fixed", anchor: "detail" });
-    const slotNode = s.panel().findAll((el) => el.classList.contains("run-slot") && el.getAttribute("data-anchor") === "detail")[0];
+    s.show(JSON.parse(JSON.stringify(r.state())), { id: "c1", text: "Mark issue 6 as fixed?", action: "Mark Fixed", anchor: "issue-6" });
+    const slotNode = s.panel().findAll((el) => el.classList.contains("run-slot") && el.getAttribute("data-anchor") === "issue-6")[0];
     assert.ok(slotNode.textContent.includes("Mark issue 6 as fixed?"));
     assert.deepEqual(primaries(s.panel()), ["Mark Fixed"], "the question's action is the one primary while it is open");
   });
@@ -210,7 +277,7 @@ describe("Issues screen", () => {
   it("the summary card draws the trend inside itself: bars up for opened, down for fixed, the totals in words", () => {
     const s = screen();
     s.show(model());
-    const words = "8 opened, 3 fixed in the last 3 checks that changed this list";
+    const words = "Last 3 checks with changes: 8 openings and 3 fixes, counting repeats";
     const svgs = s.panel().findAll((el) => el.tagName === "svg" && el.classList.contains("is-trend-svg"));
     assert.equal(svgs.length, 1);
     // The chart's accessible name is the same sentence shown under it (style guide 6.3: a text alternative).
@@ -294,19 +361,13 @@ describe("Issues screen", () => {
     assert.ok(s.panel().textContent.includes("Press the same button to try again"), "the failure names its fix");
   });
 
-  it("7.11: warning rows say where the fix is; a list of only ignored issues has no such line", () => {
+  it("7.11: the summary is the one worded warning and says where the fixes are", () => {
     const s = screen();
     s.show(model());
-    assert.ok(s.panel().textContent.includes("Pick an issue to see what to fix and the button that does it."));
-    assert.ok(s.panel().textContent.includes("in the list below"), "the summary points at the list");
-    const done = screen();
-    // Only an ignored (neutral) issue: nothing warns, so no hint is drawn (the Ignored segment shows it).
-    const quiet = model();
-    // The Ignored segment shows only ignored rows, which are neutral.
-    quiet.issues.forEach((r) => { r.status = "ignored"; });
-    done.show(quiet);
-    done.panel().findAll((el) => el.tagName === "button" && el.textContent.startsWith("Ignored"))[0]?.click();
-    assert.ok(!done.panel().textContent.includes("what to fix and the button that does it"));
+    assert.ok(s.panel().textContent.includes("Each issue below opens to its own fix."));
+    // No group or row repeats it with a pill of its own.
+    const groups = s.panel().findAll((el) => el.classList.contains("is-groups"))[0];
+    assert.equal(groups.textContent.includes("Needs attention"), false);
   });
 
   it("7.11: reports with no check yet or no automatic check are neutral, not warnings", () => {
@@ -334,7 +395,7 @@ describe("Issues screen", () => {
 
   it("Ignore opens an inline reason field; Ignore Issue sends the reason, Cancel closes the field", () => {
     const s = screen();
-    s.show(model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }));
+    s.show(model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }, [3]));
     const reason = () => s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("aria-label") === "Why ignore this issue" && shown(el))[0];
     assert.equal(reason(), undefined, "the field is hidden until Ignore is clicked");
     buttons(s.panel(), "Ignore")[0].click();
@@ -349,7 +410,7 @@ describe("Issues screen", () => {
 
   it("after Ignore went through and was undone, the reason field does not reopen by itself", () => {
     const s = screen();
-    const open = model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });
+    const open = model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }, [3]);
     s.show(open);
     buttons(s.panel(), "Ignore")[0].click();
     const field = () => s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("aria-label") === "Why ignore this issue" && shown(el))[0];
@@ -358,7 +419,7 @@ describe("Issues screen", () => {
     // The tool ignored issue 3: its card now offers Stop Ignoring, not the field.
     const ignored = JSON.parse(JSON.stringify(open)) as IssuesState;
     ignored.issues.find((i) => i.number === 3)!.status = "ignored";
-    Object.assign(ignored.detail!, { status: "ignored", canIgnore: false, canUnignore: true, next: { kind: "ignored" } });
+    Object.assign(ignored.details[0], { status: "ignored", canIgnore: false, canUnignore: true, next: { kind: "ignored" } });
     s.show(ignored);
     assert.equal(field(), undefined);
     // Stop Ignoring went through: back to the plain Ignore button, the old reason gone.
@@ -368,18 +429,18 @@ describe("Issues screen", () => {
     assert.equal(field().value, "");
   });
 
-  it("an ignored issue's card: neutral status, its reason, and Stop Ignoring", () => {
+  it("an ignored issue's card: its reason and Stop Ignoring, no fix pushed", () => {
     const s = screen();
     const r = issuesRig({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });
-    r.ctx.memory.selected = 4;
+    r.ctx.memory.open = [4];
     s.show(JSON.parse(JSON.stringify(r.state())));
+    // The Ignored segment is where the ignored issue is listed.
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Ignored"))[0].click();
     const text = s.panel().textContent;
     assert.ok(text.includes("Placeholder renamed on purpose for German grammar"));
     assert.ok(text.includes("Ignored on purpose."));
     assert.equal(buttons(s.panel(), "Ignore").length, 0);
     assert.equal(buttons(s.panel(), "Fix in Problems").length, 0, "no fix pushed for an accepted issue");
-    const card = s.panel().findAll((el) => el.getAttribute("data-anchor") === "detail-card")[0];
-    assert.ok(card.classList.contains("level-neutral"));
     buttons(s.panel(), "Stop Ignoring")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "unignore", args: { number: 4 } });
   });

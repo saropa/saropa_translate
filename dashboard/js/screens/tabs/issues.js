@@ -7,13 +7,15 @@
  * Layout, top to bottom: the state (first check, not available, failure with the last good list), the
  * summary card (one status: green none open, yellow warnings, red broken; the Update Issue List fix when
  * the record missed a check), the list card (status segment, language, kind, search, Clear Filters, then
- * the issues grouped by kind), the detail card of the picked issue (examples, history, note, one next-step
- * sentence and its button, Mark Fixed for hand-made issues, Ignore with its reason field, or Stop Ignoring
- * for an ignored issue), the Report an Issue form, and for developers the reported bugs card.
+ * the issues grouped by kind), the Report an Issue form, and for developers the reported bugs card.
  *
- * Rules kept: text only through textContent (kit.el); colors only through css classes; one status marker
- * per card (the rows inside a group are plain); questions, progress and results appear in the card whose
- * button asked (run slots); typed text survives redraws (the form and the note keep their own nodes).
+ * Every issue is one expander holding all of itself: what is wrong, where, its fix button (or exactly
+ * what to change, with links to file and line), examples, note, history and Ignore. Opening one never
+ * changes anything elsewhere on the screen (owner ruling).
+ *
+ * Rules kept: text only through textContent (kit.el); colors only through css classes; the summary is the
+ * one worded warning (rows show their severity icon only); questions, progress and results appear in the
+ * card whose button asked (run slots); typed text survives redraws.
  */
 (function (root) {
   "use strict";
@@ -43,7 +45,12 @@
   // refused and gone are neutral facts (the tool declined, or the issue left the list): nothing on the card clears
   // them, so no warning marker (7.11). invalid and empty name the field to correct; failed adds its retry sentence.
   const NOTE_LEVELS = { added: "ok", noted: "ok", closed: "ok", ignored: "ok", unignored: "ok", synced: "ok", refused: "neutral", invalid: "attention",
-    empty: "attention", gone: "neutral", failed: "problem" };
+    empty: "attention", gone: "neutral", failed: "problem", history: "problem", fixed: "ok", translated: "ok" };
+  // The retry sentence of each failure: a change is retried with its button, a history read by opening again.
+  const RETRY = { failed: "issues.result.failed_fix", history: "issues.result.history_fix" };
+  // The file fixes the tool offers, by rule: the button names the act.
+  const FIX_LABELS = { "packaging.l10n_tmp_not_ignored": "issues.action.fix_tmp",
+    "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt" };
 
   /** A holder that redraws only when the data it shows changes, so buttons keep focus between states. */
   function slot(className) {
@@ -92,13 +99,19 @@
     return i18n.has("problems.kind." + rule) ? t("problems.kind." + rule) : rule;
   }
 
+  /** How many an issue covers: a project file problem is found in places, everything else in texts. */
+  function countWords(row) {
+    return tp(row.source === "settings" ? "issues.row.places" : "issues.row.count", row.count);
+  }
+
   /** An issue's title in the screen's language; the tool's own title when the key is not known here. */
   function titleOf(row) {
     const p = row.titleParams || {};
     const language = row.language || row.locale || "";
     switch (row.titleKey) {
       case "issues.title.texts": return t("issues.row.texts", { kind: kindWord(row.rule), language: language });
-      case "issues.title.settings": return t("issues.row.settings", { rule: p.rule || row.rule });
+      // The tool words each rule's problem (one place for 50 rules); never the raw rule id here.
+      case "issues.title.settings": return row.title || t("issues.row.settings");
       case "issues.title.unused": return t("issues.row.unused", { file: p.resource || row.resource || "" });
       case "issues.title.extra": return t("issues.row.extra", { language: language });
       case "issues.title.saved": return tp("issues.row.saved", Number(p.count || 0));
@@ -126,10 +139,10 @@
   function noteLine(n, words) {
     if (!n) { return null; }
     const text = (words && words[n.code]) || n.text || t("issues.result.failed");
-    // A failed change always says how to clear it: press the same button again (its card shows the button).
+    // A failure always says how to clear it (RETRY).
     return el("p", { class: "is-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node, el("span", { text: text }),
-      n.code === "failed" ? el("span", { text: t("issues.result.failed_fix") }) : null]);
+      RETRY[n.code] ? el("span", { text: t(RETRY[n.code]) }) : null]);
   }
 
   function create() {
@@ -144,6 +157,12 @@
     const view = { segment: "open", locale: "", source: "", search: "" };
     // Typed text kept across redraws: the note draft per issue number.
     const drafts = {};
+    // The picked variant of a fix that offers a choice, per issue number.
+    const picks = {};
+    // One expander per issue, made once and reused, so a redraw keeps focus and place.
+    let items = {};
+    // The linked issue still to be scrolled into view, or null.
+    let reveal = null;
     // Ignore: the issue whose reason field is open, and the typed reason per issue number.
     let ignoring = null;
     const reasons = {};
@@ -169,7 +188,9 @@
     function filtered() {
       const words = view.search.trim().toLowerCase();
       return (state.issues || []).filter(function (row) {
-        if (!inSegment(row, view.segment)) { return false; }
+        // An open card stays under Open after its issue closes, so the result of its fix is seen in place.
+        const held = view.segment === "open" && (state.open || []).indexOf(row.number) >= 0;
+        if (!held && !inSegment(row, view.segment)) { return false; }
         if (view.locale && row.locale !== view.locale) { return false; }
         if (view.source && sourceOf(row) !== view.source) { return false; }
         if (!words) { return true; }
@@ -201,6 +222,7 @@
     function mount(node, tabCtx) {
       ctx = tabCtx;
       holder = el("div", { class: "kit-tab is-tab" });
+      items = {};
       node.appendChild(holder);
       first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
       holder.appendChild(first.node);
@@ -210,7 +232,7 @@
 
     /** Make the tab's parts once; later states only redraw the parts whose data changed. */
     function build() {
-      slots = { state: slot("is-slot"), summary: slot("is-slot"), list: slot("is-slot"), detail: slot("is-slot"),
+      slots = { state: slot("is-slot"), summary: slot("is-slot"), list: slot("is-slot"), listNote: slot("is-slot"),
         formNote: slot("is-slot"), dev: slot("is-slot") };
       slots.stale = el("p", { class: "is-stale kit-last-good-label", hidden: true });
       slots.chips = kit.chips({ label: t("issues.filter.label"), items: [], onSelect: function (id) {
@@ -228,19 +250,17 @@
       slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", busyOnClick: false, onClick: clearFilters });
       const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
       slots.listCard = el("section", { class: "is-card", "aria-label": t("issues.list.title") }, [
-        el("h3", { class: "is-title", text: t("issues.list.title") }), slots.chips.node, tools, slots.list.node]);
+        el("h3", { class: "is-title", text: t("issues.list.title") }), slots.chips.node, tools, slots.listNote.node, slots.list.node]);
       slots.summaryCard = el("section", { class: "is-card", "aria-label": t("issues.summary.title") }, slots.summary.node);
-      slots.detailCard = el("section", { class: "is-card", dataset: { anchor: "detail-card" }, "aria-live": "polite" }, slots.detail.node);
       slots.formCard = buildForm();
-      holder.replaceChildren(slots.state.node, slots.stale, slots.summaryCard, slots.listCard, slots.detailCard, slots.formCard,
-        slots.dev.node);
+      holder.replaceChildren(slots.state.node, slots.stale, slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node);
       // The open question goes into the slot of the card that asked; the summary card is the fallback.
       slots.confirmTop = el("div", { class: "is-confirm-top", hidden: true });
       slots.summaryCard.appendChild(slots.confirmTop);
       placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return slots.confirmTop; }, confirmWith);
     }
 
-    /** The question's bar; Close Fixed Reports lists the reports it would change under it. */
+    /** The question's bar; a file fix lists the lines it would write, Close Fixed Reports its reports. */
     function confirmWith(c) {
       const bar = ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
       const preview = state.pending === "qaClose" && state.qaPreview && state.qaPreview.length
@@ -248,7 +268,12 @@
           return el("li", { class: "is-qa-change" }, [kit.status({ level: p.to === "closed" ? "ok" : "problem",
             word: t("issues.dev.to." + (p.to === "closed" ? "closed" : "reopened")) }).node, el("span", { text: p.title })]);
         })) : null;
-      return preview ? el("div", { class: "is-confirm-box" }, [bar, preview]) : bar;
+      const lines = state.pending === "fix" && state.fixPreview ? el("ul", { class: "is-list is-fix-preview" },
+        state.fixPreview.changes.map(function (change) {
+          return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: change.file + ":" + change.line }),
+            el("code", { class: "is-line", text: change.after })]);
+        })) : null;
+      return preview || lines ? el("div", { class: "is-confirm-box" }, [bar, preview, lines]) : bar;
     }
 
     // ------------------------------------------------------------ drawing
@@ -263,11 +288,12 @@
       draw();
     }
 
-    /** Apply a new focus (Problems' issue link) once per sequence number: show the segment the issue is in. */
+    /** Apply a new focus (Problems' issue link) once per sequence number: show its segment, then scroll to it. */
     function applyFocus() {
       const focus = state.focus;
       if (!focus || !focus.seq || focus.seq <= lastFocusSeq) { return; }
       lastFocusSeq = focus.seq;
+      reveal = focus.number;
       const row = (state.issues || []).find(function (r) { return r.number === focus.number; });
       // The segment that shows the issue: fixed, ignored, or open.
       view.segment = row && row.status === "closed" ? "fixed" : row && row.status === "ignored" ? "ignored" : "open";
@@ -283,7 +309,7 @@
       const status = state.status || "not_checked";
       slots.state.draw([status, state.unavailable || null, state.error || null], function () { return drawState(status); });
       const off = status === "not_checked" || status === "unavailable";
-      [slots.summaryCard, slots.listCard, slots.detailCard, slots.formCard, slots.dev.node].forEach(function (n) { n.hidden = off; });
+      [slots.summaryCard, slots.listCard, slots.formCard, slots.dev.node].forEach(function (n) { n.hidden = off; });
       // Under a failure the parts below are the last good list: said once, above them.
       slots.stale.hidden = !(status === "failed" && state.stale);
       slots.stale.textContent = t("issues.stale");
@@ -292,14 +318,23 @@
       const none = status === "failed" && !state.stale;
       slots.summaryCard.hidden = none;
       slots.listCard.hidden = none;
-      slots.detailCard.hidden = none || !(state.issues || []).length;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
         state.busy, (state.issues || []).length, state.trend || null], drawSummary);
       drawFilters();
       const rows = filtered();
-      slots.list.draw([rows, state.selected, filtering()], function () { return drawList(rows); });
-      slots.detail.draw([state.detail, state.notes && state.notes.detail, state.busy, Boolean(state.confirm) && state.pending,
-        ignoring], drawDetail);
+      // The list's shape (which rows, in which order) redraws it; each expander redraws itself below.
+      slots.list.draw([rows.map(function (r) { return r.number; }), (state.issues || []).length > 0, filtering()],
+        function () { return drawList(rows); });
+      rows.forEach(drawItem);
+      // The issue another tab linked to may be far down the list: bring its (open) card into view, once.
+      if (reveal !== null && items[reveal]) {
+        if (items[reveal].node.scrollIntoView) { items[reveal].node.scrollIntoView({ block: "nearest" }); }
+        reveal = null;
+      }
+      // A result about an issue that is no longer listed has no card of its own.
+      const note = state.notes && state.notes.detail;
+      const lost = note && !rows.some(function (r) { return r.number === note.number; }) ? note : null;
+      slots.listNote.draw(lost, function () { return noteLine(lost, { gone: t("issues.result.gone") }); });
       drawForm();
       slots.dev.draw([state.dev, state.qa, state.qaNote, Boolean(state.confirm) && state.pending], drawDev);
       // The slots exist now: the question goes into its own card.
@@ -339,6 +374,7 @@
       const tone = state.level === "problem" ? "bad" : state.level === "attention" ? "warn" : "ok";
       const title = state.level === "problem" ? tp("issues.summary.broken", s.broken)
         : state.level === "attention" ? tp("issues.summary.warnings", s.warning) : t("issues.summary.none");
+      // Under an open warning one sentence says where the fixes are (UI guide 7.11).
       const detail = empty ? t("issues.summary.empty_detail")
         : state.level === "ok" ? t("issues.summary.ok_detail") : t("issues.summary.attention_detail");
       const busy = (state.busy || []).indexOf("sync") >= 0;
@@ -429,7 +465,7 @@
       select.value = options.some(function (o) { return o[0] === value; }) ? value : (options[0] ? options[0][0] : "");
     }
 
-    /** The issues grouped by kind; each group carries the one status marker of its rows. */
+    /** The issues grouped by kind: plain headings over the expanders (the summary card is the one worded warning). */
     function drawList(rows) {
       if (!(state.issues || []).length) {
         return el("p", { class: "kit-muted", text: t("issues.empty.none") });
@@ -440,120 +476,157 @@
       const groups = SOURCES.concat(["other"]).map(function (src) {
         return { src: src, rows: rows.filter(function (r) { return sourceOf(r) === src; }) };
       }).filter(function (g) { return g.rows.length; });
-      // Rows and group markers warn; the fix lives in the detail card, so one sentence says where (7.11).
-      const warns = rows.some(function (r) { return levelOf(r) === "attention" || levelOf(r) === "problem"; });
-      const hint = warns ? el("p", { class: "kit-muted is-hint", text: t("issues.list.fix_hint") }) : null;
-      const grouped = el("div", { class: "is-groups", role: "region", "aria-label": t("issues.list.label") }, groups.map(function (g) {
-        // One marker per group, only when a row warns (a group of fixed issues stays plain).
-        const worst = kit.worstWarning(g.rows.map(levelOf));
+      return el("div", { class: "is-groups", role: "region", "aria-label": t("issues.list.label") }, groups.map(function (g) {
         return el("div", { class: "is-group" }, [
           el("h4", { class: "is-group-title" }, [el("span", { text: t("issues.source." + g.src) }),
-            el("span", { class: "kit-count", text: kit.number(g.rows.length) }), kit.status({ level: worst }).node]),
-          el("ul", { class: "is-list", role: "list" }, g.rows.map(rowNode))
+            el("span", { class: "kit-count", text: kit.number(g.rows.length) })]),
+          el("ul", { class: "is-list", role: "list" }, g.rows.map(function (r) { return itemOf(r.number).node; }))
         ]);
       }));
-      return [hint, grouped];
     }
 
-    /** One issue row: a button that picks it; number, title, language, count, and the plain status icon. */
-    function rowNode(row) {
-      const picked = row.number === state.selected;
-      const title = titleOf(row);
-      const button = el("button", { type: "button", class: kit.names("list-btn", "is-row", picked && "is-picked"),
-        "aria-current": picked ? "true" : null, "aria-label": t("issues.row.aria", { number: kit.number(row.number), title: title }),
-        dataset: { number: String(row.number) } }, [
-        rowIcon(row),
-        el("span", { class: "is-num kit-muted", text: t("issues.row.number", { number: kit.number(row.number) }) }),
-        el("span", { class: "is-row-title", text: title }),
-        row.status === "reopened" ? el("span", { class: "is-tag", text: t("issues.row.back") }) : null,
-        row.status === "ignored" ? el("span", { class: "is-tag", text: t("issues.row.ignored") }) : null,
-        el("span", { class: "is-row-meta kit-muted", text: tp("issues.row.count", row.count) })
-      ]);
-      button.addEventListener("click", function () {
-        // The pick shows at once; the extension then reads the issue's full history.
-        holder.querySelectorAll("button.is-row.is-picked").forEach(function (b) { b.classList.remove("is-picked"); b.removeAttribute("aria-current"); });
-        button.classList.add("is-picked");
-        button.setAttribute("aria-current", "true");
-        ctx.op("select", { number: row.number });
+    /** The expander of one issue, made once: a native details whose open state the extension holds. */
+    function itemOf(number) {
+      if (items[number]) { return items[number]; }
+      const head = slot("is-head");
+      const body = slot("is-body");
+      const summary = el("summary", { class: "list-btn is-row" }, [kit.icon("chevron-right", { class: "is-chevron" }), head.node]);
+      const details = el("details", { class: "is-issue", dataset: { number: String(number) } }, [summary, body.node]);
+      // A click (also Enter and Space) is applied here, at once, and told to the extension; the browser's
+      // own toggle is stopped so the two never undo each other.
+      summary.addEventListener("click", function (event) {
+        if (event && event.preventDefault) { event.preventDefault(); }
+        const opening = !details.hasAttribute("open");
+        if (opening) { details.setAttribute("open", ""); } else { details.removeAttribute("open"); }
+        ctx.op(opening ? "select" : "collapse", { number: number });
       });
-      return el("li", { class: "is-item" }, button);
+      items[number] = { node: el("li", { class: "is-item" }, details), details: details, summary: summary, head: head, body: body };
+      return items[number];
     }
 
-    /** The next-step sentence of the picked issue. */
-    function nextWords(d) {
-      if (d.next.kind === "none") { return t("issues.next.none"); }
-      if (d.next.kind === "ignored") { return t("issues.next.ignored"); }
-      if (d.next.kind === "settings") { return t("issues.next.settings"); }
-      if (d.next.kind === "example") { return t("issues.next.extra"); }
-      if (d.source === "unused") { return t("issues.next.unused"); }
-      if (d.source === "saved") { return t("issues.next.saved"); }
-      if (d.source === "manual") { return t("issues.next.manual"); }
-      return d.rule === "missing" ? t("issues.next.missing") : t("issues.next.problems");
+    /** Bring one expander up to date: its header, whether it is open, and its body. */
+    function drawItem(row) {
+      const item = itemOf(row.number);
+      const open = (state.open || []).indexOf(row.number) >= 0;
+      if (open) { item.details.setAttribute("open", ""); } else { item.details.removeAttribute("open"); }
+      const title = titleOf(row);
+      item.summary.setAttribute("aria-label", t("issues.row.aria", { number: kit.number(row.number), title: title }));
+      item.head.draw([row.status, row.severity, title, row.count], function () {
+        return [rowIcon(row),
+          el("span", { class: "is-num kit-muted", text: t("issues.row.number", { number: kit.number(row.number) }) }),
+          el("span", { class: "is-row-title", text: title }),
+          row.status === "reopened" ? el("span", { class: "is-tag", text: t("issues.row.back") }) : null,
+          row.status === "ignored" ? el("span", { class: "is-tag", text: t("issues.row.ignored") }) : null,
+          el("span", { class: "is-row-meta kit-muted", text: countWords(row) })];
+      });
+      const d = (state.details || []).find(function (x) { return x.number === row.number; });
+      const n = state.notes && state.notes.detail && state.notes.detail.number === row.number ? state.notes.detail : null;
+      const asking = Boolean(state.confirm) && state.confirm.anchor === "issue-" + row.number;
+      item.body.draw(d ? [d, n, state.busy, asking && state.pending, ignoring === row.number, state.approval,
+        state.approvalSwitch, state.approvalError, state.approvalAt, state.translation] : null, function () { return d ? drawBody(d, n, asking) : null; });
     }
 
-    /** The picked issue's one primary button, by its next step; null when fixed. */
-    function nextButton(d, asking) {
-      const kind = asking ? "secondary" : "primary";
-      if (d.next.kind === "problems") {
-        return kit.button({ label: t("issues.action.problems"), icon: "wrench", kind: kind, busyOnClick: false,
-          onClick: function () { ctx.op("fix", { number: d.number }); } });
+    /** What is wrong, in order: the explanation, where it is set, and what to change. */
+    function explain(d) {
+      if (d.next.kind === "none") { return [el("p", { class: "is-next", text: t("issues.next.none") })]; }
+      if (d.next.kind === "ignored") { return [el("p", { class: "is-next", text: t("issues.next.ignored") })]; }
+      if (d.next.kind === "settings" || d.next.kind === "manifest") {
+        return [d.about ? el("p", { class: "is-next", text: d.about }) : null,
+          el("p", { class: "kit-muted is-next", text: t(d.next.kind === "manifest" ? "issues.where.app" : "issues.where.files") }),
+          // The rule's own sentence from the tool; the general one covers a tool too old to send it.
+          el("p", { class: "is-next", text: d.fix || t("issues.next.settings") }),
+          d.codes ? el("p", { class: "is-next" }, [el("span", { text: t("issues.codes") }), el("code", { class: "is-line", text: d.codes })]) : null];
       }
-      if (d.next.kind === "settings") {
-        return kit.button({ label: t("issues.action.settings"), icon: "settings-gear", kind: kind, busyOnClick: false,
-          onClick: function () { ctx.op("fix", { number: d.number }); } });
-      }
-      if (d.next.kind === "example" && d.next.ref) {
-        return kit.button({ label: t("issues.action.example"), icon: "go-to-file", kind: kind, busyOnClick: false,
-          onClick: function () { ctx.openRef(d.next.ref); } });
-      }
-      return null;
+      let words = "issues.next.problems";
+      if (d.next.kind === "translate") { words = state.translation ? "issues.next.translate" : "issues.next.translate_off"; }
+      else if (d.next.kind === "example") { words = "issues.next.extra"; }
+      else if (d.source === "unused") { words = "issues.next.unused"; }
+      else if (d.source === "saved") { words = "issues.next.saved"; }
+      else if (d.source === "manual") { words = "issues.next.manual"; }
+      return [el("p", { class: "is-next", text: t(words) })];
     }
 
-    /** The detail card of the picked issue. */
-    function drawDetail() {
-      const d = state.detail;
-      const n = state.notes && state.notes.detail;
-      if (!d) {
-        // No issue picked: the card has no status of its own.
-        kit.statusFrame(slots.detailCard, null);
-        return [el("p", { class: "kit-muted", text: t("issues.detail.pick") }), noteLine(n, { gone: t("issues.result.gone") })];
+    /** True when this issue's fix writes into the project. */
+    function writes(d) {
+      return (d.next.kind === "settings" && d.next.choices.length > 0) || (d.next.kind === "translate" && state.translation);
+    }
+
+    /** The approval line of a card whose fix writes into a project that does not allow it yet. */
+    function approvalOf(d) {
+      if (!writes(d) || state.approval === "ok_or_unknown") { return null; }
+      return [kit.approvalLine({ state: state.approval, text: t("issues.approval.needed"), primary: false,
+        switch: state.approvalSwitch || null,
+        // The card is named first, so the click's run bar and any refusal show in this card.
+        onSwitch: function (token) { ctx.op("approvalAt", { number: d.number }); ctx.confirm(token); },
+        onAllow: function () { ctx.op("approveProject", { number: d.number }); } }),
+      state.approvalError && state.approvalAt === d.number
+        ? el("p", { class: "is-note", role: "status", text: state.approvalError }) : null];
+    }
+
+    /** The fix buttons of one issue (blue "action" buttons: each card has its own forward step). */
+    function fixButtons(d, busy) {
+      const next = d.next;
+      const open = function (ref, label, kind) {
+        return kit.button({ label: t(label), icon: "go-to-file", kind: kind, busyOnClick: false, onClick: function () { ctx.openRef(ref); } });
+      };
+      const act = function (label, icon, op, args) {
+        return kit.button({ label: label, icon: icon, kind: "action", disabled: busy, busyOnClick: false,
+          onClick: function () { ctx.op(op, args()); } });
+      };
+      if (next.kind === "problems") { return [act(t("issues.action.problems"), "wrench", "fix", function () { return { number: d.number }; })]; }
+      if (next.kind === "example") { return next.ref ? [open(next.ref, "issues.action.example", "action")] : []; }
+      if (next.kind === "manifest") { return [act(t("issues.action.add_manifest"), "add", "manifest", function () { return { number: d.number }; })]; }
+      if (next.kind === "translate") {
+        if (!state.translation || state.approval !== "ok_or_unknown") { return []; }
+        return [act(tp("issues.action.translate", d.count), "play", "translate", function () { return { number: d.number }; })];
       }
-      const level = levelOf(d);
-      // Any open question of this card (Mark Fixed or Ignore) takes the place of the buttons it came from.
-      const asking = Boolean(state.confirm) && (state.pending === "close" || state.pending === "ignore");
+      if (next.kind !== "settings") { return []; }
+      const own = next.choices.length > 0 && state.approval === "ok_or_unknown";
+      let picker = null;
+      // A fix with a choice: a picker with the first (default) choice selected, then one button.
+      if (own && next.choices.length > 1) {
+        picker = el("select", { class: "is-input", "aria-label": t("issues.pick.label") },
+          next.choices.map(function (c) { return el("option", { value: c, text: t("issues.pick." + c) }); }));
+        picker.value = next.choices.indexOf(picks[d.number]) >= 0 ? picks[d.number] : next.choices[0];
+        picker.addEventListener("change", function () { picks[d.number] = picker.value; });
+      }
+      const fix = own ? act(t(FIX_LABELS[d.rule] || "issues.action.fix"), "wrench", "applyFix",
+        function () { return { number: d.number, choice: picker ? picker.value : next.choices[0] }; }) : null;
+      // Without a fix of the tool's own, opening the file at its line is the forward step.
+      return [picker, fix, next.ref ? open(next.ref, "issues.action.settings", own ? "secondary" : "action") : null];
+    }
+
+    /** The body of one open issue. */
+    function drawBody(d, n, asking) {
       const busy = (state.busy || []).indexOf("detail") >= 0;
-      kit.statusFrame(slots.detailCard, level);
       const when = d.status === "closed" ? kit.relTime(d.closedAt, "issues.detail.fixed_at")
         : d.status === "ignored" ? kit.relTime(d.ignoredAt, "issues.detail.ignored_at")
           : d.status === "reopened" ? kit.relTime(d.openedAt, "issues.detail.back_since") : kit.relTime(d.openedAt, "issues.detail.since");
+      // An open question of this card takes the place of the buttons it came from.
       const close = d.canClose && !asking ? kit.button({ label: t("issues.action.close"), icon: "pass", disabled: busy, busyOnClick: false,
         onClick: function () { ctx.op("close", { number: d.number }); } }) : null;
-      // The reason field belongs to one issue; picking another closes it.
-      if (ignoring !== d.number) { ignoring = null; }
-      // Fix: once the issue is ignored (or closed) the field and its draft are done with. Before, the marker
-      // stayed set, so after Stop Ignoring the field reopened by itself with the old reason in it.
+      // Once the issue is ignored (or closed) the reason field and its draft are done with.
       if (!d.canIgnore) {
         if (ignoring === d.number) { ignoring = null; }
         delete reasons[d.number];
       }
-      const ignore = d.canIgnore && !asking && ignoring === null ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
+      const ignore = d.canIgnore && !asking && ignoring !== d.number ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
         kind: "secondary", disabled: busy, busyOnClick: false, onClick: function () { ignoring = d.number; draw(); } }) : null;
       const unignore = d.canUnignore ? kit.button({ label: t("issues.action.unignore"), icon: "debug-restart", disabled: busy,
         onClick: function () { ctx.op("unignore", { number: d.number }); } }) : null;
       return [
-        el("h3", { class: "is-title" }, [el("span", { text: t("issues.detail.title", { number: kit.number(d.number) }) }),
-          kit.status({ level: level, word: levelWord(d) }).node]),
-        el("p", { class: "is-detail-title", text: titleOf(d) }),
         el("p", { class: "kit-muted is-when" }, [when, d.language ? " · " + d.language : null]),
-        el("p", { class: "is-next", text: nextWords(d) }),
+        explain(d),
         ignoredLine(d),
-        el("div", { class: "kit-actions" }, [nextButton(d, asking), close, unignore, ignore]),
+        asking ? null : approvalOf(d),
+        el("div", { class: "kit-actions" }, [asking ? null : fixButtons(d, busy), close, unignore, ignore]),
         ignoreForm(d, busy, asking),
         // The question, progress and result of this card's buttons appear here.
-        kit.runSlot("detail"),
+        kit.runSlot("issue-" + d.number),
         noteLine(n, { noted: t("issues.result.noted"), closed: t("issues.result.closed", { number: kit.number(d.number) }),
           ignored: t("issues.result.ignored", { number: kit.number(d.number) }),
           unignored: t("issues.result.unignored", { number: kit.number(d.number) }),
+          fixed: t("issues.result.fixed"), translated: t("issues.result.translated"),
           gone: t("issues.result.gone"), empty: t("issues.note.empty") }),
         examples(d),
         noteForm(d, busy),
@@ -561,7 +634,7 @@
       ];
     }
 
-    /** Why and by whom an ignored issue is ignored (plain text: the card's neutral frame is its one status). */
+    /** Why and by whom an ignored issue is ignored. */
     function ignoredLine(d) {
       if (d.status !== "ignored") { return null; }
       return el("p", { class: "is-ignored" }, [
@@ -593,17 +666,20 @@
         el("div", { class: "kit-actions" }, [send, cancel])]);
     }
 
-    /** The examples of the picked issue, each with Open where it has a place. */
+    /** The places of an issue: file and line, the line as it is now where known, and Open. */
     function examples(d) {
+      const files = d.source === "settings";
       const list = d.samples.length ? el("ul", { class: "is-list" }, d.samples.map(function (s) {
         return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: s.label }),
           s.id ? el("code", { class: "kit-muted is-id", text: s.id }) : null,
           s.ref ? kit.button({ label: t("issues.examples.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } }) : null]);
+            ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } }) : null,
+          s.text ? el("code", { class: "is-line", text: s.text }) : null]);
       })) : el("p", { class: "kit-muted", text: t("issues.examples.none") });
       const more = d.count > d.samples.length && d.samples.length ? el("p", { class: "kit-muted",
-        text: tp("issues.examples.more", d.count - d.samples.length) }) : null;
-      return el("div", { class: "is-part" }, [el("h4", { class: "is-subtitle", text: t("issues.examples.title") }), list, more]);
+        text: tp(files ? "issues.examples.more_places" : "issues.examples.more", d.count - d.samples.length) }) : null;
+      return el("div", { class: "is-part" }, [el("h4", { class: "is-subtitle",
+        text: t(files ? "issues.examples.places" : "issues.examples.title") }), list, more]);
     }
 
     /** The note: the saved text as the field's value, and Save Note. The draft survives redraws. */
@@ -611,7 +687,7 @@
       const area = el("textarea", { class: "is-input is-area", rows: "2", "aria-label": t("issues.note.label") });
       area.value = drafts[d.number] !== undefined ? drafts[d.number] : d.note || "";
       area.addEventListener("input", function () { drafts[d.number] = area.value; });
-      const save = kit.button({ label: t("issues.note.save"), icon: "save", disabled: busy, onClick: function () {
+      const save = kit.button({ label: t("issues.note.save"), icon: "save", kind: "secondary", disabled: busy, onClick: function () {
         // The draft is sent; it is forgotten once the saved note comes back as the issue's own.
         ctx.op("note", { number: d.number, text: area.value });
         delete drafts[d.number];

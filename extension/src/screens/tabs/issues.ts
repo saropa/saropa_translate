@@ -9,33 +9,43 @@
  * reported bugs of the "repairs" check; it turns each click into a run of the tool:
  *
  *   Update Issue List      issues sync <folder>                    (the fix when the record was not updated)
- *   (select a row)         issues list <folder> --number N         (read by itself: the issue's full history)
+ *   (open an issue)        issues list <folder> --number N         (read by itself: the issue's full history)
  *   Report an Issue        issues add <folder> --resource --key --locale --title [--note]
  *   Save Note              issues note <folder> N --text
  *   Mark Fixed             issues close <folder> N                 (hand-made issues only; inline confirm)
  *   Ignore                 issues ignore <folder> N --reason R     (open issues; reason typed inline, inline confirm)
  *   Stop Ignoring          issues unignore <folder> N              (ignored issues; reversible, no confirm)
  *   Fix in Problems        opens Problems filtered to the issue    (controller focus; nothing runs)
- *   Open Project Settings  opens Overview, where the settings check and its fixes are
+ *   Add Ignore Lines, Add to Requirements, Apply Portuguese Name
+ *                          issues fix <project> N --preview, then --apply from the confirm click
+ *   Add to Settings        projconf change --op add-resource (inline confirm; the tool's own settings)
+ *   Translate N Texts      run <project> --locale L, only from the confirm click (the owner go-ahead)
+ *   Open File to Fix       opens the file a settings issue names, at its line (nothing runs)
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (developer card; inline confirm)
  *
- * Nothing here writes into the project: every write goes to the tool's own record, so no project
- * approval is asked. Nothing runs a model. Every op ends in something visible (a run, a confirm bar,
- * a line in the card that owns the button, or a redraw).
+ * Every issue is one expander holding its own explanation, examples, fix and history; opening one
+ * changes nothing elsewhere. A file fix and a translation run write into the project, so they need the
+ * project's approval (Allow Changes sits in the card) and their own confirm click; everything else
+ * writes only the tool's record. A model runs only from the Translate confirm click. Every op ends in
+ * something visible (a run, a confirm bar, a line in the card that owns the button, or a redraw).
  */
+import * as fs from "fs";
 import * as path from "path";
 
-import { IssueEvent, IssuesDoc, isChange } from "../../checks/kinds/issues";
+import { IssueEvent, IssuesDoc, isChange, isFix } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { CheckResult, PrereqData, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import {
-  IssueNote, IssueRowView, IssuesState, addArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, formLanguages,
-  historyOf, ignoreArgs, isActive, issueRows, languageNames, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus,
-  relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs, trendView, unignoreArgs,
+  DISK_LIST_RULE, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
+  canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
+  noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
+  trendView, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
+import { runArgs } from "./translate";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 export const CONTROLS: ControlSpec[] = [
@@ -48,6 +58,8 @@ export const CONTROLS: ControlSpec[] = [
   // A known, accepted problem: kept on the list under Ignored, no longer counted; reversible.
   { fn: "issues.ignore", label: "Ignore", gate: "write" },
   { fn: "issues.unignore", label: "Stop Ignoring", gate: "write" },
+  // The tool's own fix of a settings issue: preview, then the confirm click writes with a backup.
+  { fn: "issues.fix", label: "Apply Fix", gate: "write" },
   // Moved from Problems: the tool's own bug reports are a developer matter, beside the project's issues.
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
@@ -55,12 +67,18 @@ export const CONTROLS: ControlSpec[] = [
 
 /** What the tab remembers between calls (ctx.memory, cleared when another folder is opened). */
 interface Memory {
-  selected: number | null;
+  /** The expanded issues. */
+  open: number[];
   focusSeq: number;
   /** The newest focus number handed over (Problems' issue link), applied with focusSeq. */
   focusNumber: number | null;
-  /** One issue's full history, valid only for the list it was read beside (`at` of the issues check). */
-  history: { number: number; at: string; events: IssueEvent[] } | null;
+  /** Full histories by issue number, each valid only for the list it was read beside (`at` of the issues check). */
+  history: Record<number, { at: string; events: IssueEvent[] }>;
+  fixPreview: IssuesState["fixPreview"];
+  /** The tool's reason for a refused Allow Changes click. */
+  approvalError: string | null;
+  /** The issue whose card's Allow Changes was clicked: its run bar and any refusal show there. */
+  approvalAt: number | null;
   formNote: IssueNote | null;
   detailNote: IssueNote | null;
   syncNote: IssueNote | null;
@@ -75,15 +93,22 @@ interface Memory {
 }
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
-type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number };
+type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number }
+  | { kind: "fix"; number: number; choice: string; project: string }
+  | { kind: "manifest"; number: number; files: string[] }
+  | { kind: "translate"; number: number; locale: string; project: string }
+  | { kind: "approve"; name: string; allow: boolean };
 
 /** The tab's memory, made on first use; fields are filled one by one so an older memory still works. */
 function memoryOf(ctx: TabContext): Memory {
   const m = ctx.memory as Partial<Memory>;
-  m.selected ??= null;
+  m.open ??= [];
   m.focusSeq ??= 0;
   m.focusNumber ??= null;
-  m.history ??= null;
+  m.history ??= {};
+  m.fixPreview ??= null;
+  m.approvalError ??= null;
+  m.approvalAt ??= null;
   m.formNote ??= null;
   m.detailNote ??= null;
   m.syncNote ??= null;
@@ -114,6 +139,31 @@ function refFor(ctx: TabContext, mem: Memory, file: string, line?: number): stri
     mem.refs.set(id, token);
   }
   return token;
+}
+
+/** Longest line of a project file shown in a card (a minified file would otherwise fill it). */
+const MAX_LINE = 200;
+/** Largest file read to show one of its lines. */
+const MAX_READ = 2_000_000;
+
+/** A settings evidence file as a token and its current line, or null when it is not a file on disk. */
+function placeOf(ctx: TabContext, mem: Memory, file: string, line?: number): { ref: string; text?: string } | null {
+  if (!ctx.project) {
+    return null;
+  }
+  const absolute = path.join(ctx.project.folder, file);
+  try {
+    const stat = fs.statSync(absolute);
+    // A folder (the bundle folder a rule names) cannot open in an editor.
+    if (!stat.isFile()) {
+      return null;
+    }
+    const text = line && stat.size <= MAX_READ ? fs.readFileSync(absolute, "utf8").split(/\r?\n/)[line - 1]?.trim().slice(0, MAX_LINE) : undefined;
+    return { ref: refFor(ctx, mem, file, line), ...(text ? { text } : {}) };
+  } catch {
+    // Not there (removed since the check, or not a path): the card's sentence still says what to change.
+    return null;
+  }
 }
 
 /** The unavailable card for a missing folder, prerequisite or translation files; null when all are there. */
@@ -167,7 +217,9 @@ export function issuesState(ctx: TabContext): IssuesState {
     summary: doc?.summary ? { ...NO_SUMMARY, ...doc.summary } : { ...NO_SUMMARY }, level: "ok",
     // The trend comes with the same list read; under a failure it is the last good list's, like the rows.
     trend: trendView(doc),
-    issues: rows, languages: rowLanguages(rows), selected: null, detail: null,
+    issues: rows, languages: rowLanguages(rows), open: [], details: [],
+    approval: approvalState(ctx), approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approve", name, allow })),
+    approvalError: mem.approvalError, approvalAt: mem.approvalAt, translation: ctx.translation, fixPreview: mem.fixPreview,
     form: { languages: formLanguages(check, config, doc, names), note: mem.formNote },
     notes: { detail: mem.detailNote, sync: mem.syncNote }, pending: mem.pending,
     focus: mem.focusNumber !== null ? { seq: mem.focusSeq, number: mem.focusNumber } : null,
@@ -200,26 +252,26 @@ export function issuesState(ctx: TabContext): IssuesState {
   return { ...filled, status: base.level === "ok" ? "success" : "attention", checkedAt: result.at };
 }
 
-/** The selection and the detail card of a usable list. */
+/** The expanded issues of a usable list, each with what its card shows. */
 function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | null): IssuesState {
   if (!doc) {
     return base;
   }
-  const rows = base.issues;
-  // The chosen issue while it is still listed; else the first issue needing work (none when all are fixed or ignored).
-  const chosen = rows.find((r) => r.number === mem.selected) || rows.find(isActive) || null;
-  if (!chosen) {
-    return base;
-  }
-  const issue = doc.issues.find((i) => i.number === chosen.number)!;
   const at = ctx.check<IssuesDoc>("issues")?.at || "";
-  const history = mem.history && mem.history.number === chosen.number && mem.history.at === at ? mem.history.events : null;
-  const samples = sampleViews(issue.samples, (file, line) => refFor(ctx, mem, file, line));
-  return {
-    ...base, selected: chosen.number,
-    detail: { ...chosen, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
-      next: nextStep(chosen, samples), canClose: canMarkFixed(chosen), canIgnore: canIgnore(chosen), canUnignore: canUnignore(chosen) },
-  };
+  const codes = formLanguages(dataOf(ctx.check<ProjectCheck>("project")), dataOf(ctx.check<ProjectConfig>("projconf")), doc,
+    new Map()).map((l) => l.locale).join(", ");
+  const details: IssueDetailView[] = [];
+  // Only expanded issues read files and issue tokens: a long list stays cheap.
+  for (const row of base.issues.filter((r) => mem.open.includes(r.number))) {
+    const issue = doc.issues.find((i) => i.number === row.number)!;
+    const held = mem.history[row.number];
+    const history = held && held.at === at ? held.events : null;
+    const samples = sampleViews(issue.samples, (file, line) => refFor(ctx, mem, file, line), (file, line) => placeOf(ctx, mem, file, line));
+    details.push({ ...row, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
+      next: nextStep(row, samples), canClose: canMarkFixed(row), canIgnore: canIgnore(row), canUnignore: canUnignore(row),
+      codes: row.rule === DISK_LIST_RULE && codes ? codes : null });
+  }
+  return { ...base, open: details.map((d) => d.number), details };
 }
 
 /** The tab's count: open broken issues (the sidebar's number), or null before the list is read. The tool's
@@ -263,7 +315,7 @@ function changeNote(json: unknown, summary: string, done: IssueNote): IssueNote 
   return { code: "failed", text: summary };
 }
 
-/** Select an issue and read its full history (read only, started by the screen itself). */
+/** An issue was expanded: show its card at once and read its full history (read only, by itself). */
 async function select(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const row = rowOf(ctx, args);
@@ -273,12 +325,13 @@ async function select(ctx: TabContext, args: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  mem.selected = row.number;
-  mem.detailNote = null;
-  // The card switches at once, with the dates already known; the full history follows.
+  if (!mem.open.includes(row.number)) {
+    mem.open.push(row.number);
+  }
+  // The card opens at once, with the dates already known; the full history follows.
   ctx.refresh();
   const at = ctx.check<IssuesDoc>("issues")?.at || "";
-  if (mem.history?.number === row.number && mem.history.at === at) {
+  if (mem.history[row.number]?.at === at) {
     return;
   }
   const out = await ctx.run({ label: ctx.t("Reading the issue's history"), script: "translate", args: oneIssueArgs(ctx.project.folder, row.number),
@@ -286,10 +339,11 @@ async function select(ctx: TabContext, args: unknown): Promise<void> {
   const doc = out.json as IssuesDoc | null;
   const events = doc && doc.schema === "issues.v1" && Array.isArray(doc.issues) ? doc.issues.find((i) => i.number === row.number)?.events : null;
   if (out.ok && Array.isArray(events)) {
-    mem.history = { number: row.number, at, events };
-  } else if (mem.selected === row.number) {
-    // The dates stay; the line says the full history could not be read.
-    mem.detailNote = { code: "failed", text: out.summary };
+    mem.history[row.number] = { at, events };
+  } else if (mem.open.includes(row.number)) {
+    // The dates stay; the line says the full history could not be read. Its own code: no button on the
+    // card repeats this read, so the retry is opening the issue again.
+    mem.detailNote = { code: "history", text: out.summary, number: row.number };
   }
   ctx.refresh();
 }
@@ -354,8 +408,8 @@ async function add(ctx: TabContext, args: unknown): Promise<void> {
   const number = isChange(out.json) ? out.json.issue?.number : undefined;
   mem.formNote = changeNote(out.json, out.summary, { code: "added", number });
   if (mem.formNote.code === "added" && number) {
-    // The new issue is the one to look at next.
-    mem.selected = number;
+    // The new issue opens, so it is seen in the list.
+    mem.open.push(number);
     mem.detailNote = null;
   }
   ctx.requestCheck("issues", "issue added");
@@ -373,7 +427,7 @@ async function note(ctx: TabContext, args: unknown): Promise<void> {
   }
   const text = noteText(record(args).text);
   if (!text) {
-    mem.detailNote = { code: "empty" };
+    mem.detailNote = { code: "empty", number: row.number };
     ctx.refresh();
     return;
   }
@@ -382,9 +436,9 @@ async function note(ctx: TabContext, args: unknown): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Saving the note"), script: "translate", args: noteArgs(ctx.project.folder, row.number, text),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = changeNote(out.json, out.summary, { code: "noted", number: row.number });
-  // The history gained a note event: it is read again with the next selection.
-  mem.history = null;
+  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "noted" }), number: row.number };
+  // The history gained a note event: it is read again when the issue is next opened.
+  delete mem.history[row.number];
   ctx.requestCheck("issues", "note saved");
   ctx.refresh();
 }
@@ -400,14 +454,14 @@ function askClose(ctx: TabContext, args: unknown): void {
   }
   // The tool refuses an automatic issue (it closes by itself); the card says so instead of asking.
   if (!canMarkFixed(row)) {
-    mem.detailNote = { code: "refused", text: ctx.t("This issue closes by itself when the check that found it passes.") };
+    mem.detailNote = { code: "refused", text: ctx.t("This issue closes by itself when the check that found it passes."), number: row.number };
     ctx.refresh();
     return;
   }
   mem.pending = "close";
   mem.detailNote = null;
   ctx.askConfirm({ text: ctx.t("Mark issue {number} as fixed? It opens again if a check finds the problem.", { number: row.number }),
-    action: ctx.t("Mark Fixed"), anchor: "detail", data: { kind: "close", number: row.number } as Pending });
+    action: ctx.t("Mark Fixed"), anchor: anchorFor(row.number), data: { kind: "close", number: row.number } as Pending });
 }
 
 /** The confirmed Mark Fixed. */
@@ -422,8 +476,8 @@ async function close(ctx: TabContext, number: number): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Marking the issue fixed"), script: "translate", args: closeArgs(ctx.project.folder, number),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = changeNote(out.json, out.summary, { code: "closed", number });
-  mem.history = null;
+  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "closed" }), number };
+  delete mem.history[number];
   ctx.requestCheck("issues", "issue closed");
   ctx.refresh();
 }
@@ -442,21 +496,22 @@ function askIgnore(ctx: TabContext, args: unknown): void {
   }
   // Closed or already ignored: the tool would refuse it, so the card says why instead of asking.
   if (!canIgnore(row)) {
-    mem.detailNote = { code: "refused", text: row.status === "ignored" ? ctx.t("This issue is already ignored.") : ctx.t("This issue is already closed.") };
+    mem.detailNote = { code: "refused", text: row.status === "ignored" ? ctx.t("This issue is already ignored.") : ctx.t("This issue is already closed."),
+      number: row.number };
     ctx.refresh();
     return;
   }
   const reason = fieldLine(record(args).reason, MAX_REASON);
   // The reason is what makes an ignore reviewable later; without one nothing is asked or written.
   if (!reason) {
-    mem.detailNote = { code: "invalid", text: ctx.t("Say in one short line why this issue is ignored.") };
+    mem.detailNote = { code: "invalid", text: ctx.t("Say in one short line why this issue is ignored."), number: row.number };
     ctx.refresh();
     return;
   }
   mem.pending = "ignore";
   mem.detailNote = null;
   ctx.askConfirm({ text: ctx.t("Ignore issue {number}? It moves to Ignored and stops counting as open. Checks still update it.", { number: row.number }),
-    action: ctx.t("Ignore Issue"), anchor: "detail", data: { kind: "ignore", number: row.number, reason } as Pending });
+    action: ctx.t("Ignore Issue"), anchor: anchorFor(row.number), data: { kind: "ignore", number: row.number, reason } as Pending });
 }
 
 /** The confirmed Ignore. */
@@ -471,9 +526,9 @@ async function ignore(ctx: TabContext, number: number, reason: string): Promise<
   const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(ctx.project.folder, number, reason),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = changeNote(out.json, out.summary, { code: "ignored", number });
-  // The history gained an ignored event: it is read again with the next selection.
-  mem.history = null;
+  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "ignored" }), number };
+  // The history gained an ignored event: it is read again when the issue is next opened.
+  delete mem.history[number];
   ctx.requestCheck("issues", "issue ignored");
   ctx.refresh();
 }
@@ -489,7 +544,7 @@ async function unignore(ctx: TabContext, args: unknown): Promise<void> {
   }
   // Not ignored (changed meanwhile): the tool would refuse; the card says so.
   if (!canUnignore(row)) {
-    mem.detailNote = { code: "refused", text: ctx.t("This issue is not ignored.") };
+    mem.detailNote = { code: "refused", text: ctx.t("This issue is not ignored."), number: row.number };
     ctx.refresh();
     return;
   }
@@ -498,29 +553,189 @@ async function unignore(ctx: TabContext, args: unknown): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Restoring the issue"), script: "translate", args: unignoreArgs(ctx.project.folder, row.number),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = changeNote(out.json, out.summary, { code: "unignored", number: row.number });
-  mem.history = null;
+  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "unignored" }), number: row.number };
+  delete mem.history[row.number];
   ctx.requestCheck("issues", "issue restored");
   ctx.refresh();
 }
 
-/** Fix in Problems or Open Project Settings: open the tab where the selected issue is fixed. */
-function goFix(ctx: TabContext, args: unknown): void {
-  const detail = issuesState(ctx).detail;
+/** The slot of one issue's card: its run bar, question and result render there. */
+function anchorFor(number: number): string {
+  return `issue-${number}`;
+}
+
+/** The expanded issue named by args.number, or null (a button exists only on an expanded issue). */
+function detailOf(ctx: TabContext, args: unknown): IssueDetailView | null {
   const n = record(args).number;
-  // Only the issue on screen; a host without cross-tab opening still answers with a redraw.
-  if (!detail || detail.number !== n || !ctx.open) {
+  return issuesState(ctx).details.find((d) => d.number === n) || null;
+}
+
+/** Fix in Problems: open the tab where texts are edited, filtered to the issue. */
+function goFix(ctx: TabContext, args: unknown): void {
+  const next = detailOf(ctx, args)?.next;
+  // Only an expanded issue; a host without cross-tab opening still answers with a redraw.
+  if (next?.kind !== "problems" || !ctx.open) {
     ctx.refresh();
     return;
   }
-  const next = detail.next;
-  if (next.kind === "problems") {
-    ctx.open("problems", Object.keys(next.focus).length ? next.focus : undefined);
-  } else if (next.kind === "settings") {
-    ctx.open("overview");
-  } else {
+  ctx.open("problems", Object.keys(next.focus).length ? next.focus : undefined);
+}
+
+/** The name a write is run under (approval is recorded by registered name), or null after saying why not. */
+function writeProject(ctx: TabContext, mem: Memory, number: number): string | null {
+  const name = approvalName(ctx) || ctx.project?.folder || null;
+  if (!name || approvalState(ctx) !== "ok_or_unknown") {
+    mem.detailNote = { code: "refused", text: ctx.t("Changes to this project are not allowed, so nothing changed."), number };
     ctx.refresh();
+    return null;
   }
+  return name;
+}
+
+/** The button label of each file fix the tool can make. */
+function fixLabel(ctx: TabContext, rule: string): string {
+  if (rule === "packaging.l10n_tmp_not_ignored") {
+    return ctx.t("Add Ignore Lines");
+  }
+  return rule === "locales.pt_without_variant" ? ctx.t("Apply Portuguese Name") : ctx.t("Add to Requirements");
+}
+
+/** A file fix: the tool previews the changed lines (nothing written), then the card asks. */
+async function askFix(ctx: TabContext, args: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const d = detailOf(ctx, args);
+  const wanted = record(args).choice;
+  // Only a choice the tool offered for this issue ever reaches the command.
+  const choice = d?.next.kind === "settings" ? d.next.choices.find((c) => c === wanted) || null : null;
+  if (!d || !choice) {
+    mem.detailNote = { code: "gone", number: d?.number };
+    ctx.refresh();
+    return;
+  }
+  const project = writeProject(ctx, mem, d.number);
+  if (!project) {
+    return;
+  }
+  mem.detailNote = null;
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Previewing the fix"), script: "translate", args: fixArgs(project, d.number, choice, false),
+    log: "onFailure", resultInTab: true });
+  endBusy(mem, "detail");
+  const doc = isFix(out.json) ? out.json : null;
+  if (!doc || !doc.ok) {
+    mem.detailNote = doc ? { code: "refused", text: doc.reason || out.summary, number: d.number }
+      : { code: "failed", text: out.summary, number: d.number };
+    ctx.refresh();
+    return;
+  }
+  mem.fixPreview = { number: d.number, changes: doc.changes };
+  mem.pending = "fix";
+  const files = new Set(doc.changes.map((c) => c.file)).size;
+  ctx.askConfirm({ text: ctx.t("Write these changes to the project? Lines: {lines}. Files: {files}. A backup is kept.", { lines: doc.changes.length, files }),
+    action: fixLabel(ctx, d.rule), anchor: anchorFor(d.number), data: { kind: "fix", number: d.number, choice, project } as Pending });
+}
+
+/** The confirmed file fix; the project check that follows rechecks the rule. */
+async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  mem.fixPreview = null;
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Writing the fix"), script: "translate", args: fixArgs(data.project, data.number, data.choice, true),
+    writesProject: true, log: "always", resultInTab: true });
+  endBusy(mem, "detail");
+  const doc = isFix(out.json) ? out.json : null;
+  mem.detailNote = doc?.ok ? { code: "fixed", number: data.number }
+    : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { code: "failed", text: out.summary, number: data.number };
+  ctx.refresh();
+}
+
+/** Add to Settings: the left-out manifest files go into the tool's own settings, after the inline question. */
+function askManifest(ctx: TabContext, args: unknown): void {
+  const mem = memoryOf(ctx);
+  const d = detailOf(ctx, args);
+  if (d?.next.kind !== "manifest" || !ctx.project) {
+    mem.detailNote = { code: "gone", number: d?.number };
+    ctx.refresh();
+    return;
+  }
+  mem.detailNote = null;
+  mem.pending = "manifest";
+  ctx.askConfirm({ text: ctx.t("Add these files to Saropa Translate's settings for this project? {files}", { files: d.next.files.join(", ") }),
+    action: ctx.t("Add to Settings"), anchor: anchorFor(d.number), data: { kind: "manifest", number: d.number, files: d.next.files } as Pending });
+}
+
+/** The confirmed Add to Settings: one change per file, stopping at the first the tool refuses. */
+async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "manifest" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  if (!ctx.project) {
+    ctx.refresh();
+    return;
+  }
+  startBusy(ctx, mem, "detail");
+  mem.detailNote = { code: "fixed", number: data.number };
+  for (const file of data.files) {
+    const out = await ctx.run({ label: ctx.t("Adding {file} to the settings", { file }), script: "translate",
+      args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true });
+    if (!out.ok) {
+      mem.detailNote = { code: "failed", text: out.summary, number: data.number };
+      break;
+    }
+  }
+  endBusy(mem, "detail");
+  ctx.requestCheck("projconf", "project setting changed");
+  ctx.requestCheck("project", "project setting changed");
+  ctx.refresh();
+}
+
+/** Translate N Texts: only asks. Nothing runs until the confirm click, which is the owner go-ahead. */
+function askTranslate(ctx: TabContext, args: unknown): void {
+  const mem = memoryOf(ctx);
+  const d = detailOf(ctx, args);
+  if (d?.next.kind !== "translate" || !ctx.translation) {
+    mem.detailNote = { code: "gone", number: d?.number };
+    ctx.refresh();
+    return;
+  }
+  const project = writeProject(ctx, mem, d.number);
+  if (!project) {
+    return;
+  }
+  mem.detailNote = null;
+  mem.pending = "translate";
+  ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with a local model? Files in this project change. A backup is kept.",
+    { count: d.count, language: d.language || d.next.locale }),
+    action: d.count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", { count: d.count }),
+    anchor: anchorFor(d.number), data: { kind: "translate", number: d.number, locale: d.next.locale, project } as Pending });
+}
+
+/** The confirmed translation run of one language. ownerGo reaches the tool only because this is the click. */
+async function translate(ctx: TabContext, data: Extract<Pending, { kind: "translate" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  // A call that is not the click starts nothing: the go-ahead belongs to a person.
+  if (!ctx.clicked) {
+    ctx.refresh();
+    return;
+  }
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Translating one language"), script: "translate",
+    args: runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), ownerGo: true, writesProject: true, log: "always" });
+  endBusy(mem, "detail");
+  mem.detailNote = out.ok ? { code: "translated", number: data.number }
+    : { code: "failed", text: out.message || out.summary, number: data.number };
+  ctx.refresh();
+}
+
+/** The one-click Allow Changes in a card; a refusal says why in the cards that need the approval. */
+async function approve(ctx: TabContext, name: string, allow: boolean): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.approvalError = null;
+  ctx.refresh();
+  const result = await changeApproval(ctx, name, allow);
+  mem.approvalError = result.ok ? null : result.line;
+  ctx.refresh();
 }
 
 /** Close Fixed Reports (developer): a dry run lists what would change; the confirm click runs it for real. */
@@ -581,6 +796,31 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "select":
       await select(ctx, args);
       return;
+    case "collapse":
+      mem.open = mem.open.filter((n) => n !== record(args).number);
+      ctx.refresh();
+      return;
+    case "applyFix":
+      await askFix(ctx, args);
+      return;
+    case "manifest":
+      askManifest(ctx, args);
+      return;
+    case "translate":
+      askTranslate(ctx, args);
+      return;
+    case "approvalAt":
+      // Sent just before the Allow Changes click, so that click's card is known.
+      mem.approvalAt = typeof record(args).number === "number" ? record(args).number as number : null;
+      mem.approvalError = null;
+      ctx.refresh();
+      return;
+    case "approveProject":
+      mem.approvalAt = typeof record(args).number === "number" ? record(args).number as number : mem.approvalAt;
+      // An op is not a click, so it never changes the approval; the card says nothing changed.
+      mem.approvalError = approvalOpLine(ctx);
+      ctx.refresh();
+      return;
     case "sync":
       await sync(ctx);
       return;
@@ -612,6 +852,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (part === "detail" || part === undefined) { mem.detailNote = null; }
       if (part === "sync" || part === undefined) { mem.syncNote = null; }
       if (part === "dev" || part === undefined) { mem.qaNote = null; mem.qaPreview = null; }
+      if (part === undefined) { mem.fixPreview = null; }
       ctx.refresh();
       return;
     }
@@ -625,7 +866,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   id: "issues",
   section: "audit",
   // The prerequisite check comes first on every tab; the issue list follows the project check.
-  checks: ["prereq", "project", "issues"],
+  // The review check says whether the project may be written (Allow Changes in the cards that write).
+  checks: ["prereq", "project", "issues", "review"],
   // Shown but not run on opening: the form's language files (settings) and, for developers, reported bugs.
   watches: ["projconf", "repairs"],
   controls: CONTROLS,
@@ -638,10 +880,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   },
   /**
    * The card that owns each control, so its run bar, result line and question render beside the
-   * clicked button: the detail card for the selected issue's actions, the form for Report an Issue,
+   * clicked button: the issue's own card for its actions, the form for Report an Issue,
    * the summary for Update Issue List, the developer card for the reported bugs.
    */
-  anchor(op) {
+  anchor(op, args, ctx) {
+    const n = record(args).number;
     switch (op) {
       case "select":
       case "note":
@@ -649,7 +892,16 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "ignore":
       case "unignore":
       case "fix":
-        return "detail";
+      case "applyFix":
+      case "manifest":
+      case "translate":
+      case "approveProject":
+        return typeof n === "number" ? anchorFor(n) : null;
+      case "oneClick": {
+        // `args` is the one-click key; the approval button sits in an issue's card (approvalAt).
+        const at = (ctx.memory as Partial<Memory>).approvalAt;
+        return typeof args === "string" && args.startsWith("approval") && typeof at === "number" ? anchorFor(at) : null;
+      }
       case "add":
         return "form";
       case "sync":
@@ -672,6 +924,14 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await close(ctx, data.number);
     } else if (data.kind === "ignore") {
       await ignore(ctx, data.number, data.reason);
+    } else if (data.kind === "fix") {
+      await applyFix(ctx, data);
+    } else if (data.kind === "manifest") {
+      await addManifest(ctx, data);
+    } else if (data.kind === "translate") {
+      await translate(ctx, data);
+    } else if (data.kind === "approve") {
+      await approve(ctx, data.name, data.allow);
     } else {
       await qaClose(ctx);
     }
@@ -684,7 +944,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     const mem = memoryOf(ctx);
     const focus = parseIssueFocus(args);
     if (focus) {
-      mem.selected = focus.number;
+      if (!mem.open.includes(focus.number)) {
+        mem.open.push(focus.number);
+      }
       mem.focusNumber = focus.number;
       mem.focusSeq += 1;
       mem.detailNote = null;

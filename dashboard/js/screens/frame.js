@@ -297,6 +297,12 @@
 
     /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
     function paintRun(run) {
+      // Fix: a run whose tab shows the result (or that is gone) skips the words below, so the screen
+      // reader line (and a copy of the page) kept saying "Started: ..." long after the run had ended.
+      if (lastPhase && lastPhase.endsWith(":running") && (!run || (run.inTab && run.phase !== "running"))) {
+        live.textContent = "";
+        lastPhase = null;
+      }
       // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
       // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
       if (!run || dismissed === run.id || (run.inTab && run.phase !== "running")) {

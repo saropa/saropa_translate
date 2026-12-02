@@ -130,6 +130,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Ignore and Stop Ignoring: a known, accepted issue leaves the open count but stays on the list.
   control("issues.ignore", "issues"),
   control("issues.unignore", "issues"),
+  control("issues.fix", "issues"),
   // The tool's own bug reports sit on the Issues tab's developer card (owner ruling), developer only.
   control("findings.qa", "issues", { dev: true }),
   control("findings.qa_close", "issues", { dev: true }),
