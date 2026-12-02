@@ -223,7 +223,7 @@
   "settings.reason_note.no_language": "No language chosen. Add a language below.",
   "settings.reason_note.unattended": "Assistants act on their own. Pick a lower access level below to stop this.",
   "settings.reason_note.helper_stopped": "Helper not running. Use Start Background Helper below.",
-  "settings.reason_note.not_approved": "Some projects do not allow changes. Use Allow Changes on each project below.",
+  "settings.reason_note.not_approved": "Some projects do not allow changes. Use Allow Changes on each of those below.",
   "settings.unit.hours.one": "{count} hour",
   "settings.unit.hours.other": "{count} hours",
   "settings.unit.minutes.one": "{count} minute",
@@ -277,8 +277,8 @@
   "settings.project.languages_none": "No languages found yet.",
   "settings.project.open_overview": "Open Overview",
   "settings.appwide.title": "App-wide settings",
-  "settings.appwide.note.one": "{count} section needs attention. Open this to use the fix.",
-  "settings.appwide.note.other": "{count} sections need attention. Open this to use the fixes.",
+  "settings.appwide.note.one": "{count} section needs attention: {names}. Open this to use the fix.",
+  "settings.appwide.note.other": "{count} sections need attention: {names}. Open this to use the fixes.",
   "settings.reason_note.not_allowed_here": "Changes not allowed. Use Allow Changes below.",
   "settings.reason_note.approval_refused": "Not allowed. Use the fix named under the button below."
 }

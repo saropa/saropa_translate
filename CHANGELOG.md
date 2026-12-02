@@ -47,6 +47,8 @@ The sidebar sections now have their own icons.
 - Run > Translate warns before the confirm click when free graphics memory is too short for the model, with the MB to free and Check Again, and a model already fully on the card is no longer refused for lack of free memory.
 - A translation run that could not load its model now says why on Run > Translate, with sizes in GB, the MB short and what to do, instead of only "The run did not finish"; the failure is said once and a retry keeps the chosen small batch.
 - The Setup, Audit and Run sidebar views each declare an icon, so a view moved out of the Saropa Translate container keeps a recognizable one and VS Code no longer reports a missing property.
+- Setup > Settings: App-wide settings now names the sections that need attention, and once opened it marks and opens them, instead of leaving the section at fault unmarked.
+- Setup > Settings: a protected project in Checked projects is shown as read-only information, no longer as a warning with an Allow Changes button that could never work.
 
 ---
 

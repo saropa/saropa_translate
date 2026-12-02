@@ -101,7 +101,8 @@ sheet.
    functions" is ticked.
 9. **Settings is project first.** Setup > Settings opens on the open project's own section (its approval,
    languages and assistant choices), titled with the folder name. Every app-wide setting sits in one
-   "App-wide settings" section below it, closed by default; its header shows the worst status inside it.
+   "App-wide settings" section below it, closed by default. Closed, its header shows the worst status inside
+   it and names the sections that need attention. Opened, the marker moves to those sections, which open too.
 
 ## 3. Words
 

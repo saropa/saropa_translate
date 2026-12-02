@@ -1169,7 +1169,9 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (group.id === "helper" && pc?.helper && !pc.helper.running) {
     info("helper_stopped");
   }
-  if (group.id === "checked_projects" && (shown(ctx.check<SettingsData>("settings"))?.projects || []).some((p) => !p.migration_approved)) {
+  // Fix (7.11): a protected project is never approved, so counting it left a warning that nothing could clear.
+  if (group.id === "checked_projects"
+    && (shown(ctx.check<SettingsData>("settings"))?.projects || []).some((p) => !p.migration_approved && p.protected !== true)) {
     add("not_approved", "attention");
   }
   return { level, reasons };
@@ -1738,12 +1740,14 @@ function developer(ctx: TabContext) {
     // shows the notice that nothing changed. `busy`: the row's click is being acted on, so it waits.
     projects: projects ? projects.map((p) => {
       const data: Pending = { op: p.migration_approved ? "revoke" : "approve", name: p.name };
+      // A protected project gets no button and no token: the tool would refuse Allow Changes every time.
+      const isProtected = p.protected === true;
       const key = approvalKey(p.name);
       // The row's own refusal (e.g. a protected project): rendered under that row's button, never at the top.
       const refusal = memory.approvalRefusal && memory.approvalRefusal.name === p.name ? memory.approvalRefusal : null;
-      return { name: p.name, path: p.path, approved: p.migration_approved,
+      return { name: p.name, path: p.path, approved: p.migration_approved, protected: isProtected,
         refusal: refusal ? { line: refusal.line, logRef: refusal.ref } : null,
-        token: ctx.oneClick ? ctx.oneClick(key, data) : null, busy: Boolean(oneClickExtras(ctx, key).busy) };
+        token: !isProtected && ctx.oneClick ? ctx.oneClick(key, data) : null, busy: Boolean(oneClickExtras(ctx, key).busy) };
     }) : null,
   };
 }
