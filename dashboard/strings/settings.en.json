@@ -14,7 +14,6 @@
   "settings.on": "On",
   "settings.off": "Off",
 
-  "settings.head.ok": "Settings are saved and this PC is ready",
   "settings.head.failed_detail": "The last good values are shown. The check runs again by itself.",
   "settings.change_line": "{what}: {from} becomes {to}",
 
@@ -92,8 +91,6 @@
   "settings.pc.none": "None found",
 
   "settings.setup.title": "Setup check",
-  "settings.setup.attention.one": "{count} thing on this PC needs attention",
-  "settings.setup.attention.other": "{count} things on this PC need attention",
   "settings.setup.unavailable": "The setup list could not be read.",
   "settings.setup.fine.one": "{count} thing is fine",
   "settings.setup.fine.other": "{count} things are fine",
@@ -139,6 +136,7 @@
   "settings.item.setup.env.models_in_project": "The model folder {path} is inside a source project.",
   "settings.item.setup.env.models_in_project_unused": "A leftover model folder setting points at the project {path}. Remove the setting; leave the folder alone.",
   "settings.item.setup.gpu.sysmem_fallback": "The graphics driver lets models spill into main memory, which is slow.",
+  "settings.item.setup.gpu.sysmem_unread": "The graphics driver's memory fallback setting could not be fully read, so it is not checked. Nothing needs doing.",
   "settings.item.setup.keys.present": "A service key for {engine} is stored.",
   "settings.item.setup.keys.absent": "No service key for {engine} is stored.",
   "settings.item.setup.keys.unreadable": "Whether a service key for {engine} is stored could not be read.",
@@ -175,9 +173,13 @@
 
   "settings.title": "Settings",
   "settings.catalog_missing": "This version of the tool does not list its settings. Update the tool to change them here.",
-  "settings.jump": "Go to a section",
   "settings.none_found_for": "No setting matches \"{text}\".",
   "settings.clear_search": "Clear Search",
+  "settings.none_attention": "Nothing needs attention.",
+  "settings.none_attention_for": "No setting matching \"{text}\" needs attention.",
+  "settings.attention_checking": "Still checking. Anything that needs attention shows here.",
+  "settings.setup.note": "Use the fix on each item inside.",
+  "settings.failed_note": "This check failed. See the card at the top.",
   "settings.info": "What {name} does",
   "settings.saving": "Saving…",
   "settings.recommended": "{value} (recommended)",
@@ -274,9 +276,8 @@
   "settings.project.languages_none": "No languages found yet.",
   "settings.project.open_overview": "Open Overview",
   "settings.appwide.title": "App-wide settings",
-  "settings.appwide.note.one": "{count} section needs attention",
-  "settings.appwide.note.other": "{count} sections need attention",
-  "settings.head.fix_below": "Open App-wide settings below and use the fix in Setup check.",
+  "settings.appwide.note.one": "{count} section needs attention. Open this to use the fix.",
+  "settings.appwide.note.other": "{count} sections need attention. Open this to use the fixes.",
   "settings.reason_note.not_allowed_here": "Changes not allowed. Use Allow Changes below.",
   "settings.reason_note.approval_refused": "Not allowed. Use the fix named under the button below."
 }

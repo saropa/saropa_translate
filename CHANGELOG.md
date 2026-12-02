@@ -46,12 +46,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
-- The setup and PC profile steps for the NVIDIA CUDA memory fallback setting now lead with NVIDIA App, where NVIDIA moved it (Graphics > Global Settings, CUDA Memory Fallback: Prefer no fallback), and keep the NVIDIA Control Panel path for PCs without NVIDIA App.
+- The setup and PC profile steps for the NVIDIA CUDA memory fallback setting now lead with NVIDIA App, where NVIDIA moved it (Graphics > Global Settings > Driver Settings, CUDA Memory Fallback: Prefer no fallback), and keep the NVIDIA Control Panel path for PCs without NVIDIA App.
+- The NVIDIA CUDA memory fallback warning now clears after the setting is changed: on current NVIDIA drivers the check could not see the stored value and kept reporting the driver default.
+- A graphics driver memory fallback setting that cannot be read or understood no longer counts as unset or raises a warning; Setup shows it as a plain note that it is not checked.
+- The NVIDIA CUDA memory fallback warning can now be acted on when ollama.exe or llama-server.exe has its own value: the setup steps and the PC profile advice name the program and send you to Program Settings, and a last setup step says what to do if the warning is still there after Re-check.
 - A refused Allow Changes on a protected project (such as saropa_lints) now shows its reason inside that project's own row, right under the button, with the next step (choose a different project folder), instead of in a line at the top of Settings; the redo refusal for a protected project gives the same next step.
 
 ### Updated
 
-- Buttons now have one shared look per kind on every screen: real actions (Allow Changes, Stop Allowing Changes, Start, Run, the Settings jump buttons, icon-only actions) are the VS Code blue primary button, every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log) is the gray secondary button, only an inline Show details or More toggle is a text-only link in the theme's link color (the link kind no longer renders as a blue button, on the standalone dashboard page too, which now shares one button stylesheet with the screens), and list-like controls (issue rows, filter chips, Translate segments, progress legend keys, group toggles) use VS Code's native list and option colors instead of the blue fill; a test fails if a stylesheet defines another look, a look twice, a button on the wrong class, a Cancel-type button that is not gray, a link that is not an inline toggle, or two blue primary buttons in one button row.
+- The graphics driver memory fallback card now shows what was read from the driver: the Global Settings value and any value of its own for ollama.exe or llama-server.exe.
+- Setup > Settings no longer shows the row of section links or the summary at the top; a Needs attention checkbox beside the search box leaves only what needs attention, and the closed headers say where the fix is.
+- Buttons now have one shared look per kind on every screen: real actions (Allow Changes, Stop Allowing Changes, Start, Run, icon-only actions) are the VS Code blue primary button, every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log) is the gray secondary button, only an inline Show details or More toggle is a text-only link in the theme's link color (the link kind no longer renders as a blue button, on the standalone dashboard page too, which now shares one button stylesheet with the screens), and list-like controls (issue rows, filter chips, Translate segments, progress legend keys, group toggles) use VS Code's native list and option colors instead of the blue fill; a test fails if a stylesheet defines another look, a look twice, a button on the wrong class, a Cancel-type button that is not gray, a link that is not an inline toggle, or two blue primary buttons in one button row.
 - Setup > Settings now opens on the open project: a first section titled with the project's folder name holds its Allow Changes or Stop Allowing Changes (refusals under the button; a protected project gets a plain read-only sentence instead of a button), its languages with Open Overview, and its own assistant choices; every app-wide setting now sits in one "App-wide settings" section below, closed by default, whose header shows the worst status inside it and how many sections need attention.
 
 ### Internal
@@ -526,49 +531,6 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   Engines, Overview, Problems and Translate has a checked way to reach it; and package.json declares
   no setting the catalog lacks. The list of settings without a control is pinned at none. The
   plain-words check now also reads the catalog's labels and explanations.
-
----
-
-## [0.2.2] - 2026-11-30
-
-This release makes the extension start again after 0.2.1 and fixes text counting on a fresh setup, the Flutter text list for apps that keep their files in lib/l10n, and failed checks that filled the Reports tab. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-2)
-
-### Fixed
-
-- Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
-  folder (`out/src/siblings`) was left out of the install file. Packaging now also checks that every
-  module the code loads is in the install file, and starts the built install file once in a separate
-  VS Code window with its own profile, refusing it when it does not activate or a tab does not open.
-- Fixed Run > Translate saying "The texts to translate could not be counted" on a fresh setup with no
-  model chosen. The texts are counted, the engine checklist says "No model is chosen", and its button
-  Choose a Model opens Setup > Engines.
-- Fixed the Flutter text list on Run > Translate, and `manifest` ("no app_*.arb files with strings in
-  l10n"), failing for a Flutter app whose `l10n.yaml` names `arb-dir: lib/l10n`: the folder and
-  English file now come from `l10n.yaml`. Without `--arb-dir` and `--template`, `manifest` reads them
-  from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
-- Fixed a failing check running again on every tab switch and writing a new log into the project's
-  `reports` folder each time, filling Audit > Reports. A check now reruns only when one of its own
-  files changes, on Refresh, or a few minutes after it failed, and the same failure keeps one log.
-- Fixed Setup > Settings telling an installed copy to run `python scripts/translate.py models table`,
-  a path it does not have. "No model selected" now has a Choose a Model button that opens Setup >
-  Engines.
-- Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names
-  `translate.py models choose <model> --version <tag>`.
-- Fixed `qwen_status` stopping with UnicodeEncodeError when its output is piped on Windows.
-
-### Updated
-
-- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
-  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
-  A real run still refuses. The MCP `estimate_run` tool gives the same count.
-
-### Internal
-
-- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
-  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
-  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
-  refused when it does not activate, a command it lists is not registered, or a screen tab does not
-  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
 
 ---
 

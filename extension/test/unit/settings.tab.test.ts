@@ -365,13 +365,12 @@ describe("settings controller", () => {
   });
 
   it("a setup list with nothing open, nothing fine and no outcome draws no section at all", async () => {
-    // Fix: the ready statement moved to the headline, which left the setup section as a bare heading.
+    // Fix: a setup section with nothing to list was left as a bare heading.
     const r = rig();
     await r.op("fix", { id: "models.missing:qwen3.5:9b" });
     const empty = screen({ ...r.state(), fixResult: null, fixing: null, pc: { ...r.state().pc, setup: { open: [], fine: [] } } });
     const section = empty.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "setup")[0];
     assert.ok(!section || section.hidden === true, "the empty setup section is hidden");
-    assert.ok(!empty.root.textContent.includes("This PC is ready") || section?.hidden === true);
   });
 
   it("only one fix runs at a time, and the running row has its own Stop", async () => {
@@ -607,22 +606,51 @@ describe("settings screen", () => {
   });
 
   it("Copy appears only on steps marked as pasteable text, never on instructions to follow", () => {
-    // Steps as the tool sends them: a click path and a restart (prose) around one command and one folder path.
+    // Steps as the tool sends them: the NVIDIA card is all prose (click paths, restart, what to do if the
+    // warning stays); the model folder card carries one command and one folder path to paste.
     const steps = [
-      { text: "With NVIDIA App: open it and go to Graphics > Global Settings.", copy: null },
+      { text: "With NVIDIA App: open it and go to Graphics > Global Settings > Driver Settings.", copy: null },
+      { text: "Set CUDA Memory Fallback to \"Prefer no fallback\".", copy: null },
+      { text: "Without NVIDIA App: right-click the desktop, open NVIDIA Control Panel (administrator rights needed), go to Manage 3D settings > Global Settings, set CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback, and click Apply.", copy: null },
+      { text: "Quit Ollama from its tray icon, then start it again so it reads the change.", copy: null },
+      { text: "If this warning is still here after Re-check, set the same value in NVIDIA Control Panel (the \"Without NVIDIA App\" step) if it is installed, then press Re-check again.", copy: null },
+    ];
+    const pasteable = [
       { text: "Run: setx OLLAMA_MODELS \"F:\Ollama\" /M", copy: "setx OLLAMA_MODELS \"F:\Ollama\" /M" },
-      { text: "Click Apply.", copy: null },
       { text: "F:\Ollama", copy: "F:\Ollama" },
     ];
-    const item = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gap.other",
-      params: { detail: "NVIDIA Sysmem Fallback lets models spill into system RAM." }, needs_admin: true, preview: [],
-      instructions: steps.map((x) => x.text), steps };
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const item = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
+      params: {}, needs_admin: false, preview: [], instructions: steps.map((x) => x.text), steps };
+    const folder = { item_id: "env.ollama_models", state: "instructions", detail: "setup.gap.other",
+      params: { detail: "The model folder variable differs." }, needs_admin: true, preview: [],
+      instructions: pasteable.map((x) => x.text), steps: pasteable };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item, folder] }) } });
     const drawn = screen(r.state());
     // Two pasteable steps add two Copy buttons; the prose steps are still on the screen as plain text.
     const base = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state()).buttons("Copy").length;
     assert.equal(drawn.buttons("Copy").length - base, 2);
-    assert.ok(drawn.root.textContent.includes("Click Apply."));
+    for (const step of steps) {
+      assert.ok(drawn.root.textContent.includes(step.text), step.text);
+    }
+  });
+
+  it("the driver memory card shows the value read; an unread setting is a plain note, counted nowhere", () => {
+    const fact = "Read from the driver, Global Settings: Prefer system memory fallback.";
+    const warning = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
+      params: {}, needs_admin: false, preview: [], instructions: ["Set the value."], facts: [fact] };
+    const open = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [warning] }) } }).state());
+    // The read value appears exactly once on the screen.
+    assert.equal(open.root.textContent.split(fact).length - 1, 1);
+    const unread = { item_id: "gpu.sysmem_fallback", state: "ok", detail: "setup.gpu.sysmem_unread", neutral: true,
+      params: {}, needs_admin: false, preview: [], instructions: [] };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [unread] }) } });
+    const state = r.state();
+    assert.equal(state.pc!.setup!.open.length, 0);
+    assert.equal(state.pc!.setup!.fine.length, 0);
+    const note = screen(state);
+    assert.ok(note.root.textContent.includes("could not be fully read, so it is not checked"));
+    // Information only: no step list, no Re-check row for it.
+    assert.equal(note.buttons("Re-check").length, 0);
   });
 
   it("the model-folder conflict offers Set Model Folder: confirm in the row, one fix run, outcome with the restart", async () => {
@@ -952,7 +980,7 @@ describe("setup fix click environment", () => {
   });
 });
 
-// ---- settings UI plan steps 4 and 5: catalog groups, jump strip, search, (i) and one-click switches ----
+// ---- settings UI plan steps 4 and 5: catalog groups, search, (i) and one-click switches ----
 
 /** The settings data with one catalog row changed (a confirm-marked switch, say). */
 function withRow(id: string, change: Record<string, unknown>) {
@@ -1296,7 +1324,7 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
   });
 });
 
-describe("settings screen: navigation, search, (i) and switches", () => {
+describe("settings screen: search, Needs attention, (i) and switches", () => {
   const sectionsOf = (root: FakeElement) => root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section"));
   const visible = (e: FakeElement) => {
     for (let at: FakeElement | null = e; at; at = at.parentNode) {
@@ -1312,36 +1340,102 @@ describe("settings screen: navigation, search, (i) and switches", () => {
     return box;
   };
 
-  it("the jump strip names every section with its status; a click opens it and puts the keyboard on its header", () => {
-    const l = screen(rig({ dev: true }).state());
-    // While app-wide settings are closed the strip names the project and the fold; opening the fold
-    // (here from its own jump button) lists every section.
-    const closed = l.root.findAll((e) => e.classList.contains("set-jump-button"));
-    assert.equal(closed.length, 2);
-    closed.find((j) => j.textContent.includes("App-wide settings"))!.click();
-    const jumps = l.root.findAll((e) => e.classList.contains("set-jump-button"));
-    assert.equal(jumps.length, sectionsOf(l.root).length);
-    // The groups with a status carry its icon (a closed group never hides a warning).
-    const pcJump = jumps.find((j) => j.textContent.includes("Set on this PC"))!;
-    assert.equal(pcJump.findAll((e) => e.classList.contains("kit-status")).length, 1);
-    const target = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "notifications")!;
-    assert.equal(target.hasAttribute("open"), false);
-    jumps.find((j) => j.textContent.includes("Notifications"))!.click();
-    assert.equal(target.hasAttribute("open"), true);
-    assert.equal(l.win.document.activeElement?.tagName, "summary");
+  /** Tick or clear the "Needs attention" box, as a person does. */
+  const attention = (l: ReturnType<typeof screen>, on: boolean) => {
+    const box = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-only-box"))[0];
+    box.checked = on;
+    box.dispatch("change");
+  };
+  const shownIds = (l: ReturnType<typeof screen>) => sectionsOf(l.root).filter(visible).map((s) => s.getAttribute("data-section"));
+  const nothingLine = (l: ReturnType<typeof screen>) => l.root.findAll((e) => e.classList.contains("set-nothing"))[0];
+
+  it("draws no section links and no summary headline; the search row holds the Needs attention box", () => {
+    const l = screen(rig().state());
+    assert.equal(l.root.findAll((e) => e.tagName === "nav" && e.classList.contains("set-jump")).length, 0);
+    const tab = l.root.findAll((e) => e.classList.contains("set-tab"))[0];
+    assert.equal(tab.findAll((e) => e.classList.contains("kit-headline")).length, 0);
+    const row = tab.findAll((e) => e.classList.contains("set-search-box"))[0];
+    assert.ok(row.textContent.includes("Needs attention"));
+    // The setup list's header says what to do, so a closed one never warns without its fix.
+    const setup = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "setup")!;
+    assert.ok(setup.textContent.includes("Use the fix on each item inside."));
   });
 
-  it("search shows only matching rows, opens their group, hides the rest and their jump buttons", () => {
+  it("a failed check still shows its card with Open Log at the top", () => {
+    const failed = { kind: "pc" as const, at: "a", ok: false, data: null, lastGood: null, error: { line: "No check.", log: "L" } };
+    const state = rig({ results: { pc: failed } }).state();
+    const l = screen(state);
+    const box = l.root.findAll((e) => e.classList.contains("set-failures"))[0];
+    assert.ok(box.textContent.includes(state.pc.line));
+    assert.equal(box.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+    // The red section header points at that card.
+    const facts = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "pc")!;
+    assert.ok(facts.textContent.includes("This check failed. See the card at the top."));
+  });
+
+  it("Needs attention leaves only what needs attention, and clearing it puts the folds back", () => {
+    const l = screen(rig().state());
+    const before = shownIds(l);
+    attention(l, true);
+    const ids = shownIds(l);
+    assert.ok(ids.includes("setup"), ids.join(","));
+    // Sections that are fine or have no status are gone.
+    assert.ok(!ids.includes("pc") && !ids.includes("history") && !ids.includes("project"), ids.join(","));
+    for (const section of sectionsOf(l.root).filter(visible)) {
+      assert.ok(section.hasAttribute("open"));
+      if (section.findAll((e) => e.classList.contains("set-wants")).length) {
+        const calm = section.findAll((e) => e.classList.contains("set-calm") && visible(e));
+        assert.equal(calm.length, 0, section.getAttribute("data-section") || "");
+      }
+    }
+    attention(l, false);
+    assert.deepEqual(shownIds(l), before);
+    assert.ok(l.root.findAll((e) => e.classList.contains("set-calm")).every((e) => !e.hidden));
+    const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
+    assert.equal(appwide.hasAttribute("open"), false);
+  });
+
+  it("Needs attention combines with the search, and a new state keeps it applied", () => {
+    const l = screen(rig().state());
+    attention(l, true);
+    // A setting that is fine matches the words but not the box.
+    type(l, "mains power");
+    assert.equal(shownIds(l).length, 0, shownIds(l).join(","));
+    assert.ok(nothingLine(l).textContent.includes('No setting matching "mains power" needs attention.'));
+    l.buttons("Clear Search")[0].click();
+    assert.ok(shownIds(l).includes("setup"));
+    // The check comes back clean: the setup list leaves the view without another click.
+    const clean = rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } });
+    l.send({ type: "tab", tab: "settings", version: 2, state: clean.state() });
+    assert.ok(!shownIds(l).includes("setup"), shownIds(l).join(","));
+  });
+
+  it("with nothing needing attention one neutral line says so, with no Clear Search", () => {
+    const state = rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state();
+    // Every status fine, whatever the fixture saved.
+    for (const group of state.settings.catalog) {
+      group.level = "ok";
+      group.reasons = [];
+      for (const row of group.rows) { delete row.override; delete row.env; delete row.outcome; }
+    }
+    const l = screen(state);
+    attention(l, true);
+    assert.equal(shownIds(l).length, 0, shownIds(l).join(","));
+    assert.equal(visible(nothingLine(l)), true);
+    assert.ok(nothingLine(l).textContent.includes("Nothing needs attention."));
+    assert.equal(l.buttons("Clear Search").filter(visible).length, 0);
+    attention(l, false);
+    assert.equal(visible(nothingLine(l)), false);
+  });
+
+  it("search shows only matching rows, opens their group and hides the rest", () => {
     const l = screen(rig().state());
     type(l, "mains power");
     const rows = l.root.findAll((e) => e.classList.contains("set-setting") && visible(e));
     assert.deepEqual(rows.map((r) => r.getAttribute("data-row")), ["B29"]);
     const schedule = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "schedule")!;
     assert.equal(schedule.hasAttribute("open"), true);
-    const shownJumps = l.root.findAll((e) => e.classList.contains("set-jump-button") && visible(e));
-    // The status word is read out beside the name (screen readers), so the name is matched at the end.
-    assert.equal(shownJumps.length, 1);
-    assert.ok(shownJumps[0].textContent.endsWith("When translation runs"), shownJumps[0].textContent);
+    assert.deepEqual(shownIds(l), ["schedule"]);
   });
 
   it("search matches the group name (its whole group shows) and the (i) explanation", () => {
@@ -1885,11 +1979,8 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(appwide.hasAttribute("open"), false);
     assert.ok(appwide.classList.contains("level-attention") || appwide.classList.contains("level-problem"));
     assert.match(appwide.textContent, /\d+ sections? needs? attention/);
-    // The headline says where the fixes are while the fold is closed (UI guide 7.11).
-    assert.ok(l.root.textContent.includes("Open App-wide settings below and use the fix in Setup check."));
-    // The jump strip lists the project and the fold, not every app-wide group, while the fold is closed.
-    const jumps = l.root.findAll((e) => e.tagName === "li" && !!e.getAttribute("data-section")).map((e) => e.getAttribute("data-section"));
-    assert.deepEqual(jumps, ["project", "appwide"]);
+    // The fold's header says what to do while it is closed (UI guide 7.11).
+    assert.match(appwide.textContent, /Open this to use the fix/);
   });
 
   it("an allowed project shows Stop Allowing Changes; the click runs for that project only, without the developer option", async () => {

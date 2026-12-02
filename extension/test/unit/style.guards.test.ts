@@ -277,7 +277,6 @@ const BANNED_VARIANTS = /\.(?:btn-(?!(?:primary|secondary|link)(?![\w-]))[\w-]+|
  * the control (size, gap, alignment) but may not recolor it: no background, color or border declarations.
  */
 const BASE_OF: Record<string, "btn" | "pick" | "list-btn"> = {
-  "set-jump-button": "btn",
   "kit-chip": "pick", "translate-segment": "pick", "progress-key": "pick",
   "is-row": "list-btn", "kit-group-toggle": "list-btn", "kit-filter-remove": "list-btn"
 };
@@ -387,7 +386,7 @@ function buttonMarkupProblems(name: string, text: string): string[] {
     if (!/class\s*:\s*(?:(?:kit\.)?names\(\s*)?"(?:btn|pick|list-btn)[\s"]/.test(props)) {
       bad.push(`${name}: a <button> without a shared base class (btn, pick or list-btn): ${props.slice(0, 70).trim()}`);
     }
-    // A layout class must sit on its own base: a chip on .pick, a row on .list-btn, a jump button on .btn.
+    // A layout class must sit on its own base: a chip on .pick, a row on .list-btn.
     for (const [layout, base] of Object.entries(BASE_OF)) {
       if (hasToken(props, layout) && !hasToken(props, base)) {
         bad.push(`${name}: .${layout} must be built on .${base}`);
@@ -451,11 +450,10 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn kit-chip" })').length > 0);
     assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("pick", "is-row") })').length > 0);
     assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn pick" })').length > 0);
-    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "list-btn set-jump-button" })').length > 0);
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: "list-btn kit-chip" })').length > 0);
     assert.ok(buttonMarkupProblems("x", 'el(tag, { class: names("kit-ring", s.onClick && "btn"), type: "button" }, "button")').length > 0);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: "pick kit-chip", dataset: {} })'), []);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: kit.names("list-btn", "is-row") })'), []);
-    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: "btn set-jump-button" })'), []);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("btn", "is-icon") })'), []);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", role: "tab", class: "screen-tab" })'), []);
   });
