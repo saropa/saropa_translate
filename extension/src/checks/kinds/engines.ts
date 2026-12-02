@@ -116,6 +116,8 @@ export interface CliStatus {
   digest_check: { proven?: boolean; note?: string };
   ollama_commands?: { platform: string; download_url: string; install: CliCommand; update: CliCommand; start: CliCommand };
   ollama_install?: { executable: string | null; install_dir: string | null };
+  /** The Ollama program folder card: Windows or not, and a move that stopped part way (absent from an older tool). */
+  program_move?: { windows: boolean; unfinished: { old_dir: string; target: string; state: string } | null };
   engines?: CliEngineRow[];
   lines: string[];
   /** Models short of graphics memory now; absent from an older tool. */

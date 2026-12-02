@@ -337,5 +337,18 @@
   "engines.blobs.only_here_whole": "In use and in no other folder: {tags}. Delete would remove it. Click Move and choose another folder to keep it.",
   "engines.blobs.leftover_info": "Files left by a failed run: {count} ({size}).",
   "engines.blobs.file_by_hand": "Close the program using {file}, or remove that file yourself, then run Find Unused Ollama Files again.",
-  "engines.blobs.delete_again": "The Recycle Bin cannot take these files. Click Delete again to be asked about deleting them for good."
+  "engines.blobs.delete_again": "The Recycle Bin cannot take these files. Click Delete again to be asked about deleting them for good.",
+  "engines.program.section": "Ollama program folder",
+  "engines.program.intro": "Moves the Ollama program to another folder by installing it there again. Model folders stay where they are.",
+  "engines.program.folder": "The Ollama program is in",
+  "engines.program.target": "New folder:",
+  "engines.program.choose": "Choose New Folder…",
+  "engines.program.choose_other": "Choose Another Folder…",
+  "engines.program.check_again": "Check Again",
+  "engines.program.show_models": "Show Model Folders",
+  "engines.program.recover": "Finish Recovery",
+  "engines.program.move": "Move Ollama, Download {size}",
+  "engines.program.checking": "Checking the new folder…",
+  "engines.program.working": "Moving Ollama…",
+  "engines.program.unfinished": "A move of the Ollama program from {old} to {new} did not finish, so Ollama may not be running."
 }

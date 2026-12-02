@@ -836,3 +836,38 @@ describe("engines screen: Disk space row at the top", () => {
     assert.equal(r.findAll((el) => el.classList.contains("codicon-warning")).length, 0);
   });
 });
+
+describe("engines screen: Ollama program folder", () => {
+  /** A program view model (enginesProgram.ts) with the given overrides. */
+  const programWith = (extra: Record<string, unknown> = {}) => ({ folder: "D:\\Ollama", busy: null,
+    choose: { op: "programChoose", label: "engines.program.choose" }, unfinished: null, check: null, move: null, outcome: null,
+    level: "ok", ...extra });
+  /** The card's part. */
+  const card = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-part-program")[0];
+  const labels = (n: FakeElement) => n.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+
+  it("names the folder and offers Choose New Folder, as plain information", () => {
+    const l = showing("current", { program: programWith() });
+    const c = card(l);
+    assert.ok(c.textContent.includes("D:\\Ollama"));
+    assert.deepEqual(labels(c), [strings()["engines.program.choose"]]);
+    assert.equal(c.findAll((el) => el.classList.contains("codicon-warning")).length, 0);
+  });
+
+  it("a refusal shows the tool's sentence with its fix button in the same card", () => {
+    const l = showing("current", { program: programWith({ level: "attention",
+      check: { target: "E:\\New", ok: false, text: "Model folders are inside.", fixes: [{ op: "programModels", label: "engines.program.show_models" }] } }) });
+    const c = card(l);
+    assert.ok(c.textContent.includes("Model folders are inside."));
+    assert.ok(labels(c).includes(strings()["engines.program.show_models"]));
+  });
+
+  it("a ready check offers Move Ollama with the download size; an unfinished move offers Finish Recovery only", () => {
+    let c = card(showing("current", { program: programWith({ check: { target: "E:\\New", ok: true, text: "Ready.", fixes: [] },
+      move: { op: "programAsk", label: "engines.program.move", params: { size: "2.0 GB" } } }) }));
+    assert.ok(labels(c).some((x) => x.includes("2.0 GB")));
+    c = card(showing("current", { program: programWith({ level: "attention",
+      unfinished: { old: "D:\\Ollama", target: "E:\\New", recover: { op: "programRecover", label: "engines.program.recover" } } }) }));
+    assert.deepEqual(labels(c), [strings()["engines.program.recover"]]);
+  });
+});
