@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
-import { BlobsScan, BlobsView, SURE_KEY, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
+import { BlobsScan, BlobsView, SAVED_VERSION, SCAN_OLD_DAYS, SURE_KEY, blobsView, setBlobsClock, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
 import { t } from "./helpers";
 
 const ACTIVE = "F:\\Ollama";
@@ -35,11 +35,19 @@ function scan(over: Partial<BlobsScan> = {}): BlobsScan {
 }
 
 /** A fake context whose runs answer from `answer(args)`; it records runs and issues tokens like the host. */
-function harness(answer: (args: string[]) => Partial<RunOutcome>, picked: string | null = "E:\\kept") {
+function harness(answer: (args: string[]) => Partial<RunOutcome>, picked: string | null = "E:\\kept", saved?: { kept?: Map<string, unknown>; folder?: () => string | null }) {
   const runs: Omit<RunRequest, "tab" | "click">[] = [];
   const checks: string[] = [];
   const ctx = {
-    t, tab: "engines", project: null, dev: false, translation: true, option: () => false, check: () => null,
+    t, tab: "engines", project: null, dev: false, translation: true, option: () => false,
+    // The settings result the saved-scan folder rule reads: the Ollama model folder row (B61) with `folder()` as its value.
+    check: (kind: string) => {
+      const folder = saved?.folder?.();
+      return kind === "settings" && folder !== undefined && folder !== null
+        ? { ok: true, data: { view: { catalog: { rows: [{ id: "B61", default: "" }] }, effective: { B61: { value: folder } } } } } : null;
+    },
+    // The saved-scan store (JSON round trip like VS Code's global state); left out when a test passes none.
+    kept: saved?.kept ? { get: (k: string) => saved.kept!.get(k), set: (k: string, v: unknown) => { if (v === undefined) { saved.kept!.delete(k); } else { saved.kept!.set(k, JSON.parse(JSON.stringify(v))); } } } : undefined,
     requestCheck: (kind: string) => { checks.push(kind); },
     run: async (request: Omit<RunRequest, "tab" | "click">) => {
       runs.push(request);
@@ -167,6 +175,8 @@ describe("unused Ollama files", () => {
     assert.equal(blobsView(h.ctx).ask, null);
     await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: "C:\\Windows", dest: null } }, h.ctx);
     assert.equal(h.runs.length, 1);
+    // The token runs only while its own question is the open one, so the stray store is asked again first.
+    await handleBlobsOp("blobsAsk", { kind: "delete", path: STRAY }, h.ctx);
     await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: STRAY, dest: null } }, h.ctx);
     assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--delete", "--store", STRAY, "--format", "json"]);
   });
@@ -222,6 +232,7 @@ describe("unused Ollama files", () => {
     await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
     await handleBlobsOp("blobsCancel", null, h.ctx);
     assert.equal(blobsView(h.ctx).ask, null);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
     await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null } }, h.ctx);
     const v = blobsView(h.ctx);
     assert.deepEqual(v.outcome, { text: "Nothing was changed: a download may be running.", ok: false, logRef: "ref:L.log" });
@@ -243,10 +254,244 @@ describe("unused Ollama files", () => {
     assert.ok(blobsView(h.ctx).result!.stores[1].actions.every((a) => !a.armed));
   });
 
+  it("a stale token runs nothing: Cancel, another question or a different ask leaves the files alone", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    const stale = { kind: "blobs" as const, ask: { what: "delete" as const, path: null, dest: null } };
+    // Cancelled: the token of the earlier view must not run the delete.
+    await handleBlobsOp("blobsCancel", null, h.ctx);
+    await runBlobsPending(stale, h.ctx);
+    assert.equal(h.runs.length, 1);
+    // A different open question (Move) does not honour the Delete token either.
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    await runBlobsPending(stale, h.ctx);
+    assert.equal(h.runs.length, 1);
+    // The token of the Move question that is open runs exactly that move, with the folder shown.
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "E:\\kept" } }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--move", "E:\\kept", "--format", "json"]);
+    // A token that carries another folder cannot redirect the move: the run uses the folder the person was shown.
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "C:\\elsewhere" } }, h.ctx);
+    assert.equal(h.runs.length, 4);
+    assert.ok(h.runs[3].args.includes("E:\\kept") && !h.runs[3].args.includes("C:\\elsewhere"));
+  });
+
+  it("names an unused model without a size instead of printing 0 MB", async () => {
+    const v = await scanned(harness(scanAnswer({ unused_models: [{ tag: "odd:1b", bytes: null }, { tag: "old:1b", bytes: 1_000_000_000 }] })));
+    assert.deepEqual(v.result!.models.map((m) => m.sizeText), [null, "1.0 GB"]);
+  });
+
+  it("refuses a move folder that is not a full path and says so in the part", async () => {
+    const h = harness(scanAnswer(), "relative\\folder");
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.equal(v.ask, null);
+    assert.equal(v.outcome?.ok, false);
+    assert.match(v.outcome!.text, /full path/);
+    assert.equal(v.level, "attention");
+  });
+
+  it("ignores a scan or a question while a change is running", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness(scanAnswer());
+    const base = h.ctx.run;
+    h.ctx.run = async (request) => { if (request.args.includes("--delete")) { await gate; } return base(request); };
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    const running = runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null } }, h.ctx);
+    // The delete is in flight: a second scan must not reset the part or start a run, nor may a question open.
+    await handleBlobsOp("blobsScan", null, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    assert.equal(h.runs.filter((r) => r.args.includes("--scan")).length, 1);
+    assert.equal(blobsView(h.ctx).busy, "working");
+    assert.equal(blobsView(h.ctx).ask, null);
+    release();
+    await running;
+    assert.equal(blobsView(h.ctx).busy, null);
+  });
+
+  it("summarizes the last scan for the Disk space row: unscanned, size once, or nothing", async () => {
+    const h = harness(scanAnswer());
+    assert.deepEqual(blobsView(h.ctx).summary, { state: "unscanned", size: null, age: null, old: false });
+    // Unused blobs 9.3 GB plus the one unused model (1 GB): the whole reclaimable amount, said once.
+    assert.deepEqual((await scanned(h)).summary, { state: "some", size: "10.3 GB", age: { unit: "now", count: 0 }, old: false });
+    // A change that succeeds spends the list: the row goes back to asking for a scan, never a stale size.
+    await handleBlobsOp("blobsKeep", null, h.ctx);
+    assert.deepEqual(blobsView(h.ctx).summary, { state: "unscanned", size: null, age: null, old: false });
+    const none = await scanned(harness(scanAnswer({ orphans: [], orphan_count: 0, orphan_bytes: 0, unused_models: [] })));
+    assert.deepEqual(none.summary, { state: "none", size: null, age: { unit: "now", count: 0 }, old: false });
+    // A model with no reported size adds nothing and is never counted as 0 MB.
+    const unsized = await scanned(harness(scanAnswer({ orphans: [], orphan_count: 0, orphan_bytes: 0, unused_models: [{ tag: "odd:1b", bytes: null }] })));
+    assert.deepEqual(unsized.summary, { state: "some", size: null, age: { unit: "now", count: 0 }, old: false });
+  });
+
+  it("records when the scan arrived and words its age and oldness from the injected clock, at the threshold edges", async () => {
+    const DAY = 86_400_000;
+    let now = 1_000_000_000_000;
+    setBlobsClock(() => now);
+    try {
+      const h = harness(scanAnswer());
+      assert.equal(blobsView(h.ctx).summary.age, null);
+      await scanned(h);
+      const at = () => blobsView(h.ctx).summary;
+      assert.deepEqual([at().age, at().old], [{ unit: "now", count: 0 }, false]);
+      now += 59_999;
+      assert.equal(at().age?.unit, "now");
+      now += 1;
+      assert.deepEqual(at().age, { unit: "min", count: 1 });
+      now += 2 * 3_600_000 - 60_000;
+      assert.deepEqual(at().age, { unit: "hour", count: 2 });
+      // One millisecond under the threshold: still fresh. At the threshold: old.
+      now = 1_000_000_000_000 + SCAN_OLD_DAYS * DAY - 1;
+      assert.deepEqual([at().age, at().old], [{ unit: "day", count: SCAN_OLD_DAYS - 1 }, false]);
+      now += 1;
+      assert.deepEqual([at().age, at().old], [{ unit: "day", count: SCAN_OLD_DAYS }, true]);
+      // A clock moved back never gives a negative age.
+      now = 1_000_000_000_000 - 5 * DAY;
+      assert.deepEqual([at().age, at().old], [{ unit: "now", count: 0 }, false]);
+      // A change that spends the scan drops its time with it.
+      now = 1_000_000_000_000 + 9 * DAY;
+      await handleBlobsOp("blobsKeep", null, h.ctx);
+      assert.deepEqual(blobsView(h.ctx).summary, { state: "unscanned", size: null, age: null, old: false });
+    } finally {
+      setBlobsClock();
+    }
+  });
+
   it("recognizes only its own confirm data", () => {
     assert.equal(isBlobsPending({ kind: "blobs", ask: { what: "delete" } }), true);
     assert.equal(isBlobsPending({ kind: "remove", tag: "x" }), false);
     assert.equal(isBlobsPending(null), false);
+  });
+});
+
+const SAVED = "engines.blobs.lastScan";
+const DAY_MS = 86_400_000;
+
+describe("saved scan", () => {
+  it("saves the scan and its time when a scan arrives, and replaces the older copy", async () => {
+    const kept = new Map<string, unknown>();
+    setBlobsClock(() => 5_000);
+    try {
+      const h = harness(scanAnswer(), "E:\\kept", { kept });
+      await scanned(h);
+      const rec = kept.get(SAVED) as { version: number; scannedAt: number; scan: BlobsScan };
+      assert.deepEqual([rec.version, rec.scannedAt, rec.scan.orphan_count], [SAVED_VERSION, 5_000, 2]);
+      assert.equal(blobsView(h.ctx).restored, false);
+    } finally { setBlobsClock(); }
+  });
+
+  it("restores on first use with the real age from the injected clock, flagged as restored", () => {
+    const kept = new Map<string, unknown>([[SAVED, { version: SAVED_VERSION, scan: scan(), scannedAt: 1_000_000, folder: null }]]);
+    setBlobsClock(() => 1_000_000 + 3 * DAY_MS + 5);
+    try {
+      const v = blobsView(harness(scanAnswer(), "E:\\kept", { kept }).ctx);
+      assert.deepEqual([v.restored, v.summary.state, v.summary.age, v.summary.old], [true, "some", { unit: "day", count: 3 }, false]);
+      assert.equal(v.result?.unused?.say.params?.count, 2);
+    } finally { setBlobsClock(); }
+  });
+
+  it("keeps an old restored scan on screen with its age and the old flag (the row then offers Scan Again)", () => {
+    const kept = new Map<string, unknown>([[SAVED, { version: SAVED_VERSION, scan: scan(), scannedAt: 0, folder: null }]]);
+    setBlobsClock(() => SCAN_OLD_DAYS * DAY_MS + 1);
+    try {
+      const v = blobsView(harness(scanAnswer(), "E:\\kept", { kept }).ctx);
+      assert.deepEqual([v.summary.state, v.summary.old, v.summary.age?.unit], ["some", true, "day"]);
+    } finally { setBlobsClock(); }
+  });
+
+  it("discards unreadable data, another version and a scan missing its lists, silently, to the no-scan state", () => {
+    const bad: unknown[] = ["text", 7, { version: 99, scan: scan(), scannedAt: 1 }, { version: SAVED_VERSION, scan: { ...scan(), orphans: "x" }, scannedAt: 1 },
+      { version: SAVED_VERSION, scan: scan(), scannedAt: "yesterday" }, { version: SAVED_VERSION, scannedAt: 1 }];
+    for (const record of bad) {
+      const v = blobsView(harness(scanAnswer(), "E:\\kept", { kept: new Map([[SAVED, record]]) }).ctx);
+      assert.deepEqual([v.restored, v.result, v.summary.state, v.outcome], [false, null, "unscanned", null]);
+    }
+    // A store that throws is the same as an empty one.
+    const h = harness(scanAnswer());
+    (h.ctx as { kept?: unknown }).kept = { get: () => { throw new Error("boom"); }, set: () => undefined };
+    assert.equal(blobsView(h.ctx).summary.state, "unscanned");
+  });
+
+  it("discards the saved scan when the Ollama model folder setting changed since the scan, and forgets the copy", () => {
+    const kept = new Map<string, unknown>([[SAVED, { version: SAVED_VERSION, scan: scan(), scannedAt: 1, folder: "F:\\Ollama" }]]);
+    let folder: string | null = null;
+    const h = harness(scanAnswer(), "E:\\kept", { kept, folder: () => folder });
+    // The settings are not loaded yet: nothing to compare, the scan stays.
+    assert.equal(blobsView(h.ctx).restored, true);
+    // Same folder with another case and a stray space is the same folder.
+    folder = "f:\\ollama ";
+    assert.equal(blobsView(h.ctx).restored, true);
+    folder = "D:\\OllamaModels";
+    const v = blobsView(h.ctx);
+    assert.deepEqual([v.restored, v.result, v.summary.state], [false, null, "unscanned"]);
+    assert.equal(kept.has(SAVED), false);
+  });
+
+  it("never lets Delete or Move arm on a restored scan: the first click scans again, then asks as usual", async () => {
+    const kept = new Map<string, unknown>([[SAVED, { version: SAVED_VERSION, scan: scan(), scannedAt: 1, folder: null }]]);
+    const h = harness(scanAnswer(), "E:\\kept", { kept });
+    assert.equal(blobsView(h.ctx).restored, true);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    // A scan ran, nothing was armed, and the fresh result is no longer flagged.
+    assert.deepEqual(h.runs.map((r) => r.args), [SCAN_ARGS]);
+    const v = blobsView(h.ctx);
+    assert.deepEqual([v.restored, v.ask], [false, null]);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    assert.ok(blobsView(h.ctx).ask);
+  });
+
+  it("a token that reaches a restored scan runs nothing", async () => {
+    const kept = new Map<string, unknown>([[SAVED, { version: SAVED_VERSION, scan: scan(), scannedAt: 1, folder: null }]]);
+    const h = harness(scanAnswer(), "E:\\kept", { kept });
+    blobsView(h.ctx);
+    const ask = { what: "delete" as const, path: null, dest: null, permanent: false };
+    (h.ctx.memory["engines.blobs"] as { ask: unknown }).ask = ask;
+    await runBlobsPending({ kind: "blobs", ask } as never, h.ctx);
+    assert.equal(h.runs.length, 0);
+  });
+
+  it("clears the saved copy after a finished Delete or Move, after Keep, and replaces it when a new scan arrives", async () => {
+    for (const kind of ["delete", "move"]) {
+      const kept = new Map<string, unknown>();
+      const h = harness(scanAnswer(), "E:\\kept", { kept });
+      await scanned(h);
+      assert.equal(kept.has(SAVED), true);
+      await handleBlobsOp("blobsAsk", { kind }, h.ctx);
+      const ask = (h.ctx.memory["engines.blobs"] as { ask: never }).ask;
+      await runBlobsPending({ kind: "blobs", ask }, h.ctx);
+      assert.equal(kept.has(SAVED), false, kind);
+    }
+    const kept = new Map<string, unknown>();
+    const h = harness(scanAnswer(), "E:\\kept", { kept });
+    await scanned(h);
+    await handleBlobsOp("blobsKeep", null, h.ctx);
+    assert.equal(kept.has(SAVED), false);
+    let now = 10;
+    setBlobsClock(() => now);
+    try {
+      await scanned(h);
+      now = 99;
+      await scanned(h);
+      assert.equal((kept.get(SAVED) as { scannedAt: number }).scannedAt, 99);
+    } finally { setBlobsClock(); }
+  });
+
+  it("clears the saved copy after a finished Undo Move", async () => {
+    const kept = new Map<string, unknown>();
+    const h = harness(undoAnswer(), "E:\\kept", { kept });
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "move", path: null, dest: "E:\\kept" } }, h.ctx);
+    await scanned(h);
+    assert.equal(kept.has(SAVED), true);
+    await handleBlobsOp("blobsAsk", { kind: "undo" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "undo", path: null, dest: null } }, h.ctx);
+    assert.equal(kept.has(SAVED), false);
   });
 });
 

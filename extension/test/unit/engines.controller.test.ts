@@ -420,12 +420,18 @@ describe("engines view: every engine on screen", () => {
     assert.equal(row.fix?.op, "download");
   });
 
-  it("a failed key check is red with a Re-check on the same row; a checking row has none", () => {
+  it("a failed key check is red with a Re-check on the same row; a checking row has none", async () => {
     const failed = context("current");
     failed.checks.set("keys", { kind: "keys", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
     const row = (controller.state(failed.ctx) as EnginesView).engines.find((e) => e.id === "services")!;
     assert.equal(row.level, "problem");
-    assert.deepEqual((row.actions || []).map((a) => a.op), ["recheck"]);
+    // A local re-check: the card-scoped read-only check, never the online lookup.
+    assert.deepEqual((row.actions || []).map((a) => a.op), ["recheckCard"]);
+    // It carries no online marker and sends no run: the read is local (it asks for the engines check only).
+    assert.equal(row.actions![0].gate, undefined);
+    const before = failed.runs.length;
+    await controller.handle(row.actions![0].op, row.actions![0].args, failed.ctx);
+    assert.equal(failed.runs.length, before);
     const waiting = context("current");
     waiting.checks.delete("keys");
     const checking = (controller.state(waiting.ctx) as EnginesView).engines.find((e) => e.id === "services")!;

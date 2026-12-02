@@ -711,6 +711,64 @@
     return say.params && say.params.count !== undefined ? kit.tp(say.key, say.params.count, say.params) : ctx.t(say.key, say.params || {});
   }
 
+  /** The Free up disk space heading drawn last (the focus target of the Disk space row); null before it is drawn. */
+  let blobsHeading = null;
+
+  /**
+   * Bring the Free up disk space section into view and move keyboard focus to its heading, so a click on the Disk
+   * space row at the top visibly lands on the cleanup section (and a screen reader announces where it went).
+   */
+  function focusBlobs() {
+    scrollToPart("blobs");
+    // preventScroll: scrollToPart has already placed the section; focus alone must not jump the page a second time.
+    if (blobsHeading && blobsHeading.focus) { blobsHeading.focus({ preventScroll: true }); }
+  }
+
+  // Literal keys per unit (not built from the unit name) so the key check can see every string the row uses.
+  const AGE_KEYS = { min: "engines.diskrow.age_min", hour: "engines.diskrow.age_hour", day: "engines.diskrow.age_day" };
+
+  /**
+   * The Disk space row at the top (summary of the last scan, never a warning): one plain line and at most one
+   * button, no box (plus the scan's age, and Scan Again once the scan is old). Before any scan the button runs the same read-only scan as the card below; after a scan with
+   * something unused the button only goes to the card; after a scan with nothing unused there is no button because
+   * nothing is left to do.
+   */
+  function diskSummaryRow(ctx, b) {
+    const sum = b.summary;
+    const children = [];
+    if (b.busy === "scanning") {
+      // The scan is running: its progress is the spinner here and the run bar; no button until it ends.
+      children.push(kit.spinner(), el("span", { text: ctx.t("engines.blobs.scanning") }));
+    } else if (sum.state === "unscanned") {
+      children.push(el("span", { text: ctx.t("engines.diskrow.unscanned") }),
+        kit.button({ label: ctx.t(b.scan.label), kind: "secondary", busyOnClick: false, onClick: function () {
+          // Same op as the card's own button (read only); then land on the card so the result is seen where it is drawn.
+          ctx.op(b.scan.op, null);
+          focusBlobs();
+        } }));
+    } else if (sum.state === "none") {
+      children.push(el("span", { text: ctx.t("engines.diskrow.none") }));
+    } else {
+      children.push(el("span", { text: sum.size ? ctx.t("engines.diskrow.some", { size: sum.size }) : ctx.t("engines.diskrow.some_unsized") }),
+        kit.button({ label: ctx.t("engines.diskrow.show"), kind: "link", busyOnClick: false, onClick: focusBlobs }));
+    }
+    // How old the held scan is, said once (the card below does not repeat it). The host computes the unit and count
+    // from the scan's recorded time, so this stays a plain read and tests inject the clock on the host side.
+    if (b.busy !== "scanning" && sum.age) {
+      const age = sum.age;
+      children.push(el("span", { class: "kit-muted", text: age.unit === "now" ? ctx.t("engines.diskrow.age_now")
+        : kit.tp(AGE_KEYS[age.unit], age.count, { count: age.count }) }));
+      // An old scan is plain info with its verb, not a warning: Scan Again runs the same read-only scan and lands on the card.
+      if (sum.old) {
+        children.push(kit.button({ label: ctx.t("engines.diskrow.again"), kind: "secondary", busyOnClick: false, onClick: function () {
+          ctx.op(b.scan.op, null);
+          focusBlobs();
+        } }));
+      }
+    }
+    return el("p", { class: "engines-disk-row", role: "status" }, children);
+  }
+
   /** Removes the Escape / click-elsewhere listeners of the armed button drawn last (set while one is armed). */
   let disarmListeners = null;
 
@@ -827,6 +885,8 @@
       }
       if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
       if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }
+      // A scan kept from an earlier session says so once, in plain words, so the first Delete or Move click that scans again is not a surprise.
+      if (b.restored) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.restored") })); }
       // The actions stay where they are; the clicked one reads the confirm label in place (no separate question block).
       if (r.actions.length) {
         children.push(el("div", { class: "kit-actions" }, r.actions.map(function (a) { return blobsButton(ctx, a); })));
@@ -836,7 +896,8 @@
       if (r.models.length) {
         children.push(el("p", { class: "engines-blobs-head", text: ctx.t("engines.blobs.models_title") }),
           el("ul", { class: "engines-blobs-list" }, r.models.map(function (m) {
-            return el("li", {}, [el("span", { text: m.tag + " · " + m.sizeText }), el("span", { class: "kit-actions" }, [blobsButton(ctx, m.remove)])]);
+            // A model whose size the tool did not report shows its name only; "0 MB" would read as a real, empty model.
+            return el("li", {}, [el("span", { text: m.sizeText ? m.tag + " · " + m.sizeText : m.tag }), el("span", { class: "kit-actions" }, [blobsButton(ctx, m.remove)])]);
           })));
       }
       if (r.stores.length) {
@@ -860,8 +921,9 @@
     // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
     // card would be a second box. The part is the last one on the tab (see mount), so it is not lost
     // among the engine and model status cards.
-    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.blobs.section") }),
-      el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
+    // tabindex -1: the heading is not a tab stop, but the Disk space row at the top moves focus here (focusBlobs).
+    blobsHeading = el("h3", { class: "engines-section-title", tabindex: "-1", text: ctx.t("engines.blobs.section") });
+    return [blobsHeading, el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
   }
 
   function create() {
@@ -1064,7 +1126,9 @@
       about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
+        // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
+        // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1156,8 +1220,6 @@
       });
       // An empty group is left out, so no header says zero.
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
-      // Unused Ollama files, stores and models: its own section at the very end of the tab.
-      redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // A warning on the Engines header must not hide its own fix: the group starts closed, so a row that
       // newly needs a step (a service with no key) opens it. Only a changed set of warning rows opens it, so a
       // group the person closes again stays closed over redraws.
@@ -1168,6 +1230,12 @@
         enginesWarnSig = warnSig;
         if (warnIds.length) { engines.reveal(warnIds[0]); }
       }
+      // The Disk space row at the top: only the summary and the scan state, so a scan elsewhere on the tab redraws it
+      // and an unrelated state change does not.
+      redraw("diskSummary", view.blobs ? { summary: view.blobs.summary, busy: view.blobs.busy, scan: view.blobs.scan } : null,
+        function () { return diskSummaryRow(ctx, view.blobs); });
+      // Unused Ollama files, stores and models: its own section at the very end of the tab.
+      redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // Read Model Licenses and what the last click recorded, under the models card.
       const unreached = view.online.state === "failed" || view.online.state === "offline";
       // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
@@ -1213,15 +1281,15 @@
         confirmNode = null;
         confirmKey = null;
         diskOpen = false;
+        enginesWarnSig = "";
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
-        enginesWarnSig = "";
         node.appendChild(holder);
         engines = kit.groupedList({ label: ctx.t("engines.engines.title"), foldId: "engines.engines" });
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
         // Licenses, the list's date and the online lookup are background facts: one closed section.
         about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
-        ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
+        ["confirm", "unavailable", "error", "diskSummary", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         holder.appendChild(part("enginesTop"));
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);

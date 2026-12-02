@@ -760,6 +760,16 @@ function ollamaFolder(data: SettingsData, row: CatalogRow): string {
 }
 
 /**
+ * The Ollama model folder now in the settings ("" when none is saved), or null while the settings result is not
+ * loaded or has no such row. Engines > unused files compares it with the folder a saved scan was made under.
+ */
+export function currentOllamaFolder(ctx: TabContext): string | null {
+  const data = shown(ctx.check<SettingsData>("settings"));
+  const row = catalogRowsOf(ctx).find((r) => r.id === OLLAMA_ROW);
+  return data && row ? ollamaFolder(data, row) : null;
+}
+
+/**
  * Choose Folder... (B61): VS Code's own picker, opened from this click only; the chosen path is saved at
  * once (the path only: Ollama's own settings are never edited). Cancel leaves a line in the row.
  */
@@ -1949,6 +1959,10 @@ function ask(ctx: TabContext, at: string, text: string, action: string, data: Pe
 
 /** The fix button's words, saying what the click does. */
 function fixLabel(ctx: TabContext, item: SetupItemData): string {
+  // The restart button names its act on every card that offers it.
+  if (item.fix_kind === RESTART_FIX) {
+    return ctx.t("Restart Ollama");
+  }
   // The model-folder conflict writes one user variable; the confirm button names that act.
   if (item.item_id === STORE_CONFLICT_ID) {
     return ctx.t("Set Model Folder");
@@ -1959,10 +1973,6 @@ function fixLabel(ctx: TabContext, item: SetupItemData): string {
       return size ? ctx.t("Download Model, {size} GB", { size }) : ctx.t("Download Model");
     case "create_folder":
       return ctx.t("Create Folder");
-  // The restart button names its act on every card that offers it.
-  if (item.fix_kind === RESTART_FIX) {
-    return ctx.t("Restart Ollama");
-  }
     case "start_ollama":
       return ctx.t("Start Ollama");
     case "run_installer":

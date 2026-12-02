@@ -464,8 +464,15 @@ function ollamaNode(data: EnginesData): FlowNode {
     detail: known ? "engines.node.ollama.current_detail" : "engines.node.ollama.running_detail", params: {}, next: null };
 }
 
-/** Re-check without the online lookup: reads the local state again. */
-const RECHECK_LOCAL: ViewAction = { op: "recheck", label: "engines.action.recheck" };
+/**
+ * Re-check without the online lookup: reads the local state again.
+ * Fix: this was op "recheck", which runs the online version lookup (REFRESH_ARGS) although the button carried no
+ * online marker, so a "local" re-check went online unannounced. It is now the card-scoped read-only check
+ * (`recheckCard`, whitelisted kinds only), which never leaves the PC.
+ */
+const RECHECK_LOCAL: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "engines" } };
+/** The same local re-check for the project's files step (its own check kind, not the engines one). */
+const RECHECK_FILES: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "project" } };
 
 /**
  * Give a warning card the control that clears it. A node that is yellow or red but has no step of its own
@@ -499,7 +506,8 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
     if (n.word === "engines.node.files.no_folder") {
       clear = { op: "command", label: "engines.action.open_folder", command: "vscode.openFolder" };
     } else if (n.word === "engines.node.files.failed") {
-      clear = RECHECK_LOCAL;
+      // The files step reads the project, so its re-check is the project check.
+      clear = RECHECK_FILES;
     } else {
       // No files, or only the source language: the Overview tab points at the files.
       clear = { op: "command", label: "engines.action.open_overview", command: "saropaTranslate.openScreen", commandArg: "overview" };

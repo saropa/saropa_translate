@@ -126,6 +126,13 @@ describe("engines settings (settings UI plan step 7)", () => {
     assert.deepEqual(r.runs[1].args.slice(3), ["shared.keys_from_env", "false"]);
   });
 
+  it("the question of the switch that asks first is anchored to the settings card, never to the top", () => {
+    const r = rig();
+    // The confirm-marked switch names the settings card; another setting id names none.
+    assert.equal(controller.anchor!("setting", { id: "B58", on: true }, r.ctx), "settings");
+    assert.equal(controller.anchor!("setting", { id: "other", on: true }, r.ctx), null);
+  });
+
   it("a saved switch keeps the clicked value until the settings are read again (one click, not two)", async () => {
     // Bug: after the save ended, the switch fell back to the old value (the check had not re-read the
     // file), so the click looked lost and people clicked again. The clicked value must stand.

@@ -403,14 +403,15 @@ describe("engines screen: collapsed sections", () => {
   };
 
   it("keeps models of no use here in closed groups and the one in use in view", () => {
-    const state = stateOf("current") as { models: Record<string, unknown>[] };
+    // Both lists are declared up front: the state is read and written through one type, so no second cast is needed.
+    const state = stateOf("current") as { models: Record<string, unknown>[]; engines: Record<string, unknown>[] };
     const base = state.models[0];
     const model = (tag: string, extra: Record<string, unknown>) => ({ ...base, tag, level: null, word: null, role: "other", inUse: false,
       installed: false, fits: null, brokenPct: null, goodPct: null, actions: [], ...extra });
     state.models = [model("used:9b", { inUse: true, role: "current", installed: true, fits: true }),
       model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {})];
     // No service row is a warning here: a warning row opens the Engines group by itself (see the warnings test below).
-    (state as { engines: Record<string, unknown>[] }).engines = (state as { engines: Record<string, unknown>[] }).engines.map((r) => ({ ...r, level: "ok" }));
+    state.engines = state.engines.map((r) => ({ ...r, level: "ok" }));
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
@@ -608,7 +609,7 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
 
   it("the Free up disk space section says its title and intro once, not again inside its card", () => {
     const blobs = { scan: { op: "blobsScan", label: "engines.blobs.scan" }, busy: null, outcome: { text: "The scan did not finish.", ok: false, logRef: null },
-      result: null, ask: null, use: null, level: "attention" };
+      result: null, ask: null, use: null, level: "attention", summary: { state: "unscanned", size: null } };
     const l = showing("current", { blobs });
     const text = l.screen.textContent;
     assert.equal(text.split("Free up disk space").length - 1, 1);
@@ -618,6 +619,20 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     const card = byClass(l.screen, "engines-blobs")[0];
     assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Find Unused Ollama Files").length === 1);
     assert.ok(card.textContent.includes("Run Find Unused Ollama Files again"), card.textContent);
+  });
+
+  it("the Free up disk space card is cleared when Python goes missing, so no live Delete stays on screen", () => {
+    // Bug: the blocked (Python unavailable) branch cleared every part except the disk-space one, so a card
+    // drawn earlier kept armed Delete/Move buttons whose scripts cannot run. Draw it, then block.
+    const blobs = { scan: { op: "blobsScan", label: "engines.blobs.scan" }, busy: null, outcome: null, result: null, ask: null, use: null, level: "ok", summary: { state: "unscanned", size: null } };
+    const l = showing("current", { blobs });
+    assert.equal(byClass(l.screen, "engines-blobs").length, 1, "drawn before the block");
+    const blocked = { ...(stateOf("current") as Record<string, unknown>), status: "unavailable", flow: [], blobs,
+      unavailable: { reason: "no_python", minimum: "3.10", level: "problem" } };
+    l.send({ type: "tab", tab: "engines", state: blocked, version: 3 });
+    assert.equal(byClass(l.screen, "engines-blobs").length, 0, "the card is gone while blocked");
+    // The Disk space row has nothing to run without Python either: it is cleared with the card.
+    assert.equal(byClass(l.screen, "engines-disk-row").length, 0, "the row is gone while blocked");
   });
 
   it("the Set Model Folder result carries an icon, not only a colored edge", () => {
@@ -672,5 +687,152 @@ describe("engines screen: warnings on the Engines tab keep their fix in view", (
     const text = enginesGroup(l).node.textContent;
     assert.ok(text.includes("Add a service key to use this service."));
     assert.equal(text.includes("No service key stored."), false);
+  });
+});
+
+describe("engines screen: Disk space row at the top", () => {
+  /** A blobs view model with the given summary and scan state (the fields the row reads, plus the card's). */
+  const blobsWith = (summary: { state: string; size: string | null; age?: unknown; old?: boolean }, extra: Record<string, unknown> = {}) => ({
+    scan: { op: "blobsScan", label: "engines.blobs.scan" }, busy: null, outcome: null, result: null, ask: null, use: null, level: "ok", summary, ...extra });
+  /** The row's node, or undefined when none is drawn. */
+  const row = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-disk-row")[0];
+  const buttons = (n: FakeElement) => n.findAll((el) => el.tagName === "button");
+  /** Record scrollIntoView calls of parts, since the fake DOM has none. */
+  const recordScroll = () => {
+    const scrolled: string[] = [];
+    (FakeElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: FakeElement) {
+      scrolled.push(this.className);
+    };
+    return scrolled;
+  };
+
+  it("a scan restored from an earlier session says so once in the card, neutral; a scan of this session says nothing", () => {
+    const result = { unused: null, blocked: null, partial: null, stores: [], models: [], cut: false, actions: [] };
+    const note = strings()["engines.blobs.restored"];
+    const count = (restored: boolean) => {
+      const l = showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 3 }, old: false }, { result, restored }) });
+      return { n: byClass(l.screen, "engines-blobs")[0].findAll((el) => el.textContent === note).length,
+        marked: byClass(l.screen, "engines-blobs")[0].findAll((el) => el.textContent === note && el.className.includes("warning")).length };
+    };
+    assert.deepEqual(count(true), { n: 1, marked: 0 });
+    assert.deepEqual(count(false), { n: 0, marked: 0 });
+  });
+
+  it("sits at the top of the tab, above the setup chart, and the cleanup section stays last", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
+    const tab = byClass(l.screen, "engines-tab")[0];
+    const order = tab.children.map((c) => (c as FakeElement).className);
+    const at = (name: string) => order.findIndex((c) => c.includes("engines-part-" + name));
+    assert.ok(at("diskSummary") >= 0 && at("diskSummary") < at("flow"), order.join(" | "));
+    assert.equal(at("blobs"), order.length - 1, "the cleanup section is still the last part");
+  });
+
+  it("before any scan: one neutral line and a Find Unused Ollama Files verb that runs the scan, scrolls and focuses the section", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
+    const scrolled = recordScroll();
+    const r = row(l);
+    assert.equal(r.textContent.includes(strings()["engines.diskrow.unscanned"]), true);
+    // Neutral: no status frame, badge or warning icon anywhere in the row.
+    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
+    const [button] = buttons(r);
+    assert.equal(buttons(r).length, 1);
+    assert.equal(button.textContent, "Find Unused Ollama Files");
+    button.click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "blobsScan", args: null });
+    assert.deepEqual(scrolled.map((c) => c.includes("engines-part-blobs")), [true]);
+    const heading = byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space")!;
+    assert.equal(heading.getAttribute("tabindex"), "-1");
+    assert.equal(l.win.document.activeElement, heading);
+  });
+
+  it("after a scan with unused files: the size once and a Show Unused Files link that only goes to the section", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB" }) });
+    const scrolled = recordScroll();
+    const r = row(l);
+    assert.equal(r.textContent.includes("9.3 GB of unused Ollama files can be freed."), true, r.textContent);
+    const [link] = buttons(r);
+    assert.equal(link.textContent, "Show Unused Files");
+    const before = l.posted.filter((m) => m.type === "op").length;
+    link.click();
+    // The link runs nothing: no op is posted, and the section is scrolled to and focused.
+    assert.equal(l.posted.filter((m) => m.type === "op").length, before);
+    assert.equal(scrolled.length, 1);
+    assert.equal(l.win.document.activeElement, byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space"));
+  });
+
+  it("a scan that found nothing says Nothing to free up with no button", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "none", size: null }) });
+    const r = row(l);
+    assert.equal(r.textContent, "Nothing to free up.");
+    assert.equal(buttons(r).length, 0);
+  });
+
+  it("a fresh scan: the age once, no Scan Again, no warning marks", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 3 }, old: false }) });
+    const r = row(l);
+    assert.equal(r.textContent.includes("Scanned 3 days ago."), true, r.textContent);
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files"]);
+    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
+    // The card below does not repeat the age.
+    assert.equal(l.screen.textContent.split("Scanned 3 days ago.").length, 2);
+  });
+
+  it("plural forms: one unit and just now", () => {
+    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 1 }, old: false }) })).textContent,
+      "Nothing to free up.Scanned 1 day ago.");
+    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "now", count: 0 }, old: false }) })).textContent.includes("Scanned just now."), true);
+    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "hour", count: 5 }, old: false }) })).textContent.includes("Scanned 5 hours ago."), true);
+  });
+
+  it("an old scan: the age plus a neutral Scan Again verb that runs the read-only scan, scrolls and focuses the section", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 9 }, old: true }) });
+    const scrolled = recordScroll();
+    const r = row(l);
+    assert.equal(r.textContent.includes("Scanned 9 days ago."), true, r.textContent);
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files", "Scan Again"]);
+    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
+    buttons(r)[1].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "blobsScan", args: null });
+    assert.equal(scrolled.length, 1);
+    assert.equal(l.win.document.activeElement, byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space"));
+  });
+
+  it("an old scan that found nothing still offers Scan Again", () => {
+    const r = row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 7 }, old: true }) }));
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Scan Again"]);
+  });
+
+  it("while scanning: spinner and Scanning the drives, no age and no button even for an old scan", () => {
+    const r = row(showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 9 }, old: true }, { busy: "scanning" }) }));
+    assert.equal(r.textContent.includes(strings()["engines.blobs.scanning"]), true);
+    assert.equal(r.textContent.includes("Scanned"), false);
+    assert.equal(buttons(r).length, 0);
+  });
+
+  it("no scan yet: unchanged (no age, only Find Unused Ollama Files)", () => {
+    const r = row(showing("current", { blobs: blobsWith({ state: "unscanned", size: null, age: null, old: false }) }));
+    assert.equal(r.textContent.includes("Scanned"), false);
+    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Find Unused Ollama Files"]);
+  });
+
+  it("a size the tool did not give is not invented", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: null }) });
+    assert.equal(row(l).textContent.includes("0 MB"), false);
+    assert.equal(row(l).textContent.includes("Unused Ollama files can be freed."), true);
+  });
+
+  it("while the scan runs the row shows progress and no button", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }, { busy: "scanning" }) });
+    const r = row(l);
+    assert.equal(buttons(r).length, 0);
+    assert.equal(r.textContent.includes("Scanning the drives"), true);
+  });
+
+  it("the row is never a warning: no attention markers and no repeat of the cleanup section's heading or intro", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB" }) });
+    const r = row(l);
+    assert.equal(r.textContent.includes("Free up disk space"), false);
+    assert.equal(r.textContent.includes(strings()["engines.blobs.intro"]), false);
+    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning")).length, 0);
   });
 });

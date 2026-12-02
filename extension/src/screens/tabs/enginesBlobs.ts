@@ -16,8 +16,11 @@
  * Every word the screen shows is a key of dashboard/strings/engines.en.json; run labels go through ctx.t.
  * No vscode import: tested without VS Code.
  */
+import * as nodePath from "path";
+
 import { StatusLevel } from "../status";
 import { TabContext } from "../tab";
+import { currentOllamaFolder } from "./settings";
 
 // ---- what the tool sends ---------------------------------------------------------------------------------------------
 
@@ -127,7 +130,8 @@ export interface BlobsView {
     blocked: Say | null;
     partial: Say | null;
     stores: BlobsStoreRow[];
-    models: { tag: string; sizeText: string; remove: BlobsButton }[];
+    /** `sizeText` is null when the tool did not report a size: the row then names the model only (never "0 MB"). */
+    models: { tag: string; sizeText: string | null; remove: BlobsButton }[];
     cut: boolean;
     /** The unused-blobs actions (for the store in use). */
     actions: BlobsButton[];
@@ -141,6 +145,26 @@ export interface BlobsView {
   /** After "Use this folder": the steps and the command to copy. */
   use: null | { folder: string; steps: string[]; command: string };
   level: StatusLevel;
+  /**
+   * True while the held scan was restored from an earlier session instead of made in this one. The card then says so
+   * once (neutral), and Delete, Move, Remove, Ignore and Use look at the drives again before they ask anything.
+   */
+  restored: boolean;
+  /**
+   * What the "Disk space" row at the top of the tab says, taken only from the last scan held here (no run):
+   * `unscanned` (no result yet or it was spent by a change), `some` (with the size said once; null when the tool
+   * gave no sizes) or `none` (the scan found nothing unused). Never a warning: it carries no level.
+   */
+  summary: {
+    state: "unscanned" | "some" | "none"; size: string | null;
+    /**
+     * How long ago the held scan ran (unit and count, so the page words it with its own plural strings), or null when
+     * no scan is held. Computed here from the scan's recorded time and the injectable clock, never in the page.
+     */
+    age: { unit: "now" | "min" | "hour" | "day"; count: number } | null;
+    /** True once the held scan is at least SCAN_OLD_DAYS old: the row then offers Scan Again. Neutral info, never a warning. */
+    old: boolean;
+  };
 }
 
 // ---- kept between clicks ---------------------------------------------------------------------------------------------
@@ -152,6 +176,12 @@ const PERMANENT_REASONS = ["platform", "not_fixed", "disabled", "too_big", "unkn
 interface Memory {
   phase: "idle" | "scanning" | "working";
   scan: BlobsScan | null;
+  /** When the held scan arrived (ms since the epoch from the blobs clock); null whenever `scan` is null. */
+  scannedAt: number | null;
+  /** True while `scan` came from the saved copy of an earlier session and no scan of this session has replaced it. */
+  restored: boolean;
+  /** The Ollama model folder setting when the saved scan was made (null: not known then); only set when restored. */
+  savedFolder: string | null;
   ask: Ask | null;
   outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean } | null;
   use: { folder: string; steps: string[]; command: string } | null;
@@ -163,6 +193,33 @@ interface Memory {
 }
 
 const KEY = "engines.blobs";
+/**
+ * A scan this many days old (or older) is "old": the Disk space row then offers Scan Again. The one place this
+ * number lives; the row, the tests and the docs all read it from here.
+ */
+export const SCAN_OLD_DAYS = 7;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The time source for scan ages. A holder (not a bare Date.now() call) so tests can set a fixed clock and cross the
+ * threshold exactly; production keeps the real clock.
+ */
+const blobsClock = { now: (): number => Date.now() };
+/** Replace the clock (tests only); call with no argument to restore the real one. */
+export function setBlobsClock(now?: () => number): void {
+  blobsClock.now = now || ((): number => Date.now());
+}
+
+/** Unit and count for an age in ms: under a minute is "now", then minutes, hours, days (rounded down, at least 1). */
+function ageOf(ms: number): NonNullable<BlobsView["summary"]["age"]> {
+  // A time in the future (a clock moved back) reads "now" instead of a negative age.
+  if (ms < MINUTE_MS) { return { unit: "now", count: 0 }; }
+  if (ms < HOUR_MS) { return { unit: "min", count: Math.floor(ms / MINUTE_MS) }; }
+  if (ms < DAY_MS) { return { unit: "hour", count: Math.floor(ms / HOUR_MS) }; }
+  return { unit: "day", count: Math.floor(ms / DAY_MS) };
+}
 /** The one label an armed button shows (wording lives in this one string key, never copied per button). */
 export const SURE_KEY = "engines.blobs.sure";
 /** The one-click key of the confirming button. */
@@ -173,13 +230,93 @@ const LIST_MAX = 8;
 /** What a confirming click carries back (kept by the host, never typed by the screen). */
 export interface BlobsPending { kind: "blobs"; ask: Ask }
 
+/** The key under which the last scan is kept (TabContext.kept). */
+const SAVED_KEY = "engines.blobs.lastScan";
+/**
+ * The layout of the saved record. Raise it whenever BlobsScan or the record changes shape: an older record is then
+ * discarded instead of read with fields it does not have.
+ */
+export const SAVED_VERSION = 1;
+
+/** True for a finite number (JSON round trips can hand back anything). */
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * The saved scan, or null when nothing usable is saved. Anything unreadable (not an object, another version, a scan
+ * missing the lists the card reads, a time that is not a number) is discarded silently: the card then shows the
+ * ordinary "no scan yet" state, which is always correct, where a half-read result could show wrong sizes.
+ */
+function readSaved(ctx: TabContext): { scan: BlobsScan; scannedAt: number; folder: string | null } | null {
+  let raw: unknown;
+  try {
+    raw = ctx.kept?.get(SAVED_KEY);
+  } catch {
+    // A store that throws is the same as an empty one.
+    return null;
+  }
+  const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+  const scan = r?.scan && typeof r.scan === "object" ? r.scan as Partial<BlobsScan> : null;
+  if (!r || r.version !== SAVED_VERSION || !scan || !isNum(r.scannedAt)
+    || !Array.isArray(scan.orphans) || !Array.isArray(scan.stores) || !Array.isArray(scan.unused_models)
+    || !isNum(scan.orphan_count) || !isNum(scan.orphan_bytes) || typeof scan.blocked !== "string") {
+    return null;
+  }
+  return { scan: scan as BlobsScan, scannedAt: r.scannedAt, folder: typeof r.folder === "string" ? r.folder : null };
+}
+
+/**
+ * Keep the held scan (or forget it when none is held). Called wherever the held scan changes, so the saved copy never
+ * outlives a Delete, Move, Undo or Keep, and a new scan replaces it. A store that is missing or fails changes nothing:
+ * the scan still works in memory.
+ */
+function persist(ctx: TabContext, m: Memory): void {
+  try {
+    ctx.kept?.set(SAVED_KEY, m.scan && m.scannedAt !== null
+      ? { version: SAVED_VERSION, scan: m.scan, scannedAt: m.scannedAt, folder: currentOllamaFolder(ctx) } : undefined);
+  } catch {
+    // Saving is a convenience; a failure must never block a scan or a change.
+  }
+}
+
+/** Drop the held scan and its saved copy (a change made it out of date, or it can no longer be trusted). */
+function spend(ctx: TabContext, m: Memory): void {
+  m.scan = null;
+  m.scannedAt = null;
+  m.restored = false;
+  m.savedFolder = null;
+  persist(ctx, m);
+}
+
+/** Folder paths compare without case or edge spaces (Windows paths), and "no folder" is the empty string. */
+const folderKey = (f: string | null): string => (f || "").trim().toLowerCase();
+
 function mem(ctx: TabContext): Memory {
   const held = ctx.memory[KEY] as Memory | undefined;
   if (held) {
+    // A restored scan was made under one Ollama model folder setting. When the setting now says another folder, the
+    // listed files belong to a folder Ollama no longer uses, so the result is dropped. The setting is read when its
+    // check has loaded; until then (null) nothing is compared, and the re-scan before any change covers the gap.
+    if (held.restored && held.scan) {
+      const now = currentOllamaFolder(ctx);
+      if (now !== null && held.savedFolder !== null && folderKey(now) !== folderKey(held.savedFolder)) {
+        spend(ctx, held);
+      }
+    }
     return held;
   }
-  const fresh: Memory = { phase: "idle", scan: null, ask: null, outcome: null, use: null, undo: null };
+  const fresh: Memory = { phase: "idle", scan: null, scannedAt: null, restored: false, savedFolder: null, ask: null, outcome: null, use: null, undo: null };
   ctx.memory[KEY] = fresh;
+  // First use in this session (a reloaded panel or a restart): take the saved scan back so the row and the card show
+  // it with its real age instead of asking for a scan. Bad data was already discarded by readSaved.
+  const saved = readSaved(ctx);
+  if (saved) {
+    fresh.scan = saved.scan;
+    fresh.scannedAt = saved.scannedAt;
+    fresh.restored = true;
+    fresh.savedFolder = saved.folder;
+    // Same folder rule as above, applied at once.
+    return mem(ctx);
+  }
   return fresh;
 }
 
@@ -209,9 +346,9 @@ export function blobsView(ctx: TabContext): BlobsView {
   // Undo Move is part of the card whether or not a scan is held: a Move drops the scan (its list is out of date), but
   // the move can still be sent back, so the button and its confirming state cannot depend on the scan.
   const undo = undoButton(ctx, m);
-  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: m.outcome, use: m.use, undo };
+  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: m.outcome, use: m.use, undo, restored: m.restored };
   if (!m.scan) {
-    return { ...base, result: null,
+    return { ...base, summary: { state: "unscanned" as const, size: null, age: null, old: false }, result: null,
       ask: m.ask?.what === "undo" && m.undo ? { say: null, path: null } : null, level: m.outcome && !m.outcome.ok ? "attention" : "ok" };
   }
   const scan = m.scan;
@@ -253,8 +390,18 @@ export function blobsView(ctx: TabContext): BlobsView {
   }));
   // One warning marker for the whole part: an unfinished download or an unreadable manifest, or a failed action.
   const level: StatusLevel = scan.blocked || (m.outcome && !m.outcome.ok) ? "attention" : "ok";
+  // The row's size is the unused blobs plus the unused models whose size the tool reported; a model with no size adds
+  // nothing (it is never counted as 0). When nothing is unused at all the row says so instead of printing a size.
+  const modelBytes = scan.unused_models.reduce((sum, u) => sum + (typeof u.bytes === "number" ? u.bytes : 0), 0);
+  const reclaim = scan.orphan_bytes + modelBytes;
+  // The age comes from the time recorded when this scan arrived; "old" is the age reaching the one threshold constant.
+  const scanAge = m.scannedAt === null ? 0 : Math.max(0, blobsClock.now() - m.scannedAt);
+  const age = m.scannedAt === null ? null : ageOf(scanAge);
+  const old = m.scannedAt !== null && scanAge >= SCAN_OLD_DAYS * DAY_MS;
+  const summary: BlobsView["summary"] = scan.orphan_count === 0 && scan.unused_models.length === 0 ? { state: "none", size: null, age, old }
+    : { state: "some", size: reclaim > 0 ? sizeText(reclaim) : null, age, old };
   return {
-    ...base, level,
+    ...base, level, summary,
     ask: ask ? { say: askNote(ask, scan), path: ask.what === "model" ? null : ask.path } : null,
     result: {
       unused: scan.orphan_count > 0 ? {
@@ -268,7 +415,8 @@ export function blobsView(ctx: TabContext): BlobsView {
       blocked: scan.blocked ? { key: `engines.blobs.blocked.${scan.blocked}` } : null,
       partial: scan.partial_count ? { key: "engines.blobs.partial", params: { count: scan.partial_count } } : null,
       stores, actions: actions.map(arm),
-      models: scan.unused_models.map((u) => ({ tag: u.tag, sizeText: sizeText(u.bytes),
+      // An unknown size is carried as null: sizeText(null) would print "0 MB", which reads as a real, empty model.
+      models: scan.unused_models.map((u) => ({ tag: u.tag, sizeText: typeof u.bytes === "number" ? sizeText(u.bytes) : null,
         remove: arm({ op: "blobsAsk", args: { kind: "model", tag: u.tag }, label: "engines.blobs.remove_model", params: { tag: u.tag } }) })),
       cut: scan.search_cut,
     },
@@ -357,10 +505,35 @@ function settle(ctx: TabContext, m: Memory, outcome: Awaited<ReturnType<TabConte
   m.outcome = { text: said, ok: outcome.ok, logRef: outcome.log ? ctx.ref(outcome.log) : null };
 }
 
+/**
+ * True when two asks name the same action on the same target (what, store, model tag, permanence). The move folder is
+ * not compared: the run always uses the folder held with the open question (the one the person was shown), never the
+ * one a token carries, so a token cannot redirect a move.
+ */
+function sameAsk(a: Ask, b: Ask): boolean {
+  if (a.what === "model" || b.what === "model") {
+    return a.what === "model" && b.what === "model" && a.tag === b.tag;
+  }
+  return a.what === b.what && (a.path || null) === (b.path || null) && !!a.permanent === !!b.permanent;
+}
+
 /** Run the change the confirming click named. Called from the controller's confirm() with ctx.clicked true. */
 export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise<void> {
   const m = mem(ctx);
-  const ask = p.ask;
+  // Fix: the token of an earlier view stayed redeemable after the question moved on (another button clicked, Cancel,
+  // Escape) and ran the old action. It now runs only while the ask on screen is the very one the token carries, and
+  // never while another run is working, so a stale token only redraws.
+  if (m.phase !== "idle" || !m.ask || !sameAsk(m.ask, p.ask)) {
+    ctx.refresh();
+    return;
+  }
+  const ask = m.ask;
+  // A restored scan never changes files: its list may be out of date. No question is armed on it (blobsAsk scans
+  // again first), so this only stops a token that somehow survived; it redraws and runs nothing.
+  if (m.restored && ask.what !== "undo") {
+    ctx.refresh();
+    return;
+  }
   // Ignore and Use never travel through a token (they delete nothing); only Delete, Move, Remove and Undo do.
   if (ask.what === "ignore" || ask.what === "use") {
     ctx.refresh();
@@ -397,8 +570,11 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
     // What was listed is out of date after a change: the list goes, the verdict stays, and a scan shows what is left.
     if (ask.what === "model" && m.scan) {
       m.scan = { ...m.scan, unused_models: m.scan.unused_models.filter((u) => u.tag !== ask.tag) };
+      // The saved copy follows, so a reload does not list the model that was just removed.
+      persist(ctx, m);
     } else {
-      m.scan = null;
+      // Delete or Move finished: the saved copy goes with the held one (it lists files that no longer exist).
+      spend(ctx, m);
     }
     ctx.requestCheck("engines", "unused files");
   }
@@ -429,7 +605,7 @@ async function runUndo(m: Memory, ctx: TabContext): Promise<void> {
   if (outcome.ok) {
     // The files are back: nothing is left to undo, and the list is out of date (a scan shows what is where now).
     m.undo = null;
-    m.scan = null;
+    spend(ctx, m);
     ctx.requestCheck("engines", "unused files");
   } else {
     // The refusal's own sentence says what to do and where; the generic "run it again" line would only repeat it.
@@ -454,6 +630,12 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
   const m = mem(ctx);
   const t = ctx.t;
   if (op === "blobsScan") {
+    // Fix: a scan started while a Delete or Move was running reset the ask, wiped the outcome and then replaced the
+    // list the change was working on. A scan (or a second scan) while any run is in progress only redraws.
+    if (m.phase !== "idle") {
+      ctx.refresh();
+      return true;
+    }
     m.phase = "scanning";
     m.outcome = null;
     m.use = null;
@@ -465,6 +647,12 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     const doc = outcome.json as BlobsScan | null;
     if (outcome.ok && doc && Array.isArray(doc.orphans) && Array.isArray(doc.stores)) {
       m.scan = doc;
+      // Recorded when the result arrives so the Disk space row can say how old it is.
+      m.scannedAt = blobsClock.now();
+      // A scan of this session is trusted again, and it replaces the saved copy of the earlier one.
+      m.restored = false;
+      m.savedFolder = null;
+      persist(ctx, m);
       m.outcome = null;
     } else {
       m.outcome = { text: outcome.summary, ok: false, logRef: outcome.log ? ctx.ref(outcome.log) : null };
@@ -478,8 +666,8 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     return true;
   }
   if (op === "blobsKeep") {
-    // Keep: nothing changes; the list goes and the part says so.
-    m.scan = null;
+    // Keep: nothing changes; the list goes (and its saved copy) and the part says so.
+    spend(ctx, m);
     m.ask = null;
     m.outcome = { text: t("Nothing was changed."), ok: true, logRef: null };
     ctx.refresh();
@@ -488,8 +676,21 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
   if (op === "blobsAsk") {
     const kind = text(args, "kind");
     const path = text(args, "path");
+    // Fix: a question opened while a scan or change was running was kept, then ran against the list the change had
+    // just replaced. While a run is in progress the click only redraws (the buttons show the busy state).
+    if (m.phase !== "idle") {
+      ctx.refresh();
+      return true;
+    }
     // A new click replaces any open question, so a refused one never leaves an older question standing.
     m.ask = null;
+    // Safety re-validation: a scan restored from an earlier session may list files or folders that are gone or
+    // changed. The tool cannot be asked "do these still exist" without a scan (no such command), so the first
+    // Delete, Move, Remove, Ignore or Use click runs the ordinary read-only scan instead of arming anything. The
+    // fresh result replaces the restored one, and the next click asks as usual. Undo names no scanned path.
+    if (m.restored && kind !== "undo") {
+      return handleBlobsOp("blobsScan", null, ctx);
+    }
     if (kind === "undo") {
       // Arms Undo Move (its second click redeems the token); only while a move is remembered.
       m.ask = m.undo ? { what: "undo", path: null, dest: null } : null;
@@ -503,7 +704,14 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
       if (kind === "move") {
         // The folder is chosen in VS Code's own picker, opened by this click; cancelling asks nothing.
         const dest = ctx.pickFile ? await ctx.pickFile({ title: t("Choose the folder to move the files to"), action: t("Move Here"), folders: true }) : null;
-        m.ask = dest ? { what: "move", path, dest } : null;
+        if (dest && !nodePath.isAbsolute(dest)) {
+          // Fix: a destination that is not a full path (a relative name) would be resolved against whatever folder the
+          // tool runs in and move the files somewhere unseen. It is refused here with a sentence that names the fix.
+          m.outcome = { text: t("The folder to move to must be a full path. Choose the folder again."), ok: false, logRef: null };
+          m.ask = null;
+        } else {
+          m.ask = dest ? { what: "move", path, dest } : null;
+        }
       } else {
         // Decided now from the scan: the Recycle Bin when the tool said it has room, else permanent with the reason.
         const plan = path ? storeOf(m.scan, path)?.trash : m.scan.trash;
@@ -524,6 +732,7 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         args: ["engines", "blobs", "--ignore", path, "--format", "json"], log: "onFailure", resultInTab: true });
       if (outcome.ok && m.scan) {
         m.scan = { ...m.scan, stores: m.scan.stores.filter((s) => s.path.toLowerCase() !== path.toLowerCase()) };
+        persist(ctx, m);
       }
       // No silent action: on success the row vanishes and on failure the part shows the error, so both say the result.
       settle(ctx, m, outcome);
@@ -543,6 +752,8 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
       if (outcome.ok && doc?.folder && Array.isArray(doc.steps) && doc.command && m.scan) {
         m.use = { folder: doc.folder, steps: doc.steps, command: doc.command };
         m.scan = { ...m.scan, configured_folder: doc.folder };
+        // The saved copy records the folder the scan now belongs to, so it is not dropped as "folder changed".
+        persist(ctx, m);
         // Setup > Settings "Ollama model folder" (B61) reads the same saved value, so it is re-read now and
         // both places show the one folder instead of a stale copy.
         ctx.requestCheck("settings", "Ollama model folder recorded");

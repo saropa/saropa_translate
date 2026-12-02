@@ -317,6 +317,12 @@ export class FakeDocument {
     return this.documentElement.findAll((el) => el.id === id)[0] || null;
   }
 
+  /** The first element matching a simple selector (the same forms as FakeElement.querySelectorAll), or null. */
+  querySelector(selector: string): FakeElement | null {
+    // Scroll-to-part (the Disk space row) looks a part up by class; without this the fake page threw.
+    return this.documentElement.querySelectorAll(selector)[0] || null;
+  }
+
   addEventListener(): void {
     // readyState is "complete", so no DOMContentLoaded listener is ever needed.
   }

@@ -11,6 +11,23 @@
 
 .engines-part[hidden] { display: none; }
 
+/* The disk-space section is last on the tab: a rule and extra space set it apart from the status cards.
+   Plain border token, no status color; the card inside carries its own level (green unless blocked). */
+.engines-part-blobs {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--screen-border);
+}
+
+/* The Disk space row at the top: a plain line and one button, no border, fill or status color (it is a summary, not a warning). */
+.engines-disk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 0;
+}
+
 .engines-section-title {
   margin: 0 0 8px;
   font-size: 14px;

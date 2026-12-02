@@ -28,7 +28,7 @@ import { RunService } from "./runService";
 import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { ServiceRouter } from "./services";
-import { PickFileRequest, TabContext, TabController } from "./tab";
+import { KeptStore, PickFileRequest, TabContext, TabController } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -87,6 +87,11 @@ export interface ScreenHostDeps {
    * after a panel or the window closes). Absent in tests and older hosts: the host keeps them itself.
    */
   folds?: FoldStore;
+  /**
+   * Values a tab keeps across reloads and restarts (extension.ts: global state), for TabContext.kept. Absent in
+   * tests and older hosts: TabContext.kept is then left out and the tab keeps its value in memory only.
+   */
+  kept?: KeptStore;
   /**
    * One of this extension's VS Code settings by key without the section name, the value in use
    * (extension.ts: WorkspaceConfiguration.get). Absent in tests and older hosts: TabContext.setting is
@@ -565,6 +570,8 @@ export class ScreenHost {
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
       // The helper's starter, handed on as is; the tab calls it only from a click's handler.
       helper: this.deps.helper,
+      // Saved values survive a panel reload; left out when the host has no store.
+      kept: this.deps.kept,
       // VS Code's own settings (settings UI plan step 6): only offered when the host can reach them, so a
       // tab never draws a control whose save would go nowhere.
       setting: this.deps.readSetting ? (key) => this.deps.readSetting!(key) : undefined,

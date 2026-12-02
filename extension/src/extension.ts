@@ -224,6 +224,12 @@ class Extension {
         set: (id, open) => void context.globalState.update("screenFolds",
           { ...context.globalState.get<Record<string, boolean>>("screenFolds", {}), [id]: open }),
       },
+      // Values a tab keeps across reloads (the last unused-files scan): the same global state as the folds, under
+      // one prefix so a tab's key can never collide with another stored value.
+      kept: {
+        get: (key) => context.globalState.get<unknown>(`screenKept.${key}`),
+        set: (key, value) => void context.globalState.update(`screenKept.${key}`, value),
+      },
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
