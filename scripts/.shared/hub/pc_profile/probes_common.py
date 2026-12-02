@@ -245,7 +245,10 @@ def read_last_server_start(log_path: Path) -> tuple[str | None, dict]:
     marker = text[line_start:found.end()]
     values = {}
     for key in SERVER_LOG_KEYS:
-        m = re.search(rf"(?:^| ){key}:(\S*)", found.group(1))
+        # The value runs to the next "KEY:" (two or more capitals), not to the next space: a model folder
+        # such as C:\Users\Jo Smith\models holds a space, and cutting it there read as a different folder
+        # (a false mismatch warning after the restart). A drive letter is one capital, so it never ends a value.
+        m = re.search(rf"(?:^| ){key}:(.*?)(?= [A-Z][A-Z0-9_]+:|$)", found.group(1))
         if m:
             values[key] = m.group(1).replace("\\\\", "\\")
     return marker, values
