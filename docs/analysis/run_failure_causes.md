@@ -1,0 +1,95 @@
+# Run failure causes
+
+The catalog of why a run or check fails, and what each screen says. Unlike other files here, it is kept current: `hub/tests/test_causes.py` fails when a code is missing from it.
+
+- Codes: `scripts/.shared/hub/causes.py` (the one classifier). Wire form: `docs/contracts/saropa-progress.md`.
+- Words and fix: `extension/src/causes.ts` (the one wording module).
+
+## How a screen shows a cause
+
+- Known cause: one sentence for what happened, one for the fix, and a button where a screen or file helps.
+- A button that would open the tab it is on is left out; the fix sentence says what to press.
+- "Then try again." closes most fix sentences below and is left out of the table.
+- Unknown cause: the tool's own error line, cleaned to one line, then the fix. Open Log is the backup.
+
+## Ollama and models
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `ollama_not_installed` | Server silent and no Ollama program found | Ollama is not installed on this PC. | Install it on Setup > Engines. | Open Engines |
+| `ollama_not_running` | Server does not answer | Ollama is not running. | Start it on Setup > Engines. | Open Engines |
+| `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engines |
+| `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engines |
+| `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engines. | Open Engines |
+| `out_of_memory` | Server error that names memory | Memory ran out while the model was working. | Close apps that use the graphics card, or choose a smaller model. | Open Engines |
+| `vram` | Load refused: too little free graphics memory | {model} was not loaded: too little free graphics memory. | Free {short} MB or more: close {apps}. | none |
+| `vram_unknown` | Free graphics memory cannot be read | {model} was not loaded: free graphics memory could not be read. | Restart the PC, or reinstall the NVIDIA driver. | none |
+| `not_pulled` | Model not downloaded | {model} is not downloaded. | Download it on Setup > Engines. | Open Engines |
+| `not_resident` | Loaded model spilled off the graphics card | {model} did not fit fully on the graphics card. | Close apps that use the graphics card, such as browsers. | none |
+| `load_failed` | Any other load refusal | Ollama could not load {model}. | Quit Ollama and start it again. | Open Engines |
+| `no_model` | Planner: no model chosen for a language | No model is chosen for a language. | Choose one on Setup > Engines. | Open Engines |
+
+## Permission
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `owner_go_missing` | Model run without the go-ahead | The run had no go-ahead, so no model started. | Press the button again and answer the question. | none |
+| `agent_session` | Agent environment variables present | This window was started from an assistant session, so no model may start. | Close the editor and open it from the Start menu. | none |
+| `changes_not_allowed` | Write not approved for the project | Changes to this project are not allowed yet. | Press Allow Changes on Setup > Settings. | Open Settings |
+| `project_not_registered` | Write to a project the tool has no record of | This project is not set up for changes yet. | Press Allow Changes on Setup > Settings. | Open Settings |
+| `project_protected` | Write to a protected folder | This project is protected and is never changed. | Open a different project folder to make changes. | Open Folder |
+| `engine_not_allowed` | Online service refused for the project | Online services are not allowed for this project. | Allow them under Run > Translate, or choose a local model. | Open Translate |
+
+## Project and files
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `project_not_found` | Project folder cannot be resolved | The project folder was not found. | Open the project folder in this window. | Open Folder |
+| `project_settings_invalid` | Project settings or adapter settings invalid | The project's translation settings cannot be read: {detail} | Correct the settings file, or the settings on Setup > Settings. | Open File, else Open Settings |
+| `file_unreadable` | Bad JSON, duplicate entry or bad encoding | {file} cannot be read: {detail} | Correct that file. | Open File |
+| `file_missing` | A needed file or folder is absent | {file} is missing. | Restore the file from version control or a backup. | none |
+| `file_locked` | File held by a program or read-only | {file} is open in another program or write-protected. | Close the other program, or clear the file's read-only setting. | none |
+| `source_unparsable` | An English text does not parse | An English text cannot be read: {detail} | Correct that English text in the project. | none |
+
+## This PC and the tool's data
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `disk_full` | No space left, anywhere in the error chain | The disk is full. | Free disk space. | none |
+| `backup_failed` | Backup cannot be written | The backup could not be written: {detail} | Check free space and folder permissions. | Open Settings |
+| `pc_memory` | Python ran out of memory | This PC ran out of memory. | Close other apps. | none |
+| `python_package_missing` | Import of a package fails | A Python package is missing: {module}. | In a console, type: py -3 -m pip install {module} | none |
+| `tool_settings_damaged` | The tool's saved settings do not read | Saropa's saved settings cannot be read: {detail} | Correct that file, or save the setting again on Setup > Settings. | Open File, else Open Settings |
+| `tool_records_damaged` | A record or journal line does not read | A record saved by Saropa cannot be read: {detail} | Remove the damaged line from that file. | Open File |
+| `helper_running` | Second background helper | Another background helper is already running. | Stop it where it was started. | none |
+| `key_unreadable` | Stored service key cannot be decrypted | The saved service key cannot be read. | Store the service key again on Setup > Engines. | Open Engines |
+| `git_failed` | A git command fails | Git did not finish: {detail} | Check that Git is installed and the folder is a repository. | none |
+| `network` | Online lookup unreachable | The online lookup could not be reached. | Check the internet connection. | none |
+
+## How a translation run ended
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `run_stopped` | Run stopped early for another reason | The run stopped early: {detail} | Press the button again to finish. Texts already written are kept. | none |
+| `values_restored` | Written texts fail the final check | Some written texts failed the final check and were put back. | Open the log to see which, then translate them again. | Open Review |
+| `writes_refused` | Nothing written: every write refused | Every new text was refused before writing: {detail} | Clear the reason given. | Open Review |
+| `all_held` | Nothing written: every text held back | Every new text was held back by checks. | Review them under Run > Review. | Open Review |
+| `canceled` | Stop pressed, or Ctrl+C | Stopped. | Press the button again to continue. Texts already written are kept. | none |
+| `unknown` | Any other error | The run did not finish: {detail} | Press the button again. If it fails again, open the log. | Open Log |
+
+## Found by the extension itself
+
+The tool sends no code for these; the child process never reports.
+
+| Code | Trigger | Message | Fix | Button |
+|---|---|---|---|---|
+| `python_missing` | Python cannot be started | Python could not be started. | Check Python on Setup > Settings. | Open Settings |
+| `tool_missing` | Tool files absent | The Saropa Translate tool files are not on this PC. | Reinstall the Saropa Translate extension. | none |
+| `timeout` | The run passed its time limit | The run passed its time limit and was stopped. | Press the button again. | none |
+| `ended_outside` | Process ended with no exit code | The run was ended from outside before it finished. | Press the button again. Texts already written are kept. | none |
+
+A second run on a busy screen, a switched-off feature and a stopped background helper keep their existing sentences and fixes.
+
+## Where causes were found
+
+Past logs under `reports/` showed: an approval refused in an assistant session, invalid JSON in an extension string file, a duplicate entry in a screen string file, a code error (`TypeError`), and graphics memory refusals. The rest comes from the error types in `scripts/.shared/hub/`.

@@ -1,0 +1,331 @@
+/*
+ * The words and the fix of every failure cause (contract C-A, "Failure cause"; codes from
+ * scripts/.shared/hub/causes.py, catalog in docs/analysis/run_failure_causes.md).
+ *
+ * The one place a cause is turned into a plain statement, a fix sentence and, where a screen can help,
+ * one button. Why one place: a failed run showed only "The run did not finish" and a log path; each
+ * screen now gets the same words for the same cause from the run service or its check result.
+ *
+ * No vscode import: used by the run service, the screen host, tab controllers and their tests.
+ */
+import * as fs from "fs";
+import * as path from "path";
+
+import { redact } from "./logFile";
+import { Cause, Refusal } from "./progressLine";
+import { TabId } from "./screens/protocol";
+import { Translate } from "./types";
+
+/** The one button that helps with a cause. `file` is a path the screen never sees (it gets a token). */
+export interface Fix {
+  /** The button's own label, verb first. */
+  label: string;
+  /** Open this Saropa tab. */
+  tab?: TabId;
+  /** Or run this allowed screen command (protocol.SCREEN_COMMANDS). */
+  command?: string;
+  /** Or open this file; relative paths are inside the open project. */
+  file?: string;
+  line?: number;
+}
+
+/** A cause as a card says it. */
+export interface CauseText {
+  code: string;
+  /** What happened, one plain sentence. */
+  line: string;
+  /** What clears it, one plain sentence; never empty. */
+  fix: string;
+  action?: Fix;
+}
+
+/** The button a screen draws: a file has become a token (Fix without its path). */
+export interface ScreenFix {
+  label: string;
+  tab?: TabId;
+  command?: string;
+  ref?: string;
+}
+
+/** Causes that explain a run that ended well: shown with a successful run too. */
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused"]);
+
+/** Longest error detail put on a card; the log keeps the rest. */
+const MAX_DETAIL = 200;
+const MIB = 1024 ** 2;
+
+/**
+ * One error line made readable: secrets removed, the exception's dotted class path and the console's
+ * "translate.py: error:" lead dropped, bounded. Empty when there is nothing to say.
+ */
+export function cleanDetail(text: string): string {
+  return redact(text).replace(/^\s*translate\.py[^:]*: error:\s*/, "")
+    .replace(/^\s*(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Refused|Unavailable):\s*/, "")
+    .trim().slice(0, MAX_DETAIL);
+}
+
+/** A tool's line closed with a period, so the sentence after it does not run into it. Empty stays empty. */
+export function ended(text: string): string {
+  return text && !/[.!?]$/.test(text) ? `${text}.` : text;
+}
+
+/**
+ * What a thrown error becomes on a row: its first line, cleaned, after "The action did not finish".
+ * The full error still goes to the extension log at the call site.
+ */
+export function thrownReason(t: Translate, err: unknown): string {
+  // Only the first line: later lines of a thrown error are stack or context, which stay in the log.
+  const first = String((err as Error)?.message || err || "").split(/\r?\n/)[0];
+  const detail = ended(cleanDetail(first));
+  return detail ? t("The action did not finish: {detail}", { detail }) : t("The action did not finish.");
+}
+
+/** A refused model load in the shape of a cause, so one function words both. */
+export function causeOfRefusal(r: Refusal): Cause {
+  const facts: Cause["facts"] = { model: r.model };
+  if (r.needBytes !== undefined && r.freeBytes !== undefined) {
+    facts.need_bytes = r.needBytes;
+    facts.free_bytes = r.freeBytes;
+  }
+  // Only a list that covers the shortfall is worth naming.
+  if (r.apps?.length && r.appsEnough) {
+    facts.apps = r.apps.map((a) => `${a.name} (${Math.round(a.bytes / MIB)} MB)`).join(", ");
+  }
+  return { code: r.code, facts };
+}
+
+/**
+ * The one cause of a run that ended: a refused load (the most exact), else the last known cause the
+ * tool sent, else the last unknown one. Undefined when the tool sent none.
+ */
+export function pickCause(causes: readonly Cause[], refusals: readonly Refusal[] = []): Cause | undefined {
+  if (refusals.length) {
+    return causeOfRefusal(refusals[0]);
+  }
+  const known = causes.filter((c) => c.code !== "unknown");
+  return known.length ? known[known.length - 1] : causes[causes.length - 1];
+}
+
+/**
+ * Words and fix for a cause. *here* is the tab that shows it: a button that would only open the same
+ * tab is left out, since the fix sentence already says what to press there.
+ */
+export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
+  const f = cause.facts;
+  const word = (name: string) => (typeof f[name] === "string" ? (f[name] as string) : "");
+  // Every sentence that quotes the detail ends with it, so the detail brings its own period.
+  const raw = cleanDetail(word("detail"));
+  const detail = ended(raw);
+  const file = word("file");
+  const model = word("model");
+  const open = (tab: TabId, label: string): Fix => ({ label, tab });
+  const engines = () => open("engines", t("Open Engines"));
+  const settings = () => open("settings", t("Open Settings"));
+  const review = () => open("review", t("Open Review"));
+  const openFile = (): Fix | undefined => (file ? { label: t("Open File"), file,
+    ...(typeof f.line === "number" ? { line: f.line } : {}) } : undefined);
+  const made = (line: string, fix: string, action?: Fix): CauseText => ({
+    code: cause.code, line, fix, ...(action && (action.file || action.tab !== here || !action.tab) ? { action } : {}),
+  });
+  // Detail may be missing; a sentence ending in a bare colon would say nothing.
+  const withDetail = (plain: string, detailed: string) => (detail ? detailed : plain);
+  const again = t("Then try again.");
+  const then = (fix: string) => `${fix} ${again}`;
+  switch (cause.code) {
+    case "ollama_not_installed":
+      return made(t("Ollama is not installed on this PC."), then(t("Install it on Setup > Engines.")), engines());
+    case "ollama_not_running":
+      return made(t("Ollama is not running."), then(t("Start it on Setup > Engines.")), engines());
+    case "ollama_timeout":
+      return made(t("Ollama did not answer in time."), then(t("Quit Ollama and start it again.")), engines());
+    case "ollama_server_error":
+      return made(t("Ollama failed while it was working."), then(t("Quit Ollama and start it again.")), engines());
+    case "ollama_error":
+      return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
+        then(t("Check the model on Setup > Engines.")), engines());
+    case "out_of_memory":
+      return made(t("Memory ran out while the model was working."),
+        then(t("Close apps that use the graphics card, or choose a smaller model.")), engines());
+    case "vram": {
+      const need = f.need_bytes;
+      const free = f.free_bytes;
+      const apps = word("apps");
+      // Rounded up, so freeing the stated amount is always enough.
+      const short = typeof need === "number" && typeof free === "number" ? Math.ceil((need - free) / MIB) : null;
+      const fix = short === null ? t("Close apps that use the graphics card, such as browsers.")
+        : apps ? t("Free {short} MB or more: close {apps}.", { short, apps })
+          : t("Free {short} MB or more: close apps that use the graphics card, such as browsers.", { short });
+      return made(t("{model} was not loaded: too little free graphics memory.", { model }), then(fix));
+    }
+    case "vram_unknown":
+      return made(t("{model} was not loaded: free graphics memory could not be read.", { model }),
+        then(t("Restart the PC, or reinstall the NVIDIA driver.")));
+    case "not_pulled":
+      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Engines.")), engines());
+    case "not_resident":
+      return made(t("{model} did not fit fully on the graphics card.", { model }),
+        then(t("Close apps that use the graphics card, such as browsers.")));
+    case "load_failed":
+      return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
+    case "no_model":
+      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Engines.")), engines());
+    case "owner_go_missing":
+      return made(t("The run had no go-ahead, so no model started."), t("Press the button again and answer the question."));
+    case "agent_session":
+      return made(t("This window was started from an assistant session, so no model may start."),
+        then(t("Close the editor and open it from the Start menu.")));
+    case "changes_not_allowed":
+      return made(t("Changes to this project are not allowed yet."),
+        then(t("Press Allow Changes on Setup > Settings.")), settings());
+    case "project_not_registered":
+      return made(t("This project is not set up for changes yet."),
+        then(t("Press Allow Changes on Setup > Settings.")), settings());
+    case "project_protected":
+      return made(t("This project is protected and is never changed."), t("Open a different project folder to make changes."),
+        { label: t("Open Folder"), command: "vscode.openFolder" });
+    case "engine_not_allowed":
+      return made(t("Online services are not allowed for this project."),
+        then(t("Allow them under Run > Translate, or choose a local model.")), open("translate", t("Open Translate")));
+    case "project_not_found":
+      return made(t("The project folder was not found."), then(t("Open the project folder in this window.")),
+        { label: t("Open Folder"), command: "vscode.openFolder" });
+    case "project_settings_invalid":
+      return made(withDetail(t("The project's translation settings cannot be read."),
+        t("The project's translation settings cannot be read: {detail}", { detail })),
+      then(file ? t("Correct the settings file.") : t("Correct the settings on Setup > Settings.")), openFile() || settings());
+    case "file_unreadable":
+      return made(file ? t("{file} cannot be read: {detail}", { file, detail })
+        : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
+      then(file ? t("Correct that file.") : t("Correct the file named in the log.")), openFile());
+    case "file_missing":
+      return made(file ? t("{file} is missing.", { file })
+        : withDetail(t("A needed file is missing."), t("A needed file is missing: {detail}", { detail })),
+      then(t("Restore the file from version control or a backup.")));
+    case "file_locked":
+      return made(file ? t("{file} is open in another program or write-protected.", { file })
+        : t("A file is open in another program or write-protected."),
+      then(t("Close the other program, or clear the file's read-only setting.")));
+    case "source_unparsable":
+      return made(withDetail(t("An English text cannot be read."), t("An English text cannot be read: {detail}", { detail })),
+        then(t("Correct that English text in the project.")), openFile());
+    case "disk_full":
+      return made(t("The disk is full."), then(t("Free disk space.")));
+    case "backup_failed":
+      return made(withDetail(t("The backup could not be written."), t("The backup could not be written: {detail}", { detail })),
+        then(t("Check free space and folder permissions.")), settings());
+    case "pc_memory":
+      return made(t("This PC ran out of memory."), then(t("Close other apps.")));
+    case "python_missing":
+      return made(t("Python could not be started."), then(t("Check Python on Setup > Settings.")), settings());
+    case "python_package_missing":
+      return made(t("A Python package is missing: {module}.", { module: word("module") || raw }),
+        then(t("In a console, type: py -3 -m pip install {module}", { module: word("module") })));
+    case "tool_missing":
+      return made(t("The Saropa Translate tool files are not on this PC."), then(t("Reinstall the Saropa Translate extension.")));
+    case "tool_settings_damaged":
+      return made(withDetail(t("Saropa's saved settings cannot be read."), t("Saropa's saved settings cannot be read: {detail}", { detail })),
+        then(file ? t("Correct that file.") : t("Save the setting again on Setup > Settings.")), openFile() || settings());
+    case "tool_records_damaged":
+      return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
+        then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
+    case "helper_running":
+      return made(t("Another background helper is already running."), then(t("Stop it where it was started.")));
+    case "key_unreadable":
+      return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engines.")), engines());
+    case "git_failed":
+      return made(withDetail(t("Git did not finish."), t("Git did not finish: {detail}", { detail })),
+        then(t("Check that Git is installed and the folder is a repository.")));
+    case "network":
+      return made(t("The online lookup could not be reached."), then(t("Check the internet connection.")));
+    case "run_stopped":
+      return made(withDetail(t("The run stopped early."), t("The run stopped early: {detail}", { detail })),
+        t("Press the button again to finish. Texts already written are kept."));
+    case "values_restored":
+      return made(t("Some written texts failed the final check and were put back."),
+        t("Open the log to see which, then translate them again."), review());
+    case "writes_refused":
+      return made(withDetail(t("Every new text was refused before writing."), t("Every new text was refused before writing: {detail}", { detail })),
+        then(t("Clear the reason given.")), review());
+    case "all_held":
+      return made(t("Every new text was held back by checks."), t("Review them under Run > Review."), review());
+    case "canceled":
+      return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
+    case "timeout":
+      return made(t("The run passed its time limit and was stopped."), t("Press the button again."));
+    case "ended_outside":
+      return made(t("The run was ended from outside before it finished."),
+        t("Press the button again. Texts already written are kept."));
+    default:
+      // No known cause: the tool's own error line is the fact; the log is only the backup.
+      return made(detail ? t("The run did not finish: {detail}", { detail }) : t("The run did not finish, and gave no reason."),
+        t("Press the button again. If it fails again, open the log."));
+  }
+}
+
+/** Where a card stands: the open project, its file tokens and the words (a TabContext is one). */
+export interface Where {
+  t: Translate;
+  project: { folder: string } | null;
+  ref(file: string, line?: number): string;
+  tab?: TabId;
+}
+
+/**
+ * A token for a file a cause names (relative paths are inside the open project); null when there is no
+ * such file, so no button is offered that would open nothing.
+ */
+export function fileToken(where: Pick<Where, "project" | "ref">, file: string, line?: number): string | null {
+  const folder = where.project?.folder;
+  const full = path.isAbsolute(file) ? file : folder ? path.join(folder, file) : null;
+  return full && fs.existsSync(full) ? where.ref(full, line) : null;
+}
+
+/** The button as the screen gets it: a file path becomes a token, and is never sent. */
+export function screenFix(action: Fix | undefined, where: Pick<Where, "project" | "ref">): ScreenFix | undefined {
+  if (!action) {
+    return undefined;
+  }
+  if (action.file) {
+    const token = fileToken(where, action.file, action.line);
+    // A file that cannot be resolved gets no button: a button that opens nothing is worse than none.
+    return token ? { label: action.label, ref: token } : undefined;
+  }
+  return { label: action.label, ...(action.tab ? { tab: action.tab } : {}), ...(action.command ? { command: action.command } : {}) };
+}
+
+/** A cause as a screen gets it: the words, and the button without any path. */
+export interface CauseCard {
+  /** What happened; absent for an unknown cause, whose card keeps its own headline. */
+  line?: string;
+  fix?: string;
+  /** The tool's own error line, for an unknown cause. */
+  reason?: string;
+  action?: ScreenFix;
+}
+
+/**
+ * A stored cause as a card draws it. A known cause replaces the card's general line and fix; an
+ * unknown one adds the tool's own error line, so the log is never the only thing offered.
+ */
+export function causeCard(where: Where, cause: Cause | undefined): CauseCard | undefined {
+  if (!cause) {
+    return undefined;
+  }
+  if (cause.code !== "unknown") {
+    const text = causeText(where.t, cause, where.tab);
+    const action = screenFix(text.action, where);
+    return { line: text.line, fix: text.fix, ...(action ? { action } : {}) };
+  }
+  const detail = ended(cleanDetail(typeof cause.facts.detail === "string" ? cause.facts.detail : ""));
+  return detail ? { reason: where.t("Reason: {detail}", { detail }) } : undefined;
+}
+
+/** An already worded cause (RunOutcome.cause) as a card draws it. */
+export function outcomeCard(where: Where, text: CauseText): CauseCard {
+  if (text.code === "unknown") {
+    // The card's headline already says the run did not finish: only the reason and the fix follow.
+    return { line: text.line, fix: text.fix };
+  }
+  const action = screenFix(text.action, where);
+  return { line: text.line, fix: text.fix, ...(action ? { action } : {}) };
+}

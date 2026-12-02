@@ -31,6 +31,7 @@
  * writes only the tool's record. A model runs only from the Translate confirm click. Every op ends in
  * something visible (a run, a confirm bar, a line in the card that owns the button, or a redraw).
  */
+import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -250,7 +251,8 @@ export function issuesState(ctx: TabContext): IssuesState {
     if (projectResult && !projectResult.ok) {
       return { ...filled, status: "failed",
         error: { line: ctx.t("The project check did not finish, so the issue list was not read."),
-          fix: ctx.t("Overview shows why the check stopped. The list reads itself once the check passes."), log: null, logRef: null } };
+          fix: ctx.t("Overview shows why the check stopped. The list reads itself once the check passes."), log: null, logRef: null,
+          cause: causeCard(ctx, projectResult.error?.cause) } };
     }
     return filled;
   }
@@ -259,7 +261,8 @@ export function issuesState(ctx: TabContext): IssuesState {
     return {
       ...filled, status: "failed", stale: filled.issues.length > 0, checkedAt: result.lastGood?.at || null,
       error: { line: result.error?.line || ctx.t("The issue list could not be read."),
-        fix: ctx.t("Update Issue List reads the list again. If it still fails, the log says why."), log, logRef: log ? ctx.ref(log) : null },
+        fix: ctx.t("Update Issue List reads the list again. If it still fails, the log says why."), log, logRef: log ? ctx.ref(log) : null,
+        cause: causeCard(ctx, result.error?.cause) },
     };
   }
   return { ...filled, status: base.level === "ok" ? "success" : "attention", checkedAt: result.at };

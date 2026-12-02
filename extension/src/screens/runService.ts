@@ -20,10 +20,11 @@
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as path from "path";
 
+import { CauseText, NOTICE_CODES, causeText, cleanDetail, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
-import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
+import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
 import { RunState, SectionId, TabId, sectionOf } from "./protocol";
 
@@ -58,6 +59,11 @@ export interface RunRequest {
    */
   resultInTab?: boolean;
   /**
+   * The tab's result card draws the cause's fix button itself. Without it, a run whose tab shows the
+   * result (resultInTab) gets the button alone in the clicked card.
+   */
+  ownFix?: boolean;
+  /**
    * The words for a progress line's item, when the tool names it by a code ("de" reads "German").
    * Absent: the item shows as the tool sent it.
    */
@@ -86,6 +92,11 @@ export interface RunOutcome {
   message?: string;
   /** On a failure, why each model was not loaded; absent when the tool reported none. */
   refusals?: Refusal[];
+  /**
+   * Why the run failed, stopped early or wrote nothing, worded with its fix (causes.ts). Absent on a
+   * clean run and on a refused start, whose summary already says both.
+   */
+  cause?: CauseText;
 }
 
 /** What the run service needs from the extension. */
@@ -166,6 +177,12 @@ export function parseJson(stdout: string): unknown {
       return null;
     }
   }
+}
+
+/** The command's own summary sentence from its JSON result; "" when it gave none. */
+function ownSummary(json: unknown): string {
+  const summary = json && typeof json === "object" ? (json as { summary?: unknown }).summary : undefined;
+  return typeof summary === "string" ? summary : "";
 }
 
 export class RunService {
@@ -276,6 +293,9 @@ export class RunService {
     if (request.resultInTab) {
       state.inTab = true;
     }
+    if (request.ownFix) {
+      state.ownFix = true;
+    }
     // The card that owns the action shows the bar, so a failure appears beside the clicked button.
     if (request.anchor) {
       state.anchor = request.anchor;
@@ -336,8 +356,20 @@ export class RunService {
           }
         }
         live.log = log;
-        // Worded after the log is written: it may point at the log only when there is one.
-        const summary = this.summary(reason, code, json, log !== null);
+        const refusals = ok ? [] : progress.refusals();
+        // Only a failure carries a message: a success's stderr lines are notes, not reasons.
+        // Text sent to stdin (a service key) is cut from anything quoted, even if the tool echoes it.
+        const hush = (text: string) => (request.stdin ? text.split(request.stdin).join("[removed]") : text);
+        const line = ok ? "" : cleanDetail(hush(reasonLine(progress.otherLines())));
+        const own = ownSummary(json);
+        const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
+          ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
+        const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
+        const summary = this.summary(reason, code, own, cause);
+        // The run bar draws the cause's button; a tab's own card builds its own from the outcome.
+        if (cause?.action && reason !== "cancel") {
+          state.fix = cause.action;
+        }
         state.phase = reason === "cancel" ? "stopped" : ok ? "done" : "failed";
         state.endedAt = this.deps.now().toISOString();
         state.summary = log === null && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
@@ -348,11 +380,10 @@ export class RunService {
           this.deps.requestCheck("project", "run ended");
         }
         this.deps.onChange(section, { ...state });
-        // Only a failure carries a message: a success's stderr lines are notes, not reasons.
-        const message = ok ? "" : reasonLine(progress.otherLines());
-        const refusals = ok ? [] : progress.refusals();
+        // A known cause is the message a tab shows; else the tool's own last line.
+        const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
         resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}),
-          ...(refusals.length ? { refusals } : {}) });
+          ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}) });
       };
       const python = this.deps.python();
       const script = path.join(repo, "scripts", SCRIPT_FILES[request.script]);
@@ -404,32 +435,55 @@ export class RunService {
   }
 
   /**
-   * The one plain line for the run bar (style guide 3.2: what happened, then the fix). It never quotes
-   * the child's error output or the system's start error; both are in the log only.
+   * Why a run ended as it did, worded with its fix. A clean run has a cause only when it wrote
+   * nothing for a reason (NOTICE_CODES). A failure always has one, unless the command gave its own
+   * summary and named no cause: that sentence is better than anything guessed here.
    */
-  private summary(reason: RunReason, code: number | null, json: unknown, logged: boolean): string {
+  private cause(tab: TabId, reason: RunReason, code: number | null, causes: Cause[], refusals: Refusal[],
+                line: string, own: string): CauseText | undefined {
     const t = this.deps.t;
-    const own = json && typeof json === "object" && typeof (json as { summary?: unknown }).summary === "string"
-      ? (json as { summary: string }).summary : "";
+    const word = (c: Cause) => causeText(t, c, tab);
+    if (reason === "exit" && code === 0) {
+      const notice = pickCause(causes.filter((c) => NOTICE_CODES.has(c.code)));
+      return notice ? word(notice) : undefined;
+    }
     if (reason === "cancel") {
-      return t("Stopped.");
+      return word({ code: "canceled", facts: {} });
     }
     if (reason === "timeout") {
-      return t("Stopped: the run did not end within the time limit.");
+      return word({ code: "timeout", facts: {} });
     }
     if (reason === "spawn") {
       // The system's own words ("spawn py ENOENT") say nothing to a person; Setup shows what is wrong.
-      return t("Python could not be started. Check Setup.");
+      return word({ code: "python_missing", facts: {} });
     }
-    // The command's own summary, when it gives one, says it best.
+    const sent = pickCause(causes, refusals);
+    if (sent && sent.code !== "unknown") {
+      return word(sent);
+    }
     if (own) {
-      return own;
+      return undefined;
     }
-    if (code === 0) {
-      return t("Finished.");
+    // A child with no exit code was ended by something else (the system, a task manager).
+    if (code === null && !sent) {
+      return word({ code: "ended_outside", facts: {} });
     }
-    // Only a written log is offered: pointing at a missing one would send the person nowhere.
-    return logged ? `${t("The run did not finish.")} ${t("Open the log for details.")}` : t("The run did not finish.");
+    // Unknown: the error line the tool sent, else its last plain line.
+    return word(sent ?? { code: "unknown", facts: line ? { detail: line } : {} });
+  }
+
+  /** The one plain line for the run bar (style guide 3.2: what happened, then the fix). */
+  private summary(reason: RunReason, code: number | null, own: string, cause: CauseText | undefined): string {
+    const t = this.deps.t;
+    // A stop the person asked for needs no explanation.
+    if (reason === "cancel") {
+      return t("Stopped.");
+    }
+    // A known cause is worded here; for anything else the command's own summary says it best.
+    if (cause && (cause.code !== "unknown" || !own)) {
+      return `${cause.line} ${cause.fix}`;
+    }
+    return own || t("Finished.");
   }
 
   /** Keep only the newest finished run per screen, so memory does not grow with every run. */

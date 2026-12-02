@@ -17,12 +17,13 @@
  * No vscode import: the panel itself is behind PanelFactory (extension.ts makes the real one), so
  * the tests drive the host with fake panels.
  */
+import { cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
-import { Frame, FromScreen, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
+import { Frame, FromScreen, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunService } from "./runService";
 import { StatusLevel } from "./status";
@@ -289,10 +290,13 @@ export class ScreenHost {
       const line = String((err as Error)?.message || err).split("\n")[0];
       this.deps.log(`screen ${section}: ${m.type} failed: ${line}`);
       const tab = "tab" in m ? m.tab : screen.active;
-      // The error text is code wording, so it stays in the extension log above; the screen says what happened.
-      // Reported in the card of the clicked control, not at the top of the screen.
+      // Reported in the card of the clicked control, not at the top of the screen. The card carries
+      // the error's own line (cleaned) and what to do; the full text stays in the extension log above.
       const anchor = m.type === "op" ? this.anchorOf(m.tab, m.op, m.args) : null;
-      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish."), anchor);
+      const detail = ended(cleanDetail(line));
+      this.deps.runs.report(tab, this.deps.t("Action"), detail
+        ? this.deps.t("The action did not finish: {detail} Press the button again.", { detail })
+        : this.deps.t("The action did not finish. Press the button again."), anchor);
       this.sendTab(tab);
     }
   }
@@ -416,11 +420,21 @@ export class ScreenHost {
       project: this.deps.project(),
       checkedAt,
       rechecking,
-      run: this.deps.runs.state(section),
+      run: this.screenRun(this.deps.runs.state(section)),
       tabs: SECTION_TABS[section].map((id) => this.tabCount(id)),
     };
     // Fixture mode lays its own frame over the live one, for screenshots of any state.
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
+  }
+
+  /** The run bar's model as the screen gets it: a file to open becomes a token, never a path. */
+  private screenRun(run: RunState | null): RunState | null {
+    if (!run?.fix) {
+      return run;
+    }
+    const fix = screenFix(run.fix, { project: this.deps.project(), ref: (file, line) => this.refs.issue(file, line) });
+    const { fix: _path, ...rest } = run;
+    return fix ? { ...rest, fix } : rest;
   }
 
   /** One tab's count and, when its controller gives one, the count's status level. */

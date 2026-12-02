@@ -393,8 +393,8 @@
       if (status === "failed") {
         const e = state.error || {};
         // The fix is inline: the button reads the record again through the tool.
-        return [kit.failure({ line: e.line, fix: e.fix, log: e.log,
-          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
+        return [kit.failure(Object.assign(kit.causeProps(e, ctx, { line: e.line, fix: e.fix }),
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })),
         el("div", { class: "kit-actions" }, kit.button({ label: t("issues.failed.button"), icon: "refresh",
           onClick: function () { ctx.op("sync"); } })),
         kit.runSlot("summary")];

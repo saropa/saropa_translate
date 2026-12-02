@@ -10,6 +10,7 @@
  * Command lines always put the options first and the positional parts after "--": a translation
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
+import { CauseCard } from "../../causes";
 import * as crypto from "crypto";
 
 import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
@@ -180,7 +181,7 @@ export interface ProblemsState {
   /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */
   unavailable?: { title: string; why: string; action: { label: string; command: string } | null };
   /** Failed: one plain line, the fix when known, the log path and a token to open it. */
-  error?: { line: string; fix: string | null; log: string | null; logRef: string | null };
+  error?: { line: string; fix: string | null; log: string | null; logRef: string | null; cause?: CauseCard };
   /** True when the rows below a failure are the last good check, not the current one. */
   stale: boolean;
   totals: { broken: number; warnings: number; missing: number; unused: number | null; languages: number };

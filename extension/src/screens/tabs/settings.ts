@@ -19,6 +19,7 @@
  *
  * No vscode import.
  */
+import { causeCard, thrownReason } from "../../causes";
 import * as nodePath from "path";
 
 import { EnginesData } from "../../checks/kinds/engines";
@@ -228,7 +229,8 @@ function part(ctx: TabContext, kind: CheckKind, line: string) {
     return { phase: "ready" as const, checkedAt: result.at };
   }
   const log = result.error?.log;
-  return { phase: "failed" as const, line, log: log || null, logRef: log ? ctx.ref(log) : null, lastGood: result.lastGood?.at || null };
+  return { phase: "failed" as const, line, log: log || null, logRef: log ? ctx.ref(log) : null, lastGood: result.lastGood?.at || null,
+    cause: causeCard(ctx, result.error?.cause) };
 }
 
 /** A value for comparing: unset, null and missing are the same thing. */
@@ -1317,10 +1319,10 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scop
       // `scope` is "shared", or "project:NAME" for the open project's rows (the same one-click save).
       args: ["settings", "set", scope, row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
   } catch (err) {
-    // A run that throws still ends in the row; the error text is code wording, so it is only logged.
+    // A run that throws still ends in the row, with the error's first line; the rest is logged.
     ctx.log?.(`settings toggle ${row.id} threw: ${String((err as Error)?.message || err)}`);
     memory.toggles = { ...memory.toggles, [row.id]: { phase: "refused", value, level: "problem", logRef: null,
-      line: ctx.t("Not saved. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) } };
+      line: ctx.t("Not saved. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) } };
     ctx.refresh();
     return false;
   }
@@ -1950,6 +1952,10 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
     return { ...base, level: "attention", line: reason };
   }
   ctx.log?.(`setup fix ${item.item_id} failed (${outcome.reason} ${outcome.code ?? ""}): ${reason}; log: ${outcome.log || "none"}`);
+  // A named cause already ends with what clears it, so no second "try again" is added after it.
+  if (outcome.cause && outcome.cause.code !== "unknown") {
+    return { ...base, level: "problem", line: ctx.t("Not fixed. {reason}", { reason }) };
+  }
   const line = logRef ? ctx.t("Not fixed. {reason} Open the log, then try again.", { reason })
     : ctx.t("Not fixed. {reason} Try again.", { reason });
   return { ...base, level: "problem", line };
@@ -1984,10 +1990,10 @@ async function applyFix(ctx: TabContext, id: string): Promise<void> {
       ownerGo: NEEDS_GO.has(item.fix_kind || ""), log: "always", resultInTab: true });
     memory.fixResult = fixOutcome(ctx, item, outcome);
   } catch (err) {
-    // A run that throws still ends in the row; the error text is code wording, so it is only logged.
+    // A run that throws still ends in the row, with the error's first line; the rest is logged.
     ctx.log?.(`setup fix ${id} threw: ${String((err as Error)?.message || err)}`);
     memory.fixResult = { id, level: "problem", logRef: null,
-      line: ctx.t("Not fixed. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) };
+      line: ctx.t("Not fixed. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) };
   } finally {
     // Cleared even when the run throws, so the row never spins forever.
     memory.fixing = null;
@@ -2055,10 +2061,10 @@ async function applyFolders(ctx: TabContext, folders: { id: string; changes: str
       stopped = ["cancel", "busy", "disabled", "no_tool", "spawn"].includes(outcome.reason);
     }
   } catch (err) {
-    // The error text is code wording, so it is only logged; the screen says the action did not finish.
+    // The whole error is logged; the screen quotes its first line.
     ctx.log?.(`setup create folders threw: ${String((err as Error)?.message || err)}`);
     results.push({ id: ALL_FOLDERS, level: "problem", logRef: null,
-      line: ctx.t("Not fixed. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) });
+      line: ctx.t("Not fixed. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) });
   } finally {
     memory.fixing = null;
     memory.folderRun = null;

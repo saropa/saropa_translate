@@ -125,6 +125,8 @@ sheet.
 - Every status report has three parts: **what happened**, **when**, **what to do next**.
 - Errors say what failed in plain words, then the fix, then the log path. Never a stack trace or a
   raw exit code on a screen.
+- A failed or empty run names its cause and fix (`docs/analysis/run_failure_causes.md`). With no named
+  cause, show the tool's error as one cleaned line. A log path alone is never the report.
 
 ### 3.3 Banned on screens (and their plain replacements)
 

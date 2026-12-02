@@ -36,6 +36,7 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
+import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -295,7 +296,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
       ...filled, status: "failed", stale: filled.rows.length > 0 || filled.groups.length > 0,
       checkedAt: result.lastGood?.at || null,
       error: { line: failedLine, fix: ctx.t("Save the translation file again, or use Refresh, to check again."), log,
-        logRef: log ? ctx.ref(log) : null },
+        logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
     };
   }
   const open = filled.rows.length > 0;

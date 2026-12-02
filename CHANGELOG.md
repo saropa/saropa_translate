@@ -39,13 +39,20 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.4.2] - Unreleased
 
-Graphics memory warnings say which apps to close.
+A run or check that fails now says why and how to fix it, and graphics memory warnings say which apps to close.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-2)
 
 ### Fixed
 
+- A run or check that fails or stops early now says what happened and how to fix it, in the same card, with a button where a screen or file helps, instead of only naming a log file.
+- A run that ends well but writes nothing says why: every new text was held back by checks, or refused before writing.
+- A failure with no known cause shows the tool's own error line, with the log as backup.
 - The graphics memory check uses the measured size of each model on the card, per context size, instead of an estimate from its file size, and returns to the estimate when a load does not fit.
 - The graphics memory warnings on Run > Translate name the apps to close and how much each holds, largest first, without Windows system processes, and say so when closing apps cannot free enough.
+
+### Internal
+
+- Failure causes are named in one Python module and worded in one extension module; the tool sends a `saropa-cause:` line, and the catalog is `docs/analysis/run_failure_causes.md`.
 
 ---
 

@@ -26,7 +26,8 @@ import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
-import { Refusal, appsPart } from "../../progressLine";
+import { CauseCard, CauseText, causeCard, outcomeCard } from "../../causes";
+import { Cause, Refusal, appsPart } from "../../progressLine";
 import { TabContext, TabController } from "../tab";
 import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
@@ -70,6 +71,8 @@ export interface LanguageRow {
 export interface LogView {
   log: string | null;
   logRef: string | null;
+  /** Why it failed, with its fix; absent when the tool named nothing. */
+  cause?: CauseCard;
 }
 
 /** Why one model was not loaded, with sizes already in the units the card shows. */
@@ -108,6 +111,8 @@ export interface ResultView {
   logRef: string | null;
   /** Why models were not loaded; the card words each with its fix. Absent or empty for any other ending. */
   causes?: CauseView[];
+  /** Why the run failed, stopped early or wrote nothing, with its fix; absent when `causes` says it. */
+  cause?: CauseCard;
 }
 
 /** The tab's view model. */
@@ -202,6 +207,8 @@ interface Ended {
   enginesAt?: string | null;
   /** The tool's refused model loads; the result card words them. */
   refusals?: Refusal[];
+  /** The run's worded cause (never set beside refusals, which the card words itself). */
+  cause?: CauseText;
   /** The languages of the run and how many texts waited in them before it. */
   locales: string[];
   before: number;
@@ -493,7 +500,7 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
     return ended.view;
   }
   const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null,
-    causes: causeViews(ctx, ended.refusals || []) };
+    causes: causeViews(ctx, ended.refusals || []), ...(ended.cause ? { cause: outcomeCard(ctx, ended.cause) } : {}) };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
@@ -544,9 +551,10 @@ function unavailableReason(ctx: TabContext): TranslateState["unavailable"] {
   return project && (project.state === "no_files" || project.state === "only_english") ? project.state : null;
 }
 
-/** A failed part's log as the screen gets it. */
-function logView(ctx: TabContext, log: string | undefined): LogView {
-  return { log: log || null, logRef: log ? ctx.ref(log) : null };
+/** A failed part's log and cause as the screen gets them. */
+function logView(ctx: TabContext, log: string | undefined, why?: Cause): LogView {
+  const cause = causeCard(ctx, why);
+  return { log: log || null, logRef: log ? ctx.ref(log) : null, ...(cause ? { cause } : {}) };
 }
 
 /** The regional languages the user unticked, limited to the ones that still exist. */
@@ -606,7 +614,7 @@ export function translateState(ctx: TabContext): TranslateState {
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
-    error: uncounted ? logView(ctx, log) : null,
+    error: uncounted ? logView(ctx, log, check && !check.ok ? check.error?.cause : facts?.planCause) : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
     approval: approvalState(ctx),
@@ -626,9 +634,9 @@ export function translateState(ctx: TabContext): TranslateState {
     running: (ctx.memory.running as string[] | undefined) || null,
     result,
     regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
-    regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
+    regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
-    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog) : null,
+    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause) : null,
     manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
     helper: helperView(ctx),
     settings: translateSettingsView(ctx),
@@ -860,7 +868,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // The result card says how the run ended (resultInTab). Fix: the run bar said "The run did not
   // finish" a second time beside the card, so one failure showed two warnings.
   const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always",
-    resultInTab: true, itemName: (item) => names.get(item) || item });
+    resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
@@ -879,7 +887,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
     line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, enginesAt: ctx.check("engines")?.at ?? null,
-    locales, before };
+    locales, before,
+    // A refused load is worded from its numbers (causeViews); a stop the person asked for needs no cause.
+    ...(outcome.cause && !outcome.refusals && outcome.reason !== "cancel" ? { cause: outcome.cause } : {}) };
   // Nothing ran at all: there is nothing to count, only the reason to show.
   if (refused) {
     ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };
