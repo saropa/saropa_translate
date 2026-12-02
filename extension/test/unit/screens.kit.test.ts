@@ -293,6 +293,26 @@ describe("run bar", () => {
     assert.equal(one(l.screen, "sr-only").textContent, "Check finished: 162 broken, 51 missing");
   });
 
+  // Why: a clean finish with no summary once left a blank result, so the click showed no confirmation.
+  it("a clean finish without a summary says Done in the elapsed time, never blank, with no repeated Elapsed text", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    // Ended 12 seconds after it started: the confirmation is the elapsed time alone.
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", startedAt: new Date(NOW - 12 * 1000).toISOString(), endedAt: new Date(NOW).toISOString() } } });
+    const bar = one(l.screen, "run-bar");
+    assert.equal(one(bar, "run-label").textContent, "Done in 0:12");
+    assert.ok(!one(bar, "run-label").hidden);
+    // The time is folded into the label, so the separate Elapsed text must not say it again.
+    assert.ok(one(bar, "run-elapsed").hidden, "the time is said once");
+  });
+
+  // Why: without a start time there is no elapsed value to fold in; the label still must not be blank.
+  it("a clean finish without a summary or a start time still says Done", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", startedAt: undefined } } });
+    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Done");
+  });
+
   it("a failed run is marked; Close hides its summary until the next run", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "failed", log: "reports\\x.log" } } });
