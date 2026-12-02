@@ -341,7 +341,8 @@ class EdgeCases(_Layout):
         profile = self.make_profile(server_store=str(self.models), machine=str(other))
         profile["ollama_settings"]["app"] = {}
         gap = self.store_gap(profile)
-        self.assertIn(f"{other} is named by an OLLAMA_MODELS variable", gap["fix"])
+        # The advice names the one source that names the folder (the Machine scope), not a generic "a variable or the app".
+        self.assertIn(f"{other} is still named by the System variable OLLAMA_MODELS", gap["fix"])
         self.assertNotIn(str(other / "blobs"), gap["fix"])
 
     def test_in_project_store_in_server_log_is_not_called_unused(self):
@@ -509,7 +510,7 @@ class EdgeCases(_Layout):
         self.assertIn(str(other).lower(), [s["path"].lower() for s in profile["model_store"]["stores"]])
         gap = self.store_gap(profile)
         self.assertNotIn(str(other / "blobs"), gap["fix"])
-        self.assertIn("is named by an OLLAMA_MODELS variable", gap["fix"])
+        self.assertIn("is still named by the System variable OLLAMA_MODELS", gap["fix"])
 
 
 class Helpers(unittest.TestCase):

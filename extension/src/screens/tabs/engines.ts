@@ -1320,6 +1320,19 @@ export const controller: TabController = {
     }
   },
 
+  /**
+   * Opened from another tab's link. `{ blobs: "scan" }` (Setup's model-folder card, "Show Model Folders") reads the
+   * Ollama folders at once, so the folder list with its Open Folder, Move and Delete buttons is there without a second
+   * click. The scan only reads (no file changes), so it runs by itself like every read-only check. Untrusted shape:
+   * anything else is ignored and the tab just opens.
+   */
+  focus(args, ctx) {
+    if (args && typeof args === "object" && (args as { blobs?: unknown }).blobs === "scan") {
+      // Not awaited: the tab opens now and shows the scan's own progress line while it reads.
+      void handleBlobsOp("blobsScan", null, ctx);
+    }
+  },
+
   async handle(op, args, ctx) {
     // Not Now: the card goes away for this suggestion; its row offers it again (plan 8).
     if (op === "notNow") {

@@ -687,6 +687,28 @@ describe("settings screen", () => {
     assert.ok(done.line.includes("tray icon"), done.line);
   });
 
+  it("the old Ollama settings file is the card's fix: its button names the act, and Show Model Folders opens the list", async () => {
+    // Only the old app's settings.json names the other folder: the tool sends the file update as the card's fix.
+    const preview = ["In Ollama's old settings file C:\\Users\\u\\AppData\\Roaming\\Ollama\\settings.json, change modelLocation from D:\\Ollama\\models to F:\\Ollama.",
+      "A copy of the file is kept first as C:\\Users\\u\\AppData\\Roaming\\Ollama\\settings.json.bak. No model or model folder is moved or deleted."];
+    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+      params: { detail: "2 model folders hold models." }, needs_admin: false, preview,
+      instructions: [], steps: [], fix_kind: "update_legacy_settings" };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const before = screen(r.state());
+    assert.equal(before.buttons("Update Old Ollama Settings").length, 1);
+    assert.equal(before.buttons("Set Model Folder").length, 0);
+    // The folder list is one click away, in the same card.
+    assert.equal(before.buttons("Show Model Folders").length, 1);
+    await r.op("fix", { id: "ollama.store_conflict" });
+    // Confirmed inline on the row, with the same name; nothing ran before the click.
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Update Old Ollama Settings");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["setup", "fix", "ollama.store_conflict", "--expect", preview.join(" ")]);
+    assert.equal(r.runs[0].ownerGo, false);
+  });
+
   it("a refused Set Model Folder says so in the row, with Open Log", async () => {
     const preview = ["Set the user variable OLLAMA_MODELS to S:\\store (now: unset)."];
     const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",

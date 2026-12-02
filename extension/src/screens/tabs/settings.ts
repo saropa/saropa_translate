@@ -57,6 +57,11 @@ const RESTART_FIX = "restart_ollama";
 const FOLDER_FIX = "create_folder";
 /** The merged "app and server disagree on the model folder" item (hub/setup/checks.py): its fix button is Set Model Folder. */
 const STORE_CONFLICT_ID = "ollama.store_conflict";
+/**
+ * The fix kind that points the old Ollama app's settings.json (modelLocation) at the store in use, after a backup
+ * (hub/setup/items.py UPDATE_LEGACY_SETTINGS). Its button names that act, not "Set Model Folder" (no variable is written).
+ */
+const LEGACY_SETTINGS_FIX = "update_legacy_settings";
 /** Where the "create all" confirmation sits (not a setup item id, which never holds a space). */
 const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
@@ -1617,8 +1622,13 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     // The button's own name when the item's fix is not the generic one (null keeps the generic label).
     // Why: "Fix" says nothing about writing the OLLAMA_MODELS variable; the act is named on the button.
     // The restart is named for its act on any card that offers it; the store card's own write is Set Model Folder.
-    fixLabel: item.fix_kind === RESTART_FIX ? ctx.t("Restart Ollama")
-      : item.item_id === STORE_CONFLICT_ID ? ctx.t("Set Model Folder") : null,
+    // One label rule for the row and the confirmation bar (fixLabel below), so the two can never name different acts.
+    fixLabel: item.fix_kind === RESTART_FIX || item.fix_kind === LEGACY_SETTINGS_FIX || item.item_id === STORE_CONFLICT_ID
+      ? fixLabel(ctx, item) : null,
+    // The model-folder card links to the folder list (Engines > Find Unused Ollama Files), where each folder can be
+    // opened, moved or deleted. Fix: the card named folders but gave no way to reach them ("where is it to move or
+    // delete?"), so the owner had to know the list lived on another screen.
+    folders: item.item_id === STORE_CONFLICT_ID,
     // A missing folder the "create all" button covers.
     folder: isMissingFolder(item),
     admin: !!item.needs_admin,
@@ -2161,6 +2171,10 @@ function fixLabel(ctx: TabContext, item: SetupItemData): string {
   // The restart button names its act on every card that offers it.
   if (item.fix_kind === RESTART_FIX) {
     return ctx.t("Restart Ollama");
+  }
+  // The old settings file's update names its own act: no variable is written, one file entry changes.
+  if (item.fix_kind === LEGACY_SETTINGS_FIX) {
+    return ctx.t("Update Old Ollama Settings");
   }
   // The model-folder conflict writes one user variable; the confirm button names that act.
   if (item.item_id === STORE_CONFLICT_ID) {

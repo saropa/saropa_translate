@@ -24,6 +24,8 @@ import json
 import sys
 from pathlib import Path
 
+from hub.pc_profile import legacy_settings
+
 from . import restart as restart_fix
 from .checks import check_all, find_item
 from .items import (
@@ -35,6 +37,7 @@ from .items import (
     RUN_INSTALLER,
     SET_USER_ENV,
     START_OLLAMA,
+    UPDATE_LEGACY_SETTINGS,
     WRITE_SETTING,
     FixRefused,
     FixResult,
@@ -185,6 +188,12 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
     # Quit Ollama (exact program names only) and start it again; refuses while a job runs.
     if kind == RESTART_OLLAMA:
         return restart_fix.restart(ctx, args)
+    # The old app's settings.json named a folder the owner moved away from, which kept the model-folder
+    # warning up with no way to clear it. One value changes, after a backup copy beside the file. The
+    # backup name is the one the preview showed (apply re-ran the check just now); the fix log records it.
+    if kind == UPDATE_LEGACY_SETTINGS:
+        legacy_settings.write_location(Path(args["path"]), args["value"], backup=args.get("backup"))
+        return None
     raise ValueError(f"unknown fix kind {kind!r}")
 
 

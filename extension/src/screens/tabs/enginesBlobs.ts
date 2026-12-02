@@ -154,6 +154,11 @@ export interface BlobsStoreRow {
   /** Attention only when a checked model is in use and found in no other folder; its fix is in the sentence. */
   warn: Say | null;
   outcome: BlobsRowOutcome | null;
+  /**
+   * Open Folder: shows this folder in the system file manager (File Explorer). Every row has it, the store in use
+   * included, because finding a folder never changes it. Null when the host cannot open folders (tests, older hosts).
+   */
+  open: BlobsButton | null;
 }
 
 /** The part's view model. */
@@ -570,6 +575,9 @@ function storeRow(ctx: TabContext, m: Memory, scan: BlobsScan, s: ScanStore, ask
       remove: arm({ op: "blobsAsk", args: { kind: "leftovers", path: s.path }, label: "engines.blobs.remove_leftovers" }) } : null,
     warn: lost.length ? { key: unreadable ? "engines.blobs.only_here_whole" : lost.length > 1 ? "engines.blobs.only_here_many" : "engines.blobs.only_here", params: { tags: lost.join(", ") } } : null,
     outcome: held ? rowOutcomeView(ctx, s.path, held) : null,
+    // Fix: the owner asked where a listed folder was so it could be moved or deleted by hand; the row named the path
+    // but nothing opened it. A host without the capability gets no button, so the click can never do nothing.
+    open: ctx.revealFolder ? { op: "blobsOpen", args: { path: s.path }, label: "engines.blobs.open_folder" } : null,
   };
 }
 
@@ -1031,11 +1039,25 @@ async function runUndo(m: Memory, ctx: TabContext): Promise<void> {
 
 /** Handle one op of this part; true when the op was this part's (the caller returns). */
 export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext): Promise<boolean> {
-  if (!["blobsScan", "blobsAsk", "blobsCancel", "blobsKeep", "blobsIgnore", "blobsUse", "blobsDo", "blobsPick", "blobsPickAll", "blobsDest"].includes(op)) {
+  if (!["blobsScan", "blobsAsk", "blobsCancel", "blobsKeep", "blobsIgnore", "blobsUse", "blobsDo", "blobsPick", "blobsPickAll", "blobsDest",
+    "blobsOpen"].includes(op)) {
     return false;
   }
   const m = mem(ctx);
   const t = ctx.t;
+  if (op === "blobsOpen") {
+    // Only a folder the scan listed is opened: the screen sends a path, and a path not in the list is never acted on.
+    const s = storeOf(m.scan, text(args, "path"));
+    const opened = s && ctx.revealFolder ? await ctx.revealFolder(s.path) : false;
+    // A successful open shows the folder in File Explorer (the visible outcome). A failure says so in the row, with
+    // what to do instead, so the click is never silent.
+    if (s && !opened) {
+      m.rows[folderKey(s.path)] = { text: t("The folder could not be opened. Open it in File Explorer: {path}", { path: s.path }),
+        ok: false, logRef: null, offers: [], armed: null, say: null, caution: null };
+    }
+    ctx.refresh();
+    return true;
+  }
   // Any other click (or Escape) puts an armed row offer back to its own label.
   if (op !== "blobsDo") {
     for (const row of Object.values(m.rows)) { row.armed = null; }

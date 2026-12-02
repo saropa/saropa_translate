@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
 import { BlobsScan, BlobsView, SAVED_VERSION, SCAN_OLD_DAYS, SURE_KEY, blobsView, setBlobsClock, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
+import { controller as engines } from "../../src/screens/tabs/engines";
 import { t } from "./helpers";
 
 const ACTIVE = "F:\\Ollama";
@@ -366,6 +367,45 @@ describe("unused Ollama files", () => {
     assert.equal(isBlobsPending({ kind: "blobs", ask: { what: "delete" } }), true);
     assert.equal(isBlobsPending({ kind: "remove", tag: "x" }), false);
     assert.equal(isBlobsPending(null), false);
+  });
+});
+
+describe("Open Folder on a store row", () => {
+  it("opened from Setup's Show Model Folders, the tab reads the folders by itself; any other focus starts nothing", async () => {
+    const h = harness(scanAnswer());
+    engines.focus!({ other: true }, h.ctx);
+    assert.equal(h.runs.length, 0);
+    engines.focus!({ blobs: "scan" }, h.ctx);
+    // The scan is started without awaiting; one turn of the event loop lets the fake run answer.
+    await new Promise((done) => setImmediate(done));
+    assert.deepEqual(h.runs[0].args, SCAN_ARGS);
+  });
+
+  it("offers Open Folder on every listed folder, the one in use included, and opens only a listed one", async () => {
+    const h = harness(scanAnswer());
+    const opened: string[] = [];
+    // The host capability (extension.ts revealFileInOS); recorded here, nothing opens.
+    (h.ctx as { revealFolder?: (p: string) => Promise<boolean> }).revealFolder = async (p) => { opened.push(p); return true; };
+    const v = await scanned(h);
+    assert.deepEqual(v.result!.stores.map((s) => s.open?.label), ["engines.blobs.open_folder", "engines.blobs.open_folder"]);
+    await handleBlobsOp("blobsOpen", { path: STRAY.toLowerCase() }, h.ctx);
+    // A path the scan did not list is never handed on.
+    await handleBlobsOp("blobsOpen", { path: "C:\\Windows" }, h.ctx);
+    assert.deepEqual(opened, [STRAY]);
+    // Opening is not a run: only the scan ran.
+    assert.equal(h.runs.length, 1);
+  });
+
+  it("says in the row when the folder could not be opened, and draws no button without the host capability", async () => {
+    const h = harness(scanAnswer());
+    (h.ctx as { revealFolder?: (p: string) => Promise<boolean> }).revealFolder = async () => false;
+    await scanned(h);
+    await handleBlobsOp("blobsOpen", { path: STRAY }, h.ctx);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.equal(row.outcome?.ok, false);
+    assert.match(row.outcome!.text, /Open it in File Explorer/);
+    const bare = harness(scanAnswer());
+    assert.equal((await scanned(bare)).result!.stores[0].open, null);
   });
 });
 

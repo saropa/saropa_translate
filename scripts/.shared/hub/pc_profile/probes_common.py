@@ -273,9 +273,15 @@ def ollama_settings_section(ctx: Context, db_path: Path, log_path: Path,
         # Older Windows apps stored only the model folder in settings.json.
         if legacy_json is not None and legacy_json.is_file():
             import json
+
+            from hub.pc_profile import legacy_settings  # noqa: PLC0415 - one reader for every caller
+            # The file's full path goes in the profile, so the warning can name the file that names a folder
+            # (the advice used to name only the variables and the app's setting, so it could not be followed).
+            out["legacy_path"] = str(legacy_json)
             try:
-                data = json.loads(legacy_json.read_text(encoding="utf-8"))
-                out["legacy_model_location"] = data.get("modelLocation")
+                # Parsed here first so a damaged file is reported; the shared reader then gives the value.
+                json.loads(legacy_json.read_text(encoding="utf-8-sig"))
+                out["legacy_model_location"] = legacy_settings.read_location(legacy_json)
             except (OSError, ValueError) as exc:
                 out["legacy_error"] = str(exc)
         return out

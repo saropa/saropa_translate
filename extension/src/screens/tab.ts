@@ -117,6 +117,12 @@ export interface TabContext {
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
   /**
+   * Additive: show a folder in the system file manager (VS Code's revealFileInOS), from a click whose label says so
+   * (Open Folder on an Ollama model folder row). Resolves true when the request was handed to the system, false when
+   * it failed. Optional so test contexts and older hosts may leave it out; the tab then draws no Open Folder button.
+   */
+  revealFolder?(path: string): Promise<boolean>;
+  /**
    * Starts and stops the background helper (`daemon serve`; services/helper.ts). Optional so test contexts
    * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
    */
