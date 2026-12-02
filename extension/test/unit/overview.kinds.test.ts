@@ -14,6 +14,7 @@ import { parseConfig, runProjconf } from "../../src/checks/kinds/projconf";
 import { healthArgs, parseHealth, runProject } from "../../src/checks/kinds/project";
 import { CheckContext, CheckFailed, CliResult } from "../../src/checks/types";
 import { FIXTURES } from "./helpers";
+import { customName } from "../../src/screens/tabs/projectSettings";
 
 const FOLDER = "D:\\src\\my_app";
 
@@ -146,5 +147,19 @@ describe("check kind: projconf", () => {
     assert.ok(doc.error);
     assert.throws(() => parseConfig(null, 2, "error: not a folder"), (e: Error) => e instanceof CheckFailed
       && e.message === "The project settings could not be read." && e.output === "error: not a folder");
+  });
+});
+
+describe("customName (hand-edited language names)", () => {
+  const choices = ["French (France)", "French (Canada)"];
+  it("is null for an empty name and for names the ticks can show", () => {
+    assert.equal(customName("", choices), null);
+    assert.equal(customName("French (France)", choices), null);
+    assert.equal(customName("French (France) and French (Canada)", choices), null);
+  });
+  it("returns a name the ticks cannot express, unchanged", () => {
+    assert.equal(customName("Swiss French", choices), "Swiss French");
+    // One offered part plus an unknown one is custom: ticks would silently drop the unknown word.
+    assert.equal(customName("French (France) and Swiss", choices), "French (France) and Swiss");
   });
 });

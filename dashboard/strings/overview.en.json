@@ -143,7 +143,7 @@
   "overview.settings.add": "Add",
   "overview.settings.remove": "Remove {name}",
   "overview.settings.new_keep": "Text names or patterns, such as brand_*. Paste many: one per line or separated by commas.",
-  "overview.settings.new_phrase": "Phrases, such as Labor Day. Paste many: one per line or separated by commas.",
+  "overview.settings.new_phrase": "Phrases, such as Labor Day. Paste many: one per line. A comma stays inside its phrase.",
   "overview.settings.import": "Import from file",
   "overview.settings.import_label": "A .txt or .csv file with one entry per line",
   "overview.settings.import_failed": "The file could not be read. Pick a .txt or .csv file.",
@@ -164,6 +164,8 @@
   "overview.settings.showing": "Showing {shown} of {total}",
   "overview.settings.more": "Show more",
   "overview.settings.no_match": "Nothing in the list matches.",
+  "overview.settings.custom_value": "Custom value: {value}",
+  "overview.settings.custom_replace": "Replace with ticks",
   "overview.settings.all_languages": "None ticked: every language takes part.",
   "overview.settings.copy_held": "These choices are kept by the tool until changes to this project are allowed. Save to Project then writes them."
 }

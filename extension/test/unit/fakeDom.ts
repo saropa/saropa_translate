@@ -332,6 +332,20 @@ export class FakeWindow {
   /** Storage throws, as a locked-down webview may: the pages must cope (app.js storedTheme). */
   readonly localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
   [key: string]: unknown;
+  /**
+   * A minimal FileReader: readAsText hands back the picked file's `text` property at once and calls
+   * onload. A file whose `fail` is true calls onerror instead. Enough for the list import path.
+   */
+  FileReader = class {
+    result: string | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    readAsText(file: { text?: string; fail?: boolean }): void {
+      if (file.fail) { this.onerror?.(); return; }
+      this.result = file.text ?? "";
+      this.onload?.();
+    }
+  };
   /** The reduce-motion request matchMedia answers (the screens read it at each use). */
   reduceMotion = false;
   /** Fake timers (useFakeTimers): pending callbacks by id, and the fake clock in ms. */

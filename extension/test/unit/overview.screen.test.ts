@@ -474,6 +474,124 @@ describe("overview screen", () => {
   });
 });
 
+/** A project-choices view with the two lists and one ambiguous language; `over` replaces parts. */
+function settingsView(over: Record<string, unknown> = {}): OverviewState["projectSettings"] {
+  const row = (id: string, items: unknown, outcome: unknown = null) => ({ id, label: id, about: "about " + id, outcome, items });
+  return {
+    title: "Project choices", about: "About the choices", copyHeld: false,
+    varieties: row("D9", [{ locale: "fr", name: "French", chosen: [], choices: ["French (France)", "French (Canada)"], custom: null }]),
+    variants: null, keepKeys: row("D10", []), phrases: row("D11", []), runLocales: null, ...over,
+  } as unknown as OverviewState["projectSettings"];
+}
+
+/** The paste box and buttons of one list (D10 is the first list on the card, D11 the second). */
+function listParts(panel: FakeElement, which: 0 | 1) {
+  const box = byClass(panel, "set-paste")[which];
+  const row = box.parentNode as FakeElement;
+  const button = (label: string) => row.findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0];
+  return { box, add: button("Add"), importer: button("Import from file"), file: row.findAll((el) => el.tagName === "input")[0] };
+}
+
+/** Type into a paste box the way a user does (value, then the input event the draft listens to). */
+function type(box: FakeElement, text: string): void {
+  box.value = text;
+  box.dispatch("input");
+}
+
+/** The last projectSetting op the screen posted. */
+const lastSetting = (posted: Record<string, unknown>[]) => ops(posted).filter((m) => m.op === "projectSetting").at(-1)?.args;
+
+describe("project language lists on Overview", () => {
+  it("keeps a comma inside one phrase (D11) but splits a comma list of texts (D10)", () => {
+    const l = load();
+    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    type(listParts(l.panel, 1).box, "Dear Sir, thank you");
+    listParts(l.panel, 1).add.click();
+    assert.deepEqual(lastSetting(l.posted), { id: "D11", add: "Dear Sir, thank you" });
+    type(listParts(l.panel, 0).box, "colour,color");
+    listParts(l.panel, 0).add.click();
+    assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "colour,color" });
+    // A phrase list needs line breaks.
+    type(listParts(l.panel, 1).box, "Labor Day\nDear Sir, thank you");
+    listParts(l.panel, 1).add.click();
+    assert.deepEqual(lastSetting(l.posted), { id: "D11", addMany: "Labor Day\nDear Sir, thank you" });
+  });
+
+  it("keeps the draft after a refused paste and never clears it on a later chip removal", () => {
+    const l = load();
+    const refused = { phase: "refused", level: "problem", line: "Not saved.", logRef: null };
+    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    type(listParts(l.panel, 1).box, "Labor Day\nMay Day");
+    listParts(l.panel, 1).add.click();
+    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Easter"], outcome: refused } }) }));
+    assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
+    // The refusal settled the send: a later save in the row (removing a chip) must not wipe the draft.
+    const saved = { phase: "saved", level: "ok", line: null, logRef: null };
+    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: [], outcome: saved } }) }));
+    assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
+    // An accepted paste does clear it.
+    listParts(l.panel, 1).add.click();
+    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Labor Day"], outcome: { ...saved, line: "x" } } }) }));
+    assert.equal(listParts(l.panel, 1).box.value, "");
+  });
+
+  it("imports a .csv of texts as separate entries and a .csv of phrases one phrase per line", () => {
+    const l = load();
+    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    const pick = (which: 0 | 1, file: Record<string, unknown>) => {
+      const f = listParts(l.panel, which).file as unknown as Record<string, unknown>;
+      f.files = [file];
+      (listParts(l.panel, which).file).dispatch("change");
+    };
+    pick(0, { name: "keys.CSV", text: 'colour,color\r\n"flavour", flavor\n' });
+    assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "colour\ncolor\nflavour\nflavor" });
+    pick(1, { name: "phrases.csv", text: "Dear Sir, thank you\nLabor Day\n" });
+    assert.deepEqual(lastSetting(l.posted), { id: "D11", addMany: "Dear Sir, thank you\nLabor Day\n" });
+    // A .txt keeps its text as it is.
+    pick(0, { name: "keys.txt", text: "a,b\nc" });
+    assert.deepEqual(lastSetting(l.posted), { id: "D10", addMany: "a,b\nc" });
+    // An unreadable file says so and sends nothing.
+    const before = ops(l.posted).length;
+    pick(0, { name: "bad.csv", fail: true });
+    assert.equal(ops(l.posted).length, before);
+    assert.ok(l.panel.textContent.includes("The file could not be read"));
+  });
+
+  it("parses imports with the pure function", () => {
+    const win = load().win;
+    const parse = win.SaropaOverviewImport as (id: string, name: string, text: string) => string;
+    assert.equal(parse("D10", "a.csv", "x,y\n\n,z,"), "x\ny\nz");
+    assert.equal(parse("D11", "a.csv", "x, y"), "x, y");
+    assert.equal(parse("D10", "a.txt", "x,y"), "x,y");
+  });
+
+  it("shows a hand-edited language name as a custom value with Replace with ticks, ticks read-only", () => {
+    const l = load();
+    const custom = settingsView({ varieties: { id: "D9", label: "D9", about: "a", outcome: null,
+      items: [{ locale: "fr", name: "French", chosen: [], choices: ["French (France)", "French (Canada)"], custom: "Swiss French" }] } });
+    l.tab(state({}, {}, { projectSettings: custom }));
+    assert.ok(l.panel.textContent.includes("Custom value: Swiss French"));
+    const ticks = l.panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "checkbox");
+    assert.ok(ticks.length >= 2 && ticks.every((c) => c.disabled), "ticks are read-only while a custom name stands");
+    const fix = l.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Replace with ticks")[0];
+    assert.ok(fix, "the custom line carries its fix");
+    fix.click();
+    assert.deepEqual(lastSetting(l.posted), { id: "D9", locale: "fr", replace: true });
+  });
+
+  it("drops an unsent paste when another project opens, and keeps it per project otherwise", () => {
+    const l = load();
+    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    type(listParts(l.panel, 0).box, "unsent");
+    // Same project, a redraw: kept.
+    l.tab(state({}, {}, { projectSettings: settingsView({ keepKeys: { id: "D10", label: "D10", about: "a", items: ["x"], outcome: null } }) }));
+    assert.equal(listParts(l.panel, 0).box.value, "unsent");
+    // Another project with the same settings view: empty.
+    l.tab(state({}, {}, { projectSettings: settingsView(), project: { name: "other_app", kind: "flutter" } }));
+    assert.equal(listParts(l.panel, 0).box.value, "");
+  });
+});
+
 describe("overview files", () => {
   it("every overview string the script uses is in its catalog", () => {
     const keys = Object.keys(JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "overview.en.json"), "utf8")));
