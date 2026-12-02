@@ -418,5 +418,6 @@ body.vscode-reduce-motion .engines-node { animation: none; }
 .engines-blobs-models { list-style: none; margin: 0; padding: 0 0 0 16px; flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; }
 .engines-blobs-model label { display: inline-flex; gap: 4px; align-items: center; }
 .engines-blobs-dest, .engines-blobs-warn, .engines-blobs-store > .engines-blobs-outcome { flex-basis: 100%; margin: 0; }
-/* The row's one warning: the warning color on its icon only (text stays the body color), as VS Code draws warnings. */
-.engines-blobs-warn .codicon { color: var(--state-warn); }
+/* The row's warning has no color rule here: engines.js draws its icon with the kit's "warn" tone, so the color
+   comes from the shared rule and kit.settleMarkers counts the icon (a local color is invisible to it and
+   stacked a second marker inside the framed card). */

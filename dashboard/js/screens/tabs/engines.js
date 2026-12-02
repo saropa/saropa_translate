@@ -899,8 +899,9 @@
       s.leftover ? el("span", { class: "kit-muted engines-blobs-dest", text: blobsSay(ctx, s.leftover.say) }) : null,
       s.leftover ? el("span", { class: "kit-actions" }, [blobsButton(ctx, s.leftover.remove)]) : null,
       // The one warning of this row: a checked model in use that no other folder holds. The fix is in the sentence
-      // (uncheck it, or move it), and the checkbox and Move button are right above.
-      s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning"), el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
+      // (uncheck it, or move it), and the checkbox and Move button are right above. The icon takes the kit's "warn"
+      // tone (not a color of its own) so kit.settleMarkers sees it and keeps one marker for the whole framed part.
+      s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.icon("warning", { tone: "warn" }), el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
       out ? el("div", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
         out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(out.logRef); } }) : null,
