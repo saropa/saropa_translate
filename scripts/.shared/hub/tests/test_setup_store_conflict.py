@@ -176,6 +176,65 @@ class StoreConflictFixTests(unittest.TestCase):
         self.assertIn("tray icon", item.instructions[0])
 
 
+class OwnerChosenStoreTests(unittest.TestCase):
+    """Regression: the owner's F:\\Ollama must never be replaced by a stale D:\\Ollama\\models target."""
+
+    def profile(self) -> dict:
+        """User variable and app setting name F:; the stale process copy and active_path say D:."""
+        profile = conflict_profile(user_value=r"F:\Ollama")
+        profile["environment"]["process"]["OLLAMA_MODELS"] = r"D:\Ollama\models"
+        profile["model_store"]["active_path"] = r"D:\Ollama\models"
+        return profile
+
+    def test_authoritative_order(self):
+        """Server log > user variable > process > app setting > machine; no default folder."""
+        from hub.pc_profile.gaps import authoritative_store
+        profile = self.profile()
+        self.assertEqual(authoritative_store(profile), r"F:\Ollama")
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"E:\Server"
+        self.assertEqual(authoritative_store(profile), r"E:\Server")
+        profile["ollama_settings"]["server"].pop("OLLAMA_MODELS")
+        profile["environment"]["user"].pop("OLLAMA_MODELS")
+        self.assertEqual(authoritative_store(profile), r"D:\Ollama\models")  # process, user unset
+        profile["environment"]["process"].pop("OLLAMA_MODELS")
+        self.assertEqual(authoritative_store(profile), r"F:\Ollama")  # app setting
+        profile["ollama_settings"]["app"].pop("models")
+        self.assertIsNone(authoritative_store(profile))
+
+    def test_fix_targets_the_owner_store_not_d(self):
+        """A machine-scope D: value is aligned to F:; no row names D: as the target."""
+        profile = self.profile()
+        profile["environment"]["machine"]["OLLAMA_MODELS"] = r"D:\Ollama\models"
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False), platform_name="windows",
+                           env_writer=FakeWriter(), log_path=Path(tempfile.gettempdir()) / "x.jsonl")
+        items = check_all(profile, {"model": {"tag": "fake-model:7b"}}, ctx)
+        env_item = find_item(items, "env.ollama_models")
+        texts = " ".join(str(s) + " " + (s.copy_text or "") for s in env_item.instructions)
+        self.assertIn(r"F:\Ollama", texts)
+        for item in items:
+            if item.fix_args:
+                self.assertEqual(item.fix_args.get("value"), r"F:\Ollama")
+
+    def test_user_scope_fix_writes_f(self):
+        """With the user variable still D: and the app on F:, the one button writes F:."""
+        profile = self.profile()
+        profile["environment"]["user"]["OLLAMA_MODELS"] = r"D:\Ollama\models"
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"F:\Ollama"
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False), platform_name="windows",
+                           env_writer=FakeWriter(), log_path=Path(tempfile.gettempdir()) / "x.jsonl")
+        items = check_all(profile, {"model": {"tag": "fake-model:7b"}}, ctx)
+        writes = [i for i in items if i.fix_kind == SET_USER_ENV]
+        self.assertEqual([i.fix_args["value"] for i in writes], [r"F:\Ollama"])
+
+    def test_no_contradictory_active_store_sentence(self):
+        """The mismatch sentence never names a store different from the one the server uses."""
+        from hub.pc_profile.gaps import find_gaps
+        profile = self.profile()
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"F:\Ollama"
+        for gap in find_gaps(profile):
+            self.assertNotIn(r"active store D:\Ollama\models", gap["detail"])
+
+
 class LiveUserEnvOverlayTests(unittest.TestCase):
     """The check refreshes the User scope from the registry, so a fresh write is seen at once."""
 

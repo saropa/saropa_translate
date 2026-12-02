@@ -40,6 +40,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.3.0]  -Unreleased
+
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-3-0)
+
+### Fixed
+
+- The Setup check treated a stale process copy of OLLAMA_MODELS (D:\Ollama\models) as the active store and pushed the owner's chosen folder back to it; the active store is now the running server's folder, else the user variable, process variable, app Model location, then machine variable (never a default folder), and every Model folder row names that one folder.
+
+---
+
 ## [0.2.6] - 2026-12-01
 
 This version makes the release script wait for the Open VSX publish and report whether it worked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-6)

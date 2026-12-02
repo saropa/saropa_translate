@@ -139,8 +139,11 @@ class MacTests(unittest.TestCase):
             write_app_db(ctx.home / "Library" / "Application Support" / "Ollama" / "db.sqlite",
                          1, 8192, "")
             p = collect.build_profile(ctx)
-        store = p["model_store"]["stores"][0]
-        self.assertTrue(store["active"])
+        # The launchctl OLLAMA_MODELS is the owner's configured store, so it (not the default folder)
+        # is the active one; the default folder is still read as another store.
+        self.assertTrue(p["model_store"]["stores"][0]["active"])
+        store = next(s for s in p["model_store"]["stores"]
+                     if s["path"] == str(ctx.home / ".ollama" / "models"))
         self.assertEqual(store["models"][0]["name"], "qwen3:8b")
         self.assertTrue(store["models"][0]["weight_blobs_present"])
         self.assertEqual(p["ollama_settings"]["app"]["expose"], True)

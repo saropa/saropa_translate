@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from hub.pc_profile import model_store, schema
+from hub.pc_profile.gaps import authoritative_store
 from hub.pc_profile.probes_common import (Context, disk_section, ollama_settings_section,
                                           filter_env, python_section, section, tools_section)
 
@@ -68,8 +69,11 @@ def build_profile(ctx: Context, reg=None) -> dict:
     profile["ollama_settings"] = ollama_settings_section(ctx, paths["db"], paths["log"],
                                                          paths.get("legacy"))
     env = profile["environment"]
-    active = _active_store(ctx, env)
-    app = (profile["ollama_settings"].get("app") or {})
+    # Fix: the owner's configured store (server log, user variable, app setting) decides which store is
+    # "active"; the process variable alone was a stale snapshot and the default folder was a guess.
+    configured = authoritative_store(profile)
+    active = Path(configured) if configured else _active_store(ctx, env)
+    app =(profile["ollama_settings"].get("app") or {})
     # Other stores: the default folder, the app's model location, other scopes.
     extra = [ctx.home / ".ollama" / "models", app.get("models"),
              profile["ollama_settings"].get("legacy_model_location"),

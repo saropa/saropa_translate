@@ -362,7 +362,8 @@ class EdgeCases(_Layout):
     def test_case_and_trailing_slash_name_one_folder(self):
         """Scopes spelled differently but naming one folder: no conflict item, no conflict gap."""
         spelled = str(self.models).upper() + "\\"
-        profile = self.make_profile(str(self.ollama), machine="", user=spelled)
+        # The server runs from the same folder the spelled variable names, so nothing disagrees.
+        profile = self.make_profile(str(self.models), machine="", user=spelled)
         self.assertIsNone(find_item(check_all(profile, self.settings, self.ctx()),
                                     "env.ollama_models"))
         self.assertNotIn("env.ollama_models_machine_project",
@@ -382,15 +383,23 @@ class EdgeCases(_Layout):
 
     def test_app_store_mismatch_changes_settings_only(self):
         """The mismatch fix names the server's store and says to move or delete no folder."""
-        gap = next(g for g in find_gaps(self.profile) if g["gap_id"] == "ollama.app_store_mismatch")
+        # The server last started with the nested store while the app names the outer folder. The
+        # server's store is the one active store, so the sentence and the fix name the same folder
+        # (they used to name two different "active" stores).
+        profile = self.make_profile(str(self.models))
+        gap = next(g for g in find_gaps(profile) if g["gap_id"] == "ollama.app_store_mismatch")
         self.assertIn("move or delete no folder", gap["fix"])
-        self.assertIn(f"The server last started with {self.ollama}", gap["fix"])
+        self.assertIn(f"The server last started with {self.models}", gap["fix"])
+        self.assertIn(f"differs from the active store {self.models}", gap["detail"])
+        # The app agreeing with the server's store is no mismatch at all.
+        self.assertNotIn("ollama.app_store_mismatch",
+                         [g["gap_id"] for g in find_gaps(self.profile)])
         # Without a server record the fix still forbids moving or deleting.
         gap = next(g for g in find_gaps(self.make_profile(None))
                    if g["gap_id"] == "ollama.app_store_mismatch")
         self.assertIn("move or delete no folder", gap["fix"])
         # Same folder, other spelling: no mismatch.
-        profile = self.make_profile(str(self.ollama))
+        profile = self.make_profile(str(self.models))
         profile["ollama_settings"]["app"]["models"] = str(self.models).upper() + "\\"
         self.assertNotIn("ollama.app_store_mismatch", [g["gap_id"] for g in find_gaps(profile)])
 
