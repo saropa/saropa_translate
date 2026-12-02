@@ -70,6 +70,7 @@ A reader ignores codes it does not know. Helper: `hub.cli._common.refusal(code, 
 | `report` | `build` |
 | `bench_run` | `load`, `compare` |
 | `bench_report`, `bench_rescore`, `bench_blind_export` | `read`, `write` |
+| `bench_speed` | `load`, then `speed` (texts done of total); `--report`: `read`, `write` |
 
 A reader accepts step ids it does not know and shows the `label`.
 

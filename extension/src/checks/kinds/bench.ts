@@ -100,6 +100,46 @@ export interface BenchRun {
   errorLog?: string;
 }
 
+/** One setting of a speed test (bench-speed.v1, scripts/.shared/bench/speed.py summary). */
+export interface SpeedRow {
+  setting: string;
+  slots: number;
+  batch: number;
+  strings: number;
+  strings_per_min: number | null;
+  speedup: number | null;
+  parked: number;
+  hard: number;
+  changed: number;
+  compared: number;
+  transient: number;
+  judged: number;
+  wrong: number | null;
+}
+
+/** bench-speed.v1. */
+export interface SpeedDoc {
+  schema: "bench-speed.v1";
+  locale: string | null;
+  strings: number | null;
+  started: string | null;
+  complete: boolean;
+  rows: SpeedRow[];
+  best: string | null;
+  report: string | null;
+}
+
+/** The newest speed test folder. */
+export interface SpeedRun {
+  folder: string;
+  name: string;
+  sheets: boolean;
+  doc: SpeedDoc | null;
+  /** One plain line when its numbers could not be read. */
+  error: string | null;
+  errorLog?: string;
+}
+
 /** The data of this check. */
 export interface BenchData {
   /** Where new results go (the tool's data folder). */
@@ -112,6 +152,8 @@ export interface BenchData {
   sets: string[];
   /** Newest first. */
   runs: BenchRun[];
+  /** The newest speed settings test; absent or null when none was run. */
+  speed?: SpeedRun | null;
 }
 
 /** The few file reads of this kind, replaceable in tests. */
@@ -159,6 +201,11 @@ export function sheetsFolder(run: string): string {
 export function parseTotal(output: string): number | null {
   const found = [...output.matchAll(/^\s+total: (\d+) requests\b/gm)];
   return found.length ? Number(found[found.length - 1][1]) : null;
+}
+
+/** True when a speed test preview says the real run would refuse its requests-at-once counts. */
+export function parseSpeedRefusal(output: string): boolean {
+  return /^WARNING: a real run would refuse: /m.test(output);
 }
 
 /** Counts, tags and languages from a preview's text, or null when it holds no counts. */
@@ -268,6 +315,26 @@ async function readReport(ctx: CheckContext, files: BenchFiles, run: BenchRun): 
   return { ...run, error: line, errorDetail: detail, errorLog };
 }
 
+/** The newest speed test under the roots (folder names carry the time stamp), or null. */
+export function findSpeed(files: BenchFiles, roots: readonly string[]): SpeedRun | null {
+  const found = roots.flatMap((root) => files.folders(root).map((name) => ({ folder: path.join(root, name), name })))
+    .filter((r) => files.exists(path.join(r.folder, "speed_meta.json")))
+    .sort((a, b) => b.name.localeCompare(a.name))[0];
+  return found ? { ...found, sheets: files.exists(path.join(sheetsFolder(found.folder), "judgments.csv")), doc: null, error: null } : null;
+}
+
+/** The numbers of a speed test; a failure stays with it. */
+async function readSpeed(ctx: CheckContext, files: BenchFiles, run: SpeedRun): Promise<SpeedRun> {
+  const judgments = path.join(sheetsFolder(run.folder), "judgments.csv");
+  const result = await ctx.cli(["bench_speed", "--report", run.folder, ...(files.exists(judgments) ? ["--judgments", judgments] : []), "--json"]);
+  const doc = result.json as SpeedDoc | null;
+  if (result.reason === "exit" && result.code === 0 && doc?.schema === "bench-speed.v1" && Array.isArray(doc.rows)) {
+    return { ...run, doc };
+  }
+  const line = "The numbers of this speed test could not be read.";
+  return { ...run, error: line, errorLog: ctx.failureLog?.(`speed test ${run.name}: ${line}\n--- stderr ---\n${result.stderr}`) };
+}
+
 /** Build the kind over a set of file reads and a clock (the real ones in the extension). */
 export function benchKind(files: BenchFiles, now: () => number): CheckDefinition<BenchData> {
   return {
@@ -295,13 +362,15 @@ export function benchKind(files: BenchFiles, now: () => number): CheckDefinition
       for (const run of found) {
         runs.push(await readReport(ctx, files, run));
       }
+      const latest = findSpeed(files, [path.join(ctx.data, "speed_tests"), ...(repo ? [path.join(repo, "reports")] : [])]);
+      const speed = latest ? await readSpeed(ctx, files, latest) : null;
       // Nothing readable at all means the tool did not answer; one bad folder among others does not.
       if (!plans.small && !plans.full && !runs.some((r) => r.report)) {
         throw new CheckFailed("The comparison details could not be read.", runs.map((r) => r.errorDetail || "").join("\n"));
       }
       const setDir = repo ? path.join(repo, "bench", "sets") : "";
       const sets = setDir ? files.files(setDir).filter((f) => f.endsWith(".jsonl")).sort().map((f) => path.join(setDir, f)) : [];
-      return { root, plans, plansAt: reuse ? before!.plansAt : now(), plansFor: repo, sets, runs };
+      return { root, plans, plansAt: reuse ? before!.plansAt : now(), plansFor: repo, sets, runs, speed };
     },
   };
 }

@@ -279,6 +279,120 @@
       el("table", { class: "bench-table" }, [el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows)]));
   }
 
+  // ---------------------------------------------------------------- speed settings
+
+  /** One setting's result as a sentence-free table row. */
+  function speedTable(result, ctx) {
+    const t = ctx.t;
+    const head = ["slots", "batch", "rate", "failed", "changed", "wrong"].map(function (k) {
+      return el("th", { scope: "col", text: t("benchmark.speed.col." + k) });
+    });
+    const rows = result.rows.map(function (r) {
+      return el("tr", { class: r.setting === result.best ? "bench-best" : null }, [
+        kit.number(r.slots), kit.number(r.batch),
+        r.strings_per_min === null ? t("kit.not_tested") : kit.number(Math.round(r.strings_per_min)),
+        kit.number(r.parked + r.hard + r.transient),
+        t("benchmark.speed.of", { part: kit.number(r.changed), total: kit.number(r.compared) }),
+        r.wrong === null ? t("benchmark.speed.unrated") : t("benchmark.speed.of", { part: kit.number(r.wrong), total: kit.number(r.judged) })
+      ].map(function (v) { return el("td", { text: String(v) }); }));
+    });
+    return el("div", { class: "bench-table-box" },
+      el("table", { class: "bench-table" }, [el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows)]));
+  }
+
+  /** The verdict and the next action of the newest speed test. */
+  function speedResult(result, ctx, locked) {
+    const t = ctx.t;
+    if (result.error) {
+      return [kit.failure({ line: t("benchmark.speed.unreadable"), fix: t("benchmark.speed.unreadable_fix"),
+        log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null })];
+    }
+    const best = result.rows.filter(function (r) { return r.setting === result.best; })[0];
+    let verdict = t("benchmark.speed.best.none");
+    if (best) {
+      verdict = best.slots === 1 && best.batch === 1 ? t("benchmark.speed.best.same")
+        : t("benchmark.speed.best.other", { slots: kit.number(best.slots), batch: kit.number(best.batch),
+          // Two decimals: a gain of 1.4 times must not read as 1.
+          times: new Intl.NumberFormat(root.document.documentElement.getAttribute("lang") || "en",
+            { maximumFractionDigits: 2 }).format(best.speedup || 0) });
+    }
+    const act = function (op) {
+      const button = kit.button({ label: t("benchmark.speed.action." + op), disabled: locked, onClick: function () { ctx.op(op); } });
+      button.dataset.key = op;
+      return button;
+    };
+    const open = function (ref, key) {
+      return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
+    };
+    const rated = result.rows.some(function (r) { return r.wrong !== null; });
+    return [
+      el("h3", { class: "bench-result-name", text: t("benchmark.speed.results",
+        { date: day(result.started, ctx), language: languageName(result.locale), count: kit.number(result.strings) }) }),
+      el("p", { class: "bench-count", text: verdict }),
+      result.complete ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.partial") }),
+      el("p", { class: "kit-muted", text: t(rated ? "benchmark.speed.next.rated" : "benchmark.speed.next.rate") }),
+      speedTable(result, ctx),
+      el("div", { class: "kit-actions bench-tools" }, [act("speedSheets"), open(result.sheetRef, "benchmark.open.sheet"),
+        act("speedReport"), open(result.reportRef, "benchmark.open.report")])
+    ];
+  }
+
+  /** The card's own line, drawn like the tab's note, with its fix button where one clears it. */
+  function speedNote(note, ctx, locked) {
+    const params = Object.assign({}, note.params || {});
+    if (typeof params.count === "number") { params.count = kit.number(params.count); }
+    // A neutral note is plain text: no icon and no frame (style guide 7.11).
+    const mark = note.level === "neutral" ? null : note.level;
+    return el("div", { class: "bench-missing", role: "status" }, [
+      mark ? kit.status({ level: mark, compact: true }).node : null,
+      el("span", { text: ctx.t(note.key, params) }),
+      note.fix ? kit.button({ label: ctx.t("benchmark.speed.action." + note.fix), disabled: locked, busyOnClick: false,
+        onClick: function () { ctx.op(note.fix); } }) : null]);
+  }
+
+  /** The speed settings card: choices, the two buttons, its own note, run bar and results. */
+  function drawSpeed(state, ctx, locked) {
+    const t = ctx.t;
+    const speed = state.speed;
+    redraw("speed", [speed, state.translation, locked, Boolean(state.confirm)], function () {
+      if (!speed) { return []; }
+      const group = function (key) {
+        return el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.speed." + key) }),
+          speed.lists[key].values.map(function (v) {
+            return choice("checkbox", "bench-speed-" + key, "speed-" + key + "-" + v, speed.lists[key].chosen.indexOf(v) >= 0,
+              locked, el("span", { text: v }), function (on) { ctx.op("speedList", { key: key, value: v, on: on }); });
+          })]);
+      };
+      const select = function (key, label, list, text) {
+        return pick("speed-" + key, t(label), list.values.map(function (v) { return [v, text(v)]; }), list.chosen, locked,
+          function (value) { ctx.op("speedPick", { key: key, value: value }); });
+      };
+      const run = kit.button({ label: t("benchmark.speed.action.speedRun"), disabled: locked || !state.translation || !speed.ready,
+        busyOnClick: false, onClick: function () { ctx.op("speedRun"); } });
+      run.dataset.key = "speed-run";
+      const preview = kit.button({ label: t("benchmark.speed.action.speedPreview"), kind: "secondary", busyOnClick: false,
+        disabled: locked || !speed.ready, onClick: function () { ctx.op("speedPreview"); } });
+      preview.dataset.key = "speed-preview";
+      const note = speed.note;
+      return [fold("speed", t("benchmark.speed.title"), el("div", { class: "bench-card" }, [
+        el("p", { class: "kit-muted", text: t("benchmark.speed.intro") }),
+        group("slots"), group("batches"),
+        el("div", { class: "bench-picks" }, [
+          select("locale", "benchmark.speed.locale", speed.languages, languageName),
+          select("size", "benchmark.speed.size", speed.picks.size, function (v) { return t("benchmark.speed.size." + v); }),
+          select("repeats", "benchmark.speed.repeats", speed.picks.repeats, function (v) { return v; })
+        ]),
+        speed.ready ? null : el("p", { class: "kit-muted", text: t("benchmark.speed.note.pick") }),
+        state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
+        el("div", { class: "kit-actions" }, [run, preview]),
+        // The note sits under the buttons that caused it; its fix button is in the same place.
+        note ? speedNote(note, ctx, locked) : null,
+        kit.runSlot("speed"),
+        speed.result ? speedResult(speed.result, ctx, locked) : el("p", { class: "kit-muted", text: t("benchmark.speed.none") })
+      ]))];
+    });
+  }
+
   // ---------------------------------------------------------------- the tab
 
   let holder = null;
@@ -298,6 +412,7 @@
       confirm: el("div", { class: "bench-slot" }),
       note: el("div", { class: "bench-slot", role: "status" }),
       results: el("div", { class: "kit-card bench-card" }),
+      speed: el("div", { class: "kit-card bench-card" }),
       dev: null
     };
     // The developer choices: one section whose body is redrawn, so the section itself stays put.
@@ -518,6 +633,7 @@
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);
+    drawSpeed(state, ctx, locked);
     redraw("note", state.note, function () {
       const n = state.note;
       if (!n) { return null; }
