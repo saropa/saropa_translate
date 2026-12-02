@@ -141,5 +141,34 @@ class NumCtxMatcherTests(unittest.TestCase):
         self.assertEqual(num_ctx(root), ["scripts/qwen.py:3"])
 
 
+class HardcodedUrlScopeTests(unittest.TestCase):
+    """Findings of the hub audited on itself: shown text and git-ignored scratch are not connections."""
+
+    def found(self, tree):
+        """Evidence of the hard-coded URL rule on a temporary project holding *tree*."""
+        tmp = tempfile.TemporaryDirectory(prefix="ws06_engine_")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel_path, text in tree.items():
+            (root / rel_path).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel_path).write_text(text, encoding="utf-8")
+        return [f.evidence for f in run(root, "fixture", rules=[rules_engine.HARDCODED_URL])]
+
+    def test_address_only_shown_passes(self):
+        """An address placed in an instruction, in a file that never connects."""
+        self.assertEqual(self.found({"scripts/steps.py": 'LOCAL_HOST = "127.0.0.1:11434"\n'}), [])
+
+    def test_scheme_less_address_that_connects_is_reported(self):
+        """The same constant in a file that sends a request."""
+        text = 'H = "127.0.0.1:11434"\nurllib.request.urlopen(base(H))\n'
+        self.assertEqual(self.found({"scripts/send.py": text}), ["scripts/send.py:1"])
+
+    def test_git_ignored_scratch_passes(self):
+        """A research one-off the project ignores is not its pipeline; a tracked path still reports."""
+        url = 'U = "http://localhost:11434/api/chat"\n'
+        self.assertEqual(self.found({".gitignore": "research/\n", "research/try.py": url, "scripts/e.py": url}),
+                         ["scripts/e.py:1"])
+
+
 if __name__ == "__main__":
     unittest.main()

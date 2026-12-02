@@ -272,11 +272,32 @@ def _read(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def expected_locales(ext: Path) -> list[str]:
+    """Target locales *ext* should have: the recorded ones plus the runtime catalogs on disk.
+
+    Fix: the list came from ``src/i18n/locales`` alone, so a deleted catalog
+    dropped out of every check and passed. ``locale_coverage.json`` (written by
+    ``generate_locales``) records the locales the extension ships; one it names
+    stays in the list when its files are gone. Without a readable record only
+    the disk is known. English is the source, never a target.
+    """
+    loc_dir = ext / "src" / "i18n" / "locales"
+    found = {p.stem for p in loc_dir.glob("*.json")}
+    try:
+        recorded = _read(loc_dir.parent / "locale_coverage.json")["locales"]
+        found |= set(recorded)
+    except (OSError, ValueError, KeyError, TypeError):
+        # No record, or a damaged one: the catalogs on disk are still checked.
+        pass
+    return sorted(found - {"en"})
+
+
 def scan_extension(ext: Path, locales: list[str] | None = None) -> list[tuple[str, str, str, str]]:
     """Scan runtime + manifest catalogs under *ext*; rows are (file, key, reason, value)."""
     loc_dir = ext / "src" / "i18n" / "locales"
     if locales is None:
-        locales = sorted(p.stem for p in loc_dir.glob("*.json") if p.stem != "en")
+        # Recorded locales too, so a manifest catalog is scanned even when its runtime file is gone.
+        locales = expected_locales(ext)
     families = (
         (loc_dir / "en.json", lambda lc: loc_dir / f"{lc}.json"),
         (ext / "package.nls.json", lambda lc: ext / f"package.nls.{lc}.json"),

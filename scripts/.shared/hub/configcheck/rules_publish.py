@@ -33,6 +33,12 @@ _IGNORABLE = re.compile(
     r"""["'\s]WARN(?:ING)?:""",
     re.IGNORECASE)
 
+# A descriptive keyword argument holding a string (``summary="..."``,
+# ``help="..."``). Fix: the marker words were found inside such text, so the
+# rule reported its own summary ("can be ignored or is advisory"). A
+# description says something about a step; it cannot make a failure ignored.
+_DESCRIPTION = re.compile(r"""\b(?:summary|description|help)\s*=\s*(["'])(?:(?!\1).)*\1""")
+
 # Lines on each side of a localization line searched for an ignorable marker:
 # a try/except or a prompt sits a few lines from the call it wraps.
 _WINDOW = 3
@@ -83,7 +89,8 @@ def _check_ignorable(root: Path) -> list[ConfigFinding]:
                 continue
             low, high = max(0, index - _WINDOW), min(len(text_lines), index + _WINDOW + 1)
             for near in range(low, high):
-                match = _IGNORABLE.search(text_lines[near])
+                # Descriptive strings are removed first (see _DESCRIPTION).
+                match = _IGNORABLE.search(_DESCRIPTION.sub("", text_lines[near]))
                 # One finding per marker line, even when several l10n lines share it.
                 if match and near not in reported:
                     reported.add(near)

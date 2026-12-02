@@ -1,0 +1,7 @@
+# Optional: the local NLLB engine (nllb_engine.py).
+# nllb_engine installs these itself into its own packages folder (pip --target),
+# so a normal setup needs no pip command; this file declares what the code
+# imports. Versions are not pinned, as in that installer.
+ctranslate2
+sentencepiece
+huggingface_hub

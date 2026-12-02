@@ -141,6 +141,9 @@ The unified project check (`hub/health/`) also calls the copied checks: `verify_
 bad saved translations. For this, `bad_translations.py` gained `judge_saved` (one judge for `--check`,
 `--purge` and the project check), and `check_locale_garbage.py` skips script tests for ASCII values and
 uses one pattern per script. Both differ further from their saropa_lints originals.
+`check_locale_garbage.expected_locales` adds the locales recorded in the target's `locale_coverage.json`
+to those on disk (used by `verify_locales` too), and `qwen_engine` and `semantic_check` take the local
+Ollama port from `ollama_url.py` (hub-only, not copied).
 
 ## Lints-product data kept
 

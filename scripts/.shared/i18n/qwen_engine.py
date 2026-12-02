@@ -71,11 +71,13 @@ from typing import NamedTuple
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+import ollama_url  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Ollama endpoint
 # ---------------------------------------------------------------------------
-_OLLAMA_BASE = "http://localhost:11434"
+# This PC's server, on the port OLLAMA_HOST names (see ollama_url).
+_OLLAMA_BASE = ollama_url.local_base_url()
 
 # ---------------------------------------------------------------------------
 # LLM output sanitization — strips control tokens that leak into translations

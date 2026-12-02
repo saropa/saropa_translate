@@ -27,6 +27,12 @@ _LIST_SUFFIXES = files.CODE_SUFFIXES | {".json", ".yaml", ".yml"}
 _LISTS_DIR = re.compile(r"\b(?:r?glob(?:Sync)?|glob\.sync|iglob|listdir|scandir|iterdir|readdirSync|readdir)"
                         r"\s*\(|\bGet-ChildItem\b|Directory\([^)]*\)\.list")
 
+# Text before a listing call that makes it an existence or count probe:
+# ``any(d.glob(``, ``len(list(d.glob(``, ``len(os.listdir(``. Fix: "is there a
+# bundle at all?" tests were reported as locale discovery, but they yield no
+# locale names, so no gate can iterate them and miss a deleted one.
+_PROBE_PREFIX = re.compile(r"\b(?:any|len)\s*\(\s*(?:list\s*\(\s*)?(?:[\w.]+\.)?$")
+
 # Words that mark a listing as being about locale files.
 _LOCALE_WORD = re.compile(r"l10n|locale|nls|i18n|\.arb\b|lang", re.IGNORECASE)
 
@@ -92,6 +98,12 @@ _MIN_LIST = 3
 # ``pt`` mapped to the plain name "Portuguese" (a prompt label or a picker).
 _PT_PLAIN = re.compile(r"""(?:^|[\s{(\[,])["']?pt["']?\s*(?::|=>|=|,)\s*["']Portuguese["']""",
                        re.IGNORECASE)
+
+# A Portuguese variant tag given its own name in the same file. Fix: a language
+# table that names pt-BR or pt-PT beside bare pt (the hub's own tables) already
+# tells the variants apart, so its bare pt is the deliberate unqualified entry.
+_PT_VARIANT = re.compile(r"""["']pt[-_](?:br|pt)["']\s*(?::|=>|=|,)\s*["'][^"'\n]*(?:Portug|Brazil)""",
+                         re.IGNORECASE)
 
 # A Traditional Chinese tag mapped to a Simplified tag or to "zh".
 _ZH_TO_SIMPLIFIED = re.compile(
@@ -274,6 +286,11 @@ def locale_lists(root: Path) -> list[tuple[str, int, str, frozenset[str]]]:
     return [item for item in found if (item[0], item[2].lower()) not in records]
 
 
+def _lists_names(line: str) -> bool:
+    """True when *line* lists files for their names, not only to test or count them."""
+    return any(not _PROBE_PREFIX.search(line[:match.start()]) for match in _LISTS_DIR.finditer(line))
+
+
 def _check_from_disk(root: Path) -> list[ConfigFinding]:
     """A locale-file listing in a file that never names an expected locale list."""
     out = []
@@ -282,7 +299,7 @@ def _check_from_disk(root: Path) -> list[ConfigFinding]:
         if _EXPECTED_LIST.search(text):
             continue
         for number, line in files.code_lines(path):
-            if _LISTS_DIR.search(line) and _LOCALE_WORD.search(line):
+            if _lists_names(line) and _LOCALE_WORD.search(line):
                 out.append(finding(FROM_DISK, f"{name}:{number}",
                                    "Locales come from the files on disk with no expected list, so a "
                                    "deleted or never-created locale passes"))
@@ -359,10 +376,13 @@ def _check_pattern(rule: Rule, pattern: re.Pattern[str], detail: str, root: Path
 
 
 def _check_pt(root: Path) -> list[ConfigFinding]:
-    """``pt`` labeled "Portuguese" with no variant."""
-    return _check_pattern(PT_NO_VARIANT, _PT_PLAIN,
-                          "pt is labeled 'Portuguese' with no variant; the model and the runtime may "
-                          "disagree on pt-BR or pt-PT", root)
+    """``pt`` labeled "Portuguese" in a file that names no Portuguese variant."""
+    found = _check_pattern(PT_NO_VARIANT, _PT_PLAIN,
+                           "pt is labeled 'Portuguese' with no variant; the model and the runtime may "
+                           "disagree on pt-BR or pt-PT", root)
+    # A table that names a variant itself distinguishes them (see _PT_VARIANT).
+    return [item for item in found
+            if not _PT_VARIANT.search(files.code_text(root / item.evidence.rsplit(":", 1)[0]))]
 
 
 def _check_zh_bare(root: Path) -> list[ConfigFinding]:

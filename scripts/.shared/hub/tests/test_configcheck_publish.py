@@ -79,6 +79,13 @@ class IgnorableMatcherTests(unittest.TestCase):
         found = [f.evidence for f in run(root, "fixture", rules=[rules_publish.IGNORABLE])]
         self.assertEqual(found, ["scripts/modules/publish/orchestrator.py:2"])
 
+    def test_description_text_is_not_a_marker(self):
+        """The hub's own rule file: "can be ignored or is advisory" in a summary describes, it does not skip."""
+        root = project(self, {"configcheck/rules_publish.py":
+                              'R = Rule(\n    rule_id="publish.l10n_step_ignorable",\n'
+                              '    summary="Publish-time localization step can be ignored or is advisory")\n'})
+        self.assertEqual(run(root, "fixture", rules=[rules_publish.IGNORABLE]), [])
+
     def test_blocking_step_in_publish_folder_passes(self):
         """The same folder with a step that stops the release is not reported."""
         root = project(self, {"scripts/modules/publish/orchestrator.py":
