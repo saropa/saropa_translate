@@ -51,6 +51,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - The NVIDIA CUDA memory fallback warning now clears after the setting is changed: on current NVIDIA drivers the check could not see the stored value and kept reporting the driver default.
 - A graphics driver memory fallback setting that cannot be read or understood no longer counts as unset or raises a warning; Setup shows it as a plain note that it is not checked.
 - The NVIDIA CUDA memory fallback warning can now be acted on when ollama.exe or llama-server.exe has its own value: the setup steps and the PC profile advice name the program and send you to Program Settings, and a last setup step says what to do if the warning is still there after Re-check.
+- The project settings check no longer reports its own rule text, address text shown in setup steps, git-ignored scratch files, tests for whether a language file exists, or a language table that already names a Portuguese variant; the Ollama port now follows OLLAMA_HOST, a language file deleted from a checked extension is reported missing when its coverage record names it, leftover translation temp files are git-ignored, and the local NLLB packages are listed in a requirements file.
 - A refused Allow Changes on a protected project (such as saropa_lints) now shows its reason inside that project's own row, right under the button, with the next step (choose a different project folder), instead of in a line at the top of Settings; the redo refusal for a protected project gives the same next step.
 
 ### Updated

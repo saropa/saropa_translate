@@ -17,6 +17,15 @@ from hub.configcheck.runner import ConfigFinding, Rule, finding
 # The default Ollama address written as a literal (any host spelling).
 _HARDCODED_URL = re.compile(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0):11434")
 
+# Signs that a file connects to a server itself: a URL, an HTTP client or a
+# command that sends a request. Fix: an address a file only shows to a person
+# (the hub's setup steps: "Afterwards Ollama listens on 127.0.0.1:11434") was
+# reported as a hard-coded connection; reading OLLAMA_HOST there would make the
+# expected value wrong.
+_CONNECTS = re.compile(
+    r"""https?://|\burlopen\b|\brequests\.|\bHTTPConnection\b|\bHttpClient\b|\bfetch\s*\(|"""
+    r"""\bInvoke-(?:RestMethod|WebRequest)\b|\bcurl\b|\bsocket\.""")
+
 # Reads of the OLLAMA_HOST variable in Python, TS/JS, Dart and PowerShell.
 _READS_HOST = re.compile(
     r"""(?:environ(?:\.get)?\s*[\(\[]\s*|getenv\s*\(\s*|process\.env\.|process\.env\[\s*|"""
@@ -74,16 +83,23 @@ def _always(_root: Path) -> bool:
 
 
 def _check_hardcoded_url(root: Path) -> list[ConfigFinding]:
-    """A literal ``localhost:11434`` in a file that never reads ``OLLAMA_HOST``."""
+    """A literal ``localhost:11434`` in a file that connects and never reads ``OLLAMA_HOST``."""
     out = []
     for name, path, text in files.code_files(root):
         # A literal used only as the fallback after OLLAMA_HOST is the fix, not the bug.
         if _READS_HOST.search(text):
             continue
-        for number, line in files.code_lines(path):
-            if _HARDCODED_URL.search(line):
-                out.append(finding(HARDCODED_URL, f"{name}:{number}",
-                                   "Ollama address is a literal and OLLAMA_HOST is not read in this file"))
+        # An address in a file that never connects is text for a person (see _CONNECTS).
+        if not _CONNECTS.search(files.code_text(path)):
+            continue
+        hits = [number for number, line in files.code_lines(path) if _HARDCODED_URL.search(line)]
+        # A git-ignored file (local scratch, research one-offs) is not part of the
+        # project's pipeline. Asked only for files with a hit: it reads ignore files.
+        if hits and files.git_ignored(root, name):
+            continue
+        for number in hits:
+            out.append(finding(HARDCODED_URL, f"{name}:{number}",
+                               "Ollama address is a literal and OLLAMA_HOST is not read in this file"))
     return out
 
 

@@ -208,6 +208,28 @@ class FromDiskMatcherTests(unittest.TestCase):
         self.assertEqual(rule_evidence(rules_locales.FROM_DISK, root), ["scripts/sync.js:1"])
 
 
+class ProbeAndVariantTests(unittest.TestCase):
+    """Findings of the hub audited on itself: probes are not discovery, a variant table is not ambiguous."""
+
+    def test_existence_and_count_probes_pass(self):
+        """any(...glob) and len(list(...glob)) yield no locale names."""
+        root = project(self, {"scripts/rules.py": 'def f(d):\n    if not any(d.glob("package.nls.*.json")):\n'
+                              '        return len(list(d.glob("*.arb")))\n'})
+        self.assertEqual(rule_evidence(rules_locales.FROM_DISK, root), [])
+
+    def test_listing_after_a_probe_still_reported(self):
+        """A probe on an earlier line does not excuse a later listing of locale names."""
+        root = project(self, {"scripts/sync.py": 'ok = any(d.glob("l10n/*.arb"))\n'
+                              'names = sorted(p.stem for p in d.glob("l10n/*.arb"))\n'})
+        self.assertEqual(rule_evidence(rules_locales.FROM_DISK, root), ["scripts/sync.py:2"])
+
+    def test_pt_beside_a_named_variant_passes(self):
+        """A table naming pt-BR tells the variants apart; bare pt alone is still reported."""
+        root = project(self, {"scripts/names.py": 'N = {"pt": "Portuguese", "pt-BR": "Portuguese (Brazil)"}\n',
+                              "scripts/only.py": 'N = {"pt": "Portuguese", "de": "German"}\n'})
+        self.assertEqual(rule_evidence(rules_locales.PT_NO_VARIANT, root), ["scripts/only.py:1"])
+
+
 class BareZhMatcherTests(unittest.TestCase):
     """Bare zh mapped to Simplified with no Traditional mapping (contacts; missed before)."""
 

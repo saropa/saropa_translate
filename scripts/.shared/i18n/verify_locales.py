@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 # pointed at the lints extension folder; see docs/PROVENANCE.md.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
+from check_locale_garbage import expected_locales  # noqa: E402
 EXT = target_paths.target_root()
 CLASSES = ["missing", "extra", "empty", "placeholder", "identical", "suspicious"]
 
@@ -172,8 +173,8 @@ def discover(ext: Path):
         "manifest": (ext / "package.nls.json",
                      lambda l: ext / f"package.nls.{l}.json"),
     }
-    locales = sorted(p.stem for p in (ext / "src/i18n/locales").glob("*.json") if p.stem != "en")
-    return fams, locales
+    # Recorded locales stay in the list when their files are gone, so they report as missing.
+    return fams, expected_locales(ext)
 
 
 def run(ext: Path, allow_path: Path) -> dict:

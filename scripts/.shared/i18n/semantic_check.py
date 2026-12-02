@@ -34,8 +34,10 @@ sys.path.insert(0, str(HERE))  # sibling imports work as script or module
 
 from verify_locales import discover, flatten  # noqa: E402  (path tweak first)
 import target_paths  # noqa: E402
+import ollama_url  # noqa: E402
 
-OLLAMA_URL = "http://localhost:11434/api/embed"
+# This PC's server, on the port OLLAMA_HOST names (see ollama_url).
+OLLAMA_URL = ollama_url.local_base_url() + "/api/embed"
 DEFAULT_MODEL = "bge-m3"
 BATCH = 32  # strings per request; keeps each HTTP body small on an 8 GB GPU
 
