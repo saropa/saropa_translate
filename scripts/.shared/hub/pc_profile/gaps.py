@@ -71,6 +71,23 @@ def env_models(profile: dict) -> dict[str, str | None]:
             for scope in ("process", "user", "machine")}
 
 
+def env_models_in_force(profile: dict) -> dict[str, str | None]:
+    """OLLAMA_MODELS per scope as the owner can still change it: the process copy only when nothing saved sets it.
+
+    Bug fixed: the process scope was counted as a value of its own. A process copy is a snapshot
+    taken when the probing program started (processes inherit their environment at start and nobody
+    can change another process's copy), so after the owner moved the saved variable to a new drive
+    the old copy kept raising "the variable has different values" and naming the old folder as a
+    store Ollama might use, with no fix that could clear it. User and Machine are the saved scopes
+    a fix can change; the process copy matters only when neither is set (a launcher exported it).
+    """
+    scopes = env_models(profile)
+    # A saved scope names the folder; the process copy of it is stale by design, never a conflict.
+    if scopes["user"] or scopes["machine"]:
+        scopes = {**scopes, "process": None}
+    return scopes
+
+
 def server_store(profile: dict) -> str | None:
     """The store the Ollama server last started with, from its log; None when the log has no record.
 
@@ -102,9 +119,17 @@ def authoritative_store(profile: dict) -> str | None:
     now answers "which store is active" for every row.
     """
     scopes = env_models(profile)
-    app = ((profile.get("ollama_settings") or {}).get("app") or {}).get("models")
-    for candidate in (server_store(profile), scopes["user"], scopes["process"],
-                      model_store.expand_folder(app), scopes["machine"]):
+    app = model_store.expand_folder(
+        ((profile.get("ollama_settings") or {}).get("app") or {}).get("models"))
+    server = server_store(profile)
+    # Fix: when the running server's store and the saved user variable disagree, the one the app's
+    # Model location also names is the owner's choice. The server log alone made a server still on
+    # the old store (the owner has saved the new one and not restarted) the target, so the fix
+    # pushed the old folder back into the variable; now the fix is only the restart.
+    if server and scopes["user"] and app and not _same(server, scopes["user"]) \
+            and _same(app, scopes["user"]):
+        return scopes["user"]
+    for candidate in (server, scopes["user"], scopes["process"], app, scopes["machine"]):
         # First scope that names a folder wins; blanks (unset scopes) are skipped.
         if candidate:
             return candidate
@@ -121,7 +146,9 @@ def configured_stores(profile: dict) -> list[str]:
     """
     oset = profile.get("ollama_settings") or {}
     app = oset.get("app") or {}
-    named = [*env_models(profile).values(), app.get("models"), oset.get("legacy_model_location")]
+    # In-force scopes only: a stale process copy does not name the folder Ollama starts with next
+    # time (it was listed here, so a leftover folder was called "named by a variable").
+    named = [*env_models_in_force(profile).values(), app.get("models"), oset.get("legacy_model_location")]
     return model_store.distinct_folders(model_store.expand_folder(v) for v in named)
 
 
@@ -139,7 +166,8 @@ def store_in_use(value: str | None, profile: dict) -> bool:
     # A folder with no store in it is never a store in use.
     if not value or not model_store.holds_store(value):
         return False
-    scopes = env_models(profile)
+    # In-force scopes: a stale process copy is not what Ollama reads at its next start.
+    scopes = env_models_in_force(profile)
     effective = scopes["process"] or scopes["user"] or scopes["machine"]
     app = ((profile.get("ollama_settings") or {}).get("app") or {}).get("models")
     return any(_same(value, used) for used in (effective, server_store(profile), app))
@@ -235,7 +263,8 @@ def find_gaps(profile: dict, expected_models: list | None = None,
         add("ollama.not_installed", "error", "ollama.installed", "not_installed", _fix_key(plat))
 
     # Machine and user scopes disagreeing means services and shells see different stores.
-    scopes = env_models(profile)
+    # In-force scopes: a stale process copy differing from the saved value is not a conflict.
+    scopes = env_models_in_force(profile)
     process_m, user_m, machine_m = scopes["process"], scopes["user"], scopes["machine"]
     # Same folder spelled differently (case, trailing slash) is not a conflict.
     values = model_store.distinct_folders((process_m, user_m, machine_m))
@@ -300,7 +329,13 @@ def find_gaps(profile: dict, expected_models: list | None = None,
             # No log record: any folder can be the one in use, so all are listed alike.
             detail = say("profile.gap.store_multiple.detail_unknown", count=len(paths),
                          folders=", ".join(paths))
-        gaps.append(_gap("store.multiple", "warning", "model_store.stores", detail,
+        # A leftover store is neutral info, not a warning: the server's own store is known and no
+        # setting (variable, app Model location) names any other folder, so nothing can start with
+        # it and no click changes anything. Warning without a fix is prohibited (style guide 7.11).
+        leftover_only = bool(used) and not any(
+            _same(p, n) for p in paths if not _same(p, used) for n in named if not _same(n, used))
+        gaps.append(_gap("store.multiple", "info" if leftover_only else "warning",
+                         "model_store.stores", detail,
                          _store_cleanup_fix(say, inactive, used, named, protected, all_paths)))
     for s in stores:
         # A configured store folder that does not exist means Ollama re-downloads.

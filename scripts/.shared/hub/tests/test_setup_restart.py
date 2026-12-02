@@ -142,7 +142,10 @@ class OfferTests(RestartBase):
     def test_env_item_offers_it_after_the_write(self):
         """env.ollama_models: user value set, process value stale: the button replaces the instruction."""
         profile = self.profile()
-        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        # The server still runs the old store (its log says so) while the saved variable and the app name the
+        # new one: the only open step is the restart. A stale process copy no longer stands for that.
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"U:\old-store"
+        profile["ollama_settings"]["app"]["models"] = r"S:\store"
         item = self.item(profile, ENV)
         self.assertEqual(item.fix_kind, RESTART_OLLAMA)
 
@@ -233,7 +236,10 @@ class AfterRestartTests(RestartBase):
     def stale_profile(self):
         """User variable names the folder; the stored process scope still holds the old one."""
         profile = self.profile()
-        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        # The server still runs the old store (its log says so) while the saved variable and the app name the
+        # new one: the only open step is the restart. A stale process copy no longer stands for that.
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"U:\old-store"
+        profile["ollama_settings"]["app"]["models"] = r"S:\store"
         return profile
 
     def test_button_gone_after_an_applied_restart(self):
@@ -314,7 +320,10 @@ class FolderProofTests(RestartBase):
     def test_mismatch_is_a_warning_with_its_fix_and_reopens_the_button(self):
         """Another folder: attention, the sentence says where to fix it, and the card offers Restart Ollama again."""
         profile = self.profile()
-        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        # The server still runs the old store (its log says so) while the saved variable and the app name the
+        # new one: the only open step is the restart. A stale process copy no longer stands for that.
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"U:\old-store"
+        profile["ollama_settings"]["app"]["models"] = r"S:\store"
         ctx = self.proof_ctx(FakeServerLog(new=("new-line", r"F:\Other")))
         result = apply(ENV, "click", profile=profile, settings=self.settings, context=ctx)
         self.assertEqual(result.follow_up["state"], restart.STATE_MISMATCH)
@@ -331,7 +340,10 @@ class FolderProofTests(RestartBase):
     def test_a_later_good_restart_settles_after_a_mismatch(self):
         """Mismatch first, then a restart that matches: the card is settled again."""
         profile = self.profile()
-        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        # The server still runs the old store (its log says so) while the saved variable and the app name the
+        # new one: the only open step is the restart. A stale process copy no longer stands for that.
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"U:\old-store"
+        profile["ollama_settings"]["app"]["models"] = r"S:\store"
         apply(ENV, "click", profile=profile, settings=self.settings,
               context=self.proof_ctx(FakeServerLog(new=("n1", r"F:\Other"))))
         apply(ENV, "click", profile=profile, settings=self.settings,

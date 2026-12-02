@@ -168,7 +168,10 @@ class StoreConflictFixTests(unittest.TestCase):
         """Fix (re-check): once the user variable names the target, only the process scope is stale,
         so the env item drops the button and keeps the restart step."""
         profile = conflict_profile(user_value=r"S:\store")
-        profile["environment"]["process"]["OLLAMA_MODELS"] = r"U:\old-store"
+        # The server still runs the old store (its log says so) while the saved variable and the app name the
+        # new one: the only open step is the restart. A stale process copy no longer stands for that.
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"U:\old-store"
+        profile["ollama_settings"]["app"]["models"] = r"S:\store"
         item = find_item(check_all(profile, self.settings, self.ctx()), "env.ollama_models")
         self.assertEqual(item.state, INSTRUCTIONS)
         self.assertIsNone(item.fix_kind)
@@ -192,7 +195,12 @@ class OwnerChosenStoreTests(unittest.TestCase):
         profile = self.profile()
         self.assertEqual(authoritative_store(profile), r"F:\Ollama")
         profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = r"E:\Server"
+        # Server on another folder than the saved variable the app also names: the owner's choice wins
+        # (the server only needs a restart).
+        self.assertEqual(authoritative_store(profile), r"F:\Ollama")
+        saved_app = profile["ollama_settings"]["app"].pop("models")
         self.assertEqual(authoritative_store(profile), r"E:\Server")
+        profile["ollama_settings"]["app"]["models"] = saved_app
         profile["ollama_settings"]["server"].pop("OLLAMA_MODELS")
         profile["environment"]["user"].pop("OLLAMA_MODELS")
         self.assertEqual(authoritative_store(profile), r"D:\Ollama\models")  # process, user unset

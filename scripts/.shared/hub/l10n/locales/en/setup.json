@@ -14,6 +14,7 @@
   "setup.folder.in_project": "{path} is inside a source project; hub data does not belong there.",
   "setup.folder.not_absolute": "{path} is not a full path.",
   "setup.store.present": "The active model folder {path} exists.",
+  "setup.store.leftover": "{path} holds {size} of models that Ollama is not using. Nothing names it, so it can stay or be cleared in Ollama.",
   "setup.ollama.installed": "Ollama {version} is installed.",
   "setup.ollama.missing": "Ollama is not installed, so no local model can run.",
   "setup.ollama.unknown": "Whether Ollama is installed could not be checked.",
