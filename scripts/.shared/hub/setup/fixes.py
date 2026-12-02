@@ -216,6 +216,10 @@ class WindowsEnvWriter:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
                             winreg.KEY_SET_VALUE) as key:
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        # Single source of truth for the write: every screen and the CLI reach this method. The
+        # broadcast below is what makes the change visible to programs started afterwards (Explorer
+        # re-reads the user environment on WM_SETTINGCHANGE "Environment"); programs already running,
+        # Ollama included, keep their old copy, which is why the outcome text ends with the tray restart.
         # Tell Explorer and new shells the environment changed (HWND_BROADCAST,
         # WM_SETTINGCHANGE, SMTO_ABORTIFHUNG, 5 s), so new programs see the value.
         result = ctypes.c_ulong()

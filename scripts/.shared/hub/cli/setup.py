@@ -48,6 +48,7 @@ from hub.keystore import key_status  # noqa: E402
 from hub.l10n import get_localizer  # noqa: E402
 from hub.settings import SettingsError  # noqa: E402
 from hub.pc_profile.loader import default_profile_path, load_profile  # noqa: E402
+from hub.pc_profile.probes_windows import overlay_live_user_env  # noqa: E402
 from hub.setup import c15, live  # noqa: E402
 from hub.setup import (  # noqa: E402
     FIXABLE,
@@ -215,6 +216,11 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
         settings = _load_json(args.settings) if args.settings else c15.settings_from_hub(args.root, report)
     except SettingsError as exc:
         return refuse(loc.t("setup.cli.settings_error", error=str(exc)))
+    # Re-check after a write: refresh the User-scope variables from the live registry, so a value the
+    # hub just wrote clears the item (or leaves only the restart step) instead of showing the stale
+    # snapshot. Only for the default stored profile on Windows; a named --profile is taken as given.
+    if profile is not None and not args.profile and sys.platform == "win32":
+        profile = overlay_live_user_env(profile)
     # The check needs a stored profile (WS18 writes it).
     if profile is None:
         return refuse(loc.t("setup.cli.no_profile"))
