@@ -23,7 +23,7 @@ import * as path from "path";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
-import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf, reasonLine } from "../progressLine";
+import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
 import { RunState, SectionId, TabId, sectionOf } from "./protocol";
 
@@ -84,6 +84,8 @@ export interface RunOutcome {
    * result uses it, so the person reads why and not only that the run did not finish.
    */
   message?: string;
+  /** On a failure, why each model was not loaded; absent when the tool reported none. */
+  refusals?: Refusal[];
 }
 
 /** What the run service needs from the extension. */
@@ -348,7 +350,9 @@ export class RunService {
         this.deps.onChange(section, { ...state });
         // Only a failure carries a message: a success's stderr lines are notes, not reasons.
         const message = ok ? "" : reasonLine(progress.otherLines());
-        resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}) });
+        const refusals = ok ? [] : progress.refusals();
+        resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}),
+          ...(refusals.length ? { refusals } : {}) });
       };
       const python = this.deps.python();
       const script = path.join(repo, "scripts", SCRIPT_FILES[request.script]);

@@ -25,11 +25,16 @@ from hub.engines import settings as engine_settings
 class NoModelLoaded(RuntimeError):
     """Neither the model nor any model on its step-down list loaded; ``tried`` holds each reason."""
 
-    def __init__(self, model: str, tried: tuple[tuple[str, str], ...]) -> None:
-        """Keep every refusal for the run's output."""
-        super().__init__("; ".join(f"{tag}: {reason}" for tag, reason in tried) or f"{model} did not load")
+    def __init__(self, model: str, tried: tuple[tuple[str, str], ...],
+                 errors: tuple[Exception, ...] = ()) -> None:
+        """Keep every refusal for the run's output; ``errors`` holds the exceptions for their facts."""
+        # Fix: the tag was put in front of reasons that already start with it, so a refused run
+        # named the same model twice here and a third time in the run's own line.
+        lines = [reason if reason.startswith(tag) else f"{tag}: {reason}" for tag, reason in tried]
+        super().__init__("; ".join(lines) or f"{model} did not load")
         self.model = model
         self.tried = tried
+        self.errors = errors
 
 
 @dataclass(frozen=True)
@@ -60,16 +65,18 @@ def prepare(backend, model: str, settings: engine_settings.EngineSettings) -> Lo
     if load is None:
         return Loaded(model, model, settings.num_ctx)
     tried: list[tuple[str, str]] = []
+    errors: list[Exception] = []
     for tag in engine_settings.step_down_chain(settings, model):
         try:
             num_ctx = load(tag, settings.num_ctx, settings.keep_alive)
         except _refusals() as exc:
             tried.append((tag, str(exc)))
+            errors.append(exc)
             continue
         # Older fakes return nothing; the asked num_ctx loaded then.
         ctx = num_ctx if isinstance(num_ctx, int) and not isinstance(num_ctx, bool) else settings.num_ctx
         return Loaded(model, tag, ctx, tuple(tried))
-    raise NoModelLoaded(model, tuple(tried))
+    raise NoModelLoaded(model, tuple(tried), tuple(errors))
 
 
 def retarget(item, loaded: Loaded, settings: engine_settings.EngineSettings, project_modes: Mapping | None):

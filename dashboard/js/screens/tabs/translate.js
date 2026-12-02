@@ -359,6 +359,34 @@
     return t("translate.result." + result.phase, numbers);
   }
 
+  /** The label of the Translate button, which a fix sentence names. */
+  function goLabel() {
+    return state.selected.texts ? kit.tp("translate.go", state.selected.texts) : t("translate.go.none");
+  }
+
+  /**
+   * Why the models were not loaded, each model once, then one fix per kind of cause (UI style guide
+   * 7.11). No button here can free graphics memory, so that fix is a sentence naming the Translate
+   * button.
+   */
+  function causeLines(causes) {
+    const lines = causes.map(function (c) {
+      return el("p", { text: t("translate.cause." + c.code, { model: c.model, need: c.need || "", free: c.free || "" }) });
+    });
+    // One fix per kind: two models short of memory need one instruction, for the larger shortfall.
+    const codes = causes.map(function (c) { return c.code; }).filter(function (c, i, all) { return all.indexOf(c) === i; });
+    codes.forEach(function (code) {
+      const short = Math.max.apply(null, causes.filter(function (c) { return c.code === code; })
+        .map(function (c) { return c.short || 0; }));
+      lines.push(el("p", { class: "kit-muted", text: t("translate.fix." + code, { short: kit.number(short), button: goLabel() }) }));
+    });
+    // Offered only when a smaller model is installed, so the picker it names is on the screen.
+    if (causes.some(function (c) { return c.smaller && (c.code === "vram" || c.code === "not_resident"); })) {
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
+    }
+    return lines;
+  }
+
   /** The held-back count the result offers to review, or 0. */
   function heldBack() {
     const r = state.result;
@@ -377,11 +405,18 @@
         onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } });
     }
     // Every warning names its fix in this card (UI style guide 7.11): held back has Review, an uncounted
-    // result has Count Again, a failed run has Open Log; the two cases with no button of their own
-    // (a stopped run, a failed run with no log) get one plain sentence saying to press the button again.
+    // result has Count Again; a stopped or failed run gets one plain sentence saying what to do.
     const recount = r.phase === "unknown" ? countAgain() : null;
-    const retryHint = (r.phase === "stopped" || (r.phase === "failed" && !r.logRef))
-      ? el("p", { class: "kit-muted", text: t("translate.result.fix_again") }) : null;
+    // A named cause replaces the general retry sentence with its own fix.
+    const causes = r.phase === "failed" && r.causes ? r.causes : [];
+    // The engine card already offers Open Engines while its checklist is open: never two of one button.
+    const download = causes.some(function (c) { return c.code === "not_pulled"; }) && !state.engine.items.length
+      ? kit.button({ label: t("translate.engine.open"), busyOnClick: false, onClick: openEngines }) : null;
+    // Fix: a failed run with a log offered only Open Log, which clears nothing; it now says to read
+    // the log and then press the button again.
+    const retryHint = !causes.length && (r.phase === "stopped" || r.phase === "failed")
+      ? el("p", { class: "kit-muted", text: t(r.phase === "failed" && r.logRef ? "translate.result.fix_log" : "translate.result.fix_again") })
+      : null;
     // Open Log sits in this card beside the result; the status badge is the one signal, so no frame.
     view.result.appendChild(el("section", { class: "kit-card translate-card", role: "status" }, [
       el("div", { class: "translate-card-head" }, [el("p", { class: "translate-grow translate-title", text: resultText(r) }),
@@ -389,8 +424,9 @@
       r.phase === "failed" && r.line ? el("p", { text: r.line }) : null,
       // A run that did not finish names its log path here.
       r.phase === "failed" && r.log ? logPath(r.log) : null,
+      causes.length ? causeLines(causes) : null,
       retryHint,
-      view.review || r.logRef || recount ? el("div", { class: "kit-actions" }, [view.review, recount,
+      view.review || r.logRef || recount || download ? el("div", { class: "kit-actions" }, [view.review, recount, download,
         r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
     ]));

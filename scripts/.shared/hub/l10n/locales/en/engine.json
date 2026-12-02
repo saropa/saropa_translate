@@ -21,7 +21,7 @@
   "engine.run.create_count": "  locale files to create: {count} (each only when its first translation passes the checks)",
   "engine.run.nothing": "Nothing to translate.",
   "engine.run.no_go": "Run refused: {error}",
-  "engine.run.load_refused": "Model {model} was not used: {error}",
+  "engine.run.load_refused": "Model not loaded: {error}",
   "engine.run.backup_error": "No backup could be made, so nothing was written: {error}",
   "engine.run.item": "  {string} [{locale}]: {outcome} {detail}",
   "engine.run.done": "Run finished: {written} written, {parked} parked for review, {refused} refused by the write path, {not_sent} not sent.",

@@ -28,6 +28,7 @@ from hub.engines import settings as es  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.keystore.optin import CloudEngineRefused  # noqa: E402
 from hub.pc_profile.live import MIB, FakeResources  # noqa: E402
+from hub.translate import loading  # noqa: E402
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 GIB = 1024 * MIB
@@ -214,6 +215,23 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(ollama.LoadRefused):
             self.backend(FakeTransport(), unknown).prepare(MODEL, 2048, "10m")
         self.assertFalse(any(u.endswith("/api/generate") for _m, u, _d in transport.requests))
+
+    def test_vram_refusal_is_readable_and_names_the_model_once(self):
+        """Sizes in GB, the shortfall in MB, one mention of the model, and the raw facts for a screen."""
+        short = FakeResources(vram={"Fake GPU": (5 * GIB, 8 * GIB)})
+        with self.assertRaises(loading.NoModelLoaded) as caught:
+            loading.prepare(self.backend(FakeTransport(), short), MODEL, es.resolve({}))
+        self.assertEqual(str(caught.exception),
+                         f"{MODEL} needs 5.50 GB of free graphics memory; 5.00 GB is free on Fake GPU (512 MB short)")
+        error = caught.exception.errors[0]
+        self.assertEqual((error.code, error.facts()["need_bytes"], error.facts()["free_bytes"]),
+                         ("vram", 5 * GIB + GIB // 2, 5 * GIB))
+
+    def test_unreadable_vram_is_its_own_refusal(self):
+        """No reading is not "too little": the fix differs, so the code does too."""
+        with self.assertRaises(ollama.VramUnknown) as caught:
+            self.backend(FakeTransport(), FakeResources(fail={"vram"})).prepare(MODEL, 2048, "10m")
+        self.assertEqual((caught.exception.code, caught.exception.facts()), ("vram_unknown", {}))
 
     def test_out_of_memory_retries_once_at_half_context(self):
         """Plan 6.7: one retry with num_ctx halved; a second failure refuses."""

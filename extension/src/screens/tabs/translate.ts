@@ -26,6 +26,7 @@ import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
+import { Refusal } from "../../progressLine";
 import { TabContext, TabController } from "../tab";
 import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
@@ -71,6 +72,18 @@ export interface LogView {
   logRef: string | null;
 }
 
+/** Why one model was not loaded, with sizes already in the units the card shows. */
+export interface CauseView {
+  code: Refusal["code"];
+  model: string;
+  /** GB needed (model plus spare) and GB free, and the MB missing; null unless the code is "vram". */
+  need: string | null;
+  free: string | null;
+  short: number | null;
+  /** A smaller model is installed, so the card can point at the run's model picker. */
+  smaller: boolean;
+}
+
 /** How a run of this tab ended, as the result card shows it. */
 export interface ResultView {
   kind: "translate" | "regional" | "manifest";
@@ -85,6 +98,8 @@ export interface ResultView {
   log: string | null;
   /** The token Open Log sends back, so the result card carries its own log button. */
   logRef: string | null;
+  /** Why models were not loaded; the card words each with its fix. Absent or empty for any other ending. */
+  causes?: CauseView[];
 }
 
 /** The tab's view model. */
@@ -173,6 +188,8 @@ interface Ended {
   stopped: boolean;
   line: string;
   log: string | null;
+  /** The tool's refused model loads; the result card words them. */
+  refusals?: Refusal[];
   /** The languages of the run and how many texts waited in them before it. */
   locales: string[];
   before: number;
@@ -377,6 +394,26 @@ function previewRows(ctx: TabContext, rows: LanguageRow[]): TranslateState["prev
   };
 }
 
+/**
+ * The refused loads as the card shows them. Why: the card used to say only "The run did not
+ * finish", and the tool's reason (raw byte counts) was left in the log.
+ */
+function causeViews(ctx: TabContext, refusals: readonly Refusal[]): CauseView[] {
+  const installed = installedModels(ctx);
+  return refusals.map((r) => {
+    const own = installed.find((m) => m.tag === r.model)?.size_gb ?? null;
+    const sized = r.code === "vram" && r.needBytes !== undefined && r.freeBytes !== undefined;
+    return {
+      code: r.code, model: r.model,
+      need: sized ? (r.needBytes! / 1024 ** 3).toFixed(2) : null,
+      free: sized ? (r.freeBytes! / 1024 ** 3).toFixed(2) : null,
+      // Rounded up, so freeing the stated amount is always enough.
+      short: sized ? Math.ceil((r.needBytes! - r.freeBytes!) / 1024 ** 2) : null,
+      smaller: own !== null && installed.some((m) => m.size_gb !== null && m.size_gb < own),
+    };
+  });
+}
+
 /** The result card of the last run of this tab; counted from the first check made after it. */
 function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   const ended = ctx.memory.ended as Ended | undefined;
@@ -386,7 +423,8 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   if (ended.view) {
     return ended.view;
   }
-  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null };
+  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null,
+    causes: causeViews(ctx, ended.refusals || []) };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
@@ -747,15 +785,19 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     ctx.memory.running = locales;
   }
   ctx.refresh();
+  // The result card says how the run ended (resultInTab). Fix: the run bar said "The run did not
+  // finish" a second time beside the card, so one failure showed two warnings.
   const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always",
-    itemName: (item) => names.get(item) || item });
+    resultInTab: true, itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
     // A batch that went is done: its size and ticked texts would otherwise narrow the next run by surprise.
     // A refused start keeps them, since nothing ran.
-    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled") {
+    // A model that was not loaded keeps them too: the retry after the fix must run the same small batch,
+    // not every text.
+    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals) {
       delete ctx.memory.runLimit;
       pickedKeys(ctx).clear();
     }
@@ -764,7 +806,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // (its summary can quote the command's raw last line).
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
-    line: refused ? outcome.summary : "", log: outcome.log ?? null, locales, before };
+    line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, locales, before };
   // Nothing ran at all: there is nothing to count, only the reason to show.
   if (refused) {
     ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };

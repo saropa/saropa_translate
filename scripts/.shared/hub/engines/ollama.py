@@ -64,6 +64,7 @@ PULL_TIMEOUT = 3600.0
 # A streamed pull that sends no progress line for this long has stalled (B5).
 PULL_IDLE_SECONDS = 300.0
 UNLOAD_KEEP_ALIVE = 0
+MIB = 1024 ** 2
 GIB = 1024 ** 3
 # Plan 5.2: keep at least this much VRAM spare beyond the model's size.
 VRAM_HEADROOM = GIB // 2
@@ -96,7 +97,22 @@ class OllamaError(RuntimeError):
 
 
 class LoadRefused(RuntimeError):
-    """A model load was refused before or after it happened (VRAM, residency, out of memory)."""
+    """A model load was refused before or after it happened (VRAM, residency, out of memory).
+
+    ``code`` and ``facts`` let a screen word the cause itself, with readable units and its fix,
+    instead of quoting this English message.
+    """
+
+    code = "load_failed"
+
+    def __init__(self, message: str, *, model: str = "") -> None:
+        """Keep the model apart from the message, so a screen can name it once."""
+        super().__init__(message)
+        self.model = model
+
+    def facts(self) -> dict:
+        """The numbers behind the refusal; none for a plain load failure."""
+        return {}
 
 
 class ModelNotPulled(LoadRefused):
@@ -108,9 +124,49 @@ class ModelNotPulled(LoadRefused):
     everything that catches LoadRefused keeps working unchanged.
     """
 
+    code = "not_pulled"
+
     def __init__(self, model: str) -> None:
-        super().__init__(f"{model} is not pulled; the hub never pulls (run the pull yourself)")
-        self.model = model
+        """The message and the tag."""
+        super().__init__(f"{model} is not pulled; the hub never pulls (run the pull yourself)", model=model)
+
+
+class NotResident(LoadRefused):
+    """The model loaded partly on the CPU and was unloaded again."""
+
+    code = "not_resident"
+
+    def __init__(self, model: str) -> None:
+        """The message and the tag."""
+        super().__init__(f"{model} is not fully on the GPU (size_vram < size); unloaded", model=model)
+
+
+class VramUnknown(LoadRefused):
+    """No graphics card reported its free memory, so nothing was loaded (fail closed)."""
+
+    code = "vram_unknown"
+
+    def __init__(self, model: str, detail: str) -> None:
+        """*detail* is the readers' own error text, kept for the log."""
+        super().__init__(f"{model} was not loaded: free graphics memory could not be read ({detail})", model=model)
+
+
+class NotEnoughVram(LoadRefused):
+    """Free VRAM is under the model's file size plus the headroom."""
+
+    code = "vram"
+
+    def __init__(self, model: str, need_bytes: int, free_bytes: int, card: str) -> None:
+        """Worded in GB and MB: the earlier byte counts left the reader to subtract them."""
+        short = need_bytes - free_bytes
+        # Rounded up, so freeing the stated amount is always enough.
+        super().__init__(f"{model} needs {need_bytes / GIB:.2f} GB of free graphics memory; "
+                         f"{free_bytes / GIB:.2f} GB is free on {card} ({-(-short // MIB):,} MB short)", model=model)
+        self.need_bytes, self.free_bytes, self.card = need_bytes, free_bytes, card
+
+    def facts(self) -> dict:
+        """Raw numbers; the reader formats them."""
+        return {"need_bytes": self.need_bytes, "free_bytes": self.free_bytes, "card": self.card}
 
 
 def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
@@ -449,12 +505,13 @@ class OllamaBackend:
             try:
                 self.client.load(model, num_ctx, keep_alive)
             except OllamaError as second:
-                raise LoadRefused(f"{model} did not load ({first}); retry at num_ctx {num_ctx}: {second}") from second
+                raise LoadRefused(f"{model} did not load ({first}); retry at num_ctx {num_ctx}: {second}",
+                                  model=model) from second
         self.loaded = model
         if model not in self.offload_ok and not self.client.resident(model):
             # Plan 5.6: size_vram must equal size, or the model spills to the CPU.
             self.finish()
-            raise LoadRefused(f"{model} is not fully on the GPU (size_vram < size); unloaded")
+            raise NotResident(model)
         return num_ctx
 
     def _check_vram(self, model: str, size: int) -> None:
@@ -464,9 +521,15 @@ class OllamaBackend:
         )
         readings = self.resources.free_vram()
         # Fail closed: no readable GPU is not "enough" memory (plan 6.4, 6.7).
-        if not any(has_room(r, size, VRAM_HEADROOM) for r in readings):
-            seen = ", ".join(f"{r.target}: {r.free}" for r in readings) or "no GPU reading"
-            raise LoadRefused(f"{model} needs {size} bytes plus {VRAM_HEADROOM} spare; free VRAM: {seen}")
+        if any(has_room(r, size, VRAM_HEADROOM) for r in readings):
+            return
+        known = [r for r in readings if r.ok]
+        # "Could not read" and "too little" have different fixes, so they are different refusals.
+        if not known:
+            raise VramUnknown(model, "; ".join(str(r.error) for r in readings) or "no GPU reading")
+        # The card with the most room is the one the shortfall is measured against.
+        best = max(known, key=lambda r: r.free)
+        raise NotEnoughVram(model, size + VRAM_HEADROOM, best.free, best.target)
 
     def complete(self, call: ModelCall) -> ModelReply:
         """One chat request; connection failures and timeouts are ``Transient``."""
