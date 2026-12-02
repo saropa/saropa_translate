@@ -362,7 +362,7 @@ Rules:
   better model is available or the engine is not ready, and the entry's tooltip says why in one line.
   A spinning icon replaces an entry's icon while that tab runs something.
 - **Clicking an entry opens its screen at that tab.** The screen is one editor tab per section
-  ("Saropa · Audit"), reused, never duplicated.
+  ("Saropa Translate: Audit"), reused, never duplicated.
 - **The blue dot** on Overview shows only until the first check has run.
 
 Gear (checkable options) and overflow menu per section:

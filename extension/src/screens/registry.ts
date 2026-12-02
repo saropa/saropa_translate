@@ -37,7 +37,7 @@ export function tabLabel(tab: TabId, t: Translate): string {
   return labels[tab];
 }
 
-/** The screen titles ("Saropa · Audit" is the editor tab; the header adds the project). */
+/** The screen titles ("Saropa Translate: Audit" is the editor tab; the header adds the project). */
 export function sectionLabel(section: SectionId, t: Translate): string {
   const labels: Record<SectionId, string> = { setup: t("Setup"), audit: t("Audit"), run: t("Run") };
   return labels[section];
