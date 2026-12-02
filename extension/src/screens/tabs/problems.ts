@@ -824,9 +824,15 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "approveProject": {
       // The one click is the owner's yes (O1); the Review check reads the new approval again.
       const result = await changeApproval(ctx, data.name, data.allow);
-      // Allowed: the notice says so in green. Refused: the tool's own reason line says why.
-      // The run bar steps aside for this run, so the notice carries the failure's log.
-      setNotice(ctx, result.ok ? "ok" : "bad", result.line, null, false, result.log);
+      // Allowed: no notice (one fact, once; the approval row flips at once and says it). Refused: the
+      // tool's own reason line says why. The run bar steps aside for this run, so the notice carries
+      // the failure's log.
+      if (result.ok) {
+        memoryOf(ctx).notice = null;
+        ctx.refresh();
+      } else {
+        setNotice(ctx, "bad", result.line, null, false, result.log);
+      }
       return;
     }
   }

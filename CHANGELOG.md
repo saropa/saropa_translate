@@ -89,6 +89,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Setup check: Copy now appears only on steps that are literal text to paste (a command, a folder path, an environment variable name), never on instructions such as "Click Apply."; the two model-folder warnings (several folders hold models, app location differs from the active store) are one warning with the folder to enter as a copyable step, and the context length warning names its variable as a copyable step.
 - Setup > Engines no longer shows the raw label "engines.blobs.trash_confirm" on the Ollama folder buttons and the permanent-delete sentences are written out; a network folder is no longer labeled as a drive, and a stray click or Escape elsewhere on the screen no longer refreshes the tab after the confirm is gone.
 - Settings: every setting now saves on its first interaction, pick lists and VS Code lists included: the row shows Saving, then Saved or the tool's real error, the clicked value stays until a newer check, and the Save Changes bar, Discard Changes and the unsaved-change marks are gone.
+- Allow Changes and Disallow Changes on Problems, Review, Reports and Translate no longer add a green "Changes to X are allowed" line next to the approval row that already shows it; only a refusal shows a line
 
 ### Updated
 

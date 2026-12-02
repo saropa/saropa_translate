@@ -448,7 +448,9 @@ describe("Problems actions", () => {
     assert.deepEqual(r.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
     assert.equal(r.runs[0].clicked, true);
     assert.ok(r.requested.includes("review"));
-    assert.equal(r.state().notice!.tone, "ok");
+    // Success adds no green notice (one fact, once): the approval row flips instead. The refusal's
+    // "out of date" notice from the op above is gone, not replaced.
+    assert.equal(r.state().notice, null);
     // A read-only project can never be allowed: its exports go to the tool's folder, and It's Fine runs (tool's store).
     const lints = rig({ checks: { review: review(false, path.resolve("tool_reports")) } });
     await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, lints.ctx);

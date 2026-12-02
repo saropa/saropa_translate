@@ -156,7 +156,8 @@ describe("translate and the project's write approval", () => {
     assert.equal(r.state().approval, "ok_or_unknown");
     // Once allowed, the same line offers Disallow Changes, also one click.
     assert.equal(r.state().approvalSwitch!.allowed, true);
-    assert.match(r.state().approvalDone, /allowed/);
+    // Success adds no green line (one fact, once): the switch itself shows the new state.
+    assert.equal(r.state().approvalDone, "");
     assert.equal(r.state().approvalSwitch!.busy, undefined, "settled: the button is free again");
     // The used token does not act twice, and its click is not silent: the line says nothing changed.
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
@@ -220,7 +221,7 @@ describe("translate approval result lines", () => {
     r.current.review = () => reviewOf(true);
     r.spawn.calls[0].child.close(0);
     await flush(30);
-    assert.match(r.state().approvalDone, /allowed/);
+    assert.equal(r.state().approvalDone, "");
     // Another tab disallows: only the Review check changes here.
     r.current.review = () => reviewOf(false);
     r.scheduler.request("review", "changes disallowed");
