@@ -58,6 +58,10 @@ The sidebar sections now have their own icons.
 - Setup > Settings: App-wide settings now names the sections that need attention, and once opened it marks and opens them, instead of leaving the section at fault unmarked.
 - Setup > Settings: a project that does not allow changes no longer raises a warning in Checked projects or App-wide settings; Allow Changes stays as an option, and a protected project is shown as read-only with no button.
 
+### Internal
+
+- The hub write-path source scan now lists the Ollama program-folder move and the old Ollama settings repair as non-catalog writers, so the release test run no longer fails on them.
+
 ---
 
 ## [0.4.0] - 2026-12-02
