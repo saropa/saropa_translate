@@ -310,6 +310,44 @@ describe("screen host", () => {
     await flush();
   });
 
+  // Owner bug report: a run blocked by a stopped Ollama offers Start Ollama in its own card; the click starts it
+  // there with the go-ahead (a person's click), and nothing but that token starts it.
+  it("Start Ollama on a failed run's bar starts Ollama in place, only from its token", async () => {
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush();
+    const failed = of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(failed.anchor, "card-write");
+    assert.equal(failed.fix?.label, "Start Ollama");
+    const token = failed.fix!.token!;
+    assert.ok(token, "an in-place fix is a token, never a link to another tab");
+    assert.equal(failed.fix!.tab, undefined);
+    // A forged token starts nothing.
+    await p.send({ type: "confirm", tab: "problems", confirmId: "forged" });
+    assert.equal(r.spawn.calls.length, 1);
+    await p.send({ type: "confirm", tab: "problems", confirmId: token });
+    assert.equal(r.spawn.calls.length, 2);
+    assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "ollama", "start", "--format", "jsonl"]);
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+    // The start's progress shows in the card that failed, replacing the failure.
+    const starting = of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(starting.phase, "running");
+    assert.equal(starting.label, "Starting Ollama");
+    assert.equal(starting.anchor, "card-write");
+    r.spawn.last.child.out('{"summary":"Ollama was started."}').close(0);
+    await flush();
+    assert.equal(of(p.posted, "frame").pop()!.frame.run!.summary, "Ollama was started.");
+    // The token is spent: a second click starts nothing.
+    await p.send({ type: "confirm", tab: "problems", confirmId: token });
+    assert.equal(r.spawn.calls.length, 2);
+  });
+
   it("a confirmed write pauses the watch, logs, ends with a summary on the run bar and one project check", async () => {
     const r = rig();
     r.host.open("problems");

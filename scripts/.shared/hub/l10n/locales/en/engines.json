@@ -60,7 +60,7 @@
   "engines.pull.failed": "{tag} download failed: {error}",
   "engines.no_go": "Refused: {error}",
   "engines.no_go.agent": "Refused: this window carries AI agent settings ({names}), so no model was run. Close VS Code, open it again from the Start menu, and try again.",
-  "engines.ollama_down": "Ollama is not running, so nothing was done. Start it with Start Ollama in Setup > Engines, then try again.",
+  "engines.ollama_down": "Ollama is not running, so nothing was done. Start it with: translate.py engines ollama start. Then try again.",
   "engines.trial.no_new": "No newer model to try. Name one with --new.",
   "engines.trial.failed": "Trial stopped: {error}",
   "engines.trial.missing_old": "Trial stopped: the comparison model {model} (the current default) is not on this PC, so {other} cannot be compared with it. Download {model} first: {command}",

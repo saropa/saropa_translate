@@ -298,6 +298,11 @@
         if (fix.ref) { send({ type: "openRef", ref: fix.ref }); return; }
         if (fix.tab) { send({ type: "command", command: "saropaTranslate.openScreen", args: fix.tab }); return; }
         send({ type: "command", command: fix.command });
+      },
+      // A failed run's in-place fix (Start Ollama): its one-click token goes back as a confirm of the run's own
+      // tab, which the extension redeems once (screenPanel: one-click tokens).
+      onFixToken: function (tab, token) {
+        send({ type: "confirm", tab: tab, confirmId: token });
       }
     });
     // create() shows the first tab before `frame` is assigned, so that tab is mounted here.

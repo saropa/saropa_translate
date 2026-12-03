@@ -8,6 +8,7 @@ is only tested for its refusal unless a test replaces the gate on purpose.
 """
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
@@ -348,6 +349,40 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn(commands.DOWNLOAD_URL, err)
         self.assertEqual(self.ran, [])
+
+
+class StoppedOllamaCauseTests(unittest.TestCase):
+    """A page action that finds Ollama stopped names the cause, so the page can offer Start Ollama in place."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English lines regardless of the machine's locale."""
+        configure(locale="en")
+
+    def _failure(self, exc: Exception) -> tuple[str, str]:
+        """Run the shared failure path with page progress on; return (stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        args = type("Args", (), {"format": "jsonl"})()
+        # Ollama counts as installed, so the code is "not running" (not "not installed"); nothing is started.
+        with mock.patch.dict("os.environ", {"SAROPA_PROGRESS": "json"}), \
+                mock.patch("hub.causes.ollama_installed", return_value=True), \
+                mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            engines_cli._failure(args, exc, "otherwise")
+        return out.getvalue(), err.getvalue()
+
+    def test_stopped_ollama_sends_its_cause_and_the_cli_command(self):
+        """The cause line lets the page word it with its button; the sentence names the command, not a page."""
+        out, err = self._failure(OllamaUnavailable("refused"))
+        self.assertIn('saropa-cause: {"v":1,"code":"ollama_not_running"', err)
+        summary = json.loads(out.strip())["summary"]
+        self.assertIn("translate.py engines ollama start", summary)
+        self.assertNotIn("Setup > Engines", summary)
+
+    def test_slow_ollama_sends_no_stopped_cause(self):
+        """A timeout is a server that is there: no "not running" cause, and the action's own sentence stays."""
+        out, err = self._failure(OllamaUnavailable("slow", timeout=True))
+        self.assertNotIn("ollama_not_running", err)
+        self.assertEqual(json.loads(out.strip())["summary"], "otherwise")
 
 
 if __name__ == "__main__":

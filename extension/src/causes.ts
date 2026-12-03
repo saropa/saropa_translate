@@ -11,8 +11,10 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { CheckKind, CheckResult } from "./checks/types";
 import { redact } from "./logFile";
 import { Cause, Refusal } from "./progressLine";
+import { START_OLLAMA_OP, StartOllamaData, canStartOllama, startOllamaKey } from "./screens/ollamaStart";
 import { TabId } from "./screens/protocol";
 import { Translate } from "./types";
 
@@ -27,6 +29,13 @@ export interface Fix {
   /** Or open this file; relative paths are inside the open project. */
   file?: string;
   line?: number;
+  /**
+   * Or act in place (screens/ollamaStart.ts START_OLLAMA_OP): the screen gets a one-click token, so the
+   * fix runs where the cause is shown instead of sending the person to another tab (owner bug report).
+   */
+  op?: string;
+  /** The button used instead when the screen cannot act in place (no token store, no start command). */
+  fallback?: Fix;
 }
 
 /** A cause as a card says it. */
@@ -45,6 +54,8 @@ export interface ScreenFix {
   tab?: TabId;
   command?: string;
   ref?: string;
+  /** A one-click token: the screen sends it back as a confirm from a real click (Start Ollama in place). */
+  token?: string;
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
@@ -135,7 +146,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "ollama_not_installed":
       return made(t("Ollama is not installed on this PC."), then(t("Install it on Setup > Engines.")), engines());
     case "ollama_not_running":
-      return made(t("Ollama is not running."), then(t("Start it on Setup > Engines.")), engines());
+      // Fix (owner bug report): the card said "Start it on Setup > Engines" and offered Open Engines, so a
+      // blocked run made the person navigate away to press Start. The button now starts Ollama in place;
+      // Open Engines remains only where the screen cannot start it (no start command on this PC).
+      // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engines.
+      return made(t("Ollama is not running."), then(t("Start Ollama.")),
+        // On the Engines tab the fallback would only reopen the tab it is on, so there is none there.
+        { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
     case "ollama_timeout":
       return made(t("Ollama did not answer in time."), then(t("Quit Ollama and start it again.")), engines());
     case "ollama_server_error":
@@ -268,7 +285,14 @@ export interface Where {
   project: { folder: string } | null;
   ref(file: string, line?: number): string;
   tab?: TabId;
+  /** The one-click token store (TabContext.oneClick); without it an in-place fix falls back to its link. */
+  oneClick?(key: string, data: unknown): string;
+  /** The newest check of a kind (TabContext.check): whether this PC can start Ollama at all. */
+  check?(kind: CheckKind): CheckResult<unknown> | null;
 }
+
+/** What screenFix needs: file tokens, and the one-click store for a fix that acts in place. */
+export type FixWhere = Pick<Where, "project" | "ref" | "oneClick" | "check">;
 
 /**
  * A token for a file a cause names (relative paths are inside the open project); null when there is no
@@ -280,10 +304,22 @@ export function fileToken(where: Pick<Where, "project" | "ref">, file: string, l
   return full && fs.existsSync(full) ? where.ref(full, line) : null;
 }
 
-/** The button as the screen gets it: a file path becomes a token, and is never sent. */
-export function screenFix(action: Fix | undefined, where: Pick<Where, "project" | "ref">): ScreenFix | undefined {
+/**
+ * The button as the screen gets it: a file path becomes a token, and is never sent. An in-place fix
+ * (Start Ollama) becomes a one-click token for the card at `anchor`, whose run slot then shows the start.
+ */
+export function screenFix(action: Fix | undefined, where: FixWhere, anchor: string | null = null): ScreenFix | undefined {
   if (!action) {
     return undefined;
+  }
+  if (action.op) {
+    // Only an op this module knows acts in place, and only where a token can be issued and this PC has
+    // a start command; anywhere else the fallback link stands in, so the button never does nothing.
+    if (action.op === START_OLLAMA_OP && where.oneClick && canStartOllama(where.check?.("engines"))) {
+      const data: StartOllamaData = { kind: "startOllama", anchor };
+      return { label: action.label, token: where.oneClick(startOllamaKey(anchor), data) };
+    }
+    return screenFix(action.fallback, where, anchor);
   }
   if (action.file) {
     const token = fileToken(where, action.file, action.line);

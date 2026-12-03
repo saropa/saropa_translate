@@ -320,6 +320,27 @@ describe("overview actions", () => {
     assert.ok(rec.refreshes >= 3);
   });
 
+  // Owner screenshot: a row's run said "Ollama is not running" twice (run bar and result line) and sent the person
+  // to Setup > Engines. The result line is now the one place it is said, and it clears itself once Ollama answers.
+  it("a row blocked by a stopped Ollama says it once, and the line clears once Ollama answers", async () => {
+    const checks: Partial<Record<CheckKind, CheckResult>> = { ...results(),
+      engines: passed("engines", { ollama: { installed: true, running: false } }, "2026-12-03T10:00:00Z") };
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, summary: "Ollama is not running. Start Ollama. Then try again.",
+      cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again." } }] });
+    // The run bar steps aside when the run ends; the frame puts the cause's Start Ollama beside the line.
+    assert.equal(rec.runs[0].resultInTab, true);
+    const blocked = overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!;
+    assert.equal(blocked.result?.level, "problem");
+    // The same engine check proves nothing new: the line stays.
+    assert.ok(overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result);
+    // A newer engine check says Ollama runs (after Start Ollama): the line goes by itself.
+    checks.engines = passed("engines", { ollama: { installed: true, running: true } }, "2026-12-03T10:05:00Z");
+    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result, null);
+  });
+
   it("translate missing asks first, then runs with the owner go-ahead only from the click", async () => {
     const checks = results();
     const memory = {};
