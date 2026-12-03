@@ -6,7 +6,7 @@ values, written-in variety of existing base values, rule-row ids instead of a re
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
-tasks 1-10 (see the Implementation order table and "Activation gate" below); tasks 11-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+tasks 1-11 (see the Implementation order table and "Activation gate" below); tasks 12-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
@@ -770,7 +770,7 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 | 8 | **Built.** Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
 | 9 | **Built.** Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
 | 10 | **Built.** Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
-| 11 | CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
+| 11 | **Built.** CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
 | 12 | UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
 | 13 | Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |
 | 14 | First real run on one project: preview, then rules, then (owner "run it") adapt on a small sample | `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` | LOCAL |
@@ -784,11 +784,12 @@ exactly as before. Task 9 kept the gate instead of relaxing it to the defaults (
 behavior changes only for configs with an explicit base); because every side reads the same switch,
 `variants` and the engines never take turns on one text, and `generate.ADOPT_ENGINE_VALUES` is
 now True (engine values in a region file are counted as `engine_values`, shown by the dry run, then
-replaced; `enabled: false` keeps them). The legacy path (`i18n/rule_locales.py`,
+replaced; `enabled: false` keeps them). Task 11 keeps the same gate for the adapt pass (`adapt.adapt_on`: explicit base, enabled, `adapt: true`), the projconf outdate rows and the coverage count of "only differences" files. The legacy path (`i18n/rule_locales.py`,
 `i18n/generate_locales.py`) is unchanged: it has no project config, so it cannot see an explicit
 base, and its entry point is disabled (`target_paths.unadapted`). The daemon's job list leaves out
-base-covered rows (they would otherwise stall as "not planned"). Left to task 11: the new
-`variants-dry.v1` fields (the real run and the dry run already print the variety counts).
+base-covered rows (they would otherwise stall as "not planned"). Task 11 added the `variants-dry.v1` `varieties` block. Left to task 12: the projconf Convert action of
+Design 10 (migration of joined `language_names`) and moving `projconf.VARIETIES` into `varieties.json`;
+`set-variety-base` already moves a bare-tag name that names known varieties into `written_in`.
 
 Each task: CHANGELOG bullet in the open section (user-facing groups for 9, 11, 12, 13; Internal for
 the rest), comments on every function and conditional, isolated tests scoped to touched files.

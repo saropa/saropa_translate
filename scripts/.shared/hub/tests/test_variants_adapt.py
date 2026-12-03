@@ -26,7 +26,10 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
+from unittest import mock  # noqa: E402
+
 from daemon import schema  # noqa: E402
+from hub.cli import variants as variants_cli  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.memory._common import StringId, value_hash  # noqa: E402
@@ -35,6 +38,7 @@ from hub.memory.provenance import TIERS, history  # noqa: E402
 from hub.prompts import adapt as adapt_prompt  # noqa: E402
 from hub.validate import adapt as adapt_checks  # noqa: E402
 from hub.variants import adapt, generate  # noqa: E402
+from hub.l10n import configure as configure_l10n  # noqa: E402
 from hub.write.commit import ProjectRef, commit_value, end_run, open_runs  # noqa: E402
 
 _CASES = json.loads((_hub_env.fixture_dir("variants") / "variety_cases.json").read_text(encoding="utf-8"))["cases"]
@@ -266,6 +270,129 @@ class AdaptTests(unittest.TestCase):
         self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abra")
         cands = generate.plan_varieties(self.project).adapt_candidates
         self.assertEqual([(c.key, c.base_text, c.previous) for c in cands], [("b", "Abrir agora", "Abra")])
+
+
+class CliTests(unittest.TestCase):
+    """``variants`` flags of task 11 and the ``--adapt`` gate; the model is always the fake."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure_l10n(locale="en")
+
+    def setUp(self):
+        """An approved pt + pt-PT project with adapt on."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        raw = wp.make_project(self.tmp, ENGLISH, {"pt": {"a": PT["text"], "b": "Abrir"}, "pt-PT": {}})
+        self.project = configure(raw)
+        self.hub = self.tmp / "hub"
+        self.name = wp.approve(self.hub, self.project)
+        self.region = Path(self.project.root) / wp.ref("pt-PT").path
+
+    def tearDown(self):
+        """Close open runs and remove the temp folder."""
+        for run_id in open_runs():
+            end_run(run_id)
+        self._tmp.cleanup()
+
+    def cli(self, *args):
+        """Run ``variants`` on the project by name; returns (exit code, stdout + stderr)."""
+        code, out, err = wp.run_cli(variants_cli, ["--settings-dir", str(self.hub), self.name, *args,
+                                                   "--backup-root", str(self.tmp / "bk")])
+        return code, out + err
+
+    def test_flag_rules(self):
+        """Each refused combination exits 2 and writes nothing."""
+        before = self.region.read_bytes()
+        for args in (("--adopt-unknown",), ("--remake-adapted",), ("--adapt", "--remake-adapted", "--language", "pt"),
+                     ("--language", "xx"), ("--language", "en"), ("--json",)):
+            code, out = self.cli(*args)
+            self.assertEqual(code, variants_cli.EXIT_USAGE, (args, out))
+        self.assertEqual(self.region.read_bytes(), before)
+
+    def test_adapt_refused_without_go_ahead(self):
+        """--adapt with no owner go-ahead in the environment: exit 2 before the rules write anything."""
+        before = self.region.read_bytes()
+        backend = mock.Mock(side_effect=AssertionError("no backend without a go-ahead"))
+        with mock.patch.object(variants_cli, "_model_for", return_value=MODEL), \
+                mock.patch.object(variants_cli, "_adapt_backend", backend):
+            code, out = self.cli("--adapt")
+        self.assertEqual(code, variants_cli.EXIT_USAGE, out)
+        self.assertIn("Run refused", out)
+        self.assertEqual(self.region.read_bytes(), before)
+        backend.assert_not_called()
+
+    def test_adapt_refused_when_off_or_no_model(self):
+        """adapt off in the settings, or no model chosen: exit 2 with the fix, nothing written."""
+        before = self.region.read_bytes()
+        with mock.patch.object(variants_cli, "_model_for", return_value=None):
+            code, out = self.cli("--adapt")
+        self.assertEqual(code, variants_cli.EXIT_USAGE, out)
+        self.assertIn("models choose", out)
+        configure(self.project, adapt_on=False)
+        code, out = self.cli("--adapt")
+        self.assertEqual(code, variants_cli.EXIT_USAGE, out)
+        self.assertIn("set-variety-adapt", out)
+        self.assertEqual(self.region.read_bytes(), before)
+
+    def test_adapt_dry_run_counts_only(self):
+        """--adapt --dry-run counts the texts and contacts nothing."""
+        backend = mock.Mock(side_effect=AssertionError("a preview never builds a backend"))
+        with mock.patch.object(variants_cli, "_adapt_backend", backend):
+            code, out = self.cli("--adapt", "--dry-run")
+        self.assertEqual(code, variants_cli.EXIT_OK, out)
+        self.assertIn("2 texts would be sent", out)
+        backend.assert_not_called()
+
+    def test_adapt_run_with_fake_model(self):
+        """Rules first, then the fake model's answers written as tier adapted."""
+        answers = {PT["expected"]: PT["expected"] + " agora", "Abrir": "Abra"}
+        fake = FakeBackend([lambda call: answers[call.unit_text]])
+        with mock.patch.object(variants_cli, "_go_ahead", side_effect=go_ahead), \
+                mock.patch.object(variants_cli, "_model_for", return_value=MODEL), \
+                mock.patch.object(variants_cli, "_adapt_backend", return_value=fake):
+            code, out = self.cli("--adapt")
+        self.assertEqual(code, variants_cli.EXIT_OK, out)
+        self.assertIn("Model adapt pass: 2 texts sent, 2 written", out)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT"), {"a": answers[PT["expected"]], "b": "Abra"})
+        rec = history(self.project.root, StringId(wp.ref("pt-PT").path, "b", "pt-PT"))[-1]
+        self.assertEqual(rec["tier"], "adapted")
+
+    def test_remake_adapted_needs_no_model(self):
+        """--remake-adapted --language pt: the rules replace the adapted texts; no model, no go-ahead."""
+        # "a" keeps its rule text (rechecked), "b" gets a model edit.
+        fake = FakeBackend([lambda call: "Abra" if call.unit_text == "Abrir" else call.unit_text])
+        with mock.patch.object(variants_cli, "_go_ahead", side_effect=go_ahead), \
+                mock.patch.object(variants_cli, "_model_for", return_value=MODEL), \
+                mock.patch.object(variants_cli, "_adapt_backend", return_value=fake):
+            self.assertEqual(self.cli("--adapt", "--locale", "pt-PT")[0], variants_cli.EXIT_OK)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abra")
+        code, out = self.cli("--language", "pt")
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abra")
+        code, out = self.cli("--remake-adapted", "--language", "pt")
+        self.assertEqual(code, variants_cli.EXIT_OK, out)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
+
+    def test_dry_run_document_varieties_block(self):
+        """variants-dry.v1 gains the varieties block: per tag, per resource and per language."""
+        code, out, _ = wp.run_cli(variants_cli, ["--settings-dir", str(self.hub), self.name, "--dry-run", "--json"])
+        self.assertEqual(code, variants_cli.EXIT_OK)
+        block = json.loads(out)["varieties"]
+        row = block["locales"][0]
+        self.assertEqual((row["locale"], row["base"], row["adapt"]), ("pt-PT", "pt-BR", True))
+        self.assertEqual(row["waiting_for_base"], {})
+        self.assertEqual((row["writes"], row["copies"], row["adapt_candidates"]), (1, 1, 2))
+        self.assertEqual(block["resources"], [{"resource": self.project.config.resources[0].name,
+                                               "locale": "pt-PT", "fallback": "full"}])
+        lang = block["languages"]["pt"]
+        self.assertEqual((lang["base"], lang["written_in"]["value"], lang["written_in"]["result"]),
+                         ("pt-BR", "pt-BR", "match"))
+        # A key without a base value is counted under its cause.
+        path = Path(self.project.root) / wp.ref("pt").path
+        path.write_bytes(wp.dump({"a": PT["text"]}))
+        _, out, _ = wp.run_cli(variants_cli, ["--settings-dir", str(self.hub), self.name, "--dry-run", "--json"])
+        self.assertEqual(json.loads(out)["varieties"]["locales"][0]["waiting_for_base"], {"base_not_translated": 1})
 
 
 if __name__ == "__main__":

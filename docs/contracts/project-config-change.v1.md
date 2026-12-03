@@ -17,6 +17,12 @@ Changes the copy held in the tool's data folder. The project is not written.
 | `add-parity-exception` | JSON `{"key", "reason", "resource"?, "locales"?}`; the reason is required and the tool writes `approved_on` (today) |
 | `add-identical-allowed` | JSON `{"key", "resource"?, "locales"?}` |
 | `add-glossary` | JSON `{"term", "translations"?: {tag: text}, "note"?}`; an existing term merges its translations |
+| `set-variety-base` | WS27. `LANG=TAG`: the base variety of a language with varieties (an allowed base, never `en`). A `language_names` entry on the bare tag that names known varieties is removed in the same change (one variety first becomes an absent `written_in`). Needs Allow Changes |
+| `set-variety-adapt`, `set-variety-enabled` | WS27. `LANG=on` or `LANG=off` |
+| `set-variety-written-in` | WS27. `LANG=TAG` (a variety of that language), or `LANG=` to go back to detection. Needs Allow Changes |
+| `set-variety-fallback` | WS27. `RESOURCE=full` or `RESOURCE=base` (a resource name of the settings); `RESOURCE=` removes it (the format's default) |
+| `add-keep-base`, `remove-keep-base`, `add-variety-phrase`, `remove-variety-phrase` | WS27. `LANG=TEXT`: a key pattern that never differs from the base, or a phrase the rules never touch |
+| `add-keep-base-many`, `add-variety-phrase-many` | WS27. `LANG=LIST` (one per line, else comma separated) or `LANG=-` to read the list from standard input; reports `counts` |
 
 The last six were added for the settings UI plan step 8. Save to Project writes them with the rest.
 
@@ -29,9 +35,10 @@ Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 | `schema` | `"project-config-change.v1"` | |
 | `applied` | boolean | The copy changed (false when already so, or refused) |
 | `op`, `value` | string | As asked |
-| `refused` | list of `{reason_key, reason}` | `projconf.refused.invalid_value`, `projconf.refused.unreadable`; `[]` when not refused |
+| `refused` | list of `{reason_key, reason}` | `projconf.refused.invalid_value`, `projconf.refused.unreadable`, `projconf.refused.not_approved` (`set-variety-base` and `set-variety-written-in` on a project that does not allow changes); `[]` when not refused |
 | `counts` | `{added, already, skipped}` | Only for the `-many` actions: entries added, entries already listed (or repeated in the list), entries not kept (too long or control characters). Absent for every other op; `value` is echoed as given (`add-keep-many:-`, not the list) |
 | `needs_save` | boolean | `add-resource` only: true when the project has a saved settings file and the added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
+| `outdated` | integer | WS27, only for `set-variety-base` and `set-variety-written-in` when the change is in force at once (the project has no settings file of its own, so the tool's copy is its settings): bare texts marked outdated (`outdate_variety`) for Translate to rewrite in the base. Absent otherwise |
 | `view` | object | The [project-config.v1](project-config.v1.md) view after the call |
 
 ## Fixtures

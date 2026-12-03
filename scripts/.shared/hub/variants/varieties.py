@@ -545,3 +545,22 @@ def variety_fallback(resource) -> str:
 
     # Every adapter carries the attribute (pinned by test_adapters_protocol); read it directly.
     return adapters.get(resource.adapter).variety_fallback_default
+
+
+def base_covers_missing(config, resource, tag: str) -> bool:
+    """True when a text missing from *tag*'s file in *resource* is not a gap (WS27 task 11; Design 11).
+
+    An "only differences" region file (``variety_fallback: base``) of an
+    active language holds only the texts that differ from the base; the
+    app shows the base for the rest. A missing text there is covered when
+    the base has a value, and a missing base value is counted once, on the
+    bare tag; so coverage and Issues never count it on the region tag. In a
+    full file a missing text stays missing.
+    """
+    code = language_of(tag)
+    # Same gate as every other WS27 behavior: nothing changes without an explicit base.
+    if not active(config, code):
+        return False
+    if classify(config, resource, tag) not in (VARIETY_MADE, SAME_AS_BASE):
+        return False
+    return variety_fallback(resource) == FALLBACK_BASE

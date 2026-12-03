@@ -438,6 +438,12 @@ class VarietyPlan:
         adapt_candidates: texts the model adapt pass would edit (languages with ``adapt`` on;
             task 10). Planned on every run so a preview can count them; only ``variants
             --adapt`` with the owner's go-ahead sends them to a model.
+        per_locale: region tag -> the counts above for that tag alone (``waiting`` by cause,
+            ``engine_values``, ``unknown_origin``, ``adapted_kept``, ``human_kept``,
+            ``outdated``, ``same_as_base``, ``unchanged``), for the ``variants-dry.v1``
+            per-locale rows (task 11); items, candidates and ``rules_changed`` are counted
+            from their own lists.
+        resources: ``(resource name, region tag, fallback)`` of every planned region tag.
     """
 
     locales: tuple[str, ...] = ()
@@ -458,10 +464,21 @@ class VarietyPlan:
     script_locales: tuple[str, ...] = ()
     rules_changed: list[tuple[str, str, str]] = field(default_factory=list)
     adapt_candidates: list[AdaptCandidate] = field(default_factory=list)
+    per_locale: dict[str, dict] = field(default_factory=dict)
+    resources: list[tuple[str, str, str]] = field(default_factory=list)
 
     def count(self, action: str) -> int:
         """How many planned items do *action*."""
         return sum(1 for i in self.items if i.action == action)
+
+    def tally(self, locale: str, name: str, cause: str | None = None) -> None:
+        """Add one to *locale*'s count *name* (``waiting`` takes its *cause*), beside the plan-wide totals."""
+        row = self.per_locale.setdefault(locale, {"waiting": {}})
+        # Waiting is split by cause (Design 8): each cause has its own fix on screen.
+        if cause is not None:
+            row[name][cause] = row[name].get(cause, 0) + 1
+        else:
+            row[name] = row.get(name, 0) + 1
 
 
 @dataclass
@@ -531,7 +548,8 @@ def _wanted(only: Sequence[str]) -> set[str]:
 
 
 def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: Sequence = (),
-                   adopt_unknown: Sequence[str] = (), remake_adapted: bool = False) -> VarietyPlan:
+                   adopt_unknown: Sequence[str] = (), remake_adapted: bool = False,
+                   languages: Sequence[str] = ()) -> VarietyPlan:
     """Work out every region value derived from its base (Design 3, 6, 6a, 6b); reads files, writes nothing.
 
     Covers every base-covered tag (variety-made and same-as-base) of a
@@ -539,10 +557,12 @@ def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: S
     narrows the tags; *glossary* is the merged shared and project glossary;
     *adopt_unknown* lists tags whose unknown-origin values are treated as
     machine values for this run (``--adopt-unknown``); *remake_adapted*
-    treats ``adapted`` values as rule values for this run.
+    treats ``adapted`` values as rule values for this run. *languages*
+    (``--language``, task 11) narrows to those languages' tags, like *only*.
     """
     plan = VarietyPlan()
     wanted = _wanted(only)
+    langs = {fold(code) for code in languages}
     adopt = _wanted(adopt_unknown)
     config = project.config
     locales: list[str] = []
@@ -555,6 +575,9 @@ def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: S
         for tag in res.locales:
             kind = varieties.classify(config, res, tag)
             code = language_of(tag)
+            # --language narrows by language before anything else is decided.
+            if langs and code not in langs:
+                continue
             # Script varieties (zh-TW, zh-HK) are engine targets; only their vocabulary rows are reapplied.
             if kind == varieties.SCRIPT_VARIETY:
                 if varieties.active(config, code) and (not wanted or fold(tag) in wanted):
@@ -573,6 +596,9 @@ def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: S
                 plan.written_in[code] = detections[code]
             if tag not in locales:
                 locales.append(tag)
+            # The fallback is a resource setting (Design 7): the document reports it per resource and tag.
+            plan.resources.append((res.name, tag, varieties.variety_fallback(res)))
+            plan.per_locale.setdefault(tag, {"waiting": {}})
             ctx = _Ctx(project, res, tag, code, kind, base, varieties.bare_tag(res, code),
                        varieties.written_in(config, code, detections[code]), glossary,
                        fold(tag) in adopt, remake_adapted, store, protected, newest)
@@ -748,6 +774,7 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
     if waiting is not None:
         # The variety value is left exactly as it is until the base is current again.
         plan.waiting[waiting] = plan.waiting.get(waiting, 0) + 1
+        plan.tally(ref.locale, "waiting", waiting)
         return
     base_text = found[0]
     base_hash = value_hash(base_text)
@@ -762,15 +789,18 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
     if origin == "engine":
         # Counted either way, so the dry run shows how many engine translations the run replaces.
         plan.engine_values += 1
+        plan.tally(ref.locale, "engine_values")
         # Off only by a code switch (tests); engine values are then kept as they are.
         if not ADOPT_ENGINE_VALUES:
             return
     if origin == "unknown" and not ctx.adopt_unknown:
         plan.unknown_origin += 1
+        plan.tally(ref.locale, "unknown_origin")
         return
     # A machine value is managed only at the levels the write rows take.
     if current is not None and level not in _MANAGED_LEVELS:
         plan.unchanged += 1
+        plan.tally(ref.locale, "unchanged")
         return
     try:
         derived, fired, by_rules = _derive(ctx, entry, base_text, rule_set, pairs)
@@ -788,6 +818,7 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
         # "Only differences": the app shows the base, so no value is needed.
         if current is None:
             plan.same_as_base += 1
+            plan.tally(ref.locale, "same_as_base")
         else:
             plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REMOVE, current, None, base_text,
                                           engine=ENGINE_VARIETY_RULES, prompt_version=version))
@@ -800,6 +831,7 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
         # Same text: revalidate only when a stamp, the tier or the level would change (no item otherwise).
         if _stamps_match(rec, engine, base_hash, rows, set_hash) and level == "translated":
             plan.unchanged += 1
+            plan.tally(ref.locale, "unchanged")
             return
         plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REVALIDATE, current, current, base_text,
                                       rows, set_hash, engine=engine, prompt_version=version))
@@ -875,13 +907,19 @@ def _plan_kept(ctx: _Ctx, plan: VarietyPlan, ref, entry, origin: str, level: str
     """A human, approved or adapted value: never rewritten; outdated when its base moved (Design 6)."""
     if origin == "adapted":
         plan.adapted_kept += 1
+        plan.tally(ref.locale, "adapted_kept")
     else:
         plan.human_kept += 1
+        plan.tally(ref.locale, "human_kept")
     stored = rec.get("base_hash") if rec is not None and rec.get("value_hash") == value_hash(entry.value) else None
     # No base hash: no evidence (written before WS27), never called outdated by this rule.
     if stored and stored != base_hash and level in _OUTDATABLE_LEVELS:
         plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_OUTDATE, entry.value, None, base_text,
                                       base_hash_before=stored))
+        plan.tally(ref.locale, "outdated")
+    elif level == "outdated":
+        # Already outdated (by the English, the base or the variety): still waiting for its fix (Design 9).
+        plan.tally(ref.locale, "outdated")
     settings = ctx.project.config.varieties.get(ctx.code)
     same = entry.value == base_text or (settings is not None and settings.keeps_base(entry.key))
     # Human values equal to the base are reported (WS24 rule 7), "only differences" files only.
