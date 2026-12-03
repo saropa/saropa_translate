@@ -13,6 +13,13 @@ come from fixed spelling rules (``hub.variants.english``) and are written
 through ``commit_value`` with provenance tier ``rule``. US English is read,
 never written.
 
+WS27 (task 8): the same run also derives the region varieties of other
+languages (pt-PT beside pt, fr-CA beside fr, ...) from their bare catalog,
+the base, by rules and glossary (``generate.plan_varieties``), for each
+language whose config has a ``varieties.<lang>`` block with an explicit
+``base``; without one nothing changes. The JSON document stays the English
+one until task 11 adds the variety fields.
+
 A configured variant file that does not exist yet is created as an empty
 catalog first (``hub.write.create``); ``--dry-run`` only says it would be.
 A real run writes only into a project named by its registered name whose
@@ -31,8 +38,14 @@ from pathlib import Path
 from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.variants import english
-from hub.variants.generate import apply_plan, create_missing, plan_variants
+from hub.variants import english, varieties
+from hub.variants.generate import (
+    apply_plan,
+    apply_varieties,
+    create_missing,
+    plan_variants,
+    plan_varieties,
+)
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, end_run
 
@@ -91,6 +104,52 @@ def _document(project: ProjectRef, plan) -> dict:
             "errors": [{"resource": p, "key": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors]}
 
 
+def _known_tag(tag: str) -> bool:
+    """True for a tag ``variants`` can make: a rule-made English tag or a region variety of another language."""
+    known = varieties.known_variety(tag)
+    # English varieties go through WS24's own rule list; other languages through varieties.json.
+    return english.is_rule_locale(tag) or (known is not None and known[0].code != varieties.ENGLISH)
+
+
+def _glossary(args, project: ProjectRef) -> list[dict]:
+    """The shared glossary with the project's own over it (as a translation run merges them); [] when unreadable."""
+    # Imported here: the runner is only needed for its glossary merge.
+    from hub.translate import runner  # noqa: PLC0415
+
+    from hub import settings as hub_settings  # noqa: PLC0415
+
+    root = _common.hub_root(args)
+    try:
+        shared = (hub_settings.view(root).get("shared") or {}).get("glossary") or []
+    except hub_settings.SettingsError:
+        # A damaged settings file means no shared glossary, as a translation run reads it.
+        shared = []
+    own = runner.project_settings(root, project.name).get("glossary") or []
+    return runner.merged_glossary(shared, own)
+
+
+def _variety_lines(vplan, dry_run: bool) -> None:
+    """The region-variety summary of a plan (WS27), with its kept, waiting and stale rows."""
+    # Nothing active: say nothing, so an English-only project reads exactly as before.
+    if not vplan.locales:
+        return
+    _say(t("variants.varieties.summary", locales=", ".join(vplan.locales), writes=vplan.count("write"),
+           copies=vplan.count("copy"), removals=vplan.count("remove"), revalidations=vplan.count("revalidate"),
+           outdated=vplan.count("outdate_base"), unchanged=vplan.unchanged, same=vplan.same_as_base))
+    waiting = sum(vplan.waiting.values())
+    # Each count is shown only when there is one, so a clean run stays one line.
+    if waiting:
+        _say(t("variants.varieties.waiting", count=waiting,
+               causes=", ".join(f"{cause} {n}" for cause, n in sorted(vplan.waiting.items()))))
+    if vplan.engine_values or vplan.unknown_origin or vplan.adapted_kept or vplan.human_kept:
+        _say(t("variants.varieties.kept", engine=vplan.engine_values, unknown=vplan.unknown_origin,
+               adapted=vplan.adapted_kept, human=vplan.human_kept))
+    _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in vplan.stale], "variants.stale")
+    _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in vplan.errors], "variants.error")
+    if dry_run:
+        _rows([{"path": p, "locale": loc} for p, loc in vplan.missing_files], "variants.would_create")
+
+
 def _write_progress(done: int, total: int) -> None:
     """One ``write`` progress line (contract C-A); silent unless a screen asked."""
     _common.progress(t("variants.progress.write"), done=done, total=total, step="write")
@@ -102,17 +161,19 @@ def run(args) -> int:
     if args.json and not args.dry_run:
         _common.err(t("variants.json_needs_dry_run"))
         return EXIT_USAGE
-    # A tag the rules do not cover would silently do nothing.
-    unknown = [tag for tag in args.locale if not english.is_rule_locale(tag)]
+    # A tag neither the English rules nor the variety table cover would silently do nothing.
+    unknown = [tag for tag in args.locale if not _known_tag(tag)]
     if unknown:
         _common.err(t("variants.unknown_locale", tags=", ".join(unknown),
-                      known=", ".join(english.load_rules().locales)))
+                      known=", ".join((*english.load_rules().locales, *varieties.all_variety_tags()))))
         return EXIT_USAGE
     _common.progress(t("variants.progress.plan"), step="plan")
     try:
         target = _common.resolve_project(args.project, _common.hub_root(args))
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         plan = plan_variants(project, args.locale)
+        glossary = _glossary(args, project)
+        vplan = plan_varieties(project, args.locale, glossary=glossary)
     except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_USAGE
@@ -120,8 +181,8 @@ def run(args) -> int:
     if args.json:
         _common.print_json(_document(project, plan))
         return EXIT_OK
-    # Nothing configured: say how to turn a variant on.
-    if not plan.locales:
+    # Nothing configured (no English variant and no active region variety): say how to turn one on.
+    if not plan.locales and not vplan.locales:
         _say(t("variants.none_configured"))
         return EXIT_OK
     # Fix: variants created files and wrote values in any registered project, approved or not. A real
@@ -133,23 +194,30 @@ def run(args) -> int:
             return EXIT_USAGE
     if args.dry_run:
         _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.would_create")
-    elif plan.missing_files:
-        created, refused_files = create_missing(project, plan)
-        _rows([{"path": p} for p in created], "variants.created")
-        _rows([{"path": p, "locale": loc, "reason": r} for p, loc, r in refused_files], "variants.create_refused")
+    elif plan.missing_files or vplan.missing_files:
+        # Every configured file that does not exist is created empty, English and regional alike.
+        for current in (plan, vplan):
+            created, refused_files = create_missing(project, current)
+            _rows([{"path": p} for p in created], "variants.created")
+            _rows([{"path": p, "locale": loc, "reason": r} for p, loc, r in refused_files],
+                  "variants.create_refused")
         # Plan again: the first plan had no values for files that did not exist.
         plan = plan_variants(project, args.locale)
-    _say(t("variants.summary", locales=", ".join(plan.locales), writes=len(plan.writes),
-           unchanged=plan.unchanged, same=plan.same_as_us, kept=plan.kept_us))
+        vplan = plan_varieties(project, args.locale, glossary=glossary)
+    # The English line only when English variants are configured (a varieties-only project has none).
+    if plan.locales:
+        _say(t("variants.summary", locales=", ".join(plan.locales), writes=len(plan.writes),
+               unchanged=plan.unchanged, same=plan.same_as_us, kept=plan.kept_us))
     _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in plan.stale], "variants.stale")
     _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors], "variants.error")
+    _variety_lines(vplan, args.dry_run)
     # After the create step, a file still missing is one the hub could not create.
-    failed = bool(plan.missing_files) and not args.dry_run
+    failed = bool(plan.missing_files or vplan.missing_files) and not args.dry_run
     if args.dry_run:
-        _say(t("variants.dry_run", writes=len(plan.writes)))
+        _say(t("variants.dry_run", writes=len(plan.writes) + len(vplan.items)))
         return EXIT_FAILED if failed else EXIT_OK
     run_id = new_run_id()
-    total = len(plan.writes)
+    total = len(plan.writes) + len(vplan.items)
     done = []
     _write_progress(0, total)
 
@@ -160,15 +228,21 @@ def run(args) -> int:
 
     try:
         result = apply_plan(project, plan, run_id, on_item=wrote)
+        vresult = apply_varieties(project, vplan, run_id, on_item=wrote)
     except BackupError as exc:
         # No backup, no write (invariant 4): typically LOCALAPPDATA unset off Windows.
         _common.err(t("write.set.backup_error", error=str(exc)))
         end_run(run_id)
         return EXIT_USAGE
     report = end_run(run_id)
-    _rows([{"path": p, "string": k, "locale": loc, "reason": r} for p, k, loc, r in result.refused],
-          "variants.refused")
+    _rows([{"path": p, "string": k, "locale": loc, "reason": r} for p, k, loc, r in
+           (*result.refused, *vresult.refused)], "variants.refused")
     for line in report.restored:
         _say(t("write.set.verify_failed", line=line))
-    _say(t("variants.written", count=result.written))
-    return EXIT_FAILED if (failed or result.refused or not report.ok) else EXIT_OK
+    _say(t("variants.written", count=result.written + vresult.written))
+    # The variety counts only when a variety was planned, so English-only output is unchanged.
+    if vplan.locales:
+        _say(t("variants.varieties.done", removed=vresult.removed, revalidated=vresult.revalidated,
+               outdated=vresult.outdated))
+    refused = result.refused or vresult.refused
+    return EXIT_FAILED if (failed or refused or not report.ok) else EXIT_OK

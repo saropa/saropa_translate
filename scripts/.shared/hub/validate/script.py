@@ -108,6 +108,25 @@ def _is_simplified_only(char: str) -> bool:
     return char.encode("gb2312")[0] in _GB_LEVEL1_LEAD and not _encodes(char, "cp950")
 
 
+def is_simplified_only(char: str) -> bool:
+    """Public name of the Simplified-only test, for WS27 written-in detection (one rule, not a copy)."""
+    return _is_simplified_only(char)
+
+
+@lru_cache(maxsize=4096)
+def is_traditional_only(char: str) -> bool:
+    """True when *char* is a common Traditional character that Simplified text does not use (WS27 Design 6b).
+
+    The mirror of :func:`_is_simplified_only` with the same codec tables: a
+    CJK character Big5 encodes and GB2312 cannot. Shared forms are in both
+    tables, so they are never evidence either way.
+    """
+    # Below the CJK ideographs, or a shared form: not evidence.
+    if char < "㐀" or char in _SHARED_FORMS:
+        return False
+    return _encodes(char, "cp950") and not _encodes(char, "gb2312")
+
+
 def simplified_in_traditional(english: str, value_text: str, locale: str) -> list[Finding]:
     """script.variant (hard): Simplified characters in a Traditional Chinese value."""
     # Only Traditional locales are judged; these characters are correct elsewhere.

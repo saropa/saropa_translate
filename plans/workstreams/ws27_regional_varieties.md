@@ -6,7 +6,7 @@ values, written-in variety of existing base values, rule-row ids instead of a re
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
-tasks 1-7 (see the Implementation order table); tasks 8-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+tasks 1-8 (see the Implementation order table and "Activation gate" below); tasks 9-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
@@ -765,13 +765,23 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 | 5 | **Built.** Language-neutral rule engine with row ids and loader guards; English on top of it | new `hub/variants/rules.py`, `english.py` | CLOUD |
 | 6 | **Built.** Rule files pt, es, fr (zh vocabulary only) | new `hub/variants/*_rules.json` | CLOUD |
 | 7 | **Built.** Provenance keys and `latest_by_key`; level rows of Design 6c and `was_approved`; `commit_value` stamps, `removal`, `carry`, `revalidate`, base-copy English-copy exemption; carried stamps in restore, redo restore and repair | `hub/memory/provenance.py`, `hub/memory/levels.py`, `hub/write/commit.py`, `hub/write/restore.py`, `hub/cli/redo.py`, `hub/repair/engine.py` | CLOUD |
-| 8 | Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
+| 8 | **Built.** Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
 | 9 | Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
 | 10 | Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
 | 11 | CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
 | 12 | UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
 | 13 | Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |
 | 14 | First real run on one project: preview, then rules, then (owner "run it") adapt on a small sample | `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` | LOCAL |
+
+Activation gate (tasks 7-8, until task 9): stamping (`commit_value`) and derivation (`variants`)
+run only for a language whose config has `varieties.<lang>` with an explicit `base`
+(`varieties.active`), because the engines neither skip base-covered tags nor name the base in
+prompts yet; projects without such a block behave exactly as before. Inside the gate, engine values
+in a region file are counted (`engine_values`) and kept, not adopted (`generate.ADOPT_ENGINE_VALUES
+= False`), so `variants` and the engines never take turns on one text; task 9 relaxes the gate and
+sets the constant once the engines skip base-covered tags. Left to later tasks from Design 3a/6a: the
+`variants`-run reapply of zh-TW/zh-HK rule rows (task 9, with the post-edit), and the new
+`variants-dry.v1` fields (task 11; the real run already prints the variety counts).
 
 Each task: CHANGELOG bullet in the open section (user-facing groups for 9, 11, 12, 13; Internal for
 the rest), comments on every function and conditional, isolated tests scoped to touched files.

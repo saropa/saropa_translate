@@ -1,4 +1,12 @@
-"""Write rule-made English variant values through the one write path (WS24 task 2).
+"""Write rule-made variety values through the one write path (WS24 task 2, WS27 task 8).
+
+English (WS24) is planned by ``plan_variants`` from the US English source,
+as described below. Every other language's region varieties (WS27) are
+planned by ``plan_varieties`` from the bare catalog, the base, and applied
+by ``apply_varieties``; see the section comment above ``plan_varieties``
+for its rules (current base only, human and approved values never
+rewritten, adoption of engine values held until the engines skip
+base-covered tags).
 
 ``plan_variants`` reads every configured resource and, for each rule-made
 locale in the project's ``locales`` (``english.is_rule_locale``), works out
@@ -34,12 +42,26 @@ from dataclasses import dataclass, field
 
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
-from hub.memory.provenance import Provenance
+from hub.locale_tags import fold, language_of
+from hub.memory._common import StringId, value_hash
+from hub.memory.levels import OUTDATE_BASE, LevelStore, TransitionRefused, is_approved, was_approved
+from hub.memory.protected import ProtectedStore
+from hub.memory.provenance import HUMAN_TIERS, VARIETY_UNKNOWN, Provenance, latest_by_key
 from hub.validate import VALIDATOR_VERSION
-from hub.write.commit import ProjectRef, RefusedWrite, commit_value
+from hub.write.commit import (
+    ENGINE_BASE_COPY,
+    ENGINE_VARIETY_RULES,
+    REMOVAL_PRUNE,
+    TIER_ADAPTED,
+    VARIETY_ENGINES,
+    ProjectRef,
+    RefusedWrite,
+    commit_value,
+    is_read_only,
+)
 from hub.write.create import create_locale_file
 
-from . import english
+from . import english, varieties
 
 # Engine name recorded in provenance for every rule-made value.
 ENGINE = "english_variants"
@@ -246,3 +268,520 @@ def create_missing(project: ProjectRef, plan: VariantPlan) -> tuple[list[str], l
         except RefusedWrite as exc:
             refused.append((ref.path, ref.locale, str(exc)))
     return created, refused
+
+
+# ---- regional varieties of every other language (WS27 task 8) -----------------------------------
+#
+# A region tag listed beside its bare tag (pt-PT beside pt) is derived from the bare catalog,
+# the base: rules and glossary over the base text, never a model here. Design 3, 6, 6a, 6b.
+#
+# Safety rules this section keeps, whatever the plan finds:
+#
+# * Human (manual, reviewed), protected, approved and formerly approved values are never
+#   written, pruned or recopied; they are only outdated (a level record) when their base moved.
+# * ``adapted`` values (the model pass, task 10) are skipped by a rules-only run unless the
+#   caller asks to remake them: the rules cannot reproduce a model edit.
+# * A value whose file text no longer matches its newest record (edited by hand) is of unknown
+#   origin and is never touched without an explicit per-tag adoption.
+# * A key without a current base value leaves its variety value untouched (``waiting``).
+# * Plans only compute; ``apply_varieties`` writes, every value through ``commit_value``.
+
+# Activation gate for engine-made values (Design 6a). Until task 9 the engines translate every
+# region tag, so adopting their values here would make ``variants`` and the engines take turns
+# on one text (variants prunes, the engines refill, variants prunes again). Engine values are
+# counted, not adopted, until the engines skip base-covered tags; task 9 sets this to True.
+ADOPT_ENGINE_VALUES = False
+
+# What a planned item does.
+ACTION_WRITE = "write"            # a rule-made value (differs from the base)
+ACTION_COPY = "copy"              # a full-file copy of the base value
+ACTION_REMOVE = "remove"          # prune a machine value equal to the base ("only differences")
+ACTION_REVALIDATE = "revalidate"  # same text, new stamps or level (Design 5)
+ACTION_OUTDATE = "outdate_base"   # adapted or human value whose base moved: level record only
+
+# Why a key gets no derived value (Design 8 causes; each has its own fix in the UI, task 12).
+WAIT_BASE_NOT_TRANSLATED = "base_not_translated"  # base missing, failed, outdated or blocked
+WAIT_WRITTEN_IN_UNSET = "written_in_unset"        # unstamped base, detection other or mixed
+WAIT_VARIETY_UNKNOWN = "variety_unknown"          # a restored base text of unknown variety
+WAIT_BASE_PROTECTED_OLD = "base_protected_old"    # a human base value in another variety
+WAIT_BASE_OLD_VARIETY = "base_old_variety"        # a machine base value in another variety
+
+# Levels a base value must hold to be a source (Design 3).
+_CURRENT_BASE_LEVELS = frozenset({"translated", "blind_approved", "native_approved"})
+# Levels at which a machine variety value may be rewritten, pruned or revalidated (Design 6).
+_MANAGED_LEVELS = frozenset({"translated", "outdated", "failed"})
+# Levels outdate_base moves from (levels.OUTDATE_BASE sources).
+_OUTDATABLE_LEVELS = frozenset({"translated", "blind_approved", "native_approved"})
+# Machine tiers of an engine translation (Design 6a "engine-made").
+_ENGINE_TIERS = frozenset({"llm_api", "local_model"})
+
+
+@dataclass(frozen=True)
+class VarietyItem:
+    """One change a variety run makes.
+
+    Fields:
+        ref: the region file (C4 ResourceRef).
+        key: the string key.
+        locale: the region tag as configured.
+        action: one of the ``ACTION_*`` words.
+        previous: the value on disk when planned (None when absent).
+        value: the value to write (None for a removal or an outdate).
+        base_text: the base value the decision was made from.
+        rule_rows: ids of the rule (and glossary) rows that changed the base text.
+        rule_set_hash: hash of the tag's rule set (rule-made values only).
+        base_hash_before: the stored record's base hash (outdate only).
+        engine: the provenance engine of the write (rule value or base copy).
+        prompt_version: the rule file plus glossary hash recorded with the write.
+    """
+
+    ref: adapter_base.ResourceRef
+    key: str
+    locale: str
+    action: str
+    previous: str | None
+    value: str | None
+    base_text: str
+    rule_rows: tuple[str, ...] = ()
+    rule_set_hash: str | None = None
+    base_hash_before: str | None = None
+    engine: str = ""
+    prompt_version: str = ""
+
+
+@dataclass
+class VarietyPlan:
+    """What ``plan_varieties`` found; read only until ``apply_varieties``.
+
+    Fields:
+        locales: region tags the plan covered, config order.
+        bases: language -> base variety.
+        written_in: language -> detection result (Design 6b).
+        items: changes to make.
+        unchanged: keys already right (no item).
+        same_as_base: keys whose derived value equals the base and that need no value
+            ("only differences" files).
+        waiting: cause -> keys left untouched because the base is not current.
+        engine_values: engine translations found and kept (Design 6a, not adopted yet).
+        unknown_origin: values of unknown origin found and kept.
+        adapted_kept: adapted values a rules-only run left as they are.
+        human_kept: human, protected, approved or formerly approved values kept.
+        stale: ``(path, key, locale)`` of kept values equal to the base in an "only
+            differences" file.
+        missing_files / missing_refs / errors: as in :class:`VariantPlan`.
+    """
+
+    locales: tuple[str, ...] = ()
+    bases: dict[str, str] = field(default_factory=dict)
+    written_in: dict = field(default_factory=dict)
+    items: list[VarietyItem] = field(default_factory=list)
+    unchanged: int = 0
+    same_as_base: int = 0
+    waiting: dict[str, int] = field(default_factory=dict)
+    engine_values: int = 0
+    unknown_origin: int = 0
+    adapted_kept: int = 0
+    human_kept: int = 0
+    stale: list[tuple[str, str, str]] = field(default_factory=list)
+    missing_files: list[tuple[str, str]] = field(default_factory=list)
+    missing_refs: list[adapter_base.ResourceRef] = field(default_factory=list)
+    errors: list[tuple[str, str, str, str]] = field(default_factory=list)
+
+    def count(self, action: str) -> int:
+        """How many planned items do *action*."""
+        return sum(1 for i in self.items if i.action == action)
+
+
+@dataclass
+class VarietyApplyResult:
+    """What ``apply_varieties`` did: counts per action and ``(path, key, locale, reason)`` refusals."""
+
+    written: int = 0
+    removed: int = 0
+    revalidated: int = 0
+    outdated: int = 0
+    refused: list[tuple[str, str, str, str]] = field(default_factory=list)
+
+
+def variety_rules_version(code: str, glossary_rows: Sequence[tuple[str, str, str]] = ()) -> str:
+    """Prompt version of a rule-made variety value: the language's rule file plus its glossary rows (Design 5)."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    digest = hashlib.sha256()
+    name = _rules.RULE_FILES.get(code)
+    # A language without a rule file still records which glossary rows made its values.
+    if name:
+        digest.update((_rules._HERE / name).read_bytes())
+    for row in sorted(glossary_rows):
+        digest.update("\x1f".join(row).encode("utf-8") + b"\x1e")
+    return f"rules-{digest.hexdigest()[:12]}"
+
+
+def variety_provenance(engine: str, prompt_version: str) -> Provenance:
+    """Provenance of a variety value: machine tier ``rule``, actor ``engine``, no model (Design 5)."""
+    return Provenance(tier="rule", engine=engine, model=None, model_digest=None, prompt_version=prompt_version,
+                      validator_version=VALIDATOR_VERSION, actor="engine")
+
+
+def _glossary_pairs(glossary: Sequence, bare: str, base: str, tag: str) -> list[tuple[str, str, str]]:
+    """``(English term, base term, variety term)`` of every glossary entry that differs between the two."""
+    out: list[tuple[str, str, str]] = []
+    for item in glossary or ():
+        term = item.get("term") if hasattr(item, "get") else None
+        found = dict(item.get("translations") or {}) if term else {}
+        folded = {fold(k): v for k, v in found.items() if isinstance(v, str) and v}
+        # The base side is the bare tag's translation (what the bare catalog uses), else the base's own.
+        source = folded.get(fold(bare)) or folded.get(fold(base))
+        target = folded.get(fold(tag))
+        # Both sides needed, and a pair that changes nothing is not a row.
+        if term and source and target and source.lower() != target.lower():
+            out.append((term, source, target))
+    return out
+
+
+def _glossary_layer(text: str, english: str, tag: str, pairs, profile: str, dnt_terms,
+                    protected_phrases) -> tuple[str, tuple[str, ...]]:
+    """*text* with every glossary base term present in *english* replaced by its variety term (Design 3)."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    rows = [_rules.Row(tag, source, target) for term, source, target in pairs if term in english]
+    # Only terms of this string count (as the engines' glossary line does).
+    if not rows:
+        return text, ()
+    rule_set = _rules.build_rule_set(tag, rows)
+    return _rules.apply_rules_traced(text, tag, rule_set, profile=profile, dnt_terms=dnt_terms,
+                                     protected_phrases=protected_phrases)
+
+
+def _wanted(only: Sequence[str]) -> set[str]:
+    """Folded tags of a ``--locale`` narrowing (any casing, ``_`` or ``-``)."""
+    return {fold(t) for t in only}
+
+
+def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: Sequence = (),
+                   adopt_unknown: Sequence[str] = (), remake_adapted: bool = False) -> VarietyPlan:
+    """Work out every region value derived from its base (Design 3, 6, 6a, 6b); reads files, writes nothing.
+
+    Covers every base-covered tag (variety-made and same-as-base) of a
+    language whose varieties are active (``varieties.active``). *only*
+    narrows the tags; *glossary* is the merged shared and project glossary;
+    *adopt_unknown* lists tags whose unknown-origin values are treated as
+    machine values for this run (``--adopt-unknown``); *remake_adapted*
+    treats ``adapted`` values as rule values for this run.
+    """
+    plan = VarietyPlan()
+    wanted = _wanted(only)
+    adopt = _wanted(adopt_unknown)
+    config = project.config
+    locales: list[str] = []
+    detections: dict[str, varieties.WrittenIn] = {}
+    newest: dict[str, dict] = {}
+    store = LevelStore.for_project(project.root)
+    protected = ProtectedStore.for_project(project.root)
+    for res in config.resources:
+        for tag in res.locales:
+            kind = varieties.classify(config, res, tag)
+            code = language_of(tag)
+            # Only base-covered tags of an active language, narrowed by --locale.
+            if kind not in (varieties.VARIETY_MADE, varieties.SAME_AS_BASE) or not varieties.active(config, code):
+                continue
+            if wanted and fold(tag) not in wanted:
+                continue
+            base = varieties.base_for(config, code)
+            plan.bases[code] = base
+            # Detection reads the whole bare catalog: once per language and plan.
+            if code not in detections:
+                detections[code] = varieties.detect_written_in(project, code)
+                plan.written_in[code] = detections[code]
+            if tag not in locales:
+                locales.append(tag)
+            ctx = _Ctx(project, res, tag, code, kind, base, varieties.bare_tag(res, code),
+                       varieties.written_in(config, code, detections[code]), glossary,
+                       fold(tag) in adopt, remake_adapted, store, protected, newest)
+            _plan_region(ctx, plan)
+    plan.locales = tuple(locales)
+    return plan
+
+
+@dataclass
+class _Ctx:
+    """Everything one region tag of one resource needs while planned (kept together, passed once)."""
+
+    project: ProjectRef
+    res: object
+    tag: str
+    code: str
+    kind: str
+    base: str
+    bare: str
+    written_in: str | None
+    glossary: Sequence
+    adopt_unknown: bool
+    remake_adapted: bool
+    store: LevelStore
+    protected: ProtectedStore
+    newest: dict
+
+    def latest(self, locale: str) -> dict:
+        """Newest provenance record per ``(path, key)`` of *locale*, read once per plan."""
+        if locale not in self.newest:
+            self.newest[locale] = latest_by_key(self.project.root, locale)
+        return self.newest[locale]
+
+
+def _plan_region(ctx: _Ctx, plan: VarietyPlan) -> None:
+    """Add one resource's region tag to *plan*."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    adapter = get_adapter(ctx.res.adapter)
+    refs = adapter.discover(ctx.project.root, ctx.res.cfg)
+    sources = [r for r in refs if r.is_source]
+    rule_set = None
+    # A same-as-base tag copies the base; only a variety-made tag has rules.
+    if ctx.kind == varieties.VARIETY_MADE:
+        try:
+            rule_set = _rules.rule_set_for(ctx.base, ctx.tag)
+        except (KeyError, ValueError, _rules.RulesError) as exc:
+            # A broken or missing table must stop this tag, never mean "no rules" (writes would prune).
+            plan.errors.append(("", "", ctx.tag, f"rules: {exc}"))
+            return
+    pairs = _glossary_pairs(ctx.glossary, ctx.bare, ctx.base, ctx.tag)
+    version = variety_rules_version(ctx.code, pairs)
+    base_values: dict[str, tuple[str | None, str]] = {}
+    for ref in refs:
+        # The bare tag's own files hold the base texts.
+        if ref.is_source or ref.locale != ctx.bare:
+            continue
+        for source in sources:
+            try:
+                entries = adapter.read(ctx.project.root, ref, source)
+            except adapter_base.AdapterError:
+                # A missing bare file: every key waits for its base.
+                continue
+            for entry in entries:
+                base_values.setdefault(entry.key, (entry.value, ref.path))
+    for ref in refs:
+        if ref.is_source or ref.locale != ctx.tag:
+            continue
+        for source in sources:
+            try:
+                entries = adapter.read(ctx.project.root, ref, source)
+            except adapter_base.MissingResourceError:
+                plan.missing_files.append((ref.path, ref.locale))
+                plan.missing_refs.append(ref)
+                break
+            except adapter_base.AdapterError as exc:
+                # An unreadable region file is reported; nothing in it is planned.
+                plan.errors.append((ref.path, "", ref.locale, str(exc)))
+                continue
+            for entry in entries:
+                _plan_key(ctx, plan, ref, entry, base_values.get(entry.key), rule_set, pairs, version)
+
+
+def _base_wait(ctx: _Ctx, key: str, found: tuple[str | None, str] | None) -> str | None:
+    """Why *key*'s base value is not a source, or None when it is current (Design 3)."""
+    # No bare file or no value: Translate makes the base first.
+    if found is None or found[0] is None:
+        return WAIT_BASE_NOT_TRANSLATED
+    value, path = found
+    sid = StringId(path, key, ctx.bare)
+    # Missing, failed, outdated or blocked: not a source until Translate (or the owner) settles it.
+    if ctx.store.level(sid, "translated") not in _CURRENT_BASE_LEVELS:
+        return WAIT_BASE_NOT_TRANSLATED
+    rec = ctx.latest(ctx.bare).get((path, key))
+    stamped = rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
+    # A stamp only speaks for the text it was written with; a hand-edited text falls back to written_in.
+    variety = stamped if stamped is not None else ctx.written_in
+    if variety is None:
+        return WAIT_WRITTEN_IN_UNSET
+    if variety == VARIETY_UNKNOWN:
+        return WAIT_VARIETY_UNKNOWN
+    if variety != ctx.base:
+        # A human base value is refused by Translate, so it waits for the owner (Review).
+        return WAIT_BASE_PROTECTED_OLD if ctx.protected.protection(sid) is not None else WAIT_BASE_OLD_VARIETY
+    return None
+
+
+def _derive(ctx: _Ctx, entry, base_text: str, rule_set, pairs) -> tuple[str, tuple[str, ...], bool]:
+    """``(derived text, fired row ids, made by rules)`` for one key; VariantError or RulesError on bad input."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    settings = ctx.project.config.varieties.get(ctx.code)
+    keep_phrases = settings.protected_phrases if settings else ()
+    # keep_base_keys: the text never differs from the base (proper nouns).
+    if ctx.kind == varieties.SAME_AS_BASE or (settings is not None and settings.keeps_base(entry.key)):
+        return base_text, (), False
+    profile = ctx.res.profile or entry.profile
+    text, fired = _rules.apply_rules_traced(base_text, ctx.tag, rule_set, profile=profile,
+                                            dnt_terms=ctx.project.config.dnt_terms, protected_phrases=keep_phrases)
+    text, glossary_fired = _glossary_layer(text, entry.english, ctx.tag, pairs, profile,
+                                           ctx.project.config.dnt_terms, keep_phrases)
+    return text, tuple(sorted({*fired, *glossary_fired})), True
+
+
+def _origin(ctx: _Ctx, sid: StringId, value: str, level: str, rec: dict | None) -> str:
+    """Which Design 6a class an existing region value is in: human, adapted, machine, engine or unknown."""
+    # Approved, formerly approved, protected or written by a person: never touched by the machine.
+    if (is_approved(level) or ctx.protected.protection(sid) is not None
+            or (rec is not None and rec.get("tier") in HUMAN_TIERS) or was_approved(ctx.store.history(sid))):
+        return "human"
+    # No record, a removal record, or a record of another text: the file was edited outside the hub.
+    if rec is None or rec.get("removed") or rec.get("value_hash") != value_hash(value):
+        return "unknown"
+    tier, actor, engine = rec.get("tier"), rec.get("actor"), rec.get("engine")
+    if tier == TIER_ADAPTED:
+        return "adapted"
+    # The hub's own variety output (rule values and base copies).
+    if actor == "engine" and tier == "rule" and engine in VARIETY_ENGINES:
+        return "machine"
+    if actor == "engine" and tier in _ENGINE_TIERS:
+        return "engine"
+    return "unknown"
+
+
+def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, version: str) -> None:
+    """Plan one key of one region file (Design 6 and 6a)."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    sid = StringId(ref.path, entry.key, ref.locale)
+    current = entry.value
+    level = ctx.store.level(sid, "translated" if current is not None else "missing")
+    # Blocked strings are never written or cleared (C12); nothing to plan.
+    if level == "blocked":
+        return
+    rec = ctx.latest(ref.locale).get((ref.path, entry.key))
+    origin = _origin(ctx, sid, current, level, rec) if current is not None else None
+    waiting = _base_wait(ctx, entry.key, found)
+    if waiting is not None:
+        # The variety value is left exactly as it is until the base is current again.
+        plan.waiting[waiting] = plan.waiting.get(waiting, 0) + 1
+        return
+    base_text = found[0]
+    base_hash = value_hash(base_text)
+    # Kept classes: outdated when their base moved (adapted, human), otherwise only counted.
+    if origin in ("human", "adapted") and not (origin == "adapted" and ctx.remake_adapted):
+        _plan_kept(ctx, plan, ref, entry, origin, level, rec, base_text, base_hash)
+        return
+    if origin == "engine" and not ADOPT_ENGINE_VALUES:
+        plan.engine_values += 1
+        return
+    if origin == "unknown" and not ctx.adopt_unknown:
+        plan.unknown_origin += 1
+        return
+    # A machine value is managed only at the levels the write rows take.
+    if current is not None and level not in _MANAGED_LEVELS:
+        plan.unchanged += 1
+        return
+    try:
+        derived, fired, by_rules = _derive(ctx, entry, base_text, rule_set, pairs)
+    except (_rules.VariantError, _rules.RulesError) as exc:
+        # A value the parser cannot read, or glossary rows that chain: never guessed at.
+        plan.errors.append((ref.path, entry.key, ref.locale, str(exc)))
+        return
+    copy = derived == base_text
+    fallback = varieties.variety_fallback(ctx.res)
+    if copy and fallback == varieties.FALLBACK_BASE:
+        # "Only differences": the app shows the base, so no value is needed.
+        if current is None:
+            plan.same_as_base += 1
+        else:
+            plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REMOVE, current, None, base_text,
+                                          engine=ENGINE_VARIETY_RULES, prompt_version=version))
+        return
+    rows = () if copy else fired
+    set_hash = rule_set.rule_set_hash if (by_rules and not copy) else None
+    # A copy of the base is recorded as one (full files), a rule-made text as a rule value.
+    engine = ENGINE_BASE_COPY if copy else ENGINE_VARIETY_RULES
+    if current == derived:
+        # Same text: revalidate only when a stamp, the tier or the level would change (no item otherwise).
+        if _stamps_match(rec, engine, base_hash, rows, set_hash) and level == "translated":
+            plan.unchanged += 1
+            return
+        plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REVALIDATE, current, current, base_text,
+                                      rows, set_hash, engine=engine, prompt_version=version))
+        return
+    action = ACTION_COPY if copy else ACTION_WRITE
+    plan.items.append(VarietyItem(ref, entry.key, ref.locale, action, current, derived, base_text, rows, set_hash,
+                                  engine=engine, prompt_version=version))
+
+
+def _stamps_match(rec: dict | None, engine: str, base_hash: str | None, rows, set_hash) -> bool:
+    """True when the newest record already says what a revalidation would (no record needed)."""
+    if rec is None:
+        return False
+    want = {"base_hash": base_hash, "rule_rows": sorted(rows) or None, "rule_set_hash": set_hash}
+    return (rec.get("tier") == "rule" and rec.get("engine") == engine
+            and all(rec.get(k) == v for k, v in want.items()))
+
+
+def _plan_kept(ctx: _Ctx, plan: VarietyPlan, ref, entry, origin: str, level: str, rec: dict | None,
+               base_text: str, base_hash: str | None) -> None:
+    """A human, approved or adapted value: never rewritten; outdated when its base moved (Design 6)."""
+    if origin == "adapted":
+        plan.adapted_kept += 1
+    else:
+        plan.human_kept += 1
+    stored = rec.get("base_hash") if rec is not None and rec.get("value_hash") == value_hash(entry.value) else None
+    # No base hash: no evidence (written before WS27), never called outdated by this rule.
+    if stored and stored != base_hash and level in _OUTDATABLE_LEVELS:
+        plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_OUTDATE, entry.value, None, base_text,
+                                      base_hash_before=stored))
+    settings = ctx.project.config.varieties.get(ctx.code)
+    same = entry.value == base_text or (settings is not None and settings.keeps_base(entry.key))
+    # Human values equal to the base are reported (WS24 rule 7), "only differences" files only.
+    if origin == "human" and same and varieties.variety_fallback(ctx.res) == varieties.FALLBACK_BASE:
+        plan.stale.append((ref.path, entry.key, ref.locale))
+
+
+def apply_varieties(project: ProjectRef, plan: VarietyPlan, run_id: str, *,
+                    on_item: Callable[[VarietyItem], None] | None = None) -> VarietyApplyResult:
+    """Make every planned change through ``commit_value`` (and outdate rows through the level store).
+
+    Refusals are collected, not raised. The caller ends the run with
+    ``end_run(run_id)``. *on_item* is called once per item, refused ones
+    included, so a caller can show done of total.
+    """
+    result = VarietyApplyResult()
+    store = LevelStore.for_project(project.root)
+    read_only = is_read_only(project.root)
+    for item in plan.items:
+        try:
+            _apply_one(project, item, run_id, store, read_only, result)
+        except RefusedWrite as exc:
+            # A protected, approved, blocked or changed string, or a hard finding: keep going.
+            result.refused.append((item.ref.path, item.key, item.locale, ", ".join(exc.reasons) or str(exc)))
+        # Outside the try: a refused item is still one handled item of the total.
+        if on_item is not None:
+            on_item(item)
+    return result
+
+
+def _apply_one(project: ProjectRef, item: VarietyItem, run_id: str, store: LevelStore, read_only: bool,
+               result: VarietyApplyResult) -> None:
+    """Make one planned change; RefusedWrite when the write path or the level rules refuse it."""
+    if item.action == ACTION_OUTDATE:
+        # The level store has no project gate of its own; the write path's rule applies here too.
+        if read_only:
+            raise RefusedWrite(f"{project.name} is read only", reasons=["protected_folder"])
+        sid = StringId(item.ref.path, item.key, item.locale)
+        try:
+            store.transition(sid, OUTDATE_BASE, "scan", "variants", value_before=item.previous,
+                             value_after=item.previous, initial="translated",
+                             base_hash_before=item.base_hash_before, base_hash_after=value_hash(item.base_text))
+        except TransitionRefused as exc:
+            raise RefusedWrite(str(exc), reasons=["level_refused"]) from exc
+        result.outdated += 1
+        return
+    provenance = variety_provenance(item.engine, item.prompt_version)
+    if item.action == ACTION_REMOVE:
+        done = commit_value(project, item.ref, item.key, item.locale, None, provenance, run_id=run_id,
+                            removal=REMOVAL_PRUNE, base_text=item.base_text)
+        result.removed += int(done.changed)
+        return
+    done = commit_value(project, item.ref, item.key, item.locale, item.value, provenance, run_id=run_id,
+                        base_text=item.base_text, rule_rows=item.rule_rows, rule_set_hash=item.rule_set_hash,
+                        revalidate=item.action == ACTION_REVALIDATE)
+    if item.action == ACTION_REVALIDATE:
+        result.revalidated += 1
+    else:
+        result.written += int(done.changed)
