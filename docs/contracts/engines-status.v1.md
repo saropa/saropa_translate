@@ -24,6 +24,7 @@ Exit code: `0` (an engine that is absent or stopped is a normal result); `2` usa
 | `list_age_days` | integer or null | |
 | `online` | object or null | Null when not looked up. `checked_at`, `ok`, `line` (one sentence), `newer`: list of `{tag, size_gb, kind}` with kind `new_build`, `new_model` |
 | `redo_count` | integer or null | Texts made by an older model |
+| `signin` | object | What starts Ollama when this user signs in: `state` (`off`, `on`, `on_stale`, `on_disabled`, `on_and_other`, `other`, `other_disabled`, `no_program`, `no_launcher`, `too_long`, `unsupported`, `unreadable`), `command` (the sign-in entry's command line, string or null), `runs` (the command it starts, string or null), `others` (list of `name`, `scope`, `kind` of `run`, `folder`, `task` or `service`, `enabled`), `unreadable` (list of `tasks`, `services`), `actions` (list of `on`, `off`), `last` (null without this tool's entry or before its first run; else `time`, `result` of `checking`, `answered`, `no_answer`, `start_failed`, `unfinished` or `damaged`, `already`, `wait_s`, `detail`) |
 
 `default`: `model` (tag or null), `state` (`current`, `old`, `not_installed`, `too_big`),
 `replaced_by` (tag or null), `evidence`: list of `{model, metric, value, sample, date, judge}` where

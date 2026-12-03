@@ -17,7 +17,8 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | Code | Trigger | Message | Fix | Button |
 |---|---|---|---|---|
 | `ollama_not_installed` | Server silent and no Ollama program found | Ollama is not installed on this PC. | Install it on Setup > Engines. | Open Engines |
-| `ollama_not_running` | Server does not answer | Ollama is not running. | Start Ollama. | Start Ollama (starts it in place; Open Engines on a PC with no start command) |
+| `ollama_not_running` | Server does not answer | Ollama is not running. | Start Ollama. | Start Ollama (starts it in place; Open Engines on a PC with no start command; on the Engines tab the Fix reads "Start Ollama from the Ollama step on this tab.") |
+| `ollama_no_answer` | Ollama was started and did not answer within the start's checks | Ollama was started but did not answer. | Start it from its app, then press Start Ollama again. | Start Ollama |
 | `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engines |
 | `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engines |
 | `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engines. | Open Engines |
@@ -28,6 +29,10 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | `not_resident` | Loaded model spilled off the graphics card | {model} did not fit fully on the graphics card. | Close apps that use the graphics card, such as browsers. | none |
 | `load_failed` | Any other load refusal | Ollama could not load {model}. | Quit Ollama and start it again. | Open Engines |
 | `no_model` | Planner: no model chosen for a language | No model is chosen for a language. | Choose one on Setup > Engines. | Open Engines |
+
+Run Again: after a run fails with `ollama_not_running` and an engine check begun after that failure finds Ollama running, the blocked card offers Run Again, which opens the run's usual confirmation again. A redo is first previewed again for the texts it has not yet redone, and the question names that count.
+
+Meaning check: a refused connection is `ollama_not_running`. Any other failure on the way to the server (reset, closed without an answer, cut off, unreachable, timed out) is `ollama_not_running` only when a following version request also fails for a reason other than a timeout. An HTTP error status or a slow server is never reported as stopped.
 
 ## Permission
 

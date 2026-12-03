@@ -1,9 +1,12 @@
 """Tests for semantic_check pure logic (no Ollama server needed)."""
 from __future__ import annotations
 
+import errno
+import http.client
 import os
 import sys
 import unittest
+import urllib.error
 from unittest import mock
 
 # Process-wide cache isolation; must precede every pipeline import
@@ -36,6 +39,52 @@ class TestRank(unittest.TestCase):
 
     def test_empty_pairs(self) -> None:
         self.assertEqual(sc.rank([], "m", 10), [])
+
+
+
+class TestServerDownCause(unittest.TestCase):
+    """A stopped Ollama is named for the screens; a busy or erroring server is not. No socket is opened."""
+
+    def reported(self, exc: Exception, answers: bool | None) -> tuple[bool, int]:
+        """Whether *exc* is named as a stopped server when a follow-up question gives *answers*, and the asks made."""
+        from hub import causes
+
+        ping = mock.Mock(return_value=answers)
+        with mock.patch.object(causes, "report") as report, mock.patch.object(causes, "ollama_installed", lambda: True), \
+                mock.patch.object(sc, "_server_answers", ping):
+            sc._report_server_down(exc)
+        if report.called:
+            report.assert_called_once_with("ollama_not_running")
+        return report.called, ping.call_count
+
+    def test_a_refused_connection_needs_no_second_question(self) -> None:
+        self.assertEqual(self.reported(urllib.error.URLError(ConnectionRefusedError()), True), (True, 0))
+
+    def test_other_transport_failures_count_when_nothing_answers(self) -> None:
+        for exc in (urllib.error.URLError(ConnectionResetError()), ConnectionResetError(), ConnectionAbortedError(),
+                    http.client.RemoteDisconnected("closed"), http.client.IncompleteRead(b""),
+                    urllib.error.URLError(OSError(errno.EHOSTUNREACH, "unreachable")),
+                    urllib.error.URLError(TimeoutError()), TimeoutError()):
+            self.assertEqual(self.reported(exc, False), (True, 1), exc)
+            # The same failure from a server that answers, or is only slow, is not a stopped server.
+            self.assertEqual(self.reported(exc, True)[0], False, exc)
+            self.assertEqual(self.reported(exc, None)[0], False, exc)
+
+    def test_server_errors_and_other_errors_are_never_a_stopped_server(self) -> None:
+        for exc in (urllib.error.HTTPError("u", 500, "boom", None, None), ValueError("bad"), RuntimeError("shape"),
+                    FileNotFoundError("catalog"), PermissionError("catalog"), urllib.error.URLError("unknown url type")):
+            self.assertEqual(self.reported(exc, False), (False, 0), exc)
+
+    def test_the_follow_up_question(self) -> None:
+        for raised, expected in ((urllib.error.URLError(ConnectionRefusedError()), False),
+                                 (http.client.RemoteDisconnected("closed"), False),
+                                 (urllib.error.URLError(TimeoutError()), None), (TimeoutError(), None),
+                                 (urllib.error.HTTPError("u", 404, "no", None, None), True),
+                                 (http.client.BadStatusLine("x"), True)):
+            opener = mock.Mock()
+            opener.open.side_effect = raised
+            with mock.patch.object(sc.urllib.request, "build_opener", return_value=opener):
+                self.assertIs(sc._server_answers(), expected, raised)
 
 
 if __name__ == "__main__":

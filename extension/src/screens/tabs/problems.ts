@@ -37,6 +37,7 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
+import { ollamaBlocked } from "../ollamaStart";
 import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
@@ -916,7 +917,13 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "meaning": {
       // The model run: the owner go-ahead reaches this one child because this call is the confirm click.
       const outcome = await ctx.run({ label: ctx.t("Checking meaning"), script: "translate", args: meaningArgs(projectArg(ctx), data.locales),
-        ownerGo: true, log: "always" });
+        ownerGo: true, repeat: "confirm", log: "always" });
+      // A stopped Ollama is said on the run bar alone (ollamaBlocked); an older notice goes.
+      if (ollamaBlocked(outcome)) {
+        memoryOf(ctx).notice = null;
+        ctx.refresh();
+        return;
+      }
       setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.summary);
       return;
     }

@@ -46,6 +46,9 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 
 - Checks find Flutter ARB plurals holding `=0` and `zero`, `=1` and `one`, or `=2` and `two` together, nested ones too, where the later text silently replaces the earlier: such a translation is broken and is not written, and the settings check reports the same in the English template with file and line.
 - Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
+- Setup > Engines has a "Start Ollama when this PC signs in" switch (Windows, your account only, off by default): it starts Ollama with no window, shows what sign-in does now, reports anything else that already starts Ollama (startup entry, scheduled task or service) instead of adding a second one, says when tasks or services could not be read, asks before changing anything, loads no model, and removes only its own entry and files; the same is `engines ollama-signin status|on|off`.
+- The sign-in card and `engines status` say whether Ollama answered after the last sign-in start, with Start Ollama in the card when it did not and Ollama is still not running.
+- A run blocked because Ollama was not running now offers Run Again in the same card once Ollama answers; it asks the run's usual confirmation again and nothing runs by itself.
 - Audit > Problems shows each problem text's translation file and line, what the check found, and an Open File button; showing one language lists its own texts even when the shared list was cut short.
 - Problems has a Doubled plural forms card that lists the language files and texts affected; one confirmed press removes the extra `zero`, `one` or `two` form and keeps the `=N` form, changing nothing else in the files, with a backup, only where changes are allowed. Also `translate.py plural_forms <project> --preview|--apply`.
 - A running translation has a Pause button: the texts already written are kept and the run waits in its own bar with Resume and Stop, also after the editor restarts; the run bar also shows words a minute and the expected end as a clock time once there is enough to measure. Also `translate.py run <project> --pause-file <path>`: create the file to pause, run the same command again to resume.
@@ -61,11 +64,19 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Pause and Resume of a translation run are also commands, in the command palette and the Run menu beside Stop.
 - A language with only untranslated texts is no longer marked as needing attention when translation runs are off in the build.
 - A language found on disk but not in the project's languages has its Add to Project Languages button on its row, or Allow Changes while changes are not allowed, and says when the button returns during a run.
-- When Ollama is not running, every card and run bar that says so now has a Start Ollama button that starts it right there, with its progress in the same card; the "not running" line clears by itself once Ollama answers, and a language row no longer shows the same failure twice.
+- When Ollama is not running, every card and run bar that says so now has a Start Ollama button that starts it right there, with its progress in the same card; the "not running" line changes once Ollama answers, and a language row no longer shows the same failure twice. Every blocked row keeps its own button, a click that starts nothing (another run under way, or Ollama already being started) says why, and a blocked run's result card keeps its counts and Open Log.
+- Start Ollama now shows how many checks it has made while it waits, ends in a stated failure with Start Ollama when the server never answers, says when Ollama is already running or already being started instead of launching it again, and a check begun before the failed run no longer counts as proof that Ollama is back.
+- Pressing Stop while Ollama is starting, however quickly, no longer ends an Ollama server that was started.
+- Run Again for a redo that stopped part way asks only about the texts still left, with a fresh count, instead of redoing the finished ones.
+- A start from Setup's fix now waits for the server and blocks a second start until it answers or the wait ends.
+- A comparison or meaning check that fails because Ollama is not running now offers Start Ollama and Run Again; for the meaning check this includes a connection that is reset, cut off or unreachable while nothing answers, and never a server error or a busy server.
+- After Ollama comes back, no "not running" text stays beside Run Again, including after a model removal, and a closed section no longer hides the only visible fix button.
 
 ### Internal
 
 - The project check takes `--rows-locale` and reports `languages[].reasons` (project-check.v1).
+- Model runs must declare how Run Again repeats them (`TabRunRequest.repeat`), so a new run or step without that decision does not compile.
+- Starts of Ollama through the tool share one lock (`hub/engines/startguard.py`), the new `ollama_no_answer` cause covers a start that gets no answer, and check results record when the check began.
 - One shared Start Ollama handler (`extension/src/screens/ollamaStart.ts`) serves the Engines tab and every in-place button; `engines pull`, `trial` and `remove` now report the `ollama_not_running` cause so the page can offer it.
 - The `run` command takes `--pause-file`, sends the English `words` finished on its progress lines (contract C-A) and ends a pause with the new `run_paused` cause; the run service keeps paused runs in global state. The style guide no longer bans every time estimate: a running translation's measured end is allowed (6.2).
 - The markers guard lists the paused run bar's attention rule (`.run-paused`), which it reported as unknown.

@@ -21,7 +21,9 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
+from hub.engines import startguard  # noqa: E402
 from hub.l10n import Localizer  # noqa: E402
 from hub.setup import (  # noqa: E402
     FIXABLE,
@@ -34,6 +36,8 @@ from hub.setup import (  # noqa: E402
     preview,
     read_log,
 )
+from hub.setup import fixes  # noqa: E402
+from hub.setup.items import START_OLLAMA, FixRefused  # noqa: E402
 
 FIX = _hub_env.fixture_dir("setup")
 REGISTRY = json.loads((FIX / "registry.json").read_text(encoding="utf-8"))["models"]
@@ -109,6 +113,56 @@ class FixBase(unittest.TestCase):
         """apply with this test's profile and settings."""
         return apply(item_id, confirmed_by, profile=self.profile, settings=self.settings,
                      context=self.ctx(**kw))
+
+
+class StartGuardTests(FixBase):
+    """The setup fix's start takes the same lock as ``engines ollama start``."""
+
+    def test_a_start_under_way_is_not_repeated(self):
+        """While another start holds the lock nothing is spawned; afterwards the same fix spawns once."""
+        spawned: list[list[str]] = []
+        runner = type("Runner", (), {"spawn": lambda _self, argv: spawned.append(argv)})()
+        lock = self.root / "start.lock"
+        with mock.patch.object(startguard, "lock_path", lambda: lock):
+            ctx = self.ctx(command_runner=runner)
+            with startguard.starting():
+                with self.assertRaises(FixRefused):
+                    fixes._run(START_OLLAMA, {"argv": ["ollama", "serve"]}, ctx)
+            self.assertEqual(spawned, [])
+            fixes._run(START_OLLAMA, {"argv": ["ollama", "serve"]}, ctx)
+        self.assertEqual(spawned, [["ollama", "serve"]])
+
+    def test_the_lock_is_held_until_the_server_answers(self):
+        """A second start during the wait is refused; the wait reports checks made of the limit."""
+        held: list[bool] = []
+        ticks: list[tuple[int, int]] = []
+        answers = iter([False, False, True])
+        runner = type("Runner", (), {"spawn": lambda _self, argv: None})()
+
+        def up():
+            with startguard.starting() as owned:
+                held.append(not owned)
+            return next(answers)
+
+        lock = self.root / "start.lock"
+        with mock.patch.object(startguard, "lock_path", lambda: lock), mock.patch.object(fixes, "_sleep", lambda _s: None):
+            fixes._run(START_OLLAMA, {"argv": ["x"]}, self.ctx(command_runner=runner, ollama_up=up,
+                                                               start_progress=lambda d, n: ticks.append((d, n))))
+            with startguard.starting() as free:
+                self.assertTrue(free, "released once it answered")
+        self.assertEqual(held, [True, True, True])
+        self.assertEqual(ticks, [(1, 31), (2, 31)])
+
+    def test_a_server_that_never_answers_is_said(self):
+        """After the limit the fix is refused with the reason, and the lock is free again."""
+        runner = type("Runner", (), {"spawn": lambda _self, argv: None})()
+        lock = self.root / "start.lock"
+        with mock.patch.object(startguard, "lock_path", lambda: lock), mock.patch.object(fixes, "_sleep", lambda _s: None):
+            with self.assertRaises(FixRefused) as caught:
+                fixes._run(START_OLLAMA, {"argv": ["x"]}, self.ctx(command_runner=runner, ollama_up=lambda: False))
+            with startguard.starting() as free:
+                self.assertTrue(free)
+        self.assertEqual(caught.exception.reason, "setup.fix.start_no_answer")
 
 
 class PreviewTests(FixBase):

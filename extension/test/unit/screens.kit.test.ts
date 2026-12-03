@@ -869,6 +869,19 @@ describe("approval line (one click each way)", () => {
     assert.deepEqual(sent, ["s1"]);
   });
 
+  // Review fix: a cause card's start reports under its own button, and a refused click says why there.
+  it("an in-place fix draws its note and its run slot under the button", () => {
+    const { kit } = load();
+    // The token is named on the button, so the frame can drop its own copy of it (one button per card).
+    const plain = kit.fixButton({ label: "Start Ollama", token: "s1" }, { confirm: () => undefined }) as FakeElement;
+    assert.equal(plain.dataset.token, "s1");
+    const node = kit.fixButton({ label: "Start Ollama", token: "s1", note: "Nothing started.", slot: "cause" },
+      { confirm: () => undefined }) as FakeElement;
+    assert.equal(node.querySelectorAll("button").length, 1);
+    assert.match(node.textContent, /Nothing started\./);
+    assert.equal(node.querySelectorAll(".run-slot")[0].dataset.anchor, "cause");
+  });
+
   it("Allow Changes sends its token on a real click; a scripted click (isTrusted false) sends nothing", () => {
     const { kit } = load();
     const sent: string[] = [];

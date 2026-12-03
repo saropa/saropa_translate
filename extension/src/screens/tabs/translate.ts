@@ -221,8 +221,10 @@ interface Ended {
   /** The languages of the run and how many texts waited in them before it. */
   locales: string[];
   before: number;
-  /** Set once, from the first check made after the run. */
+  /** Set once, from the first check made after the run; the cause is added on each draw, not kept here. */
   view?: ResultView;
+  /** When the run ended: only an engine check begun after this can say Ollama is back. */
+  endedAt?: string;
 }
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
@@ -505,15 +507,16 @@ function engineView(ctx: TabContext, rows: LanguageRow[], result: ResultView | n
 }
 
 /**
- * The run's result card is dropped once Ollama answers again, when "Ollama is not running" was why it
- * failed: the blocked state clears itself after Start Ollama, with no dismiss needed. Only an engine
- * check newer than the run's end counts (ollamaUpSince).
+ * The result card's cause. Once Ollama answers after a run it blocked, the card says so and offers Run
+ * Again in place of Start Ollama. Worded on every draw from the checks alone: nothing waits for the count
+ * of what the run wrote, and if Ollama stops again the card offers Start Ollama again.
  */
-function dropClearedOllamaFailure(ctx: TabContext): void {
-  const ended = ctx.memory.ended as Ended | undefined;
-  if (ended?.cause?.code === "ollama_not_running" && ollamaUpSince(ctx.check("engines"), ended.enginesAt)) {
-    delete ctx.memory.ended;
+function resultCause(ctx: TabContext, ended: Ended, cause: CauseText): CauseCard {
+  if (cause.code === "ollama_not_running" && ollamaUpSince(ctx.check("engines"), ended.endedAt)) {
+    const again = ctx.runAgain?.();
+    return { line: ctx.t("Ollama is running now."), fix: ctx.t("Run it again."), ...(again ? { action: again } : {}) };
   }
+  return outcomeCard(ctx, cause);
 }
 
 /** The result card of the last run of this tab; counted from the first check made after it. */
@@ -522,15 +525,18 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   if (!ended) {
     return null;
   }
+  // Fix (review): the cached view held the cause's one-click token, which is used once, so after one click
+  // the card's Start Ollama was dead. The cause is worded again on every draw; only the counts are cached.
+  const withCause = (view: ResultView): ResultView => (ended.cause ? { ...view, cause: resultCause(ctx, ended, ended.cause) } : view);
   if (ended.view) {
-    return ended.view;
+    return withCause(ended.view);
   }
   const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null,
-    causes: causeViews(ctx, ended.refusals || []), ...(ended.cause ? { cause: outcomeCard(ctx, ended.cause) } : {}) };
+    causes: causeViews(ctx, ended.refusals || []) };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
-    return { ...base, phase: "counting", level: "checking" };
+    return withCause({ ...base, phase: "counting", level: "checking" });
   }
   const phase: ResultView["phase"] = ended.stopped ? "stopped" : ended.ok ? "finished" : "failed";
   let view: ResultView;
@@ -544,7 +550,7 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   }
   // Frozen here: later edits to the project must not change what this run reports.
   ended.view = view;
-  return view;
+  return withCause(view);
 }
 
 /** The text list differences as the screen names them. */
@@ -578,8 +584,9 @@ function unavailableReason(ctx: TabContext): TranslateState["unavailable"] {
 }
 
 /** A failed part's log and cause as the screen gets them. */
-function logView(ctx: TabContext, log: string | undefined, why?: Cause): LogView {
-  const cause = causeCard(ctx, why);
+function logView(ctx: TabContext, log: string | undefined, why: Cause | undefined, anchor: string): LogView {
+  // Each failed part has its own slot, so a Start Ollama in one part reports in that part.
+  const cause = causeCard(ctx, why, anchor);
   return { log: log || null, logRef: log ? ctx.ref(log) : null, ...(cause ? { cause } : {}) };
 }
 
@@ -636,12 +643,11 @@ export function translateState(ctx: TabContext): TranslateState {
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
-  dropClearedOllamaFailure(ctx);
   const result = currentResult(ctx, resultView(ctx, rows));
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
-    error: uncounted ? logView(ctx, log, check && !check.ok ? check.error?.cause : facts?.planCause) : null,
+    error: uncounted ? logView(ctx, log, check && !check.ok ? check.error?.cause : facts?.planCause, "cause:count") : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
     approval: approvalState(ctx),
@@ -661,9 +667,9 @@ export function translateState(ctx: TabContext): TranslateState {
     running: (ctx.memory.running as string[] | undefined) || null,
     result,
     regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
-    regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause) : null,
+    regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause, "cause:regional") : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
-    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause) : null,
+    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
     manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
     helper: helperView(ctx),
     settings: translateSettingsView(ctx),
@@ -894,7 +900,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   ctx.refresh();
   // The result card says how the run ended (resultInTab). Fix: the run bar said "The run did not
   // finish" a second time beside the card, so one failure showed two warnings.
-  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always",
+  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: "confirm", writesProject: true, log: "always",
     resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
@@ -904,7 +910,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // A refused start keeps them, since nothing ran.
     // A model that was not loaded keeps them too: the retry after the fix must run the same small batch,
     // not every text.
-    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals) {
+    // A run blocked by a stopped Ollama keeps them as well: Run Again must repeat that same batch.
+    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals
+      && outcome.cause?.code !== "ollama_not_running") {
       delete ctx.memory.runLimit;
       pickedKeys(ctx).clear();
     }
@@ -922,7 +930,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // (its summary can quote the command's raw last line).
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
-    line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, enginesAt: ctx.check("engines")?.at ?? null,
+    line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, enginesAt: ctx.check("engines")?.at ?? null, endedAt: outcome.endedAt,
     locales, before,
     // A refused load is worded from its numbers (causeViews); a stop the person asked for needs no cause.
     ...(outcome.cause && !outcome.refusals && outcome.reason !== "cancel" ? { cause: outcome.cause } : {}) };

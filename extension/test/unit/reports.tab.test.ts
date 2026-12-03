@@ -96,6 +96,17 @@ function rig(checks: Partial<Record<CheckKind, CheckResult>> = {}, outcomes: Par
 }
 
 describe("reports: view model", () => {
+  // Two failure cards on one tab: each Start Ollama needs its own run slot and token, or both report in one card.
+  it("gives each failure card its own Start Ollama slot", () => {
+    const down = (kind: CheckKind): CheckResult => ({ kind, at: AT, ok: false, data: null, lastGood: null,
+      error: { line: "The check stopped.", cause: { code: "ollama_not_running", facts: {} } } });
+    const r = rig({ project: down("project"), reports: down("reports") });
+    (r.ctx as { oneClick?: (key: string) => string }).oneClick = (key) => `tok:${key}`;
+    const view = r.view();
+    assert.deepEqual([view.release.cause?.action?.slot, view.files.cause?.action?.slot], ["cause:release", "cause:files"]);
+    assert.notEqual(view.release.cause?.action?.token, view.files.cause?.action?.token);
+  });
+
   it("lists the blockers of a release, and says ready when there are none", () => {
     const blocked = rig().view();
     assert.equal(blocked.release.state, "blocked");
