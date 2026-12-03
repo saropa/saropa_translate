@@ -1,0 +1,22 @@
+{
+  "about": "WS27 task 6: expected output of the pt, es, fr and zh rule tables (hub/variants/*_rules.json). Kept in JSON so no regional spelling sits in a .py file (US spelling gate). Expected text is unverified against a native reviewer, like the tables themselves.",
+  "cases": [
+    {"base": "pt-BR", "target": "pt-PT", "text": "Abra o arquivo do usuário", "expected": "Abra o ficheiro do utilizador"},
+    {"base": "pt-BR", "target": "pt-PT", "text": "CONTATOS e Usuárias", "expected": "CONTACTOS e Utilizadoras"},
+    {"base": "pt-BR", "target": "pt-PT", "text": "A tela do celular e o ônibus", "expected": "A tela do celular e o ônibus"},
+    {"base": "pt-BR", "target": "pt-PT", "profile": "arb", "text": "{count, plural, one{1 arquivo} other{# arquivos}} de {usuario}", "expected": "{count, plural, one{1 ficheiro} other{# ficheiros}} de {usuario}"},
+    {"base": "pt-PT", "target": "pt-BR", "text": "O telemóvel no autocarro e os factos", "expected": "O celular no ônibus e os fatos"},
+    {"base": "pt-PT", "target": "pt-BR", "text": "A equipa e o registo", "expected": "A equipe e o registro"},
+    {"base": "es-ES", "target": "es-419", "text": "Ver el vídeo en tu teléfono móvil", "expected": "Ver el video en tu teléfono celular"},
+    {"base": "es-ES", "target": "es-MX", "text": "Guardar ficheros de la aplicación móvil en el ordenador", "expected": "Guardar archivos de la aplicación móvil en el ordenador"},
+    {"base": "es-419", "target": "es-ES", "text": "Videos y archivos", "expected": "Vídeos y archivos"},
+    {"base": "es-419", "target": "es-MX", "text": "Videos y archivos", "expected": "Videos y archivos"},
+    {"base": "fr-FR", "target": "fr-CA", "text": "Envoyer l'e-mail ? Oui ! Pas de spams ; adresse : ici", "expected": "Envoyer l'e-mail? Oui! Pas de pourriels; adresse : ici"},
+    {"base": "fr-FR", "target": "fr-CA", "text": "Le week-end, faire du shopping au parking", "expected": "Le week-end, magasiner au stationnement"},
+    {"base": "fr-CA", "target": "fr-FR", "text": "Lire le courriel? Oui! Le pourriel; Tom &amp; moi", "expected": "Lire le courriel ? Oui ! Le spam ; Tom &amp; moi"},
+    {"base": "fr-CA", "target": "fr-FR", "profile": "arb", "text": "Bonjour {name}!", "expected": "Bonjour {name}!"},
+    {"base": "zh-CN", "target": "zh-TW", "text": "下載軟件並開始視頻通話或觀看視頻", "expected": "下載軟體並開始視訊通話或觀看影片"},
+    {"base": "zh-CN", "target": "zh-TW", "text": "發送信息與文件", "expected": "發送信息與文件"},
+    {"base": "zh-CN", "target": "zh-HK", "text": "默認鏈接與軟件", "expected": "預設連結與軟件"}
+  ]
+}

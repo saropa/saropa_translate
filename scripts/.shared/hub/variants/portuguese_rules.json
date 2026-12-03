@@ -1,0 +1,38 @@
+{
+  "schema": "variety-rules.v1",
+  "language": "pt",
+  "about": "Brazilian (pt-BR) <-> European (pt-PT) Portuguese word rules for WS27 regional varieties, applied by hub/variants/rules.py. Each pair is read from the project's base variety to the target, so a pt-PT base derives pt-BR with the reverse pairs. Safe means whole word, no context needed, same grammatical gender and number on both sides; anything else is on the stop list and left to the optional model pass. Kept in JSON, not .py, because the repository's US spelling gate scans .py and .md files.",
+  "native_review": "unverified: word lists not yet checked by a native reviewer (WS27 open item 1)",
+  "varieties": ["pt-BR", "pt-PT"],
+  "match": "word",
+  "pairs": [
+    {"words": {"pt-BR": "arquivo", "pt-PT": "ficheiro"}},
+    {"words": {"pt-BR": "arquivos", "pt-PT": "ficheiros"}},
+    {"words": {"pt-BR": "usuário", "pt-PT": "utilizador"}},
+    {"words": {"pt-BR": "usuários", "pt-PT": "utilizadores"}},
+    {"words": {"pt-BR": "usuária", "pt-PT": "utilizadora"}},
+    {"words": {"pt-BR": "usuárias", "pt-PT": "utilizadoras"}},
+    {"words": {"pt-BR": "contato", "pt-PT": "contacto"}},
+    {"words": {"pt-BR": "contatos", "pt-PT": "contactos"}},
+    {"words": {"pt-BR": "fato", "pt-PT": "facto"}},
+    {"words": {"pt-BR": "fatos", "pt-PT": "factos"}},
+    {"words": {"pt-BR": "registro", "pt-PT": "registo"}},
+    {"words": {"pt-BR": "registros", "pt-PT": "registos"}},
+    {"words": {"pt-BR": "equipe", "pt-PT": "equipa"}},
+    {"words": {"pt-BR": "equipes", "pt-PT": "equipas"}},
+    {"words": {"pt-BR": "ônibus", "pt-PT": "autocarro"}, "only_from": ["pt-PT"]},
+    {"words": {"pt-BR": "ônibus", "pt-PT": "autocarros"}, "only_from": ["pt-PT"]},
+    {"words": {"pt-BR": "celular", "pt-PT": "telemóvel"}, "only_from": ["pt-PT"]},
+    {"words": {"pt-BR": "celulares", "pt-PT": "telemóveis"}, "only_from": ["pt-PT"]}
+  ],
+  "stoplist": {
+    "tela": "pt-BR 'a tela' is feminine, pt-PT 'o ecrã' is masculine: the article would be wrong; 'tela' is also a painter's canvas",
+    "telas": "plural of 'tela', same gender problem",
+    "ecrã": "reverse of 'tela': 'o ecrã' -> 'a tela' changes the article",
+    "ecrãs": "plural of 'ecrã', same gender problem",
+    "ônibus": "pt-BR 'ônibus' is singular and plural, so pt-BR -> pt-PT cannot tell 'autocarro' from 'autocarros' (pt-PT -> pt-BR only)",
+    "celular": "pt-BR 'celular' is also the adjective 'cellular' (rede celular): pt-PT -> pt-BR only",
+    "celulares": "plural of 'celular', same adjective problem"
+  },
+  "protected_phrases": []
+}

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,10 +20,13 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+from hub.locale_tags import is_traditional_chinese  # noqa: E402
 from hub.variants import english  # noqa: E402
 from hub.variants import rules  # noqa: E402
+from hub.variants import varieties  # noqa: E402
 
 NNBSP = " "
+CASES = json.loads((_hub_env.fixture_dir("variants") / "variety_cases.json").read_text(encoding="utf-8"))["cases"]
 
 
 def _set(*pairs, tag="xx-AA", **kw):
@@ -159,6 +163,77 @@ class ApplyTests(unittest.TestCase):
             for row in rs.rows:
                 once = rules.apply_text(f"A {row.source} and {row.target}.", rs)
                 self.assertEqual(rules.apply_text(once, rs), once, f"{tag}: {row.source}")
+
+
+class LanguageTableTests(unittest.TestCase):
+    """The pt, es, fr and zh rule files (WS27 task 6)."""
+
+    def test_every_file_loads_and_is_marked_unverified(self):
+        """Each language file loads with every direction guarded and states it is unreviewed."""
+        for code, name in rules.RULE_FILES.items():
+            with self.subTest(language=code):
+                loaded = rules.load_language_rules(code)
+                self.assertEqual(loaded.language, code)
+                data = json.loads((Path(rules.__file__).with_name(name)).read_text(encoding="utf-8"))
+                self.assertTrue(data["native_review"].startswith("unverified"))
+
+    def test_varieties_match_the_defaults_table(self):
+        """Every tag a rule file knows is a variety of varieties.json, and covers the language's list."""
+        for code in rules.RULE_FILES:
+            with self.subTest(language=code):
+                self.assertEqual(set(rules.load_language_rules(code).varieties),
+                                 set(varieties.language(code).varieties))
+
+    def test_expected_cases(self):
+        """Fixture cases: forward and reverse directions, stop list, spans, punctuation, vocabulary."""
+        for case in CASES:
+            with self.subTest(base=case["base"], target=case["target"], text=case["text"]):
+                rs = rules.rule_set_for(case["base"], case["target"])
+                got = rules.apply_rules(case["text"], case["target"], rs, profile=case.get("profile", "generic"))
+                self.assertEqual(got, case["expected"])
+
+    def test_idempotent_for_every_row_of_every_table(self):
+        """apply(apply(x)) == apply(x) for each row of each direction of each file."""
+        for code in rules.RULE_FILES:
+            for rs in rules.load_language_rules(code).all_rule_sets():
+                for row in rs.rows:
+                    once = rules.apply_text(f"x {row.source} y {row.target} z.", rs)
+                    self.assertEqual(rules.apply_text(once, rs), once, f"{rs.tag}: {row.source!r}")
+
+    def test_chinese_is_vocabulary_only(self):
+        """zh has no base pairs, rows only for Traditional tags, and none for zh-CN (D1)."""
+        zh = rules.load_language_rules("zh")
+        self.assertEqual(zh.pairs, ())
+        for rs in zh.all_rule_sets():
+            # Rows exist only where the target is written in Traditional characters.
+            if not is_traditional_chinese(rs.tag):
+                self.assertEqual(rs.rows, (), rs.tag)
+        self.assertTrue(rules.rule_set_for("zh-CN", "zh-TW").rows)
+
+    def test_casing_and_cross_language(self):
+        """Tags fold (pt_pt), unknown pairs and cross-language pairs are refused."""
+        self.assertEqual(rules.rule_set_for("pt_br", "PT-pt").tag, "pt-PT")
+        with self.assertRaises(ValueError):
+            rules.rule_set_for("pt-BR", "es-ES")
+        with self.assertRaises(ValueError):
+            rules.rule_set_for("pt-BR", "pt-AO")
+
+    def test_broken_file_refused(self):
+        """A wrong schema, a foreign variety, a stop-listed row and an unreadable file all raise RulesError."""
+        good = {"schema": rules.SCHEMA, "language": "pt", "native_review": "unverified",
+                "varieties": ["pt-BR", "pt-PT"], "pairs": [{"words": {"pt-BR": "alpha", "pt-PT": "beta"}}]}
+        rules.parse_language_rules(good, "pt")
+        for bad in ({**good, "schema": "x"}, {**good, "varieties": ["pt-BR", "es-ES"]},
+                    {**good, "stoplist": {"alpha": "ambiguous"}}, {**good, "native_review": None}):
+            with self.assertRaises(rules.RulesError):
+                rules.parse_language_rules(bad, "pt")
+        with self.assertRaises(rules.RulesError):
+            rules.parse_language_rules(good, "es")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rules.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(rules.RulesError):
+                rules.load_language_rules("pt", path)
 
 
 if __name__ == "__main__":

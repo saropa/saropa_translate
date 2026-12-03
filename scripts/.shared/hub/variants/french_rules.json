@@ -1,0 +1,33 @@
+{
+  "schema": "variety-rules.v1",
+  "language": "fr",
+  "about": "France (fr-FR) <-> Canadian (fr-CA) French word and punctuation-spacing rules for WS27 regional varieties, applied by hub/variants/rules.py. Each pair is read from the project's base variety to the target. Safe means whole word, no context needed, same grammatical gender and number on both sides; anything else is on the stop list and left to the optional model pass. Punctuation: France writes a narrow no-break space (U+202F) before ; ! and ?, Canada writes none; both write a space before the colon, so the colon row changes nothing. Kept in JSON, not .py, because the repository's US spelling gate scans .py and .md files.",
+  "native_review": "unverified: word lists and spacing not yet checked by a native reviewer (WS27 open item 1)",
+  "varieties": ["fr-FR", "fr-CA"],
+  "match": "word",
+  "pairs": [
+    {"words": {"fr-FR": "spam", "fr-CA": "pourriel"}},
+    {"words": {"fr-FR": "spams", "fr-CA": "pourriels"}},
+    {"words": {"fr-FR": "chatter", "fr-CA": "clavarder"}},
+    {"words": {"fr-FR": "faire du shopping", "fr-CA": "magasiner"}},
+    {"words": {"fr-FR": "parking", "fr-CA": "stationnement"}},
+    {"words": {"fr-FR": "parkings", "fr-CA": "stationnements"}}
+  ],
+  "punctuation": [
+    {"mark": ";", "space": {"fr-FR": " ", "fr-CA": ""}},
+    {"mark": "!", "space": {"fr-FR": " ", "fr-CA": ""}},
+    {"mark": "?", "space": {"fr-FR": " ", "fr-CA": ""}},
+    {"mark": ":", "space": {"fr-FR": " ", "fr-CA": " "}}
+  ],
+  "stoplist": {
+    "week-end": "fr-FR 'le week-end' is masculine, fr-CA 'la fin de semaine' is feminine: the article would be wrong",
+    "week-ends": "plural of 'week-end', same gender problem",
+    "e-mail": "starts with a vowel, 'courriel' does not: l'e-mail -> l'courriel would break the article elision; left to the model pass",
+    "e-mails": "plural of 'e-mail'; d'e-mails has the same elision problem",
+    "email": "same elision problem as 'e-mail'",
+    "courriel": "reverse of 'e-mail': le courriel -> le e-mail breaks the elision",
+    "mail": "also a shopping mall or a promenade",
+    "mails": "plural of 'mail', same ambiguity"
+  },
+  "protected_phrases": []
+}
