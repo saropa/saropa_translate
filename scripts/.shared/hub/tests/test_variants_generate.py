@@ -610,6 +610,30 @@ class VarietyTests(unittest.TestCase):
         raw = wp.make_project(self.tmp / "r", PT_ENGLISH, {"pt-PT": {}})
         self.assertEqual(generate.plan_varieties(_configure(raw)).locales, ())
 
+    def test_coverage_counts_only_differences_as_covered(self):
+        """Task 11 (Design 11): a text missing from an only-differences region file is not missing there."""
+        from hub.adapters import get as get_adapter  # noqa: PLC0415
+        from hub.audit.run import audit_project  # noqa: PLC0415
+        from hub.health.catalogs import evaluate  # noqa: PLC0415
+
+        def counts(project):
+            """(pt-PT missing per the audit, pt missing, base_covered per the project check)."""
+            rows = {r["locale"]: r for r in audit_project(project.root, project.config)["locales"]}
+            res = project.config.resources[0]
+            adapter = get_adapter(res.adapter)
+            refs = adapter.discover(project.root, res.cfg)
+            source = next(r for r in refs if r.is_source)
+            region = next(r for r in refs if r.locale == "pt-PT")
+            judged = evaluate(project.config, res, region, adapter.read(project.root, region, source))
+            return rows["pt-PT"]["missing"], rows["pt"]["missing"], judged["base_covered"], len(judged["missing"])
+
+        # Full file (default): every text the region file lacks is missing.
+        self.assertEqual(counts(self.project), (4, 2, 0, 4))
+        # Only differences: none missing on pt-PT; the bare tag keeps its own two gaps.
+        self.assertEqual(counts(_configure(self.project, fallback="base")), (0, 2, 4, 0))
+        # Inactive (no explicit base): today's counts, whatever the fallback says.
+        self.assertEqual(counts(_configure(self.project, base=None, fallback="base")), (4, 2, 0, 4))
+
     def test_cli_writes_varieties(self):
         """``variants`` on an approved project derives pt-PT and reports the variety counts."""
         configure(locale="en")
