@@ -25,6 +25,7 @@ import functools
 from collections.abc import Sequence
 
 from hub.spans import Parsed, SpanParseError, parse
+from hub.spans.profiles import FLUTTER_PROFILES as _FLUTTER_PROFILES
 
 from . import format as _format
 from . import icu as _icu
@@ -115,6 +116,9 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
         # ICU frames exist only in ICU profiles; elsewhere braces are tokens.
         icu_compare = _icu.compare_blocks if "icu" in _profile_kinds(ctx.profile) else None
         hard += _parity.compare_level(en_parsed.items, tr_parsed.items, ctx, (), icu_compare)
+    # Judged on the value alone: the overlap loses text whatever the English holds.
+    if tr_parsed is not None and ctx.profile in _FLUTTER_PROFILES:
+        hard += _icu.selector_overlaps(tr_parsed)
     hard += _residue.check(english, value)
     hard += _leaks.check(english, value)
     # Translatable text only, so protected spans never count as script evidence.

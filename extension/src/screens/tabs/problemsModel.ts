@@ -322,6 +322,20 @@ export function allowKindOf(p: Pick<Problem, "kind" | "severity" | "checks">): A
   return null;
 }
 
+/** The validator check whose fix is a hand edit at one place in the language file. */
+const OVERLAP_CHECK = "icu.selector_overlap";
+
+/**
+ * The places a row can open: for a Flutter plural overlap first the language file at the key's line
+ * (the thing to edit), then the code that reads the text.
+ */
+function placesOf(p: Problem): { file: string; line: number }[] {
+  const code = p.where || [];
+  // An older check has no line; then only the code places are known.
+  const own = (p.checks || []).includes(OVERLAP_CHECK) && p.file && p.line ? [{ file: p.file, line: p.line }] : [];
+  return [...own, ...code].slice(0, MAX_WHERE);
+}
+
 /** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
 export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
   const actions: RowAction[] = [];
@@ -351,7 +365,7 @@ export function problemActions(p: Problem, repair: Repair | null, dev: boolean):
   if (p.severity !== "missing") {
     actions.push("remove");
   }
-  if (p.where.length) {
+  if (placesOf(p).length) {
     actions.push("where");
   }
   // Check Meaning runs a model, so it is a developer function only (plan 7.5).
@@ -375,7 +389,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
-      where: (p.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
+      where: placesOf(p).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
       repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
         needsReview: !!repair.needs_review } : null,
       dynamic: false,

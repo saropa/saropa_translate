@@ -26,6 +26,7 @@
   "pluralPreview.problem.forms_missing": "Forms this language needs are missing.",
   "pluralPreview.problem.extra_form": "A form is there that this language never uses.",
   "pluralPreview.problem.number": "A form drops or adds the number.",
+  "pluralPreview.problem.same_form": "Two forms are the same one in Flutter. Edit the text and delete the zero, one or two form that repeats =0, =1 or =2.",
   "pluralPreview.problem.structure": "The plural layout differs from the English.",
   "pluralPreview.problem.placeholders": "Placeholders or markup differ from the English.",
   "pluralPreview.problem.kept_word": "A name that stays in English was changed.",

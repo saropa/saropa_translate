@@ -36,6 +36,9 @@ _BASE = frozenset(SPAN_KINDS) - _ICU_KINDS - {"markup_open", "markup_close"}
 # ICU with apostrophe quoting off: contacts generates its ARB code with
 # use-escaping off (plan 3.2, last row), so an apostrophe is plain text.
 _ARB = _BASE | {"icu", "icu_pound"}
+# Profiles whose plurals Flutter gen-l10n compiles, where "=1" and "one" (and the
+# 0 and 2 pairs) are one branch. Other ICU formats keep them apart.
+FLUTTER_PROFILES = frozenset({"arb", "arb_escaped"})
 
 
 @dataclass(frozen=True)

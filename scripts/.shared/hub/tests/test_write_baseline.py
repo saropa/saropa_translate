@@ -160,7 +160,8 @@ class CheckCliTests(_Base):
         staged = {rel: wp.dump({"a": "Öffnen", "b": "Speichern", "c": "Schließen"})}
         code, out = self.run_check("--staged", git=FakeIndex(self.root, staged))
         self.assertEqual(code, check_cli.EXIT_FINDINGS)
-        self.assertIn(f"{rel} c [de] parity.count", out)
+        # The line of key "c" is named with the file.
+        self.assertIn(f"{rel}:4 c [de] parity.count", out)
         clean = {rel: wp.dump({"a": "Öffnen", "b": "Speichern", "c": "{0} schließen"})}
         self.assertEqual(self.run_check("--staged", git=FakeIndex(self.root, clean))[0], check_cli.EXIT_OK)
 
