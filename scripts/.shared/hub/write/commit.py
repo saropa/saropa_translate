@@ -66,6 +66,8 @@ LEVEL_REFUSED = "level_refused"
 PROTECTED_FOLDER = "protected_folder"
 # WS27: a variety value was worked out from a base text that is no longer the base file's text.
 BASE_CHANGED = "base_changed"
+# WS27: the value on disk is no longer the one the caller planned against.
+CHANGED_SINCE_PLAN = "changed_since_plan"
 # WS27 variety writers (Design 5): rule-made values and full-file base copies, plus the adapt tier.
 ENGINE_VARIETY_RULES = "variety_rules"
 ENGINE_BASE_COPY = "variety_base_copy"
@@ -283,7 +285,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                  create_missing: bool = False, removal: str = REMOVAL_CLEAR,
                  carry: Mapping | None = None, revalidate: bool = False,
                  base_text: str | None = None, rule_rows: Sequence[str] = (),
-                 rule_set_hash: str | None = None) -> CommitResult:
+                 rule_set_hash: str | None = None, expect_previous: object = None,
+                 check_previous: bool = False) -> CommitResult:
     """Validate and write one catalog value, or raise RefusedWrite (C6).
 
     *create_missing* (translation runs only) lets the first value that passes
@@ -323,6 +326,10 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     * a variety writer never touches a formerly approved value.
 
     *rule_rows* and *rule_set_hash* are the rule-layer stamps of the value.
+    With *check_previous*, the value on disk must still be *expect_previous*
+    (what the caller planned against), else ``changed_since_plan``: a text
+    edited by hand between a plan and its write is never overwritten or
+    pruned by a decision made about the old text.
     """
     # A removal kind the write path does not know would silently become a clear.
     if removal not in REMOVALS:
@@ -347,6 +354,10 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     known_bad = KnownBadStore.for_project(project.root)
     levels = _level_store(run, project)
     previous = entry.value
+    # A plan-then-write caller (WS27 variants) decided about the text it read; a different text now
+    # means someone changed it meanwhile, and that text was never judged.
+    if check_previous and previous != expect_previous:
+        raise RefusedWrite(f"{key} [{locale}] changed since it was planned", reasons=[CHANGED_SINCE_PLAN])
     # C12 open point 11: a value the hub never recorded counts as translated.
     initial = "translated" if previous is not None else "missing"
     level = levels.level(sid, initial)

@@ -578,7 +578,16 @@ def _plan_region(ctx: _Ctx, plan: VarietyPlan) -> None:
                 _plan_key(ctx, plan, ref, entry, base_values.get(entry.key), rule_set, pairs, version)
 
 
-def _base_wait(ctx: _Ctx, key: str, found: tuple[str | None, str] | None) -> str | None:
+def _known_english(store: LevelStore, sid: StringId) -> str | None:
+    """Newest English hash a level record holds for *sid* (as ``commit._known_source`` reads it), or None."""
+    for rec in reversed(store.history(sid)):
+        # Records without a source hash (block, queue, WS27 rows) say nothing about the English.
+        if rec.get("source_hash_after"):
+            return rec["source_hash_after"]
+    return None
+
+
+def _base_wait(ctx: _Ctx, key: str, english: str, found: tuple[str | None, str] | None) -> str | None:
     """Why *key*'s base value is not a source, or None when it is current (Design 3)."""
     # No bare file or no value: Translate makes the base first.
     if found is None or found[0] is None:
@@ -587,6 +596,11 @@ def _base_wait(ctx: _Ctx, key: str, found: tuple[str | None, str] | None) -> str
     sid = StringId(path, key, ctx.bare)
     # Missing, failed, outdated or blocked: not a source until Translate (or the owner) settles it.
     if ctx.store.level(sid, "translated") not in _CURRENT_BASE_LEVELS:
+        return WAIT_BASE_NOT_TRANSLATED
+    known = _known_english(ctx.store, sid)
+    # The base was written for another English and no scan has outdated it yet: deriving from it
+    # would stamp an old translation with the new English hash, hiding it from levels detect.
+    if known is not None and known != value_hash(english):
         return WAIT_BASE_NOT_TRANSLATED
     rec = ctx.latest(ctx.bare).get((path, key))
     stamped = rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
@@ -651,7 +665,7 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
         return
     rec = ctx.latest(ref.locale).get((ref.path, entry.key))
     origin = _origin(ctx, sid, current, level, rec) if current is not None else None
-    waiting = _base_wait(ctx, entry.key, found)
+    waiting = _base_wait(ctx, entry.key, entry.english, found)
     if waiting is not None:
         # The variety value is left exactly as it is until the base is current again.
         plan.waiting[waiting] = plan.waiting.get(waiting, 0) + 1
@@ -774,13 +788,17 @@ def _apply_one(project: ProjectRef, item: VarietyItem, run_id: str, store: Level
         return
     provenance = variety_provenance(item.engine, item.prompt_version)
     if item.action == ACTION_REMOVE:
+        # check_previous: the prune was decided about the planned text; a hand edit since is kept.
         done = commit_value(project, item.ref, item.key, item.locale, None, provenance, run_id=run_id,
-                            removal=REMOVAL_PRUNE, base_text=item.base_text)
+                            removal=REMOVAL_PRUNE, base_text=item.base_text, expect_previous=item.previous,
+                            check_previous=True)
         result.removed += int(done.changed)
         return
+    # check_previous: the write was decided about the planned text (often none); a hand edit since is kept.
     done = commit_value(project, item.ref, item.key, item.locale, item.value, provenance, run_id=run_id,
                         base_text=item.base_text, rule_rows=item.rule_rows, rule_set_hash=item.rule_set_hash,
-                        revalidate=item.action == ACTION_REVALIDATE)
+                        revalidate=item.action == ACTION_REVALIDATE, expect_previous=item.previous,
+                        check_previous=True)
     if item.action == ACTION_REVALIDATE:
         result.revalidated += 1
     else:
