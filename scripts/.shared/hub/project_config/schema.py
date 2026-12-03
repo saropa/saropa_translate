@@ -23,7 +23,12 @@ Fields (``schema`` and ``resources`` are required)::
      "language_names": {"pt": "Brazilian Portuguese"},      # optional
      "english_variants": {"keep_us_keys": ["brand_*"],      # optional (WS24)
                           "protected_phrases": ["Labor Day"],
-                          "enabled": true}}
+                          "enabled": true},
+     "varieties": {"pt": {"base": "pt-BR",            # optional (WS27), per language
+                          "adapt": false, "enabled": true,
+                          "keep_base_keys": ["brand_*"], "protected_phrases": [],
+                          "written_in": "pt-BR"}}}
+    A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
 
 Why the rules:
 
@@ -49,8 +54,22 @@ Why the rules:
   is enough to get it from rules. ``keep_us_keys`` are key patterns that
   stay US (proper nouns), ``protected_phrases`` are names no rule may
   respell, and ``enabled: false`` hands those locales back to the engines.
-* Resource keys besides ``name``, ``adapter``, ``locales`` and ``profile``
-  go to the adapter as they are; the adapter (contract C4) validates them.
+* ``varieties`` (WS27) sets, per language with regional varieties
+  (``hub/variants/varieties.json``), the ``base`` variety the bare tag is
+  written in (default from that file; only varieties in the bare tag's own
+  script), ``adapt`` (model pass, off by default), ``enabled`` (false hands
+  the language's region tags back to the engines), ``keep_base_keys``,
+  ``protected_phrases`` and ``written_in`` (the variety of bare values
+  written before WS27; not for ``en``). ``varieties.en`` is the same
+  setting as ``english_variants`` (``keep_base_keys`` is ``keep_us_keys``),
+  so writing both is refused. A bare tag whose ``file_tags`` entry names a
+  region fixes that language's base by its file name.
+* A resource's ``variety_fallback`` says how its region files are filled:
+  ``full`` (every text) or ``base`` (only texts that differ; the app falls
+  back to the base language). Absent means the adapter's default, ``full``.
+* Resource keys besides ``name``, ``adapter``, ``locales``, ``profile`` and
+  ``variety_fallback`` go to the adapter as they are; the adapter (contract
+  C4) validates them.
 """
 from __future__ import annotations
 
@@ -64,6 +83,7 @@ from pathlib import Path
 from hub import adapters
 from hub.project_config._io import JsonFileError, read_object
 from hub.spans.profiles import PROFILES as _SPAN_PROFILES
+from hub.variants import varieties as _varieties
 
 SCHEMA = "project-config.v1"
 CONFIG_DIR = ".saropa-translate"
@@ -71,9 +91,11 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only")
+              "english_only", "varieties")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
+# Keys of one language's ``varieties`` object (WS27); others are refused as typos.
+VARIETY_KEYS = ("base", "adapt", "enabled", "keep_base_keys", "protected_phrases", "written_in")
 # Keys the hub plan names for later phases (sections 8.3 and 11): accepted
 # and kept in ``extra`` without checks, so a config written for a later
 # phase still loads now.
@@ -82,7 +104,8 @@ RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "
 # Keys of one entry of the list form of ``register``; others are refused as typos.
 REGISTER_RULE_KEYS = ("value", "locales", "key", "resource")
 # Resource keys WS07 reads itself; the rest belong to the adapter.
-RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
+# ``variety_fallback`` (WS27) is the hub's, not the adapter's, so it is kept out of ``cfg``.
+RESOURCE_KEYS = ("name", "adapter", "locales", "profile", "variety_fallback")
 # The languages a screen offers to add (``projconf show``: ``available``), tag to
 # English name. Here so a person picks from a list and never types a tag. The
 # prompt has its own table (``hub.prompts.languages``): it names scripts for a
@@ -138,6 +161,8 @@ class Resource:
     locales: tuple[str, ...]
     cfg: Mapping
     profile: str | None = None
+    # WS27: "full" or "base"; None means the adapter's default (hub.variants.varieties.variety_fallback).
+    variety_fallback: str | None = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +254,27 @@ class EnglishVariants:
 
 
 @dataclass(frozen=True)
+class VarietySettings:
+    """One language's ``varieties`` block (WS27), as written; absent values mean the default.
+
+    ``base`` is the canonical variety tag (``pt-BR``) or None for the
+    default; ``written_in`` likewise (None: detected, Design 6b).
+    """
+
+    language: str
+    base: str | None = None
+    adapt: bool = False
+    enabled: bool = True
+    keep_base_keys: tuple[str, ...] = ()
+    protected_phrases: tuple[str, ...] = ()
+    written_in: str | None = None
+
+    def keeps_base(self, key: str) -> bool:
+        """True when *key* matches a ``keep_base_keys`` pattern (the text never differs from the base)."""
+        return any(fnmatch.fnmatchcase(key, p) for p in self.keep_base_keys)
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     """A validated project config."""
 
@@ -246,6 +292,9 @@ class ProjectConfig:
     language_names: Mapping[str, str] = field(default_factory=dict)
     # Same entry shape and scoping as identical_allowed (key pattern, resource, locales).
     english_only: tuple[IdenticalAllowed, ...] = ()
+    # WS27: the ``varieties`` blocks the project wrote, by lower-case language code. Languages
+    # without a block use the defaults (hub.variants.varieties).
+    varieties: Mapping[str, VarietySettings] = field(default_factory=dict)
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -338,6 +387,14 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
         problems.append("register: must be non-empty text or a list of rules")
     names = _language_names(data.get("language_names", {}), problems)
     variants = _english_variants(data.get("english_variants", {}), problems)
+    variety_blocks = _varieties_block(data.get("varieties", {}), resources, problems)
+    english = variety_blocks.get(_varieties.ENGLISH)
+    if english is not None:
+        # varieties.en and english_variants are one setting written two ways; both would conflict.
+        if "english_variants" in data:
+            problems.append("varieties.en: english_variants is also set; keep one of them")
+        # Read as the WS24 setting, so every English-variant reader keeps working unchanged.
+        variants = EnglishVariants(english.keep_base_keys, english.protected_phrases, english.enabled)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -345,7 +402,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          parity_exceptions=tuple(parity), identical_allowed=tuple(identical),
                          dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants,
                          register_rules=tuple(rules), language_names=names,
-                         english_only=tuple(english_only))
+                         english_only=tuple(english_only), varieties=variety_blocks)
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -411,12 +468,19 @@ def _resources(raw: object, project_locales: list[str], problems: list[str]) -> 
         profile = item.get("profile")
         if profile is not None and profile not in _SPAN_PROFILES:
             problems.append(f"{where}.profile: {profile!r} is not a span profile")
+        fallback = item.get("variety_fallback")
+        # WS27 Design 7: only the two fill modes exist; a typo must not silently become "full".
+        if fallback is not None and fallback not in _varieties.FALLBACKS:
+            problems.append(f"{where}.variety_fallback: must be one of {', '.join(_varieties.FALLBACKS)}, "
+                            f"got {fallback!r}")
+            fallback = None
         # Only a fully valid resource is kept, so later checks see real names.
         if name is None or adapter not in adapters.NAMES:
             continue
         cfg = {k: v for k, v in item.items() if k not in RESOURCE_KEYS}
         cfg["locales"] = list(locales)
-        out.append(Resource(name=name, adapter=adapter, locales=tuple(locales), cfg=cfg, profile=profile))
+        out.append(Resource(name=name, adapter=adapter, locales=tuple(locales), cfg=cfg, profile=profile,
+                            variety_fallback=fallback))
     return out
 
 
@@ -579,3 +643,116 @@ def _english_variants(raw: object, problems: list[str]) -> EnglishVariants:
         problems.append(f"{where}.enabled: must be true or false")
         enabled = True
     return EnglishVariants(tuple(keep), tuple(phrases), enabled)
+
+
+def _varieties_block(raw: object, resources: list[Resource], problems: list[str]) -> dict[str, VarietySettings]:
+    """The optional ``varieties`` object (WS27) checked against Design 1; problems are appended, never raised."""
+    where = "varieties"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object of language code to settings")
+        return {}
+    # Bases fixed by file names, and two resources disagreeing on one (Design 1).
+    fixed, conflicts = _varieties.file_tag_bases(resources)
+    problems.extend(conflicts)
+    out: dict[str, VarietySettings] = {}
+    for code, block in raw.items():
+        row = _varieties.language(code) if isinstance(code, str) else None
+        # Only languages with known varieties can be configured; a typo (pr) must not pass silently.
+        if row is None:
+            known = ", ".join(sorted(_varieties.table()))
+            problems.append(f"{where}.{code}: not a language with regional varieties; one of {known}")
+            continue
+        here = f"{where}.{code}"
+        if not isinstance(block, dict):
+            problems.append(f"{here}: must be an object")
+            continue
+        for key in block:
+            # A typo (keep_base_key) would silently drop a setting.
+            if key not in VARIETY_KEYS:
+                problems.append(f"{here}.{key}: unknown key; one of {', '.join(VARIETY_KEYS)}")
+        base = _variety_base(block, row, fixed, resources, here, problems)
+        written_in = _variety_written_in(block, row, here, problems)
+        adapt = _flag(block, "adapt", False, here, problems)
+        enabled = _flag(block, "enabled", True, here, problems)
+        keep = _text_list(block.get("keep_base_keys", []), f"{here}.keep_base_keys", problems)
+        phrases = _text_list(block.get("protected_phrases", []), f"{here}.protected_phrases", problems)
+        out[row.code] = VarietySettings(row.code, base, adapt, enabled, tuple(keep), tuple(phrases), written_in)
+    # A file-name base needs no block, but it must still be a base the language allows.
+    for code, (variety, res_name) in fixed.items():
+        row = _varieties.language(code)
+        if row is not None and variety not in row.allowed_bases():
+            problems.append(f"resources.{res_name}.file_tags.{code}: names {variety}, which cannot be "
+                            f"{code}'s base; one of {', '.join(row.allowed_bases())}")
+    _check_listed_beside_file_base(fixed, resources, problems)
+    return out
+
+
+def _variety_base(block: dict, row, fixed: dict, resources: list[Resource], here: str,
+                  problems: list[str]) -> str | None:
+    """The ``base`` of one block, canonical, or None for the default; problems name the fix."""
+    raw = block.get("base")
+    if raw is None:
+        return None
+    canonical = row.canonical(raw) if isinstance(raw, str) else None
+    allowed = row.allowed_bases()
+    # Only a known variety in the bare tag's own script (zh: zh-CN only; Design 1).
+    if canonical is None or canonical not in allowed:
+        problems.append(f"{here}.base: {raw!r} is not a base variety of {row.code}; one of {', '.join(allowed)}")
+        return None
+    # English's base is its source, US English (WS24); another base would need a new source.
+    if row.code == _varieties.ENGLISH and canonical != row.default_base:
+        problems.append(f"{here}.base: English's base is its source {row.default_base}")
+        return None
+    on_disk = fixed.get(row.code)
+    # A file named for a region already says which variety the bare catalog is.
+    if on_disk and on_disk[0] != canonical:
+        problems.append(f"{here}.base: {canonical}, but the {row.code} file of resource {on_disk[1]!r} is named "
+                        f"for {on_disk[0]}; set base to {on_disk[0]} or rename the file")
+        return None
+    return canonical
+
+
+def _variety_written_in(block: dict, row, here: str, problems: list[str]) -> str | None:
+    """The ``written_in`` of one block, canonical, or None (detected, Design 6b)."""
+    raw = block.get("written_in")
+    if raw is None:
+        return None
+    # English's bare catalog is the source itself: there is nothing written before WS27 to describe.
+    if row.code == _varieties.ENGLISH:
+        problems.append(f"{here}.written_in: not used for en (English is the source)")
+        return None
+    canonical = row.canonical(raw) if isinstance(raw, str) else None
+    # Any known variety, in either script: old values may be in another script (Design 6b, zh-TW).
+    if canonical is None:
+        problems.append(f"{here}.written_in: {raw!r} is not a variety of {row.code}; "
+                        f"one of {', '.join(row.varieties)}")
+    return canonical
+
+
+def _flag(block: dict, key: str, default: bool, here: str, problems: list[str]) -> bool:
+    """A true/false value of one block; a string "false" would read as true, so it is refused."""
+    value = block.get(key, default)
+    if not isinstance(value, bool):
+        problems.append(f"{here}.{key}: must be true or false")
+        return default
+    return value
+
+
+def _check_listed_beside_file_base(fixed: dict, resources: list[Resource], problems: list[str]) -> None:
+    """Refuse a region tag listed in a resource whose bare file already carries that region's name.
+
+    ``locale_list`` refuses two tags on one file only when their file tags
+    fold equal by case, so ``pt`` written to ``pt_BR`` and ``pt-BR`` written
+    to ``pt-BR`` would be two files holding one variety (Design 1).
+    """
+    for code, (variety, _res_name) in fixed.items():
+        for res in resources:
+            tags = res.cfg.get("file_tags") or {}
+            # Only the resources whose own bare file is named for the region.
+            if not isinstance(tags, Mapping) or not any(_fold(t) == code and _fold(str(tags.get(t, ""))) == _fold(variety)
+                                                        for t in res.locales):
+                continue
+            clash = next((t for t in res.locales if _fold(t) == _fold(variety)), None)
+            if clash:
+                problems.append(f"resources.{res.name}.locales: {clash} is listed beside {code}, whose file is "
+                                f"already named for {variety}; remove {clash}")

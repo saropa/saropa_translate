@@ -1,0 +1,11 @@
+{
+  "schema": "varieties.v1",
+  "about": "WS27 regional varieties: per language, the default base variety the bare tag is written in, and every variety the hub knows. Read by hub/variants/varieties.py; the one place these defaults live.",
+  "languages": {
+    "en": {"default_base": "en-US", "varieties": ["en-US", "en-GB", "en-AU", "en-NZ", "en-IE", "en-CA"]},
+    "es": {"default_base": "es-ES", "varieties": ["es-ES", "es-419", "es-MX"]},
+    "fr": {"default_base": "fr-FR", "varieties": ["fr-FR", "fr-CA"]},
+    "pt": {"default_base": "pt-BR", "varieties": ["pt-BR", "pt-PT"]},
+    "zh": {"default_base": "zh-CN", "varieties": ["zh-CN", "zh-TW", "zh-HK"]}
+  }
+}

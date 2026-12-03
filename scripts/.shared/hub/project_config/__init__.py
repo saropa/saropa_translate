@@ -19,12 +19,14 @@ from .schema import (
     ParityException,
     ProjectConfig,
     Resource,
+    VarietySettings,
     config_path,
     load,
     parse,
 )
 
+# VarietySettings (WS27) is exported beside EnglishVariants: callers read one language's block.
 __all__ = [
     "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "EnglishVariants", "IdenticalAllowed", "ParityException",
-    "ProjectConfig", "Resource", "config_path", "load", "parse",
+    "ProjectConfig", "Resource", "VarietySettings", "config_path", "load", "parse",
 ]
