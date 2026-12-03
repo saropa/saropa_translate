@@ -5,22 +5,21 @@ project's ``english_spelling_rules.py`` at the owner's request. They live in
 JSON, not in this file, because the repository's US spelling gate scans
 ``.py`` and ``.md`` files and the tables are regional spellings by design.
 
-How a value is respelled:
+How a value is respelled: the word maps below become one rule set per
+locale (``hub.variants.rules.build_rule_set``), and the language-neutral
+engine in ``rules.py`` (WS27 task 5) applies it. That engine parses the
+value with the hub's one placeholder parser (``hub.spans``, contract C1),
+edits only the translatable runs (ICU branch bodies branch by branch) and
+keeps every span byte for byte. What stays English-specific here:
 
-* The value is parsed with the hub's one placeholder parser (``hub.spans``,
-  contract C1) under the resource's profile. Only the translatable runs are
-  respelled; every span (placeholders, ICU frames and selectors, URLs,
-  e-mail addresses, markup, do-not-translate terms) is kept byte for byte.
-  ICU branch bodies are respelled branch by branch and put back with
-  ``render_icu``, so the frame never changes.
-* Protected phrases (the rule file's list, the config's
-  ``english_variants.protected_phrases`` and ``dnt_terms``) are passed to
-  the parser as do-not-translate terms, so an official US name such as a
-  holiday or an agency keeps its US spelling.
-* In a run, each word is looked up in the locale's word map (case is kept:
-  lower, Title or UPPER). For locales whose family converts ``-ize`` and
-  ``-yze`` (``ize_to_ise``), a regular expression swaps the ``z`` for an
-  ``s`` unless the word is on the stop list (``size``, ``prize``, ...).
+* the rule file's shape (``-or``/``-our`` stems times suffixes, word groups
+  per family, per-locale keep lists);
+* the ``-ize`` -> ``-ise`` swap for the UK family, passed to the engine as a
+  transform run after the word rows, with its stop list (``size``,
+  ``prize``, ...);
+* protected phrases (the rule file's list), which the engine adds to the
+  caller's ``protected_phrases`` and ``dnt_terms`` so an official US name
+  such as a holiday or an agency keeps its US spelling.
 
 Correctness over coverage: ambiguous words (tire, check, program, practice,
 license, meter) are absent from the tables on purpose, so a variant never
@@ -31,28 +30,23 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from hub.spans import IcuBlock, Parsed, Run, SpanParseError, parse, render_icu
+from . import rules as _engine
 
 RULES_PATH = Path(__file__).resolve().with_name("english_rules.json")
 SCHEMA = "english-variants.v1"
-# Words of ASCII letters; digits and underscores end a word, so identifiers
-# such as color_1 are left alone.
-_WORD_RE = re.compile(r"\b[A-Za-z]+\b")
 # stem + i|y + z + an -ize ending; the lazy stem lets the ending be the
 # longest that still reaches the word end.
 _IZE_RE = re.compile(r"\b([A-Za-z]+?)(i|y)(z)(e|es|ed|ing|er|ers|ation|ations|ational)\b", re.IGNORECASE)
 
 
-class RulesError(ValueError):
-    """The rule file is missing a field or has a value of the wrong type."""
-
-
-class VariantError(ValueError):
-    """A value could not be respelled (its placeholders do not parse); it is left alone."""
+# One error type per failure for every language: callers catching english.RulesError or
+# english.VariantError also catch the engine's, because they are the same classes.
+RulesError = _engine.RulesError
+VariantError = _engine.VariantError
 
 
 @dataclass(frozen=True)
@@ -72,6 +66,36 @@ class Rules:
     ize_locales: frozenset[str]
     ize_stoplist: frozenset[str]
     protected_phrases: tuple[str, ...]
+    _sets: dict = field(default_factory=dict, repr=False, compare=False, hash=False)
+
+    def rule_set(self, tag: str) -> _engine.RuleSet:
+        """The engine rule set of canonical *tag*: its word map as rows, plus the -ize swap for the UK family.
+
+        Built once per tag and checked by the engine's loader guards (no
+        self-growing row, no chain), so English obeys the same "apply twice
+        equals apply once" bar as every other language.
+        """
+        # Built once per process; the rule file is read-only data.
+        if tag not in self._sets:
+            rows = [_engine.Row(tag, us, regional) for us, regional in sorted(self.word_maps[tag].items())]
+            # Canadian keeps -ize; only the families in ize_to_ise get the swap.
+            transforms = (self._ize,) if tag in self.ize_locales else ()
+            self._sets[tag] = _engine.build_rule_set(tag, rows, protected_phrases=self.protected_phrases,
+                                                     transforms=transforms)
+        return self._sets[tag]
+
+    def _ize(self, text: str) -> str:
+        """Every -ize/-yze word in *text* swapped to -ise/-yse unless it is on the stop list."""
+
+        def ize(m: re.Match[str]) -> str:
+            """One -ize/-yze word swapped, its z case kept."""
+            # Stop-listed words (size, prize, seize) keep their z in every family.
+            if m.group(0).lower() in self.ize_stoplist:
+                return m.group(0)
+            stem, vowel, z, tail = m.groups()
+            return f"{stem}{vowel}{'S' if z.isupper() else 's'}{tail}"
+
+        return _IZE_RE.sub(ize, text)
 
     def canonical(self, tag: str) -> str | None:
         """The rule file's spelling of *tag* (``en_gb`` and ``EN-GB`` both give ``en-GB``), or None."""
@@ -161,16 +185,6 @@ def is_rule_locale(tag: str, rules: Rules | None = None) -> bool:
     return rule_locale(tag, rules) is not None
 
 
-def _match_case(original: str, replacement: str) -> str:
-    """*replacement* re-cased like *original* (lower, Title or UPPER)."""
-    # A one-letter word is never all-caps in the sense that matters here.
-    if original.isupper() and len(original) > 1:
-        return replacement.upper()
-    if original[:1].isupper():
-        return replacement[:1].upper() + replacement[1:]
-    return replacement
-
-
 def respell_text(text: str, locale: str, rules: Rules | None = None) -> str:
     """Respell plain prose (no placeholders) from US to *locale*; ValueError for a non-rule locale."""
     rules = rules or load_rules()
@@ -178,56 +192,22 @@ def respell_text(text: str, locale: str, rules: Rules | None = None) -> str:
     # A caller asking for a locale the rules do not make is a programming error.
     if tag is None:
         raise ValueError(f"{locale!r} is not a rule-made English variant")
-    if not text:
-        return text
-    word_map = rules.word_maps[tag]
-
-    def word(m: re.Match[str]) -> str:
-        """One word through the locale's map, case kept."""
-        hit = word_map.get(m.group(0).lower())
-        return _match_case(m.group(0), hit) if hit is not None else m.group(0)
-
-    out = _WORD_RE.sub(word, text)
-    # Canadian keeps -ize; the UK family converts it.
-    if tag not in rules.ize_locales:
-        return out
-
-    def ize(m: re.Match[str]) -> str:
-        """One -ize/-yze word swapped to -ise/-yse unless it is on the stop list."""
-        if m.group(0).lower() in rules.ize_stoplist:
-            return m.group(0)
-        stem, vowel, z, tail = m.groups()
-        return f"{stem}{vowel}{'S' if z.isupper() else 's'}{tail}"
-
-    return _IZE_RE.sub(ize, out)
-
-
-def _respell_parsed(parsed: Parsed, locale: str, rules: Rules) -> str:
-    """The parsed string rebuilt with every run respelled and every span kept."""
-    out: list[str] = []
-    for item in parsed.items:
-        if isinstance(item, Run):
-            out.append(respell_text(item.text, locale, rules))
-        elif isinstance(item, IcuBlock):
-            # Branch bodies are text; the frame (argument, keyword, selectors) is code.
-            out.append(render_icu(item, [_respell_parsed(b.body, locale, rules) for b in item.branches]))
-        else:
-            out.append(item.text)
-    return "".join(out)
+    return _engine.apply_text(text, rules.rule_set(tag))
 
 
 def respell(text: str, locale: str, *, profile: str = "generic", dnt_terms: Sequence[str] = (),
             protected_phrases: Iterable[str] = (), rules: Rules | None = None) -> str:
     """Respell one catalog value from US English to *locale*, keeping every protected span.
 
-    Raises VariantError when the value does not parse under *profile* (an
-    ICU message with unbalanced braces): a value the parser cannot read is
-    never guessed at (plan 3.7 item 1).
+    A thin caller of ``rules.apply_rules`` (WS27 task 5). Raises
+    VariantError when the value does not parse under *profile* (an ICU
+    message with unbalanced braces): a value the parser cannot read is
+    never guessed at (plan 3.7 item 1); ValueError for a non-rule locale.
     """
     rules = rules or load_rules()
-    terms = (*rules.protected_phrases, *protected_phrases, *dnt_terms)
-    try:
-        parsed = parse(text, profile, terms)
-    except SpanParseError as exc:
-        raise VariantError(str(exc)) from exc
-    return _respell_parsed(parsed, locale, rules)
+    tag = rules.canonical(locale)
+    # Same programming-error check as respell_text, before any parsing.
+    if tag is None:
+        raise ValueError(f"{locale!r} is not a rule-made English variant")
+    return _engine.apply_rules(text, tag, rules.rule_set(tag), profile=profile, dnt_terms=dnt_terms,
+                               protected_phrases=protected_phrases)
