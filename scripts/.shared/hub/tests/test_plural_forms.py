@@ -1,0 +1,157 @@
+"""``plural_forms``: removing the extra Flutter plural form from language files.
+
+Why: the fix writes into a project's files, so these tests pin that only the
+removed branch leaves the file (escapes, order, indentation, CRLF and BOM
+stay), that the English template is never touched, that nothing is written by
+a preview or without approval, and that a backup is made. Temp folders only.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub.cli import plural_forms as cli  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.settings import register  # noqa: E402
+from hub.write import plural_forms as engine  # noqa: E402
+from hub.write.commit import ProjectRef  # noqa: E402
+
+BOM = b"\xef\xbb\xbf"
+
+
+def fixed(value: str) -> str:
+    """*value* after the fix."""
+    return engine.cut(value, engine.extra_ranges(value))
+
+
+class CutTests(unittest.TestCase):
+    """What is removed from one message."""
+
+    def test_keyword_goes_exact_stays_in_either_order(self):
+        """The "=N" form is kept whether the keyword comes before or after it."""
+        self.assertEqual(fixed("{n, plural, =1{a} one{b} other{c}}"), "{n, plural, =1{a} other{c}}")
+        self.assertEqual(fixed("{n, plural, one{b} =1{a} other{c}}"), "{n, plural, =1{a} other{c}}")
+
+    def test_all_three_pairs(self):
+        """zero, one and two all go."""
+        self.assertEqual(fixed("{n, plural, =0{a} zero{x} =1{b} one{y} =2{c} two{z} other{d}}"),
+                         "{n, plural, =0{a} =1{b} =2{c} other{d}}")
+
+    def test_nested_and_surrounding_text(self):
+        """A plural inside a kept branch is fixed too; the rest of the message stays."""
+        value = "Hi {n, plural, =1{{m, plural, =2{x} two{y} other{z}}} one{q} other{{m, plural, =0{a} zero{b} other{c}}}}!"
+        self.assertEqual(fixed(value), "Hi {n, plural, =1{{m, plural, =2{x} other{z}}} other{{m, plural, =0{a} other{c}}}}!")
+
+    def test_untouched(self):
+        """No pair, a keyword alone, another keyword than the exact one, select and broken messages."""
+        for value in ("{n, plural, one{b} other{c}}", "{n, plural, =0{a} one{b} other{c}}",
+                      "{g, select, one{b} other{c}}", "{n, plural, =1{a} one{b}", "plain =1 one"):
+            self.assertEqual(engine.extra_ranges(value), [], value)
+
+    def test_literal_keeps_its_escapes(self):
+        """Escapes outside the removed branch stay as written, surrogate pairs included."""
+        literal = '"\\u0041 \\ud83d\\ude00 {n, plural, =1{\\"a\\"} one{\\u0062\\n} other{\\/c}}"'
+        ranges = engine.extra_ranges(json.loads(literal))
+        self.assertEqual(engine.cut_literal(literal, ranges),
+                         '"\\u0041 \\ud83d\\ude00 {n, plural, =1{\\"a\\"} other{\\/c}}"')
+
+
+GERMAN_PATH = "lib/l10n/app_de.arb"
+ENGLISH = {"k": "{n, plural, =1{a} one{b} other{c}}", "s": "Save"}
+# A hand-formatted file: BOM, CRLF, tabs, odd spacing, an escape and metadata.
+GERMAN = (BOM + b'{\r\n\t"@@locale": "de",\r\n'
+          b'\t"k":   "\\u00c4 {n, plural, =1{eins} one{ein} other{viele}}",\r\n'
+          b'\t"@k": {"description": "x"},\r\n'
+          b'\t"s": "Speichern"\r\n}\r\n')
+GERMAN_FIXED = GERMAN.replace(b" one{ein}", b"")
+
+
+class _Case(unittest.TestCase):
+    """A temp ARB project with an overlap in German and in the English template."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """The project, registered but not approved."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        root = self.tmp / "app"
+        (root / "lib" / "l10n").mkdir(parents=True)
+        self.english = root / "lib" / "l10n" / "app_en.arb"
+        self.english.write_bytes(wp.dump(ENGLISH))
+        self.german = root / GERMAN_PATH
+        self.german.write_bytes(GERMAN)
+        # A minimal ARB project config (project-config.v1).
+        config = {"schema": "project-config.v1", "name": "app", "locales": ["de"],
+                  "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                                 "pattern": "lib/l10n/app_{file_tag}.arb"}],
+                  "dnt_terms": [], "parity_exceptions": [], "identical_allowed": []}
+        (root / ".saropa-translate").mkdir()
+        (root / ".saropa-translate" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        self.project = ProjectRef.load(root, "app")
+        self.hub = self.tmp / "hub"
+        self.hub.mkdir()
+        register.add(self.hub, self.project.root, self.project.name)
+        self.backups = self.tmp / "backups"
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def run_cli(self, mode: str):
+        """Run the command with the temp hub and backup root; returns (code, document)."""
+        code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.project.name, mode, "--json",
+                                           "--backup-root", str(self.backups)])
+        return code, json.loads(out)
+
+
+class CommandTests(_Case):
+    """Preview and apply end to end."""
+
+    def test_preview_writes_nothing(self):
+        """The count and files, and both files as they were."""
+        english = self.english.read_bytes()
+        code, doc = self.run_cli("--preview")
+        self.assertEqual((code, doc["texts"], doc["files"]),
+                         (0, 1, [{"resource": GERMAN_PATH, "locale": "de", "texts": 1}]))
+        self.assertEqual((self.german.read_bytes(), self.english.read_bytes()), (GERMAN, english))
+
+    def test_not_approved_is_refused(self):
+        """Without Allow Changes nothing is written."""
+        code, doc = self.run_cli("--apply")
+        self.assertEqual(code, 1)
+        self.assertTrue(doc["refused"])
+        self.assertEqual(self.german.read_bytes(), GERMAN)
+        self.assertFalse(self.backups.exists())
+
+    def test_apply_changes_only_the_extra_form(self):
+        """Every other byte stays; the English template stays; the backup holds the old file."""
+        register.set_approval(self.hub, self.project.name, True)
+        english = self.english.read_bytes()
+        code, doc = self.run_cli("--apply")
+        self.assertEqual((code, doc["texts"], doc["failed"]), (0, 1, []))
+        self.assertEqual(self.german.read_bytes(), GERMAN_FIXED)
+        self.assertEqual(self.english.read_bytes(), english)
+        self.assertEqual((Path(doc["backup"]) / GERMAN_PATH).read_bytes(), GERMAN)
+        # A second press finds nothing and writes nothing.
+        code, doc = self.run_cli("--apply")
+        self.assertEqual((code, doc["texts"], doc["backup"]), (0, 0, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

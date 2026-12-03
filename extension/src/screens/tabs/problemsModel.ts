@@ -201,6 +201,11 @@ export interface ProblemsState {
   known: number;
   /** "Hide Known Problems" can run: nothing is on the known list yet. */
   canHideKnown: boolean;
+  /**
+   * The card for Flutter plural forms that replace each other: how many texts in which language files the
+   * fix changes. `readOnly`: the tool never writes this project, so the card offers no button. null: none.
+   */
+  plurals?: { texts: number; files: { file: string; texts: number }[]; readOnly: boolean } | null;
   /** Rows with a write under way (spinner) and rows whose write was refused (red, with the reason). */
   busy: string[];
   errors: Record<string, string>;
@@ -545,6 +550,24 @@ export function buildBad(bad: BadTranslations | null): ProblemsState["bad"] {
 }
 
 // ---- command lines -------------------------------------------------------------
+
+/** `plural_forms <project> --apply --json` (plural-forms-apply.v1). */
+export function pluralApplyArgs(project: string): string[] {
+  return ["plural_forms", "--apply", "--json", "--", project];
+}
+
+/** What a plural-forms-apply.v1 document says, or null for anything else. */
+export function pluralApplyResult(json: unknown): { texts: number; files: number; failed: { resource: string; reason: string }[];
+  refused: string | null; backup: string | null } | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  // Any other shape means the run did not get as far as an answer.
+  if (doc?.schema !== "plural-forms-apply.v1") {
+    return null;
+  }
+  const failed = Array.isArray(doc.failed) ? doc.failed as { resource: string; reason: string }[] : [];
+  return { texts: Number(doc.texts) || 0, files: Array.isArray(doc.files) ? doc.files.length : 0, failed,
+    refused: typeof doc.refused === "string" ? doc.refused : null, backup: typeof doc.backup === "string" ? doc.backup : null };
+}
 
 /** `repair <project> --apply --select FILE --json` (repair-apply.v1). */
 export function repairApplyArgs(project: string, selectFile: string): string[] {

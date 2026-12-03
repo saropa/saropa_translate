@@ -53,7 +53,7 @@ describe("repairs check kind", () => {
     assert.equal(data.qa!.scope, "project");
     assert.equal(data.qa!.project, "my_app");
     assert.deepEqual(calls, [["repair", "my_app", "--preview", "--json"], ["bad_translations", "--check", "--project", "my_app", "--json"],
-      ["findings", "qa", "--format", "json", "--project", "my_app"]]);
+      ["plural_forms", "my_app", "--preview", "--json"], ["findings", "qa", "--format", "json", "--project", "my_app"]]);
     // No call writes: none carries --apply, --purge or a close.
     assert.ok(calls.every((c) => !c.includes("--apply") && !c.includes("--purge") && !c.includes("qa-close")));
   });
