@@ -9,3 +9,9 @@ VS Code reported "Cannot find type definition file for 'node'" on extension/tsco
 - Verification: `npx --no-install tsc --noEmit -p .` exited 0 with 0 errors in both worktrees. No tests were run; no source changes were made, so no changelog entry.
 - Both worktrees were retained: st-wt-pause held uncommitted work, st-wt-broken (branch fix/broken) was 3 commits ahead of main at the time of the check.
 - New worktrees need `npm ci` in extension/ before the TypeScript errors clear.
+
+## Follow-up (2026-12-03)
+
+- No built-in VS Code setting that permanently excludes folders from the Problems view was found in a web search (microsoft/vscode issues #43135 and #22289 request it). A per-workspace Problems filter such as `!**/st-wt-*/**, !**/.claude/worktrees/**` is the available workaround; it has not been tried in the editor.
+- Prevention was added as an agent rule in the global Claude Code instructions (outside this repository): dependencies are installed immediately after a worktree is created, and a worktree is removed by its creator once its work is merged.
+- No source files changed and no tests were run.
