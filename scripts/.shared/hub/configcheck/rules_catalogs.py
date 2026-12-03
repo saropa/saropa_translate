@@ -28,6 +28,8 @@ from pathlib import Path
 
 from hub.configcheck import files
 from hub.configcheck.runner import ConfigFinding, Rule, finding
+from hub.spans import SpanParseError, parse
+from hub.validate.icu import selector_overlaps
 
 L10N_YAML = "l10n.yaml"
 # flutter gen-l10n defaults when l10n.yaml leaves a setting out.
@@ -300,6 +302,38 @@ EMPTY_VALUE = Rule(
     applies=_has_l10n_yaml, check=_check_empty_value,
     audit_refs={"saropa_kykto": "saropa_kykto K4"})
 
+def _check_plural_overlap(root: Path) -> list[ConfigFinding]:
+    """One finding per template message whose plural holds ``=N`` and its keyword (Flutter keeps one).
+
+    Translations are judged by the validator (``icu.selector_overlap``); this
+    covers the English template, which no translation check reads as a value.
+    """
+    out = []
+    for rel, data, lines, problem in _templates(root):
+        # An unreadable template is not a clean one (module docstring).
+        if data is None:
+            out.append(finding(PLURAL_OVERLAP, rel, f"template could not be checked: {problem}"))
+            continue
+        for key in _messages(data):
+            value = data[key]
+            if not isinstance(value, str):
+                continue
+            try:
+                found = selector_overlaps(parse(value, "arb"))
+            except SpanParseError:
+                # A message that does not parse is gen-l10n's own error and the validator's finding.
+                continue
+            # One finding per message and pair, each at the message's own line.
+            for item in found:
+                out.append(finding(PLURAL_OVERLAP, f"{rel}:{_key_line(lines, key)}", f"{key}: {item.detail}"))
+    return out
+
+
+PLURAL_OVERLAP = Rule(
+    rule_id="arb.template_plural_overlap", severity="high",
+    summary="Template plural with =N and its keyword form, so one text is overridden",
+    applies=_has_l10n_yaml, check=_check_plural_overlap)
+
 UNTRANSLATED_UNSET = Rule(
     rule_id="arb.untranslated_messages_unset", severity="low",
     summary="l10n.yaml sets no untranslated-messages-file",
@@ -324,4 +358,4 @@ RESX_EMPTY = Rule(
     applies=_has_global_resx, check=_check_resx_empty,
     audit_refs={"web.app.dotnet": "web.app.dotnet N4"})
 
-RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY]
+RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY]

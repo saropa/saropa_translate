@@ -43,6 +43,8 @@
     ["icu.categories_extra", "pluralPreview.problem.extra_form"],
     ["icu.categories", "pluralPreview.problem.forms_missing"],
     ["icu.hash_count", "pluralPreview.problem.number"],
+    // Listed before the "icu." prefix, which would call this a layout difference.
+    ["icu.selector_overlap", "pluralPreview.problem.same_form"],
     ["icu.", "pluralPreview.problem.structure"],
     ["parity.", "pluralPreview.problem.placeholders"],
     ["brace.", "pluralPreview.problem.placeholders"],

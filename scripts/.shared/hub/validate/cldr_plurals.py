@@ -228,9 +228,18 @@ def _lookup(table: dict, locale: str):
     return table.get(tag.split("-")[0].lower())
 
 
-def required(locale: str, explicit: frozenset[int], ordinal: bool = False) -> frozenset[str] | None:
+# Flutter gen-l10n compiles each "=N" selector below and its keyword into the
+# same argument of ``Intl.pluralLogic``, so a plural block holding both keeps
+# only the later one ("plural part ... is overridden by a later plural part").
+FLUTTER_TWINS: dict[str, str] = {"=0": "zero", "=1": "one", "=2": "two"}
+
+
+def required(locale: str, explicit: frozenset[int], ordinal: bool = False,
+             flutter: bool = False) -> frozenset[str] | None:
     """Categories a translated block must have, given the integers its ``=N`` selectors cover.
 
+    With *flutter* (ARB plurals) an ``=0``, ``=1`` or ``=2`` selector already
+    is its keyword form, so that category is never required beside it.
     None when the locale is unknown (the caller then checks nothing).
     """
     cats = categories(locale, ordinal)
@@ -239,6 +248,9 @@ def required(locale: str, explicit: frozenset[int], ordinal: bool = False) -> fr
         return None
     cover = _lookup(ORDINAL_COVER if ordinal else CARDINAL_COVER, locale) or {}
     optional = frozenset() if ordinal else (_lookup(OPTIONAL_CARDINAL, locale) or frozenset())
+    # Asking for the twin as well would demand a block Flutter silently cuts in half.
+    if flutter and not ordinal:
+        optional = optional | {name for exact, name in FLUTTER_TWINS.items() if int(exact[1:]) in explicit}
     # A category is needed unless optional or fully covered by explicit selectors.
     return frozenset(c for c in cats if c not in optional and not (c in cover and cover[c] <= explicit))
 

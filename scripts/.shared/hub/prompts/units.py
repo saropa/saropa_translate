@@ -26,6 +26,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hub.spans import IcuBlock, Parsed, Run, Span
+from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import cldr_plurals, ordinal_forms
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
@@ -123,19 +124,19 @@ def strip_edges(items: Sequence[Run | Span]) -> tuple[str, tuple[Run | Span, ...
 
 def plan(parsed: Parsed, locale: str, language: str | None = None) -> Level:
     """The unit tree of *parsed* for target *locale*; *language* is the project's name for it, used in hints."""
-    return _level(parsed.items, (), "", locale, language)
+    return _level(parsed.items, (), "", locale, language, parsed.profile in FLUTTER_PROFILES)
 
 
 def _level(items: Sequence[Run | Span], path: tuple[str, ...], hint: str, locale: str,
-           language: str | None) -> Level:
+           language: str | None, flutter: bool) -> Level:
     """One level: its unit (edges cut) and a plan for each ICU block in it."""
     lead, inner, trail = strip_edges(items)
     unit = Unit(path, inner, lead, trail, hint)
-    blocks = tuple(_block(i, path, locale, language) for i in inner if isinstance(i, IcuBlock))
+    blocks = tuple(_block(i, path, locale, language, flutter) for i in inner if isinstance(i, IcuBlock))
     return Level(unit, blocks)
 
 
-def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | None) -> Block:
+def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | None, flutter: bool) -> Block:
     """The branches *block* gets in *locale*, with their frame segments."""
     rel = block.start
     text = block.text
@@ -156,7 +157,7 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
     english = {b.selector: b for b in block.branches}
     others = ", ".join(b.selector for b in block.branches)
     out: list[Branch] = []
-    wanted = _selectors(block, locale)
+    wanted = _selectors(block, locale, flutter)
     source_other = english.get("other", block.branches[-1])
     for selector in wanted:
         sub = (*path, f"{block.argument}:{selector}")
@@ -165,17 +166,23 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
             body = english[selector].body
             # The locale goes in too: an ordinal hint names the written form.
             hint = _hint(block, selector, others, added=False, locale=locale, language=language)
-            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language)))
+            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language, flutter)))
         else:
             # A category English lacks: translated from English "other" (plan 3.7 item 4).
             hint = _hint(block, selector, others, added=True, locale=locale, language=language)
-            out.append(Branch(selector, f" {selector}{{", _level(source_other.body.items, sub, hint, locale, language), True))
+            level = _level(source_other.body.items, sub, hint, locale, language, flutter)
+            out.append(Branch(selector, f" {selector}{{", level, True))
     return Block(block, head, tuple(out), tail)
 
 
-def _selectors(block: IcuBlock, locale: str) -> list[str]:
+def _selectors(block: IcuBlock, locale: str, flutter: bool) -> list[str]:
     """Selectors of the translated block, in output order."""
     english = [b.selector for b in block.branches]
+    # ARB: an English block that itself holds "=1" and "one" is not copied into
+    # the translation; the "=N" half is frame and stays, the keyword goes.
+    if flutter and block.icu_type == "plural":
+        twins = {name for exact, name in cldr_plurals.FLUTTER_TWINS.items() if exact in english}
+        english = [s for s in english if s not in twins]
     # Select keys are frame: every one is kept, none added (plan 3.7 item 6).
     if block.icu_type == "select":
         return english
@@ -185,7 +192,7 @@ def _selectors(block: IcuBlock, locale: str) -> list[str]:
     if cats is None:
         return english
     explicit = frozenset(int(s[1:]) for s in english if s.startswith("=") and s[1:].isdigit())
-    required = cldr_plurals.required(locale, explicit, ordinal) or frozenset()
+    required = cldr_plurals.required(locale, explicit, ordinal, flutter) or frozenset()
     # Explicit selectors stay; named ones the locale does not use go ("one" in Japanese).
     kept = [s for s in english if s.startswith("=") or s in cats or s == "other"]
     added = [c for c in CLDR_ORDER if c in required and c not in kept and c != "other"]

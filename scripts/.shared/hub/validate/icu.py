@@ -19,6 +19,10 @@ translated block against its English block:
 * Each branch body gets the full parity check of ``parity.py``; a category
   English lacks (added for the locale) is compared with English ``other``.
 
+* ``icu.selector_overlap`` (ARB only): one plural block holds ``=0`` and
+  ``zero``, ``=1`` and ``one`` or ``=2`` and ``two``. Flutter gen-l10n treats
+  each pair as one branch, so the later text silently replaces the earlier.
+  For the same reason ARB never requires the twin of an ``=N`` selector.
 * ``icu.categories_extra`` (soft): a category the locale does not use
   (Japanese ``one``) is noted, never failed (owner ruling): ICU never
   selects it, so it cannot show wrong text.
@@ -30,6 +34,7 @@ from collections.abc import Sequence
 
 from hub.spans import IcuBlock, Parsed, Run, Span
 from hub.spans.pairing import by_argument
+from hub.spans.profiles import FLUTTER_PROFILES
 
 from . import cldr_plurals, parity
 from .findings import Finding, ValidateContext, finding
@@ -118,7 +123,8 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
         out.append(finding("icu.keyword_translated", f"{en.argument}: {bad} are not CLDR plural categories",
                            span_kind="icu", branch=path))
     explicit = frozenset(int(s[1:]) for s in tr_exact)
-    required = cldr_plurals.required(ctx.locale, explicit, ordinal=en.icu_type == "selectordinal")
+    required = cldr_plurals.required(ctx.locale, explicit, ordinal=en.icu_type == "selectordinal",
+                                     flutter=ctx.profile in FLUTTER_PROFILES)
     # Unknown locale: the table cannot say what is required, so nothing is.
     if required is not None:
         missing = sorted(required - set(names))
@@ -136,6 +142,41 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
         if unused:
             out.append(finding("icu.categories_extra", f"{en.argument}: {ctx.locale} does not use {unused}",
                                span_kind="icu", branch=path))
+    return out
+
+
+def overlapping(selectors: Sequence[str]) -> list[tuple[str, str]]:
+    """``(overridden, winner)`` for each ``=N`` and keyword pair among one block's *selectors*.
+
+    The order is the block's: gen-l10n keeps whichever of the two comes later.
+    """
+    out: list[tuple[str, str]] = []
+    for exact, name in cldr_plurals.FLUTTER_TWINS.items():
+        # Only a block holding both halves loses text.
+        if exact in selectors and name in selectors:
+            first, second = sorted((exact, name), key=list(selectors).index)
+            out.append((first, second))
+    return out
+
+
+def selector_overlaps(parsed: Parsed, path: tuple[str, ...] = ()) -> list[Finding]:
+    """icu.selector_overlap for every plural block of *parsed* at any depth.
+
+    Walks the value alone, not paired with English, so a block nested in an
+    added or unmatched branch is judged too. The caller applies it to Flutter
+    profiles only. ``selectordinal`` is left out: gen-l10n has no such part.
+    """
+    out: list[Finding] = []
+    for item in parsed.items:
+        if not isinstance(item, IcuBlock):
+            continue
+        if item.icu_type == "plural":
+            for lost, kept in overlapping([b.selector for b in item.branches]):
+                out.append(finding("icu.selector_overlap",
+                                   f"{item.argument}: {lost!r} and {kept!r} are one form in Flutter; "
+                                   f"the later {kept!r} replaces {lost!r}", span_kind="icu", branch=path))
+        for branch in item.branches:
+            out += selector_overlaps(branch.body, (*path, f"{item.argument}:{branch.selector}"))
     return out
 
 

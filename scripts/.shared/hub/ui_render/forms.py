@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span
+from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import HARD, Finding, cldr_plurals
 
 from . import placeholders, samples
@@ -77,7 +78,8 @@ def build(value: str, parsed: Parsed | None, locale: str, english_names: Sequenc
     exact = sorted((s for s in branches if s.startswith("=")), key=_exact_sort)
     taken = frozenset(s[1:] for s in exact)
     explicit = frozenset(int(s[1:]) for s in exact if s[1:].isdigit())
-    needed = cldr_plurals.required(locale, explicit, ordinal) or frozenset()
+    flutter = parsed.profile in FLUTTER_PROFILES
+    needed = cldr_plurals.required(locale, explicit, ordinal, flutter) or frozenset()
     written = [s for s in branches if not s.startswith("=")]
     # Findings with no branch path judge the whole value, so every form shows them.
     whole_wrong = any(not f.branch and f.check_id not in _SHOWN_AS_MISSING for f in hard)
@@ -93,6 +95,10 @@ def build(value: str, parsed: Parsed | None, locale: str, english_names: Sequenc
         if number is None:
             continue
         used = category if category in branches else ("other" if "other" in branches else driver.branches[0].selector)
+        # In ARB an unwritten "one" is the "=1" text (likewise 0 and 2), not "other".
+        if flutter and not ordinal and category not in branches:
+            used = next((e for e, name in cldr_plurals.FLUTTER_TWINS.items() if name == category and e in branches),
+                        used)
         if category not in branches and category in needed:
             status = "missing"
         elif whole_wrong or _branch_wrong(driver, used, hard):

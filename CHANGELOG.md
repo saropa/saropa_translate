@@ -37,6 +37,22 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.4.3] - Unreleased
+
+Flutter plural messages whose forms silently replace each other are now caught, with the file, text and line.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-3)
+
+### Added
+
+- Checks find Flutter ARB plurals holding `=0` and `zero`, `=1` and `one`, or `=2` and `two` together, nested ones too, where the later text silently replaces the earlier: such a translation is broken and is not written, and the settings check reports the same in the English template with file and line.
+- Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
+
+### Fixed
+
+- Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
+
+---
+
 ## [0.4.2] - 2026-12-02
 
 A run or check that fails now says why and how to fix it, graphics memory warnings say which apps to close, and translation runs no longer slow down between texts.

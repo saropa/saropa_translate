@@ -78,8 +78,9 @@ class Item:
         return (self.resource, self.key, self.locale, self.finding.check_id, value_hash(self.value))
 
     def line(self) -> str:
-        """One report line (no absolute paths, C5 rule)."""
-        return f"{self.resource} {self.key} [{self.locale}] {self.finding.check_id}: {self.finding.detail}"
+        """One report line (no absolute paths, C5 rule): ``file:line`` when the line is known."""
+        where = self.resource if self.at_line is None else f"{self.resource}:{self.at_line}"
+        return f"{where} {self.key} [{self.locale}] {self.finding.check_id}: {self.finding.detail}"
 
 
 @dataclass(frozen=True)

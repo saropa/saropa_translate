@@ -23,7 +23,9 @@ from typing import Literal
 # 3: Simplified characters in Traditional Chinese, Sindhi or Arabic letters in
 #    Urdu and known invented phrases are hard findings
 # 4: unused plural and ordinal forms are noted (soft icu.categories_extra)
-VALIDATOR_VERSION: str = "4"
+# 5: ARB plurals with "=N" beside its keyword are hard (icu.selector_overlap),
+#    and the keyword twin of an "=N" selector is no longer required there
+VALIDATOR_VERSION: str = "5"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -40,6 +42,7 @@ HARD_IDS: tuple[str, ...] = (
     "dnt.count", "known_bad",
     # Appended last so the order of the older ids in stored verdicts does not change.
     "script.variant", "script.foreign_letters", "invented.phrase",
+    "icu.selector_overlap",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -56,6 +59,7 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     # A shared do-not-translate term was added while the version was 3.
     "dnt.count": "3",
     "script.variant": "3", "script.foreign_letters": "3", "invented.phrase": "3",
+    "icu.selector_overlap": "5",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

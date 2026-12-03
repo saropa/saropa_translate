@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 from hub.spans import IcuBlock, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
+from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import ValidateContext, cldr_plurals
 
 from .kinds import PLACEHOLDER_SPANS
@@ -396,7 +397,9 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
             continue
         selectors = [b.selector for b in block.branches]
         explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("="))
-        required = cldr_plurals.required(ctx.locale, explicit, ordinal=block.icu_type == "selectordinal")
+        # ARB: adding the keyword twin of an "=N" form would override that form.
+        required = cldr_plurals.required(ctx.locale, explicit, ordinal=block.icu_type == "selectordinal",
+                                         flutter=ctx.profile in FLUTTER_PROFILES)
         # Unknown language: nothing is required, so nothing is added.
         if required is None:
             continue
