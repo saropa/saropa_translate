@@ -116,6 +116,8 @@
     const box = el("div", { class: "ov-result", role: "status" }, [
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "ov-result-text", text: result.line }),
+      // The button that clears the line's cause (Start Ollama, Open Review) sits on the line itself.
+      kit.fixButton(result.action, ctx),
       result.ref ? kit.button({ label: t("overview.result.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(result.ref); } }) : null,
       kit.iconButton("close", t("overview.result.dismiss"), function () {

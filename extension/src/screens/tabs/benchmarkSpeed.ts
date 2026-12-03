@@ -10,6 +10,7 @@
  */
 import * as path from "path";
 
+import { ollamaBlocked } from "../ollamaStart";
 import { BenchData, BenchFiles, SpeedRun, parseSpeedRefusal, parseTotal, sheetsFolder } from "../../checks/kinds/bench";
 import { stamp } from "../../logFile";
 import { TabContext } from "../tab";
@@ -201,6 +202,15 @@ export async function speedHandle(op: string, args: unknown, ctx: TabContext, da
   await tool(ctx, files, op, run);
 }
 
+/** True, and said in the card, when the choices no longer match the ones a question was asked for. */
+export function speedChanged(pending: { args: string[] }, ctx: TabContext): boolean {
+  if (JSON.stringify(speedArgs(speedSelection(ctx))) === JSON.stringify(pending.args)) {
+    return false;
+  }
+  say(ctx, { level: "attention", key: "benchmark.speed.note.changed" });
+  return true;
+}
+
 /** The confirm click of this card. */
 export async function speedConfirm(pending: SpeedPending, ctx: TabContext, data: BenchData, files: BenchFiles, now: () => Date): Promise<void> {
   if (pending.kind === "speedSheets") {
@@ -221,8 +231,9 @@ export async function speedConfirm(pending: SpeedPending, ctx: TabContext, data:
   const outcome = await ctx.run({ label: ctx.t("Timing the settings"), script: "translate",
     args: [...pending.args, "--out", out, "--i-said-run-it"],
     // The click on this bar is the owner's go-ahead, for this one process.
-    ownerGo: true, log: "always" });
+    ownerGo: true, repeat: "confirm", log: "always" });
   ctx.requestCheck("bench", "speed test ended");
+  // A stopped Ollama is said on the run bar alone (ollamaBlocked).
   say(ctx, outcome.ok ? { level: "ok", key: "benchmark.speed.note.done" }
-    : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+    : ollamaBlocked(outcome) ? null : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
 }

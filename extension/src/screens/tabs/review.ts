@@ -26,6 +26,7 @@
  * No vscode import at load time: the one VS Code call (the file picker for Import Corrections, choice
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
+import { ollamaBlocked } from "../ollamaStart";
 import { CauseCard, causeCard } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
@@ -37,7 +38,7 @@ import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
-import { ControlSpec, TabContext, TabController, stubState } from "../tab";
+import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from "../tab";
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
@@ -509,11 +510,13 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
   ctx.refresh();
   try {
     const outcome = await ctx.run({ label, script: "translate", args, writesProject: opts.writesProject,
-      ownerGo: opts.ownerGo, log: "always" });
+      // Only the redo loads a model, and it is the one run of its click.
+      ownerGo: !!opts.ownerGo, repeat: opts.ownerGo ? "confirm" : "never", log: "always" });
     // A start that was refused never reached the run bar, so the tab says why.
     if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
       m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
-    } else if (!outcome.ok) {
+    } else if (!outcome.ok && !ollamaBlocked(outcome)) {
+      // A stopped Ollama is said once, on the run bar, whose words follow it (ollamaBlocked).
       ids.forEach((id) => { m.errors[id] = outcome.summary; });
     }
     return outcome.ok;
@@ -547,7 +550,8 @@ type Action =
   | { op: "edit"; id: string; value: string }
   | { op: "detect" }
   | { op: "restore"; ids: string[] }
-  | { op: "redo"; ids: string[]; model: string | null; narrow: RedoNarrow; count: number }
+  // `before` holds each chosen text as it was when asked (rowStamp), so Run Again can leave out the done ones.
+  | { op: "redo"; ids: string[]; model: string | null; narrow: RedoNarrow; count: number; before: Record<string, string> }
   | { op: "queue"; ids: string[] }
   | { op: "import"; file: string; count: number }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
@@ -873,15 +877,37 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     notify(ctx, { tone: "neutral", text: t("Nothing to redo: the chosen texts are approved or locked.") });
     return;
   }
+  await askRedo(ctx, name, chosen, () => ({ model: chosenModel(ctx, args), narrow: chosenNarrow(ctx, args) }));
+}
+
+/** What a redo's own text looked like when asked: a redo gives it a new journal entry or another value. */
+function rowStamp(r: Row): string {
+  return JSON.stringify([r.entry, r.value]);
+}
+
+/**
+ * Preview the redo of *chosen* (no model) and ask, with the count the preview names. With translation runs
+ * off, ask to mark the texts for the next run instead. `again`: asked by Run Again, so the preview leaves
+ * the card's offer in place. Returns false when the preview says there is nothing a machine may replace.
+ */
+async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: () => { model: string | null; narrow: RedoNarrow },
+                       again = false): Promise<boolean> {
+  const t = ctx.t;
   if (!ctx.translation) {
     const n = chosen.length;
-    await maybeAsk(ctx, pl(n, t("Mark 1 text to be translated again in the next run?"),
-      t("Mark {count} texts to be translated again in the next run?", { count: n })),
-    pl(n, t("Mark 1 Text"), t("Mark {count} Texts", { count: n })), { op: "queue", ids: chosen.map((r) => r.id) });
-    return;
+    const text = pl(n, t("Mark 1 text to be translated again in the next run?"),
+      t("Mark {count} texts to be translated again in the next run?", { count: n }));
+    const action = pl(n, t("Mark 1 Text"), t("Mark {count} Texts", { count: n }));
+    const data: Action = { op: "queue", ids: chosen.map((r) => r.id) };
+    // Run Again only asks: without this its click could write at once when "Ask before every file change" is off.
+    if (again) {
+      ctx.askConfirm({ text, action, data });
+    } else {
+      await maybeAsk(ctx, text, action, data);
+    }
+    return true;
   }
-  const model = chosenModel(ctx, args);
-  const narrow = chosenNarrow(ctx, args);
+  const { model, narrow } = options();
   const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
   const m = mem(ctx);
   m.notice = null;
@@ -893,7 +919,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     // The preview names the count the run will really do and what the project's own generator would undo.
     const outcome = await ctx.run({ label: pl(chosen.length, t("Preparing the redo of 1 text"),
       t("Preparing the redo of {count} texts", { count: chosen.length })),
-      script: "translate", args: redoPreviewArgs(name, temp, model, narrow), log: "always" });
+      script: "translate", args: redoPreviewArgs(name, temp, model, narrow), log: "always", keepOffer: again });
     if (outcome.ok && outcome.log) {
       try {
         facts = previewFacts(reviewHooks.readText(outcome.log));
@@ -909,12 +935,12 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   }
   if (refused) {
     notify(ctx, { tone: "problem", text: refused });
-    return;
+    return true;
   }
   const count = facts ? facts.count : chosen.length;
   if (facts && count === 0) {
     notify(ctx, { tone: "neutral", text: t("Nothing to redo: none of the chosen texts can be replaced by a machine.") });
-    return;
+    return false;
   }
   const modelName = model ? modelLabel(model) : facts?.models.length ? facts.models.map(modelLabel).join(", ")
     : modelPicker(enginesData(ctx)).defaultTag ? modelLabel(modelPicker(enginesData(ctx)).defaultTag!) : t("the default model");
@@ -929,9 +955,48 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   if (facts && !facts.approved) {
     // The shared refusal line (approval.ts) says where Allow Changes is: in this tab's headline card at the top.
     notify(ctx, { tone: "attention", text: approvalRefusal(ctx, "needed") });
+    return true;
+  }
+  const before = Object.fromEntries(chosen.map((r) => [r.id, rowStamp(r)]));
+  ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })),
+    data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count, before } });
+  return true;
+}
+
+/**
+ * Run Again of a redo. The blocked run may have redone part of its texts before Ollama stopped, so the
+ * old question (its texts and its count) is not asked again. Only the texts that are still as they were are
+ * previewed and asked about, with the preview's own count. Fix: the repeat redid finished texts a second
+ * time and named the old count.
+ */
+async function redoAgain(ctx: TabContext, a: Extract<Action, { op: "redo" }>, failedAt: string): Promise<RepeatResult> {
+  const t = ctx.t;
+  // The blocked texts are this project's: the every-project list names them differently.
+  if (mem(ctx).scope === "every") {
+    notify(ctx, { tone: "neutral", text: t("Switch the list back to this project, then press Run Again.") });
     return;
   }
-  ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })), data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count } });
+  // Only a list read after the run ended knows which texts it already redid.
+  const check = ctx.check<ReviewCheck>("review");
+  if (!check?.ok || Date.parse(check.startedAt ?? check.at) < Date.parse(failedAt)) {
+    ctx.requestCheck("review", "run again");
+    notify(ctx, { tone: "neutral", text: t("The list of texts is being read again after that run. Press Run Again once it is back.") });
+    return;
+  }
+  const left = pick(rowsNow(ctx).rows, null, a.ids)
+    .filter((r) => !r.chips.includes("approved") && !r.chips.includes("locked") && rowStamp(r) === a.before?.[r.id]);
+  if (!left.length) {
+    notify(ctx, { tone: "neutral", text: t("Nothing left to redo: each of those texts has since been redone, changed, approved, locked or removed from the list.") });
+    return "spent";
+  }
+  const name = writeNameOf(ctx);
+  if (!name) {
+    return;
+  }
+  // The model and filters are the blocked run's own, not what the pickers show now.
+  if (!(await askRedo(ctx, name, left, () => ({ model: a.model, narrow: a.narrow }), true))) {
+    return "spent";
+  }
 }
 
 /** Import Corrections: pick the file, turn it into corrections, preview, then ask. */
@@ -1341,6 +1406,15 @@ const controls: ControlSpec[] = [
 ];
 
 export const controller: TabController = {
+  // Run Again of a redo asks about the texts still left (redoAgain); any other question is asked as it was.
+  repeat(request, ctx, blocked) {
+    const action = request.data as Action;
+    if (action.op === "redo") {
+      return redoAgain(ctx, action, blocked.failedAt);
+    }
+    ctx.askConfirm(request);
+    return undefined;
+  },
   id: "review",
   section: "run",
   // The prerequisite comes first on every tab; engines fills the redo model picker by itself.

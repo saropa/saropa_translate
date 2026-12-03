@@ -519,6 +519,8 @@ class CliTests(unittest.TestCase):
                         mock.patch.object(engines_cli, "_read_client", lambda: self.client),
                         mock.patch.object(engines_cli, "_store", lambda: self.tmp / "store"),
                         mock.patch.object(engines_cli, "_which", lambda name: "ollama"),
+                        # The status reads sign-in entries: never this PC's registry.
+                        mock.patch.object(engines_cli, "_signin_entries", lambda _plat: None),
                         mock.patch.object(engines_cli, "_now", lambda: NOW)]
         for p in self.patches:
             p.start()
@@ -606,8 +608,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("try again", summary)
 
     def test_a_stopped_ollama_is_said_with_the_button_to_press(self):
-        """A refused connection names Start Ollama; a timeout keeps its own detail."""
-        for exc, expected in ((OllamaUnavailable("refused"), "Start Ollama"),
+        """A refused connection names the start command; a timeout keeps its own detail."""
+        for exc, expected in ((OllamaUnavailable("refused"), "translate.py engines ollama start"),
                               (OllamaUnavailable("slow", timeout=True), "other")):
             with self.subTest(expected=expected), mock.patch.object(engines_cli, "_say") as say, \
                     mock.patch.object(engines_cli._common, "err"):

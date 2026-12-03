@@ -396,6 +396,7 @@ export class Scheduler {
     const kind = def.kind;
     const generation = this.generation;
     this.running.add(kind);
+    const startedAt = this.deps.now().toISOString();
     const previous = this.get(kind);
     let result: CheckResult | null = null;
     // Why the last failing command of this run failed, kept for the failure card.
@@ -444,6 +445,7 @@ export class Scheduler {
     this.running.delete(kind);
     this.emitProgress(kind, null);
     if (result) {
+      result.startedAt = startedAt;
       this.results.set(kind, result);
       this.deps.cache?.write(result);
       this.emitResult(result);

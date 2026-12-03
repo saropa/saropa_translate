@@ -373,23 +373,68 @@ describe("overview actions", () => {
 
   // Owner screenshot: a row's run said "Ollama is not running" twice (run bar and result line) and sent the person
   // to Setup > Engines. The result line is now the one place it is said, and it clears itself once Ollama answers.
-  it("a row blocked by a stopped Ollama says it once, and the line clears once Ollama answers", async () => {
+  it("a row blocked by a stopped Ollama says it once, and offers Run Again once Ollama answers", async () => {
     const checks: Partial<Record<CheckKind, CheckResult>> = { ...results(),
       engines: passed("engines", { ollama: { installed: true, running: false } }, "2026-12-03T10:00:00Z") };
     const memory = {};
     const { ctx, rec } = fakeCtx(checks, { memory });
     await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
     await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, summary: "Ollama is not running. Start Ollama. Then try again.",
-      cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again." } }] });
+      endedAt: "2026-12-03T10:01:00Z", cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again." } }] });
     // The run bar steps aside when the run ends; the frame puts the cause's Start Ollama beside the line.
     assert.equal(rec.runs[0].resultInTab, true);
     const blocked = overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!;
     assert.equal(blocked.result?.level, "problem");
-    // The same engine check proves nothing new: the line stays.
-    assert.ok(overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result);
-    // A newer engine check says Ollama runs (after Start Ollama): the line goes by itself.
+    const line = () => overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result!;
+    // A check that began before the run failed proves nothing, even when it finished after: the line stays blocked.
+    checks.engines = { ...passed("engines", { ollama: { installed: true, running: true } }, "2026-12-03T10:01:30Z"),
+      startedAt: "2026-12-03T10:00:50Z" };
+    assert.equal(line().level, "problem");
+    // A check begun after the failure says Ollama runs (after Start Ollama): the line says so and asks to run again.
     checks.engines = passed("engines", { ollama: { installed: true, running: true } }, "2026-12-03T10:05:00Z");
-    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result, null);
+    assert.equal(line().level, "attention");
+    assert.match(line().line, /Ollama is running now/);
+  });
+
+  // Review fix: the button belongs to the row's own line, so an older blocked row keeps it after other runs.
+  it("every row blocked by a stopped Ollama keeps its own Start Ollama; a newer line is not turned with it", async () => {
+    const checks: Partial<Record<CheckKind, CheckResult>> = { ...results(),
+      engines: passed("engines", { ollama: { installed: true, running: false } }, "2026-12-03T10:00:00Z") };
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    const down = { ok: false, code: 1, summary: "Ollama is not running. Start Ollama. Then try again.", endedAt: "2026-12-03T10:01:00Z",
+      cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again.",
+        action: { label: "Start Ollama", op: "startOllama" } } };
+    for (const locale of ["de", "es"]) {
+      await controllerWith(rec).handle("menu", { locale, item: "translate_missing" }, ctx);
+      await clickConfirm(checks, rec, memory, { outcomes: [down] });
+    }
+    // The line draws the button itself, so the frame must not add a second one.
+    assert.equal(rec.runs[0].ownFix, true);
+    const row = (locale: string) => overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === locale)!;
+    // The tokens are the fake context's one-use page tokens, not keys.
+    assert.deepEqual(row("de").result?.action, { label: "Start Ollama", token: "tok:startOllama:lang:de" }); // secret-guard: allow
+    assert.deepEqual(row("es").result?.action, { label: "Start Ollama", token: "tok:startOllama:lang:es" }); // secret-guard: allow
+    // A later, unrelated line for German replaces the blocked one and survives Ollama coming up.
+    (memory.results as Record<string, unknown>)["lang:de"] = { level: "ok", line: "Report saved." };
+    checks.engines = passed("engines", { ollama: { installed: true, running: true } }, "2026-12-03T10:05:00Z");
+    assert.equal(row("de").result?.line, "Report saved.");
+    assert.match(row("es").result!.line, /Ollama is running now/);
+  });
+
+  // Review fix: a run that ended well but wrote nothing showed the green "translated and checked" line.
+  it("a run whose texts were all held back says so, with Open Review, never the done sentence", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await clickConfirm(checks, rec, memory, { outcomes: [{ summary: "Every new text was held back by checks. Review them under Run > Review.",
+      cause: { code: "all_held", line: "Every new text was held back by checks.", fix: "Review them under Run > Review.",
+        action: { label: "Open Review", tab: "review" } } }] });
+    const result = overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result!;
+    assert.equal(result.level, "attention");
+    assert.match(result.line, /held back/);
+    assert.deepEqual(result.action, { label: "Open Review", tab: "review" });
   });
 
   it("translate missing asks first, then runs with the owner go-ahead only from the click", async () => {
@@ -447,6 +492,32 @@ describe("overview actions", () => {
     assert.equal(card.result?.level, "problem");
     // One written fix reads in the singular (it used to say "1 safe fixes written").
     assert.equal(card.result?.line, "1 safe fix written, 1 refused: The text changed since the preview.");
+  });
+
+  // Run Again after "fix and retranslate" must repeat only the retranslation: the fixes are already written.
+  it("a blocked fix-and-retranslate repeats the retranslation alone, behind its own question", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("repair.ok.json") }] });
+    await controllerWith(rec).handle("card", { id: "repairs" }, ctx);
+    const first = rec.confirms[0];
+    const click = fakeCtx(checks, { rec, memory, clicked: true, confirmData: first.data,
+      outcomes: [{ json: fixture("repair-apply.ok.json") }, { ok: false, code: 1 }] });
+    await controllerWith(rec).confirm!("c", click.ctx);
+    // The second run of the click declares its own question; the write before it declares none.
+    const declared = rec.runs.map((r) => (r as { repeat?: unknown }).repeat).filter((r) => typeof r === "object");
+    const repeats = declared as ConfirmRequest[];
+    assert.equal(repeats.length, 1);
+    assert.equal(repeats[0].action, "Retranslate Wrong Translations");
+    assert.match(repeats[0].text, /^Retranslate the wrong translations in German/);
+    // Run Again asks it in the same card; its click runs the retranslation only.
+    const again = fakeCtx(checks, { rec, memory });
+    controllerWith(rec).repeat!(repeats[0], again.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
+    assert.equal(overviewState(again.ctx).confirmFor, "card:repairs");
+    const before = rec.runs.length;
+    await clickConfirm(checks, rec, memory);
+    assert.equal(rec.runs.length, before + 1);
+    assert.deepEqual(rec.runs[before].args.slice(0, 4), ["run", "my_app", "--level", "failed"]);
   });
 
   it("cleanup removes the bad saved translations of the whole project, after the confirm", async () => {

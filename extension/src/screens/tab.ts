@@ -6,6 +6,7 @@
  *
  * No vscode import: controllers are tested without VS Code.
  */
+import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { HelperControl } from "../services/helper";
@@ -43,6 +44,27 @@ export interface ConfirmRequest {
   data?: unknown;
 }
 
+/**
+ * How a run that failed because Ollama was not running is offered again (Run Again):
+ *   "confirm"  the confirmation that was just clicked starts exactly this run (only the first run of a click);
+ *   "never"    it is not offered;
+ *   a request  this question starts it, for a later step of a click or a card that asks with its own button.
+ */
+export type Repeat = "confirm" | "never" | ConfirmRequest;
+
+/**
+ * A run as a controller asks for it. Any run that can carry the owner go-ahead must declare `repeat`, so a
+ * new model run, or a new step of a multi-step one, does not compile until someone decides what Run Again does.
+ */
+export type TabRunRequest = Omit<RunRequest, "tab" | "click" | "ownerGo">
+  // keepOffer: a read-only run made while asking a blocked run again (a fresh preview). It leaves the card's
+  // Run Again as it is, so cancelling the new question does not lose it.
+  & { keepOffer?: boolean }
+  & ({ ownerGo: boolean; repeat: Repeat } | { ownerGo?: undefined; repeat?: Repeat });
+
+/** What asking a blocked run again found: "spent" when nothing of it is left, so Run Again goes. */
+export type RepeatResult = void | "spent";
+
 /** What a controller is given for one call. */
 export interface TabContext {
   t: Translate;
@@ -62,8 +84,9 @@ export interface TabContext {
   /**
    * Start a run through the run service. `tab` and `click` are filled in by the host: `click` is true
    * only inside confirm(), so a controller cannot hand on the owner go-ahead without the click.
+   * A model run must also say how it is repeated (TabRunRequest.repeat).
    */
-  run(request: Omit<RunRequest, "tab" | "click">): Promise<RunOutcome>;
+  run(request: TabRunRequest): Promise<RunOutcome>;
   /**
    * Show the inline confirmation bar and return its id. The click arrives as confirm(id); Cancel
    * clears it. Only one confirmation per tab is open at a time; a new one replaces the old.
@@ -90,6 +113,15 @@ export interface TabContext {
    * tab says nothing changed, so the click is never without a visible outcome). Optional like oneClick.
    */
   oneClickStatus?(key: string): { busy: boolean; stale: boolean };
+  /** Why the last click on an in-place fix (Start Ollama) started nothing; undefined when there is nothing to say. */
+  fixNote?(key: string): string | undefined;
+  /** Say under the button of `key` that its start was refused because this screen has a run under way. */
+  refuseFix?(key: string): void;
+  /**
+   * The Run Again button of a card's blocked run (screens/runAgain.ts), once Ollama answers again; no
+   * anchor: the tab's newest. Undefined while it is not offered (or its question is already open).
+   */
+  runAgain?(anchor?: string): ScreenFix | undefined;
   /** True only inside confirm(): this call came from the user's click on the confirm button. */
   readonly clicked: boolean;
   /** A token for a file the screen may ask to open (openRef); the screen never sees the path. */
@@ -248,6 +280,12 @@ export interface TabController {
   anchor?(op: string, args: unknown, ctx: TabContext): string | null;
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
   confirm?(confirmId: string, ctx: TabContext): Promise<void>;
+  /**
+   * Ask a blocked run's confirmation again (Run Again), for a tab that keeps state beside the question or
+   * whose run may have done part of its work. Absent: the host asks it as it was. ctx is not a click.
+   * `blocked.failedAt` is when the blocked run ended.
+   */
+  repeat?(request: ConfirmRequest, ctx: TabContext, blocked: { failedAt: string }): RepeatResult | Promise<RepeatResult>;
   /**
    * The tab was opened to show one item: the openScreen command's second argument, for example a
    * hover's {problemId, key, locale} for Problems. Untrusted shape: the controller checks it, keeps

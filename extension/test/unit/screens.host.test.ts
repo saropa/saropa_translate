@@ -18,7 +18,7 @@ import { RunOutcome, RunService, RunServiceDeps, parseJson } from "../../src/scr
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { ServiceNotBuilt } from "../../src/services/render";
-import { TabController, TabContext, stubTab } from "../../src/screens/tab";
+import { TabController, TabContext, TabRunRequest, stubTab } from "../../src/screens/tab";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
 
@@ -61,20 +61,20 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
         ctx.askConfirm({ text: "Write 2 fixes?", action: "Write 2 Fixes", data: { n: 2 } });
       } else if (op === "direct") {
         // A controller that tries to run without a click: the host must not add the go-ahead.
-        outcomes.push(await ctx.run({ label: "Direct", script: "translate", args: ["x"], ownerGo: true, log: "onFailure" }));
+        outcomes.push(await ctx.run({ label: "Direct", script: "translate", args: ["x"], ownerGo: true, repeat: "never", log: "onFailure" }));
       } else if (op === "boom") {
         throw new Error("exploded\nstack");
       }
     },
     confirm: async (_id, ctx) => {
       assert.deepEqual(ctx.confirmData(), { n: 2 });
-      outcomes.push(await ctx.run({ label: "Writing", script: "translate", args: ["repair", "--apply"], ownerGo, writesProject: true, log: "always" }));
+      outcomes.push(await ctx.run({ label: "Writing", script: "translate", args: ["repair", "--apply"], ownerGo: !!ownerGo, repeat: "confirm", writesProject: true, log: "always" }));
     },
   };
 }
 
 /** A full host over fakes. */
-function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[] } = {}) {
+function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[]; log?: (line: string) => void } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const panels = new FakePanels();
@@ -109,7 +109,7 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
     options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
     openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
-    newId, fixtures: opts.fixtures || null, log: () => undefined,
+    newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined),
     controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
   });
   return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
@@ -346,6 +346,120 @@ describe("screen host", () => {
     // The token is spent: a second click starts nothing.
     await p.send({ type: "confirm", tab: "problems", confirmId: token });
     assert.equal(r.spawn.calls.length, 2);
+  });
+
+  // A tab with no result of its own: the run bar is the blocked surface, also after the start replaced the run.
+  it("after Ollama comes up the run bar offers Run Again, which only asks the same question", async () => {
+    let up = false;
+    const engines: CheckDefinition = { kind: "engines", triggers: {}, run: () => Promise.resolve({ ollama: { installed: true, running: up } }) };
+    const r = rig({ ownerGo: true, kinds: [engines] });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const question = () => (of(p.posted, "tab").pop()!.state as { confirm: { id: string; text: string } | null }).confirm;
+    const text = question()!.text;
+    await p.send({ type: "confirm", tab: "problems", confirmId: question()!.id });
+    r.timers.advance(10);
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    const bar = () => of(p.posted, "frame").pop()!.frame.run!;
+    const start = bar().fix!;
+    assert.equal(start.label, "Start Ollama");
+    up = true;
+    r.timers.advance(10);
+    await p.send({ type: "confirm", tab: "problems", confirmId: start.token! });
+    r.spawn.last.child.out('{"summary":"Ollama was started."}').close(0);
+    await flush(30);
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    assert.equal(bar().fix!.label, "Run Again");
+    assert.equal(bar().anchor, "card-write");
+    const calls = r.spawn.calls.length;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar().fix!.token! });
+    assert.equal(r.spawn.calls.length, calls, "Run Again starts nothing");
+    assert.equal(question()!.text, text);
+    assert.equal(bar().fix, undefined, "the question is the one button while open");
+    await p.send({ type: "confirm", tab: "problems", confirmId: question()!.id });
+    assert.equal(r.spawn.calls.length, calls + 1);
+    r.spawn.last.child.close(0);
+    await flush(30);
+    assert.notEqual(bar().fix?.label, "Run Again", "a run that worked ends the offer");
+  });
+
+  // A tab that previews before it asks again (redo): the preview leaves the offer, and "spent" ends it.
+  it("a read-only run made while asking again keeps Run Again; a spent offer goes", async () => {
+    let up = true;
+    const engines: CheckDefinition = { kind: "engines", triggers: {}, run: () => Promise.resolve({ ollama: { installed: true, running: up } }) };
+    const r = rig({ ownerGo: true, kinds: [engines] });
+    let spent = false;
+    r.custom.confirm = async (_id, ctx) => {
+      await ctx.run({ label: "Redo", script: "translate", args: ["redo"], ownerGo: true, repeat: "confirm", log: "always" });
+    };
+    r.custom.repeat = async (_request, ctx) => {
+      if (spent) {
+        return "spent";
+      }
+      await ctx.run({ label: "Preview", script: "translate", args: ["preview"], log: "always", keepOffer: true });
+      return undefined;
+    };
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    r.timers.advance(10);
+    await p.send({ type: "confirm", tab: "problems", confirmId: (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm.id });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    r.timers.advance(10);
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    const bar = () => of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(bar().fix!.label, "Run Again");
+    const asking = p.send({ type: "confirm", tab: "problems", confirmId: bar().fix!.token! });
+    await flush(30);
+    r.spawn.last.child.close(0);
+    await asking;
+    await flush(30);
+    assert.equal(bar().fix!.label, "Run Again", "the preview did not replace the offer");
+    spent = true;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar().fix!.token! });
+    await flush(30);
+    assert.notEqual(bar().fix?.label, "Run Again");
+  });
+
+  // An out-of-date click's line goes once something newer happens, instead of staying under every redraw.
+  it("a stale Start Ollama line does not linger past the next check", async () => {
+    const store = new OneClickStore(() => "t" + Math.random());
+    const first = store.standing("translate", "startOllama:engine", 1);
+    store.standing("translate", "startOllama:engine", 2);
+    store.take("translate", first);
+    assert.equal(store.status("translate", "startOllama:engine").stale, true);
+    store.clearStale(["startOllama:"]);
+    assert.equal(store.status("translate", "startOllama:engine").stale, false);
+  });
+
+  // Review fix: the bar of a failed start was drawn with the spent token, so its Start Ollama was dead.
+  it("the run bar of a failed start carries a fresh token that starts again", async () => {
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush();
+    const first = of(p.posted, "frame").pop()!.frame.run!.fix!.token!;
+    await p.send({ type: "confirm", tab: "problems", confirmId: first });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush();
+    const again = of(p.posted, "frame").pop()!.frame.run!.fix!.token!;
+    assert.notEqual(again, first);
+    await p.send({ type: "confirm", tab: "problems", confirmId: again });
+    assert.equal(r.spawn.calls.length, 3);
+    r.spawn.last.child.close(0);
+    await flush();
   });
 
   it("a confirmed write pauses the watch, logs, ends with a summary on the run bar and one project check", async () => {
@@ -779,5 +893,43 @@ describe("stub tabs", () => {
     results.prereq = { kind: "prereq", at: "d", ok: true, data: { ...PRE, state: "no_python" }, lastGood: null };
     assert.equal((c.state(ctx) as { status: string }).status, "not_available");
     assert.equal(c.count(ctx), null);
+  });
+});
+
+// A new model run, or a new step of a multi-step one, cannot leave Run Again out or point it at the wrong step.
+describe("Run Again declarations", () => {
+  it("a model run without a repeat declaration does not compile", () => {
+    // If `repeat` ever becomes optional for a model run, this directive turns unused and the build fails.
+    // @ts-expect-error a run that can carry the go-ahead must declare repeat
+    const missing: TabRunRequest = { label: "x", script: "translate", args: [], log: "always", ownerGo: true };
+    const declared: TabRunRequest = { label: "x", script: "translate", args: [], log: "always", ownerGo: true, repeat: "never" };
+    assert.ok(missing && declared);
+  });
+
+  it("a later step declared as the click's own run gets no offer, and the log says why", async () => {
+    let up = true;
+    const engines: CheckDefinition = { kind: "engines", triggers: {}, run: () => Promise.resolve({ ollama: { installed: true, running: up } }) };
+    const logged: string[] = [];
+    const r = rig({ ownerGo: true, kinds: [engines], log: (line) => logged.push(line) });
+    r.custom.confirm = async (_id, ctx) => {
+      await ctx.run({ label: "First", script: "translate", args: ["a"], log: "always" });
+      await ctx.run({ label: "Second", script: "translate", args: ["b"], ownerGo: true, repeat: "confirm", log: "always" });
+    };
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    await p.send({ type: "confirm", tab: "problems", confirmId: (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm.id });
+    r.spawn.last.child.close(0);
+    await flush(30);
+    r.timers.advance(10);
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    up = true;
+    r.timers.advance(10);
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    assert.notEqual(of(p.posted, "frame").pop()!.frame.run!.fix?.label, "Run Again");
+    assert.ok(logged.some((l) => l.includes("needs its own question")));
   });
 });

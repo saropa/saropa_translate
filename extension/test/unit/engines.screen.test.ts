@@ -871,3 +871,14 @@ describe("engines screen: Ollama program folder", () => {
     assert.deepEqual(labels(c), [strings()["engines.program.recover"]]);
   });
 });
+
+describe("engines screen: the sign-in card", () => {
+  it("shows the last sign-in start on a 12-hour clock, with Start Ollama as the kit's token button", () => {
+    const signin = { level: "attention", line: "engines.signin.on", command: "pythonw", runs: "ollama serve", others: [], unread: [],
+      last: { line: "engines.signin.last.no_answer", time: new Date(2026, 10, 30, 15, 5, 0).toISOString(), seconds: 120 },
+      buttons: [{ op: "startOllama", args: null, label: "engines.signin.start", token: "tok-signin" }], note: null };
+    const { screen } = showing("stopped", { signin });
+    assert.ok(/Last sign-in start \(.*3:05.PM\): Ollama did not answer within 120 seconds\. Press Start Ollama\./.test(screen.textContent), screen.textContent);
+    assert.equal(screen.findAll((el) => el.tagName === "button" && el.dataset.token === "tok-signin").length, 1);
+  });
+});

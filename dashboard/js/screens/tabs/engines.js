@@ -232,6 +232,8 @@
    * long command readable without making one narrow node much taller than the others.
    */
   function flowNode(ctx, view, node) {
+    // Why a confirmed Start Ollama started nothing (another run was under way): said in its own step.
+    const refused = node.note ? el("p", { class: "kit-muted engines-node-fact", role: "status", text: node.note }) : null;
     const title = ctx.t("engines.node." + node.id + ".title");
     const step = hasStep(node);
     const body = [
@@ -243,7 +245,7 @@
       step && node.outdated ? null : detailLine(ctx, node),
       staleLine(ctx, view, node)
     // main also hangs the inline-slot placeholder under the ollama and models cards; keep it with dedup's detail line.
-    ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models" ? [slot(node.id)] : []);
+    ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models" ? [refused, slot(node.id)] : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
@@ -1006,6 +1008,40 @@
       } });
   }
 
+  /** A record's date and time on a 12-hour clock, in the screen's language. */
+  function signinTime(stamp) {
+    const ms = Date.parse(stamp || "");
+    if (!ms) { return ""; }
+    return new Date(ms).toLocaleString(root.document.documentElement.getAttribute("lang") || "en",
+      { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+  }
+
+  /** The Start Ollama at sign-in card: what happens now, how the last start went, the commands and the buttons. */
+  function signinPart(ctx, s, asked) {
+    const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
+    const children = [el("p", { role: "status", text: ctx.t(s.line) }),
+      // The last sign-in start sits right under the state, above its fix button.
+      s.last ? el("p", { role: "status", text: ctx.t(s.last.line, { time: signinTime(s.last.time), seconds: s.last.seconds }) }) : null,
+      s.command ? el("p", {}, [el("code", { class: "engines-blobs-path", text: s.command })]) : null,
+      s.runs ? muted(ctx.t("engines.signin.runs", { command: s.runs })) : null]
+      // The other entries by name, each with where the person changes it, then the sources that could not be read.
+      .concat(s.others.map(function (o) { return muted(ctx.t(o.line, { name: o.name })); }))
+      .concat(s.unread.map(function (key) { return muted(ctx.t(key)); }))
+      .concat([s.note ? el("p", { class: "kit-muted", role: "status", text: s.note }) : null,
+        // The question takes the buttons' place while it is open.
+        !asked && s.buttons.length ? el("div", { class: "kit-actions" }, s.buttons.map(function (b) {
+          // A token button (Start Ollama) is the kit's own: its click gate, its note, and the mark that lets
+          // the run bar's copy step aside. The others are this tab's own ops.
+          if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
+          return kit.button({ label: ctx.t(b.label), kind: "secondary", onClick: function () { ctx.op(b.op, b.args || null); } });
+        })) : null,
+        slot("signin")]);
+    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.signin.title") }, children.filter(Boolean));
+    // Plain information stays unframed: only a state that needs the person, or a working entry, is marked.
+    const card = s.level === "neutral" ? box : kit.statusFrame(box, s.level);
+    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.signin.title") }), card];
+  }
+
   function programPart(ctx, p, asked) {
     const children = [el("p", {}, [el("span", { text: ctx.t("engines.program.folder") + " " }),
       el("code", { class: "engines-blobs-path", text: p.folder })])];
@@ -1250,7 +1286,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary", "program"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary", "program", "signin"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1361,6 +1397,8 @@
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
+      redraw("signin", view.signin ? { signin: view.signin, asked: asked === "signin" } : null,
+        function (d) { return signinPart(ctx, d.signin, d.asked); });
       // Read Model Licenses and what the last click recorded, under the models card.
       const unreached = view.online.state === "failed" || view.online.state === "offline";
       // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
@@ -1433,6 +1471,8 @@
         // The program folder card sits just above the model folder tools it sends people to (the cleanup stays last).
         holder.appendChild(part("program"));
         holder.appendChild(part("blobs"));
+        // Under the setup chart: the switch belongs to the Ollama step, not to the model folder tools below.
+        holder.insertBefore(part("signin"), part("upgrade"));
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
         about.node.hidden = true;
         first = firstCheckView(ctx);

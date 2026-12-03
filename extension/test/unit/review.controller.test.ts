@@ -734,3 +734,84 @@ describe("review tab: Narrow the list (levels --since, --check, --has-finding, -
     assert.equal(r.view().narrow.on, false);
   });
 });
+
+// Run Again of a redo blocked by a stopped Ollama: the same question, the same run, no stale "not running" text.
+describe("review tab: Run Again of a blocked redo", () => {
+  /** The facts line a redo preview's log ends with. */
+  const facts = () => "page-facts: " + JSON.stringify({ project: "my_app", count: 3, models: ["qwen3:8b"], approved: true, at_risk: 0 });
+
+  /** When the blocked run ended: before the fixtures' check, which therefore read the list after it. */
+  const blockedAt = { failedAt: "2026-11-30T14:00:00.000Z" };
+  /** A redo of the old-generator texts, confirmed and blocked by a stopped Ollama. */
+  async function blockedRedo() {
+    let down = true;
+    const r = rig({ answer: (s) => (s.ownerGo && down
+      ? { ok: false, code: 1, summary: "Ollama is not running.", cause: { code: "ollama_not_running" } as RunOutcome["cause"] } : {}) });
+    files.texts.set("D:\\logs\\run.log", facts());
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    await r.click();
+    return { r, up: () => { down = false; } };
+  }
+  type Redo = { ids: string[]; before: Record<string, string> };
+
+  it("declares the confirmation, marks no row, and asking again previews and asks; the run starts on its click", async () => {
+    const { r, up } = await blockedRedo();
+    const blocked = r.runs[1];
+    assert.equal((blocked as { repeat?: unknown }).repeat, "confirm");
+    assert.ok(!JSON.stringify(r.view()).includes("Ollama is not running"), "the run bar alone says it");
+    const asked = r.confirms.length;
+    const runs = r.runs.length;
+    await controller.repeat!(r.confirms[0], r.ctx, blockedAt);
+    // One read-only preview that keeps the offer; no model run.
+    assert.equal(r.runs.length, runs + 1);
+    assert.equal(r.runs[runs].ownerGo, undefined);
+    assert.equal((r.runs[runs] as { keepOffer?: boolean }).keepOffer, true);
+    assert.equal(r.confirms.length, asked + 1);
+    assert.deepEqual(r.confirms[asked].data, r.confirms[0].data);
+    up();
+    await r.click();
+    // The selection file has a new name each time; everything else is the same run.
+    const same = (args: string[]) => args.filter((a) => !a.endsWith("select.json"));
+    assert.deepEqual(same(r.runs[runs + 1].args), same(blocked.args));
+    assert.equal(r.runs[runs + 1].ownerGo, true);
+  });
+
+  it("after a partial run asks only about the texts still left, with the preview's new count", async () => {
+    const { r } = await blockedRedo();
+    const first = r.confirms[0].data as Redo;
+    assert.ok(first.ids.length > 1);
+    // The blocked run redid the first text before Ollama stopped: it now has another value and a journal entry.
+    const data = reviewData();
+    const done = data.attention.items.find((i) => m.itemId(i) === first.ids[0])!;
+    done.value = "new value";
+    done.entry = 99;
+    r.checks.review = ok("review", data);
+    files.texts.set("D:\\logs\\run.log", "page-facts: " + JSON.stringify({ project: "my_app", count: first.ids.length - 1,
+      models: ["qwen3:8b"], approved: true, at_risk: 0 }));
+    await controller.repeat!(r.confirms[0], r.ctx, blockedAt);
+    const again = r.confirms[r.confirms.length - 1];
+    assert.deepEqual((again.data as Redo).ids, first.ids.slice(1));
+    assert.ok(again.text.includes(String(first.ids.length - 1)), again.text);
+    const select = [...files.temp.values()].pop()!;
+    assert.equal((JSON.parse(select) as unknown[]).length, first.ids.length - 1);
+  });
+
+  it("waits for a list read after the run", async () => {
+    const { r } = await blockedRedo();
+    const asked = r.confirms.length;
+    const answer = await controller.repeat!(r.confirms[0], r.ctx, { failedAt: "2026-11-30T15:00:00.000Z" });
+    assert.equal(answer, undefined);
+    assert.equal(r.confirms.length, asked);
+    assert.ok(r.requested.includes("review"));
+    assert.ok(JSON.stringify(r.view()).includes("Press Run Again"));
+  });
+
+  it("asks nothing, and ends the offer, once none of the chosen texts is left", async () => {
+    const r = rig();
+    const answer = await controller.repeat!({ text: "t", action: "a",
+      data: { op: "redo", ids: ["gone"], model: "", narrow: {}, count: 1, before: {} } }, r.ctx, blockedAt);
+    assert.equal(answer, "spent");
+    assert.equal(r.confirms.length, 0);
+    assert.ok(JSON.stringify(r.view()).includes("Nothing left to redo"));
+  });
+});

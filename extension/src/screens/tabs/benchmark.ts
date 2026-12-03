@@ -14,6 +14,7 @@
  * Ordinary users choose size and models only; every other comparison option shows with the developer
  * functions. No vscode import.
  */
+import { ollamaBlocked } from "../ollamaStart";
 import { causeCard } from "../../causes";
 import * as path from "path";
 
@@ -22,7 +23,7 @@ import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, D
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { TabContext, TabController } from "../tab";
-import { SpeedPending, speedConfirm, speedHandle, speedView } from "./benchmarkSpeed";
+import { SpeedPending, speedConfirm, speedHandle, speedView, speedChanged } from "./benchmarkSpeed";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
 export const DEV_LISTS = {
@@ -512,6 +513,20 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       await tool(ctx, files, op, run, now);
     },
 
+    // Run Again: a question for choices that changed since the blocked run would only be refused at its
+    // click, so the card says that now.
+    repeat(request, ctx) {
+      const pending = request.data as Pending | SpeedPending;
+      if (pending.kind === "compare" && JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev)) !== JSON.stringify(pending.args)) {
+        say(ctx, { level: "attention", key: "benchmark.note.changed" });
+        return;
+      }
+      if (pending.kind === "speed" && speedChanged(pending, ctx)) {
+        return;
+      }
+      ctx.askConfirm(request);
+    },
+
     async confirm(_confirmId, ctx) {
       const pending = ctx.confirmData() as Pending | SpeedPending | null;
       const data = dataOf(ctx);
@@ -542,13 +557,14 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       const outcome = await ctx.run({
         label: ctx.t("Comparing models"), script: "translate", args: [...pending.args, "--out", out, "--i-said-run-it"],
         // The click on this bar is the owner's go-ahead, for this one process.
-        ownerGo: true, log: "always",
+        ownerGo: true, repeat: "confirm", log: "always",
       });
       // Show the newest folder again: the one this run wrote.
       memoryOf(ctx).run = undefined;
       ctx.requestCheck("bench", "comparison ended");
+      // A stopped Ollama is said on the run bar alone (ollamaBlocked).
       say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.compared" }
-        : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+        : ollamaBlocked(outcome) ? null : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
     },
   };
 }

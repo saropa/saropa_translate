@@ -1541,7 +1541,14 @@
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
     if (action.token) {
-      return button({ label: action.label, onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
+      const start = button({ label: action.label, onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
+      // Named on the node, so the frame can tell that a card already shows this same button (frame.hideTwin).
+      start.dataset.token = action.token;
+      if (!action.note && !action.slot) { return start; }
+      // Under the button: why the last click started nothing, and the slot where this start's run bar goes.
+      return el("div", { class: "kit-fix" }, [start,
+        action.note ? el("p", { class: "kit-muted", role: "status", text: action.note }) : null,
+        action.slot ? runSlot(action.slot) : null]);
     }
     return button({ label: action.label, busyOnClick: false, onClick: function () {
       if (action.ref) { ctx.openRef(action.ref); return; }
