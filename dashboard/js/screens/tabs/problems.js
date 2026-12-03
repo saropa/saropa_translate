@@ -170,6 +170,7 @@
       parts.notice = el("div", { class: "pr-notice-slot" });
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
+      parts.plurals = el("div", { class: "pr-plurals-slot" });
       // The Missing view: one line per language with Translate These, texts folded under each.
       parts.missing = el("section", { class: "pr-missing", "aria-label": t("problems.kind.missing"), hidden: true });
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
@@ -203,7 +204,7 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions, parts.actionsSlot,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.plurals, parts.actions, parts.actionsSlot,
         parts.toolbar, parts.filters.node, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
@@ -309,6 +310,7 @@
       if (status === "not_checked" || status === "unavailable") { return; }
       drawHead(status);
       drawNotice();
+      drawPlurals();
       drawBad();
       drawChips();
       drawFilters();
@@ -458,6 +460,34 @@
      */
     function drawConfirm() {
       placeConfirm(ctx, state.confirm || null);
+    }
+
+    /**
+     * Flutter plural forms that replace each other: the count, the files it changes, then the one button.
+     * The card stays after the fix while it holds the result line, so the result shows where the click was.
+     */
+    function drawPlurals() {
+      parts.plurals.replaceChildren();
+      const found = state.plurals;
+      const holdsResult = Boolean(state.notice && state.notice.anchor === "plurals");
+      if (!found && !holdsResult) { return; }
+      const children = [el("h3", { class: "pr-plurals-title", text: t("problems.plurals.title") })];
+      if (found) {
+        children.push(el("p", { text: tp("problems.plurals.text", found.texts) }));
+        children.push(el("ul", { class: "pr-plurals-files" }, found.files.map(function (f) {
+          return el("li", { text: tp("problems.plurals.file", f.texts, { file: f.file }) });
+        })));
+        // A project the tool never writes gets the way to fix it by hand instead of a button.
+        children.push(found.readOnly
+          ? el("p", { class: "kit-muted", text: t("problems.plurals.read_only") })
+          : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: "action",
+            onClick: function () { ctx.op("fixPlurals"); } })));
+      }
+      // The question, the run bar and the result line appear here, under the button.
+      children.push(kit.runSlot("plurals"));
+      const card = el("section", { class: "kit-card pr-plurals" }, children);
+      // Attention only while there is something this card's button clears.
+      parts.plurals.appendChild(found && !found.readOnly ? kit.statusFrame(card, "warn") : card);
     }
 
     /** The old tool's saved translations that fail the checks: count first, then the one button. */

@@ -1,0 +1,17 @@
+{
+  "plural_forms.help": "Remove Flutter plural forms that replace each other (=0 and zero, =1 and one, =2 and two): --preview, then --apply",
+  "plural_forms.opt.project": "registered project name or project folder",
+  "plural_forms.opt.preview": "list the files and texts that would change; writes nothing",
+  "plural_forms.opt.apply": "remove the extra zero, one or two form from every language file, with a backup",
+  "plural_forms.opt.json": "print the result as JSON",
+  "plural_forms.opt.backup_root": "folder for the backup instead of the default",
+  "plural_forms.progress.read": "Reading {file}",
+  "plural_forms.row": "{file}: {count} texts",
+  "plural_forms.preview.summary": "Texts to change: {texts}. Files: {files}.",
+  "plural_forms.apply.failed_row": "Not written {file}: {reason}",
+  "plural_forms.apply.summary": "Texts changed: {texts}. Files: {files}.",
+  "plural_forms.apply.backup": "Backup of the changed files: {path}",
+  "plural_forms.error.config": "The project or its translation settings cannot be read: {error}",
+  "plural_forms.error.read": "A translation file cannot be read, so nothing was changed: {error}",
+  "plural_forms.error.backup": "No backup can be made, so nothing was changed: {error}"
+}

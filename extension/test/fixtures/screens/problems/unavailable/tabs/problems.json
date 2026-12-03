@@ -32,6 +32,7 @@
     "glossary": null
   },
   "notes": {},
+  "plurals": null,
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",

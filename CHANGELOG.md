@@ -48,6 +48,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
 - Each language on Audit > Overview says what is wrong and why (for example placeholder changed or plural forms broken, with counts), with a button that opens exactly those texts.
 - Audit > Problems shows each problem text's translation file and line, what the check found, and an Open File button; showing one language lists its own texts even when the shared list was cut short.
+- Problems has a Doubled plural forms card that lists the language files and texts affected; one confirmed press removes the extra `zero`, `one` or `two` form and keeps the `=N` form, changing nothing else in the files, with a backup, only where changes are allowed. Also `translate.py plural_forms <project> --preview|--apply`.
 
 ### Fixed
 

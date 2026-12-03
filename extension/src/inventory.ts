@@ -113,6 +113,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("findings.unaccept", "problems"),
   auto("repair.preview", "problems", { also: ["overview"] }),
   control("repair.apply", "problems", { also: ["overview"] }),
+  // Doubled Flutter plural forms: the preview runs with the repairs check, the card's button applies it.
+  auto("plural_forms.preview", "problems", { by: "checks/kinds/repairs.ts" }),
+  control("plural_forms.apply", "problems"),
   // The live preview under an edit field asks this long-running process.
   auto("render.serve", "problems", { also: ["review"], by: "services/render.ts" }),
   // The hover in source files asks this one; it has no tab.

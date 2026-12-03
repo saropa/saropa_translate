@@ -34,7 +34,7 @@
 
 /* The notice line (the last action's result, with Undo) and the focus note. */
 .pr-notice-slot { display: grid; gap: 8px; }
-.pr-notice-slot:empty, .pr-confirm-slot:empty, .pr-bad-slot:empty, .pr-lines:empty, .pr-head:empty { display: none; }
+.pr-notice-slot:empty, .pr-confirm-slot:empty, .pr-bad-slot:empty, .pr-plurals-slot:empty, .pr-lines:empty, .pr-head:empty { display: none; }
 .pr-notice {
   display: flex;
   flex-wrap: wrap;
@@ -49,6 +49,11 @@
 
 .pr-card-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .pr-bad p { margin: 0 0 8px; }
+
+/* The doubled plural form card: its heading and file list sit tight, long paths wrap at 380 px. */
+.pr-plurals-title, .pr-plurals p { margin: 0; }
+.pr-plurals-title { font-size: 14px; font-weight: 600; }
+.pr-plurals-files { margin: 0; padding-left: 20px; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); }
 
 .pr-lines { display: grid; gap: 4px; }
 .pr-lines p { margin: 0; }

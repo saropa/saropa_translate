@@ -256,6 +256,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("repair", "hub", "repair",
             "Safe repairs of broken translations: --preview, then --apply",
             "--apply writes through commit_value, with a backup, into an approved project; no model", "writes"),
+    # Cuts only the removed plural form out of each language file, so nothing else in the file changes.
+    Command("plural_forms", "hub", "plural_forms",
+            "Remove Flutter plural forms that replace each other: --preview, then --apply",
+            "--apply writes language files, with a backup, into an approved project; no model", "writes"),
     Command("guard", "hub", "guard",
             "The check before every commit of a project: status, install, remove",
             "install and remove write a git hook in an approved project", "writes"),

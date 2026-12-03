@@ -17,6 +17,7 @@
  *   Open in Code           opens the source file at the line (a token; the screen never sees a path)
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
+ *   Fix Plural Texts       plural_forms --apply                     (inline confirm, backup)
  *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
  *   Issue N                opens Audit > Issues at the row's issue (nothing runs)
  *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
@@ -53,7 +54,7 @@ import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, appr
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildRows, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
-  meaningArgs, oneLine, parityExceptionValue, parseFocus, projconfArgs, removeArgs, removeUnusedArgs, repairApplyArgs,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, projconfArgs, removeArgs, removeUnusedArgs, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
 import { issueOfRow } from "./issuesModel";
@@ -75,6 +76,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
   { fn: "semantic_check", label: "Check Meaning", gate: "model" },
+  // The doubled plural form card: one press, every language file.
+  { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
@@ -130,6 +133,8 @@ interface Memory {
    * the read failed, which also keeps a failed read from starting again by itself.
    */
   language: { locale: string; at: string; data: ProjectCheck | null } | null;
+  /** The check time of the preview a successful plural fix came from: its count is out of date until a newer one. */
+  pluralsDoneAt: string | null;
 }
 
 /** How the last undoable action is undone. */
@@ -147,6 +152,7 @@ type Pending =
   | { kind: "forgetBad"; count: number }
   | { kind: "meaning"; locales: string[] }
   | { kind: "dismissLabels" }
+  | { kind: "plurals" }
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approveProject"; name: string; allow: boolean };
 
@@ -165,6 +171,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.refs ??= new Map();
   m.notes ??= {};
   m.language ??= null;
+  m.pluralsDoneAt ??= null;
   return m as Memory;
 }
 
@@ -262,6 +269,46 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
     : { ...notice, approveToken: sw.token };
 }
 
+/** The doubled plural form card from the newest preview, or null when there is nothing to fix. */
+function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
+  const result = ctx.check<RepairsData>("repairs");
+  const data = result?.ok ? result.data : result?.lastGood?.data || null;
+  const found = data?.plurals;
+  // Nothing to fix, or the count is from before the fix that just ran (a newer check replaces it).
+  if (!found?.texts || (mem.pluralsDoneAt !== null && result?.at === mem.pluralsDoneAt)) {
+    return null;
+  }
+  return { texts: found.texts, files: found.files.map((f) => ({ file: f.resource, texts: f.texts })),
+    readOnly: approvalState(ctx) === "read_only" };
+}
+
+/** Remove the doubled plural forms (the tool reads the files again), then say what changed in the card. */
+async function doPlurals(ctx: TabContext): Promise<void> {
+  const at = ctx.check<RepairsData>("repairs")?.at || null;
+  const outcome = await ctx.run({ label: ctx.t("Fixing plural texts"), script: "translate", args: pluralApplyArgs(projectArg(ctx)),
+    writesProject: true, log: "always" });
+  const result = pluralApplyResult(outcome.json);
+  // No document, or the project may not be written: the tool's own reason is the line.
+  if (!result || result.refused) {
+    setNotice(ctx, "bad", result?.refused || refusal(ctx, outcome));
+    return;
+  }
+  // A file that was not written keeps its texts; the line names it and what to press.
+  if (result.failed.length) {
+    setNotice(ctx, "warn", ctx.t("Plural texts fixed: {count}. Not written: {file} ({reason}). Close or save that file, then press the fix button again.",
+      { count: result.texts, file: result.failed.map((f) => f.resource).join(", "), reason: result.failed[0].reason }));
+  } else {
+    memoryOf(ctx).pluralsDoneAt = at;
+    setNotice(ctx, "ok", result.backup
+      ? ctx.t("Plural texts fixed: {count}. Files changed: {files}. Backup: {name}",
+        { count: result.texts, files: result.files, name: path.basename(result.backup) })
+      : ctx.t("No plural text needed a change."));
+  }
+  if (result.texts) {
+    await shrinkKnown(ctx);
+  }
+}
+
 /** The view model; see ProblemsState. */
 export function problemsState(ctx: TabContext): ProblemsState {
   const mem = memoryOf(ctx);
@@ -281,6 +328,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
     // Watched, not run: the catalog texts appear once any screen has read the settings (plain words until then).
     settings: actionSettings(settingsData(ctx)),
     notes: { ...mem.notes },
+    plurals: pluralsView(ctx, mem),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -855,6 +903,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         : outcome.summary);
       return;
     }
+    case "plurals":
+      await doPlurals(ctx);
+      return;
     case "forgetBad": {
       const outcome = await ctx.run({ label: ctx.t("Removing bad saved translations"), script: "translate",
         args: forgetBadArgs(projectArg(ctx)), log: "always" });
@@ -1019,6 +1070,22 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         count === 1 ? t("Hide 1 Known Problem") : t("Hide {count} Known Problems", { count }), { kind: "hideKnown", count });
       return;
     }
+    case "fixPlurals": {
+      // The same write gate as every other write on this tab: not allowed yet shows Allow Changes in the card.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const found = problemsState(ctx).plurals;
+      if (!found) {
+        // A plain fact with nothing to fix: neutral.
+        setNotice(ctx, "neutral", t("No plural text needed a change."));
+        return;
+      }
+      // The card above the question lists the files, so the question does not repeat them.
+      ask(ctx, t("Remove the extra zero, one or two form in the files listed here? Nothing else changes. A backup is kept."),
+        found.texts === 1 ? t("Fix 1 Plural Text") : t("Fix {count} Plural Texts", { count: found.texts }), { kind: "plurals" });
+      return;
+    }
     case "forgetBad": {
       const count = problemsState(ctx).bad?.found || 0;
       if (!count) {
@@ -1162,6 +1229,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "openIssue":
         // A row without an issue says so in its own row.
         return ids.length === 1 ? "row:" + ids[0] : null;
+      case "fixPlurals":
+        // The question, the run bar, Allow Changes and the result all stay in the plural card.
+        return "plurals";
       case "forgetBad":
         return "bad";
       case "undo":

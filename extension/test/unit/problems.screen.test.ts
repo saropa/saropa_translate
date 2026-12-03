@@ -623,3 +623,17 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
     }
   });
 });
+
+describe("Problems screen: doubled plural forms", () => {
+  it("draws the files with one button, which only asks; a project never written gets the hand fix instead", () => {
+    const scr = screen();
+    const state = { ...model(), plurals: { texts: 3, readOnly: false, files: [{ file: "lib/l10n/app_bn.arb", texts: 3 }] } };
+    scr.show(state);
+    assert.match(scr.panel().textContent, /lib\/l10n\/app_bn\.arb: 3 texts/);
+    buttons(scr.panel(), "Fix 3 Plural Texts")[0].click();
+    assert.equal(scr.ops().at(-1)!.op, "fixPlurals");
+    scr.show({ ...state, plurals: { ...state.plurals, readOnly: true } });
+    assert.equal(buttons(scr.panel(), "Fix 3 Plural Texts").length, 0);
+    assert.match(scr.panel().textContent, /delete the zero, one or two form by hand/);
+  });
+});

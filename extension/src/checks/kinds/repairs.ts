@@ -9,6 +9,9 @@
  *   3. `translate.py findings qa --format json` (qa-queue.v1): the tool's own reported bugs about
  *      this project (all of them when the open folder is the tool), for the Reported Bugs chip.
  *
+ * Beside them, `translate.py plural_forms <project> --preview --json` (plural-forms.v1) counts the texts
+ * whose Flutter plural forms replace each other, so "Fix Plural Texts" shows its count and files first.
+ *
  * The result is the repair.v1 document with two extra fields, `bad` and `qa`, so a reader that only
  * knows repair.v1 (the Overview's "Repairs needed" card) still reads it unchanged.
  *
@@ -56,6 +59,13 @@ export interface QaView {
   queue: QaQueue;
 }
 
+/** plural-forms.v1 (`plural_forms <project> --preview --json`): Flutter plural forms that replace each other. */
+export interface PluralForms {
+  schema: "plural-forms.v1";
+  texts: number;
+  files: { resource: string; locale: string; texts: number }[];
+}
+
 /** bad-translations.v1 (`bad_translations --check --project PATH --json`). */
 export interface BadTranslations {
   schema: "bad-translations.v1";
@@ -74,6 +84,8 @@ export interface RepairsData extends RepairPreview {
   repair_error: string | null;
   bad: BadTranslations | null;
   qa: QaView | null;
+  /** The texts holding a doubled Flutter plural form, or null when not known. */
+  plurals?: PluralForms | null;
 }
 
 /** True when a CLI answer is the "unknown project" usage failure (exit 2, nothing on stdout). */
@@ -134,6 +146,14 @@ async function readBad(ctx: CheckContext): Promise<BadTranslations | null> {
     ? result.json as BadTranslations : null;
 }
 
+/** The texts with a doubled plural form, or null when the command cannot answer (the card is then left out). */
+async function readPlurals(ctx: CheckContext): Promise<PluralForms | null> {
+  const result = await firstKnown(ctx, (project) => ["plural_forms", project, "--preview", "--json"]);
+  // Exit 0 with the plural-forms.v1 shape is the only good answer.
+  return result.reason === "exit" && result.code === 0 && hasSchema(result.json, "plural-forms.v1")
+    ? result.json as PluralForms : null;
+}
+
 /** True when two paths name the same folder (Windows paths ignore case). */
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => path.resolve(p).replace(/[\\/]+$/, "");
@@ -164,12 +184,13 @@ async function readQa(ctx: CheckContext): Promise<QaView | null> {
 export async function runRepairs(ctx: CheckContext): Promise<RepairsData> {
   // The kind is needsFolder, so the scheduler never runs it without a project; this keeps tests honest.
   if (!ctx.project) {
-    return { repairs: [], skipped: [], repair_error: "no folder open", bad: null, qa: null };
+    return { repairs: [], skipped: [], repair_error: "no folder open", bad: null, qa: null, plurals: null };
   }
   const repair = await readRepairs(ctx);
   const bad = await readBad(ctx);
+  const plurals = await readPlurals(ctx);
   const qa = await readQa(ctx);
-  return { ...repair, bad, qa };
+  return { ...repair, bad, qa, plurals };
 }
 
 export const kind: CheckDefinition<RepairsData> = {
