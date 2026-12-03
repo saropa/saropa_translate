@@ -6,10 +6,13 @@ write without one and appends one record per write to
 keeps the contacts project's history in shards (plan 11: "check the
 contacts size before committing; shard if needed").
 
-Tiers, highest first (plan 11): reviewed > manual > rule > llm_api >
-local_model > legacy. ``rule`` (WS24 addition) is a value made by fixed
+Tiers, highest first (plan 11): reviewed > manual > rule > adapted >
+llm_api > local_model > legacy. ``rule`` (WS24 addition) is a value made by fixed
 rules with no model, such as an en-GB respelling of the US English source;
-it is a machine tier, so it is never protected and a person may replace it. Actors: ``owner`` (``set``, review import by the owner), ``engine``
+it is a machine tier, so it is never protected and a person may replace it.
+``adapted`` (WS27 task 10) is a regional variety value a model made by a
+constrained edit of its base text (pt-PT from the pt-BR base): a machine
+tier, never protected, between the rule layer and a free translation. Actors: ``owner`` (``set``, review import by the owner), ``engine``
 (a translation job), ``import`` (an existing catalog value brought in),
 ``agent`` (a value an LLM agent wrote through the MCP server, WS25 ruling
 D36: a machine value, so it never overwrites approved or protected strings
@@ -26,8 +29,10 @@ from typing import Literal
 from . import _jsonl
 from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
-Tier = Literal["reviewed", "manual", "rule", "llm_api", "local_model", "legacy"]
-TIERS: tuple[str, ...] = ("reviewed", "manual", "rule", "llm_api", "local_model", "legacy")
+Tier = Literal["reviewed", "manual", "rule", "adapted", "llm_api", "local_model", "legacy"]
+# WS27 task 10: ``adapted`` sits between ``rule`` and ``llm_api`` (Design 5): a model edit bounded by
+# its base text ranks above a free translation and below fixed rules.
+TIERS: tuple[str, ...] = ("reviewed", "manual", "rule", "adapted", "llm_api", "local_model", "legacy")
 ACTORS: tuple[str, ...] = ("owner", "engine", "import", "agent")
 # Actors that are machines: they can never claim a human tier.
 MACHINE_ACTORS: tuple[str, ...] = ("engine", "agent")
