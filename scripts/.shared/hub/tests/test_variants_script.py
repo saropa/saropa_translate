@@ -170,6 +170,16 @@ class ScriptVarietyTests(unittest.TestCase):
         self.assertEqual(plan.items, [])
         self.assertEqual(wp.locale_values(self.project, "zh-TW"), {"a": SOFT[0], "b": DEFAULT[0]})
 
+    def test_value_for_old_english_not_reapplied(self):
+        """English changed with no scan yet: the reapply would hide the stale text, so it waits for Translate."""
+        commit_value(self.project, wp.ref("zh-TW"), "a", "zh-TW", SOFT[0], wp.engine(), run_id="old")
+        end_run("old")
+        path = Path(self.project.root) / "l10n" / "bundle.l10n.json"
+        path.write_bytes(wp.dump({**ENGLISH, "a": "Software now"}))
+        plan, _ = self.variants_run()
+        self.assertEqual(plan.items, [])
+        self.assertEqual(wp.locale_values(self.project, "zh-TW")["a"], SOFT[0])
+
     def test_human_and_approved_values_untouched(self):
         """An owner value and an approved engine value are never post-edited."""
         commit_value(self.project, wp.ref("zh-TW"), "a", "zh-TW", SOFT[0], wp.owner(), run_id="own")
