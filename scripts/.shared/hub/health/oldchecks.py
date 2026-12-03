@@ -25,6 +25,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from hub.locale_tags import language_of
+
 from . import kinds as K
 from . import store
 
@@ -75,7 +77,8 @@ class OldChecks:
 
     def judge(self, locale: str, english: str, value: str, *, identical_ok: bool) -> list[tuple[str, str, str]]:
         """``(kind, found_by, detail)`` of one translated text; the caller drops kinds already reported."""
-        language = locale.replace("_", "-").split("-")[0].lower()
+        # The old detectors are keyed by language; one shared reduction (WS27).
+        language = language_of(locale)
         marker = (language, english, value)
         found = self._memo.get(marker)
         if found is None:

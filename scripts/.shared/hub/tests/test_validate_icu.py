@@ -246,6 +246,13 @@ class TableTests(unittest.TestCase):
         self.assertEqual(cldr_plurals.categories("pt-PT", ordinal=True), cldr_plurals.ORDINAL["pt"])
         self.assertIsNone(cldr_plurals.categories("xx"))
 
+    def test_lookup_folds_case_before_the_exact_row(self):
+        """WS27: pt_PT and pt-pt find the pt-PT row (they used to miss it and get bare pt's rows)."""
+        for tag in ("pt-PT", "pt_PT", "pt-pt", "PT_pt"):
+            with self.subTest(tag=tag):
+                self.assertEqual(cldr_plurals.examples(tag, "one"), "1")
+        self.assertEqual(cldr_plurals.examples("pt", "one"), "0, 1")
+
     def test_cover_tables_are_subsets(self):
         """Every covered category is a category of its locale."""
         for table, cats in ((cldr_plurals.CARDINAL_COVER, cldr_plurals.CARDINAL),

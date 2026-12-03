@@ -37,6 +37,18 @@ class TestLangCode(unittest.TestCase):
         self.assertEqual(ne.nllb_lang_code("zh-TW"), "zho_Hant")
         self.assertEqual(ne.nllb_lang_code("de-AT"), "deu_Latn")  # base fallback
 
+    def test_region_varieties_are_not_sent_as_their_language(self) -> None:
+        # WS27: NLLB has one row per language, so a shipped variety must not get its bare language.
+        for tag in ("fr-CA", "fr-FR", "pt-PT", "es-419", "es-MX", "es_ES"):
+            with self.subTest(tag=tag):
+                self.assertIsNone(ne.nllb_lang_code(tag))
+        # pt-BR keeps its pre-WS27 code; region rows match in any spelling (zh_TW is Traditional).
+        self.assertEqual(ne.nllb_lang_code("pt-BR"), "por_Latn")
+        self.assertEqual(ne.nllb_lang_code("pt_br"), "por_Latn")
+        self.assertEqual(ne.nllb_lang_code("zh_TW"), "zho_Hant")
+        self.assertEqual(ne.nllb_lang_code("zh-hk"), "zho_Hant")
+        self.assertEqual(ne.nllb_lang_code("pt"), "por_Latn")
+
     def test_unmapped_and_english_return_none(self) -> None:
         self.assertIsNone(ne.nllb_lang_code("xx"))
         self.assertIsNone(ne.nllb_lang_code("en"))  # English is the source, never a target
