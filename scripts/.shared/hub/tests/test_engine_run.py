@@ -309,5 +309,95 @@ class DaemonPartsTests(_ProjectCase):
             jobs.ollama_backend(bad, es.resolve({}))
 
 
+class VarietySkipTests(unittest.TestCase):
+    """WS27 task 9: base-covered region tags never reach a model; the bare tag's prompt names the base."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """pt, pt-BR (same as the base), pt-PT (made from it) and de; every file empty; base pt-BR explicit."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        raw = wp.make_project(self.tmp, ENGLISH, {"pt": {}, "pt-BR": {}, "pt-PT": {}, "de": {}})
+        self.project = self.with_varieties(raw, {"pt": {"base": "pt-BR"}},
+                                           language_names={"pt": "European Portuguese"})
+        self.hub = self.tmp / "hub"
+        self.backups = self.tmp / "backups"
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    @staticmethod
+    def with_varieties(project, block, **extra):
+        """*project* reloaded with ``varieties`` *block* (None removes it) and *extra* config keys."""
+        from hub.write.commit import ProjectRef  # noqa: PLC0415
+        path = Path(project.root) / ".saropa-translate" / "config.json"
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        cfg.pop("varieties", None)
+        if block is not None:
+            cfg["varieties"] = block
+        cfg.update(extra)
+        path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        return ProjectRef.load(project.root, project.name, project.backup_root)
+
+    def plan(self, project=None):
+        """A run plan over every locale with the run command's own skip list."""
+        project = project or self.project
+        return runner.plan_run(project, locales=project.config.locales, settings=es.resolve({}),
+                               model_for=lambda _l: "fake-model:9b", skip_locales=run_cli._rule_locales(project))
+
+    def test_base_covered_pairs_skipped(self):
+        """pt-PT and pt-BR are skipped as base_covered; pt and de are planned; the missing count agrees."""
+        plan = self.plan()
+        self.assertEqual(sorted({i.locale for i in plan.items}), ["de", "pt"])
+        self.assertEqual(plan.skipped["base_covered"], 2 * len(ENGLISH))
+        counts = runner.count_missing(self.project, locales=self.project.config.locales,
+                                      skip_locales=run_cli._rule_locales(self.project))
+        self.assertEqual(sorted(counts), ["de", "pt"])
+
+    def test_without_explicit_base_nothing_skipped(self):
+        """No varieties block: every region tag is translated exactly as before."""
+        project = self.with_varieties(self.project, None)
+        self.assertEqual(sorted({i.locale for i in self.plan(project).items}), ["de", "pt", "pt-BR", "pt-PT"])
+
+    def test_prompt_names_the_base(self):
+        """The bare pt request asks for the base variety; a hand-written bare-tag name is ignored."""
+        req = next(i for i in self.plan().items if i.locale == "pt").request
+        self.assertEqual(req.context["language"], "Brazilian Portuguese")
+        project = self.with_varieties(self.project, None)
+        req = next(i for i in self.plan(project).items if i.locale == "pt").request
+        self.assertEqual(req.context["language"], "European Portuguese")
+
+    def test_doctor_names_skipped_tags(self):
+        """doctor names each skipped tag with its base; nothing without an explicit base."""
+        from hub.cli import doctor  # noqa: PLC0415
+        lines = doctor._variety_lines(self.project.config)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all("pt-BR" in line and "skip" in line for line in lines))
+        self.assertEqual(doctor._variety_lines(self.with_varieties(self.project, None).config), [])
+
+    def test_daemon_skips_base_covered(self):
+        """A queued job over pt-PT and de lists only de; the plan never holds pt-PT."""
+        self.hub.mkdir()
+        register.add(self.hub, self.project.root, self.project.name)
+        store = __import__("hub.settings.store", fromlist=["apply_change"])
+        store.apply_change({"scope": "shared", "path": "shared.engine.model", "value": "fake-model:9b",
+                            "reason": "test"}, self.hub)
+        owner = schema.owner_record("dashboard", NOW, session_verified=True)
+        job = schema.new_job(owner, self.project.name, ["pt-PT", "de"], NOW)
+        parts, runner_ = jobs.make_run_parts(self.hub, backend_factory=lambda j, s: FakeBackend(["ok"]),
+                                             backup_root=self.backups)
+        items = parts.items(job)
+        self.assertEqual({i.locale for i in items}, {"de"})
+        outcome = parts.translate(job, items[0])
+        self.assertEqual(outcome.kind, worker.OUT_OK)
+        self.assertNotIn("pt-PT", {loc for loc, _k in runner_._jobs[job["job_id"]].plan})
+        runner_.end(job["job_id"])
+
+
 if __name__ == "__main__":
     unittest.main()

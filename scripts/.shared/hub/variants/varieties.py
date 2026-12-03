@@ -197,18 +197,17 @@ def enabled(config, code: str) -> bool:
 
 
 def active(config, code: str) -> bool:
-    """True when WS27 derivation and stamping are on for language *code* in *config*.
+    """True when WS27 derivation, stamping, engine skip and base prompt names are on for *code*.
 
-    Activation gate (WS27 tasks 7-8, until task 9): the engines do not yet
-    skip base-covered tags and do not yet name the base variety in their
-    prompts. Deriving region values meanwhile would let ``variants`` and the
-    engines fight over the same tag (the engines refill what ``variants``
-    prunes), and stamping the default base on bare values would claim a
-    variety no prompt asked for. So nothing changes for a project until it
-    writes a ``varieties.<lang>`` block with an explicit ``base`` (the owner's
-    own statement of what the bare catalog is), and the language is not
-    handed back to the engines (``enabled: false``). English never takes this
-    path (WS24 keeps it).
+    Activation gate (kept by task 9): nothing changes for a project until it
+    writes a ``varieties.<lang>`` block with an explicit ``base`` (the
+    owner's own statement of what the bare catalog is), and the language is
+    not handed back to the engines (``enabled: false``). Every WS27 behavior
+    reads this one switch, so the engines skip base-covered tags
+    (:func:`engine_skip_pairs`), prompts name the base (:func:`prompt_name`)
+    and ``variants`` derives and adopts for exactly the same languages: the
+    engines and ``variants`` never take turns on one text. English never
+    takes this path (WS24 keeps it).
     """
     row = language(code)
     # Languages without varieties, and English (WS24), are never derived here.
@@ -281,6 +280,50 @@ def derived_locales(config) -> tuple[tuple[str, str], ...]:
             if kind in (VARIETY_MADE, SAME_AS_BASE) and enabled(config, language_of(tag)):
                 out.append((res.name, tag))
     return tuple(out)
+
+
+def engine_skip_pairs(config) -> tuple[tuple[str, str], ...]:
+    """The ``(resource name, tag)`` pairs the engines skip for WS27 (task 9; Design 3).
+
+    :func:`derived_locales` without the English tags (callers keep passing
+    WS24's own list as before) and only for :func:`active` languages: a
+    project without a ``varieties.<lang>`` block with an explicit ``base``
+    keeps engine translation for every region tag, exactly as before WS27.
+    Script-variety tags (``zh-TW``, ``zh-HK``) are never in it (D1). Without
+    this skip a key that ``variants`` pruned from an "only differences" file
+    (level ``missing``) would be translated again by the next run.
+    """
+    out: list[tuple[str, str]] = []
+    for res in config.resources:
+        for tag in res.locales:
+            kind = classify(config, res, tag)
+            # Base-covered kinds of a language whose varieties are switched on, nothing else.
+            if kind in (VARIETY_MADE, SAME_AS_BASE) and active(config, language_of(tag)):
+                out.append((res.name, tag))
+    return tuple(out)
+
+
+def prompt_name(config, locale: str) -> str | None:
+    """The language name a prompt uses for *locale* (task 9; Design 3), or None for the hub's table.
+
+    The bare tag of an :func:`active` language is always asked for its base
+    variety by name ("Brazilian Portuguese"), so the engines write exactly
+    the variety ``commit_value`` stamps; a ``language_names`` entry on that
+    bare tag is ignored (an old variety pick such as "European Portuguese
+    and Canadian French" would ask one catalog for two varieties). Every
+    other tag keeps the project's ``language_names`` entry, as before.
+    """
+    code = language_of(locale)
+    # Only a bare tag of a switched-on language changes; region tags and other languages keep their names.
+    if _is_bare(locale) and active(config, code):
+        # Imported here: the prompt tables are not needed by the schema's import of this module.
+        from hub.prompts import languages as _languages  # noqa: PLC0415
+
+        base = base_for(config, code)
+        # A base with no row in the name table (none today) falls back to the project's name.
+        if base in _languages.ENGLISH_NAMES:
+            return _languages.ENGLISH_NAMES[base]
+    return config.language_name(locale)
 
 
 # ---- written-in variety of existing bare values (Design 6b) -------------------------------------

@@ -193,6 +193,28 @@ class DerivedLocalesTests(unittest.TestCase):
         self.assertEqual(varieties.classify(cfg, res, "pt-BR"), varieties.VARIETY_MADE)
         self.assertEqual(varieties.classify(cfg, res, "pt-PT"), varieties.SAME_AS_BASE)
 
+    def test_engine_skip_only_for_explicit_base(self):
+        """Task 9: the engines skip base-covered pairs only of a language with an explicit base, never English here."""
+        self.assertEqual(varieties.engine_skip_pairs(config(["pt", "pt-BR", "pt-PT", "en-GB"])), ())
+        cfg = config(["pt", "pt-BR", "pt-PT", "fr", "fr-CA", "zh", "zh-TW", "en-GB"],
+                     varieties={"pt": {"base": "pt-BR"}, "zh": {"base": "zh-CN"}})
+        self.assertEqual(varieties.engine_skip_pairs(cfg), (("app", "pt-BR"), ("app", "pt-PT")))
+        off = config(["pt", "pt-PT"], varieties={"pt": {"base": "pt-BR", "enabled": False}})
+        self.assertEqual(varieties.engine_skip_pairs(off), ())
+        split = config(["pt", "pt-PT"], [resource(locales=["pt", "pt-PT"]), resource("web", locales=["pt-PT"])],
+                       varieties={"pt": {"base": "pt-BR"}})
+        self.assertEqual(varieties.engine_skip_pairs(split), (("app", "pt-PT"),))
+
+    def test_prompt_name_is_the_base(self):
+        """The bare tag of an active language is asked for its base by name; other tags keep language_names."""
+        names = {"pt": "European Portuguese and Canadian French", "pt-PT": "Portuguese (Portugal)"}
+        cfg = config(["pt", "pt-PT", "fr"], varieties={"pt": {"base": "pt-BR"}}, language_names=names)
+        self.assertEqual(varieties.prompt_name(cfg, "pt"), "Brazilian Portuguese")
+        self.assertEqual(varieties.prompt_name(cfg, "pt-PT"), "Portuguese (Portugal)")
+        self.assertIsNone(varieties.prompt_name(cfg, "fr"))
+        inactive = config(["pt"], language_names={"pt": "European Portuguese"})
+        self.assertEqual(varieties.prompt_name(inactive, "pt"), "European Portuguese")
+
     def test_english_rule_tags_included(self):
         """WS24's rule-made English tags are base-covered too, unless English variants are off."""
         self.assertEqual(varieties.derived_locales(config(["en-GB", "de"])), (("app", "en-GB"),))

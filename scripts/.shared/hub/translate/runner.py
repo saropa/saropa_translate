@@ -21,8 +21,16 @@ Two phases, so nothing runs before the owner has seen what will:
    report line stays on the calling thread, in plan order.
 
 Strings never planned: ``blocked`` ones (C12), levels the owner did not
-ask for, and English variants made by rules (WS24 ``variant_locales``:
-en-GB and the others come from respelling rules, not a model).
+ask for, English variants made by rules (WS24 ``variant_locales``:
+en-GB and the others come from respelling rules, not a model), and WS27
+base-covered region tags (``(resource name, tag)`` pairs such as
+``("app", "pt-PT")``, from ``generate.engine_skip``): ``variants`` makes
+those from the base, and a run must not refill a text it pruned.
+
+WS27 (task 9), only for a language whose varieties are active: the bare
+tag's prompt names the base variety (``varieties.prompt_name``), and the
+engine's answer for a script variety (``zh-TW``, ``zh-HK``) gets the
+vocabulary post-edit (``script_edit``) before ``commit_value`` judges it.
 """
 from __future__ import annotations
 
@@ -42,6 +50,7 @@ from hub.memory.provenance import Provenance
 from hub.prompts import PROMPT_VERSION, builder
 from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
+from hub.variants import script_edit, varieties
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
 from . import ladder
@@ -80,6 +89,9 @@ class WorkItem:
     request: eb.TranslateRequest
     est_prompt_tokens: int
     est_output_tokens: int
+    # WS27 (task 9): the config resource the string belongs to, so the write step can find the
+    # script-variety post-edit rows. Defaulted, so an item built without it still works (no post-edit).
+    resource_name: str = ""
 
 
 @dataclass
@@ -215,7 +227,8 @@ def glossary_for(english: str, locale: str, glossary: Sequence[Mapping]) -> str:
 
 def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSettings,
              model_for: Callable[[str], str | None], levels: Iterable[str] = DEFAULT_LEVELS,
-             keys: Sequence[str] = (), glossary: Sequence[Mapping] = (), skip_locales: Iterable[str] = (),
+             keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
+             skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
 
@@ -261,7 +274,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
 
 
 def count_missing(project: ProjectRef, *, locales: Iterable[str],
-                  skip_locales: Iterable[str] = ()) -> dict[str, int]:
+                  skip_locales: Iterable[str | tuple[str, str]] = ()) -> dict[str, int]:
     """Texts per language a run at level ``missing`` takes: ``plan_run``'s rule, without building requests."""
     wanted, skip = set(locales), set(skip_locales)
     out: dict[str, int] = {}
@@ -273,12 +286,20 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
 
 
 def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -> str | None:
-    """Why a row is not translated in this run, or None."""
+    """Why a row is not translated in this run, or None.
+
+    *skip_locales* holds plain tags (WS24 English rule tags, every resource)
+    and ``(resource name, tag)`` pairs (WS27 base-covered tags, one resource:
+    a resource that lists ``pt-PT`` without ``pt`` keeps translating it).
+    """
     # C12: blocked strings never enter a run, whatever was asked.
     if row.level == BLOCKED:
         return "blocked"
     if row.locale in skip_locales:
         return "rule_locale"
+    # WS27: made from the base by ``variants``; a run here would refill what it pruned.
+    if (row.resource_name, row.locale) in skip_locales:
+        return "base_covered"
     if row.level not in wanted_levels:
         return f"level:{row.level}"
     # Fix: a text the settings keep in English was translated anyway when it had no value, although
@@ -302,7 +323,8 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
     context = {"where": (entry.meta.get("description") if entry else "") or "",
                # Register and language name are per string and locale: the project may scope them.
                "register": project.config.register_for(row.resource_name, row.key, row.locale) or "",
-               "language": project.config.language_name(row.locale) or "",
+               # WS27: a bare tag of an active language is asked for its base variety by name.
+               "language": varieties.prompt_name(project.config, row.locale) or "",
                "glossary": glossary_for(row.english, row.locale, glossary)}
     sid = StringId(row.resource, row.key, row.locale)
     vctx = ValidateContext(locale=row.locale, profile=profile, dnt_terms=project.config.dnt_terms,
@@ -314,7 +336,7 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                              identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale))
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150
-    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out)
+    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name)
 
 
 def engine_provenance(model: str, model_digest: str | None, prompt_version: str = PROMPT_VERSION) -> Provenance:
@@ -453,11 +475,37 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
                      prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id)
         return PARKED, result.reason
     try:
-        done = commit_value(project, item.ref, item.key, item.locale, result.value,
+        value, extra = post_edited(project, item, result.value)
+    except script_edit.RulesError as exc:
+        # A broken rule table stops this string (never "no rules"); it stays to do for a later run.
+        return REFUSED, f"rules: {exc}"
+    try:
+        done = commit_value(project, item.ref, item.key, item.locale, value,
                             engine_provenance(item.request.model, result.meta.get("model_digest"),
                                               result.meta.get("prompt_version", PROMPT_VERSION)),
-                            run_id=run_id, create_missing=create_missing)
+                            run_id=run_id, create_missing=create_missing, **extra)
     except RefusedWrite as exc:
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
     return (WRITTEN if done.changed else UNCHANGED), None
+
+
+def post_edited(project: ProjectRef, item: WorkItem, value: str) -> tuple[str, dict]:
+    """``(value to write, extra commit_value keywords)`` for one engine answer (WS27 Design 3a).
+
+    For a script variety of an active language (``zh-TW``, ``zh-HK``) the
+    vocabulary rows run over the answer, and the write carries
+    ``rule_rows`` and ``rule_set_hash`` plus ``revalidate=True``: a Translate
+    Again that returns the stored text then records the new stamps (and
+    moves an outdated or failed level back), which clears ``rules_changed``.
+    Every other string is written exactly as before (no extra keywords).
+    The daemon (``jobs.JobRunner.commit``) calls this too, so every engine
+    path post-edits the same way.
+    """
+    resource = script_edit.resource_named(project.config, item.resource_name)
+    profile = item.request.validate.profile if item.request.validate is not None else "generic"
+    edit = script_edit.post_edit(project.config, resource, item.locale, value, profile=profile)
+    # No rows for this tag (or a value the parser cannot read): unchanged, no stamps.
+    if edit is None:
+        return value, {}
+    return edit.value, {"rule_rows": edit.rule_rows, "rule_set_hash": edit.rule_set_hash, "revalidate": True}

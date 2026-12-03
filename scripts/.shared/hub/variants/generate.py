@@ -5,8 +5,9 @@ as described below. Every other language's region varieties (WS27) are
 planned by ``plan_varieties`` from the bare catalog, the base, and applied
 by ``apply_varieties``; see the section comment above ``plan_varieties``
 for its rules (current base only, human and approved values never
-rewritten, adoption of engine values held until the engines skip
-base-covered tags).
+rewritten, engine values adopted now that the engines skip base-covered
+tags, task 9). The same run reapplies the vocabulary rows of script
+varieties (zh-TW, zh-HK) to their engine values (Design 3a).
 
 ``plan_variants`` reads every configured resource and, for each rule-made
 locale in the project's ``locales`` (``english.is_rule_locale``), works out
@@ -61,7 +62,7 @@ from hub.write.commit import (
 )
 from hub.write.create import create_locale_file
 
-from . import english, varieties
+from . import english, script_edit, varieties
 
 # Engine name recorded in provenance for every rule-made value.
 ENGINE = "english_variants"
@@ -162,6 +163,19 @@ def variant_locales(project: ProjectRef, only: Sequence[str] = ()) -> tuple[str,
     """
     wanted = {t.replace("_", "-").lower() for t in only}
     return tuple(t for t in rule_made_locales(project.config) if not wanted or t.lower() in wanted)
+
+
+def engine_skip(project: ProjectRef) -> tuple[str | tuple[str, str], ...]:
+    """Everything the translation engines skip: WS24's English rule tags plus WS27's base-covered pairs.
+
+    The one list every engine path passes as ``skip_locales`` (``run``,
+    ``redo``, the daemon's jobs and the Issues count), so none of them can
+    forget a kind. English tags stay plain tags (every resource, as before
+    WS27); region varieties are ``(resource name, tag)`` pairs of active
+    languages only (``varieties.engine_skip_pairs``), so a project without a
+    ``varieties.<lang>`` block with an explicit base skips nothing new.
+    """
+    return (*variant_locales(project), *varieties.engine_skip_pairs(project.config))
 
 
 def plan_variants(project: ProjectRef, only: Sequence[str] = ()) -> VariantPlan:
@@ -286,11 +300,14 @@ def create_missing(project: ProjectRef, plan: VariantPlan) -> tuple[list[str], l
 # * A key without a current base value leaves its variety value untouched (``waiting``).
 # * Plans only compute; ``apply_varieties`` writes, every value through ``commit_value``.
 
-# Activation gate for engine-made values (Design 6a). Until task 9 the engines translate every
-# region tag, so adopting their values here would make ``variants`` and the engines take turns
-# on one text (variants prunes, the engines refill, variants prunes again). Engine values are
-# counted, not adopted, until the engines skip base-covered tags; task 9 sets this to True.
-ADOPT_ENGINE_VALUES = False
+# Adoption of engine-made values (Design 6a). Before task 9 the engines translated every region
+# tag, so adopting their values would have made ``variants`` and the engines take turns on one
+# text. Task 9 makes the engines skip exactly the tags derived here (``engine_skip``, same
+# ``varieties.active`` gate), so engine values in a region file are now the hub's own machine
+# values: the next real run rewrites, prunes or recopies them, counted first as ``engine_values``
+# (the dry run shows the count before anything is written). ``enabled: false`` ("keep engine
+# translations") turns the language off for both sides at once.
+ADOPT_ENGINE_VALUES = True
 
 # What a planned item does.
 ACTION_WRITE = "write"            # a rule-made value (differs from the base)
@@ -298,6 +315,7 @@ ACTION_COPY = "copy"              # a full-file copy of the base value
 ACTION_REMOVE = "remove"          # prune a machine value equal to the base ("only differences")
 ACTION_REVALIDATE = "revalidate"  # same text, new stamps or level (Design 5)
 ACTION_OUTDATE = "outdate_base"   # adapted or human value whose base moved: level record only
+ACTION_POST_EDIT = "post_edit"    # script variety: new vocabulary rows applied to an engine value (Design 3a)
 
 # Why a key gets no derived value (Design 8 causes; each has its own fix in the UI, task 12).
 WAIT_BASE_NOT_TRANSLATED = "base_not_translated"  # base missing, failed, outdated or blocked
@@ -327,12 +345,15 @@ class VarietyItem:
         action: one of the ``ACTION_*`` words.
         previous: the value on disk when planned (None when absent).
         value: the value to write (None for a removal or an outdate).
-        base_text: the base value the decision was made from.
+        base_text: the base value the decision was made from (None for a script-variety
+            post-edit, which has no base).
         rule_rows: ids of the rule (and glossary) rows that changed the base text.
         rule_set_hash: hash of the tag's rule set (rule-made values only).
         base_hash_before: the stored record's base hash (outdate only).
         engine: the provenance engine of the write (rule value or base copy).
         prompt_version: the rule file plus glossary hash recorded with the write.
+        provenance: the record to write with instead of a rule provenance (script-variety
+            post-edits keep the engine's tier, engine and model, Design 5).
     """
 
     ref: adapter_base.ResourceRef
@@ -341,12 +362,13 @@ class VarietyItem:
     action: str
     previous: str | None
     value: str | None
-    base_text: str
+    base_text: str | None
     rule_rows: tuple[str, ...] = ()
     rule_set_hash: str | None = None
     base_hash_before: str | None = None
     engine: str = ""
     prompt_version: str = ""
+    provenance: Provenance | None = None
 
 
 @dataclass
@@ -362,13 +384,19 @@ class VarietyPlan:
         same_as_base: keys whose derived value equals the base and that need no value
             ("only differences" files).
         waiting: cause -> keys left untouched because the base is not current.
-        engine_values: engine translations found and kept (Design 6a, not adopted yet).
+        engine_values: engine translations found and adopted (Design 6a): each is planned
+            like a machine value (rewritten, pruned, recopied or revalidated).
         unknown_origin: values of unknown origin found and kept.
         adapted_kept: adapted values a rules-only run left as they are.
         human_kept: human, protected, approved or formerly approved values kept.
         stale: ``(path, key, locale)`` of kept values equal to the base in an "only
             differences" file.
         missing_files / missing_refs / errors: as in :class:`VariantPlan`.
+        script_locales: script-variety tags whose vocabulary rows were checked (Design 3a).
+        rules_changed: ``(path, key, locale)`` of script-variety engine values made with a
+            row that has since changed or gone; kept as they are, fixed by Translate Again
+            (``redo run <project> --engine hub --select FILE``, the file a JSON list of
+            ``{resource, key, locale}``).
     """
 
     locales: tuple[str, ...] = ()
@@ -386,6 +414,8 @@ class VarietyPlan:
     missing_files: list[tuple[str, str]] = field(default_factory=list)
     missing_refs: list[adapter_base.ResourceRef] = field(default_factory=list)
     errors: list[tuple[str, str, str, str]] = field(default_factory=list)
+    script_locales: tuple[str, ...] = ()
+    rules_changed: list[tuple[str, str, str]] = field(default_factory=list)
 
     def count(self, action: str) -> int:
         """How many planned items do *action*."""
@@ -478,10 +508,16 @@ def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: S
     newest: dict[str, dict] = {}
     store = LevelStore.for_project(project.root)
     protected = ProtectedStore.for_project(project.root)
+    script_locales: list[str] = []
     for res in config.resources:
         for tag in res.locales:
             kind = varieties.classify(config, res, tag)
             code = language_of(tag)
+            # Script varieties (zh-TW, zh-HK) are engine targets; only their vocabulary rows are reapplied.
+            if kind == varieties.SCRIPT_VARIETY:
+                if varieties.active(config, code) and (not wanted or fold(tag) in wanted):
+                    _plan_script(project, res, tag, plan, store, protected, newest, script_locales)
+                continue
             # Only base-covered tags of an active language, narrowed by --locale.
             if kind not in (varieties.VARIETY_MADE, varieties.SAME_AS_BASE) or not varieties.active(config, code):
                 continue
@@ -500,6 +536,7 @@ def plan_varieties(project: ProjectRef, only: Sequence[str] = (), *, glossary: S
                        fold(tag) in adopt, remake_adapted, store, protected, newest)
             _plan_region(ctx, plan)
     plan.locales = tuple(locales)
+    plan.script_locales = tuple(script_locales)
     return plan
 
 
@@ -676,9 +713,12 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
     if origin in ("human", "adapted") and not (origin == "adapted" and ctx.remake_adapted):
         _plan_kept(ctx, plan, ref, entry, origin, level, rec, base_text, base_hash)
         return
-    if origin == "engine" and not ADOPT_ENGINE_VALUES:
+    if origin == "engine":
+        # Counted either way, so the dry run shows how many engine translations the run replaces.
         plan.engine_values += 1
-        return
+        # Off only by a code switch (tests); engine values are then kept as they are.
+        if not ADOPT_ENGINE_VALUES:
+            return
     if origin == "unknown" and not ctx.adopt_unknown:
         plan.unknown_origin += 1
         return
@@ -747,6 +787,110 @@ def _plan_kept(ctx: _Ctx, plan: VarietyPlan, ref, entry, origin: str, level: str
         plan.stale.append((ref.path, entry.key, ref.locale))
 
 
+def _plan_script(project: ProjectRef, res, tag: str, plan: VarietyPlan, store: LevelStore,
+                 protected: ProtectedStore, newest: dict, script_locales: list[str]) -> None:
+    """Reapply the vocabulary rows of script variety *tag* to its engine values (Design 3a staleness).
+
+    Only values at level ``translated`` whose newest record is an engine
+    translation of exactly this text (tier ``llm_api`` or ``local_model``,
+    actor ``engine``), never protected, approved or formerly approved:
+    a reapply writes through ``WRITE`` with the current English hash, which
+    would turn an ``outdated`` or ``failed`` value into ``translated``
+    without a new translation. Per value:
+
+    * same ``rule_set_hash`` as now: nothing to do;
+    * every stored ``rule_rows`` id still in the set (rows were only added,
+      or the value predates WS27 and has none): the current rows are applied
+      to the stored text and the result written (or, when no row changes it,
+      revalidated) with the old ids plus the newly fired ones;
+    * a stored id gone (its row changed or was removed): the edit cannot be
+      undone on the stored text, so the value is listed in ``rules_changed``
+      and left as is.
+    """
+    from . import rules as _rules  # noqa: PLC0415
+
+    try:
+        rule_set = script_edit.rule_set_for(project.config, res, tag)
+    except _rules.RulesError as exc:
+        # A broken table stops this tag, never means "no rules".
+        plan.errors.append(("", "", tag, f"rules: {exc}"))
+        return
+    # A spelling or language without vocabulary rows: nothing to reapply.
+    if rule_set is None:
+        return
+    if tag not in script_locales:
+        script_locales.append(tag)
+    current_ids = frozenset(rule_set.row_ids)
+    settings = project.config.varieties.get(language_of(tag))
+    phrases = settings.protected_phrases if settings is not None else ()
+    adapter = get_adapter(res.adapter)
+    refs = adapter.discover(project.root, res.cfg)
+    sources = [r for r in refs if r.is_source]
+    if tag not in newest:
+        newest[tag] = latest_by_key(project.root, tag)
+    for ref in refs:
+        if ref.is_source or ref.locale != tag:
+            continue
+        for source in sources:
+            try:
+                entries = adapter.read(project.root, ref, source)
+            except adapter_base.MissingResourceError:
+                # The engines create a script variety's file with its first translation; nothing to edit yet.
+                break
+            except adapter_base.AdapterError as exc:
+                plan.errors.append((ref.path, "", ref.locale, str(exc)))
+                continue
+            for entry in entries:
+                item = _script_item(project, res, ref, entry, rule_set, current_ids, phrases, store, protected,
+                                    newest[tag], plan)
+                if item is not None:
+                    plan.items.append(item)
+
+
+def _script_item(project: ProjectRef, res, ref, entry, rule_set, current_ids: frozenset, phrases, store: LevelStore,
+                 protected: ProtectedStore, latest: dict, plan: VarietyPlan) -> VarietyItem | None:
+    """The reapply item of one script-variety value, or None when the value is left as it is."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    value = entry.value
+    # A missing text has nothing to post-edit; the engines translate it (post-edited on write).
+    if value is None:
+        return None
+    sid = StringId(ref.path, entry.key, ref.locale)
+    # Only translated values: outdated and failed ones wait for Translate, whose output is post-edited.
+    if store.level(sid, "translated") != "translated":
+        return None
+    rec = latest.get((ref.path, entry.key))
+    # Engine translations of exactly this text only; a hand edit, an import or a person's value is never touched.
+    if (rec is None or rec.get("removed") or rec.get("value_hash") != value_hash(value)
+            or rec.get("actor") != "engine" or rec.get("tier") not in _ENGINE_TIERS):
+        return None
+    # Protected and formerly approved values are human decisions (commit_value would not stop the latter here).
+    if protected.protection(sid) is not None or was_approved(store.history(sid)):
+        return None
+    # Already made with exactly today's rows.
+    if rec.get("rule_set_hash") == rule_set.rule_set_hash:
+        return None
+    stored = frozenset(rec.get("rule_rows") or ())
+    # A row this value used changed or went: its edit cannot be undone on the text (Translate Again).
+    if not stored <= current_ids:
+        plan.rules_changed.append((ref.path, entry.key, ref.locale))
+        return None
+    try:
+        text, fired = _rules.apply_rules_traced(value, rule_set.tag, rule_set, profile=res.profile or entry.profile,
+                                                dnt_terms=project.config.dnt_terms, protected_phrases=phrases)
+    except _rules.VariantError as exc:
+        plan.errors.append((ref.path, entry.key, ref.locale, str(exc)))
+        return None
+    # The record keeps the engine that made the value; only the rule fields change (Design 5).
+    provenance = Provenance(tier=rec["tier"], engine=rec.get("engine"), model=rec.get("model"),
+                            model_digest=rec.get("model_digest"), prompt_version=rec.get("prompt_version"),
+                            validator_version=VALIDATOR_VERSION, actor="engine")
+    action = ACTION_POST_EDIT if text != value else ACTION_REVALIDATE
+    return VarietyItem(ref, entry.key, ref.locale, action, value, text, None, tuple(sorted(stored | set(fired))),
+                       rule_set.rule_set_hash, provenance=provenance)
+
+
 def apply_varieties(project: ProjectRef, plan: VarietyPlan, run_id: str, *,
                     on_item: Callable[[VarietyItem], None] | None = None) -> VarietyApplyResult:
     """Make every planned change through ``commit_value`` (and outdate rows through the level store).
@@ -786,7 +930,8 @@ def _apply_one(project: ProjectRef, item: VarietyItem, run_id: str, store: Level
             raise RefusedWrite(str(exc), reasons=["level_refused"]) from exc
         result.outdated += 1
         return
-    provenance = variety_provenance(item.engine, item.prompt_version)
+    # A script-variety post-edit keeps its engine record; every other item is a rule-layer write.
+    provenance = item.provenance or variety_provenance(item.engine, item.prompt_version)
     if item.action == ACTION_REMOVE:
         # check_previous: the prune was decided about the planned text; a hand edit since is kept.
         done = commit_value(project, item.ref, item.key, item.locale, None, provenance, run_id=run_id,

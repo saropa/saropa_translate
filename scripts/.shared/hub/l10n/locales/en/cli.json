@@ -186,5 +186,7 @@
   "cli.levels.error.check": "Not a hard check id: {checks}",
   "cli.levels.error.since": "Unknown validator version {version}; known versions: {known}",
   "cli.settings.opt.json": "Print as JSON (this action always does).",
-  "cli.doctor.rule_locales": "{project}: rule-made English locales (spelling rules, no model): {locales}"
+  "cli.doctor.rule_locales": "{project}: rule-made English locales (spelling rules, no model): {locales}",
+  "cli.doctor.variety_made": "{resource} {locale}: made from {bare} (written in {base}) by translate.py variants; translation runs skip it.",
+  "cli.doctor.same_as_base": "{resource} {locale}: the same variety as {bare} (written in {base}); translation runs skip it and translate.py variants fills it from {bare}."
 }

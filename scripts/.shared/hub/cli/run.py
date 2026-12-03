@@ -108,12 +108,18 @@ def _shared(root: Path) -> dict:
         return {}
 
 
-def _rule_locales(project: ProjectRef) -> tuple[str, ...]:
-    """English variants made by rules (WS24), never sent to a model."""
+def _rule_locales(project: ProjectRef) -> tuple[str | tuple[str, str], ...]:
+    """What a run never sends to a model: WS24's English rule tags and WS27's base-covered pairs.
+
+    WS27 (task 9): region tags made from their base by ``variants`` are
+    skipped per ``(resource, tag)`` for languages whose varieties are active,
+    so a run never refills a text ``variants`` pruned from an "only
+    differences" file. ``redo`` and the Issues count read this same list.
+    """
     from hub.variants.generate import (
-        variant_locales,  # noqa: PLC0415 - WS24, loaded on use
+        engine_skip,  # noqa: PLC0415 - WS24 and WS27, loaded on use
     )
-    return variant_locales(project)
+    return engine_skip(project)
 
 
 def missing_counts(arg: str, root: Path) -> dict[str, int]:
