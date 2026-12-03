@@ -293,6 +293,10 @@
       });
       // A known problem asked for by name is shown, not left hidden by the known filter.
       if (rows.some(function (r) { return r.known; })) { view.showKnown = true; }
+      // The same for one language's cause (a count on Overview): that count includes known problems.
+      if (focus.locale && focus.kind && (state.rows || []).some(function (r) {
+        return r.known && r.locale === focus.locale && r.kind === focus.kind && (!focus.severity || r.severity === focus.severity);
+      })) { view.showKnown = true; }
       if ((focus.problemId || focus.key) && !rows.length) {
         focusNote = t("problems.focus.gone");
       }

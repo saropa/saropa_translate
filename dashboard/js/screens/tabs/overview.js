@@ -8,7 +8,8 @@
  *     tab's ONE primary button;
  *   - suggestion cards that execute (Few texts left, Repairs needed, Cleanup needed);
  *   - the language list: flag, name, completeness bar, status, a "..." menu (also right-click and
- *     Shift+F10), sorted A to Z or by completeness (remembered), with Add Language beside it;
+ *     Shift+F10), sorted A to Z or by completeness (remembered), with Add Language beside it; under each
+ *     row, its wrong, doubtful and untranslated texts by cause (each cause opens those texts) and the fix;
  *   - the Save to Project bar, only after a change;
  *   - the animated chart of progress over time (js/progress.js) and the project settings notes;
  *   - the project choices (settings UI plan 4.5): each row with its catalog name and (i) explanation,
@@ -286,8 +287,8 @@
   // ---------------------------------------------------------------- the result
 
   /**
-   * "Broken: 3 · Missing: 4": only the counts above zero. Zero counts said nothing but "none", and
-   * the same three were repeated on the headline and on every language row (UI audit, Overview 1).
+   * The headline's totals, "Translated wrongly: 3 · Not translated yet: 4": only the counts above zero, because zero counts
+   * said nothing but "none" (UI audit, Overview 1). Language rows draw their own lines (rowLines).
    */
   function countsLine(c) {
     const parts = ["broken", "warnings", "missing"].filter(function (k) { return Number(c[k]) > 0; })
@@ -463,52 +464,107 @@
     };
   }
 
-  // The three things a language row can have to do, worst first: [count field, filter it opens, button].
-  const ROW_ISSUES = [["broken", "broken", "show_broken"], ["warnings", "warning", "show_warnings"],
-    ["missing", "missing", "show_missing"]];
-
-  /** "Why: Placeholder changed (300), Formatting broken (94)", or "" when the tool sent no reasons. */
-  function reasonsText(row, severity) {
-    const parts = (row.reasons || []).filter(function (r) { return r.severity === severity; }).map(function (r) {
-      // The names are the Problems tab's own, so a reason reads the same on both screens.
-      return t("overview.why.reason", { reason: t("problems.kind." + r.kind), count: kit.number(r.count) });
-    });
-    return parts.length ? t("overview.why.reasons", { reasons: parts.join(", ") }) : "";
+  /**
+   * The status word of a language row. It names the next act, not the damage: the lines under the row
+   * say what is wrong and how many, so the word never repeats them ("Broken texts" said nothing).
+   */
+  function rowWord(row) {
+    if (row.level !== "attention") { return t("overview.row.word." + row.level); }
+    if (row.listed === "disk_only") { return t("overview.row.word.unlisted"); }
+    if (row.warnings > 0) { return t("overview.row.word.review"); }
+    return t(row.missing > 0 ? "overview.row.word.untranslated" : "overview.row.word.attention");
   }
 
   /**
-   * One line per thing wrong with a language: what it means, why, and the button that opens exactly
-   * those texts. Fix (owner report): the row showed "Broken: 394 · Warnings: 1,470 · Missing: 5,869"
-   * with nothing saying what was broken, which texts, why, or what to do.
+   * The causes of one severity as grey buttons, "Placeholder changed: 210": each opens Problems on this
+   * language and cause, which lists the texts (links are kept for in-place toggles, style guide 5.2). The names are the Problems tab's own group titles.
    */
-  function issueLines(row, ctx) {
-    return ROW_ISSUES.filter(function (i) { return Number(row[i[0]]) > 0; }).map(function (i) {
-      const why = reasonsText(row, i[1]);
-      const button = kit.button({ label: t("overview.why." + i[2]), kind: "secondary", busyOnClick: false,
-        // Many rows carry the same words, so the screen reader hears which language.
-        ariaLabel: t("overview.why.aria", { action: t("overview.why." + i[2]), language: row.name }),
-        onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: i[1] }); } });
-      return el("div", { class: "ov-why" }, [
-        el("div", { class: "ov-why-text" }, [el("span", { text: tp("overview.why." + i[0], row[i[0]]) }),
-          why ? el("span", { class: "kit-muted", text: why }) : null]),
-        button]);
+  function causeButtons(row, severity, ctx) {
+    return (row.reasons || []).filter(function (c) { return c.severity === severity; }).map(function (c) {
+      return kit.button({ busyOnClick: false,
+        label: t("overview.row.cause", { cause: t("problems.kind." + c.kind), count: kit.number(c.count) }),
+        ariaLabel: t("overview.row.cause_aria", { cause: t("problems.kind." + c.kind), count: kit.number(c.count), language: row.name }),
+        onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: severity, kind: c.kind }); } });
     });
   }
 
+  /** One line under a language row: what is wrong with how many texts, its causes, then the way to fix it. */
+  function countLine(id, text, causes, action) {
+    return el("li", { class: "ov-row-line", dataset: { line: id } }, [
+      el("span", { class: "ov-row-line-text", text: text }),
+      causes.length ? el("span", { class: "ov-row-causes" }, causes) : null,
+      action || null]);
+  }
+
   /**
-   * The next step of a language found on disk but not in the project's languages: its button, or the
-   * sentence saying what to do while changes are not allowed (no warning without its fix).
+   * The lines under a language row: wrong translations (with Repair), doubtful ones (with Review) and
+   * untranslated ones (with Translate). While a run works on the language, or another run holds this
+   * screen, the writing buttons are replaced by a sentence saying when they return; reading stays open.
+   * A project that may not be written gets Allow Changes (or, read-only, the sentence), once per row.
    */
-  function diskOnlyFix(row, ctx) {
-    if (row.listed !== "disk_only") { return null; }
-    if (row.menu.indexOf("add_to_list") < 0) {
-      return el("p", { class: "kit-muted", text: t("overview.why.add_blocked") });
+  function rowLines(row, state, ctx) {
+    const lines = [];
+    // Its own question is open: the confirmation bar's button is then the only one for the act.
+    const asking = Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale;
+    const held = state.approval === "needed" || state.approval === "read_only";
+    const idle = !row.running && !state.busy && !asking && !held;
+    // One writing button per fix; each names its act and its count.
+    const act = function (key, count, icon, send) {
+      return idle ? kit.button({ label: tp(key, count, { count: kit.number(count) }), icon: icon, onClick: send }) : null;
+    };
+    const show = function (severity, label, icon) {
+      return kit.button({ label: label, icon: icon, busyOnClick: false,
+        onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: severity }); } });
+    };
+    // Counts that can add up to more than the total are explained once, beside the causes.
+    const overlaps = ["broken", "warning"].some(function (s) {
+      const sum = (row.reasons || []).filter(function (c) { return c.severity === s; }).reduce(function (n, c) { return n + c.count; }, 0);
+      return sum > (s === "broken" ? row.broken : row.warnings);
+    });
+    if (row.broken > 0) {
+      const causes = causeButtons(row, "broken", ctx);
+      // A tool that sends no causes still gets a way to the texts.
+      if (!causes.length) { causes.push(show("broken", t("overview.row.show_texts"), "checklist")); }
+      lines.push(countLine("broken", tp("overview.row.broken", row.broken, { count: kit.number(row.broken) }), causes,
+        act("overview.row.repair", row.broken, "wrench", function () { ctx.op("repairLanguage", { locale: row.locale }); })));
     }
-    return el("div", { class: "kit-actions" }, kit.button({ label: t("overview.menu.add_to_list"), icon: "add",
-      onClick: function () { ctx.op("menu", { locale: row.locale, item: "add_to_list" }); } }));
+    if (row.warnings > 0) {
+      lines.push(countLine("warnings", tp("overview.row.warnings", row.warnings, { count: kit.number(row.warnings) }),
+        causeButtons(row, "warning", ctx), show("warning", tp("overview.row.review", row.warnings, { count: kit.number(row.warnings) }), "checklist")));
+    }
+    const offered = row.menu.indexOf("translate_missing") >= 0 && !row.off.translate_missing;
+    if (row.missing > 0) {
+      lines.push(countLine("missing", tp("overview.row.missing", row.missing, { count: kit.number(row.missing) }), [],
+        offered ? act("overview.row.translate", row.missing, "globe",
+          function () { ctx.op("menu", { locale: row.locale, item: "translate_missing" }); }) : null));
+    }
+    // A language only found on disk has no counts; its fix is to list it.
+    if (row.listed === "disk_only" && row.menu.indexOf("add_to_list") >= 0 && !row.running && !state.busy) {
+      lines.push(el("li", { class: "ov-row-line" }, kit.button({ label: t("overview.menu.add_to_list"), icon: "add",
+        onClick: function () { ctx.op("menu", { locale: row.locale, item: "add_to_list" }); } })));
+    }
+    const note = function (text) { lines.push(el("li", { class: "ov-row-line kit-muted", text: text })); };
+    if (overlaps) { note(t("overview.row.overlap")); }
+    // Writes to the translation files; the approval holds these back.
+    const needsWrite = row.broken > 0 || row.missing > 0;
+    if (row.running) {
+      // The counts come from the last check, so they are named as such while the run changes the files.
+      note(t("overview.row.running"));
+    } else if ((needsWrite || row.listed === "disk_only") && state.busy) {
+      // A language only on disk loses its Add button during a run too, so it also says when it returns.
+      note(t("overview.row.waiting"));
+    } else if ((needsWrite || row.listed === "disk_only") && held) {
+      // Merge fix: a disk-only language whose Add button is held back by the approval gets the same
+      // Allow Changes (or read-only sentence) as a write, so its "Not in project" status keeps its fix.
+      const allow = allowButton(state, ctx);
+      if (allow) { lines.push(el("li", { class: "ov-row-line" }, allow)); } else { note(t("overview.row.read_only")); }
+    } else if (row.missing > 0 && row.off.translate_missing) {
+      note(t("overview.off." + row.off.translate_missing));
+    }
+    return lines;
   }
 
-  /** One language row: flag, name and code, completeness, what is wrong, status, "..." menu, then its slot. */
+  /** One language row: flag, name and code, completeness, status, "..." menu, its count lines, then its slot. */
   function makeRow(locale, ctx) {
     const r = { locale: locale };
     r.flag = el("span", { class: "ov-row-flag" });
@@ -516,7 +572,8 @@
     r.code = el("span", { class: "ov-row-code", text: locale });
     r.meter = makeMeter();
     r.pct = el("span", { class: "ov-row-pct" });
-    r.counts = el("div", { class: "ov-row-counts" });
+    r.counts = el("ul", { class: "ov-row-counts" });
+    r.countsKey = null;
     r.note = el("span", { class: "ov-row-note kit-muted" });
     r.status = kit.status({});
     r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
@@ -544,23 +601,24 @@
       r.meter.update(row);
       const complete = row.broken === 0 && row.warnings === 0 && row.missing === 0 && row.total > 0;
       r.pct.textContent = row.total ? t("overview.row.complete", { pct: kit.pct(row.cleanPct, complete) }) : t("overview.row.no_texts");
-      // Only non-zero counts; a complete row says nothing more (the percent and the badge already do).
-      // Rebuilt only when what they say changed, so the keyboard stays on a button across redraws.
-      const why = JSON.stringify([row.name, row.broken, row.warnings, row.missing, row.reasons, row.listed, row.menu]);
-      if (why !== r.why) {
-        r.why = why;
-        const lines = complete || !row.total ? [] : issueLines(row, ctx);
-        r.counts.replaceChildren();
-        kit.append(r.counts, lines.concat([diskOnlyFix(row, ctx)]));
-        r.counts.hidden = !r.counts.firstChild;
+      // The lines are rebuilt only when what they show changes, so keyboard focus stays on its button.
+      const countsKey = JSON.stringify([row.broken, row.warnings, row.missing, row.reasons, row.running, row.menu, row.off,
+        row.listed, row.name, state.busy, state.approval, state.approvalSwitch || null,
+        Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale]);
+      if (countsKey !== r.countsKey) {
+        r.countsKey = countsKey;
+        // Only non-zero counts make a line; a complete row says nothing more (the percent and badge do).
+        const lines = rowLines(row, state, ctx);
+        r.counts.replaceChildren.apply(r.counts, lines);
+        r.counts.hidden = !lines.length;
       }
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
-      r.status.update({ level: row.level, word: t("overview.row.word." + row.level) });
+      r.status.update({ level: row.level, word: rowWord(row) });
       // One signal per status: the badge above; no colored border around the row.
       r.busy.hidden = !row.busy;
       r.node.setAttribute("aria-busy", String(Boolean(row.busy)));
-      r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + t("overview.row.word." + row.level));
+      r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + rowWord(row));
       // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.
       const items = JSON.stringify([row.menu, row.off, state.busy]);
       if (items !== r.items) {

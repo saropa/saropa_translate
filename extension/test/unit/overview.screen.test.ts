@@ -133,7 +133,7 @@ describe("overview screen", () => {
       const l = load();
       l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
       const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-      assert.deepEqual(primaries.map((b) => b.textContent.trim()), readOnly ? ["Open 9 Broken Texts"] : ["Allow Changes"]);
+      assert.deepEqual(primaries.map((b) => b.textContent.trim()), readOnly ? ["Open 9 Wrong Translations"] : ["Allow Changes"]);
       assert.ok(one(one(l.panel, "ov-head"), "kit-approval"));
       byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup").forEach((c) => {
         const buttons = c.findAll((el) => el.tagName === "button");
@@ -185,11 +185,11 @@ describe("overview screen", () => {
     const head = one(l.panel, "ov-head");
     assert.equal(one(head, "ov-head-title").textContent, "8 languages, 1,380 texts each");
     assert.ok(head.classList.contains("level-problem"));
-    assert.equal(one(head, "ov-head-counts").textContent, "Broken: 9 · Warnings: 4 · Missing: 48");
+    assert.equal(one(head, "ov-head-counts").textContent, "Translated wrongly: 9 · May be wrong: 4 · Not translated yet: 48");
     assert.match(one(head, "ov-change-item").textContent, /^German since .+: 2 new problems, 4 missing texts filled$/);
     const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
     assert.equal(primaries.length, 1);
-    assert.equal(primaries[0].textContent.trim(), "Open 9 Broken Texts");
+    assert.equal(primaries[0].textContent.trim(), "Open 9 Wrong Translations");
     primaries[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
   });
@@ -202,13 +202,16 @@ describe("overview screen", () => {
       reasons: [{ kind: "placeholder_changed" as const, severity: "broken" as const, count: 394 }] } : r);
     l.tab({ ...base, languages });
     const de = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
-    const lines = byClass(de, "ov-why");
-    assert.equal(lines.length, 2);
-    assert.ok(lines[0].textContent.includes("394 broken texts can show wrong in the app."));
-    assert.ok(lines[0].textContent.includes("Why: Placeholder changed (394)"));
-    lines[0].findAll((el) => el.tagName === "button")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken" } });
-    assert.equal(lines[1].findAll((el) => el.tagName === "button")[0].textContent.trim(), "Show Missing Texts");
+    // Merged with fix/broken: one line per count, the reason as a button that opens those texts.
+    const lines = byClass(de, "ov-row-line");
+    assert.ok(lines.length >= 2);
+    assert.ok(lines[0].textContent.includes("394 texts are translated wrongly"));
+    const reason = lines[0].findAll((el) => el.tagName === "button")[0];
+    assert.equal(reason.textContent.trim(), "Placeholder changed: 394");
+    reason.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems",
+      args: { locale: "de", severity: "broken", kind: "placeholder_changed" } });
+    assert.ok(lines[1].textContent.includes("2 texts are not translated yet"));
   });
 
   it("lists every language with flag, name, completeness, status and a menu of what applies", () => {
@@ -223,13 +226,13 @@ describe("overview screen", () => {
     assert.ok(!de.classList.contains("level-problem"));
     // Only non-zero counts (German has no warnings or missing texts in the fixture sum shown here).
     assert.ok(!one(de, "ov-row-counts").textContent.includes(": 0"), "no zero counts");
-    assert.equal(one(de, "kit-status-word").textContent, "Broken texts");
+    assert.equal(one(de, "kit-status-word").textContent, "Needs repair");
     assert.ok(byClass(de, "kit-flag").length === 1, "a flag");
     const button = one(de, "kit-menu-button");
     assert.equal(button.getAttribute("aria-label"), "More actions for German");
     button.click();
     const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Broken Texts", "Clean Up Bad Translations",
+    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Wrong Translations", "Clean Up Bad Translations",
       "Review Waiting Texts", "Open Problems", "Export Report", "Remove Language"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "menu", args: { locale: "de", item: "repair" } });
@@ -238,6 +241,33 @@ describe("overview screen", () => {
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
     assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Remove Language"]);
+  });
+
+  // Owner report: "Broken texts" said nothing. The row names what is wrong by cause, opens those texts
+  // and carries the fix; during a run it says the counts are from the last check and offers no write.
+  it("names a row's wrong texts by cause, opens them and offers the repair, but not during a run", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 3, warnings: 2, missing: 4, running: false,
+      menu: ["translate_missing", "repair", "show_problems"] as OverviewState["languages"][number]["menu"], off: {},
+      reasons: [{ severity: "broken" as const, kind: "placeholder_changed" as const, count: 2 },
+        { severity: "broken" as const, kind: "garbage" as const, count: 2 },
+        { severity: "warning" as const, kind: "english_left" as const, count: 2 }] };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
+    const row = () => byClass(l.panel, "ov-row")[0];
+    const labels = () => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    assert.match(one(row(), "ov-row-counts").textContent, /3 texts are translated wrongly/);
+    assert.match(one(row(), "ov-row-counts").textContent, /counted under both/);
+    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "Repair 3 Texts", "English left untranslated: 2",
+      "Review 2 Texts", "Translate 4 Texts"]);
+    const click = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0].click();
+    click("Damaged text: 2");
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
+    click("Repair 3 Texts");
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "repairLanguage", args: { locale: "de" } });
+    l.tab({ ...base, approval: "ok_or_unknown", busy: true, languages: [{ ...german, busy: true, running: true }] });
+    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2", "Review 2 Texts"]);
+    assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
   });
 
   it("drops the headline translate button when the finish card starts the same run, and bans Almost", () => {

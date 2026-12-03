@@ -113,6 +113,57 @@ async function clickConfirm(checks: Partial<Record<CheckKind, CheckResult>>, rec
   await controllerWith(rec).confirm!("c", ctx);
 }
 
+describe("overview language row: reasons and repair", () => {
+  /** The usual results with German's reasons added, as a current tool sends them. */
+  function withReasons(): Partial<Record<CheckKind, CheckResult>> {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    check.languages.find((l) => l.locale === "de")!.reasons = [{ severity: "broken", kind: "garbage", count: 1 }];
+    return { ...results(), project: passed("project", check) };
+  }
+
+  it("opens Problems on a cause the row has, and drops a kind it does not have", async () => {
+    const { ctx, rec } = fakeCtx(withReasons());
+    await controllerWith(rec).handle("showProblems", { locale: "de", severity: "broken", kind: "garbage" }, ctx);
+    await controllerWith(rec).handle("showProblems", { locale: "de", severity: "broken", kind: "made_up" }, ctx);
+    assert.deepEqual(rec.opened.map((o) => o.focus), [{ locale: "de", severity: "broken", kind: "garbage" },
+      { locale: "de", severity: "broken" }]);
+  });
+
+  it("previews the safe fixes for one language from the row's Repair button", async () => {
+    const { ctx, rec } = fakeCtx(withReasons());
+    await controllerWith(rec).handle("repairLanguage", { locale: "de" }, ctx);
+    assert.equal(rec.runs.length, 1);
+    assert.deepEqual(rec.runs[0].args.slice(-2), ["--locale", "de"]);
+    assert.ok(rec.runs[0].args.includes("--preview"), "nothing is written before the confirm");
+  });
+
+  // UI guide 7.11: nothing can turn translation runs on, so missing texts alone are no warning.
+  it("makes a row with only missing texts neutral when translation runs are off", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    Object.assign(check.languages.find((l) => l.locale === "de")!, { broken: 0, warnings: 0, missing: 4 });
+    const checks = { ...results(), project: passed("project", check) };
+    const level = (translation: boolean) => stateOf(checks, { translation }).languages.find((l) => l.locale === "de")!.level;
+    assert.deepEqual([level(false), level(true)], ["neutral", "attention"]);
+  });
+
+  it("marks every language of a confirmed run as running until it ends", async () => {
+    const memory: Record<string, unknown> = {};
+    const rec: Rec = { runs: [], confirms: [], opened: [], requested: [], refreshes: 0, temps: [] };
+    const during: boolean[] = [];
+    const checks = withReasons();
+    const { ctx } = fakeCtx(checks, { rec, memory, clicked: true,
+      confirmData: { kind: "run", target: "card:finish", label: "x", args: ["run", "my_app", "--locale", "de"], model: true, writes: true, done: "" } });
+    // The fake run looks at the state while it is under way; no process or model starts.
+    ctx.run = async () => {
+      during.push(overviewState(ctx).languages.find((l) => l.locale === "de")!.running);
+      return { ok: true, code: 0, reason: "exit", json: null, log: "L.log", summary: "" } as RunOutcome;
+    };
+    await controllerWith(rec).confirm!("c", ctx);
+    assert.deepEqual(during, [true]);
+    assert.equal(overviewState(ctx).languages.find((l) => l.locale === "de")!.running, false);
+  });
+});
+
 describe("overview state from the checks", () => {
   it("shows skeleton rows before the first result, and the not-available card when Python is missing", () => {
     assert.equal(stateOf({}).view, "first_check");

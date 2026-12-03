@@ -91,7 +91,8 @@ export interface LanguageRow {
   fallback: number;
   /** The clean and complete share from Python ("95.6"), or null when there is nothing to count. */
   cleanPct: string | null;
-  level: StatusLevel;
+  /** "neutral": only missing texts, and this build cannot translate them (nothing to fix, so no warning). */
+  level: StatusLevel | "neutral";
   /** "both": in the settings and on disk; "disk_only": found on disk, not in the settings; "list_only": listed, no file. */
   listed: "both" | "disk_only" | "list_only";
   /** Texts waiting in Run > Review for this language, or null when not known. */
@@ -106,6 +107,8 @@ export interface LanguageRow {
   off: Partial<Record<MenuItem, string>>;
   /** True while an action on this row runs. */
   busy: boolean;
+  /** True while a run works on this language, started from this row or from a suggestion card. */
+  running: boolean;
   result: ResultLine | null;
 }
 
@@ -218,6 +221,8 @@ interface Memory {
   sort?: SortOrder;
   /** The running action's target ("card:finish", "lang:de"), or undefined. */
   busy?: string;
+  /** The languages the confirmed run works on (a card run covers several rows), or undefined. */
+  runLocales?: string[];
   results?: Record<string, ResultLine>;
   /**
    * Result lines that failed because Ollama was not running, by target, with the time of the engine check on
@@ -363,6 +368,8 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       review: review ? review[l.locale] || 0 : null,
       bad: bad[l.locale] || 0,
       menu: [], off: {}, busy: m.busy === target, result: m.results?.[target] || null,
+      // A row covered by a card run (several languages) also says a run is on, not only the clicked row.
+      running: m.busy === target || (!!m.busy && !!m.runLocales?.includes(l.locale)),
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
     const blocked = approvalState(ctx) !== "ok_or_unknown";
@@ -373,6 +380,11 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
         row.off[item] = "translation_off";
       }
     }
+    // Fix (UI guide 7.11): missing texts with translation runs off kept a warning nothing could clear;
+    // alone they are a plain fact. Wrong or doubtful texts keep their level, since those have a fix.
+    if (!ctx.translation && row.missing > 0 && !row.broken && !row.warnings) {
+      row.level = "neutral";
+    }
     return row;
   });
   // A language found on disk but not in the check (it is not in the settings yet) still gets a row.
@@ -380,7 +392,8 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
         fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
-        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, result: m.results?.["lang:" + locale] || null });
+        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: m.busy === "lang:" + locale,
+        result: m.results?.["lang:" + locale] || null });
     }
   }
   return rows;
@@ -787,13 +800,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     const pending: Pending = { kind: "repair", target, ids, locales, then: retranslate };
     if (!ids.length) {
-      ask(ctx, pending, plural(ctx, rest, "Retranslate {count} broken text in {languages} with the engine? A backup is kept.",
-        "Retranslate {count} broken texts in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
+      ask(ctx, pending, plural(ctx, rest, "Retranslate {count} wrong translation in {languages} with the engine? A backup is kept.",
+        "Retranslate {count} wrong translations in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
         ctx.t("Retranslate {count} Texts", { count: rest }));
       return;
     }
     const text = retranslate
-      ? ctx.t("Write {fixes} safe fixes, then retranslate {rest} other broken texts in {languages} with the engine? A backup is kept.",
+      ? ctx.t("Write {fixes} safe fixes, then retranslate {rest} other wrong translations in {languages} with the engine? A backup is kept.",
         { fixes: ids.length, rest, languages: nameList(ctx, locales) })
       : plural(ctx, ids.length, "Write {count} safe fix to {languages}? A backup is kept.",
         "Write {count} safe fixes to {languages}? A backup is kept.", { languages: nameList(ctx, locales) });
@@ -837,9 +850,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       case "retranslate_broken":
         ask(ctx, { kind: "run", target, label: ctx.t("Retranslating {language}", { language: row.name }),
           args: ["run", project, "--locale", row.locale, "--level", "failed"], model: true, writes: true,
-          done: ctx.t("{language}: the broken texts were retranslated and checked.", { language: row.name }) },
-        plural(ctx, row.broken, "Retranslate {count} broken text in {language} with the engine? A backup is kept.",
-          "Retranslate {count} broken texts in {language} with the engine? A backup is kept.", { language: row.name }),
+          done: ctx.t("{language}: the wrong translations were retranslated and checked.", { language: row.name }) },
+        plural(ctx, row.broken, "Retranslate {count} wrong translation in {language} with the engine? A backup is kept.",
+          "Retranslate {count} wrong translations in {language} with the engine? A backup is kept.", { language: row.name }),
         ctx.t("Retranslate {count} Texts", { count: row.broken }));
         return;
       case "cleanup_bad":
@@ -1161,6 +1174,58 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ctx.open(link[0], link[1] ?? undefined);
   }
 
+  /** The "Repair N Texts" button of a language row: safe fixes first, then the engine for the rest. */
+  async function repairLanguage(ctx: TabContext, args: unknown): Promise<void> {
+    const row = rowOf(ctx, (args as { locale?: unknown } | null)?.locale);
+    // A click drawn before the approval changed says why nothing starts.
+    if (row && refused(ctx, "lang:" + row.locale)) {
+      return;
+    }
+    // A stale click (nothing left to repair, or a run already under way) only redraws.
+    if (!row || !row.broken || mem(ctx).busy) {
+      ctx.refresh();
+      return;
+    }
+    await previewRepairs(ctx, "lang:" + row.locale, [row.locale], true);
+  }
+
+  /**
+   * Open Problems on one language, and on one cause or severity when the clicked count named it, so
+   * the texts behind a number are one click away. Only values the row itself shows are passed on.
+   */
+  function showProblems(ctx: TabContext, args: unknown): void {
+    const a = (args || {}) as { locale?: unknown; severity?: unknown; kind?: unknown };
+    // The Only English card's unused line opens Problems on the unused texts.
+    if (a.severity === "unused") {
+      ctx.open?.("problems", { severity: "unused" });
+      return;
+    }
+    if (typeof a.locale !== "string") {
+      ctx.open?.("problems", undefined);
+      return;
+    }
+    const filter: { locale: string; severity?: string; kind?: string } = { locale: a.locale };
+    // Merge of main's reason lines and fix/broken's cause buttons: "missing" stays a filter too, so a
+    // row's untranslated texts can still be opened by severity, as main's Show Missing Texts did.
+    if (a.severity === "broken" || a.severity === "warning" || a.severity === "missing") {
+      filter.severity = a.severity;
+      // A kind is passed only when this language really has that reason at that severity.
+      if (rowOf(ctx, a.locale)?.reasons.some((c) => c.severity === a.severity && c.kind === a.kind)) {
+        filter.kind = a.kind as string;
+      }
+    }
+    ctx.open?.("problems", filter);
+  }
+
+  /** The languages a confirmed run works on, so every one of their rows can say a run is on. */
+  function runLocalesOf(pending: Pending): string[] {
+    if (pending.kind === "repair") {
+      return pending.locales;
+    }
+    // A run names its languages as "--locale <tag>" pairs on its command line.
+    return pending.kind === "run" ? pending.args.filter((_, i) => pending.args[i - 1] === "--locale") : [];
+  }
+
   /** Run a confirmed action. */
   async function confirmed(ctx: TabContext, pending: Pending): Promise<void> {
     const m = mem(ctx);
@@ -1231,10 +1296,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         }
       }
       if (pending.then) {
-        const outcome = await runFor(ctx, pending.target, { label: ctx.t("Retranslating broken texts"), script: "translate",
+        const outcome = await runFor(ctx, pending.target, { label: ctx.t("Retranslating wrong translations"), script: "translate",
           args: pending.then.args, ownerGo: true, writesProject: true, log: "always", resultInTab: true });
         // The same single result line and in-place Start Ollama as a translation run (modelResult).
-        modelResult(ctx, pending.target, outcome, ctx.t("The broken texts were fixed and retranslated."));
+        modelResult(ctx, pending.target, outcome, ctx.t("The wrong translations were fixed and retranslated."));
       }
       return;
     }
@@ -1283,6 +1348,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       const a = (args || {}) as { locale?: unknown; id?: unknown };
       switch (op) {
         case "menu":
+        case "repairLanguage":
           return typeof a.locale === "string" ? "lang:" + a.locale : null;
         case "card":
           return typeof a.id === "string" ? "card:" + a.id : null;
@@ -1323,22 +1389,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "primary":
           primary(ctx);
           return;
-        case "showProblems": {
-          const a = (args || {}) as { locale?: unknown; severity?: unknown };
-          // A language row's own buttons open its list of broken, warning or missing texts; only these
-          // three filters are passed on, so the screen cannot send an arbitrary value as a focus.
-          if (typeof a.locale === "string" && (a.severity === "broken" || a.severity === "warning" || a.severity === "missing")) {
-            ctx.open?.("problems", { locale: a.locale, severity: a.severity });
-            return;
-          }
-          // The Only English card's unused line opens Problems on the unused texts; only that one filter is passed on.
-          if (a.severity === "unused") {
-            ctx.open?.("problems", { severity: "unused" });
-            return;
-          }
-          ctx.open?.("problems", typeof a.locale === "string" ? { locale: a.locale } : undefined);
+        case "showProblems":
+          showProblems(ctx, args);
           return;
-        }
+        case "repairLanguage":
+          await repairLanguage(ctx, args);
+          return;
         case "menu":
           await menu(ctx, args);
           return;
@@ -1437,7 +1493,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         ctx.refresh();
         return;
       }
-      await confirmed(ctx, pending);
+      mem(ctx).runLocales = runLocalesOf(pending);
+      try {
+        await confirmed(ctx, pending);
+      } finally {
+        // The run is over however it ended; the rows stop saying one is on, and redraw.
+        mem(ctx).runLocales = undefined;
+        ctx.refresh();
+      }
     },
   };
 }

@@ -129,7 +129,7 @@ describe("Problems screen: the list", () => {
     assert.ok(s.panel().findAll((el) => el.classList.contains("kit-skeleton")).length);
     s.show(model());
     const text = s.panel().textContent;
-    assert.ok(text.includes("Broken texts need fixing"));
+    assert.ok(text.includes("Some texts are translated wrongly"));
     assert.ok(text.includes("Placeholder changed"));
     assert.ok(text.includes("A value the app fills in, such as a name, was lost or renamed. Use Fix or Edit."));
     const ids = rowIds(s.panel());
@@ -200,7 +200,7 @@ describe("Problems screen: the list", () => {
     s.show(model());
     const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
     assert.equal(primary.length, 1);
-    assert.equal(primary[0].textContent, "Fix 2 Broken Texts");
+    assert.equal(primary[0].textContent, "Fix 2 Wrong Translations");
     primary[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f", "p-7690cf30b2fb2895"] } });
   });
@@ -208,7 +208,7 @@ describe("Problems screen: the list", () => {
   it("chips filter by kind of problem, the search narrows, and an empty result offers Clear Filters", () => {
     const s = screen();
     s.show(model());
-    const warnings = buttons(s.panel(), "Warnings4")[0] || s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Warnings"))[0];
+    const warnings = buttons(s.panel(), "May be wrong4")[0] || s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May be wrong"))[0];
     warnings.click();
     assert.ok(rowIds(s.panel()).every((id) => ["p-7c6d50e865d1bab9", "p-395ab343889d3764", "p-ffe803dc4b73baca", "p-c2507137c4c90585"].includes(id)));
     const search = s.panel().findAll((el) => el.classList.contains("pr-search"))[0];
@@ -219,7 +219,7 @@ describe("Problems screen: the list", () => {
     search.dispatch("input");
     assert.deepEqual(rowIds(s.panel()), []);
     assert.ok(s.panel().textContent.includes("No problems match."));
-    assert.ok(!s.panel().textContent.includes("Nothing broken"), "a search that finds nothing is not a clean result");
+    assert.ok(!s.panel().textContent.includes("No problems found"), "a search that finds nothing is not a clean result");
     buttons(s.panel(), "Clear Filters")[0].click();
     // Unfiltered again, only the first group is open until the reader opens the others.
     openGroups(s.panel());
@@ -351,7 +351,7 @@ describe("Problems screen: other states", () => {
   it("success: a green headline and no list", () => {
     const s = screen();
     s.show(model({ checks: { project: passed("project", fixture("project-check.clean.json")), repairs: null } }));
-    assert.ok(s.panel().textContent.includes("Nothing broken"));
+    assert.ok(s.panel().textContent.includes("No problems found"));
     assert.deepEqual(rowIds(s.panel()), []);
   });
 
@@ -477,7 +477,7 @@ describe("Problems screen: the Missing view", () => {
     // Closed by default, and closed means not built: no row nodes exist yet.
     assert.equal(missingRows(line).length, 0);
     // The old dead-end line about the 500 cap is gone for the Missing kind.
-    assert.ok(!s.panel().textContent.includes("Only the first 500 of each kind are listed"));
+    assert.ok(!s.panel().textContent.includes("Not every text is listed"));
     buttons(line, "Show Texts")[0].click();
     const opened = missingRows(missingLine(s.panel(), locale));
     assert.equal(opened.filter(shown).length, 50);
