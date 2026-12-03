@@ -197,9 +197,9 @@ describe("new broken text (plan 4A.6)", () => {
   const text = (a: ProjectCheck, b: ProjectCheck) => newBrokenText(brokenByLanguage(a), brokenByLanguage(b), t);
 
   it("counts only what grew, per language, so one language's fixes hide nothing", () => {
-    assert.equal(text(check({ de: 1, fr: 5 }), check({ de: 13, fr: 0 })), "12 new broken texts in German.");
-    assert.equal(text(check({ de: 0 }), check({ de: 1 })), "1 new broken text in German.");
-    assert.equal(text(check({ de: 0, fr: 0 }), check({ de: 2, fr: 1 })), "3 new broken texts in 2 languages.");
+    assert.equal(text(check({ de: 1, fr: 5 }), check({ de: 13, fr: 0 })), "12 more texts translated wrongly in German.");
+    assert.equal(text(check({ de: 0 }), check({ de: 1 })), "1 more text translated wrongly in German.");
+    assert.equal(text(check({ de: 0, fr: 0 }), check({ de: 2, fr: 1 })), "3 more texts translated wrongly in 2 languages.");
   });
 
   it("is silent on the first check, on no change, on fixes and on a failed check", () => {

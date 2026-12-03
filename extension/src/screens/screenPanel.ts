@@ -226,6 +226,42 @@ export class ScreenHost {
     return stopped;
   }
 
+  /**
+   * Pause the running translation run of a screen (the command); no section asks every screen. True when
+   * a pause was asked. Fix: Pause existed only on the run bar, while Stop is also a command (palette and
+   * the Run menu), so a run started from a hidden screen could be stopped but not paused.
+   */
+  pauseRun(section?: SectionId): boolean {
+    let asked = false;
+    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+      const run = this.deps.runs.state(s);
+      // Only a pausable run that is going can pause; the run service refuses the rest anyway.
+      if (run?.phase === "running" && run.pausable) {
+        asked = this.deps.runs.pause(run.id) || asked;
+      }
+    }
+    return asked;
+  }
+
+  /**
+   * Resume the paused translation run of a screen (the command); no section resumes every waiting one.
+   * True when one was resumed. The command is the owner's own click, as Resume on the paused bar is.
+   */
+  resumeRun(section?: SectionId): boolean {
+    let resumed = false;
+    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+      // pausedState is optional on the test doubles of the run service; no paused run means nothing to do.
+      const paused = this.deps.runs.pausedState?.(s);
+      if (paused) {
+        // Not awaited, as on the paused bar: the resumed run reports through its run bar; a refusal is
+        // said on the paused bar beside its Resume button.
+        void this.deps.runs.resume(paused.id);
+        resumed = true;
+      }
+    }
+    return resumed;
+  }
+
   /** The run service changed a screen's run bar; the frame carries it. */
   runChanged(section: SectionId): void {
     this.sendFrame(section);

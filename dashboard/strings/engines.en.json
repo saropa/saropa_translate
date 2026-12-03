@@ -182,7 +182,7 @@
   "engines.table.menu": "More actions for {version}",
   "engines.table.on_pc": "On this PC",
   "engines.table.fit": "Graphics card",
-  "engines.table.broken": "Broken",
+  "engines.table.broken": "Translated wrongly",
   "engines.table.good": "Good meaning",
   "engines.table.license": "License",
   "engines.table.installed": "yes",

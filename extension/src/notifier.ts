@@ -102,10 +102,10 @@ export function newBrokenText(before: Record<string, { name: string; broken: num
     return null;
   }
   if (grown.length > 1) {
-    return t("{count} new broken texts in {languages} languages.", { count, languages: grown.length });
+    return t("{count} more texts translated wrongly in {languages} languages.", { count, languages: grown.length });
   }
-  return count === 1 ? t("1 new broken text in {language}.", { language: grown[0].name })
-    : t("{count} new broken texts in {language}.", { count, language: grown[0].name });
+  return count === 1 ? t("1 more text translated wrongly in {language}.", { language: grown[0].name })
+    : t("{count} more texts translated wrongly in {language}.", { count, language: grown[0].name });
 }
 
 // ---- a run ended ---------------------------------------------------------------------

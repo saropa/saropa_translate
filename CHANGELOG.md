@@ -55,6 +55,9 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
 - A language row on Audit > Overview no longer says only "Broken texts": it counts the texts translated wrongly, those that may be wrong and those not translated yet, names the reasons with a count each (a reason opens those texts on Problems), and has Repair, Review and Translate buttons; during a run it says the counts are from the last check; each kind of problem on Problems now says what to do.
 - The Overview headline, the sidebar and Audit > Problems say "translated wrongly" and "may be wrong" instead of "Broken" and "Warnings".
+- The status bar, new-problem notifications, Suite day summaries, notification and diagnostics settings, Setup > Settings choices, the Benchmark and Engines tables, Translate's language list, Issues, Reports, the plural preview, the progress ring, the Capture header, the Workspace board and the browser dashboard's status word also say "translated wrongly", "may be wrong", "not translated yet" or "Needs repair" instead of broken, warnings and missing.
+- A paused translation run shows in the status bar with a pause icon, also after the editor restarts; a click opens the screen with Resume.
+- Pause and Resume of a translation run are also commands, in the command palette and the Run menu beside Stop.
 - A language with only untranslated texts is no longer marked as needing attention when translation runs are off in the build.
 - A language found on disk but not in the project's languages has its Add to Project Languages button on its row, or Allow Changes while changes are not allowed, and says when the button returns during a run.
 - When Ollama is not running, every card and run bar that says so now has a Start Ollama button that starts it right there, with its progress in the same card; the "not running" line clears by itself once Ollama answers, and a language row no longer shows the same failure twice.
@@ -64,6 +67,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - The project check takes `--rows-locale` and reports `languages[].reasons` (project-check.v1).
 - One shared Start Ollama handler (`extension/src/screens/ollamaStart.ts`) serves the Engines tab and every in-place button; `engines pull`, `trial` and `remove` now report the `ollama_not_running` cause so the page can offer it.
 - The `run` command takes `--pause-file`, sends the English `words` finished on its progress lines (contract C-A) and ends a pause with the new `run_paused` cause; the run service keeps paused runs in global state. The style guide no longer bans every time estimate: a running translation's measured end is allowed (6.2).
+- The markers guard lists the paused run bar's attention rule (`.run-paused`), which it reported as unknown.
 
 ---
 

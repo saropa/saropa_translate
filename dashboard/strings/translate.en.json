@@ -49,7 +49,7 @@
   "translate.lang.title": "Languages",
   "translate.lang.missing": "{count} missing",
   "translate.lang.changed": "{count} English changed",
-  "translate.lang.broken": "{count} broken",
+  "translate.lang.broken": "{count} translated wrongly",
   "translate.lang.model": "model: {model}",
   "translate.lang.select": "Translate {language}",
   "translate.lang.running": "Translating",

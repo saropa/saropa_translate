@@ -366,7 +366,7 @@ export function dailySummary(date: string, day: DayRecord | undefined, t: Transl
   const broken = projects.flatMap(([folder, p]) => p.locales.filter((l) => l.broken > 0).map((l) => ({ folder, p, l })))
     .sort((a, b) => b.l.broken - a.l.broken);
   for (const { folder, p, l } of broken) {
-    trouble.push({ label: t("{project}: {count} broken texts in {language}", { project: p.name, count: l.broken, language: l.name }),
+    trouble.push({ label: t("{project}: {count} texts translated wrongly in {language}", { project: p.name, count: l.broken, language: l.name }),
       ...pageLink("problems", folder, l.locale) });
   }
   return {
@@ -384,12 +384,12 @@ function headline(projects: DayProject[], counts: Record<string, number>, day: D
   if (projects.length === 1) {
     const p = projects[0];
     text = p.broken || p.missing
-      ? t("{project}: {broken} broken and {missing} missing texts in {languages} languages.",
+      ? t("{project}: {broken} texts translated wrongly and {missing} not translated yet in {languages} languages.",
         { project: p.name, broken: p.broken, missing: p.missing, languages: p.languages })
       : t("{project}: every text is translated and clean in {languages} languages.", { project: p.name, languages: p.languages });
   } else if (projects.length > 1) {
     text = counts.failed || counts.missing
-      ? t("{projects} projects checked: {broken} broken and {missing} missing texts.",
+      ? t("{projects} projects checked: {broken} texts translated wrongly and {missing} not translated yet.",
         { projects: projects.length, broken: counts.failed, missing: counts.missing })
       : t("{projects} projects checked: every text is translated and clean.", { projects: projects.length });
   } else if (runsDone || runsFailed) {

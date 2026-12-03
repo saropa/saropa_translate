@@ -338,7 +338,7 @@
   "state.no_projects": "No projects are audited yet. Register a project and run an audit.",
   "state.not_found_language": "No audited project has this language.",
   "state.not_found_project": "This project is not in the audit.",
-  "status.bad": "Broken",
+  "status.bad": "Needs repair",
   "status.muted": "Nothing to check",
   "status.ok": "Good",
   "status.warn": "Needs work",

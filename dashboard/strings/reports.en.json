@@ -9,8 +9,8 @@
   "reports.release.ready.other": "Ready to release: {count} languages complete and clean",
   "reports.release.blocked": "Not ready to release",
   "reports.release.blocked_detail": "Fix the items below, then release.",
-  "reports.release.warnings.one": "{count} warning does not stop a release.",
-  "reports.release.warnings.other": "{count} warnings do not stop a release.",
+  "reports.release.warnings.one": "{count} text that may be wrong does not stop a release.",
+  "reports.release.warnings.other": "{count} texts that may be wrong do not stop a release.",
   "reports.release.unused_pending": "Still counting unused texts.",
   "reports.release.no_files": "No translation files found",
   "reports.release.only_english": "Only English found",
@@ -62,7 +62,7 @@
   "reports.files.open_name": "Open {name}",
   "reports.files.failed": "The list of reports could not be read",
   "reports.guard.title": "Check before every commit",
-  "reports.guard.body": "A commit with broken or missing text is stopped.",
+  "reports.guard.body": "A commit with texts translated wrongly or not translated yet is stopped.",
   "reports.guard.on": "On",
   "reports.guard.off": "Off",
   "reports.guard.unknown": "Not checked",
@@ -88,8 +88,8 @@
   "reports.write.approve": "Changes to this project are not allowed yet.",
   "reports.release.ready_detail": "Export a report to share it.",
   "reports.next.recheck": "Check Again",
-  "reports.next.fix.one": "Fix {count} Broken Text",
-  "reports.next.fix.other": "Fix {count} Broken Texts",
+  "reports.next.fix.one": "Fix {count} Wrong Translation",
+  "reports.next.fix.other": "Fix {count} Wrong Translations",
   "reports.next.translate.one": "Translate {count} Missing Text",
   "reports.next.translate.other": "Translate {count} Missing Texts",
   "reports.next.unused.one": "Open {count} Unused Text",
@@ -125,5 +125,5 @@
   "reports.note.refused_fix": "Fix the cause, then click the button above again.",
   "reports.note.failed_fix": "Click the button above to try again.",
   "reports.files.failed_fix": "Open the log for the cause, then check again.",
-  "reports.gate.counts": "{failing} broken, {missing} missing, {orphans} extra, {repeated} repeated."
+  "reports.gate.counts": "{failing} translated wrongly, {missing} not translated yet, {orphans} extra, {repeated} repeated."
 }

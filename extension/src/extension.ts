@@ -523,7 +523,11 @@ class Extension {
         option: (key) => !!options[key], folder: !!folder, time, number,
       }, t);
       this.sidebar.update(state);
-      this.updateBar(!!folder, options, runs[0] || null, number, time);
+      // Fix: a paused translation run (the frame's paused bar, also loaded from global state after an
+      // editor restart) was invisible in the status bar once its screen was closed, so a run waiting for
+      // Resume could be forgotten. The first screen with one hands it to the bar.
+      const paused = frames.map((f) => f.paused).find((r): r is RunState => r?.phase === "paused") || null;
+      this.updateBar(!!folder, options, runs[0] || null, number, time, paused);
     } catch (err) {
       // A drawing fault must not stop checks or runs.
       this.log.appendLine(`sidebar: ${String((err as Error)?.message || err)}`);
@@ -532,7 +536,7 @@ class Extension {
 
   /** The one status bar item (plan 4A.7); hidden when nothing runs and nothing needs attention. */
   private updateBar(folder: boolean, options: Record<string, boolean>, run: RunState | null, number: (value: number) => string,
-    time: (iso: string) => string): void {
+    time: (iso: string) => string, paused: RunState | null = null): void {
     const project = this.scheduler.get("project");
     const totals = folder ? projectTotals(project) : null;
     const checked = goodData(project)?.at;
@@ -545,6 +549,8 @@ class Extension {
     const history = this.trend.history(this.projectFolder());
     const item = barItem({
       folder, toolFound: this.repo() !== null, run,
+      // The bar needs only the counts and the tab whose screen holds the paused bar with Resume.
+      paused: paused ? { tab: paused.tab, done: paused.done ?? 0, total: paused.total ?? paused.done ?? 0 } : null,
       daemon: this.lastStatus ? statusModel(this.lastStatus, null, t, this.reasons()) : null,
       // The prerequisite check reruns on every window focus; showing it would flicker.
       checking: CHECK_KINDS.some((k) => k !== "prereq" && this.scheduler.isRunning(k)),
@@ -557,9 +563,12 @@ class Extension {
       return;
     }
     paintBar(this.bar, item, (id) => new vscode.ThemeColor(id));
+    // A paused run's click opens the tab whose screen shows its paused bar (with Resume); every other
+    // click that opens a screen opens Overview.
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
-        : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
+        : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [paused.tab] }
+          : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
     this.bar.show();
   }
 
@@ -659,6 +668,20 @@ class Extension {
   private stopRuns(section: unknown): void {
     if (!this.screens.stopRun(isSectionId(section) ? section : undefined)) {
       vscode.window.setStatusBarMessage(t("Nothing is running."), 4000);
+    }
+  }
+
+  /** Pause the running translation run (the command); says so when none can pause (every click has an outcome). */
+  private pauseRuns(section: unknown): void {
+    if (!this.screens.pauseRun(isSectionId(section) ? section : undefined)) {
+      vscode.window.setStatusBarMessage(t("Nothing to pause. Only a translation run can pause."), 4000);
+    }
+  }
+
+  /** Resume a paused translation run (the command); says so when nothing is paused. */
+  private resumeRuns(section: unknown): void {
+    if (!this.screens.resumeRun(isSectionId(section) ? section : undefined)) {
+      vscode.window.setStatusBarMessage(t("Nothing is paused."), 4000);
     }
   }
 
@@ -1056,6 +1079,9 @@ class Extension {
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
     register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown) => this.openScreen(target, focus));
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));
+    // Pause and Resume reach the same run as Stop: the command palette and the Run menu, not only the run bar.
+    register("saropaTranslate.pauseRun", (section?: unknown) => this.pauseRuns(section));
+    register("saropaTranslate.resumeRun", (section?: unknown) => this.resumeRuns(section));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
     void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());

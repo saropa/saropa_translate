@@ -291,7 +291,7 @@ describe("reports: screen", () => {
   it("makes the fix the primary button while blocked, and Export Report when ready", () => {
     const s = screen({ ...rig().view(), confirm: null });
     assert.deepEqual(s.primaries().map((x) => x.textContent), [s.primaries()[0].textContent]);
-    assert.match(s.primaries()[0].textContent, /^Fix \d+ Broken Texts?$/);
+    assert.match(s.primaries()[0].textContent, /^Fix \d+ Wrong Translations?$/);
     s.primaries()[0].click();
     s.button("Export Report")!.click();
     s.button("Check Before Every Commit")!.click();

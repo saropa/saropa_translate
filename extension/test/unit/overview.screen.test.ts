@@ -176,7 +176,7 @@ describe("overview screen", () => {
     const l = load();
     l.tab({ ...state(), level: "attention", primary: { kind: "show_warnings", count: 4 } });
     const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-    assert.equal(primaries[0].textContent.trim(), "Open 4 Warnings");
+    assert.equal(primaries[0].textContent.trim(), "Open 4 Texts That May Be Wrong");
   });
 
   it("draws the headline with its status, counts, change note and exactly one primary button", () => {
