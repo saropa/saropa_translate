@@ -122,8 +122,7 @@ varieties:
   móvil/celular; vosotros forms are grammar and are left to the model pass), `french_rules.json`
   (fr-FR <-> fr-CA: courriel, clavarder, magasiner; punctuation spacing: fr-FR uses a narrow
   no-break space before `; : ! ?`, fr-CA only before `:`), `chinese_rules.json` (zh-CN <-> zh-TW /
-  zh-HK vocabulary: 软件/軟體, 信息/資訊, 视频/影片) plus a Simplified-to-Traditional character table
-  (see Decision D1). Each table is directional by base, so a pt-PT base derives pt-BR with the
+  zh-HK vocabulary: 软件/軟體, 信息/資訊, 视频/影片). Each table is directional by base, so a pt-PT base derives pt-BR with the
   reverse pairs. "Safe" means: whole-word, no context needed, ambiguous words listed in a stop list
   and never changed (same bar as WS24).
 - Glossary layer: a glossary entry with a translation for both the base tag and the variety tag
@@ -259,14 +258,10 @@ error with its fix. Until a format is verified it is declared `"english"` (safe:
 - A variety value equal to the base is never a finding (it is simply not written).
 - Script check: zh-HK must resolve to Traditional (`_TRADITIONAL_REGIONS` already has HK; add a test).
 
-## Decisions that need the owner
+## Owner decisions
 
-- D1. Chinese Simplified-to-Traditional characters need a conversion table. Options: (a) add
-  OpenCC (new dependency, blast-radius gate), (b) a hub-owned data table built from a licensed
-  source (new asset), (c) no character rules: zh-TW/zh-HK come only from the base translated by the
-  engines as today, and only vocabulary rules apply. Recommended: (c) for this workstream; Chinese
-  regions keep engine translation until D1 is decided. Everything else in this plan needs no owner
-  decision.
+- D1. Chinese Traditional (zh-TW, zh-HK) is translated by the translation engines. No OpenCC, no
+  Simplified-to-Traditional conversion table. Only vocabulary rules apply on top.
 
 ## Tests (isolated)
 
@@ -297,7 +292,7 @@ does); every test under `scripts/.shared/i18n/tests/` imports `_isolation` first
 | 3 | `varieties` config key, defaults file, `derived_locales` | `schema.py`, `hub/project_config/__init__.py`, new `hub/variants/varieties.json`, new `hub/variants/varieties.py` | CLOUD |
 | 4 | Verify fallback per format; `variety_fallback` on every adapter | `hub/adapters/*.py`, `docs/` note per format | CLOUD (ARB check may need LOCAL Flutter) |
 | 5 | Language-neutral rule engine; English on top of it | new `hub/variants/rules.py`, `english.py` | CLOUD |
-| 6 | Rule files pt, es, fr (zh vocabulary only, per D1) | new `hub/variants/*_rules.json` | CLOUD |
+| 6 | Rule files pt, es, fr (zh vocabulary only) | new `hub/variants/*_rules.json` | CLOUD |
 | 7 | Generate from base catalog; glossary layer; dense copies; `base_hash`; staleness | `hub/variants/generate.py`, `hub/memory/provenance.py`, `hub/memory/levels.py` | CLOUD |
 | 8 | Engines skip every derived tag; base variety named in prompts | `hub/cli/run.py`, `redo.py`, `doctor.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py`, `hub/translate/runner.py` | CLOUD |
 | 9 | Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
@@ -311,7 +306,6 @@ rest), comments on every function and conditional, isolated tests scoped to touc
 
 ## Open items
 
-1. D1 (Chinese characters).
-2. Rule tables start small and safe; their word lists are unverified against a native reviewer.
-3. Fallback rows in Design 7 are unverified until task 4.
-4. Renaming `english_variants` to `varieties.en` on disk is left for a later change.
+1. Rule tables start small and safe; their word lists are unverified against a native reviewer.
+2. Fallback rows in Design 7 are unverified until task 4.
+3. Renaming `english_variants` to `varieties.en` on disk is left for a later change.
