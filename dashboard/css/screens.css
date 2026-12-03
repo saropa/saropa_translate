@@ -703,6 +703,10 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
 .kit-slot:empty { display: none; }
 .kit-slot { display: grid; gap: 8px; margin-top: 8px; }
 .kit-slot .run-bar, .kit-slot .run-paused { margin-top: 0; }
+/* An in-place fix with its note and run slot (kit.fixButton); a run bar inside takes the whole row. */
+.kit-fix { display: grid; gap: 4px; justify-items: start; }
+.kit-fix > .kit-slot { justify-self: stretch; }
+.kit-fix:has(.run-bar) { flex-basis: 100%; }
 .kit-confirm-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
 .kit-confirm-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .kit-confirm-detail, .kit-confirm-backup { color: var(--screen-muted); overflow-wrap: anywhere; }

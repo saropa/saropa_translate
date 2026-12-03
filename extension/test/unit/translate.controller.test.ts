@@ -99,7 +99,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     // Agent markers as an extension host can inherit them: only a clicked approval change drops them.
     t, repo: () => "T", python: () => ["py"], logRoot: () => FOLDER,
     env: () => ({ [OWNER_GO_ENV]: "leaked", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_TMPDIR: "D:\\t" }),
-    now: () => new Date(), suspendWatch: () => scheduler.suspendWatch(), requestCheck: (k, r) => scheduler.request(k, r),
+    // The checks' clock, as in the extension: whether a check began after a run ended compares the two.
+    now: () => new Date((clock += 1000)), suspendWatch: () => scheduler.suspendWatch(), requestCheck: (k, r) => scheduler.request(k, r),
     onChange: (section) => host.runChanged(section), spawn: spawn.spawn, newId: () => `r${++n}`,
     writeLog: (root) => path.join(root, "reports", "x.log"),
   });
@@ -127,7 +128,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   };
   const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
   const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
-  return { host, spawn, posted, message, state, op, confirm, current, scheduler };
+  return { host, spawn, posted, message, state, op, confirm, current, scheduler, runs };
 }
 
 describe("translate and the project's write approval", () => {
@@ -371,7 +372,7 @@ describe("translate tab view model", () => {
   });
 
   // Owner bug report: a run blocked by a stopped Ollama is fixed on this tab, and the blocked state clears itself.
-  it("Ollama not running: Start Ollama in the engine card starts it here, and the failure clears once it answers", async () => {
+  it("Ollama not running: Start Ollama in the engine card starts it here, then Run Again asks the same run", async () => {
     const r = await rig();
     await r.op("translate");
     await r.confirm();
@@ -391,14 +392,116 @@ describe("translate tab view model", () => {
     await r.message({ type: "confirm", tab: "translate", confirmId: start.token });
     assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "ollama", "start", "--format", "jsonl"]);
     assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "a person's click hands on the go-ahead");
-    // Ollama answers: the checklist line, its button and the failed run's card all go by themselves.
+    // Ollama answers: the checklist line and its button go, and the failed run's card offers Run Again.
     r.current.engines = engines();
     r.spawn.last.child.out('{"summary":"Ollama was started."}').close(0);
     await flush(30);
     const cleared = r.state();
     assert.deepEqual(cleared.engine.items, []);
     assert.equal(cleared.engine.start, undefined);
-    assert.equal(cleared.result, null);
+    assert.equal(cleared.result?.cause?.line, "Ollama is running now.");
+    const again = cleared.result!.cause!.action!;
+    assert.equal(again.label, "Run Again");
+    // Nothing runs by itself, and Run Again only asks: the usual question, with no go-ahead carried over.
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: again.token });
+    assert.equal(r.spawn.calls.length, calls, "Run Again starts nothing");
+    assert.ok(r.state().confirm, "the usual confirmation is open");
+    assert.equal(r.state().result!.cause!.action, undefined, "one button: the question's own");
+    // Cancel brings the offer back.
+    await r.message({ type: "cancelConfirm", tab: "translate", confirmId: r.state().confirm!.id });
+    assert.equal(r.state().result!.cause!.action!.label, "Run Again");
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().result!.cause!.action!.token });
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, calls + 1);
+    // Each run gets its own pause file, so that last value differs; everything before it is the same run.
+    assert.deepEqual(r.spawn.last.args.slice(0, -1), run.args.slice(0, -1), "the same run");
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "from the confirm click");
+    r.spawn.last.child.close(0);
+    await flush(30);
+  });
+
+  // Review fix: the cached result view held the spent token, so the card's Start Ollama worked once at most.
+  it("the result card's Start Ollama gets a fresh token after a start that failed", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    r.current.engines = engines({ running: false });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    const first = r.state().result!.cause!.action!.token!;
+    await r.message({ type: "confirm", tab: "translate", confirmId: first });
+    r.spawn.last.child.close(1);
+    await flush(30);
+    const second = r.state().result!.cause!.action!.token!;
+    assert.notEqual(second, first);
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: second });
+    assert.equal(r.spawn.calls.length, calls + 1);
+    r.spawn.last.child.close(1);
+    await flush(30);
+  });
+
+  // Review fix: a click refused because the screen was busy changed nothing and said nothing.
+  it("Start Ollama while the screen has a run under way says why, and the line goes when the run ends", async () => {
+    const r = await rig({ engines: engines({ running: false }) });
+    const other = r.runs.start({ tab: "review", label: "Other", script: "translate", args: ["export"], log: "onFailure" });
+    const child = r.spawn.last.child;
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().engine.start!.token });
+    assert.equal(r.spawn.calls.length, 1, "nothing else started");
+    assert.match(r.state().engine.start!.note!, /another run is under way/);
+    child.close(0);
+    await other;
+    await flush(30);
+    assert.equal(r.state().engine.start!.note, undefined);
+  });
+
+  // Review fix: two screens could each send the start command at once.
+  it("a second start from another screen is refused with a line on its own run bar", async () => {
+    const r = await rig({ engines: engines({ running: false }) });
+    const args = ["engines", "ollama", "start", "--format", "jsonl"];
+    const first = r.runs.start({ tab: "overview", label: "Starting Ollama", script: "translate", args, log: "onFailure" });
+    const child = r.spawn.last.child;
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().engine.start!.token });
+    assert.equal(r.spawn.calls.length, 1);
+    assert.match(r.runs.state("run")!.summary!, /already being started/);
+    assert.equal(r.runs.state("run")!.anchor, "engine");
+    child.close(0);
+    await first;
+    await flush(30);
+  });
+
+  // The card keeps what the run wrote; if Ollama stops again, it offers Start Ollama again instead of Run Again.
+  it("a run that wrote texts before Ollama stopped keeps its counts; Run Again gives way if Ollama stops again", async () => {
+    let list: [string, string, number][] = [["de", "missing", 3], ["ja", "failed", 2]];
+    const r = await rig({ facts: () => facts(list) });
+    await r.op("translate");
+    await r.confirm();
+    // The run wrote the German texts, then found Ollama stopped.
+    list = [["ja", "failed", 2]];
+    r.current.engines = engines({ running: false });
+    r.spawn.last.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    assert.ok(r.state().result!.written > 0);
+    r.current.engines = engines();
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    assert.ok(r.state().result!.written > 0);
+    assert.equal(r.state().result!.cause!.action!.label, "Run Again");
+    r.current.engines = engines({ running: false });
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    assert.equal(r.state().result!.cause!.line, "Ollama is not running.");
+  });
+
+  it("gives each failed part of the tab its own Start Ollama slot", async () => {
+    const cause = { code: "ollama_not_running", facts: {} };
+    const r = await rig({ facts: () => facts([["de", "missing", 1]], { planError: "x", planCause: cause, regionalError: "x",
+      regionalCause: cause, manifestError: "x", manifestCause: cause }) });
+    const state = r.state();
+    const parts = [state.error, state.regionalError, state.manifestError].map((p) => p!.cause!.action!);
+    assert.deepEqual(parts.map((a) => a.slot), ["cause:count", "cause:regional", "cause:manifest"]);
+    assert.equal(new Set(parts.map((a) => a.token)).size, 3);
   });
 
   it("names a better model when the default is old", async () => {

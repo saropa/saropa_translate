@@ -56,6 +56,10 @@ export interface ScreenFix {
   ref?: string;
   /** A one-click token: the screen sends it back as a confirm from a real click (Start Ollama in place). */
   token?: string;
+  /** Why the last click on this button started nothing, shown under it; absent otherwise. */
+  note?: string;
+  /** The run slot (data-anchor) the screen draws under this button, for a card that has none of its own. */
+  slot?: string;
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
@@ -150,8 +154,14 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // blocked run made the person navigate away to press Start. The button now starts Ollama in place;
       // Open Engines remains only where the screen cannot start it (no start command on this PC).
       // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engines.
-      return made(t("Ollama is not running."), then(t("Start Ollama.")),
+      // Fix (review): on the Engines tab a PC with no start command gets no button at all, so there the
+      // sentence points at the Ollama step, which holds the button or the way to start it by hand.
+      return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama from the Ollama step on this tab.") : t("Start Ollama.")),
         // On the Engines tab the fallback would only reopen the tab it is on, so there is none there.
+        { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
+    case "ollama_no_answer":
+      // The start ran and the server stayed silent: the same in-place button starts it again.
+      return made(t("Ollama was started but did not answer."), t("Start it from its app, then press Start Ollama again."),
         { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
     case "ollama_timeout":
       return made(t("Ollama did not answer in time."), then(t("Quit Ollama and start it again.")), engines());
@@ -292,10 +302,12 @@ export interface Where {
   oneClick?(key: string, data: unknown): string;
   /** The newest check of a kind (TabContext.check): whether this PC can start Ollama at all. */
   check?(kind: CheckKind): CheckResult<unknown> | null;
+  /** Why the last click on a one-click fix started nothing (TabContext.fixNote); undefined when it did. */
+  fixNote?(key: string): string | undefined;
 }
 
 /** What screenFix needs: file tokens, and the one-click store for a fix that acts in place. */
-export type FixWhere = Pick<Where, "project" | "ref" | "oneClick" | "check">;
+export type FixWhere = Pick<Where, "project" | "ref" | "oneClick" | "check" | "fixNote">;
 
 /**
  * A token for a file a cause names (relative paths are inside the open project); null when there is no
@@ -320,7 +332,11 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
     // a start command; anywhere else the fallback link stands in, so the button never does nothing.
     if (action.op === START_OLLAMA_OP && where.oneClick && canStartOllama(where.check?.("engines"))) {
       const data: StartOllamaData = { kind: "startOllama", anchor };
-      return { label: action.label, token: where.oneClick(startOllamaKey(anchor), data) };
+      const key = startOllamaKey(anchor);
+      const token = where.oneClick(key, data);
+      // Asked after the token is issued: a refused or outdated click is explained beside the fresh button.
+      const note = where.fixNote?.(key);
+      return { label: action.label, token, ...(note ? { note } : {}) };
     }
     return screenFix(action.fallback, where, anchor);
   }
@@ -343,16 +359,27 @@ export interface CauseCard {
 }
 
 /**
+ * A cause card's button. Fix (review): an in-place fix named no card, so its progress and result went
+ * to the header run bar, possibly out of view. The button now carries the run slot the screen draws
+ * under it, and its token names that slot.
+ */
+function cardFix(where: Where, action: Fix | undefined, anchor: string): ScreenFix | undefined {
+  const fix = screenFix(action, where, anchor);
+  // Only an in-place fix starts a run; a link needs no slot.
+  return fix?.token ? { ...fix, slot: anchor } : fix;
+}
+
+/**
  * A stored cause as a card draws it. A known cause replaces the card's general line and fix; an
  * unknown one adds the tool's own error line, so the log is never the only thing offered.
  */
-export function causeCard(where: Where, cause: Cause | undefined): CauseCard | undefined {
+export function causeCard(where: Where, cause: Cause | undefined, anchor = "cause"): CauseCard | undefined {
   if (!cause) {
     return undefined;
   }
   if (cause.code !== "unknown") {
     const text = causeText(where.t, cause, where.tab);
-    const action = screenFix(text.action, where);
+    const action = cardFix(where, text.action, anchor);
     return { line: text.line, fix: text.fix, ...(action ? { action } : {}) };
   }
   const detail = ended(cleanDetail(typeof cause.facts.detail === "string" ? cause.facts.detail : ""));
@@ -360,11 +387,11 @@ export function causeCard(where: Where, cause: Cause | undefined): CauseCard | u
 }
 
 /** An already worded cause (RunOutcome.cause) as a card draws it. */
-export function outcomeCard(where: Where, text: CauseText): CauseCard {
+export function outcomeCard(where: Where, text: CauseText, anchor = "result"): CauseCard {
   if (text.code === "unknown") {
     // The card's headline already says the run did not finish: only the reason and the fix follow.
     return { line: text.line, fix: text.fix };
   }
-  const action = screenFix(text.action, where);
+  const action = cardFix(where, text.action, anchor);
   return { line: text.line, fix: text.fix, ...(action ? { action } : {}) };
 }

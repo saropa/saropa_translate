@@ -169,6 +169,17 @@ export class OneClickStore {
     return { busy: Boolean(this.open.get(tab)?.get(key)?.spent), stale: Boolean(this.stale.get(tab)?.has(key)) };
   }
 
+  /** Forget stale clicks on actions whose key begins with one of the prefixes, in every tab. */
+  clearStale(prefixes: readonly string[]): void {
+    for (const keys of this.stale.values()) {
+      for (const key of [...keys]) {
+        if (prefixes.some((p) => key.startsWith(p))) {
+          keys.delete(key);
+        }
+      }
+    }
+  }
+
   /** Drop every token (another folder is the project: an action on the old one must not run). */
   clear(): void {
     this.open.clear();

@@ -27,6 +27,8 @@ export interface CheckResult<T = unknown> {
   kind: CheckKind;
   /** ISO time the check finished. */
   at: string;
+  /** ISO time the check began, so a reader can tell whether it saw something that happened before it. */
+  startedAt?: string;
   ok: boolean;
   /** The data of this run; null when it failed. */
   data: T | null;

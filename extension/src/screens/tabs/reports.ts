@@ -190,7 +190,7 @@ export function releaseView(ctx: TabContext): ReleaseView {
   }
   return { ...empty, state: "failed", error: result.error?.line || null,
     log: result.error?.log || null,
-    logRef: result.error?.log ? ctx.ref(result.error.log) : null, cause: causeCard(ctx, result.error?.cause),
+    logRef: result.error?.log ? ctx.ref(result.error.log) : null, cause: causeCard(ctx, result.error?.cause, "cause:release"),
     lastGood: result.lastGood ? readiness(result.lastGood.data, result.lastGood.at) : null };
 }
 
@@ -245,7 +245,7 @@ function filesView(ctx: TabContext, data: ReportsData | null): ReportsView["file
     error: failed ? result!.error?.line || null : null,
     log: failed ? result!.error?.log || null : null,
     logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null,
-    cause: failed ? causeCard(ctx, result!.error?.cause) : undefined };
+    cause: failed ? causeCard(ctx, result!.error?.cause, "cause:files") : undefined };
 }
 
 /** The chosen format, remembered for this project; the web page is the default. */

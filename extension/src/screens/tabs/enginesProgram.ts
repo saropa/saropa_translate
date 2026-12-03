@@ -275,7 +275,8 @@ export async function runProgramPending(p: ProgramPending, ctx: TabContext): Pro
   const args = p.act === "move" ? ["engines", "ollama-move", "--to", p.target!, "--format", "json"]
     : ["engines", "ollama-move", "--recover", "--format", "json"];
   const outcome = await ctx.run({ label: p.act === "move" ? ctx.t("Moving the Ollama program") : ctx.t("Finishing the Ollama move"),
-    script: "translate", args, ownerGo: true, log: "always", resultInTab: true });
+    // Moving the program needs no running server.
+    script: "translate", args, ownerGo: true, repeat: "never", log: "always", resultInTab: true });
   m.phase = "idle";
   const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as MoveDoc;
   const code = typeof doc.code === "string" ? doc.code : outcome.ok ? null : "failed";

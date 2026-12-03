@@ -35,6 +35,7 @@ import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
 import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
+import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
 import type { KeptStore } from "./tab";
 
@@ -88,6 +89,8 @@ export interface RunOutcome {
   ok: boolean;
   code: number | null;
   reason: RunReason;
+  /** ISO time the child ended; absent for a start that was refused before any child. */
+  endedAt?: string;
   /** stdout parsed as JSON, or null. */
   json: unknown;
   /** The log file written, or null. */
@@ -248,6 +251,8 @@ interface Live {
   request?: RunRequest;
   /** Set once the run is paused: what Resume needs. */
   paused?: PausedRun;
+  /** The run is `engines ollama start`. */
+  ollamaStart?: boolean;
 }
 
 /** Stop a child and, on Windows, everything it started. */
@@ -286,6 +291,11 @@ export function parseJson(stdout: string): unknown {
 function ownSummary(json: unknown): string {
   const summary = json && typeof json === "object" ? (json as { summary?: unknown }).summary : undefined;
   return typeof summary === "string" ? summary : "";
+}
+
+/** True for the command that starts the Ollama server (ollamaStart.ts START_OLLAMA_ARGS). */
+function isOllamaStart(request: RunRequest): boolean {
+  return request.script === "translate" && START_OLLAMA_ARGS.every((arg, i) => request.args[i] === arg);
 }
 
 export class RunService {
@@ -545,6 +555,13 @@ export class RunService {
     if (this.approvalRunning(request)) {
       return refuse("busy", t("A change to a project's approval is already under way on another screen. Wait for it to end, then try again."));
     }
+    // Fix (review): every screen now offers Start Ollama, so two screens could each send the start command
+    // at once. The second is refused, and says so on its own run bar since its screen shows no run.
+    if (isOllamaStart(request) && [...this.live.values()].some((run) => run.ollamaStart && run.state.phase === "running")) {
+      const line = t("Ollama is already being started from another screen. Wait for it to end.");
+      this.report(request.tab, request.label, line, request.anchor);
+      return refuse("busy", line);
+    }
     // build.py and publish.py need a checkout; the bundled tool has no tests, extension sources or git history.
     const isBuild = request.script === "build" || request.script === "publish";
     const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
@@ -606,7 +623,7 @@ export class RunService {
     let child: ChildProcess | null = null;
     // Marked so approvalRunning() can refuse a second approval change from another screen.
     const live: Live = { state, section, log: null, cancel: () => undefined,
-      approval: request.script === "translate" && changesApproval(request.args), pauseFile, request };
+      approval: request.script === "translate" && changesApproval(request.args), ollamaStart: isOllamaStart(request), pauseFile, request };
     this.live.set(id, live);
     this.latest.set(section, id);
     this.forgetOld(section, id);
@@ -728,7 +745,7 @@ export class RunService {
         this.deps.onChange(section, { ...state });
         // A known cause is the message a tab shows; else the tool's own last line.
         const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
-        resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}),
+        resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, ...(message ? { message } : {}),
           ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}) });
       };
       const python = this.deps.python();

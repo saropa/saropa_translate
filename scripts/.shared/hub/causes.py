@@ -40,7 +40,7 @@ UNKNOWN = "unknown"
 # and extension/src/causes.ts must word each one (test_causes checks both).
 CODES: tuple[str, ...] = (
     # Ollama and models.
-    "ollama_not_installed", "ollama_not_running", "ollama_timeout", "ollama_server_error", "ollama_error",
+    "ollama_not_installed", "ollama_not_running", "ollama_no_answer", "ollama_timeout", "ollama_server_error", "ollama_error",
     "out_of_memory", "vram", "vram_unknown", "not_pulled", "not_resident", "load_failed", "no_model",
     # Permission to run or to write.
     "owner_go_missing", "agent_session", "changes_not_allowed", "project_not_registered", "project_protected",

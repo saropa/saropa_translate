@@ -26,7 +26,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from hub.cli import engines as engines_cli  # noqa: E402
-from hub.engines import commands, eventlog  # noqa: E402
+from hub.engines import commands, eventlog, startguard  # noqa: E402
 from hub.engines.ollama import OllamaUnavailable  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.pc_profile.live import MIB, FakeResources  # noqa: E402
@@ -267,9 +267,13 @@ class CliTests(unittest.TestCase):
                         mock.patch.object(engines_cli, "_store", lambda: self.tmp / "store"),
                         mock.patch.object(engines_cli, "_which", which_of("winget", "ollama")),
                         mock.patch.object(engines_cli, "_platform", lambda: "windows"),
+                        # The status reads sign-in entries: never this PC's registry.
+                        mock.patch.object(engines_cli, "_signin_entries", lambda _plat: None),
                         mock.patch.object(engines_cli, "_run_command", run),
                         mock.patch.object(engines_cli, "_start_detached", start),
                         mock.patch.object(engines_cli, "START_POLL_S", 0.0),
+                        # A lock of this test's own, so a real start on this PC and the test never meet.
+                        mock.patch.object(startguard, "lock_path", lambda: self.tmp / "start.lock"),
                         mock.patch.object(engines_cli, "_now", lambda: NOW)]
         for p in self.patches:
             p.start()
@@ -340,7 +344,46 @@ class CliTests(unittest.TestCase):
                 mock.patch.object(engines_cli, "START_WAIT_S", 0.0):
             code, _, err = self.cli("ollama", "start")
         self.assertEqual(code, 1)
-        self.assertIn("failed", err)
+        self.assertIn("did not answer", err)
+
+    def test_start_shows_each_check_of_its_limit_and_names_the_cause(self):
+        """The wait is visible check by check, and ends in a cause the page can offer a fix for."""
+        self.client.down = True
+        with mock.patch.object(engines_cli.GoAhead, "owner_run", lambda: object()), \
+                mock.patch.object(engines_cli, "_start_detached", lambda argv, line: 0), \
+                mock.patch.object(engines_cli, "START_POLL_S", 0.001), \
+                mock.patch.object(engines_cli, "START_WAIT_S", 0.002), \
+                mock.patch.dict("os.environ", {"SAROPA_PROGRESS": "json"}):
+            code, _, err = self.cli("ollama", "start", "--format", "jsonl")
+        self.assertEqual(code, 1)
+        self.assertIn('"done":1,"total":3', err)
+        self.assertIn('"code":"ollama_no_answer"', err)
+
+    def test_start_of_a_running_server_launches_nothing(self):
+        """Already answering (started from another window or the app): reported, not repeated."""
+        with mock.patch.object(engines_cli.GoAhead, "owner_run", lambda: object()):
+            code, out, err = self.cli("ollama", "start", "--format", "jsonl")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.ran, [])
+        self.assertIn("already running", json.loads(out.splitlines()[-1])["summary"])
+
+    def test_start_while_another_start_waits_launches_nothing(self):
+        """The lock is held by another start: this one waits for the same server instead of launching."""
+        self.client.down = True
+
+        def came_up(_seconds):
+            """The other start's server answers during this one's wait."""
+            self.client.down = False
+
+        with startguard.starting() as owned:
+            self.assertTrue(owned)
+            with mock.patch.object(engines_cli.GoAhead, "owner_run", lambda: object()), \
+                    mock.patch.object(engines_cli, "START_POLL_S", 0.001), \
+                    mock.patch("time.sleep", came_up):
+                code, out, err = self.cli("ollama", "start", "--format", "jsonl")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.ran, [])
+        self.assertEqual(json.loads(out.splitlines()[-1])["event"], "done")
 
     def test_no_command_on_this_pc_points_to_the_download_page(self):
         """Without winget there is nothing to run: a usage refusal naming the download page."""

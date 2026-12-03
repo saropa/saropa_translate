@@ -84,7 +84,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from hub import causes
-from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, trash, upgrade
+from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, signin, startguard, trash, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -98,7 +98,7 @@ NAME = "engines"
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move")
+           "ollama-move", "ollama-signin")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -166,9 +166,10 @@ _fetch = online.urllib_fetch
 _platform = commands.platform_name
 _run_command = commands.subprocess_runner
 _start_detached = commands.detached_starter
+_signin_entries = signin.live
 # How long Start waits for the server to answer, and how often it asks.
-START_WAIT_S = 30.0
-START_POLL_S = 1.0
+START_WAIT_S = startguard.WAIT_S
+START_POLL_S = startguard.POLL_S
 
 
 # ---- arguments ---------------------------------------------------------------------------
@@ -187,6 +188,8 @@ def configure(parser) -> None:
             p.add_argument("tag", help=t("engines.opt.tag"))
         if name == "nllb-folder":
             p.add_argument("path", help=t("engines.opt.path"))
+        if name == "ollama-signin":
+            p.add_argument("mode", choices=("status", signin.TURN_ON, signin.TURN_OFF), help=t("engines.opt.signin_mode"))
         if name == "ollama":
             p.add_argument("step", choices=commands.STEPS, help=t("engines.opt.step"))
         if name == "status":
@@ -376,6 +379,8 @@ def gather_status(args, root: Path) -> dict:
     # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
     status["program_move"] = {"windows": _platform() == commands.WINDOWS,
                               "unfinished": program_move.load_journal(_program_state_dir(root))}
+    # The Start at sign-in card: what this user's sign-in entries hold now (read only).
+    status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
@@ -400,6 +405,9 @@ def _status(args, root: Path) -> int:
         return _common.OK
     _say(t("engines.title", time=status["checked_at_text"]))
     for line in status["lines"]:
+        _say(line)
+    # What happens at sign-in, and how the last sign-in start went.
+    for line in _signin_lines(status["signin"]):
         _say(line)
     return _common.OK
 
@@ -1354,25 +1362,34 @@ def _line_out(args, event: dict) -> None:
     sys.stdout.flush()
 
 
-def _wait_for_server(deadline_s: float, sleep: Callable[[float], None]) -> str | None:
-    """Ask the local server for its version until it answers or the time is up; its version or None."""
+def _wait_for_server(deadline_s: float, sleep: Callable[[float], None],
+                     tick: Callable[[int, int | None], None] | None = None) -> str | None:
+    """Ask the local server for its version until it answers or the time is up; its version or None.
+
+    *tick* gets the checks made and the most there will be (None when unknown) before each wait, so a
+    screen can show the wait moving instead of one still line.
+    """
     waited = 0.0
+    checks = 0
+    # The first check is at once, then one per poll up to the deadline.
+    limit = int(deadline_s / START_POLL_S) + 1 if START_POLL_S > 0 else None
     while True:
         local = upgrade.read_ollama(_read_client, installed=True)
+        checks += 1
         # Running: the start worked.
         if local.state == upgrade.RUNNING:
             return local.version or ""
         # Out of time: the start did not bring the server up.
         if waited >= deadline_s:
             return None
+        if tick:
+            tick(checks, limit)
         sleep(START_POLL_S)
         waited += START_POLL_S
 
 
 def _ollama(args, root: Path) -> int:
     """``ollama STEP``: run the install, update or start command the status shows (owner go-ahead)."""
-    import time  # noqa: PLC0415
-
     plan = commands.ollama_commands(_platform(), _which)
     step = plan[args.step]
     # No command on this PC (no winget or Homebrew): the page offers the download page instead.
@@ -1385,6 +1402,54 @@ def _ollama(args, root: Path) -> int:
     except NoGoAhead as exc:
         _no_go(args, exc)
         return _common.USAGE
+    # Every start of the server is guarded here, whoever asked: a window, a console or a dashboard.
+    if args.step == commands.STEP_START:
+        with startguard.starting() as owned:
+            # Already answering: reported, never launched a second time.
+            if upgrade.read_ollama(_read_client, installed=True).state == upgrade.RUNNING:
+                return _start_report(args, "engines.ollama.start.already")
+            # Another start is waiting for its server: this one waits for the same server and launches nothing.
+            if not owned:
+                _common.progress(t("engines.ollama.start.under_way"), step=args.step)
+                return _await_start(args, "engines.ollama.start.done")
+            return _run_step(args, step)
+    return _run_step(args, step)
+
+
+def _start_report(args, key: str, version: str | None = None) -> int:
+    """The done event of a step, with the sentence of *key*.
+
+    ``summary`` too: the page's run bar reads only that, so "already running" showed as a bare "Finished".
+    """
+    _line_out(args, {"schema": "engines-ollama.v1", "event": "done", "step": args.step, "version": version,
+                     "text": t(key), "summary": t(key)})
+    return _common.OK
+
+
+def _await_start(args, done_key: str) -> int:
+    """Wait for the started server, showing checks made of the limit; a server that stays silent is a failure.
+
+    The failure names the ``ollama_no_answer`` cause, so the page words it and offers Start Ollama again.
+    Stop on the run bar ends the wait; on Windows it also ends the programs this run started.
+    """
+    import time  # noqa: PLC0415
+
+    def tick(done: int, total: int | None) -> None:
+        """One progress line per check: how many were made, of how many."""
+        _common.progress(t("engines.ollama.start.waiting"), done=done, total=total, step=args.step)
+
+    version = _wait_for_server(START_WAIT_S, time.sleep, tick)
+    if version is None:
+        eventlog.write(f"engines.ollama.{args.step}.failed", {"code": "no_answer"})
+        causes.report("ollama_no_answer")
+        _common.err(t("engines.ollama.start.no_answer"))
+        return _common.FAILED
+    eventlog.write(f"engines.ollama.{args.step}.done", {"version": version})
+    return _start_report(args, done_key, version)
+
+
+def _run_step(args, step: dict) -> int:
+    """Run one step's command; a start then waits for the server."""
     label = t(f"engines.progress.{args.step}")
     eventlog.write(f"engines.ollama.{args.step}", {"command": step["line"]})
     _line_out(args, {"schema": "engines-ollama.v1", "event": "start", "step": args.step, "command": step["line"],
@@ -1406,20 +1471,15 @@ def _ollama(args, root: Path) -> int:
         eventlog.write(f"engines.ollama.{args.step}.failed", {"error": str(exc)})
         _common.err(t("engines.ollama.failed", command=step["line"], error=str(exc)))
         return _common.FAILED
-    version = None
     # Start: the server must answer before the step counts as done.
     if args.step == commands.STEP_START and code == 0:
-        version = _wait_for_server(START_WAIT_S, time.sleep)
-        if version is None:
-            code = 1
+        return _await_start(args, "engines.ollama.start.done")
     if code != 0:
         eventlog.write(f"engines.ollama.{args.step}.failed", {"code": code})
         _common.err(t("engines.ollama.failed", command=step["line"], error=f"exit {code}"))
         return _common.FAILED
-    eventlog.write(f"engines.ollama.{args.step}.done", {"version": version})
-    _line_out(args, {"schema": "engines-ollama.v1", "event": "done", "step": args.step, "version": version,
-                     "text": t(f"engines.ollama.{args.step}.done")})
-    return _common.OK
+    eventlog.write(f"engines.ollama.{args.step}.done", {"version": None})
+    return _start_report(args, f"engines.ollama.{args.step}.done")
 
 
 def _nllb_folder(args, root: Path) -> int:
@@ -1631,9 +1691,101 @@ def _ollama_recover(args, root: Path, state_dir: Path, journal: dict | None, old
                             "summary": t(key, old=journal["old_dir"], new=journal["target"])}, _common.OK)
 
 
+def _signin_argv() -> list[str] | None:
+    """The command a sign-in start runs: the one Start Ollama runs, so it starts the server and loads nothing."""
+    return commands.ollama_commands(_platform(), _which)[commands.STEP_START]["argv"]
+
+
+def _signin_python() -> str | None:
+    """The windowless Python the sign-in entry runs, or None (tests replace this)."""
+    return signin.windowless(sys.executable)
+
+
+def _signin_launch(root: Path) -> signin.Launch:
+    """What this tool's sign-in entry would run, with its files under the user's settings folder."""
+    # The port the tool itself asks, so "answered" means the same here and on the screens.
+    return signin.Launch(Path(root).resolve() / signin.FOLDER_NAME, _signin_argv(), engine_settings.load(root).port,
+                         _signin_python())
+
+
+def _signin_lines(state: dict) -> list[str]:
+    """The console's words for a sign-in state: the state, what could not be read, the last sign-in start."""
+    lines = [t(f"engines.signin.state.{state['state']}")]
+    lines += [t(f"engines.signin.unread.{source}") for source in state["unreadable"]]
+    # Only this tool's entry records a start.
+    if state["state"] in (signin.ON, signin.ON_STALE, signin.ON_DISABLED, signin.ON_AND_OTHER):
+        last = state["last"]
+        if last is None:
+            lines.append(t("engines.signin.last.never"))
+        else:
+            lines.append(t(f"engines.signin.last.{last['result']}", time=_signin_time(last["time"]),
+                           seconds=last["wait_s"], detail=last["detail"]))
+    return lines
+
+
+def _signin_time(stamp: str) -> str:
+    """A record's time in this PC's zone on a 12-hour clock; empty for a record that gives none."""
+    if not stamp:
+        return ""
+    local = datetime.fromisoformat(stamp).astimezone()
+    return f"{local:%b} {local.day}, {local.year} {local.hour % 12 or 12}:{local:%M %p}"
+
+
+def _signin(args, root: Path) -> int:
+    """``ollama-signin``: read, turn on or turn off the start of Ollama at sign-in (this user only)."""
+    entries = _signin_entries(_platform())
+    launch = _signin_launch(root)
+    try:
+        if args.mode == signin.TURN_ON:
+            # Turning it on makes a server start later without a click, so it needs the same go-ahead as Start.
+            try:
+                GoAhead.owner_run()
+            except NoGoAhead as exc:
+                _no_go(args, exc)
+                return _common.USAGE
+            state = signin.turn_on(entries, launch)
+        elif args.mode == signin.TURN_OFF:
+            state = signin.turn_off(entries, launch)
+        else:
+            state = signin.read_state(entries, launch)
+    except signin.Refused as exc:
+        # The log keeps the state's own sentence; the page's card already shows it, so the run bar says less.
+        reason = t(f"engines.signin.state.{exc.state['state']}")
+        if args.format == "json":
+            _common.err(reason)
+            _stopped(args, t("engines.signin.refused"))
+        else:
+            _stopped(args, reason)
+        return _common.USAGE
+    except OSError as exc:
+        eventlog.write("engines.signin.failed", {"mode": args.mode, "error": str(exc)})
+        _stopped(args, t("engines.signin.failed", error=str(exc)))
+        return _common.FAILED
+    # A change says what it did; a plain read says the state.
+    sentence = t(f"engines.signin.done.{args.mode}") if args.mode != "status" else t(f"engines.signin.state.{state['state']}")
+    if args.mode != "status":
+        eventlog.write("engines.signin", {"mode": args.mode, "state": state["state"]})
+    if args.format == "json":
+        _common.print_json({"schema": "engines-signin.v1", "mode": args.mode, **state, "summary": sentence})
+        return _common.OK
+    _say(sentence)
+    # The state's other lines (its own sentence is already said), then the commands and the other entries.
+    for line in _signin_lines(state):
+        if line != sentence:
+            _say(line)
+    if state["command"]:
+        _say(state["command"])
+    if state["runs"]:
+        _say(t("engines.signin.runs", command=state["runs"]))
+    for entry in state["others"]:
+        _say(t(f"engines.signin.entry.{entry['kind']}", name=entry["name"]))
+    return _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
-            "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move}
+            "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
+            "ollama-signin": _signin}
 
 
 def run(args) -> int:

@@ -259,19 +259,15 @@ def subprocess_runner(argv: list[str], line: Callable[[str], None]) -> int:
 
 
 def detached_starter(argv: list[str], _line: Callable[[str], None]) -> int:
-    """Start *argv* in the background so it keeps running after this process ends (Ollama's server)."""
-    import subprocess  # noqa: PLC0415 - only a clicked Start starts a process
+    """Start *argv* in the background so it keeps running after this process ends (Ollama's server).
 
-    flags = 0
-    # Windows: its own process group, no console window, not a child of this run.
-    if os.name == "nt":
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
+    ``hub.engines.detach`` also keeps it out of this run's process tree, so Stop never ends it.
+    """
+    from hub.engines import detach  # noqa: PLC0415 - only a clicked Start starts a process
     from hub.pc_profile import active_store  # noqa: PLC0415 - registry read only when a Start is clicked
 
     # Fix: the server inherited this process's environment, which comes from VS Code and can hold a stale
     # OLLAMA_MODELS (an old folder the owner moved away from). Started with it, Ollama reads and writes the old
     # folder again. The saved (registry) OLLAMA_* values are put in first, the same values a fresh login would give.
-    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=flags, start_new_session=os.name != "nt", close_fds=True,
-                     env=active_store.live_ollama_env())
+    detach.start(argv, active_store.live_ollama_env())
     return 0

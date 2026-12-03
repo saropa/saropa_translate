@@ -121,10 +121,39 @@ export interface CliStatus {
   ollama_install?: { executable: string | null; install_dir: string | null };
   /** The Ollama program folder card: Windows or not, and a move that stopped part way (absent from an older tool). */
   program_move?: { windows: boolean; unfinished: { old_dir: string; target: string; state: string } | null };
+  /** What starts Ollama when this user signs in (absent from an older tool). */
+  signin?: CliSignin;
   engines?: CliEngineRow[];
   lines: string[];
   /** Models short of graphics memory now; absent from an older tool. */
   memory?: CliMemoryRow[];
+}
+
+/** The sign-in facts of `engines status` (hub.engines.signin). */
+export interface CliSignin {
+  state: "unsupported" | "unreadable" | "no_program" | "no_launcher" | "too_long" | "off" | "on" | "on_stale" | "on_disabled"
+    | "other" | "other_disabled" | "on_and_other";
+  /** The sign-in entry's own command line (registered, or the one Turn On would write). */
+  command: string | null;
+  /** The command that entry starts without a window. */
+  runs?: string | null;
+  others: { name: string; scope: string; kind?: "run" | "folder" | "task" | "service"; enabled: boolean }[];
+  /** Sources of other entries that could not be read. */
+  unreadable?: ("tasks" | "services")[];
+  /** The changes this state allows. */
+  actions: ("on" | "off")[];
+  /** How the newest start by this tool's entry went; null while it has not run. */
+  last?: CliSigninLast | null;
+}
+
+/** The sign-in launcher's record (hub.engines.signin.last_start). */
+export interface CliSigninLast {
+  /** ISO time the start began; empty for a damaged record. */
+  time: string;
+  result: "checking" | "answered" | "no_answer" | "start_failed" | "unfinished" | "damaged";
+  already: boolean;
+  wait_s: number;
+  detail: string;
 }
 
 /** `engines online --format json` (engines-online.v1). */

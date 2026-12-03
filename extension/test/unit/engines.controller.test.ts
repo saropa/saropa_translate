@@ -619,6 +619,18 @@ describe("engines actions", () => {
     assert.ok(controller.controls.some((c) => c.fn === "engines.ollama"));
   });
 
+  // Confirmed while another Setup run is under way, Start Ollama used to vanish without a line.
+  it("a Start Ollama refused by a busy screen is said in the Ollama step", async () => {
+    const refused: string[] = [];
+    const ctx = { t, tab: "engines", project: null, dev: false, translation: true, option: () => false, check: () => null,
+      requestCheck: () => undefined, refresh: () => undefined, memory: {}, ref: () => "r", clicked: true,
+      run: async () => ({ ok: false, code: null, reason: "busy", json: null, log: null, summary: "busy" }),
+      confirmData: () => ({ kind: "ollama", step: "start" }), askConfirm: () => "c",
+      refuseFix: (key: string) => { refused.push(key); } } as unknown as TabContext;
+    await controller.confirm!("c", ctx);
+    assert.deepEqual(refused, ["startOllama:ollama"]);
+  });
+
   it("the tab count and level follow the open steps", () => {
     assert.equal(controller.count(context("current").ctx), null);
     // "outdated" has an out-of-date Ollama step and an optional upgrade; only the step counts.
@@ -836,5 +848,126 @@ describe("engines per-step check time", () => {
     // Every click, accepted or refused, sends the state again so the button's busy spinner always ends
     // (a check that cannot start emits no result, and nothing else would redraw the card).
     assert.equal(c.refreshed(), 3);
+  });
+});
+
+// Run Again of an engine download, trial or removal blocked by a stopped Ollama.
+describe("engines: Run Again of a blocked model action", () => {
+  const cases: [string, string, unknown][] = [
+    ["download", "download", { kind: "download", tag: "qwen3.5:9b", update: false }],
+    ["trial", "outdated", { kind: "trial", tag: "qwen3.5:9b" }],
+    ["removal", "changed", { kind: "remove", tag: "qwen3:8b" }],
+  ];
+  for (const [name, state, data] of cases) {
+    it(`a blocked ${name} declares its confirmation and the same question starts the same run`, async () => {
+      const outcome: Partial<RunOutcome> = { ok: false, code: 1, summary: "Ollama is not running.",
+        cause: { code: "ollama_not_running" } as RunOutcome["cause"] };
+      const c = context(state, { clicked: true, data, outcome });
+      await controller.confirm!("c1", c.ctx);
+      assert.equal((c.runs[0] as { repeat?: unknown }).repeat, "confirm");
+      assert.ok(!JSON.stringify(controller.state(c.ctx)).includes("Ollama is not running."), "the run bar alone says it");
+      const question = { text: "Same question?", action: "Do", data };
+      controller.repeat!(question, c.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
+      assert.deepEqual(c.asked, [question]);
+      assert.equal(c.runs.length, 1, "asking runs nothing");
+      await controller.confirm!("c2", c.ctx);
+      assert.deepEqual(c.runs[1].args, c.runs[0].args);
+    });
+  }
+});
+
+// Start Ollama when this PC signs in: the card shows what the status read; a change runs only from its confirmation.
+describe("engines: the sign-in switch", () => {
+  const facts = (state: string, actions: string[], others: string[] = []) => ({ state, command: '"C:\\o\\ollama app.exe"', actions,
+    others: others.map((name) => ({ name, scope: "user", enabled: true })) });
+  function card(signin: unknown, options: Parameters<typeof context>[1] = {}) {
+    const c = context("current", options);
+    const result = c.checks.get("engines") as CheckResult<EnginesData>;
+    c.checks.set("engines", { ...result, data: { ...result.data!, cli: { ...result.data!.cli, signin: signin as never } } } as CheckResult);
+    return { ...c, view: () => (controller.state(c.ctx) as EnginesView).signin };
+  }
+
+  it("shows each state with its button, and nothing for a tool that reports none", () => {
+    assert.equal(card(undefined).view(), null);
+    const off = card(facts("off", ["on"])).view()!;
+    assert.deepEqual([off.level, off.line, off.buttons.map((b) => b.label)], ["neutral", "engines.signin.off", ["engines.signin.turn_on"]]);
+    const other = card(facts("other", [], ["Ollama.lnk"])).view()!;
+    assert.deepEqual([other.level, other.buttons.length, other.others.map((o) => o.name)], ["neutral", 0, ["Ollama.lnk"]]);
+    // Every warning state has a button.
+    for (const [state, actions] of [["on_stale", ["on", "off"]], ["on_disabled", ["off"]], ["on_and_other", ["off"]], ["unreadable", []]] as const) {
+      const view = card(facts(state, [...actions])).view()!;
+      assert.equal(view.level, "attention", state);
+      assert.ok(view.buttons.length > 0, state);
+    }
+  });
+
+  it("asks first; only Turn On carries the go-ahead; a change the status does not offer is not asked", async () => {
+    const c = card(facts("off", ["on"]));
+    await controller.handle("signin", { mode: "off" }, c.ctx);
+    assert.equal(c.asked.length, 0);
+    await controller.handle("signin", { mode: "on" }, c.ctx);
+    assert.equal(c.runs.length, 0);
+    assert.equal(controller.anchor!("signin", { mode: "on" }, c.ctx), "signin");
+    for (const [mode, go] of [["on", true], ["off", false]] as const) {
+      const k = card(facts("off", ["on"]), { clicked: true, data: { kind: "signin", mode } });
+      await controller.confirm!("c1", k.ctx);
+      assert.deepEqual(k.runs[0].args, ["engines", "ollama-signin", mode, "--format", "json"]);
+      assert.equal(!!k.runs[0].ownerGo, go);
+      assert.equal((k.runs[0] as { repeat?: unknown }).repeat, "never");
+      assert.ok(k.requested.includes("engines"));
+    }
+  });
+
+  /** The facts of this tool's entry with a last sign-in start of *result*. */
+  const lastFacts = (result: string | null) => ({ ...facts("on", ["off"]),
+    last: result && { time: "2026-11-30T08:00:00+00:00", result, already: false, wait_s: 120, detail: "" } });
+  /** The card with Ollama in *state* now; its start command stays as the fixture has it. */
+  function after(result: string | null, state: "running" | "not_running") {
+    const keys: string[] = [];
+    const c = card(lastFacts(result));
+    const check = c.checks.get("engines") as CheckResult<EnginesData>;
+    const cli = check.data!.cli;
+    c.checks.set("engines", { ...check, data: { ...check.data!, cli: { ...cli, ollama: { ...cli.ollama, state } } } } as CheckResult);
+    c.ctx.oneClick = (key) => { keys.push(key); return "tok"; };
+    return { view: c.view()!, keys };
+  }
+
+  it("says how the last sign-in start went; never run and answered are information", () => {
+    const never = after(null, "not_running").view;
+    assert.deepEqual([never.level, never.last!.line, never.buttons.length], ["ok", "engines.signin.last.never", 1]);
+    const answered = after("answered", "running").view;
+    assert.deepEqual([answered.level, answered.last!.line], ["ok", "engines.signin.last.answered"]);
+    // Without this tool's entry there is no last start.
+    assert.equal(card({ ...facts("off", ["on"]), last: null }).view()!.last, null);
+  });
+
+  it("a failed sign-in start offers Start Ollama in the card, and is history once Ollama runs", () => {
+    for (const result of ["no_answer", "start_failed", "unfinished"]) {
+      const failed = after(result, "not_running");
+      assert.equal(failed.view.level, "attention", result);
+      assert.deepEqual([failed.view.buttons[0].label, failed.view.buttons[0].token], ["engines.signin.start", "tok"]);
+      assert.deepEqual(failed.keys, ["startOllama:signin"]);
+      const since = after(result, "running");
+      assert.deepEqual([since.view.level, since.view.last!.line, since.keys], ["ok", "engines.signin.last.failed_running", []]);
+    }
+  });
+
+  it("names what could not be read and where other entries are changed", () => {
+    const view = card({ ...facts("off", ["on"]), unreadable: ["tasks"] }).view()!;
+    assert.deepEqual([view.level, view.unread], ["neutral", ["engines.signin.unread.tasks"]]);
+    assert.ok(view.buttons.some((b) => b.op === "signinCheck"));
+    const other = card({ ...facts("other", []), others: [{ name: "Nightly", scope: "machine", kind: "task", enabled: true }] }).view()!;
+    assert.deepEqual(other.others, [{ line: "engines.signin.entry.task", name: "Nightly" }]);
+    const stuck = card(facts("on_stale", ["off"])).view()!;
+    assert.equal(stuck.line, "engines.signin.on_stale_blocked");
+    assert.ok(stuck.buttons.some((b) => b.op === "signinCheck"));
+  });
+
+  it("a refused start says why in the card, and Check Again reads the entries", async () => {
+    const c = card(facts("off", ["on"]), { clicked: true, data: { kind: "signin", mode: "on" }, outcome: { ok: false, reason: "busy", summary: "Busy." } });
+    await controller.confirm!("c1", c.ctx);
+    assert.equal(c.view()!.note, "Busy.");
+    await controller.handle("signinCheck", null, c.ctx);
+    assert.ok(c.requested.filter((k) => k === "engines").length >= 2);
   });
 });

@@ -28,6 +28,7 @@ import tempfile  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
+from hub.engines import detach, startguard  # noqa: E402
 from hub.l10n import Localizer  # noqa: E402
 from hub.setup import FIXABLE, INSTRUCTIONS, OK, UNKNOWN, SetupContext, apply, check_all, find_item, read_log  # noqa: E402
 from hub.setup import c15, live, tools  # noqa: E402
@@ -240,8 +241,10 @@ class RunningTests(PrereqBase):
         self.assertEqual(item.fix_args["argv"], [str(app_dir / tools.OLLAMA_APP)])
         self.assertIn("127.0.0.1", item.preview[1])
         self.assertEqual(self.runner.spawned, [])
-        result = apply("ollama.running", "click", profile=profile, settings=self.settings,
-                       context=self.ctx(ollama_up=lambda: False))
+        # The fix waits for the server: it answers once the program was spawned. A lock of this test's own.
+        with mock.patch.object(startguard, "lock_path", lambda: self.root / "start.lock"):
+            result = apply("ollama.running", "click", profile=profile, settings=self.settings,
+                           context=self.ctx(ollama_up=lambda: bool(self.runner.spawned)))
         self.assertTrue(result.applied)
         self.assertEqual(self.runner.spawned, [[str(app_dir / tools.OLLAMA_APP)]])
         self.assertEqual([r["event"] for r in self.runner.log_at_call], ["go_ahead"])
@@ -382,7 +385,7 @@ class Ws10BindingTests(unittest.TestCase):
         """The spawn is refused with an agent variable and runs without one (nothing real starts)."""
         from hub.engines.gate import NoGoAhead, agent_variables
 
-        with mock.patch.dict(os.environ), mock.patch.object(live.subprocess, "Popen") as popen:
+        with mock.patch.dict(os.environ), mock.patch.object(detach, "start") as popen:
             # The suite itself may run inside an agent session, so start from a clean environment.
             for name in agent_variables(os.environ):
                 os.environ.pop(name)

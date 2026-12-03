@@ -31,6 +31,7 @@
  * writes only the tool's record. A model runs only from the Translate confirm click. Every op ends in
  * something visible (a run, a confirm bar, a line in the card that owns the button, or a redraw).
  */
+import { ollamaBlocked } from "../ollamaStart";
 import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
@@ -850,12 +851,13 @@ async function translate(ctx: TabContext, data: Extract<Pending, { kind: "transl
   startBusy(ctx, mem, "detail");
   const out = await ctx.run({ label: ctx.t("Translating one language"), script: "translate",
     // Missing texts only: without a level the run also redoes failed and outdated ones the question never counted.
-    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, writesProject: true, log: "always" });
+    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, repeat: "confirm", writesProject: true, log: "always" });
   endBusy(mem, "detail");
   // A paused run is shown by the screen's paused bar with Resume; a "failed" note here would call the
   // owner's own pause a failure, so the card gets no note for it.
+  // A stopped Ollama is said on the run bar alone (ollamaBlocked).
   mem.detailNote = out.reason === "paused" ? null : out.ok ? { code: "translated", number: data.number }
-    : { code: "failed", text: out.message || out.summary, number: data.number };
+    : ollamaBlocked(out) ? null : { code: "failed", text: out.message || out.summary, number: data.number };
   ctx.refresh();
 }
 
@@ -1050,6 +1052,14 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
   },
   handle,
+  // The screen draws an issue's question beside its own pending kind, so Run Again sets it too.
+  repeat(request, ctx) {
+    // Only the translation of an issue's language can be blocked by a stopped Ollama.
+    if ((request.data as Pending).kind === "translate") {
+      memoryOf(ctx).pending = "translate";
+    }
+    ctx.askConfirm(request);
+  },
   async confirm(_id, ctx) {
     const data = ctx.confirmData() as Pending | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.

@@ -172,6 +172,41 @@ describe("translate screen states", () => {
     button(only.panel, "Start Ollama");
   });
 
+  // A failed start left Start Ollama on the card and again on the run bar under it.
+  it("draws one Start Ollama when the run bar and its card hold the same button", () => {
+    const l = show("engine_missing");
+    const frame = { ...json(path.join(STATES, "engine_missing", "frame.json")), tabs: [] };
+    const run = { id: "s1", tab: "translate", label: "Starting Ollama", phase: "failed", anchor: "engine", summary: "Ollama did not answer.",
+      startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T10:00:31Z", fix: { label: "Start Ollama", token: "start-engine" } };
+    l.send({ type: "frame", frame: { ...frame, run } });
+    const shown = () => l.win.document.body.querySelectorAll("button").filter((b: FakeElement) => b.textContent === "Start Ollama"
+      && visible(b, l.win.document.body)).length;
+    assert.equal(shown(), 1);
+    // The card's copy folded away in a closed section is not on screen, so the bar keeps its button.
+    const body = l.win.document.body;
+    const barFix = () => body.querySelectorAll("span.run-fix")[0];
+    const inBar = (b: FakeElement) => barFix().contains(b);
+    const copy = body.querySelectorAll("button").filter((b: FakeElement) => b.dataset.token === "start-engine" && !inBar(b))[0];
+    const section = l.win.document.createElement("details");
+    copy.parentNode!.insertBefore(section, copy);
+    section.appendChild(copy);
+    section.fire("toggle");
+    assert.equal(barFix().hidden, false);
+    // Opened, the card's copy is the one button again.
+    section.setAttribute("open", "");
+    section.fire("toggle");
+    assert.equal(barFix().hidden, true);
+    // A different token is a different button: it stays.
+    l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s2", fix: { label: "Start Ollama", token: "other" } } } });
+    assert.equal(shown(), 2);
+    // A card's copy on a tab that is not shown is off screen: the bar (with no card of its own) keeps its button.
+    l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s3", tab: "translate", anchor: undefined } } });
+    l.panel.hidden = true;
+    l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s4", anchor: undefined } } });
+    const bar = l.win.document.body.querySelectorAll("span.run-fix")[0];
+    assert.equal(bar.hidden, false);
+  });
+
   it("with no model chosen the button says Choose a Model and still opens Engines", () => {
     const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
     const l = show("engine_missing", { engine: { ...base.engine, level: "problem", items: [{ id: "no_model", level: "problem" }] } });

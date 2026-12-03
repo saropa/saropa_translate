@@ -27,7 +27,7 @@
  *
  * No vscode import.
  */
-import { CauseCard, causeCard } from "../../causes";
+import { CauseCard, Fix, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -39,7 +39,7 @@ import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalR
 import { ollamaUpSince } from "../ollamaStart";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
-import { ControlSpec, TabContext, TabController } from "../tab";
+import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
 
@@ -77,6 +77,15 @@ export interface ResultLine {
   line: string;
   /** A token to open the log or the written file (openRef). */
   ref?: string;
+  /** The button that clears this line's cause, drawn beside it (a model run's line). */
+  action?: ScreenFix;
+}
+
+/** A result line as the tab keeps it: the cause's raw fix stays here and becomes a button on each draw. */
+interface StoredResult extends ResultLine {
+  fixOf?: Fix;
+  /** Set when the run failed because Ollama was not running: when it ended. */
+  ollamaDown?: { failedAt: string };
 }
 
 /** One row of the language list. */
@@ -223,13 +232,7 @@ interface Memory {
   busy?: string;
   /** The languages the confirmed run works on (a card run covers several rows), or undefined. */
   runLocales?: string[];
-  results?: Record<string, ResultLine>;
-  /**
-   * Result lines that failed because Ollama was not running, by target, with the time of the engine check on
-   * hand then. Each is dropped once a newer engine check says Ollama runs (after Start Ollama), so the
-   * blocked line clears itself.
-   */
-  ollamaDown?: Record<string, string | null>;
+  results?: Record<string, StoredResult>;
   confirmFor?: string | null;
   /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
   manifestPlan?: ManifestTextPlan | null;
@@ -367,7 +370,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
       bad: bad[l.locale] || 0,
-      menu: [], off: {}, busy: m.busy === target, result: m.results?.[target] || null,
+      menu: [], off: {}, busy: m.busy === target, result: shownResult(ctx, target),
       // A row covered by a card run (several languages) also says a run is on, not only the clicked row.
       running: m.busy === target || (!!m.busy && !!m.runLocales?.includes(l.locale)),
     };
@@ -393,7 +396,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
         fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
         menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: m.busy === "lang:" + locale,
-        result: m.results?.["lang:" + locale] || null });
+        result: shownResult(ctx, "lang:" + locale) });
     }
   }
   return rows;
@@ -436,7 +439,7 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
   const card = (id: CardId, languages: SuggestionCard["languages"], model: boolean, total?: number, more = false): SuggestionCard => ({
     id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
     off: model && !ctx.translation ? "translation_off" : null,
-    busy: m.busy === "card:" + id, result: m.results?.["card:" + id] || null,
+    busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
     // Cleanup changes only the tool's saved copy, so it needs no approval.
     blocked: id !== "cleanup" && approvalState(ctx) !== "ok_or_unknown",
   });
@@ -547,8 +550,6 @@ function configView(config: ProjectConfig | null, check: ProjectCheck | null): O
 
 /** The whole state from the check results (pure, so the tests drive it with plain contexts). */
 export function overviewState(ctx: TabContext): OverviewState {
-  // First, so a line Start Ollama has cleared is not drawn again.
-  dropClearedOllamaLines(ctx);
   const m = mem(ctx);
   const pre = ctx.check<PrereqData>("prereq");
   const projectResult = ctx.check<ProjectCheck>("project");
@@ -649,7 +650,7 @@ export const CONTROLS: ControlSpec[] = [
 ];
 
 /** Store a result line for a target and redraw. */
-function setResult(ctx: TabContext, target: string, result: ResultLine): void {
+function setResult(ctx: TabContext, target: string, result: StoredResult): void {
   const m = mem(ctx);
   m.results = { ...(m.results || {}), [target]: result };
   ctx.refresh();
@@ -665,48 +666,55 @@ function outcomeLine(ctx: TabContext, outcome: RunOutcome, done: string): Result
 }
 
 /**
- * The result line of a finished model run (translate, retranslate). A run that failed because Ollama was not
- * running is remembered, so its line clears itself once Ollama answers (dropClearedOllamaLines); the card's
- * Start Ollama button is drawn by the frame beside the line (resultInTab).
+ * The result line of a finished model run (translate, retranslate). The line carries its own cause button:
+ * the run bar steps aside for it (resultInTab, ownFix). Fix (review): the frame drew that button only for
+ * the screen's latest run, so an older row said "Ollama is not running" with nothing to press.
  */
 function modelResult(ctx: TabContext, target: string, outcome: RunOutcome, done: string): void {
   const m = mem(ctx);
-  const down = { ...(m.ollamaDown || {}) };
   // A paused run is shown by the screen's paused bar, which carries Resume: a line on the row would repeat
   // it, and a red one would call the owner's own pause a failure. The row's old line goes too.
   if (outcome.reason === "paused") {
-    delete down[target];
-    m.ollamaDown = down;
     const results = { ...(m.results || {}) };
     delete results[target];
     m.results = results;
     ctx.refresh();
     return;
   }
-  if (!outcome.ok && outcome.cause?.code === "ollama_not_running") {
-    down[target] = ctx.check("engines")?.at ?? null;
-  } else {
-    // A newer result for the target says something else: nothing of the old failure is left to clear.
-    delete down[target];
+  // Fix (review): a run that ended well but wrote nothing (every text held back, every write refused) showed
+  // the green "done" sentence; its cause is the true outcome, at attention level.
+  const line: StoredResult = outcome.ok && outcome.cause
+    ? { ...outcomeLine(ctx, outcome, ""), level: "attention" }
+    : outcomeLine(ctx, outcome, done);
+  if (outcome.cause?.action) {
+    line.fixOf = outcome.cause.action;
   }
-  m.ollamaDown = down;
-  setResult(ctx, target, outcomeLine(ctx, outcome, done));
+  // Kept on the line itself, so any newer line for the target drops the marker with the old line.
+  if (!outcome.ok && outcome.cause?.code === "ollama_not_running") {
+    line.ollamaDown = { failedAt: outcome.endedAt ?? new Date().toISOString() };
+  }
+  setResult(ctx, target, line);
 }
 
-/** Drop the "Ollama is not running" result lines once a newer engine check says Ollama runs. */
-function dropClearedOllamaLines(ctx: TabContext): void {
-  const m = mem(ctx);
-  const engines = ctx.check("engines");
-  for (const [target, since] of Object.entries(m.ollamaDown || {})) {
-    if (ollamaUpSince(engines, since)) {
-      const results = { ...(m.results || {}) };
-      delete results[target];
-      m.results = results;
-      const down = { ...m.ollamaDown };
-      delete down[target];
-      m.ollamaDown = down;
-    }
+/**
+ * A target's result line as the screen gets it: the kept fix becomes a button with a fresh token. A line
+ * blocked by a stopped Ollama says so once Ollama answers, and offers Run Again in place of Start Ollama.
+ */
+function shownResult(ctx: TabContext, target: string): ResultLine | null {
+  const stored = mem(ctx).results?.[target];
+  if (!stored) {
+    return null;
   }
+  const { fixOf, ollamaDown, ...line } = stored;
+  // Derived on every draw, never written back: if Ollama stops again, the line offers Start Ollama again.
+  if (ollamaDown && ollamaUpSince(ctx.check("engines"), ollamaDown.failedAt)) {
+    const again = ctx.runAgain?.(target);
+    return { ...(line.ref ? { ref: line.ref } : {}), level: "attention",
+      line: ctx.t("Ollama is running now. This run did not finish. Run it again."), ...(again ? { action: again } : {}) };
+  }
+  // The target is the card's own run slot, so a start from this button reports in the same card.
+  const action = screenFix(fixOf, ctx, target);
+  return action ? { ...line, action } : line;
 }
 
 /** The language name for a tag, from the check, else the settings, else the tag. */
@@ -1226,6 +1234,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     return pending.kind === "run" ? pending.args.filter((_, i) => pending.args[i - 1] === "--locale") : [];
   }
 
+  /** The question that repeats only the retranslation of a blocked "fix and retranslate". */
+  function retranslateRequest(ctx: TabContext, pending: Extract<Pending, { kind: "repair" }>): ConfirmRequest {
+    // The languages are named: the question is asked long after the click that chose them.
+    return { text: ctx.t("Retranslate the wrong translations in {languages} with the engine? A backup is kept.",
+      { languages: nameList(ctx, pending.locales) }),
+      action: ctx.t("Retranslate Wrong Translations"), data: pending };
+  }
+
   /** Run a confirmed action. */
   async function confirmed(ctx: TabContext, pending: Pending): Promise<void> {
     const m = mem(ctx);
@@ -1256,10 +1272,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     if (pending.kind === "run") {
       // Fix (owner screenshot): the run bar and the result line both said "Ollama is not running" in the same
-      // row, one fact twice. The result line is the one place the outcome is said (resultInTab); the frame
-      // adds the cause's button (Start Ollama) beside it in the row.
+      // row, one fact twice. The result line is the one place the outcome is said (resultInTab), with the
+      // cause's button on that line (ownFix).
       const outcome = await runFor(ctx, pending.target, { label: pending.label, script: "translate", args: pending.args,
-        ownerGo: pending.model, writesProject: pending.writes, log: "always", resultInTab: true });
+        ownerGo: pending.model, repeat: "confirm", writesProject: pending.writes, log: "always", resultInTab: true, ownFix: true });
       modelResult(ctx, pending.target, outcome, pending.done);
       if (pending.after) {
         ctx.requestCheck(pending.after, "action finished");
@@ -1296,8 +1312,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         }
       }
       if (pending.then) {
+        // After safe fixes this is the second run of the click: Run Again repeats the retranslation alone,
+        // since the fixes are already written. Without them it is the click's own run.
+        const repeat: Repeat = pending.ids.length ? retranslateRequest(ctx, { ...pending, ids: [] }) : "confirm";
         const outcome = await runFor(ctx, pending.target, { label: ctx.t("Retranslating wrong translations"), script: "translate",
-          args: pending.then.args, ownerGo: true, writesProject: true, log: "always", resultInTab: true });
+          args: pending.then.args, ownerGo: true, repeat, writesProject: true, log: "always", resultInTab: true, ownFix: true });
         // The same single result line and in-place Start Ollama as a translation run (modelResult).
         modelResult(ctx, pending.target, outcome, ctx.t("The wrong translations were fixed and retranslated."));
       }
@@ -1333,12 +1352,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     // settings for the catalog text and the registry values of the project choices (settings UI plan 4.5).
     checks: ["prereq", "project", "history", "projconf", "review", "settings"],
     // Watched, never run on opening: a new engine check (after Start Ollama) redraws the tab, so a row's
-    // "Ollama is not running" line clears itself as soon as Ollama answers.
+    // "Ollama is not running" line turns into Run Again as soon as Ollama answers.
     watches: ["engines"],
     controls: CONTROLS,
     state: (ctx) => overviewState(ctx),
     // The Problems tab carries the problem count; Overview's own tab shows none.
     count: () => null,
+    // The tab draws a question only in the card named by confirmFor, so Run Again sets it too.
+    repeat(request, ctx) {
+      const pending = request.data as Pending;
+      ask(ctx, pending, request.text, request.action);
+    },
     /**
      * The card that owns each control, so its run bar, failure and question open beside the clicked
      * button instead of at the top of the screen. The anchors are the tab's own result targets
