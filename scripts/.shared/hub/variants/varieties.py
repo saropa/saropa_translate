@@ -195,6 +195,36 @@ def enabled(config, code: str) -> bool:
     return True if settings is None else bool(settings.enabled)
 
 
+def active(config, code: str) -> bool:
+    """True when WS27 derivation and stamping are on for language *code* in *config*.
+
+    Activation gate (WS27 tasks 7-8, until task 9): the engines do not yet
+    skip base-covered tags and do not yet name the base variety in their
+    prompts. Deriving region values meanwhile would let ``variants`` and the
+    engines fight over the same tag (the engines refill what ``variants``
+    prunes), and stamping the default base on bare values would claim a
+    variety no prompt asked for. So nothing changes for a project until it
+    writes a ``varieties.<lang>`` block with an explicit ``base`` (the owner's
+    own statement of what the bare catalog is), and the language is not
+    handed back to the engines (``enabled: false``). English never takes this
+    path (WS24 keeps it).
+    """
+    row = language(code)
+    # Languages without varieties, and English (WS24), are never derived here.
+    if row is None or row.code == ENGLISH:
+        return False
+    settings = getattr(config, "varieties", {}).get(row.code)
+    # No block, or a block without an explicit base: the default is not yet the owner's statement.
+    if settings is None or not settings.base:
+        return False
+    return bool(settings.enabled)
+
+
+def bare_tag(resource, code: str) -> str | None:
+    """The bare tag of language *code* as *resource* lists it (``pt``, ``PT``), or None when absent."""
+    return next((t for t in resource.locales if _is_bare(t) and language_of(t) == fold(code)), None)
+
+
 def classify(config, resource, tag: str) -> str | None:
     """What *tag* is in *resource* (module docstring kinds), ignoring the ``enabled`` switch.
 

@@ -25,7 +25,7 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
 from hub.adapters.base import ResourceRef  # noqa: E402
-from hub.memory._common import StringId  # noqa: E402
+from hub.memory._common import StringId, value_hash  # noqa: E402
 from hub.memory.known_bad import KnownBadStore  # noqa: E402
 from hub.memory.levels import LevelStore  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
@@ -396,6 +396,174 @@ class RunEndTests(_Base):
     def test_unknown_run(self):
         """A run that never wrote reports zero."""
         self.assertEqual(end_run("never").verified, 0)
+
+
+def _variety_project(test: _Base, bare: dict, region: dict | None, *, base: str | None = "pt-BR", sub="v"):
+    """A pt + pt-PT project whose config has ``varieties.pt`` (explicit *base* makes WS27 active)."""
+    locales = {"pt": bare} if region is None else {"pt": bare, "pt-PT": region}
+    project = wp.make_project(test.tmp / sub, {"a": "Open the file", "b": "Saropa"}, locales)
+    path = Path(project.root) / ".saropa-translate" / "config.json"
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    # No base: the block is absent, so the language is inactive (today's behavior).
+    if base is not None:
+        cfg["varieties"] = {"pt": {"base": base}}
+    path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    return commit.ProjectRef.load(project.root, project.name, project.backup_root)
+
+
+def _rules() -> Provenance:
+    """Provenance of a WS27 rule-made variety value."""
+    return Provenance("rule", commit.ENGINE_VARIETY_RULES, None, None, "rules-x", VALIDATOR_VERSION, "engine")
+
+
+def _copy() -> Provenance:
+    """Provenance of a WS27 full-file base copy."""
+    return Provenance("rule", commit.ENGINE_BASE_COPY, None, None, "rules-x", VALIDATOR_VERSION, "engine")
+
+
+class VarietyCommitTests(_Base):
+    """WS27 task 7: stamps, carried stamps, prune, revalidation and the formerly approved guard."""
+
+    def test_variety_stamped_on_bare_writes_only(self):
+        """Active language: a bare write gets the base variety; inactive: no WS27 key at all."""
+        project = _variety_project(self, {}, {})
+        commit_value(project, wp.ref("pt"), "a", "pt", "Abrir o arquivo", wp.engine(), run_id="v1")
+        commit_value(project, wp.ref("pt-PT"), "a", "pt-PT", "Abrir o documento", wp.engine(), run_id="v1")
+        bare = history(project.root, StringId(wp.ref("pt").path, "a", "pt"))[-1]
+        region = history(project.root, StringId(wp.ref("pt-PT").path, "a", "pt-PT"))[-1]
+        self.assertEqual(bare["variety"], "pt-BR")
+        self.assertNotIn("base_hash", bare)
+        self.assertNotIn("variety", region)
+        self.assertEqual(region["base_hash"], value_hash("Abrir o arquivo"))
+        end_run("v1")
+        idle = _variety_project(self, {}, {}, base=None, sub="idle")
+        commit_value(idle, wp.ref("pt"), "a", "pt", "Abrir o arquivo", wp.engine(), run_id="v2")
+        rec = history(idle.root, StringId(wp.ref("pt").path, "a", "pt"))[-1]
+        for key in ("variety", "base_hash", "rule_rows", "rule_set_hash", "revalidated"):
+            self.assertNotIn(key, rec)
+
+    def test_stale_base_text_refused(self):
+        """A variety value worked out from a base that moved is refused, file untouched."""
+        project = _variety_project(self, {"a": "Abrir o arquivo"}, {})
+        before = (project.root / wp.ref("pt-PT").path).read_bytes()
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(project, wp.ref("pt-PT"), "a", "pt-PT", "Abrir o ficheiro", _rules(), run_id="v3",
+                         base_text="Abrir o arquivo antigo")
+        self.assertEqual(cm.exception.reasons, [commit.BASE_CHANGED])
+        self.assertEqual((project.root / wp.ref("pt-PT").path).read_bytes(), before)
+
+    def test_rule_stamps_recorded(self):
+        """rule_rows and rule_set_hash go beside source_hash."""
+        project = _variety_project(self, {"a": "Abrir o arquivo"}, {})
+        commit_value(project, wp.ref("pt-PT"), "a", "pt-PT", "Abrir o ficheiro", _rules(), run_id="v4",
+                     base_text="Abrir o arquivo", rule_rows=["r2", "r1"], rule_set_hash="h1")
+        rec = history(project.root, StringId(wp.ref("pt-PT").path, "a", "pt-PT"))[-1]
+        self.assertEqual((rec["rule_rows"], rec["rule_set_hash"]), (["r1", "r2"], "h1"))
+
+    def test_prune_rules(self):
+        """Only a variety writer prunes; approved and protected values never; a failed one may go."""
+        project = _variety_project(self, {"a": "Abrir"}, {"a": "Abrir já"})
+        ref = wp.ref("pt-PT")
+        for prov_ in (wp.owner(), wp.engine()):
+            with self.subTest(tier=prov_.tier), self.assertRaises(RefusedWrite):
+                commit_value(project, ref, "a", "pt-PT", None, prov_, run_id="v5", removal=commit.REMOVAL_PRUNE)
+        sid = StringId(ref.path, "a", "pt-PT")
+        store = LevelStore.for_project(project.root)
+        store.transition(sid, "fail", "validator", "hub", reason="x", finding_id="parity.count",
+                         level_from="translated")
+        result = commit_value(project, ref, "a", "pt-PT", None, _rules(), run_id="v5", removal=commit.REMOVAL_PRUNE)
+        self.assertEqual((result.level_from, result.level_to), ("failed", "missing"))
+        self.assertEqual(store.history(sid)[-1]["action"], "variety_prune")
+        self.assertEqual(store.history(sid)[-1]["base_hash_after"], value_hash("Abrir"))
+        end_run("v5")
+        approved = _variety_project(self, {"a": "Abrir"}, {"a": "Abrir já"}, sub="appr")
+        LevelStore.for_project(approved.root).transition(sid, "approve_native", "owner", "o", initial="translated")
+        with self.assertRaises(RefusedWrite):
+            commit_value(approved, ref, "a", "pt-PT", None, _rules(), run_id="v6", removal=commit.REMOVAL_PRUNE)
+        human = _variety_project(self, {"a": "Abrir"}, {}, sub="human")
+        commit_value(human, ref, "a", "pt-PT", "Abrir já", wp.owner(), run_id="v7")
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(human, ref, "a", "pt-PT", None, _rules(), run_id="v7", removal=commit.REMOVAL_PRUNE)
+        self.assertIn(commit.PROTECTED, cm.exception.reasons)
+        self.assertEqual(wp.locale_values(human, "pt-PT"), {"a": "Abrir já"})
+
+    def test_prune_needs_active_base(self):
+        """With no explicit base (inactive), a prune has no base hash and is refused."""
+        project = _variety_project(self, {"a": "Abrir"}, {"a": "Abrir já"}, base=None)
+        with self.assertRaises(RefusedWrite):
+            commit_value(project, wp.ref("pt-PT"), "a", "pt-PT", None, _rules(), run_id="v8",
+                         removal=commit.REMOVAL_PRUNE)
+        self.assertEqual(wp.locale_values(project, "pt-PT"), {"a": "Abrir já"})
+
+    def test_revalidate(self):
+        """Equal value: one record, no bytes; outdated returns to translated; nothing when all match."""
+        project = _variety_project(self, {"a": "Abrir"}, {})
+        ref = wp.ref("pt-PT")
+        sid = StringId(ref.path, "a", "pt-PT")
+        commit_value(project, ref, "a", "pt-PT", "Abrir já", _rules(), run_id="v9", base_text="Abrir")
+        end_run("v9")
+        store = LevelStore.for_project(project.root)
+        store.transition(sid, "outdate", "scan", "audit", source_hash_before="sha256:o", source_hash_after="sha256:n")
+        before = (project.root / ref.path).read_bytes()
+        result = commit_value(project, ref, "a", "pt-PT", "Abrir já", _rules(), run_id="v10", base_text="Abrir",
+                              revalidate=True)
+        self.assertFalse(result.changed)
+        self.assertEqual(result.level_to, "translated")
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+        recs = history(project.root, sid)
+        self.assertEqual(len(recs), 2)
+        self.assertTrue(recs[-1]["revalidated"])
+        self.assertEqual(recs[-1]["previous_hash"], recs[-1]["value_hash"])
+        count = len(store.history(sid))
+        commit_value(project, ref, "a", "pt-PT", "Abrir já", _rules(), run_id="v10", base_text="Abrir",
+                     revalidate=True)
+        self.assertEqual(len(history(project.root, sid)), 2)
+        self.assertEqual(len(store.history(sid)), count)
+        end_run("v10")
+
+    def test_formerly_approved_refused_for_variety_writers(self):
+        """Approved, then outdate_base: variety writers refuse; an engine translation is not a variety writer."""
+        project = _variety_project(self, {"a": "Abrir"}, {"a": "Abrir já"})
+        ref = wp.ref("pt-PT")
+        sid = StringId(ref.path, "a", "pt-PT")
+        store = LevelStore.for_project(project.root)
+        store.transition(sid, "approve_native", "owner", "o", initial="translated")
+        store.transition(sid, "outdate_base", "scan", "variants", base_hash_before="sha256:a",
+                         base_hash_after="sha256:b")
+        for kwargs in ({"value": "Abrir agora", "provenance": _rules()},
+                       {"value": None, "provenance": _rules(), "removal": commit.REMOVAL_PRUNE},
+                       {"value": "Abrir já", "provenance": _rules(), "revalidate": True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, "a", "pt-PT", run_id="v11", **kwargs)
+            self.assertIn(commit.APPROVED, cm.exception.reasons)
+        self.assertEqual(wp.locale_values(project, "pt-PT"), {"a": "Abrir já"})
+
+    def test_base_copy_of_english_base(self):
+        """A full-file base copy of a base equal to the English (a brand) is written; other writers are not."""
+        project = _variety_project(self, {"b": "Saropa"}, {})
+        project_cfg = Path(project.root) / ".saropa-translate" / "config.json"
+        cfg = json.loads(project_cfg.read_text(encoding="utf-8"))
+        cfg["identical_allowed"] = [{"key": "b", "locales": ["pt"]}]
+        project_cfg.write_text(json.dumps(cfg), encoding="utf-8")
+        project = commit.ProjectRef.load(project.root, project.name, project.backup_root)
+        with self.assertRaises(RefusedWrite):
+            commit_value(project, wp.ref("pt-PT"), "b", "pt-PT", "Saropa", _rules(), run_id="v12")
+        commit_value(project, wp.ref("pt-PT"), "b", "pt-PT", "Saropa", _copy(), run_id="v12", base_text="Saropa")
+        self.assertEqual(wp.locale_values(project, "pt-PT"), {"b": "Saropa"})
+
+    def test_carried_stamps(self):
+        """carry copies variety and base_hash; a text no record holds carries unknown."""
+        project = _variety_project(self, {}, {})
+        sid = StringId(wp.ref("pt").path, "a", "pt")
+        commit_value(project, wp.ref("pt"), "a", "pt", "Abrir", wp.engine(), run_id="v13",
+                     carry={"variety": "pt-PT", "schema": "provenance.v1"})
+        self.assertEqual(history(project.root, sid)[-1]["variety"], "pt-PT")
+        from hub.memory import provenance as prov_mod  # noqa: PLC0415
+        self.assertEqual(prov_mod.carry_of_text(project.root, sid, "never written"), {"variety": "unknown"})
+        self.assertEqual(prov_mod.carry_of_text(project.root, sid, "Abrir")["variety"], "pt-PT")
+        self.assertIsNone(prov_mod.carry_of_text(project.root, sid, None))
+        latest = prov_mod.latest_by_key(project.root, "pt")
+        self.assertEqual(latest[(sid.resource, "a")]["variety"], "pt-PT")
 
 
 if __name__ == "__main__":

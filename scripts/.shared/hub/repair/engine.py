@@ -32,6 +32,7 @@ from hub.l10n import t
 from hub.memory._common import StringId
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
+from hub.memory.provenance import latest as prov_latest
 from hub.project_config import Resource
 from hub.validate import HARD, VALIDATOR_VERSION, Finding, ValidateContext, validate
 from hub.write import commit as commit_mod
@@ -344,8 +345,12 @@ def apply(project: ProjectRef, rows: Sequence[Row], select: Sequence[str], backu
             refused.append(refusal(sel, REFUSED_STALE))
             continue
         try:
+            # WS27 carried stamps: a repair fixes form, not variety, so the repaired text keeps the
+            # stamps of the text it repairs (none recorded: it stays unstamped, as it was).
+            sid = StringId(repair.row.ref.path, repair.row.entry.key, repair.row.ref.locale)
             commit_value(project, repair.row.ref, repair.row.entry.key, repair.row.ref.locale, repair.fix.after,
-                         provenance(), run_id=run_id, reason=_history_reason(repair))
+                         provenance(), run_id=run_id, reason=_history_reason(repair),
+                         carry=prov_latest(project.root, sid) or {})
         except RefusedWrite as exc:
             protected = any(r in _PROTECTED_REASONS for r in exc.reasons)
             refused.append(refusal(sel, REFUSED_PROTECTED if protected else REFUSED_WRITE))

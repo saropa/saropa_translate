@@ -63,8 +63,8 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
-from hub.memory._common import value_hash
-from hub.memory.provenance import Provenance
+from hub.memory._common import StringId, value_hash
+from hub.memory.provenance import Provenance, carry_of_text
 from hub.project_config import ConfigError
 from hub.project_config._io import JsonFileError
 from hub.redo import find as redo_find
@@ -550,8 +550,11 @@ def _restore(args, root: Path) -> int:
         try:
             if ref is None:
                 raise RefusedWrite(f"{r['resource']} [{r['locale']}] is not a configured resource")
+            # WS27 carried stamps: the old text keeps the variety and base it was written against
+            # (Design 5); stamping the current base would call an old text current.
+            carry = carry_of_text(project.root, StringId(r["resource"], r["key"], r["locale"]), r["old_value"])
             commit_value(project, ref, r["key"], r["locale"], r["old_value"], _restore_provenance(r["old_engine"]),
-                         run_id=run_id, reason=args.reason or "redo restore")
+                         run_id=run_id, reason=args.reason or "redo restore", carry=carry)
         except RefusedWrite as exc:
             _common.err(t("redo.restore.refused", number=e.number, string=r["key"], locale=r["locale"],
                           reason=", ".join(exc.reasons) or str(exc)))

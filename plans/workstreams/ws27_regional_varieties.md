@@ -5,8 +5,8 @@ machine-made values, base switch, registry tags; hardened the same day: adoption
 values, written-in variety of existing base values, rule-row ids instead of a removal counter, level
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
-approved values, carried stamps, failed prunes, waiting causes with their own fixes). Nothing
-built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
+tasks 1-7 (see the Implementation order table); tasks 8-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
@@ -758,13 +758,13 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 
 | # | Task | Files | Tag |
 |---|---|---|---|
-| 1 | Tags and names (8 new tags incl. es-ES, fr-FR, zh-CN); `zh` region names in `_candidates` | `hub/locale_tags.py`, `hub/prompts/languages.py`, `schema.py` `LANGUAGE_NAMES`, `i18n/qwen_engine.py` `_LOCALE_LANGUAGE_NAMES`, `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/flags.js`, sync test | CLOUD |
-| 2 | `language_of` / `region_of`; reroute the reductions; plural case fold | `hub/locale_tags.py`, files in Design 11 | CLOUD |
-| 3 | `varieties` config key (incl. `written_in`), per-resource `variety_fallback`, defaults file, `derived_locales` by `(resource, tag)`, Design 1 constraints | `schema.py`, `hub/project_config/__init__.py`, new `hub/variants/varieties.json`, new `hub/variants/varieties.py` | CLOUD |
-| 4 | `variety_fallback_default = "full"` on every adapter; proof fixtures for any adapter moved to `base` | `hub/adapters/*.py`, `docs/` note per format | CLOUD (ARB proof needs LOCAL Flutter) |
-| 5 | Language-neutral rule engine with row ids and loader guards; English on top of it | new `hub/variants/rules.py`, `english.py` | CLOUD |
-| 6 | Rule files pt, es, fr (zh vocabulary only) | new `hub/variants/*_rules.json` | CLOUD |
-| 7 | Provenance keys and `latest_by_key`; level rows of Design 6c and `was_approved`; `commit_value` stamps, `removal`, `carry`, `revalidate`, base-copy English-copy exemption; carried stamps in restore, redo restore and repair | `hub/memory/provenance.py`, `hub/memory/levels.py`, `hub/write/commit.py`, `hub/write/restore.py`, `hub/cli/redo.py`, `hub/repair/engine.py` | CLOUD |
+| 1 | **Built.** Tags and names (8 new tags incl. es-ES, fr-FR, zh-CN); `zh` region names in `_candidates` | `hub/locale_tags.py`, `hub/prompts/languages.py`, `schema.py` `LANGUAGE_NAMES`, `i18n/qwen_engine.py` `_LOCALE_LANGUAGE_NAMES`, `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/flags.js`, sync test | CLOUD |
+| 2 | **Built.** `language_of` / `region_of`; reroute the reductions; plural case fold | `hub/locale_tags.py`, files in Design 11 | CLOUD |
+| 3 | **Built.** `varieties` config key (incl. `written_in`), per-resource `variety_fallback`, defaults file, `derived_locales` by `(resource, tag)`, Design 1 constraints | `schema.py`, `hub/project_config/__init__.py`, new `hub/variants/varieties.json`, new `hub/variants/varieties.py` | CLOUD |
+| 4 | **Built.** `variety_fallback_default = "full"` on every adapter; proof fixtures for any adapter moved to `base` | `hub/adapters/*.py`, `docs/` note per format | CLOUD (ARB proof needs LOCAL Flutter) |
+| 5 | **Built.** Language-neutral rule engine with row ids and loader guards; English on top of it | new `hub/variants/rules.py`, `english.py` | CLOUD |
+| 6 | **Built.** Rule files pt, es, fr (zh vocabulary only) | new `hub/variants/*_rules.json` | CLOUD |
+| 7 | **Built.** Provenance keys and `latest_by_key`; level rows of Design 6c and `was_approved`; `commit_value` stamps, `removal`, `carry`, `revalidate`, base-copy English-copy exemption; carried stamps in restore, redo restore and repair | `hub/memory/provenance.py`, `hub/memory/levels.py`, `hub/write/commit.py`, `hub/write/restore.py`, `hub/cli/redo.py`, `hub/repair/engine.py` | CLOUD |
 | 8 | Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
 | 9 | Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
 | 10 | Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
