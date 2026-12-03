@@ -100,6 +100,10 @@
 .ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 120px; min-width: 0; }
 .ov-row-pct { white-space: nowrap; }
 .ov-row-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+/* What is wrong with a language: one plain line per kind, its button at the end; no box of its own. */
+.ov-row-counts { display: flex; flex-direction: column; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.ov-why { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.ov-why-text { display: flex; flex-direction: column; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .ov-row-flag { display: inline-flex; }
 .ov-row-busy { display: inline-flex; }
 .ov-row[aria-busy="true"] { opacity: 0.85; }

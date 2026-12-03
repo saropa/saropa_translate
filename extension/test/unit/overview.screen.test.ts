@@ -194,6 +194,23 @@ describe("overview screen", () => {
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
   });
 
+  // Owner report: "Broken: 394 · Warnings: 1,470 · Missing: 5,869" said nothing about what or why.
+  it("says on a language row what is wrong and why, each with the button that opens those texts", () => {
+    const l = load();
+    const base = state();
+    const languages = base.languages.map((r) => r.locale === "de" ? { ...r, broken: 394, warnings: 0, missing: 2,
+      reasons: [{ kind: "placeholder_changed" as const, severity: "broken" as const, count: 394 }] } : r);
+    l.tab({ ...base, languages });
+    const de = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
+    const lines = byClass(de, "ov-why");
+    assert.equal(lines.length, 2);
+    assert.ok(lines[0].textContent.includes("394 broken texts can show wrong in the app."));
+    assert.ok(lines[0].textContent.includes("Why: Placeholder changed (394)"));
+    lines[0].findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken" } });
+    assert.equal(lines[1].findAll((el) => el.tagName === "button")[0].textContent.trim(), "Show Missing Texts");
+  });
+
   it("lists every language with flag, name, completeness, status and a menu of what applies", () => {
     const l = load();
     l.tab(state());

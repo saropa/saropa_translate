@@ -41,6 +41,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { languageHealthArgs } from "../../checks/kinds/project";
 import { IssuesDoc } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { SettingsData } from "../../checks/kinds/settings";
@@ -123,6 +124,12 @@ interface Memory {
   refs: Map<string, string>;
   /** The green line of a row whose Allow This Difference or Add to Glossary went through, by row id. */
   notes: Record<string, string>;
+  /**
+   * One language's own problem list, read when the shared list was cut short. `at` is the project
+   * check it belongs to (a newer check makes it old); `data` is null while it is being read or when
+   * the read failed, which also keeps a failed read from starting again by itself.
+   */
+  language: { locale: string; at: string; data: ProjectCheck | null } | null;
 }
 
 /** How the last undoable action is undone. */
@@ -157,6 +164,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.focusSeq ??= 0;
   m.refs ??= new Map();
   m.notes ??= {};
+  m.language ??= null;
   return m as Memory;
 }
 
@@ -309,7 +317,11 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   // Each row names its open issue in the tool's record (watched, not run: it follows the project check).
   const issueResult = ctx.check<IssuesDoc>("issues");
   const issues = issueResult?.ok ? issueResult.data : issueResult?.lastGood?.data || null;
-  const all = buildRows(data, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
+  // One language's own list replaces the shared rows of that language, only while it matches the check.
+  const own = mem.language && mem.language.at === ctx.check("project")?.at ? mem.language : null;
+  const listed: ProjectCheck = own?.data
+    ? { ...data, problems: [...data.problems.filter((p) => p.locale !== own.locale), ...own.data.problems] } : data;
+  const all = buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
     .map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
   const rows = all.filter((r) => !gone.has(r.id));
   // Rows written from each group, so a group's count drops at once and the numbers move with the rows.
@@ -323,7 +335,8 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     ...base,
     totals: { broken: data.totals.broken, warnings: data.totals.warnings, missing: data.totals.missing, unused: data.totals.unused,
       languages: data.totals.languages },
-    unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated,
+    unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated, rowsLocale: own?.locale || "",
+    rowsCut: own?.data ? !!own.data.problems_truncated : null,
     // Each language carries its exact missing count from the check (never cut short like the rows), less
     // the missing rows already written, so the Missing view can say "French: 4,660 not translated" even
     // when only the first 500 rows were listed.
@@ -415,6 +428,40 @@ async function shrinkKnown(ctx: TabContext): Promise<void> {
 /** Ask the inline confirmation for a write; the screen shows the bar, the click arrives as confirm(). */
 function ask(ctx: TabContext, text: string, action: string, data: Pending): void {
   ctx.askConfirm({ text, action, data });
+}
+
+/**
+ * Read one language's own problem list: the shared list holds at most 500 texts per severity across
+ * all languages, so a language could show a count with none of its texts. Read only, run by the screen
+ * as soon as that language is shown; once per check and language, so a failure does not repeat itself.
+ */
+async function loadLanguage(ctx: TabContext, locale: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const result = ctx.check<ProjectCheck>("project");
+  const data = projectData(result);
+  // Only a language of the check can be asked for, so the screen cannot pass an arbitrary argument on.
+  const known = data?.languages.find((l) => l.locale === locale);
+  if (!ctx.project || !result?.ok || !data?.problems_truncated || !known
+    || (mem.language?.locale === known.locale && mem.language.at === result.at)) {
+    return;
+  }
+  const asked: NonNullable<Memory["language"]> = { locale: known.locale, at: result.at, data: null };
+  mem.language = asked;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Listing the {language} texts", { language: known.name }), script: "translate",
+    args: languageHealthArgs(ctx.project.folder, known.locale), log: "onFailure" });
+  const doc = outcome.json as ProjectCheck | null | undefined;
+  // Another language was asked for meanwhile: this answer is old.
+  if (mem.language !== asked) {
+    return;
+  }
+  if (doc?.schema === "project-check.v1" && doc.state === "ok") {
+    asked.data = doc;
+  } else {
+    // The line names the fix: a new check lets the read run again.
+    setNotice(ctx, "warn", ctx.t("The {language} texts could not be listed. Use Refresh to try again.", { language: known.name }));
+  }
+  ctx.refresh();
 }
 
 /** Fix: the selected rows that have a safe fix, behind one confirmation. */
@@ -1039,6 +1086,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       setNotice(ctx, "warn", t("Open Run, then Translate, to translate {language}.", { language: known.name }));
       return;
     }
+    case "loadLanguage":
+      await loadLanguage(ctx, record(args).locale);
+      return;
     case "undo":
       await doUndo(ctx);
       return;
@@ -1104,6 +1154,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":
       case "hideKnown":
+      case "loadLanguage":
         return "actions";
       case "translateMissing":
         // A refused open says why inside the Missing view, beside the button that was clicked.

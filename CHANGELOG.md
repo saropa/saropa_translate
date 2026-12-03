@@ -39,17 +39,25 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.4.3] - Unreleased
 
-Flutter plural messages whose forms silently replace each other are now caught, with the file, text and line.
+Flutter plural messages whose forms silently replace each other are now caught, and a language with broken texts says which texts, why, and what to do.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-3)
 
 ### Added
 
 - Checks find Flutter ARB plurals holding `=0` and `zero`, `=1` and `one`, or `=2` and `two` together, nested ones too, where the later text silently replaces the earlier: such a translation is broken and is not written, and the settings check reports the same in the English template with file and line.
 - Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
+- Each language on Audit > Overview says what is wrong and why (for example placeholder changed or plural forms broken, with counts), with a button that opens exactly those texts.
+- Audit > Problems shows each problem text's translation file and line, what the check found, and an Open File button; showing one language lists its own texts even when the shared list was cut short.
 
 ### Fixed
 
 - Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
+- A language marked Broken texts no longer shows bare counts with nothing saying which texts, why, or what to do; each kind of problem on Problems now says what to do.
+- A language found on disk but not in the project's languages has its Add to Project Languages button on its row.
+
+### Internal
+
+- The project check takes `--rows-locale` and reports `languages[].reasons` (project-check.v1).
 
 ---
 

@@ -100,6 +100,29 @@ function row(node: FakeElement, id: string): FakeElement {
 }
 
 describe("Problems screen: the list", () => {
+  // Owner report: a problem named its reason but not where the text is.
+  it("shows each text's translation file and line with a button that opens it", () => {
+    const s = screen();
+    const base = model();
+    const target = base.rows.find((r) => r.id === "p-d68b22b2b420118f")!;
+    target.file = { label: "lib/l10n/app_de.arb:12", ref: "T1" };
+    s.show(base);
+    const found = row(s.panel(), target.id);
+    assert.ok(found.textContent.includes("lib/l10n/app_de.arb:12"));
+    buttons(found, "Open File")[0].click();
+    assert.ok(s.posted.some((m) => JSON.stringify(m).includes("T1")));
+  });
+
+  // The shared list is cut across languages, so showing one language reads its own list by itself, once.
+  it("asks for one language's own list when the shared list was cut short", () => {
+    const s = screen();
+    const base = { ...model(), truncated: true, focus: { seq: 1, locale: "de", severity: "broken" } };
+    s.show(base);
+    s.show(base);
+    const asked = s.ops().filter((m) => m.op === "loadLanguage");
+    assert.deepEqual(asked.map((m) => m.args), [{ locale: "de" }]);
+  });
+
   it("shows skeleton rows before the first check, then the grouped list worst first", () => {
     const s = screen();
     s.show({ status: "not_checked" });
@@ -108,7 +131,7 @@ describe("Problems screen: the list", () => {
     const text = s.panel().textContent;
     assert.ok(text.includes("Broken texts need fixing"));
     assert.ok(text.includes("Placeholder changed"));
-    assert.ok(text.includes("The translation lost or renamed a value the app fills in"));
+    assert.ok(text.includes("A value the app fills in, such as a name, was lost or renamed. Use Fix or Edit."));
     const ids = rowIds(s.panel());
     assert.equal(ids[0], "p-d68b22b2b420118f");
     // The known problem is hidden by default and its filter chip says so.

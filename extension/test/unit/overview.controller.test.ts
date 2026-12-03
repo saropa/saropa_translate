@@ -300,6 +300,12 @@ describe("overview actions", () => {
     assert.equal(rec.runs.length, 0, "a link runs nothing");
   });
 
+  it("a language row's button opens exactly that language's texts of that severity", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controllerWith(rec).handle("showProblems", { locale: "de", severity: "broken" }, ctx);
+    assert.deepEqual(rec.opened, [{ tab: "problems", focus: { locale: "de", severity: "broken" } }]);
+  });
+
   it("sort is remembered; unknown ops and stale menu choices only redraw", async () => {
     const { ctx, rec } = fakeCtx(results());
     const c = controllerWith(rec);

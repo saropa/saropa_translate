@@ -196,6 +196,28 @@ class OkTests(_Base):
         self.assertEqual((self.doc["totals"]["broken"], self.doc["totals"]["missing"]), (1, 1))
         self.assertEqual(self.doc["source"]["files"], [{"resource": "lib/l10n/app_en.arb", "texts": 4}])
 
+    def test_languages_say_why(self):
+        """Each language names its reasons; missing texts are not a reason of their own."""
+        langs = {row["locale"]: row for row in self.doc["languages"]}
+        self.assertEqual(langs["de"]["reasons"], [{"kind": "placeholder_changed", "severity": "broken", "count": 1}])
+        self.assertEqual(langs["fr"]["reasons"], [])
+
+    def test_rows_of_one_language(self):
+        """--rows-locale lists only that language; the counts of every language stay."""
+        doc = self.check("--rows-locale", "fr")
+        self.assertEqual((doc["problems"], doc["problems_truncated"]), ([], False))
+        self.assertEqual(doc["totals"]["broken"], 1)
+        german = self.check("--rows-locale", "de")["problems"]
+        self.assertEqual({r["locale"] for r in german}, {"de"})
+
+    def test_one_language_is_cut_per_reason(self):
+        """A large reason never pushes another one out of a language's own list."""
+        rows = [{"severity": "broken", "kind": kind, "locale": "de", "resource": "r", "key": f"{kind}{i}"}
+                for kind in ("placeholder_changed", "markup_broken") for i in range(document.ROW_LIMIT + 1)]
+        kept, truncated = document._sort_and_cut(rows, "de")
+        self.assertTrue(truncated)
+        self.assertEqual(len(kept), 2 * document.ROW_LIMIT)
+
     def test_problem_rows(self):
         """The placeholder row and the missing row, with recipe ids and where code uses the text."""
         rows = {(r["kind"], r["key"]): r for r in self.doc["problems"]}

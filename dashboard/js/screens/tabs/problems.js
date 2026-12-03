@@ -79,6 +79,8 @@
     const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind" };
     let selection = [];
     let lastFocusSeq = 0;
+    // The language and check whose own list was last asked for, so a redraw does not ask again.
+    let askedLanguage = "";
     let focusNote = null;
     let firstNode = null;
     let placeConfirm = null;
@@ -311,6 +313,7 @@
       drawChips();
       drawFilters();
       drawLines();
+      loadLanguage();
       // Nothing to list: the green headline says so; the chips, search and list step aside.
       const clean = status === "success";
       parts.toolbar.hidden = clean;
@@ -500,13 +503,27 @@
       parts.filters.update(items);
     }
 
+    /**
+     * One language shown while the shared list was cut short: its own list is asked for by itself, so
+     * the texts behind its counts are all reachable (read only; the extension reads it once per check).
+     */
+    function loadLanguage() {
+      if (state.status !== "attention" || !view.locale || !state.truncated || state.rowsLocale === view.locale) { return; }
+      const asked = view.locale + "|" + state.checkedAt;
+      if (asked === askedLanguage) { return; }
+      askedLanguage = asked;
+      ctx.op("loadLanguage", { locale: view.locale });
+    }
+
     /** One-line facts under the filters: rows left out by the check, the unused search still running. */
     function drawLines() {
       parts.lines.replaceChildren();
       // Fix: "Only the first 500 of each kind are listed" showed for the Missing kind too, a dead end with
       // thousands of untranslated texts. The Missing view now says per language that Translate These
       // covers every one, so this line stays only for a kind of the grouped list that was cut short.
-      if (state.truncated && cutKinds()) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
+      // A language whose own list was read answers for itself: the group counts cover every language.
+      const own = view.locale && view.locale === state.rowsLocale && typeof state.rowsCut === "boolean";
+      if (own ? state.rowsCut : state.truncated && cutKinds()) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
       if (state.unusedPending) {
         parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.unused_pending") })]));
       }
@@ -711,6 +728,7 @@
       if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
       if (action === "where" && row.where[0]) { ctx.openRef(row.where[0].ref); return; }
+      if (action === "file" && row.file) { ctx.openRef(row.file.ref); return; }
       if (action.indexOf("where:") === 0) {
         const place = row.where[Number(action.slice(6))];
         if (place) { ctx.openRef(place.ref); }
@@ -793,6 +811,15 @@
         // English-only project: no Remove button (nothing but the English file holds the text), so say the next step.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.english_only") }));
       }
+      // Where the text sits and what the check found there: "Plural forms broken" alone did not say where.
+      if (row.file) {
+        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.file") }),
+          el("code", { class: "pr-text pr-file-place", text: row.file.label })]));
+      }
+      if (row.file && row.detail) {
+        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
+          el("span", { class: "pr-text kit-muted", lang: "en", text: row.detail })]));
+      }
       // Each button names its row to a screen reader: many rows carry the same visible words.
       const named = function (action) {
         return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
@@ -805,6 +832,12 @@
       if (row.actions.indexOf("where") >= 0) {
         buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "secondary", icon: "go-to-file",
           busyOnClick: false, onClick: function () { rowAction(row, "where"); } }), "where"));
+      }
+      // The translation file at the text's line, for an edit by hand.
+      // A row whose first place already is this line (a plural overlap) has Open in Code for it: no second button.
+      if (row.file && !(row.where || []).some(function (w) { return w.label === row.file.label; })) {
+        buttons.push(mark(kit.button({ label: t("problems.button.file"), ariaLabel: named("file"), kind: "secondary", icon: "file",
+          busyOnClick: false, onClick: function () { ctx.openRef(row.file.ref); } }), "file"));
       }
       const items = menuItems(row);
       const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
@@ -977,6 +1010,8 @@
     /** The menu entries of a compact missing row: the first place of use (no link on the row) and the rest. */
     function missingMenuItems(row) {
       const items = menuItems(row);
+      // A compact missing row has no room for a button: its translation file is in the menu.
+      if (row.file) { items.unshift({ id: "file", icon: "file", label: t("problems.action.open_place", { place: row.file.label }) }); }
       if (row.actions.indexOf("where") >= 0 && row.where[0]) {
         items.unshift({ id: "where", icon: "go-to-file", label: t("problems.button.where") });
       }
