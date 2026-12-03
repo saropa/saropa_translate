@@ -560,6 +560,28 @@ class VarietyTests(unittest.TestCase):
         self.assertEqual(got["b"], "Abra")
         self.assertNotEqual(plan.items[0].prompt_version, generate.plan_varieties(self.project).items[0].prompt_version)
 
+    def test_hand_edit_after_plan_is_kept(self):
+        """A text edited between plan and apply is refused (changed_since_plan), never overwritten or pruned."""
+        self.run_once()
+        project = _configure(self.project, fallback="base")
+        plan = generate.plan_varieties(project)
+        path = Path(project.root) / wp.ref("pt-PT").path
+        path.write_bytes(wp.dump({**wp.locale_values(project, "pt-PT"), "b": "Abrir à mão"}))
+        result = generate.apply_varieties(project, plan, "edit")
+        end_run("edit")
+        self.assertEqual([r[3] for r in result.refused], ["changed_since_plan"])
+        self.assertEqual(wp.locale_values(project, "pt-PT")["b"], "Abrir à mão")
+
+    def test_base_for_old_english_waits(self):
+        """A base written for an older English (no scan yet) is not a source."""
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir agora", wp.engine(), run_id="old")
+        end_run("old")
+        path = Path(self.project.root) / "l10n" / "bundle.l10n.json"
+        path.write_bytes(wp.dump({**PT_ENGLISH, "b": "Open now"}))
+        plan = generate.plan_varieties(self.project)
+        self.assertNotIn("b", [i.key for i in plan.items])
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_NOT_TRANSLATED), 3)
+
     def test_region_without_bare_not_derived(self):
         """A resource with pt-PT and no pt keeps engine translation for it."""
         raw = wp.make_project(self.tmp / "r", PT_ENGLISH, {"pt-PT": {}})
