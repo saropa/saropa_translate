@@ -24,6 +24,7 @@ without an import cycle.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -280,6 +281,210 @@ def derived_locales(config) -> tuple[tuple[str, str], ...]:
             if kind in (VARIETY_MADE, SAME_AS_BASE) and enabled(config, language_of(tag)):
                 out.append((res.name, tag))
     return tuple(out)
+
+
+# ---- written-in variety of existing bare values (Design 6b) -------------------------------------
+
+# Detection results (Design 6b). ``other:<tag>`` is OTHER_PREFIX plus the variety the evidence names.
+WRITTEN_MATCH = "match"
+WRITTEN_MIXED = "mixed"
+WRITTEN_NONE = "none"
+OTHER_PREFIX = "other:"
+# Where the evidence came from, for projconf show and the screen's evidence line.
+SOURCE_NAME = "language_names"
+SOURCE_MARKERS = "markers"
+SOURCE_SCRIPT = "script"
+# Script names projconf's old variety ticks wrote for Chinese (hub.prompts.languages rows ``zh`` and
+# ``zh-Hant``): they name a script, and these are the varieties they meant.
+_SCRIPT_NAME_TAGS: Mapping[str, str] = {"zh": "zh-CN", "zh-Hant": "zh-TW"}
+# How projconf joined two ticked varieties into one prompt name (" and "): a mixed catalog.
+_NAME_JOIN = " and "
+
+
+@dataclass(frozen=True)
+class WrittenIn:
+    """What the bare catalog's unstamped values look written in (Design 6b), read only.
+
+    Fields:
+        result: ``match``, ``other:<tag>``, ``mixed`` or ``none``.
+        evidence: per variety tag, how many marker words (or values, for
+            Chinese script) point at it.
+        source: ``language_names``, ``markers``, ``script`` or None (no evidence).
+        name: the ``language_names`` entry that decided it, when one did.
+    """
+
+    result: str
+    evidence: Mapping[str, int]
+    source: str | None = None
+    name: str | None = None
+
+    @property
+    def other(self) -> str | None:
+        """The variety an ``other:<tag>`` result names, else None."""
+        return self.result[len(OTHER_PREFIX):] if self.result.startswith(OTHER_PREFIX) else None
+
+
+def _name_tags(row: Language) -> dict[str, str]:
+    """Lower-case English prompt name -> variety tag, for the names a ``language_names`` entry may hold."""
+    # Imported here: the prompt tables are not needed by the schema's import of this module.
+    from hub.prompts.languages import ENGLISH_NAMES  # noqa: PLC0415
+
+    out = {ENGLISH_NAMES[v].lower(): v for v in row.varieties if v in ENGLISH_NAMES}
+    for script_row, tag in _SCRIPT_NAME_TAGS.items():
+        # Only the language's own script rows (Chinese) name one of its varieties.
+        if tag in row.varieties and script_row in ENGLISH_NAMES:
+            out.setdefault(ENGLISH_NAMES[script_row].lower(), tag)
+    return out
+
+
+def _decide(base: str, evidence: Mapping[str, int], source: str) -> WrittenIn:
+    """``match`` / ``other`` / ``mixed`` / ``none`` from per-variety counts (Design 6b)."""
+    hits = {tag: n for tag, n in evidence.items() if n > 0}
+    # No marker at all: no evidence either way.
+    if not hits:
+        return WrittenIn(WRITTEN_NONE, dict(evidence), None)
+    others = {tag: n for tag, n in hits.items() if tag != base}
+    # Evidence for the base and none against it.
+    if not others:
+        return WrittenIn(WRITTEN_MATCH, dict(evidence), source)
+    # Evidence for the base and for another variety: the user must say which.
+    if base in hits:
+        return WrittenIn(WRITTEN_MIXED, dict(evidence), source)
+    # Only other varieties: the strongest one (ties keep table order, max() returns the first).
+    strongest = max(others, key=lambda tag: others[tag])
+    return WrittenIn(OTHER_PREFIX + strongest, dict(evidence), source)
+
+
+def _marker_words(code: str, base: str) -> dict[str, frozenset[str]]:
+    """Lower-case marker word -> the varieties it marks, from the language's own rule table (one place).
+
+    A word is evidence only when it cannot also be the base's word: a word
+    shared by the base and another variety, a stop-listed word, and the
+    target side of a one-direction pair (es-419 "archivo" is also es-ES
+    "archivo" = archive) are left out.
+    """
+    from . import rules as _rules  # noqa: PLC0415 - the rule loader, needed only for detection
+
+    try:
+        table_rules = _rules.load_language_rules(code)
+    except (KeyError, _rules.RulesError):
+        # No usable table: no marker words, so detection says "none".
+        return {}
+    owners: dict[str, set[str]] = {}
+    for pair in table_rules.pairs:
+        for tag, word in pair.words.items():
+            # A one-direction pair's other side also exists in the only_from variety: not a marker.
+            if pair.only_from and tag not in pair.only_from:
+                continue
+            owners.setdefault(word.lower(), set()).add(tag)
+    out: dict[str, frozenset[str]] = {}
+    for word, tags in owners.items():
+        # Ambiguous words (stop list) and words the base shares with another variety say nothing.
+        if word in table_rules.stoplist or (base in tags and len(tags) > 1):
+            continue
+        out[word] = frozenset(tags)
+    return out
+
+
+def _unstamped_bare_values(project, code: str) -> list[str]:
+    """Every bare-catalog value of language *code* whose newest provenance record has no ``variety``."""
+    from hub import adapters  # noqa: PLC0415
+    from hub.memory import provenance as prov  # noqa: PLC0415
+
+    values: list[str] = []
+    seen_locales: dict[str, dict] = {}
+    for res in project.config.resources:
+        bare = bare_tag(res, code)
+        # A resource without the bare tag has no bare catalog of this language.
+        if bare is None:
+            continue
+        if bare not in seen_locales:
+            seen_locales[bare] = prov.latest_by_key(project.root, bare)
+        newest = seen_locales[bare]
+        adapter = adapters.get(res.adapter)
+        refs = adapter.discover(project.root, res.cfg)
+        sources = [r for r in refs if r.is_source]
+        for ref in refs:
+            # Only the bare tag's own files.
+            if ref.is_source or ref.locale != bare:
+                continue
+            for source in sources:
+                try:
+                    entries = adapter.read(project.root, ref, source)
+                except _adapter_base.AdapterError:
+                    # A missing or unreadable file holds no evidence.
+                    continue
+                for entry in entries:
+                    rec = newest.get((ref.path, entry.key))
+                    # Stamped values say their own variety; only unstamped ones need detection.
+                    if entry.value is not None and (rec is None or "variety" not in rec):
+                        values.append(entry.value)
+    return values
+
+
+def detect_written_in(project, code: str) -> WrittenIn:
+    """Which variety the bare catalog's unstamped values look written in (Design 6b); read only, no model.
+
+    Order: the bare tag's ``language_names`` entry when it names exactly
+    one variety (an " and " join is ``mixed``); for Chinese the share of
+    Simplified-only against Traditional-only characters; otherwise marker
+    words from the language's rule table, whole words, stop list applied.
+    """
+    row = language(code)
+    # English is the source and never has a written-in variety; unknown languages have none.
+    if row is None or row.code == ENGLISH:
+        return WrittenIn(WRITTEN_NONE, {})
+    base = base_for(project.config, row.code)
+    name = next((n for t, n in project.config.language_names.items() if fold(t) == row.code), None)
+    if name:
+        names = _name_tags(row)
+        # Two joined names: the old ticks asked one catalog to be two varieties at once.
+        if _NAME_JOIN in name and all(p.strip().lower() in names for p in name.split(_NAME_JOIN)):
+            tags = [names[p.strip().lower()] for p in name.split(_NAME_JOIN)]
+            return WrittenIn(WRITTEN_MIXED, {t: 1 for t in tags}, SOURCE_NAME, name)
+        tag = names.get(name.strip().lower())
+        # A name that is one known variety decides it; a hand-written name falls through to the text.
+        if tag is not None:
+            return WrittenIn(WRITTEN_MATCH if tag == base else OTHER_PREFIX + tag, {tag: 1}, SOURCE_NAME, name)
+    values = _unstamped_bare_values(project, row.code)
+    if row.code == "zh":
+        from hub.validate.script import is_simplified_only, is_traditional_only  # noqa: PLC0415
+
+        simplified = sum(1 for v in values if any(is_simplified_only(c) for c in v))
+        traditional = sum(1 for v in values if any(is_traditional_only(c) for c in v))
+        # zh's base is always zh-CN (Design 1); Traditional text is the zh-TW family.
+        return _decide(base, {"zh-CN": simplified, "zh-TW": traditional}, SOURCE_SCRIPT)
+    markers = _marker_words(row.code, base)
+    counts = {tag: 0 for tag in row.varieties}
+    # No marker words: every count stays 0 and the result is "none".
+    if markers:
+        pattern = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in sorted(markers, key=len, reverse=True))
+                             + r")(?!\w)", re.IGNORECASE)
+        for value in values:
+            for hit in pattern.finditer(value):
+                for tag in markers.get(hit.group(0).lower(), ()):
+                    counts[tag] += 1
+    return _decide(base, counts, SOURCE_MARKERS)
+
+
+def written_in(config, code: str, detection: WrittenIn) -> str | None:
+    """The variety unstamped bare values count as written in, or None when the user must say (Design 6b).
+
+    The project's ``written_in`` wins. Without it, ``match`` and ``none``
+    default to the base (``none`` is the one assumption left: no regional
+    words found); ``other`` and ``mixed`` have no default, so those values
+    are not current until the user picks.
+    """
+    row = language(code)
+    if row is None:
+        return None
+    settings = getattr(config, "varieties", {}).get(row.code)
+    # An explicit choice is the user's word; detection only fills its absence.
+    if settings is not None and settings.written_in:
+        return settings.written_in
+    if detection.result in (WRITTEN_MATCH, WRITTEN_NONE):
+        return base_for(config, row.code)
+    return None
 
 
 def variety_fallback(resource) -> str:

@@ -19,5 +19,9 @@
   "variants.opt.json": "with --dry-run: print what would be written as JSON",
   "variants.json_needs_dry_run": "--json needs --dry-run.",
   "variants.progress.plan": "Reading the English texts",
-  "variants.progress.write": "Writing regional English"
+  "variants.progress.write": "Writing regional English",
+  "variants.varieties.summary": "Regional varieties {locales}: {writes} to write, {copies} base copies, {removals} to remove (same as the base), {revalidations} to recheck, {outdated} to mark outdated, {unchanged} already right, {same} same as the base.",
+  "variants.varieties.waiting": "Left as is: {count} texts wait for a current base text ({causes}).",
+  "variants.varieties.kept": "Kept as they are: {engine} engine translations, {unknown} texts of unknown origin, {adapted} model-adapted texts, {human} texts written or approved by a person.",
+  "variants.varieties.done": "Regional varieties: {removed} removed, {revalidated} rechecked, {outdated} marked outdated."
 }

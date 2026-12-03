@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -26,10 +27,12 @@ import write_project as wp  # noqa: E402
 
 from hub.cli import variants as variants_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
-from hub.memory.provenance import locale_file  # noqa: E402
+from hub.memory._common import StringId, value_hash  # noqa: E402
+from hub.memory.levels import LevelStore, was_approved  # noqa: E402
+from hub.memory.provenance import history, locale_file  # noqa: E402
 from hub.project_config import ConfigError, parse  # noqa: E402
 from hub.variants import generate  # noqa: E402
-from hub.write.commit import ProjectRef, RefusedWrite, end_run  # noqa: E402
+from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run  # noqa: E402
 from hub.write.create import create_locale_file, empty_catalog  # noqa: E402
 
 PROJECT = json.loads((_hub_env.fixture_dir("variants") / "cases.json").read_text(encoding="utf-8"))["project"]
@@ -303,6 +306,278 @@ class CliTests(unittest.TestCase):
         """The WS07 dispatcher finds the subcommand."""
         from hub import cli  # noqa: PLC0415
         self.assertIn("variants", cli.discover())
+
+
+# ---- WS27 task 8: region varieties derived from the base ------------------------------------------
+
+# pt-BR -> pt-PT case of the rule tables' own fixture (regional text stays in JSON).
+_CASES = json.loads((_hub_env.fixture_dir("variants") / "variety_cases.json").read_text(encoding="utf-8"))["cases"]
+PT = next(c for c in _CASES if (c["base"], c["target"]) == ("pt-BR", "pt-PT") and c.get("profile") is None)
+PT_ENGLISH = {"a": "Open the file of the user", "b": "Open", "c": "Saropa", "d": "Close"}
+
+
+def _configure(project: ProjectRef, *, base: str | None = "pt-BR", fallback: str | None = None,
+               extra: dict | None = None) -> ProjectRef:
+    """*project* reloaded with ``varieties.pt`` (explicit *base* activates WS27) and the resource fallback."""
+    path = Path(project.root) / ".saropa-translate" / "config.json"
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    cfg.pop("varieties", None)
+    # No base: no block at all, which is today's (inactive) state.
+    if base is not None:
+        cfg["varieties"] = {"pt": {"base": base, **(extra or {})}}
+    if fallback is not None:
+        cfg["resources"][0]["variety_fallback"] = fallback
+    path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    return ProjectRef.load(project.root, project.name, project.backup_root)
+
+
+class VarietyTests(unittest.TestCase):
+    """plan_varieties / apply_varieties over a pt + pt-PT project (Design 3, 6, 6a, 6b)."""
+
+    def setUp(self):
+        """Bare pt holds a rule-bearing text and a neutral one; pt-PT is empty; base pt-BR explicit."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        raw = wp.make_project(self.tmp, PT_ENGLISH, {"pt": {"a": PT["text"], "b": "Abrir"}, "pt-PT": {}})
+        self.project = _configure(raw)
+        self.n = 0
+
+    def tearDown(self):
+        """Close open runs and remove the temp folder."""
+        from hub.write import commit  # noqa: PLC0415
+        for run_id in commit.open_runs():
+            end_run(run_id)
+        self._tmp.cleanup()
+
+    def run_once(self, project=None, **kw):
+        """Plan and apply once as a fresh run; returns (plan, result)."""
+        project = project or self.project
+        self.n += 1
+        run_id = f"var-{self.n}"
+        plan = generate.plan_varieties(project, **kw)
+        result = generate.apply_varieties(project, plan, run_id)
+        self.assertTrue(end_run(run_id).ok)
+        return plan, result
+
+    def sid(self, key, locale="pt-PT"):
+        """String id of *key* in *locale*."""
+        return StringId(wp.ref(locale).path, key, locale)
+
+    def newest(self, key, locale="pt-PT"):
+        """Newest provenance record of *key*."""
+        return history(self.project.root, self.sid(key, locale))[-1]
+
+    def test_inactive_without_explicit_base(self):
+        """No varieties block: nothing planned, the region file untouched (activation gate)."""
+        project = _configure(self.project, base=None)
+        self.assertEqual(generate.plan_varieties(project).locales, ())
+        project = _configure(self.project, base=None)
+        before = (Path(project.root) / wp.ref("pt-PT").path).read_bytes()
+        self.run_once(project)
+        self.assertEqual((Path(project.root) / wp.ref("pt-PT").path).read_bytes(), before)
+
+    def test_full_file_from_base_then_idempotent(self):
+        """Rule value, base copy, waiting key; stamps recorded; the rerun plans nothing."""
+        plan, result = self.run_once()
+        self.assertEqual(plan.locales, ("pt-PT",))
+        self.assertEqual(plan.written_in["pt"].result, "match")
+        self.assertEqual(plan.waiting, {generate.WAIT_BASE_NOT_TRANSLATED: 2})
+        self.assertEqual(wp.locale_values(self.project, "pt-PT"), {"a": PT["expected"], "b": "Abrir"})
+        rec = self.newest("a")
+        self.assertEqual((rec["tier"], rec["engine"]), ("rule", "variety_rules"))
+        self.assertEqual(rec["base_hash"], value_hash(PT["text"]))
+        self.assertTrue(rec["rule_rows"] and rec["rule_set_hash"])
+        self.assertEqual(self.newest("b")["engine"], "variety_base_copy")
+        self.assertEqual(result.written, 2)
+        again = generate.plan_varieties(self.project)
+        self.assertEqual((again.items, again.unchanged), ([], 2))
+
+    def test_only_differences_prunes_and_skips(self):
+        """variety_fallback base: no copy; a machine copy left from a full run is pruned."""
+        self.run_once()
+        project = _configure(self.project, fallback="base")
+        plan, result = self.run_once(project)
+        self.assertEqual([(i.key, i.action) for i in plan.items], [("b", "remove")])
+        self.assertEqual(result.removed, 1)
+        self.assertEqual(wp.locale_values(project, "pt-PT"), {"a": PT["expected"]})
+        self.assertEqual(LevelStore.for_project(project.root).history(self.sid("b"))[-1]["action"], "variety_prune")
+        self.assertEqual(generate.plan_varieties(project).items, [])
+
+    def test_base_change_rewrites_machine_value(self):
+        """The base text moved: the copy follows it, through the write path."""
+        self.run_once()
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir agora", wp.engine(), run_id="base")
+        end_run("base")
+        plan, _ = self.run_once()
+        self.assertEqual([(i.key, i.action) for i in plan.items], [("b", "copy")])
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir agora")
+
+    def test_revalidation_writes_no_bytes(self):
+        """An unchanged text with an outdated level is rechecked: level back to translated, file untouched."""
+        self.run_once()
+        store = LevelStore.for_project(self.project.root)
+        store.transition(self.sid("a"), "outdate", "scan", "audit", source_hash_before="sha256:o",
+                         source_hash_after="sha256:n")
+        before = (Path(self.project.root) / wp.ref("pt-PT").path).read_bytes()
+        plan, result = self.run_once()
+        self.assertEqual([(i.key, i.action) for i in plan.items], [("a", "revalidate")])
+        self.assertEqual(result.revalidated, 1)
+        self.assertEqual((Path(self.project.root) / wp.ref("pt-PT").path).read_bytes(), before)
+        self.assertEqual(store.level(self.sid("a")), "translated")
+        self.assertTrue(self.newest("a")["revalidated"])
+
+    def test_human_value_kept_and_outdated_by_base(self):
+        """An owner value is never rewritten; when its base moves it is outdated, text unchanged."""
+        commit_value(self.project, wp.ref("pt-PT"), "b", "pt-PT", "Abrir isto", wp.owner(), run_id="own")
+        end_run("own")
+        plan, _ = self.run_once()
+        self.assertNotIn("b", [i.key for i in plan.items])
+        self.assertEqual(plan.human_kept, 1)
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir agora", wp.engine(), run_id="base")
+        end_run("base")
+        plan, result = self.run_once()
+        self.assertEqual([(i.key, i.action) for i in plan.items], [("b", "outdate_base")])
+        self.assertEqual(result.outdated, 1)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir isto")
+        self.assertEqual(LevelStore.for_project(self.project.root).level(self.sid("b")), "outdated")
+
+    def test_formerly_approved_never_rewritten_or_pruned(self):
+        """Approved, then outdated by the base: kept in a full file and in an only-differences file."""
+        self.run_once()
+        store = LevelStore.for_project(self.project.root)
+        store.transition(self.sid("b"), "approve_native", "owner", "o")
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir agora", wp.engine(), run_id="base")
+        end_run("base")
+        self.run_once()
+        self.assertTrue(was_approved(store.history(self.sid("b"))))
+        for project in (self.project, _configure(self.project, fallback="base")):
+            plan, _ = self.run_once(project)
+            self.assertNotIn("b", [i.key for i in plan.items])
+            self.assertEqual(wp.locale_values(project, "pt-PT")["b"], "Abrir")
+
+    def _fake_record(self, key: str, value: str, tier: str, engine: str | None, actor: str = "engine") -> None:
+        """Put *value* in pt-PT with a provenance record of *tier* (a tier the code cannot make yet)."""
+        from hub.memory import _jsonl  # noqa: PLC0415
+        from hub.memory.provenance import SCHEMA, locale_file  # noqa: PLC0415
+        path = Path(self.project.root) / wp.ref("pt-PT").path
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data[key] = value
+        path.write_bytes(wp.dump(data))
+        _jsonl.append_record(locale_file(self.project.root, "pt-PT"), {
+            "schema": SCHEMA, "id": f"x{key}", "time": "2026-12-03T00:00:00Z", "run_id": "x",
+            **self.sid(key).fields(), "tier": tier, "engine": engine, "model": None, "model_digest": None,
+            "prompt_version": None, "validator_version": "v", "actor": actor, "source_hash": None,
+            "value_hash": value_hash(value), "previous_hash": None, "removed": False, "base_hash": "sha256:old"})
+
+    def test_adapted_values_kept_by_rules_only_run(self):
+        """A rules-only run leaves an adapted value (current or outdated); --remake-adapted replaces it."""
+        self._fake_record("b", "Abra-o", "adapted", "ollama")
+        plan, _ = self.run_once()
+        self.assertNotIn("b", [i.key for i in plan.items if i.action != "outdate_base"])
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abra-o")
+        self.assertEqual(LevelStore.for_project(self.project.root).level(self.sid("b")), "outdated")
+        plan, _ = self.run_once(remake_adapted=True)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
+
+    def test_engine_values_not_adopted_until_engines_skip(self):
+        """Engine translations in a region file are counted and kept while the engines still translate it."""
+        commit_value(self.project, wp.ref("pt-PT"), "b", "pt-PT", "Abrir isto", wp.engine(), run_id="eng")
+        end_run("eng")
+        plan, _ = self.run_once()
+        self.assertEqual(plan.engine_values, 1)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir isto")
+        with mock.patch.object(generate, "ADOPT_ENGINE_VALUES", True):
+            self.run_once()
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
+
+    def test_unknown_origin_needs_adoption(self):
+        """A value no record explains (or a hand edit) is kept unless the run adopts that tag."""
+        path = Path(self.project.root) / wp.ref("pt-PT").path
+        path.write_bytes(wp.dump({"b": "Abrir isto"}))
+        plan, _ = self.run_once()
+        self.assertEqual(plan.unknown_origin, 1)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir isto")
+        self.run_once(adopt_unknown=["pt_pt"])
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
+        # A hand edit after the hub's own write is unknown origin again, not a machine value.
+        path.write_bytes(wp.dump({**wp.locale_values(self.project, "pt-PT"), "b": "Abrir à mão"}))
+        plan, _ = self.run_once()
+        self.assertEqual((plan.unknown_origin, wp.locale_values(self.project, "pt-PT")["b"]), (1, "Abrir à mão"))
+
+    def test_base_in_old_variety_waits(self):
+        """Bare values stamped pt-BR, base switched to pt-PT with no Translate: nothing derived or touched."""
+        self.run_once()
+        for key, text in (("a", PT["text"]), ("b", "Abrir")):
+            commit_value(self.project, wp.ref("pt"), key, "pt", text + ".", wp.engine(), run_id="stamp")
+        end_run("stamp")
+        before = (Path(self.project.root) / wp.ref("pt-PT").path).read_bytes()
+        project = _configure(self.project, base="pt-PT")
+        plan, _ = self.run_once(project)
+        self.assertEqual(plan.items, [])
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_OLD_VARIETY), 2)
+        self.assertEqual((Path(project.root) / wp.ref("pt-PT").path).read_bytes(), before)
+
+    def test_written_in_other_waits(self):
+        """Unstamped bare values that read as European Portuguese wait until the user says."""
+        raw = wp.make_project(self.tmp / "o", PT_ENGLISH, {"pt": {"a": PT["expected"], "b": "Abrir"}, "pt-PT": {}})
+        project = _configure(raw)
+        plan = generate.plan_varieties(project)
+        self.assertEqual(plan.written_in["pt"].result, "other:pt-PT")
+        self.assertEqual(plan.waiting.get(generate.WAIT_WRITTEN_IN_UNSET), 2)
+        self.assertEqual(plan.items, [])
+        plan = generate.plan_varieties(_configure(raw, extra={"written_in": "pt-BR"}))
+        self.assertEqual(len(plan.items), 2)
+
+    def test_failed_machine_value_pruned(self):
+        """A failed rule copy in an only-differences file still leaves (prune row from failed)."""
+        self.run_once()
+        LevelStore.for_project(self.project.root).transition(
+            self.sid("b"), "fail", "validator", "hub", reason="x", finding_id="parity.count")
+        project = _configure(self.project, fallback="base")
+        _, result = self.run_once(project)
+        self.assertEqual(result.removed, 1)
+        self.assertNotIn("b", wp.locale_values(project, "pt-PT"))
+
+    def test_brand_base_copied_in_full_file(self):
+        """A base equal to the English (allowed for the bare tag) is copied, not left missing."""
+        path = Path(self.project.root) / ".saropa-translate" / "config.json"
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        cfg["identical_allowed"] = [{"key": "c", "locales": ["pt"]}]
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        project = ProjectRef.load(self.project.root, self.project.name, self.project.backup_root)
+        commit_value(project, wp.ref("pt"), "c", "pt", "Saropa", wp.engine(), run_id="brand")
+        end_run("brand")
+        _, result = self.run_once(project)
+        self.assertEqual(result.refused, [])
+        self.assertEqual(wp.locale_values(project, "pt-PT")["c"], "Saropa")
+
+    def test_glossary_layer(self):
+        """A glossary entry with a bare and a variety translation replaces the base term (only where the English has it)."""
+        glossary = [{"term": "Open", "translations": {"pt": "Abrir", "pt-PT": "Abra"}},
+                    {"term": "Close", "translations": {"pt": "Fechar"}}]
+        plan = generate.plan_varieties(self.project, glossary=glossary)
+        got = {i.key: i.value for i in plan.items}
+        self.assertEqual(got["b"], "Abra")
+        self.assertNotEqual(plan.items[0].prompt_version, generate.plan_varieties(self.project).items[0].prompt_version)
+
+    def test_region_without_bare_not_derived(self):
+        """A resource with pt-PT and no pt keeps engine translation for it."""
+        raw = wp.make_project(self.tmp / "r", PT_ENGLISH, {"pt-PT": {}})
+        self.assertEqual(generate.plan_varieties(_configure(raw)).locales, ())
+
+    def test_cli_writes_varieties(self):
+        """``variants`` on an approved project derives pt-PT and reports the variety counts."""
+        configure(locale="en")
+        hub = self.tmp / "hub"
+        name = wp.approve(hub, self.project)
+        code, out, err = wp.run_cli(variants_cli, ["--settings-dir", str(hub), name, "--backup-root",
+                                                   str(self.tmp / "bk")])
+        self.assertEqual(code, variants_cli.EXIT_OK, out + err)
+        self.assertIn("Regional varieties pt-PT", out)
+        self.assertEqual(wp.locale_values(self.project, "pt-PT")["a"], PT["expected"])
+        code, out, err = wp.run_cli(variants_cli, ["--settings-dir", str(hub), name, "--locale", "fr-CA",
+                                                   "--dry-run"])
+        self.assertEqual(code, variants_cli.EXIT_OK, out + err)
 
 
 if __name__ == "__main__":
