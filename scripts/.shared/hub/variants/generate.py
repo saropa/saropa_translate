@@ -868,6 +868,12 @@ def _script_item(project: ProjectRef, res, ref, entry, rule_set, current_ids: fr
     # Protected and formerly approved values are human decisions (commit_value would not stop the latter here).
     if protected.protection(sid) is not None or was_approved(store.history(sid)):
         return None
+    # Fix (task 9 review): a value written for an older English still reads "translated" until a
+    # levels scan outdates it; a reapply would record the current English hash and hide that the
+    # text is stale forever. Such values wait for Translate, whose output is post-edited anyway.
+    known = _known_english(store, sid) or rec.get("source_hash")
+    if known is not None and known != value_hash(entry.english):
+        return None
     # Already made with exactly today's rows.
     if rec.get("rule_set_hash") == rule_set.rule_set_hash:
         return None
