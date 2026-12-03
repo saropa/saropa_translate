@@ -32,6 +32,27 @@ class LocaleTagTests(unittest.TestCase):
                 self.assertEqual(bool(script.simplified_in_traditional("Save", "\u8fd9", tag)), expected)
         self.assertFalse(locale_tags.is_traditional_chinese("de-TW"))
 
+    def test_language_and_region(self):
+        """WS27: one reduction for every check; regions are two letters or three digits."""
+        cases = {"pt_BR": ("pt", "BR"), "es-419": ("es", "419"), "zh-Hant-TW": ("zh", "TW"),
+                 "zh-Hant": ("zh", None), "FR": ("fr", None), "fil": ("fil", None), "fr-ca": ("fr", "CA")}
+        for tag, (language, region) in cases.items():
+            with self.subTest(tag=tag):
+                self.assertEqual(locale_tags.language_of(tag), language)
+                self.assertEqual(locale_tags.region_of(tag), region)
+
+    def test_region_variety(self):
+        """Listed language-region tags are varieties in any spelling; others and bare tags are not."""
+        for tag in ("pt-PT", "pt_br", "es-419", "fr-CA", "zh-hk", "zh-CN"):
+            self.assertTrue(locale_tags.is_region_variety(tag), tag)
+        for tag in ("pt", "de-AT", "zh-Hant", "es-AR"):
+            self.assertFalse(locale_tags.is_region_variety(tag), tag)
+
+    def test_hong_kong_is_traditional(self):
+        """WS27 Design 11: zh-HK is judged Traditional by the script check and named so in prompts."""
+        self.assertTrue(locale_tags.is_traditional_chinese("zh-HK"))
+        self.assertTrue(bool(script.simplified_in_traditional("Save", "这", "zh-HK")))
+
     def test_fold(self):
         """Case and separator do not distinguish tags."""
         self.assertEqual(locale_tags.fold("pt_BR"), locale_tags.fold("PT-br"))

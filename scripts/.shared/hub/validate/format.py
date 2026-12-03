@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from hub.locale_tags import language_of
+
 from .findings import Finding, ValidateContext, finding
 
 # Plan 3.10 soft rule: length ratio outside 0.3-3.0.
@@ -89,7 +91,8 @@ def label_infinitive(english: str, value: str, locale: str) -> list[Finding]:
     ends like an infinitive ("Tout effacer" passes); an imperative such as
     "Guarda" or "Enregistrez" is reported for review.
     """
-    pattern = _INFINITIVE.get(locale.replace("_", "-").split("-")[0].lower())
+    # The infinitive convention is per language, so fr-CA and es-419 follow fr and es (WS27 shared reduction).
+    pattern = _INFINITIVE.get(language_of(locale))
     # Only the four languages whose UI convention is the infinitive.
     if pattern is None:
         return []

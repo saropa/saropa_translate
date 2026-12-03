@@ -22,7 +22,7 @@ import re
 import unicodedata
 from functools import lru_cache
 
-from hub.locale_tags import is_traditional_chinese
+from hub.locale_tags import is_traditional_chinese, language_of
 from hub.spans import IcuBlock, Parsed, Run
 
 from .findings import Finding, finding
@@ -59,8 +59,12 @@ def run_text(parsed: Parsed) -> str:
 
 
 def _language(locale: str) -> str:
-    """Language subtag, lower case (``pt-BR`` -> ``pt``)."""
-    return locale.replace("_", "-").split("-")[0].lower()
+    """Language subtag, lower case (``pt-BR`` -> ``pt``).
+
+    Through ``locale_tags.language_of`` (WS27): one reduction for every check,
+    so a region variety (fr-CA) is judged by its language's script here.
+    """
+    return language_of(locale)
 
 
 # GB2312 level 1 (the 3755 common Simplified Chinese characters) ends at lead

@@ -35,6 +35,45 @@ def fold(tag: str) -> str:
     return tag.replace("_", "-").lower()
 
 
+def language_of(tag: str) -> str:
+    """The language subtag of *tag*, lower case (``pt_BR`` -> ``pt``, ``zh-Hant-TW`` -> ``zh``).
+
+    The one reduction every language-keyed check calls (script, invented words,
+    infinitive labels, the old detectors, NLLB's fallback). Before WS27 each had
+    its own copy of ``split("-")[0].lower()``; one place keeps them from
+    disagreeing once region varieties are targets of their own.
+    """
+    return fold(tag).split("-")[0]
+
+
+def region_of(tag: str) -> str | None:
+    """The region subtag of *tag*, upper case (``es-419`` -> ``419``), or None when it names none.
+
+    BCP 47 shape: a region is two letters or three digits after the language;
+    a four-letter script subtag (``zh-Hant-TW``) is skipped, so the region
+    after it is still found.
+    """
+    for part in fold(tag).split("-")[1:]:
+        # Two letters (ISO 3166) or three digits (UN M.49, as in es-419) is a region.
+        if (len(part) == 2 and part.isalpha()) or (len(part) == 3 and part.isdigit()):
+            return part.upper()
+    return None
+
+
+def is_region_variety(tag: str) -> bool:
+    """True for a language-region tag listed in TARGET_LOCALES (pt-PT, fr-CA, zh-HK, in any spelling).
+
+    Such a tag names a variety the hub ships as its own file, so a check or
+    engine that can only work per language must not quietly treat it as the
+    bare language (WS27 Design 11). Regions not listed (de-AT) are not varieties.
+    """
+    return region_of(tag) is not None and fold(tag) in _FOLDED_TARGETS
+
+
+# TARGET_LOCALES folded once, for is_region_variety.
+_FOLDED_TARGETS = frozenset(fold(t) for t in TARGET_LOCALES)
+
+
 def is_traditional_chinese(locale: str) -> bool:
     """True for a Chinese locale written in Traditional characters.
 

@@ -62,6 +62,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
 
+# scripts/.shared on sys.path so ``hub.locale_tags`` imports (the one language/region reduction,
+# WS27); guarded so repeated imports do not stack the entry.
+_SHARED_DIR = Path(__file__).resolve().parent.parent
+if str(_SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_DIR))
+from hub import locale_tags  # noqa: E402 - path set just above
+
 # ---------------------------------------------------------------------------
 # Module state — loaded model/tokenizer and one-shot install/error flags.
 # ---------------------------------------------------------------------------
@@ -191,6 +198,14 @@ _NLLB_LANG_MAP: dict[str, str] = {
     "zh-CN": "zho_Hans", "zh-TW": "zho_Hant", "zh-HK": "zho_Hant",
 }
 
+# Region varieties NLLB may still write, by folded tag (nllb_lang_code): the region rows above in
+# any spelling (zh_TW must not fall to Simplified zho_Hans), plus pt-BR, which took por_Latn through
+# the language fallback before WS27 and keeps it so no existing project changes engine output.
+_NLLB_VARIETY_KEEP: dict[str, str] = {
+    **{locale_tags.fold(tag): code for tag, code in _NLLB_LANG_MAP.items() if "-" in tag},
+    "pt-br": "por_Latn",
+}
+
 
 def nllb_lang_code(locale: str) -> str | None:
     """Map a BCP-47 / ISO 639-1 locale to its FLORES-200 code, or None.
@@ -201,8 +216,15 @@ def nllb_lang_code(locale: str) -> str | None:
     exact = _NLLB_LANG_MAP.get(locale)
     if exact:
         return exact
-    base = locale.split("-")[0].split("_")[0]
-    return _NLLB_LANG_MAP.get(base)
+    # Fix (WS27 Design 11): a region variety the hub ships as its own file (fr-CA, pt-PT, es-419)
+    # fell back to its bare language here, so NLLB, which has one row per language, wrote an
+    # unnamed variety into a file that promises a specific one. Such a tag now has no NLLB code
+    # and the caller falls back. pt-BR keeps its old mapping (an explicit row in _NLLB_VARIETY_KEEP)
+    # so this fix does not change an existing project's engine. Regions that are not varieties
+    # (de-AT) still take the language.
+    if locale_tags.is_region_variety(locale):
+        return _NLLB_VARIETY_KEEP.get(locale_tags.fold(locale))
+    return _NLLB_LANG_MAP.get(locale_tags.language_of(locale))
 
 
 def _diag(msg: str) -> None:

@@ -17,6 +17,9 @@ requires it to travel with copies of the data.
 """
 from __future__ import annotations
 
+# Tag folding and the language reduction live in one place (WS27 Design 11).
+from hub.locale_tags import fold, language_of
+
 # The Unicode License v3 asks that this copyright and permission notice appear
 # with all copies of the Data Files; the tables in this module are such a copy.
 #
@@ -220,12 +223,18 @@ def examples(locale: str, category: str, ordinal: bool = False) -> str | None:
 
 
 def _lookup(table: dict, locale: str):
-    """Entry for *locale*: exact tag first, then the language subtag; None when absent."""
-    tag = locale.replace("_", "-")
-    # Exact tag first: pt-PT has its own entries.
-    if tag in table:
-        return table[tag]
-    return table.get(tag.split("-")[0].lower())
+    """Entry for *locale*: exact tag first, then the language subtag; None when absent.
+
+    Fix (WS27 Design 11): the exact match was case-sensitive, so ``pt-pt`` and
+    ``pt_PT`` missed the pt-PT row and got bare pt's rules (which differ: pt-PT
+    has no "one" for 0). Tags are now compared folded; exact-first is kept.
+    """
+    tag = fold(locale)
+    # Exact tag first, in any case or separator: pt-PT has its own entries.
+    exact = next((value for key, value in table.items() if fold(key) == tag), None)
+    if exact is not None:
+        return exact
+    return table.get(language_of(locale))
 
 
 # Flutter gen-l10n compiles each "=N" selector below and its keyword into the

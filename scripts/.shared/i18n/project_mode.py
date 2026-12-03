@@ -29,6 +29,7 @@ if str(SHARED) not in sys.path:
 
 from hub import adapters, project_config, settings  # noqa: E402
 from hub.adapters import base  # noqa: E402
+from hub.locale_tags import language_of  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import paths, registry  # noqa: E402
 
@@ -140,8 +141,11 @@ def _resource_files(root: Path, resource, wanted: set[str] | None) -> Iterator[L
 
 
 def base_language(tag: str) -> str:
-    """``zh`` for ``zh-TW``: the old detectors are keyed by language, not by region or script."""
-    return tag.replace("_", "-").split("-")[0].lower()
+    """``zh`` for ``zh-TW``: the old detectors are keyed by language, not by region or script.
+
+    Kept as a name for its callers; the reduction itself is ``locale_tags.language_of`` (WS27).
+    """
+    return language_of(tag)
 
 
 def print_json(data: object) -> None:

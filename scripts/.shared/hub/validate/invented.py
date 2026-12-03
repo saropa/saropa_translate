@@ -13,6 +13,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from hub.locale_tags import language_of
+
 from .findings import Finding, finding
 
 # scripts/.shared/hub/validate/invented.py -> scripts/.shared/i18n/.
@@ -38,8 +40,8 @@ def _table() -> dict[str, tuple[tuple[str, re.Pattern[str] | None], ...]]:
 
 def check(english: str, value: str, locale: str) -> list[Finding]:
     """invented.phrase: the first known invention in *value* that English does not justify."""
-    # The table is keyed by language subtag, so es-MX uses the es phrases.
-    language = locale.replace("_", "-").split("-")[0].lower()
+    # The table is keyed by language subtag, so es-MX uses the es phrases (one shared reduction, WS27).
+    language = language_of(locale)
     low = value.lower()
     for phrase, excuse in _table().get(language, ()):
         # Excused when the English really talks about the same thing.
