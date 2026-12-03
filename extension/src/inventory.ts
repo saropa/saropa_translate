@@ -167,7 +167,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Translate's run card narrows one run: a small batch, the ticked texts of the preview, one installed model.
   control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--limit", by: "screens/tabs/translate.ts" }, { flag: "--key", by: "screens/tabs/translate.ts" },
-      { flag: "--model", by: "screens/tabs/translate.ts" }] }),
+      { flag: "--model", by: "screens/tabs/translate.ts" },
+      // The run bar's Pause button (every screen that starts a translation run): the run service names the file.
+      { flag: "--pause-file", by: "screens/runService.ts" }] }),
   // Regional English: one tick per language sends variants --locale for the ticked ones.
   control("variants", "translate"),
   auto("manifest.check", "translate"),

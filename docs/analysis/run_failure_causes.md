@@ -75,6 +75,7 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | `writes_refused` | Nothing written: every write refused | Every new text was refused before writing: {detail} | Clear the reason given. | Open Review |
 | `all_held` | Nothing written: every text held back | Every new text was held back by checks. | Review them under Run > Review. | Open Review |
 | `canceled` | Stop pressed, or Ctrl+C | Stopped. | Press the button again to continue. Texts already written are kept. | none |
+| `run_paused` | Pause pressed (`run --pause-file`) | Paused. {written} texts written so far are kept. | Press Resume to go on. | Resume (in the run bar) |
 | `unknown` | Any other error | The run did not finish: {detail} | Press the button again. If it fails again, open the log. | Open Log |
 
 ## Found by the extension itself

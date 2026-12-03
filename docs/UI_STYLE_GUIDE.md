@@ -115,7 +115,8 @@ sheet.
 - Numbers: digits with thousands separators ("1,380"); percents with no decimals on screens unless the
   value is between 99 and 100 ("99.6%"); a share is only 100% when nothing is missing or broken.
 - Times: "just now", "2 min ago", "2 hours ago", "yesterday", then the date. Clock times on the 12-hour
-  clock ("2:03 PM"). **No time estimates anywhere**: no "remaining", no "about N minutes".
+  clock ("2:03 PM"). Time estimates only where 6.2 allows them (a running translation's expected end,
+  as a clock time); nowhere else, and never a vague "about N minutes".
 - Languages by name ("German"), with the code small and gray beside it where space allows ("de").
 
 ### 3.2 Sentences
@@ -165,7 +166,8 @@ Every tab designs all seven states. Each has a fixed look:
 |---|---|---|
 | Not checked yet | Skeleton rows in the result's shape, gray and gently pulsing (static under reduce motion) | "Checking for the first time..." with what is being read |
 | Rechecking | The last result at full strength; a small spinner and "Checking again: <step> (<done> of <total>)" in the header | The last result's time |
-| Running (a user action) | The run bar under the header: spinner, step, done of total, bar, percent, **Stop** | Never a time estimate |
+| Running (a user action) | The run bar under the header: spinner, step, done of total, bar, percent, **Stop** (a translation run also **Pause**, words a minute and the expected end) | No speed or end until measured ("Measuring speed...") |
+| Paused (a translation run) | Its own bar in the same card: pause icon, attention border, "Paused: <run>", done of total, working time, **Resume**, **Stop** | That the texts already written are kept; a refused Resume says why there |
 | Success | Green check icon, a one-line summary, the time; numbers that changed animate to their new value | The next action as the primary button, or "Nothing to do" |
 | Needs attention | Warning icon and color on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Red error icon, one plain line, the log path, **Open Log**; the last good result stays visible below, marked "Last good check" | The fix if one is known |
@@ -275,7 +277,14 @@ the matching colored codicon (`extension/src/screens/status.ts`) with the word i
 
 - Progress bars show **done of total and percent** beside the bar; an unknown total shows an
   indeterminate bar plus the step name, never a fake percent.
-- **No time estimates**, anywhere.
+- **Time estimates** (owner ruling: an ETA is wanted on a running translation): a translation run shows
+  its measured speed in words a minute and its expected end as a 12-hour clock time ("240 words a minute
+  · ends about 4:12 PM"). Both come only from measured work, counted from the first finished text, after
+  at least 3 texts and 10 seconds; before that the bar says "Measuring speed...". A paused or pausing
+  run shows neither. Elapsed is working time: a resumed run counts its earlier parts, never the pause.
+  No other screen shows a time estimate.
+- A translation run offers **Pause** beside **Stop**. Pause keeps every text already written and ends
+  the run cleanly; the paused bar offers **Resume**, also after the editor restarts.
 - A long run shows the current item ("German: appTitleCount") so the user sees it is alive.
 
 ### 6.3 Charts

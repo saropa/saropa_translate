@@ -22,6 +22,16 @@ import { ToScreen } from "../../src/screens/protocol";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
 
+/**
+ * A translation run's command without the pause file the run service adds (its own temp path), after
+ * checking the file is there: every real translation run can be paused from the run bar.
+ */
+function runCommand(args: string[]): string[] {
+  const at = args.indexOf("--pause-file");
+  assert.ok(at > 0 && args[at + 1], "a translation run carries its pause file");
+  return [...args.slice(1, at), ...args.slice(at + 2)];
+}
+
 const FOLDER = path.resolve("proj");
 const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
   tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
@@ -415,7 +425,7 @@ describe("translate tab runs", () => {
     assert.doesNotMatch(r.state().confirm!.text, /qwen3:8b/);
     await r.confirm();
     const call = r.spawn.last;
-    assert.deepEqual(call.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+    assert.deepEqual(runCommand(call.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
     assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
     assert.deepEqual(r.state().running, ["de", "ja"]);
     // The tool names a language by its code in progress lines; the run bar gets the name.
@@ -446,7 +456,7 @@ describe("translate tab runs", () => {
     assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages\?.*This run uses Qwen 3 8B \(qwen3:8b\)\./);
     assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
     await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1),
+    assert.deepEqual(runCommand(r.spawn.last.args),
       ["run", "proj", "--locale", "de", "--locale", "ja", "--limit", "2", "--key=hello", "--model", "qwen3:8b"]);
     // The owner go-ahead still goes to this one child only.
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
@@ -533,7 +543,7 @@ describe("translate tab runs", () => {
     await r.op("runLimit", { value: "" });
     await r.op("translate");
     await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
   });
 
   it("a batch size changed while the bar is open asks again instead of running", async () => {

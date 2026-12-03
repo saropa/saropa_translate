@@ -267,6 +267,9 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Every new text was held back by checks."), t("Review them under Run > Review."), review());
     case "canceled":
       return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
+    case "run_paused":
+      // The owner's own pause, not a failure: the run bar shows Resume beside this line.
+      return made(t("Paused. Texts already written are kept."), t("Press Resume to go on."));
     case "timeout":
       return made(t("The run passed its time limit and was stopped."), t("Press the button again."));
     case "ended_outside":

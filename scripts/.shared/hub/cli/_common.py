@@ -160,19 +160,21 @@ def refusal(code: str, model: str, facts: dict) -> None:
 
 
 def progress(label: str, done: int | None = None, total: int | None = None, item: str | None = None,
-             step: str = "") -> None:
+             step: str = "", words: int | None = None) -> None:
     """One progress line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
 
     stderr, so the ``--json`` document stays the only thing on stdout.
     *label* is text a screen shows (pass it through ``hub.l10n.t``); *step*
     is a stable id for code. A missing *total* means an indeterminate bar.
+    *words* (additive) counts the English words of the finished units, so a
+    screen can show words per minute; left out when the command does not count them.
     """
     # Read at call time: the variable belongs to this run, not to the import.
     if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
         return
     record: dict[str, object] = {"v": PROGRESS_VERSION, "step": step, "label": label}
     # Unknown counts are left out, never sent as 0: 0 of 0 would draw a false bar.
-    for name, value in (("done", done), ("total", total), ("item", item)):
+    for name, value in (("done", done), ("total", total), ("item", item), ("words", words)):
         if value is not None:
             record[name] = value
     # ASCII escapes: a child's stderr on Windows can use a code page that cannot

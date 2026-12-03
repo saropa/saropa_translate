@@ -194,12 +194,16 @@ describe("no pop-up dialog, terminal or output panel (style guide 2.5, 2.6)", ()
   });
 });
 
-// ---- no time estimates ---------------------------------------------------------
+// ---- no vague time estimates -----------------------------------------------------
 
-/** Wording that tells or hints how long something will still take. */
+/**
+ * Wording that tells or hints how long something will still take. The one allowed estimate is the run
+ * bar's measured end of a translation run, said as a clock time ("ends about 4:12 PM"), which this
+ * matcher leaves alone (style guide 6.2).
+ */
 const ESTIMATE = /\bETA\b|\bremaining\b|\btime left\b|\b(seconds?|minutes?|hours?) (left|to go)\b|\bestimat(e|ed|es|ing)\b|\b(about|around) (\d+|\{[^}]*\}|a few) (seconds?|minutes?|hours?)\b/i;
 
-describe("no time estimates (style guide 6.2)", () => {
+describe("no vague time estimates (style guide 6.2)", () => {
   it("the matcher catches the usual wordings", () => {
     for (const text of ["ETA 3 min", "5 minutes left", "about {n} minutes", "Estimated time", "2 remaining"]) {
       assert.ok(ESTIMATE.test(text), text);

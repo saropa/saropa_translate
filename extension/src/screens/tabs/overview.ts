@@ -659,6 +659,17 @@ function outcomeLine(ctx: TabContext, outcome: RunOutcome, done: string): Result
 function modelResult(ctx: TabContext, target: string, outcome: RunOutcome, done: string): void {
   const m = mem(ctx);
   const down = { ...(m.ollamaDown || {}) };
+  // A paused run is shown by the screen's paused bar, which carries Resume: a line on the row would repeat
+  // it, and a red one would call the owner's own pause a failure. The row's old line goes too.
+  if (outcome.reason === "paused") {
+    delete down[target];
+    m.ollamaDown = down;
+    const results = { ...(m.results || {}) };
+    delete results[target];
+    m.results = results;
+    ctx.refresh();
+    return;
+  }
   if (!outcome.ok && outcome.cause?.code === "ollama_not_running") {
     down[target] = ctx.check("engines")?.at ?? null;
   } else {

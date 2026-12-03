@@ -68,7 +68,29 @@ export interface RunState {
   id: string;
   tab: TabId;
   label: string;
-  phase: "running" | "done" | "failed" | "stopped";
+  /**
+   * "paused": the owner pressed Pause on a translation run; the texts done are written and the run waits
+   * for Resume (kept across editor restarts by the run service).
+   */
+  phase: "running" | "done" | "failed" | "stopped" | "paused";
+  /** The run can be paused (a real translation run): the run bar offers Pause beside Stop. */
+  pausable?: boolean;
+  /** Pause was pressed; the run is finishing the texts already sent to the model. */
+  pausing?: boolean;
+  /** English words of the finished texts, over every part of a resumed run. */
+  words?: number;
+  /**
+   * The measured speed: texts and words finished over `ms` of work, counted from the first finished text
+   * (so a model's load time does not count). Absent until there is enough to measure; the screen then
+   * shows no speed and no expected end, never a guess.
+   */
+  speed?: { texts: number; words: number; ms: number };
+  /** Working time of the parts before this one (a resumed run); elapsed is this plus startedAt to now. */
+  priorMs?: number;
+  /** On a paused run: why the last Resume click did not start (with what to do); absent otherwise. */
+  notice?: string;
+  /** Grows with every refused Resume, so the screen can tell a new refusal from the one it already shows. */
+  noticeSeq?: number;
   /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
   auto?: boolean;
   /**
@@ -111,6 +133,11 @@ export interface Frame {
   /** A recheck under way for this screen: "Checking again: <label> (<done> of <total>)". */
   rechecking: null | { label: string; done?: number; total?: number };
   run: RunState | null;
+  /**
+   * Additive: the screen's paused translation run (phase "paused"), drawn as its own bar with Resume and
+   * Stop; absent or null when none waits. Separate from `run` so other runs never hide it.
+   */
+  paused?: RunState | null;
   /** level: the status of the count (green, yellow or red); absent means the screen's default. */
   tabs: { id: TabId; count: number | null; level?: StatusLevel }[];
 }
@@ -185,6 +212,9 @@ export type FromScreen =
   | { type: "switchTab"; tab: TabId }
   | { type: "refresh" }
   | { type: "stop"; runId: string }
+  /** The run bar's Pause and Resume (translation runs only; the run service checks the run is one). */
+  | { type: "pause"; runId: string }
+  | { type: "resume"; runId: string }
   | { type: "openLog"; runId: string }
   | { type: "openRef"; ref: string }
   | { type: "op"; tab: TabId; op: string; args: unknown }
@@ -269,6 +299,8 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
     case "switchTab":
       return isTabId(m.tab) ? { type: "switchTab", tab: m.tab } : null;
     case "stop":
+    case "pause":
+    case "resume":
     case "openLog": {
       const runId = id(m.runId);
       return runId ? { type: m.type, runId } : null;

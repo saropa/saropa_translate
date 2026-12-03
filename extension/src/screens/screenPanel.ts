@@ -318,6 +318,14 @@ export class ScreenHost {
       case "stop":
         this.deps.runs.stop(m.runId);
         return;
+      case "pause":
+        // The bar shows "Pausing..." from the run's own state; a stale click changes nothing.
+        this.deps.runs.pause(m.runId);
+        return;
+      case "resume":
+        // Not awaited: the resumed run reports through the run bar for as long as it goes.
+        void this.deps.runs.resume(m.runId);
+        return;
       case "openLog": {
         const log = this.deps.runs.logOf(m.runId);
         if (log) {
@@ -425,6 +433,8 @@ export class ScreenHost {
       checkedAt,
       rechecking,
       run: this.screenRun(this.deps.runs.state(section)),
+      // A paused run waits beside any other run of the screen (its own bar, with Resume and Stop).
+      paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: SECTION_TABS[section].map((id) => this.tabCount(id)),
     };
     // Fixture mode lays its own frame over the live one, for screenshots of any state.

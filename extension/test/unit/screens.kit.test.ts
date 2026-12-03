@@ -233,7 +233,7 @@ describe("run bar", () => {
     assert.ok(one(l.screen, "run-bar").hidden);
   });
 
-  it("shows the step, done of total, percent, elapsed and Stop; never a time estimate", () => {
+  it("shows the step, done of total, percent, elapsed and Stop; a run that is not a translation has no estimate", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
     const bar = one(l.screen, "run-bar");
@@ -311,6 +311,85 @@ describe("run bar", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", startedAt: undefined } } });
     assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Done");
+  });
+
+  // Owner bug "need pause+resume": a translation run offers Pause, its speed and its expected end.
+  const TRANSLATE = { ...RUN, id: "t1", label: "Translating Urdu", step: "Translating: Urdu", item: undefined, pausable: true,
+    done: 100, total: 400, percent: 25, words: 600 };
+
+  it("a run that is not a translation shows no Pause, no speed and no end time", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(!visible(buttonsNamed(bar, "Pause")[0]));
+    assert.ok(one(bar, "run-pace").hidden);
+  });
+
+  it("a translation run says Measuring speed until the run service has measured it", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: TRANSLATE } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(visible(buttonsNamed(bar, "Pause")[0]));
+    assert.equal(one(bar, "run-pace").textContent, "Measuring speed...");
+    assert.ok(!/\d+ words a minute|ends about/i.test(bar.textContent), "no number before there is data");
+  });
+
+  it("a measured translation run shows words a minute and the end on the 12-hour clock", () => {
+    const l = audit();
+    // 60 texts and 360 words in 6 minutes: 60 words a minute; 300 texts left at 6 s each is 30 minutes.
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } } } });
+    const end = new Date(NOW + 30 * MIN).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit", hour12: true });
+    assert.equal(one(one(l.screen, "run-bar"), "run-pace").textContent, `60 words a minute · ends about ${end}`);
+    assert.match(end, /(AM|PM)$/);
+  });
+
+  it("a resumed run counts its earlier working time in Elapsed", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, priorMs: 60 * MIN } } });
+    assert.equal(one(one(l.screen, "run-bar"), "run-elapsed").textContent, "Elapsed 1:00:41");
+  });
+
+  it("Pause sends the run id and shows Pausing at once, with no speed while it stops", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } } } });
+    const bar = one(l.screen, "run-bar");
+    const pause = buttonsNamed(bar, "Pause")[0];
+    pause.click();
+    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1" });
+    assert.equal(pause.textContent, "Pausing...");
+    assert.ok(pause.disabled);
+    assert.ok(one(bar, "run-pace").hidden);
+    // A progress frame sent before the click arrived must not flip the button back.
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...TRANSLATE, done: 101 } } });
+    assert.equal(pause.textContent, "Pausing...");
+  });
+
+  it("a paused run gets its own bar with Resume and Stop; the run bar does not repeat it", () => {
+    const l = audit();
+    const paused = { ...TRANSLATE, phase: "paused", done: 300, percent: 75, priorMs: 10 * MIN,
+      startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString(), summary: "Paused." };
+    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
+    assert.ok(one(l.screen, "run-bar").hidden, "the run bar steps aside");
+    const box = one(l.screen, "run-paused");
+    assert.ok(!box.hidden);
+    assert.ok(box.classList.contains("level-attention"));
+    assert.equal(one(box, "run-label").textContent, "Paused: Translating Urdu");
+    assert.equal(one(box, "kit-bar-count").textContent, "300 of 400");
+    assert.equal(one(box, "run-elapsed").textContent, "Elapsed 10:00");
+    assert.equal(one(box, "run-note").textContent, "Texts already written are kept. Resume goes on with the rest.");
+    assert.ok(!/words a minute|ends about/i.test(box.textContent), "a paused run shows no speed or end");
+    const resume = buttonsNamed(box, "Resume")[0];
+    resume.click();
+    assert.deepEqual(l.posted.at(-1), { type: "resume", runId: "t1" });
+    assert.equal(resume.textContent, "Resuming...");
+    // A refused Resume says why in the same bar and gives the button back.
+    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused: { ...paused, notice: "Another run is under way.", noticeSeq: 1 } } });
+    assert.equal(one(box, "run-note").textContent, "Another run is under way.");
+    assert.equal(resume.textContent, "Resume");
+    buttonsNamed(box, "Stop")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "stop", runId: "t1" });
+    l.send({ type: "frame", frame: { ...FRAME, run: null, paused: null } });
+    assert.ok(box.hidden);
   });
 
   it("a failed run is marked; Close hides its summary until the next run", () => {
@@ -718,7 +797,7 @@ describe("files: strings and guards", () => {
     for (const phase of ["done", "failed", "stopped"]) { assert.ok(keys.includes("kit.run.phase." + phase)); }
   });
 
-  it("the catalog has no time estimates, no first person and no banned words", () => {
+  it("the catalog has no vague time estimates, no first person and no banned words", () => {
     // "Audit" is the owner's own name for that section, so only that one entry may hold the word.
     const words = Object.entries(kitStrings()).filter(([key]) => key !== "kit.section.audit").map(([, v]) => v).join("\n");
     assert.ok(!/\b(remaining|eta|estimate[sd]?|about \d|left to go)\b/i.test(words));

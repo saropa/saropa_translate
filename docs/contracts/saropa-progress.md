@@ -29,8 +29,10 @@ prefix on stderr are ordinary text. The final result is the JSON document on std
 | `done` | integer, 0 or more | only when known | Units finished |
 | `total` | integer, 0 or more | only when known | Units in all. **Absent: the bar is indeterminate** |
 | `item` | string | only when there is one | Current item (a language tag, a text ID) |
+| `words` | integer, 0 or more | only when the command counts them (`run` step `translate`) | English words of the finished units, for words per minute |
 
-No time or time estimate is ever sent. `done` and `total` count the current step; a new `step` may
+No time or time estimate is sent: the screen works out speed and the expected end itself from `done`,
+`total`, `words` and its own clock. `done` and `total` count the current step; a new `step` may
 restart them. There is no "finished" line: the process exit ends progress.
 
 ## Refused model load

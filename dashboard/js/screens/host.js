@@ -29,7 +29,8 @@
   // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
   const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
-  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
+  // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only).
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
   // Messages that name a tab must name an allowed one.
   const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
 
@@ -292,6 +293,9 @@
       },
       onRefresh: function () { send({ type: "refresh" }); },
       onStop: function (runId) { send({ type: "stop", runId: runId }); },
+      // A translation run's Pause and a paused run's Resume (the run service checks the run is one).
+      onPause: function (runId) { send({ type: "pause", runId: runId }); },
+      onResume: function (runId) { send({ type: "resume", runId: runId }); },
       onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); },
       // A failed run's fix button: a file token, a Saropa tab or an allowed command (extension causes.ts).
       onFix: function (fix) {

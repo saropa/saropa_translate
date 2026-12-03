@@ -199,7 +199,11 @@ class DataLayerTests(unittest.TestCase):
 
 
 class NoEstimateTests(unittest.TestCase):
-    """Owner requirement: the pages never show a time estimate or the time remaining."""
+    """The report pages show past and queued work only, so no time estimate or time remaining.
+
+    The expected end of a running translation is the editor run bar's (style guide 6.2), measured from
+    the run's own speed; these static pages have no live speed to measure.
+    """
 
     def test_no_estimate_in_pages_or_strings(self):
         for path in JS:
