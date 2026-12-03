@@ -207,5 +207,39 @@ class RestoreCliTests(_Base):
         self.assertIn("restore", cli.discover())
 
 
+class CarriedStampTests(unittest.TestCase):
+    """WS27 Design 5: a restored bare text keeps the variety of the record that wrote it."""
+
+    def setUp(self):
+        """A pt project with an explicit base (WS27 active) and one value no record holds."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        project = wp.make_project(self.tmp, {"b": "Save"}, {"pt": {"b": "Salvar"}, "pt-PT": {}})
+        path = Path(project.root) / ".saropa-translate" / "config.json"
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        cfg["varieties"] = {"pt": {"base": "pt-BR"}}
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        self.project = commit.ProjectRef.load(project.root, project.name, project.backup_root)
+
+    def tearDown(self):
+        """Close open runs and remove the temp folder."""
+        for run_id in commit.open_runs():
+            end_run(run_id)
+        self._tmp.cleanup()
+
+    def test_restored_text_without_record_is_unknown(self):
+        """The engine's new text is stamped pt-BR; the restored old text, never recorded, is unknown."""
+        from hub.memory.provenance import history  # noqa: PLC0415
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Gravar", wp.engine(), run_id="r1")
+        end_run("r1")
+        sid = StringId(wp.ref("pt").path, "b", "pt")
+        self.assertEqual(history(self.project.root, sid)[-1]["variety"], "pt-BR")
+        backup = restore.load_run(self.project.backup_root, self.project.name, "r1")
+        outcome = restore.apply(self.project, restore.plan(self.project, backup), source_run="r1",
+                                run_id="undo1", reason="undo")
+        self.assertEqual(len(outcome.restored), 1)
+        self.assertEqual(history(self.project.root, sid)[-1]["variety"], "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()

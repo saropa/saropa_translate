@@ -29,7 +29,7 @@ The hub never commits to git (D6); it writes files only.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +43,9 @@ from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, ValidateContext, validate
+from hub.variants import varieties as _varieties
+from hub.locale_tags import fold as _fold
+from hub.locale_tags import language_of as _language_of
 
 from .atomic import atomic_write_bytes
 from .backup import RunBackup, default_root, safe_name
@@ -61,6 +64,21 @@ ACCEPT_REFUSED = "accept_refused"
 LEVEL_REFUSED = "level_refused"
 # The project itself is read only (target_paths.is_protected); nothing is written into it.
 PROTECTED_FOLDER = "protected_folder"
+# WS27: a variety value was worked out from a base text that is no longer the base file's text.
+BASE_CHANGED = "base_changed"
+# WS27 variety writers (Design 5): rule-made values and full-file base copies, plus the adapt tier.
+ENGINE_VARIETY_RULES = "variety_rules"
+ENGINE_BASE_COPY = "variety_base_copy"
+VARIETY_ENGINES: tuple[str, ...] = (ENGINE_VARIETY_RULES, ENGINE_BASE_COPY)
+TIER_ADAPTED = "adapted"
+# Removal kinds (Design 6c): the owner's or an agent's clear, or a variety writer's prune.
+REMOVAL_CLEAR = "clear"
+REMOVAL_PRUNE = "variety_prune"
+REMOVALS: tuple[str, ...] = (REMOVAL_CLEAR, REMOVAL_PRUNE)
+# Catalog-independent history reason of a prune (the screens word it from the action).
+PRUNE_REASON = "the variety no longer differs from its base"
+# Provenance keys compared to decide whether a revalidation has anything new to record.
+_STAMP_KEYS: tuple[str, ...] = ("variety", "base_hash", "rule_rows", "rule_set_hash")
 # The one write-path reason the owner may override with --accept-finding,
 # like a C2 id (an English value the owner wants, such as a brand name).
 ACCEPTABLE_REASONS = (ENGLISH_COPY,)
@@ -262,7 +280,10 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                  value: str | None, provenance: prov.Provenance, *, run_id: str,
                  accept_finding: tuple[str, str] | None = None,
                  reason: str | None = None, action_id: str | None = None,
-                 create_missing: bool = False) -> CommitResult:
+                 create_missing: bool = False, removal: str = REMOVAL_CLEAR,
+                 carry: Mapping | None = None, revalidate: bool = False,
+                 base_text: str | None = None, rule_rows: Sequence[str] = (),
+                 rule_set_hash: str | None = None) -> CommitResult:
     """Validate and write one catalog value, or raise RefusedWrite (C6).
 
     *create_missing* (translation runs only) lets the first value that passes
@@ -282,7 +303,33 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     (``source_hash_after`` in the level record, ``source_hash`` in the
     provenance record), so source-change detection (C12 ``outdate``) can
     tell when the English moved on.
+
+    WS27 (Design 5, 6, 6c), only for a language whose regional varieties are
+    active (``hub.variants.varieties.active``):
+
+    * a bare-tag write is stamped with the base ``variety`` and a variety
+      write with the ``base_hash`` of the bare file's text for the key, read
+      here so no caller can forget; *base_text* (the base a variety writer
+      worked from) must equal that text, else ``base_changed``;
+    * *carry* (restore, redo restore, repair) is the record of the text put
+      back or repaired: its ``variety`` and ``base_hash`` are copied instead
+      of computed, so old text is never called current;
+    * *removal* ``variety_prune`` removes a machine variety value through
+      the ``variety_prune`` level row (engine tier ``rule`` or ``adapted``);
+    * *revalidate* with a value equal to the stored text re-judges it
+      (guards and validation as for a write), writes no bytes, and records
+      the new stamps, plus a ``write`` level record when the level was
+      ``outdated`` or ``failed``; nothing is recorded when nothing changed;
+    * a variety writer never touches a formerly approved value.
+
+    *rule_rows* and *rule_set_hash* are the rule-layer stamps of the value.
     """
+    # A removal kind the write path does not know would silently become a clear.
+    if removal not in REMOVALS:
+        raise ValueError(f"unknown removal {removal!r}; one of {REMOVALS}")
+    # A prune removes; a prune with a value would be a write under the wrong level row.
+    if removal == REMOVAL_PRUNE and value is not None:
+        raise ValueError("a variety prune removes the value; pass value=None")
     # Fix: a read-only project (saropa_lints) was written by any caller that skipped its own check
     # (``set`` wrote values and acceptance records into it). The one write path now refuses it first,
     # before any store under the project is opened, so no caller can forget.
@@ -307,25 +354,28 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     # Blocked strings are never written or cleared until unblocked (C12).
     if level == "blocked":
         raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=[BLOCKED])
+    # WS27 stamps and the base text, before any early return: a revalidation records them too.
+    stamps, base_value = _variety_stamps(project, res, resource, sources, key, locale, value, carry, base_text)
+    stamps.update(prov.stamps_of(rule_rows=rule_rows, rule_set_hash=rule_set_hash))
+    variety_writer = _is_variety_writer(provenance, removal)
     # Nothing to do; an override on the current value still gets recorded below.
     if value == previous and accept_finding is None:
+        # WS27 same-value revalidation: an unchanged text can still need new stamps or a level.
+        if revalidate and value is not None:
+            return _revalidate(project, res, sid, entry, value, level, provenance, protected, known_bad, levels,
+                               stamps, base_value, run_id, reason, action_id, is_owner, variety_writer)
         return CommitResult(False, resource.path, previous, value, (), level, level, None)
     if not is_owner:
-        # Plan 8.2 and C12: the machine never overwrites approved levels.
-        if lv.is_approved(level):
-            raise RefusedWrite(f"{key} [{locale}] is {level}; the machine does not overwrite it",
-                               reasons=[APPROVED])
-        # Plan 3.11: manual and reviewed values are never overwritten by the machine.
-        if protected.protection(sid) is not None:
-            raise RefusedWrite(f"{key} [{locale}] holds a protected human value", reasons=[PROTECTED])
+        _machine_guards(sid, level, levels, protected, variety_writer)
     if accept_finding is not None and not is_owner:
         raise RefusedWrite("only the owner can accept a finding", reasons=[ACCEPT_REFUSED])
     soft: tuple[Finding, ...] = ()
     accepted_now: str | None = None
     if value is not None:
-        soft, accepted_now = _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding)
+        soft, accepted_now = _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding,
+                                          _copy_base(provenance, base_value))
     rec = _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding,
-                      value_hash(entry.english), action_id)
+                      value_hash(entry.english), action_id, removal, stamps.get("base_hash"))
     new_bytes = None
     changed = value != previous
     path = Path(project.root) / resource.path
@@ -349,7 +399,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         atomic_write_bytes(path, new_bytes)
     try:
         _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
-                accept_finding, accepted_now, is_owner, value_hash(entry.english))
+                accept_finding, accepted_now, is_owner, value_hash(entry.english), stamps)
     except BaseException:
         # History could not be written: put the file back so disk and
         # history agree, then report the failure.
@@ -364,6 +414,134 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                                    _before_run(run, project, resource, key, previous)))
     return CommitResult(changed, resource.path, previous, value, soft, rec["level_from"] if rec else level,
                         rec["level_to"] if rec else level, backup_path)
+
+
+def _machine_guards(sid: StringId, level: str, levels: lv.LevelStore, protected: ProtectedStore,
+                    variety_writer: bool) -> None:
+    """Refuse a machine write over an approved, protected or (for variety writers) formerly approved value."""
+    # Plan 8.2 and C12: the machine never overwrites approved levels.
+    if lv.is_approved(level):
+        raise RefusedWrite(f"{sid.key} [{sid.locale}] is {level}; the machine does not overwrite it",
+                           reasons=[APPROVED])
+    # Plan 3.11: manual and reviewed values are never overwritten by the machine.
+    if protected.protection(sid) is not None:
+        raise RefusedWrite(f"{sid.key} [{sid.locale}] holds a protected human value", reasons=[PROTECTED])
+    # WS27 Design 6: an approved value later outdated still counts as approved for the variety
+    # writers, which would otherwise rewrite or prune it once the approved guard above lets go.
+    if variety_writer and lv.was_approved(levels.history(sid)):
+        raise RefusedWrite(f"{sid.key} [{sid.locale}] was approved before it went out of date; only the owner "
+                           f"changes it", reasons=[APPROVED])
+
+
+def _is_variety_writer(provenance: prov.Provenance, removal: str) -> bool:
+    """True for the WS27 variety writers: rule-made values, base copies, the adapt tier and prunes."""
+    return (provenance.engine in VARIETY_ENGINES or provenance.tier == TIER_ADAPTED
+            or removal == REMOVAL_PRUNE)
+
+
+def _copy_base(provenance: prov.Provenance, base_value: str | None) -> str | None:
+    """The base text a full-file base copy may equal even when it equals the English, else None."""
+    # Only a base copy is exempt from the English-copy rule (Design 6): it copies the base as it is.
+    return base_value if provenance.engine == ENGINE_BASE_COPY else None
+
+
+def _variety_stamps(project: ProjectRef, res: Resource, resource: adapter_base.ResourceRef, sources, key: str,
+                    locale: str, value: str | None, carry: Mapping | None,
+                    base_text: str | None) -> tuple[dict, str | None]:
+    """``(WS27 stamps, base text)`` of one write; both empty unless the language's varieties are active.
+
+    A bare tag's text is stamped with the base variety; a variety-made or
+    same-as-base tag's write with the hash of the bare file's text for the
+    key. *carry* replaces both with the stamps of the record it names.
+    """
+    code = _language_of(locale)
+    # Inactive language (no explicit base yet, English, or no varieties): today's records, unchanged.
+    if not _varieties.active(project.config, code):
+        return {}, None
+    is_bare = _fold(locale) == code
+    kind = None if is_bare else _varieties.classify(project.config, res, locale)
+    # Neither the bare catalog nor a base-covered region tag (a script variety, an unknown region).
+    if not is_bare and kind not in (_varieties.VARIETY_MADE, _varieties.SAME_AS_BASE):
+        return {}, None
+    base_value = None if is_bare else _base_value(project, res, resource, sources, key, code)
+    # A variety writer worked from this base text; a base that moved meanwhile would stamp a lie.
+    if base_text is not None and base_text != base_value:
+        raise RefusedWrite(f"{key} [{locale}]: the base text changed since the value was worked out",
+                           reasons=[BASE_CHANGED])
+    if carry is not None:
+        # Carried stamps: a restored or repaired text keeps the variety and base it was judged against.
+        return {k: carry[k] for k in prov.CARRIED_KEYS if carry.get(k) is not None}, base_value
+    if is_bare:
+        # A removal writes no text, so it has no variety to claim.
+        return (prov.stamps_of(variety=_varieties.base_for(project.config, code)) if value is not None else {},
+                None)
+    return prov.stamps_of(base_hash=value_hash(base_value)), base_value
+
+
+def _base_value(project: ProjectRef, res: Resource, resource: adapter_base.ResourceRef, sources, key: str,
+                code: str) -> str | None:
+    """The bare file's text for *key* in the same resource, or None when the bare file lacks it."""
+    bare = _varieties.bare_tag(res, code)
+    # classify() only names base-covered tags in a resource that lists the bare tag; a guard all the same.
+    if bare is None:
+        return None
+    adapter = get_adapter(resource.adapter)
+    for ref in adapter.discover(project.root, res.cfg):
+        # Only the bare tag's own locale files hold base texts.
+        if ref.is_source or ref.locale != bare:
+            continue
+        for source in sources:
+            try:
+                entries = adapter.read(project.root, ref, source)
+            except adapter_base.AdapterError:
+                # A missing or unreadable bare file has no base text for this key.
+                continue
+            for entry in entries:
+                if entry.key == key:
+                    return entry.value
+    return None
+
+
+def _revalidate(project, res, sid, entry, value, level, provenance, protected, known_bad, levels, stamps,
+                base_value, run_id, reason, action_id, is_owner, variety_writer) -> CommitResult:
+    """Re-judge an unchanged text (WS27 Design 5): new stamps and, from outdated or failed, a level record.
+
+    Same guards and validation as a write; no bytes and no backup. Writes
+    nothing at all when the newest record already has these stamps, tier
+    and engine and the level needs no change.
+    """
+    if not is_owner:
+        _machine_guards(sid, level, levels, protected, variety_writer)
+    soft, _accepted = _check_value(project, res, sid, entry, value, protected, known_bad, None,
+                                   _copy_base(provenance, base_value))
+    newest = prov.latest(project.root, sid)
+    same = (newest is not None and newest.get("tier") == provenance.tier
+            and newest.get("engine") == provenance.engine
+            and all(newest.get(k) == stamps.get(k) for k in _STAMP_KEYS))
+    # The text now passes every check, so an outdated or failed level returns to translated.
+    needs_level = level in ("outdated", "failed")
+    if same and not needs_level:
+        return CommitResult(False, sid.resource, value, value, soft, level, level, None)
+    rec = None
+    if needs_level:
+        kind = _actor_kind(provenance)
+        try:
+            rec = levels.transition(sid, lv.WRITE, kind, provenance.engine or provenance.actor,
+                                    reason=(reason or OWNER_SET_REASON) if kind == "owner" else reason,
+                                    value_before=value, value_after=value, level_from=level,
+                                    source_hash_before=_known_source(levels, sid),
+                                    source_hash_after=value_hash(entry.english), action_id=action_id,
+                                    dry_run=True)
+        except lv.TransitionRefused as exc:
+            raise RefusedWrite(f"{sid.key} [{sid.locale}]: {exc}", reasons=[LEVEL_REFUSED]) from exc
+    prov.record(project.root, sid, provenance, value, value, run_id, source_hash=value_hash(entry.english),
+                stamps=stamps, revalidated=True)
+    # The owner keeping a text as is confirms it, which protects it like any owner value.
+    if is_owner and protected.protection(sid) is None:
+        protected.protect(sid, value, provenance.tier if provenance.is_human else "manual", provenance.actor)
+    if rec is not None:
+        levels.append(rec)
+    return CommitResult(False, sid.resource, value, value, soft, level, rec["level_to"] if rec else level, None)
 
 
 def _empty_catalog(project: ProjectRef, resource: adapter_base.ResourceRef, source: adapter_base.ResourceRef) -> bytes:
@@ -383,11 +561,14 @@ def is_read_only(root: Path) -> bool:
     return _read_only(root)
 
 
-def _judge(project, res, sid, entry, value, known_bad):
+def _judge(project, res, sid, entry, value, known_bad, copy_of_base: str | None = None):
     """``(findings, hard findings, blocking ids)`` of *value*: C2 plus the English-copy rule.
 
     Shared by the write and by :func:`blocking_findings`, so an acceptance
     recorded without a write is checked exactly as a write would be.
+    *copy_of_base* is the base text a WS27 full-file base copy writes: a
+    base equal to the English (a brand name the bare tag allows) is copied
+    as it is, or the key would stay missing in a full file forever.
     """
     ctx = validate_context(project, res, entry, sid.locale, known_bad.values_for(sid))
     findings = validate(entry.english, value, ctx)
@@ -396,7 +577,8 @@ def _judge(project, res, sid, entry, value, known_bad):
     # Invariant 1 / plan 3.9: English is not a translation, unless the
     # config's identical_allowed covers the key (brand names, codes).
     if (value.strip() and value.strip() == entry.english.strip()
-            and not project.config.identical_ok(res.name, sid.key, sid.locale)):
+            and not project.config.identical_ok(res.name, sid.key, sid.locale)
+            and not (copy_of_base is not None and value == copy_of_base)):
         blocking_ids.append(ENGLISH_COPY)
     return findings, hard, blocking_ids
 
@@ -416,9 +598,9 @@ def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, k
     return blocking_ids, hard
 
 
-def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding):
+def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding, copy_of_base=None):
     """Run C2 validation and the English-copy rule; return (soft findings, accepted id) or raise."""
-    findings, hard, blocking_ids = _judge(project, res, sid, entry, value, known_bad)
+    findings, hard, blocking_ids = _judge(project, res, sid, entry, value, known_bad, copy_of_base)
     accepted = set(protected.accepted_findings(sid, value))
     accepted_now = None
     if accept_finding is not None:
@@ -445,12 +627,14 @@ def _check_value(project, res, sid, entry, value, protected, known_bad, accept_f
     return soft, accepted_now
 
 
-def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding, source_hash, action_id):
+def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding, source_hash, action_id,
+                removal=REMOVAL_CLEAR, base_hash=None):
     """The C12 history record this write will append (checked now, appended after the write).
 
     *source_hash* is the hash of the English the value was validated
     against; WS07's ``levels detect`` compares it with the current English
-    (WS07 open item 13).
+    (WS07 open item 13). *removal* ``variety_prune`` takes the WS27 prune
+    row, with *base_hash* (the base the decision was made against).
     """
     kind = _actor_kind(provenance)
     owner_reason = reason or (accept_finding[1] if accept_finding else None) or OWNER_SET_REASON
@@ -459,6 +643,15 @@ def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_
             # No value and nothing on disk: nothing changes, nothing to record.
             if previous is None:
                 return None
+            # WS27: before the failed branch, which would route a prune to remove_failed (owner and
+            # validator only, finding id required) and so never let a failed machine value go.
+            if removal == REMOVAL_PRUNE:
+                # Only the variety writers prune; an engine translation run (or anyone else) never does.
+                if kind != "engine" or provenance.tier not in ("rule", TIER_ADAPTED):
+                    raise lv.TransitionRefused("only a variety writer (engine, tier rule or adapted) prunes")
+                return levels.transition(sid, lv.PRUNE, kind, provenance.engine or provenance.actor,
+                                         reason=reason or PRUNE_REASON, value_before=previous, level_from=level,
+                                         action_id=action_id, base_hash_after=base_hash, dry_run=True)
             if level == "failed":
                 finding_id = _last_finding(levels, sid)
                 actor = "owner" if kind == "owner" else "validator"
@@ -501,11 +694,12 @@ def _last_finding(levels, sid) -> str | None:
 
 
 def _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
-            accept_finding, accepted_now, is_owner, source_hash):
+            accept_finding, accepted_now, is_owner, source_hash, stamps=None):
     """Append provenance, protection and level history for a write that succeeded."""
     # A same-value override writes no bytes and so no provenance record.
     if value != previous:
-        prov.record(project.root, sid, provenance, value, previous, run_id, source_hash=source_hash)
+        prov.record(project.root, sid, provenance, value, previous, run_id, source_hash=source_hash,
+                    stamps=stamps)
     if accepted_now is not None:
         # locks: accepting on an unchanged, unprotected value is what protects it, so
         # undoing the acceptance may lift that protection again.

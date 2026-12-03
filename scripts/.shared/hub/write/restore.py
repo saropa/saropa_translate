@@ -277,8 +277,11 @@ def apply(project: ProjectRef, items: list[Item], *, source_run: str, run_id: st
             tier = _human_tier(protected, sid, item.before)
             owner = item.before is None or tier is not None or item.status == PROTECTED
             try:
+                # WS27 carried stamps: the text put back keeps the variety and base it was judged
+                # against, so an old text is never stamped as current (Design 5).
                 commit_value(project, item.ref, item.key, item.locale, item.before, _provenance(tier, owner),
-                             run_id=run_id, reason=reason, action_id=f"restore:{source_run}")
+                             run_id=run_id, reason=reason, action_id=f"restore:{source_run}",
+                             carry=prov.carry_of_text(project.root, sid, item.before))
             except RefusedWrite as exc:
                 refused.append((item, ", ".join(exc.reasons) or str(exc)))
                 continue

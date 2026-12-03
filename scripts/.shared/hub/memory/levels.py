@@ -49,8 +49,21 @@ CLEAR = "clear"                # owner removes a value that is not failed (WS09)
 REJECT = "reject"              # open in C12 (point 3)
 RESTORE_APPROVAL = "restore_approval"  # open in C12 (point 8)
 UNDO = "undo"
+# WS27 (Design 6c): regional varieties. Base hashes never go into the source_hash fields, which
+# levels detect reads as the English hash; they have keys of their own.
+OUTDATE_BASE = "outdate_base"        # the base text a variety value was made from changed
+PRUNE = "variety_prune"              # a machine variety value no longer differs from its base
+OUTDATE_VARIETY = "outdate_variety"  # the base variety of a bare catalog changed (or its written-in)
 ACTIONS: tuple[str, ...] = (WRITE, FAIL, REMOVE_FAILED, OUTDATE, APPROVE_BLIND, APPROVE_NATIVE, BLOCK,
-                            UNBLOCK, QUEUE, CLEAR, REJECT, RESTORE_APPROVAL, UNDO)
+                            UNBLOCK, QUEUE, CLEAR, REJECT, RESTORE_APPROVAL, UNDO,
+                            OUTDATE_BASE, PRUNE, OUTDATE_VARIETY)
+# Actions after which a value is outdated: the newest of them tells whether it was approved before.
+OUTDATE_ACTIONS: frozenset[str] = frozenset({OUTDATE, OUTDATE_BASE, OUTDATE_VARIETY})
+# Actions that end a "formerly approved" state: a new text, an owner clear, a new approval or an undo.
+_ENDS_FORMER_APPROVAL: frozenset[str] = frozenset({WRITE, CLEAR, APPROVE_BLIND, APPROVE_NATIVE, UNDO,
+                                                   REMOVE_FAILED, PRUNE})
+# The WS27 record keys a transition may carry (each written only when given).
+EXTRA_KEYS: tuple[str, ...] = ("base_hash_before", "base_hash_after", "variety_before", "variety_after")
 # Actions C12 leaves open: refused with the open point.
 OPEN_ACTIONS: dict[str, str] = {
     REJECT: "C12 open point 3: the target level of a meaning rejection is not decided",
@@ -79,6 +92,8 @@ class Rule:
         finding: True when a finding id is required.
         source_hashes: True when the old and new English hashes are required.
         row: the C12 row in words (for messages and tests).
+        needs: WS27 record keys the row requires (``base_hash_after`` ...,
+            Design 6c); empty for every C12 row.
     """
 
     action: str
@@ -89,11 +104,14 @@ class Rule:
     finding: bool
     source_hashes: bool
     row: str
+    needs: tuple[str, ...] = ()
 
 
-def _rule(action, sources, target, actors, *, reason=False, finding=False, source_hashes=False, row=""):
+def _rule(action, sources, target, actors, *, reason=False, finding=False, source_hashes=False, row="",
+          needs=()):
     """Build a Rule from plain collections."""
-    return Rule(action, frozenset(sources), target, frozenset(actors), reason, finding, source_hashes, row)
+    return Rule(action, frozenset(sources), target, frozenset(actors), reason, finding, source_hashes, row,
+                tuple(needs))
 
 
 NOT_BLOCKED = frozenset(LEVELS) - {"blocked"}
@@ -138,6 +156,20 @@ RULES: tuple[Rule, ...] = (
     # refuses it approved levels and protected values before this row is reached).
     _rule(CLEAR, {"translated", "blind_approved", "native_approved", "outdated"}, "missing", {"owner", "agent"},
           reason=True, row="translated, approved or outdated -> missing: owner clears the value (WS09)"),
+    # WS27 (Design 6c). A real variants run is the one writer of outdate_base, as a scan: the base
+    # text changed under an adapted, human or approved variety value, which the run never rewrites.
+    _rule(OUTDATE_BASE, {"translated", "blind_approved", "native_approved"}, "outdated", {"scan"},
+          needs=("base_hash_before", "base_hash_after"),
+          row="translated or approved -> outdated: the base text changed (WS27)"),
+    # WS27: only the variety writers prune (commit_value checks the tier); never an approved level,
+    # and failed is a source so a failed machine value in an "only differences" file can leave.
+    _rule(PRUNE, {"translated", "outdated", "failed"}, "missing", {"engine"}, reason=True,
+          needs=("base_hash_after",),
+          row="translated, outdated or failed -> missing: the variety no longer differs from its base (WS27)"),
+    # WS27: switching a language's base (or its written-in variety) outdates the bare values.
+    _rule(OUTDATE_VARIETY, {"translated", "blind_approved", "native_approved"}, "outdated", {"owner"},
+          reason=True, needs=("variety_before", "variety_after"),
+          row="translated or approved -> outdated: the base variety changed (WS27)"),
 )
 
 
@@ -204,12 +236,16 @@ class LevelStore:
                    keep_text: bool = False, source_hash_before: str | None = None,
                    source_hash_after: str | None = None, allow_upgrade: bool = False,
                    initial: str = "missing", level_from: str | None = None,
-                   dry_run: bool = False) -> dict:
+                   dry_run: bool = False, base_hash_before: str | None = None,
+                   base_hash_after: str | None = None, variety_before: str | None = None,
+                   variety_after: str | None = None) -> dict:
         """Check one change against C12 and append its history record; TransitionRefused if not allowed.
 
         *level_from* overrides the stored level (``import`` for an imported
         value). *keep_text* stores the value text before the change (a
         removed failed value keeps its bad text in history, owner decision).
+        The four WS27 keywords (Design 6c) are added to the record only when
+        given, so every older record keeps its shape.
         """
         current = level_from if level_from is not None else self.level(sid, initial)
         rule = find_rule(current, action, actor_kind, allow_upgrade=allow_upgrade)
@@ -220,6 +256,12 @@ class LevelStore:
             raise TransitionRefused(f"{rule.row}: a finding id is required")
         if rule.source_hashes and not (source_hash_before and source_hash_after):
             raise TransitionRefused(f"{rule.row}: the old and new English hashes are required")
+        extra = {"base_hash_before": base_hash_before, "base_hash_after": base_hash_after,
+                 "variety_before": variety_before, "variety_after": variety_after}
+        # WS27 rows name the keys their record must carry; a missing one is refused like a reason.
+        missing = [k for k in rule.needs if not extra[k]]
+        if missing:
+            raise TransitionRefused(f"{rule.row}: {', '.join(missing)} required")
         if rule.target == SAME:
             target = current
         elif rule.target == BEFORE_BLOCK:
@@ -234,6 +276,8 @@ class LevelStore:
                "finding_id": finding_id, "action_id": action_id,
                "value_hash_before": value_hash(value_before), "value_hash_after": value_hash(value_after),
                "source_hash_before": source_hash_before, "source_hash_after": source_hash_after}
+        # WS27 keys only when given (Design 6c), so old record shapes stay unchanged.
+        rec.update({k: v for k, v in extra.items() if v is not None})
         # Bad text kept in history when a failed value leaves the file.
         if keep_text:
             rec["value_before"] = value_before
@@ -292,3 +336,23 @@ class LevelStore:
 def is_approved(level: str) -> bool:
     """True for the approved levels the machine never overwrites."""
     return level in APPROVED
+
+
+def was_approved(history: list[dict]) -> bool:
+    """True when the string is outdated after having been approved, with no new text since (WS27 Design 6).
+
+    ``outdate`` and ``outdate_base`` move an approved value to ``outdated``,
+    after which the approved guard of ``commit_value`` no longer holds. Such
+    a "formerly approved" value counts as approved for the variety writers:
+    never rewritten, pruned, recopied, adapted or adopted. Only an owner act
+    (a new text, a clear, a new approval, an undo) ends it.
+    """
+    for rec in reversed(history):
+        action = rec.get("action")
+        # A later write, clear, approval or undo: whatever was approved before no longer stands.
+        if action in _ENDS_FORMER_APPROVAL:
+            return False
+        # The newest outdate decides: was the value approved when it went out of date?
+        if action in OUTDATE_ACTIONS:
+            return rec.get("level_from") in APPROVED
+    return False

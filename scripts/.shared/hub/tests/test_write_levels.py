@@ -37,6 +37,9 @@ def _args(rule: lv.Rule) -> dict:
         out["finding_id"] = "parity.count"
     if rule.source_hashes:
         out.update(HASHES)
+    # WS27 rows name their own required record keys (base hashes, varieties).
+    for key in rule.needs:
+        out[key] = f"x-{key}"
     return out
 
 
@@ -203,6 +206,65 @@ class HistoryTests(_Base):
         self.store.path.write_text('{"action":"write","level_to":"great","key":"a"}\n', encoding="utf-8")
         with self.assertRaises(StoreReadError):
             self.store.level(SID)
+
+
+class VarietyRowTests(_Base):
+    """WS27 Design 6c rows: outdate_base, variety_prune, outdate_variety, and was_approved."""
+
+    def test_actor_limits(self):
+        """Each WS27 row takes only its own actor: scan, engine, owner."""
+        base = {"base_hash_before": "sha256:a", "base_hash_after": "sha256:b"}
+        cases = [
+            (lv.OUTDATE_BASE, "engine", base),
+            (lv.OUTDATE_BASE, "owner", base),
+            (lv.PRUNE, "owner", {"reason": "x", "base_hash_after": "sha256:b"}),
+            (lv.PRUNE, "agent", {"reason": "x", "base_hash_after": "sha256:b"}),
+            (lv.OUTDATE_VARIETY, "scan", {"reason": "x", "variety_before": "pt-PT", "variety_after": "pt-BR"}),
+        ]
+        for action, actor, extra in cases:
+            with self.subTest(action=action, actor=actor), self.assertRaises(lv.TransitionRefused):
+                self.fresh().transition(SID, action, actor, "n", level_from="translated", **extra)
+
+    def test_sources(self):
+        """A prune never removes an approved level; outdate rows never start from missing."""
+        with self.assertRaises(lv.TransitionRefused):
+            self.fresh().transition(SID, lv.PRUNE, "engine", "n", level_from="native_approved", reason="x",
+                                    base_hash_after="sha256:b")
+        with self.assertRaises(lv.TransitionRefused):
+            self.fresh().transition(SID, lv.OUTDATE_BASE, "scan", "n", level_from="missing",
+                                    base_hash_before="sha256:a", base_hash_after="sha256:b")
+
+    def test_keys_only_when_given(self):
+        """Base hashes land in their own keys, never in source_hash; old rows keep their shape."""
+        rec = self.store.transition(SID, lv.OUTDATE_BASE, "scan", "variants", level_from="translated",
+                                    base_hash_before="sha256:a", base_hash_after="sha256:b")
+        self.assertEqual((rec["base_hash_before"], rec["base_hash_after"]), ("sha256:a", "sha256:b"))
+        self.assertIsNone(rec["source_hash_after"])
+        plain = self.fresh().transition(SID, lv.WRITE, "engine", "m", value_after="x")
+        for key in lv.EXTRA_KEYS:
+            self.assertNotIn(key, plain)
+
+    def test_old_records_still_load(self):
+        """A history written before WS27 (no new keys) reads as before."""
+        self.store.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store.path.write_text('{"action":"write","level_to":"translated","level_from":"missing",'
+                                   '"resource":"l10n/bundle.l10n.de.json","key":"a","locale":"de"}\n',
+                                   encoding="utf-8")
+        self.assertEqual(self.store.level(SID), "translated")
+
+    def test_was_approved(self):
+        """Approved, then outdated by the base: formerly approved until a new write."""
+        self.store.transition(SID, lv.APPROVE_NATIVE, "owner", "o", initial="translated")
+        self.store.transition(SID, lv.OUTDATE_BASE, "scan", "variants", base_hash_before="sha256:a",
+                              base_hash_after="sha256:b")
+        self.assertTrue(lv.was_approved(self.store.history(SID)))
+        self.store.transition(SID, lv.WRITE, "owner", "o", reason="kept", value_after="x")
+        self.assertFalse(lv.was_approved(self.store.history(SID)))
+
+    def test_outdated_without_approval_is_not_formerly_approved(self):
+        """An outdate from translated says nothing about approval."""
+        self.store.transition(SID, lv.OUTDATE, "scan", "audit", initial="translated", **HASHES)
+        self.assertFalse(lv.was_approved(self.store.history(SID)))
 
 
 class ValidatorAgreementTests(unittest.TestCase):
