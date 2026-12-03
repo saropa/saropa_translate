@@ -218,17 +218,17 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
     return totals.missing > 0 ? { level: "attention", reason: t("Missing texts: {count}", { count: n(totals.missing) }) }
       : { level: "ok", reason: t("Nothing is missing.") };
   }
-  // Overview and Problems: broken is red, warnings or missing yellow.
+  // Overview and Problems: wrong translations are red, doubtful or missing ones yellow.
   if (totals.broken > 0) {
-    return { level: "problem", reason: t("Broken texts: {count}", { count: n(totals.broken) }) };
+    return { level: "problem", reason: t("Texts translated wrongly: {count}", { count: n(totals.broken) }) };
   }
   if (totals.warnings > 0) {
-    return { level: "attention", reason: t("Warnings: {count}", { count: n(totals.warnings) }) };
+    return { level: "attention", reason: t("Texts that may be wrong: {count}", { count: n(totals.warnings) }) };
   }
   if (tab === "overview" && totals.missing > 0) {
     return { level: "attention", reason: t("Missing texts: {count}", { count: n(totals.missing) }) };
   }
-  return problems === 0 ? { level: "ok", reason: t("Nothing is broken.") } : null;
+  return problems === 0 ? { level: "ok", reason: t("No texts are translated wrongly.") } : null;
 }
 
 /** Every entry's icon, color, number and tooltip, plus the Audit badge. */

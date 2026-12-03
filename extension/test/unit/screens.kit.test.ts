@@ -511,10 +511,10 @@ describe("tab states (stub tabs)", () => {
     const l = audit({ stub: true });
     // A stub stands in for the real Problems tab (W2-3), so this test is about the host alone.
     (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("problems", l.kit.stubTab("list"));
-    l.send({ type: "tab", tab: "problems", version: 1, state: { status: "success", headline: "Nothing broken" } });
+    l.send({ type: "tab", tab: "problems", version: 1, state: { status: "success", headline: "No problems found" } });
     assert.equal(panel(l, "problems").children.length, 0, "not mounted while hidden");
     l.send({ type: "activate", tab: "problems" });
-    assert.ok(panel(l, "problems").textContent.includes("Nothing broken"));
+    assert.ok(panel(l, "problems").textContent.includes("No problems found"));
   });
 });
 

@@ -1066,7 +1066,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       const state = problemsState(ctx);
       const count = state.rows.filter((r) => r.severity === "broken" || r.kind === LABEL_KIND).length;
-      ask(ctx, t("Remember today's broken texts and short label warnings as known ({count})? Only new problems will show here and before each commit.", { count }),
+      ask(ctx, t("Remember today's wrong translations and short label warnings as known ({count})? Only new problems will show here and before each commit.", { count }),
         count === 1 ? t("Hide 1 Known Problem") : t("Hide {count} Known Problems", { count }), { kind: "hideKnown", count });
       return;
     }

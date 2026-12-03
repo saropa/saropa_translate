@@ -39,14 +39,13 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.4.3] - Unreleased
 
-Flutter plural messages whose forms silently replace each other are now caught, and a language with broken texts says which texts, why, and what to do.
+Flutter plural messages whose forms silently replace each other are now caught, and each language says which of its texts are translated wrongly or may be wrong, why, and offers the fix.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-3)
 
 ### Added
 
 - Checks find Flutter ARB plurals holding `=0` and `zero`, `=1` and `one`, or `=2` and `two` together, nested ones too, where the later text silently replaces the earlier: such a translation is broken and is not written, and the settings check reports the same in the English template with file and line.
 - Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
-- Each language on Audit > Overview says what is wrong and why (for example placeholder changed or plural forms broken, with counts), with a button that opens exactly those texts.
 - Audit > Problems shows each problem text's translation file and line, what the check found, and an Open File button; showing one language lists its own texts even when the shared list was cut short.
 - Problems has a Doubled plural forms card that lists the language files and texts affected; one confirmed press removes the extra `zero`, `one` or `two` form and keeps the `=N` form, changing nothing else in the files, with a backup, only where changes are allowed. Also `translate.py plural_forms <project> --preview|--apply`.
 - A running translation has a Pause button: the texts already written are kept and the run waits in its own bar with Resume and Stop, also after the editor restarts; the run bar also shows words a minute and the expected end as a clock time once there is enough to measure. Also `translate.py run <project> --pause-file <path>`: create the file to pause, run the same command again to resume.
@@ -54,8 +53,10 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 ### Fixed
 
 - Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
-- A language marked Broken texts no longer shows bare counts with nothing saying which texts, why, or what to do; each kind of problem on Problems now says what to do.
-- A language found on disk but not in the project's languages has its Add to Project Languages button on its row.
+- A language row on Audit > Overview no longer says only "Broken texts": it counts the texts translated wrongly, those that may be wrong and those not translated yet, names the reasons with a count each (a reason opens those texts on Problems), and has Repair, Review and Translate buttons; during a run it says the counts are from the last check; each kind of problem on Problems now says what to do.
+- The Overview headline, the sidebar and Audit > Problems say "translated wrongly" and "may be wrong" instead of "Broken" and "Warnings".
+- A language with only untranslated texts is no longer marked as needing attention when translation runs are off in the build.
+- A language found on disk but not in the project's languages has its Add to Project Languages button on its row, or Allow Changes while changes are not allowed, and says when the button returns during a run.
 - When Ollama is not running, every card and run bar that says so now has a Start Ollama button that starts it right there, with its progress in the same card; the "not running" line clears by itself once Ollama answers, and a language row no longer shows the same failure twice.
 
 ### Internal

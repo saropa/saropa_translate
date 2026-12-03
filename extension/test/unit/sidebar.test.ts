@@ -401,7 +401,7 @@ describe("what the sidebar shows (UX plan 6)", () => {
     const broken = sidebarState(input({ project: totals(2, 0, 4) }), t).entries;
     assert.deepEqual([broken.problems.level, broken.problems.icon, broken.problems.color],
       ["problem", STATUS_ICONS.problem.icon, STATUS_ICONS.problem.color]);
-    assert.equal(broken.problems.tooltip, "Problems: Problem\nBroken texts: 2\nChecked 2:03 PM");
+    assert.equal(broken.problems.tooltip, "Problems: Problem\nTexts translated wrongly: 2\nChecked 2:03 PM");
     assert.equal(broken.translate.level, "attention");
     const clean = sidebarState(input({ project: totals(0, 0, 0) }), t).entries;
     assert.deepEqual([clean.overview.level, clean.problems.level, clean.translate.level], ["ok", "ok", "ok"]);
