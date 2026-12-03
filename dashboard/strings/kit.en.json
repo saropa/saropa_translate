@@ -81,5 +81,5 @@
   "kit.list.select_group": "Select every row in {group}",
   "kit.ring.clean": "clean",
   "kit.ring.none": "no texts",
-  "kit.ring.aria": "{language}: {pct} clean, {warnings} warnings, {broken} broken, {missing} missing"
+  "kit.ring.aria": "{language}: {pct} clean, {broken} translated wrongly, {warnings} may be wrong, {missing} not translated yet"
 }

@@ -386,7 +386,8 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // The last one is shown only while the tool does not come inside the extension (package.json `when`).
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder"],
   audit: ["refreshAudit", "openReport", "openLogs"],
-  run: ["refreshRun", "stopRun", "openLastLog", "getStarted"],
+  // Pause and Resume sit beside Stop: the same run, the same menu (owner bug "need pause+resume").
+  run: ["refreshRun", "stopRun", "pauseRun", "resumeRun", "openLastLog", "getStarted"],
 };
 
 /**

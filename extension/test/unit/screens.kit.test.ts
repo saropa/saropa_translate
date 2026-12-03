@@ -662,7 +662,7 @@ describe("kit: components", () => {
     assert.equal(arcs[0].styles.get("stroke-dasharray"), "89 11");
     assert.equal(arcs[1].styles.get("stroke-dashoffset"), "-90");
     assert.equal(one(r.node, "kit-ring-pct").textContent, "90%");
-    assert.equal(r.node.getAttribute("aria-label"), "German: 90% clean, 5 warnings, 3 broken, 2 missing");
+    assert.equal(r.node.getAttribute("aria-label"), "German: 90% clean, 3 translated wrongly, 5 may be wrong, 2 not translated yet");
     r.update({ clean: 100, warnings: 0, broken: 0, missing: 0, cleanPct: "100" });
     assert.equal(one(r.node, "kit-ring-pct").textContent, "100%");
     assert.equal(arcs[0].styles.get("stroke-dasharray"), "100 0");

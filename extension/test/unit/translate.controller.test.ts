@@ -594,6 +594,25 @@ describe("translate tab runs", () => {
     assert.deepEqual([result.phase, result.written, result.left], ["stopped", 5, 1]);
   });
 
+  // Fix: Pause and Resume were only on the run bar while Stop is also a command; the commands now reach
+  // the same run. Pause asks the running translation to pause (its pause file appears); with nothing
+  // paused, Resume says it did nothing (the command then shows "Nothing is paused.").
+  it("the Pause and Resume commands reach the translation run, as Stop does", async () => {
+    const r = await rig();
+    assert.equal(r.host.pauseRun("run"), false);
+    await r.op("translate");
+    await r.confirm();
+    const args = r.spawn.last.args;
+    const file = args[args.indexOf("--pause-file") + 1];
+    assert.equal(r.host.resumeRun("run"), false);
+    assert.equal(r.host.pauseRun("run"), true);
+    const fs = await import("node:fs");
+    assert.ok(fs.existsSync(file));
+    r.host.stopRun("run");
+    await flush(80);
+    fs.rmSync(file, { force: true });
+  });
+
   it("regional English and the text list run without the go-ahead", async () => {
     const r = await rig();
     for (const [op, args] of [["regional", ["variants", "proj"]], ["manifest", ["manifest", "proj"]]] as const) {

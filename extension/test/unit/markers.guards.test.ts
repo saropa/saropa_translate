@@ -40,6 +40,10 @@ const KNOWN = new Set<string>([
   "screens.css|.kit-row.is-error", "screens.css|.kit-row-status",
   // The run bar and tab badge live outside the tab panels.
   "screens.css|.run-bar.phase-failed", "screens.css|.run-icon .codicon.tone-bad",
+  // The paused run bar: like the run bar it lives outside the tab panels, and frame.js marks it with
+  // kit.statusFrame(pausedBox, "attention") beside its fix (Resume). Fix: the pause feature added the rule
+  // without listing it here, so this guard failed on main.
+  "screens.css|.run-paused",
   // Data, not a status mark: ring arcs, meter parts, bar fills, changed-text underline.
   "screens.css|.kit-ring-arc.tone-warn", "screens.css|.kit-ring-arc.tone-bad",
   "progress.css|.progress-line", "progress.css|.progress-marker", "progress.css|.progress-hollow",

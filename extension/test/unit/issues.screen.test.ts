@@ -133,7 +133,7 @@ describe("Issues screen", () => {
     const s = screen();
     s.show(model({}, [1]));
     const text = s.panel().textContent;
-    assert.ok(text.includes("3 broken issues open"));
+    assert.ok(text.includes("3 open issues need repair"));
     // Grouped by kind in the fixed order: texts, settings, unused, manual.
     assert.deepEqual(rowNumbers(s.panel()), [2, 4, 3, 1, 5, 6]);
     assert.ok(text.includes("Placeholder changed in German"), "titles are worded by the screen");

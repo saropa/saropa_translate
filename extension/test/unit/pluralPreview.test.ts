@@ -228,7 +228,7 @@ describe("plural preview on the screen", () => {
     calls[0].resolve(fixture("render.broken.json"));
     await flush();
     const node = preview.node as FakeElement;
-    assert.deepEqual(rows(node), [["", "", "Hallo {nme}", "Broken"]]);
+    assert.deepEqual(rows(node), [["", "", "Hallo {nme}", "Wrong"]]);
     assert.ok(node.querySelectorAll(".pp-marks")[0].textContent.includes("namerenamed"));
     preview.update({ value: "w", delay: 0 });
     calls[1].reject(new Error("render is not available yet"));

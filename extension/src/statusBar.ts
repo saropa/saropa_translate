@@ -102,6 +102,12 @@ export interface BarInput {
   toolFound: boolean;
   /** A screen's run under way, or null. */
   run: { label: string; done?: number; total?: number } | null;
+  /**
+   * A translation run paused and waiting for Resume (a screen's paused bar, also after an editor restart),
+   * or null. tab is the screen tab whose paused bar holds Resume. Fix: the bar showed nothing for a paused
+   * run, so once its screen was closed a run waiting for Resume was invisible.
+   */
+  paused?: { tab: string; done: number; total: number } | null;
   /** The daemon's model when a daemon answers, else null. */
   daemon: BarModel | null;
   /** True while any check runs. */
@@ -230,8 +236,8 @@ export interface BarItem {
   /** Status bar background theme color id, or null for the default. Only the warning and error ids are allowed by VS Code. */
   background: string | null;
   level: StatusLevel;
-  /** What a click does: open Overview, the daemon's job menu, or the tool folder picker. */
-  click: "overview" | "statusMenu" | "locateTool";
+  /** What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, or the tool folder picker. */
+  click: "overview" | "paused" | "statusMenu" | "locateTool";
 }
 
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
@@ -254,6 +260,16 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
       ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
       : t("Saropa: {label}", { label });
     return item("checking", text, t("Click to open Overview."));
+  }
+  // A paused run waits for the owner: shown before checks and counts, which would hide it. Paused is the
+  // owner's own choice, not a fault, so the bar keeps its normal colors (no warning without its fix); the
+  // tooltip says where Resume is and a click opens that screen. Without the tool, Resume cannot run, so
+  // "tool needed" below comes first.
+  if (input.paused && input.toolFound) {
+    const { done, total } = input.paused;
+    return { level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: "$(debug-pause)",
+      tooltip: [t("Saropa: translation paused, {done} of {total} texts done", { done: input.number(done), total: input.number(total) }),
+        t("Click to open the paused run, then press Resume.")].join("\n") };
   }
   if (!input.toolFound) {
     return item("attention", t("Saropa: tool needed"),
@@ -284,7 +300,7 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     return item("problem", t("Saropa: check failed"), t("Click to open Overview."));
   }
   if (input.broken > 0 && input.warnings === 0) {
-    return item("problem", t("Saropa: {count} broken", { count: input.number(input.broken) }), t("Click to open Overview."));
+    return item("problem", t("Saropa: {count} translated wrongly", { count: input.number(input.broken) }), t("Click to open Overview."));
   }
   // With warnings counted, the number is "problems"; only broken text turns it red.
   if (input.broken + input.warnings > 0) {

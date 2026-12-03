@@ -80,10 +80,10 @@ describe("suite day journal and daily summary (WS26 task 1)", () => {
     assert.equal(s.counts.strings, 1380);
     assert.equal(s.counts.failed, 9);
     assert.equal(s.counts.missing, 48);
-    assert.match(s.headline, /my_app: 9 broken and 48 missing texts in 8 languages\./);
+    assert.match(s.headline, /my_app: 9 texts translated wrongly and 48 not translated yet in 8 languages\./);
     // Trouble: broken texts per language, worst first, each a page deep link with the project and language.
     assert.ok(s.trouble.length > 0);
-    assert.match(s.trouble[0].label, /my_app: 7 broken texts in German/);
+    assert.match(s.trouble[0].label, /my_app: 7 texts translated wrongly in German/);
     assert.deepEqual(s.trouble[0].args, { page: "problems", project: FOLDER, locale: "de" });
     assert.equal(s.trouble[0].command, "saropaTranslate.openPage");
   });
@@ -469,7 +469,7 @@ describe("siblings (WS26 task 4)", () => {
     assert.equal(provider.isEnabled({ workspaceFolder: { uri: { fsPath: OTHER } } }), false);
     const start = provider.onSessionStartSync(ctx)!;
     assert.equal(start[0].kind, "header");
-    assert.match((start[0] as { lines: string[] }).lines[0], /^Saropa Translate: \d+(\.\d)?% of texts clean in 8 languages \(9 broken, 48 missing\)/);
+    assert.match((start[0] as { lines: string[] }).lines[0], /^Saropa Translate: \d+(\.\d)?% of texts clean in 8 languages \(9 translated wrongly, 48 not translated yet\)/);
     const end = (await provider.onSessionEnd(ctx))!;
     assert.deepEqual(end.map((c) => c.kind), ["meta", "sidecar"]);
     const meta = end[0] as { payload: { missing: { args: unknown; command: string }[] } };
@@ -487,7 +487,7 @@ describe("siblings (WS26 task 4)", () => {
     const items = boardItems(await api.listProjects(), t);
     assert.ok(items.length > 0 && items.length <= 20);
     assert.equal(items[0].title, "my_app: German");
-    assert.match(items[0].detail!, /^7 broken, \d+ missing of 1380 texts$/);
+    assert.match(items[0].detail!, /^7 translated wrongly, \d+ not translated yet, of 1380 texts$/);
     assert.ok(items.every((i) => !("url" in i)));
     const group = boardGroup(async () => { throw new Error("x"); }, t);
     assert.equal(group.id, BOARD_GROUP_ID);

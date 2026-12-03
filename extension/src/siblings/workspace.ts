@@ -3,7 +3,7 @@
  * `addBoardGroup({id, label, items()})` (its commands/boardOutside.ts, apiVersion 1).
  *
  * The group lists, per project and language, what still keeps the translations from a release:
- * broken texts first, then missing ones. Workspace keeps at most 20 items of plain text (its
+ * texts translated wrongly first, then those not translated yet. Workspace keeps at most 20 items of plain text (its
  * board/outside.ts cleanItems), and its items link only to https pages, so each item names the
  * project and language for a person to open in Saropa Translate.
  *
@@ -25,14 +25,14 @@ export interface BoardItem {
   detail?: string;
 }
 
-/** The items: one per project and language with broken or missing texts, worst first. */
+/** The items: one per project and language with texts translated wrongly or not translated yet, worst first. */
 export function boardItems(projects: TranslateProject[], t: Translate): BoardItem[] {
   const rows = projects.flatMap((p) => p.languages.filter((l) => l.broken > 0 || l.missing > 0).map((l) => ({ p, l })));
   rows.sort((a, b) => b.l.broken - a.l.broken || b.l.missing - a.l.missing || a.p.name.localeCompare(b.p.name)
     || a.l.locale.localeCompare(b.l.locale));
   return rows.slice(0, MAX_BOARD_ITEMS).map(({ p, l }) => ({
     title: t("{project}: {language}", { project: p.name, language: l.name }),
-    detail: t("{broken} broken, {missing} missing of {total} texts", { broken: l.broken, missing: l.missing, total: l.total }),
+    detail: t("{broken} translated wrongly, {missing} not translated yet, of {total} texts", { broken: l.broken, missing: l.missing, total: l.total }),
   }));
 }
 

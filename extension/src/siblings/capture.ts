@@ -84,7 +84,7 @@ export function headerLine(check: ProjectCheck | null, at: string | null, t: Tra
   const total = langs.reduce((s, l) => s + (l.total || 0), 0);
   const clean = langs.reduce((s, l) => s + (l.clean || 0), 0);
   const pct = total ? Math.floor((clean / total) * 1000) / 10 : 100;
-  return t("Saropa Translate: {pct}% of texts clean in {languages} languages ({broken} broken, {missing} missing), checked {when}.",
+  return t("Saropa Translate: {pct}% of texts clean in {languages} languages ({broken} translated wrongly, {missing} not translated yet), checked {when}.",
     { pct, languages: check.totals.languages || 0, broken: check.totals.broken || 0, missing: check.totals.missing || 0,
       when: at || check.generated_at || "" });
 }

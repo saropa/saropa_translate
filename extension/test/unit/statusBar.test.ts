@@ -94,8 +94,23 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(broken.text, "$(error)");
     assert.equal(broken.background, "statusBarItem.errorBackground");
     assert.equal(broken.click, "overview");
-    assert.ok(broken.tooltip.startsWith("Saropa: 1,620 broken\nProblem\n"));
+    assert.ok(broken.tooltip.startsWith("Saropa: 1,620 translated wrongly\nProblem\n"));
     assert.ok(broken.tooltip.endsWith("Checked 2:03 PM"));
+  });
+
+  // Fix: a paused run (also one loaded after an editor restart) was invisible on the bar. It now shows a
+  // pause icon in plain colors and a click opens the screen whose paused bar holds Resume; a running run
+  // still comes first, and without the tool (Resume cannot run) "tool needed" does.
+  it("a paused run shows the pause icon, plain colors, and opens its own screen", () => {
+    const paused = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, broken: 3, checking: true }), t)!;
+    assert.equal(paused.text, "$(debug-pause)");
+    assert.equal(paused.background, null);
+    assert.equal(paused.click, "paused");
+    assert.ok(paused.tooltip.startsWith("Saropa: translation paused, 40 of 100 texts done\n"));
+    const running = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, run: { label: "Translating", done: 41, total: 100 } }), t)!;
+    assert.equal(running.click, "overview");
+    const noTool = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, toolFound: false }), t)!;
+    assert.equal(noTool.click, "locateTool");
   });
 
   it("counted warnings read as problems; warnings alone are yellow", () => {
