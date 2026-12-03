@@ -17,6 +17,8 @@ from __future__ import annotations
 from . import builder, encode, languages, modes, units
 
 # 4: ordinal branch hints name the written form.
-PROMPT_VERSION: str = "4"
+# 5: Chinese region tags read their own names (zh-TW "Traditional Chinese (Taiwan)", zh-HK,
+#    zh-CN), and the WS27 Spanish and French region varieties are named.
+PROMPT_VERSION: str = "5"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

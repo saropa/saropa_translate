@@ -186,6 +186,16 @@ _LOCALE_LANGUAGE_NAMES: dict[str, str] = {
     "sv": "Swedish (Svenska, Latin script)",
     "ta": "Tamil (தமிழ், Tamil script)",
     "zh-TW": "Chinese Traditional (繁體中文, CJK characters)",
+    # WS27 region varieties: each is its own target tag now, so each needs a label naming the
+    # variety (a bare "Spanish" label would let the model write whichever variety it favors).
+    "es-419": "Latin American Spanish (Español de Latinoamérica, Latin script)",
+    "es-ES": "European Spanish (Español de España, Latin script)",
+    "es-MX": "Mexican Spanish (Español de México, Latin script)",
+    "fr-CA": "Canadian French (Français canadien, Latin script)",
+    "fr-FR": "European French (Français de France, Latin script)",
+    "pt-PT": "European Portuguese (Português europeu, Latin script)",
+    "zh-CN": "Chinese Simplified, Mainland China (简体中文, CJK characters)",
+    "zh-HK": "Chinese Traditional, Hong Kong (繁體中文（香港）, CJK characters)",
 }
 
 # Non-Latin targets get a hard single-script constraint.
@@ -207,6 +217,10 @@ _TARGET_SCRIPT_NAME: dict[str, str] = {
     "el": "Greek",
     "ta": "Tamil",
     "zh-TW": "Chinese (Traditional Han)",
+    # WS27 Chinese region tags: the same single-script rule as zh and zh-TW, by the script each
+    # region writes (the hub's script check judges zh-HK as Traditional).
+    "zh-CN": "Chinese (Simplified Han)",
+    "zh-HK": "Chinese (Traditional Han)",
 }
 
 

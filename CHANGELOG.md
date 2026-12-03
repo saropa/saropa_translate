@@ -68,6 +68,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - One shared Start Ollama handler (`extension/src/screens/ollamaStart.ts`) serves the Engines tab and every in-place button; `engines pull`, `trial` and `remove` now report the `ollama_not_running` cause so the page can offer it.
 - The `run` command takes `--pause-file`, sends the English `words` finished on its progress lines (contract C-A) and ends a pause with the new `run_paused` cause; the run service keeps paused runs in global state. The style guide no longer bans every time estimate: a running translation's measured end is allowed (6.2).
 - The markers guard lists the paused run bar's attention rule (`.run-paused`), which it reported as unknown.
+- Regional varieties (WS27 task 1): the target list gains pt-PT, es-419, es-ES, es-MX, fr-CA, fr-FR, zh-CN and zh-HK (53 tags) in every synced copy (pickers, flags, Qwen labels); prompt names for the new tags, and zh-TW, zh-HK and zh-CN now read their own region names instead of the script fallback (prompt version 5).
 
 ---
 
