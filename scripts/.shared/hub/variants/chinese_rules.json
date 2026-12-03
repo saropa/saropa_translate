@@ -1,0 +1,29 @@
+{
+  "schema": "variety-rules.v1",
+  "language": "zh",
+  "about": "Chinese vocabulary rules for WS27 Design 3a, applied by hub/variants/rules.py to engine output for zh-TW and zh-HK. Vocabulary only, written in Traditional characters on both sides: Mainland words the engine may produce in Traditional script become the Taiwan or Hong Kong word. There is no Simplified-to-Traditional character table (owner decision D1); the loader refuses any row with a Simplified character. No base-to-target pairs: zh-TW and zh-HK are translated by the engines, never derived from zh. Substring match, because Chinese is written without spaces between words; longer rows are matched first.",
+  "native_review": "unverified: word lists not yet checked by a native reviewer (WS27 open item 1)",
+  "varieties": ["zh-CN", "zh-TW", "zh-HK"],
+  "match": "substring",
+  "pairs": [],
+  "post_edit": {
+    "zh-TW": [
+      {"from": "視頻通話", "to": "視訊通話"},
+      {"from": "視頻", "to": "影片"},
+      {"from": "軟件", "to": "軟體"},
+      {"from": "默認", "to": "預設"},
+      {"from": "網絡", "to": "網路"},
+      {"from": "鏈接", "to": "連結"}
+    ],
+    "zh-HK": [
+      {"from": "默認", "to": "預設"},
+      {"from": "鏈接", "to": "連結"}
+    ]
+  },
+  "stoplist": {
+    "信息": "means both 'information' (Taiwan 資訊) and 'message' (Taiwan 訊息): needs context",
+    "文件": "Mainland 'file', Taiwan 'document': needs context",
+    "程序": "Mainland 'program', Taiwan 'procedure': needs context"
+  },
+  "protected_phrases": []
+}

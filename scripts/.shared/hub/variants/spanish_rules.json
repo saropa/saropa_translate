@@ -1,0 +1,28 @@
+{
+  "schema": "variety-rules.v1",
+  "language": "es",
+  "about": "Spain (es-ES) <-> Latin American (es-419) and Mexican (es-MX) Spanish word rules for WS27 regional varieties, applied by hub/variants/rules.py. Each pair is read from the project's base variety to the target. Safe means whole word, no context needed, same grammatical gender and number on both sides; anything else is on the stop list and left to the optional model pass, as are vosotros verb forms (grammar, not words). Kept in JSON, not .py, because the repository's US spelling gate scans .py and .md files.",
+  "native_review": "unverified: word lists not yet checked by a native reviewer (WS27 open item 1)",
+  "varieties": ["es-ES", "es-419", "es-MX"],
+  "match": "word",
+  "pairs": [
+    {"words": {"es-ES": "vídeo", "es-419": "video", "es-MX": "video"}},
+    {"words": {"es-ES": "vídeos", "es-419": "videos", "es-MX": "videos"}},
+    {"words": {"es-ES": "teléfono móvil", "es-419": "teléfono celular", "es-MX": "teléfono celular"}},
+    {"words": {"es-ES": "teléfonos móviles", "es-419": "teléfonos celulares", "es-MX": "teléfonos celulares"}},
+    {"words": {"es-ES": "fichero", "es-419": "archivo", "es-MX": "archivo"}, "only_from": ["es-ES"]},
+    {"words": {"es-ES": "ficheros", "es-419": "archivos", "es-MX": "archivos"}, "only_from": ["es-ES"]}
+  ],
+  "stoplist": {
+    "ordenador": "es-ES 'el ordenador' is masculine, es-MX 'la computadora' is feminine: the article would be wrong",
+    "ordenadores": "plural of 'ordenador', same gender problem",
+    "computadora": "reverse of 'ordenador', same gender problem",
+    "computadoras": "plural of 'computadora', same gender problem",
+    "móvil": "also the adjective 'mobile' (aplicación móvil, datos móviles); only the phrase 'teléfono móvil' is safe",
+    "móviles": "plural of 'móvil', same adjective problem",
+    "celular": "also an adjective (red celular); only the phrase 'teléfono celular' is safe",
+    "celulares": "plural of 'celular', same adjective problem",
+    "archivo": "Spain also says 'archivo', and it also means archive: es-ES 'fichero' -> 'archivo' only"
+  },
+  "protected_phrases": []
+}
