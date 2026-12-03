@@ -6,7 +6,7 @@ values, written-in variety of existing base values, rule-row ids instead of a re
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
-tasks 1-9 (see the Implementation order table and "Activation gate" below); tasks 10-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+tasks 1-10 (see the Implementation order table and "Activation gate" below); tasks 11-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
@@ -769,7 +769,7 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 | 7 | **Built.** Provenance keys and `latest_by_key`; level rows of Design 6c and `was_approved`; `commit_value` stamps, `removal`, `carry`, `revalidate`, base-copy English-copy exemption; carried stamps in restore, redo restore and repair | `hub/memory/provenance.py`, `hub/memory/levels.py`, `hub/write/commit.py`, `hub/write/restore.py`, `hub/cli/redo.py`, `hub/repair/engine.py` | CLOUD |
 | 8 | **Built.** Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
 | 9 | **Built.** Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
-| 10 | Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
+| 10 | **Built.** Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
 | 11 | CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
 | 12 | UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
 | 13 | Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |

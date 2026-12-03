@@ -371,6 +371,44 @@ class VarietyItem:
     provenance: Provenance | None = None
 
 
+@dataclass(frozen=True)
+class AdaptCandidate:
+    """One text the model "adapt to variety" pass may edit (WS27 task 10; Design 3, 4).
+
+    Only planned for a variety-made tag of a language whose config turns
+    ``adapt`` on, with a current base value, and never for a human,
+    protected, approved, formerly approved or unknown-origin value. The
+    adapt pass (``hub.variants.adapt``) writes from a plan made *after* the
+    rule layer was applied, so *previous* is the text on disk the model's
+    answer replaces (``commit_value`` refuses the write when it changed).
+
+    Fields:
+        ref: the region file (C4 ResourceRef).
+        key: the string key.
+        locale: the region tag as configured.
+        code: the language (``pt``).
+        base: the base variety tag (``pt-BR``).
+        english: the English source text.
+        base_text: the base value the draft was made from.
+        draft: the rule-made text (rules and glossary over the base; the base itself when no rule fired).
+        previous: the value on disk when planned (None when absent).
+        fallback: the resource's ``variety_fallback`` (``full`` or ``base``).
+        required_terms: the target variety's glossary terms for English terms in this text.
+    """
+
+    ref: adapter_base.ResourceRef
+    key: str
+    locale: str
+    code: str
+    base: str
+    english: str
+    base_text: str
+    draft: str
+    previous: str | None
+    fallback: str
+    required_terms: tuple[str, ...] = ()
+
+
 @dataclass
 class VarietyPlan:
     """What ``plan_varieties`` found; read only until ``apply_varieties``.
@@ -397,6 +435,9 @@ class VarietyPlan:
             row that has since changed or gone; kept as they are, fixed by Translate Again
             (``redo run <project> --engine hub --select FILE``, the file a JSON list of
             ``{resource, key, locale}``).
+        adapt_candidates: texts the model adapt pass would edit (languages with ``adapt`` on;
+            task 10). Planned on every run so a preview can count them; only ``variants
+            --adapt`` with the owner's go-ahead sends them to a model.
     """
 
     locales: tuple[str, ...] = ()
@@ -416,6 +457,7 @@ class VarietyPlan:
     errors: list[tuple[str, str, str, str]] = field(default_factory=list)
     script_locales: tuple[str, ...] = ()
     rules_changed: list[tuple[str, str, str]] = field(default_factory=list)
+    adapt_candidates: list[AdaptCandidate] = field(default_factory=list)
 
     def count(self, action: str) -> int:
         """How many planned items do *action*."""
@@ -712,6 +754,10 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
     # Kept classes: outdated when their base moved (adapted, human), otherwise only counted.
     if origin in ("human", "adapted") and not (origin == "adapted" and ctx.remake_adapted):
         _plan_kept(ctx, plan, ref, entry, origin, level, rec, base_text, base_hash)
+        # An adapted value whose base moved (or that failed) is the adapt pass's own work to redo
+        # (Design 6): never the rules', which cannot reproduce a model edit.
+        if origin == "adapted" and _adapt_on(ctx, entry.key) and _adapt_stale(rec, current, level, base_hash):
+            _add_candidate(ctx, plan, ref, entry, base_text, rule_set, pairs, current)
         return
     if origin == "engine":
         # Counted either way, so the dry run shows how many engine translations the run replaces.
@@ -734,6 +780,10 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
         return
     copy = derived == base_text
     fallback = varieties.variety_fallback(ctx.res)
+    # Task 10: the adapt pass looks at every text the rules made or left equal to the base (grammar the
+    # rules cannot reach), unless the model already answered for exactly this base text.
+    if by_rules and _adapt_on(ctx, entry.key) and not _adapt_answered(rec, base_hash):
+        plan.adapt_candidates.append(_candidate(ctx, ref, entry, base_text, derived, current, pairs, fallback))
     if copy and fallback == varieties.FALLBACK_BASE:
         # "Only differences": the app shows the base, so no value is needed.
         if current is None:
@@ -757,6 +807,58 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
     action = ACTION_COPY if copy else ACTION_WRITE
     plan.items.append(VarietyItem(ref, entry.key, ref.locale, action, current, derived, base_text, rows, set_hash,
                                   engine=engine, prompt_version=version))
+
+
+def _adapt_on(ctx: _Ctx, key: str) -> bool:
+    """True when the adapt pass covers *key* of this tag: variety-made, adapt on, not a kept-as-base text."""
+    settings = ctx.project.config.varieties.get(ctx.code)
+    # Same-as-base tags copy the base, and keep_base_keys never differ from it: nothing to adapt.
+    return (ctx.kind == varieties.VARIETY_MADE and settings is not None and bool(settings.adapt)
+            and not settings.keeps_base(key))
+
+
+def _adapt_answered(rec: dict | None, base_hash: str | None) -> bool:
+    """True when the newest record is an adapt answer (a write, a recheck or a prune) for this base text.
+
+    Without it every adapt run would ask the model again about texts it
+    already judged; a base that moved since asks again.
+    """
+    return rec is not None and rec.get("tier") == TIER_ADAPTED and rec.get("base_hash") == base_hash
+
+
+def _adapt_stale(rec: dict | None, current: str | None, level: str, base_hash: str | None) -> bool:
+    """True when a kept adapted value needs the adapt pass again: its base moved, or it is outdated or failed."""
+    # Only a record of exactly this text speaks for it (the _origin rule already required that).
+    stored = rec.get("base_hash") if rec is not None and rec.get("value_hash") == value_hash(current) else None
+    return level in ("outdated", "failed") or (stored is not None and stored != base_hash)
+
+
+def _required_terms(pairs, english: str) -> tuple[str, ...]:
+    """The variety's glossary terms for English terms present in *english* (the adapt glossary check)."""
+    # Same rule as the glossary layer: only terms of this string count.
+    return tuple(dict.fromkeys(target for term, _source, target in pairs if term in english))
+
+
+def _candidate(ctx: _Ctx, ref, entry, base_text: str, draft: str, current: str | None, pairs,
+               fallback: str) -> AdaptCandidate:
+    """The adapt candidate of one key (see :class:`AdaptCandidate`)."""
+    return AdaptCandidate(ref, entry.key, ref.locale, ctx.code, ctx.base, entry.english, base_text, draft, current,
+                          fallback, _required_terms(pairs, entry.english))
+
+
+def _add_candidate(ctx: _Ctx, plan: VarietyPlan, ref, entry, base_text: str, rule_set, pairs,
+                   current: str | None) -> None:
+    """Plan a kept adapted value for the adapt pass, with the rule-made text of today's base as its draft."""
+    from . import rules as _rules  # noqa: PLC0415
+
+    try:
+        draft, _fired, _by_rules = _derive(ctx, entry, base_text, rule_set, pairs)
+    except (_rules.VariantError, _rules.RulesError) as exc:
+        # The parser cannot read the base: no draft, so nothing for the model either.
+        plan.errors.append((ref.path, entry.key, ref.locale, str(exc)))
+        return
+    plan.adapt_candidates.append(_candidate(ctx, ref, entry, base_text, draft, current, pairs,
+                                            varieties.variety_fallback(ctx.res)))
 
 
 def _stamps_match(rec: dict | None, engine: str, base_hash: str | None, rows, set_hash) -> bool:
