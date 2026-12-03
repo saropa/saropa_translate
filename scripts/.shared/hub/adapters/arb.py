@@ -110,6 +110,9 @@ class _Adapter(JsonCatalog):
 # Module-level contract (C4), so the module itself satisfies the Adapter protocol.
 ADAPTER = _Adapter()
 name = ADAPTER.name
+# WS27 Design 7: region variety files are filled in full; nothing in this adapter proves the app
+# falls back to the base language. Proof needed before "base": gen-l10n output of a fixture app with a sparse app_fr_CA.arb (needs local Flutter).
+variety_fallback_default = base.VARIETY_FALLBACK_FULL
 discover = ADAPTER.discover
 read = ADAPTER.read
 render = ADAPTER.render

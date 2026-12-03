@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from hub.adapters import base as _adapter_base
 from hub.locale_tags import fold, is_traditional_chinese, language_of, region_of
 
 DATA_PATH = Path(__file__).with_name("varieties.json")
@@ -40,9 +41,10 @@ SAME_AS_BASE = "same_as_base"
 SCRIPT_VARIETY = "script_variety"
 
 # How a region file is filled (Design 7): every text (``full``) or only the texts that differ
-# from the base (``base``: the app falls back to the base language for a missing text).
-FALLBACK_FULL = "full"
-FALLBACK_BASE = "base"
+# from the base (``base``: the app falls back to the base language for a missing text). The
+# words live in hub.adapters.base, beside each adapter's ``variety_fallback_default``.
+FALLBACK_FULL = _adapter_base.VARIETY_FALLBACK_FULL
+FALLBACK_BASE = _adapter_base.VARIETY_FALLBACK_BASE
 FALLBACKS = (FALLBACK_FULL, FALLBACK_BASE)
 
 # English is the source language: its varieties follow WS24 (no bare tag in ``locales``).
@@ -263,4 +265,5 @@ def variety_fallback(resource) -> str:
     # Imported here so this module stays importable by the schema without loading every adapter.
     from hub import adapters  # noqa: PLC0415
 
-    return getattr(adapters.get(resource.adapter), "variety_fallback_default", FALLBACK_FULL)
+    # Every adapter carries the attribute (pinned by test_adapters_protocol); read it directly.
+    return adapters.get(resource.adapter).variety_fallback_default

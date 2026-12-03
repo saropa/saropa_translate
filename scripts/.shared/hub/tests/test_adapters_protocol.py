@@ -35,6 +35,17 @@ class ProtocolTests(unittest.TestCase):
                 self.assertTrue(callable(getattr(module, attr)), f"{name}.{attr}")
             self.assertIn(module.ADAPTER.profile, base.PROFILES, name)
 
+    def test_every_adapter_fills_region_files_in_full(self):
+        """WS27 Design 7: each adapter names its region-file default, and it is full until a proof exists.
+
+        No adapter models its app's runtime lookup, so none is proven to fall
+        back to the base language; moving one to "base" needs a proof recorded
+        in docs/VARIETY_FALLBACK.md and this test changed with it.
+        """
+        for name in adapters.NAMES:
+            with self.subTest(adapter=name):
+                self.assertEqual(adapters.get(name).variety_fallback_default, base.VARIETY_FALLBACK_FULL)
+
     def test_unknown_adapter(self):
         """get() refuses names outside the list."""
         with self.assertRaises(KeyError):

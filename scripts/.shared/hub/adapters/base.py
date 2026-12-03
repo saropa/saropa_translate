@@ -65,6 +65,13 @@ FILE_KEY = "file_key"
 # Meta key set (to "1") when the project's own records say this value is the
 # English left in place because translating failed; the audit counts it apart.
 ENGLISH_FALLBACK = "english_fallback"
+# How a region variety's file is filled (WS27 Design 7): every text ("full") or only the texts that
+# differ from the base language's file ("base": the app must fall back to the base file for a text
+# the region file lacks). Each adapter module carries ``variety_fallback_default``; every format
+# defaults to full because no adapter models its app's runtime lookup, and a full file is correct
+# in every format. An adapter moves to "base" only with a recorded proof (docs/VARIETY_FALLBACK.md).
+VARIETY_FALLBACK_FULL = "full"
+VARIETY_FALLBACK_BASE = "base"
 # A Windows drive prefix ("C:" or "C:\"); config paths must be relative.
 _DRIVE = re.compile(r"^[A-Za-z]:")
 
