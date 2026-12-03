@@ -27,6 +27,28 @@ function captureSelect(): { texts: string[]; removed: string[]; restore(): void 
 }
 
 describe("Problems view model", () => {
+  // Owner report: a language could say "394 broken" while the shared list, cut at 500, held none of them.
+  it("reads one language's own list once when the shared list was cut short", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const first = data.problems.find((p) => p.locale === "de")!;
+    const own = { ...data, problems_truncated: false, problems: [{ ...first, id: "p-own", key: "ownText", line: 7, file: "lib/l10n/app_de.arb" }] };
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) } });
+    const asked: string[][] = [];
+    r.ctx.run = async (request) => {
+      asked.push(request.args);
+      return { ok: true, json: own, summary: "" } as unknown as Awaited<ReturnType<typeof r.ctx.run>>;
+    };
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    await controller.handle("loadLanguage", { locale: "not-a-language" }, r.ctx);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].slice(-2), ["--rows-locale", "de"]);
+    const s = r.state();
+    assert.deepEqual(s.rows.filter((x) => x.locale === "de" && x.severity !== "unused").map((x) => x.key), ["ownText"]);
+    assert.equal(s.rows.find((x) => x.id === "p-own")!.file!.label, "lib/l10n/app_de.arb:7");
+    assert.deepEqual([s.truncated, s.rowsLocale, s.rowsCut], [true, "de", false]);
+  });
+
   it("opens with skeleton rows before the first check", () => {
     const r = rig({ checks: { project: null, repairs: null } });
     assert.equal(r.state().status, "not_checked");

@@ -1,6 +1,6 @@
 # `project-check.v1`
 
-`translate.py health <folder> --json [--incremental] [--doctor]`
+`translate.py health <folder> --json [--incremental] [--doctor] [--rows-locale TAG]`
 
 The one automatic check of a project. Writes only into the tool's data folder, never into the
 project. Runs no model.
@@ -9,6 +9,7 @@ project. Runs no model.
 |---|---|
 | `--incremental` | Reread only files whose size or time changed since the last check of this folder |
 | `--doctor` | Include the project settings check (`settings_notes`) |
+| `--rows-locale TAG` | `problems` holds only the rows of this language, at most 500 per severity and kind; every count stays for all languages. `problems_truncated` then speaks of that language only |
 
 Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found is still `0`); `1` for
 `state` `failed` (document printed); `2` when `<folder>` is not a folder (nothing on stdout).
@@ -67,6 +68,7 @@ result as a clean result.
 | `total` | integer (English texts this language should have) |
 | `clean`, `warnings`, `broken`, `missing`, `english_fallback` | integer |
 | `clean_pct` | share or null: `clean / total` |
+| `reasons` | list of `{kind, severity, count}`: why this language has broken texts and warnings (`severity` `broken` or `warning`), `count` in rows, exact, in `groups` order. One text with two reasons counts in both. Absent from a document of an older tool |
 
 Always `clean + warnings + broken + missing + english_fallback == total`. A text with both a broken
 and a warning problem counts as `broken`. `english_fallback` is English the project records as left

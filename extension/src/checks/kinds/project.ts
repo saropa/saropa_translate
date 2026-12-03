@@ -41,6 +41,14 @@ export function healthArgs(folder: string): string[] {
 }
 
 /**
+ * The check again with the listed problem texts of one language only: the shared list is cut at 500
+ * per severity across all languages, so a later language's texts may be left out of it.
+ */
+export function languageHealthArgs(folder: string, locale: string): string[] {
+  return [...healthArgs(folder), "--rows-locale", locale];
+}
+
+/**
  * Read one health answer. A document in another shape, or no document at all, is a failure with one
  * plain line (never the child's error output, which goes to the failure log only); a document with
  * state "failed" is a failure with the tool's own line, so the scheduler

@@ -173,7 +173,9 @@ export interface ProjectCheck {
   source: { locale: string; files: { resource: string; texts: number }[] };
   totals: { languages: number; texts: number; broken: number; warnings: number; missing: number; unused: number; unused_pending: boolean };
   languages: { locale: string; name: string; total: number; clean: number; warnings: number; broken: number; missing: number;
-    english_fallback: number; clean_pct: string }[];
+    english_fallback: number; clean_pct: string;
+    /** Why this language has broken texts and warnings (exact counts); absent from an older tool. */
+    reasons?: { kind: ProblemKind; severity: ProblemSeverity; count: number }[] }[];
   groups: { kind: ProblemKind; severity: ProblemSeverity; count: number; checks: string[] }[];
   problems: { id: string; kind: ProblemKind; severity: ProblemSeverity; resource: string; key: string; locale: string; english: string;
     value: string; detail: string; known: boolean; where: { file: string; line: number }[];

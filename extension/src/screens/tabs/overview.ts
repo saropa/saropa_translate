@@ -99,6 +99,8 @@ export interface LanguageRow {
   bad: number;
   /** The menu items that apply, in menu order. */
   menu: MenuItem[];
+  /** Why the row has broken texts and warnings, worst first (project-check.v1 languages[].reasons). */
+  reasons: NonNullable<ProjectCheck["languages"][number]["reasons"]>;
   /** Items shown but off, with the reason id the screen words ("translation_off"). */
   off: Partial<Record<MenuItem, string>>;
   /** True while an action on this row runs. */
@@ -348,7 +350,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     const target = "lang:" + l.locale;
     const row: LanguageRow = {
       locale: l.locale, name: l.name, total: l.total, clean: l.clean, warnings: l.warnings, broken: l.broken,
-      missing: l.missing, fallback: l.english_fallback, cleanPct: l.clean_pct,
+      missing: l.missing, fallback: l.english_fallback, cleanPct: l.clean_pct, reasons: l.reasons || [],
       level: languageLevel(l),
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
@@ -370,7 +372,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
   for (const locale of diskOnly) {
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
-        fallback: 0, cleanPct: null, level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
+        fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
         menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, result: m.results?.["lang:" + locale] || null });
     }
   }
@@ -1262,6 +1264,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return;
         case "showProblems": {
           const a = (args || {}) as { locale?: unknown; severity?: unknown };
+          // A language row's own buttons open its list of broken, warning or missing texts; only these
+          // three filters are passed on, so the screen cannot send an arbitrary value as a focus.
+          if (typeof a.locale === "string" && (a.severity === "broken" || a.severity === "warning" || a.severity === "missing")) {
+            ctx.open?.("problems", { locale: a.locale, severity: a.severity });
+            return;
+          }
           // The Only English card's unused line opens Problems on the unused texts; only that one filter is passed on.
           if (a.severity === "unused") {
             ctx.open?.("problems", { severity: "unused" });

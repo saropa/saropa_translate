@@ -118,6 +118,8 @@ export interface RowView {
   known: boolean;
   /** Places the app uses this text: a label ("lib/home.dart:42") and a token for openRef. */
   where: { label: string; ref: string }[];
+  /** The translation file holding the text, with its line when known ("lib/l10n/app_de.arb:12"). */
+  file?: { label: string; ref: string } | null;
   repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
   /** Unused-scan rows only: code may still read the text (kind "maybe_used"), so it is never offered for removal. */
   dynamic: boolean;
@@ -187,6 +189,10 @@ export interface ProblemsState {
   totals: { broken: number; warnings: number; missing: number; unused: number | null; languages: number };
   unusedPending: boolean;
   truncated: boolean;
+  /** The language whose own full list is shown or being read ("" or absent: the shared list). */
+  rowsLocale?: string;
+  /** Whether that language's own list was cut short too; null or absent until it has been read. */
+  rowsCut?: boolean | null;
   /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
   languages: { locale: string; name: string; missing: number }[];
   groups: GroupView[];
@@ -378,6 +384,18 @@ export function problemActions(p: Problem, repair: Repair | null, dev: boolean):
 /** How rows become tokens: the controller passes ctx.ref with the project folder applied. */
 export type RefMaker = (file: string, line?: number) => string;
 
+/**
+ * Where a problem's text sits in its translation file. A missing text has no line (the key is not in
+ * the file), and an older tool sends neither: the file alone is then named, never a guessed line.
+ */
+export function translationPlace(p: Problem, ref: RefMaker): { label: string; ref: string } | null {
+  const file = p.file || p.resource;
+  if (!file) {
+    return null;
+  }
+  return p.line ? { label: `${file}:${p.line}`, ref: ref(file, p.line) } : { label: file, ref: ref(file) };
+}
+
 /** The rows of a project check, with their fixes, in the check's own order (worst first). */
 export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref: RefMaker, dev: boolean): RowView[] {
   const byProblem = new Map<string, Repair>();
@@ -390,6 +408,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
       where: placesOf(p).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
+      file: translationPlace(p, ref),
       repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
         needsReview: !!repair.needs_review } : null,
       dynamic: false,

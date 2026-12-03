@@ -463,7 +463,52 @@
     };
   }
 
-  /** One language row: flag, name and code, completeness, counts, status, "..." menu, then its slot. */
+  // The three things a language row can have to do, worst first: [count field, filter it opens, button].
+  const ROW_ISSUES = [["broken", "broken", "show_broken"], ["warnings", "warning", "show_warnings"],
+    ["missing", "missing", "show_missing"]];
+
+  /** "Why: Placeholder changed (300), Formatting broken (94)", or "" when the tool sent no reasons. */
+  function reasonsText(row, severity) {
+    const parts = (row.reasons || []).filter(function (r) { return r.severity === severity; }).map(function (r) {
+      // The names are the Problems tab's own, so a reason reads the same on both screens.
+      return t("overview.why.reason", { reason: t("problems.kind." + r.kind), count: kit.number(r.count) });
+    });
+    return parts.length ? t("overview.why.reasons", { reasons: parts.join(", ") }) : "";
+  }
+
+  /**
+   * One line per thing wrong with a language: what it means, why, and the button that opens exactly
+   * those texts. Fix (owner report): the row showed "Broken: 394 · Warnings: 1,470 · Missing: 5,869"
+   * with nothing saying what was broken, which texts, why, or what to do.
+   */
+  function issueLines(row, ctx) {
+    return ROW_ISSUES.filter(function (i) { return Number(row[i[0]]) > 0; }).map(function (i) {
+      const why = reasonsText(row, i[1]);
+      const button = kit.button({ label: t("overview.why." + i[2]), kind: "secondary", busyOnClick: false,
+        // Many rows carry the same words, so the screen reader hears which language.
+        ariaLabel: t("overview.why.aria", { action: t("overview.why." + i[2]), language: row.name }),
+        onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: i[1] }); } });
+      return el("div", { class: "ov-why" }, [
+        el("div", { class: "ov-why-text" }, [el("span", { text: tp("overview.why." + i[0], row[i[0]]) }),
+          why ? el("span", { class: "kit-muted", text: why }) : null]),
+        button]);
+    });
+  }
+
+  /**
+   * The next step of a language found on disk but not in the project's languages: its button, or the
+   * sentence saying what to do while changes are not allowed (no warning without its fix).
+   */
+  function diskOnlyFix(row, ctx) {
+    if (row.listed !== "disk_only") { return null; }
+    if (row.menu.indexOf("add_to_list") < 0) {
+      return el("p", { class: "kit-muted", text: t("overview.why.add_blocked") });
+    }
+    return el("div", { class: "kit-actions" }, kit.button({ label: t("overview.menu.add_to_list"), icon: "add",
+      onClick: function () { ctx.op("menu", { locale: row.locale, item: "add_to_list" }); } }));
+  }
+
+  /** One language row: flag, name and code, completeness, what is wrong, status, "..." menu, then its slot. */
   function makeRow(locale, ctx) {
     const r = { locale: locale };
     r.flag = el("span", { class: "ov-row-flag" });
@@ -471,7 +516,7 @@
     r.code = el("span", { class: "ov-row-code", text: locale });
     r.meter = makeMeter();
     r.pct = el("span", { class: "ov-row-pct" });
-    r.counts = el("span", { class: "ov-row-counts kit-muted" });
+    r.counts = el("div", { class: "ov-row-counts" });
     r.note = el("span", { class: "ov-row-note kit-muted" });
     r.status = kit.status({});
     r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
@@ -500,8 +545,15 @@
       const complete = row.broken === 0 && row.warnings === 0 && row.missing === 0 && row.total > 0;
       r.pct.textContent = row.total ? t("overview.row.complete", { pct: kit.pct(row.cleanPct, complete) }) : t("overview.row.no_texts");
       // Only non-zero counts; a complete row says nothing more (the percent and the badge already do).
-      r.counts.textContent = complete ? "" : countsLine(row);
-      r.counts.hidden = !row.total || !r.counts.textContent;
+      // Rebuilt only when what they say changed, so the keyboard stays on a button across redraws.
+      const why = JSON.stringify([row.name, row.broken, row.warnings, row.missing, row.reasons, row.listed, row.menu]);
+      if (why !== r.why) {
+        r.why = why;
+        const lines = complete || !row.total ? [] : issueLines(row, ctx);
+        r.counts.replaceChildren();
+        kit.append(r.counts, lines.concat([diskOnlyFix(row, ctx)]));
+        r.counts.hidden = !r.counts.firstChild;
+      }
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
       r.status.update({ level: row.level, word: t("overview.row.word." + row.level) });

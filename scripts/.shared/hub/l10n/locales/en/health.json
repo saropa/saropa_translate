@@ -4,6 +4,7 @@
   "health.opt.json": "print the result as JSON",
   "health.opt.incremental": "reread only the files that changed since the last check",
   "health.opt.doctor": "include the project settings check",
+  "health.opt.rows_locale": "list the problem texts of this one language only (counts stay for every language)",
   "health.error.not_folder": "This is not a folder.",
   "health.error.config": "The translation settings of the project cannot be read.",
   "health.error.unreadable": "A translation file cannot be read.",

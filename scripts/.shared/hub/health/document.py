@@ -7,7 +7,8 @@ data. The rules that matter most:
 * per language, ``clean + warnings + broken + missing + english_fallback ==
   total``; a text with a broken and a warning problem counts as broken;
 * one problem row per (language file, text, language, kind), at most 500 rows
-  per severity, with exact counts beside them;
+  per severity (per severity and kind when one language is asked for), with
+  exact counts beside them;
 * release needs nothing broken, nothing missing and no unused text.
 """
 from __future__ import annotations
@@ -102,8 +103,15 @@ def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: s
             "where": [dict(p) for p in where.get((pair.resource, key), [])], "file": pair.path, "line": line}
 
 
-def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:
-    """Rows in contract order, at most ROW_LIMIT per severity; True when any were left out."""
+def _sort_and_cut(rows: list[dict], locale: str | None = None) -> tuple[list[dict], bool]:
+    """Rows in contract order, at most ROW_LIMIT per severity; True when any were left out.
+
+    With *locale* only that language's rows are listed, at most ROW_LIMIT per
+    (severity, kind): the shared limit filled up with the first languages, so a
+    later one could say "394 broken" with none of those texts in the list.
+    """
+    if locale is not None:
+        rows = [row for row in rows if row["locale"] == locale]
     rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
     sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
     rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
@@ -112,7 +120,9 @@ def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:
     # Validator rows take their places first, so old-check warnings never push one out.
     for row in sorted(rows, key=lambda r: bool(r.get("found_by"))):
         # Short labels are cut on their own: thousands of them must not push other warnings out.
-        bucket = (row["severity"], row["kind"] == K.SHORT_LABEL)
+        # One language: every reason gets its own places, so no reason is pushed out by a larger one.
+        own = row["kind"] if locale is not None else row["kind"] == K.SHORT_LABEL
+        bucket = (row["severity"], own)
         per[bucket] = per.get(bucket, 0) + 1
         # Cut per severity, so a flood of missing texts cannot push broken ones out.
         if per[bucket] <= ROW_LIMIT:
@@ -145,6 +155,21 @@ def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str]) -> l
         row["clean_pct"] = floor_share(row["clean"], row["total"])
     rank = {tag: i for i, tag in enumerate(order)}
     return sorted(rows.values(), key=lambda r: (rank.get(r["locale"], len(rank)), r["locale"]))
+
+
+def _add_reasons(languages: list[dict], rows: list[dict]) -> None:
+    """``languages[].reasons``: why a language has broken texts and warnings, exact, from the uncut rows.
+
+    A language card showed counts with nothing saying what was wrong; missing
+    texts need no reason of their own (``missing`` is already the reason).
+    """
+    found: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["severity"] in (K.BROKEN, K.WARNING):
+            found.setdefault(row["locale"], []).append(row)
+    for language in languages:
+        language["reasons"] = [{"kind": g["kind"], "severity": g["severity"], "count": g["count"]}
+                               for g in _groups(found.get(language["locale"], []), None)]
 
 
 def _groups(rows: list[dict], unused_count: int | None) -> list[dict]:
@@ -221,7 +246,7 @@ def fingerprint(rows: list[dict], unused: list[dict], languages: list[dict]) -> 
 
 
 def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, str], baseline: frozenset,
-         where: dict, unused: list[dict] | None, incremental: bool) -> tuple[list[dict], int | None]:
+         where: dict, unused: list[dict] | None, incremental: bool, rows_locale: str | None = None) -> tuple[list[dict], int | None]:
     """Fill an ``ok`` document from the judged files; returns all rows (uncut) and the unused count.
 
     *unused* is None when the unused scan could not run: the count is then
@@ -231,7 +256,8 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     # Built up from code by an ID: shown, never counted or offered for removal (ruling R31).
     unused_count = None if unused is None else sum(1 for u in unused if not u["dynamic"])
     languages = _languages(catalogs, order, names)
-    kept, truncated = _sort_and_cut(list(rows))
+    _add_reasons(languages, rows)
+    kept, truncated = _sort_and_cut(list(rows), rows_locale)
     doc["source"]["files"] = catalogs.sources
     doc["totals"] = {"languages": len(languages), "texts": sum(f["texts"] for f in catalogs.sources),
                      "broken": sum(r["broken"] for r in languages),

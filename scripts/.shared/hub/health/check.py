@@ -268,7 +268,7 @@ def _collector_paused():
 
 @_collector_paused()
 def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = False,
-        progress: Progress = _silent, generated_at: str | None = None) -> Outcome:
+        progress: Progress = _silent, generated_at: str | None = None, rows_locale: str | None = None) -> Outcome:
     """Check the project at *folder* (an existing folder) and return the document."""
     stamp_time = generated_at or _audit.utc_stamp()
     progress(STEP_DETECT, None, None, None, None)
@@ -331,7 +331,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         scanned = None
     rows, unused_count = document.fill(doc, judged, order=list(config.locales), names=names,
                                        baseline=known, where=scanned.where if scanned else {},
-                                       unused=scanned.unused if scanned else None, incremental=incremental)
+                                       unused=scanned.unused if scanned else None, incremental=incremental,
+                                       rows_locale=rows_locale)
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
     doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)

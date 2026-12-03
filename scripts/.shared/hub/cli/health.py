@@ -2,7 +2,7 @@
 
 Command (``scripts/translate.py health ...``)::
 
-    health <folder> --json [--incremental] [--doctor]
+    health <folder> --json [--incremental] [--doctor] [--rows-locale TAG]
 
 One pass over the project in *folder*: counts, broken and missing texts,
 unused texts, release readiness and the change since the last check
@@ -37,6 +37,7 @@ def configure(parser) -> None:
     parser.add_argument("--json", action="store_true", help=t("health.opt.json"))
     parser.add_argument("--incremental", action="store_true", help=t("health.opt.incremental"))
     parser.add_argument("--doctor", action="store_true", help=t("health.opt.doctor"))
+    parser.add_argument("--rows-locale", metavar="TAG", help=t("health.opt.rows_locale"))
 
 
 def _progress(step: str, done: int | None = None, total: int | None = None, item: str | None = None,
@@ -139,7 +140,7 @@ def run(args) -> int:
         _common.err(t("health.error.not_folder"))
         return _common.USAGE
     outcome = health.run(folder, _common.hub_root(args), incremental=args.incremental, doctor=args.doctor,
-                         progress=_progress)
+                         progress=_progress, rows_locale=args.rows_locale)
     doc = outcome.doc
     if doc["error"] is not None:
         # The catalog line beside its key, so a screen may show it (contracts README).
