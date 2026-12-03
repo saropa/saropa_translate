@@ -53,6 +53,8 @@ CODES: tuple[str, ...] = (
     "tool_records_damaged", "helper_running", "key_unreadable", "git_failed", "network",
     # How a translation run ended.
     "run_stopped", "values_restored", "writes_refused", "all_held", "canceled",
+    # The owner paused the run (run --pause-file); the rest waits for a resume.
+    "run_paused",
     UNKNOWN,
 )
 

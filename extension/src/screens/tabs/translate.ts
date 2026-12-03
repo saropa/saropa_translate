@@ -909,6 +909,15 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       pickedKeys(ctx).clear();
     }
   }
+  // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
+  // card of its own: the same fact twice would be repeated text. The counts are read again, since the
+  // texts finished before the pause are written.
+  if (outcome.reason === "paused") {
+    ctx.requestCheck("flutter", "translate tab run paused");
+    ctx.requestCheck("engines", "translate tab run paused");
+    ctx.refresh();
+    return;
+  }
   // A refused start has the tool's own plain sentence; a run that failed says why only in its log
   // (its summary can quote the command's raw last line).
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";

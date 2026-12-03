@@ -840,7 +840,7 @@
   /**
    * Jobs and alerts: state tiles, one panel per job and the alerts as an activity log.
    * A live page reads the status again while it is open, so bars and states move.
-   * Only counts, shares and time elapsed are shown, never a time estimate (R35).
+   * Counts, shares and time elapsed are shown; the expected end belongs to the editor run bar (style guide 6.2).
    */
   function jobs(layer) {
     return layer.view("jobs").then(function (view) {

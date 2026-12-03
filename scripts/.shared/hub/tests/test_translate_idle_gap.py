@@ -109,6 +109,30 @@ class OverlapTests(unittest.TestCase):
         self.assertEqual(report.counts(), {runner.NOT_SENT: 3, runner.WRITTEN: 1})
         self.assertEqual(len(backend.calls), 2)
 
+    def test_pause_writes_the_answer_in_and_sends_nothing_more(self):
+        """A pause asked during the second request: both answers are written, nothing else is sent."""
+        backend = GatedBackend()
+        asked = []
+
+        def should_pause():
+            """Ask for the pause on the second check (after two answers are in)."""
+            asked.append(True)
+            return len(asked) >= 2
+
+        plan = self.plan()
+        report = runner.execute(plan, LadderEngine(backend), run_id="run-pause", should_pause=should_pause)
+        self.assertEqual(report.stopped, runner.PAUSED)
+        self.assertEqual(report.counts(), {runner.NOT_SENT: len(plan.items) - 2, runner.WRITTEN: 2})
+        self.assertEqual(len(backend.calls), 2)
+        # Nothing is left running at the model after a pause.
+        self.assertEqual(backend.running, 0)
+
+    def test_pause_not_asked_after_the_last_request(self):
+        """The last answer ends the run as finished: a pause check then has nothing to hold back."""
+        report = runner.execute(self.plan(), LadderEngine(GatedBackend()), run_id="run-no-pause",
+                                should_pause=lambda: False)
+        self.assertIsNone(report.stopped)
+
     def test_failed_save_waits_for_the_request_in_flight(self):
         """The error reaches the caller only after the request already sent has returned."""
         backend = GatedBackend()

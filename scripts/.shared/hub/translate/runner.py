@@ -55,6 +55,9 @@ BLOCKED = "blocked"
 _WAIT_SECONDS = 0.1
 # Item outcomes in a run report.
 WRITTEN, UNCHANGED, REFUSED, PARKED, NOT_SENT = "written", "unchanged", "refused", "parked", "not_sent"
+# RunReport.stopped when the owner paused the run (execute's should_pause): not a failure, the
+# rest of the run waits for a resume.
+PAUSED = "paused"
 
 
 class RunRefused(RuntimeError):
@@ -377,11 +380,18 @@ class _Request:
 
 def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             on_item: Callable[[WorkItem, str, str | None], None] | None = None,
-            batch_size: int = 1, create_missing: bool = False) -> RunReport:
+            batch_size: int = 1, create_missing: bool = False,
+            should_pause: Callable[[], bool] | None = None) -> RunReport:
     """Translate, commit through C6 and park, in plan order; stops at the first transient failure.
 
     *create_missing* lets a passing value create its locale file when the
     file does not exist yet (``commit_value``); the ``run`` command sets it.
+
+    *should_pause* is asked once per answered request, before the next one is
+    sent. True ends the run cleanly: the answers already in are written, the
+    rest are reported ``not_sent`` and ``report.stopped`` is ``PAUSED``. A later
+    run with the same choices plans only what is still left, so nothing done
+    is lost and nothing is sent twice.
     """
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
@@ -395,9 +405,13 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             current, pending = pending, None
             group, results = current.group, current.results()
             after = index + len(group)
+            # Asked after the answer arrived and before the next request goes out, so a pause never
+            # throws away an answer the model already gave and never leaves a request running.
+            pausing = should_pause is not None and after < len(plan.items) and should_pause()
             # Fix: the model sat idle while each answer was checked and saved. The next request starts
             # now; never after a transient answer, because the run stops there and sends nothing more.
-            if after < len(plan.items) and not any(r.status == eb.TRANSIENT for r in results):
+            # Never after a pause request either: nothing more is sent once the owner asked to pause.
+            if after < len(plan.items) and not pausing and not any(r.status == eb.TRANSIENT for r in results):
                 pending = _Request(engine, chunk(plan.items, after, size))
             for offset, (item, result) in enumerate(zip(group, results)):
                 if result.status == eb.TRANSIENT:
@@ -412,6 +426,12 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                 if on_item is not None:
                     on_item(item, outcome, detail)
             index = after
+            # The answers of this request are written; the rest wait for the resumed run.
+            if pausing:
+                report.stopped = PAUSED
+                for rest in plan.items[index:]:
+                    report.outcomes.append((rest, NOT_SENT, PAUSED))
+                break
     except Exception:
         # A failed save ends the run, and the caller unloads the model next: let the request already
         # sent finish first. Its answer is dropped unsaved, so that string is simply still to do.

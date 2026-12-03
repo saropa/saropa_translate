@@ -49,6 +49,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Each language on Audit > Overview says what is wrong and why (for example placeholder changed or plural forms broken, with counts), with a button that opens exactly those texts.
 - Audit > Problems shows each problem text's translation file and line, what the check found, and an Open File button; showing one language lists its own texts even when the shared list was cut short.
 - Problems has a Doubled plural forms card that lists the language files and texts affected; one confirmed press removes the extra `zero`, `one` or `two` form and keeps the `=N` form, changing nothing else in the files, with a backup, only where changes are allowed. Also `translate.py plural_forms <project> --preview|--apply`.
+- A running translation has a Pause button: the texts already written are kept and the run waits in its own bar with Resume and Stop, also after the editor restarts; the run bar also shows words a minute and the expected end as a clock time once there is enough to measure. Also `translate.py run <project> --pause-file <path>`: create the file to pause, run the same command again to resume.
 
 ### Fixed
 
@@ -61,6 +62,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 
 - The project check takes `--rows-locale` and reports `languages[].reasons` (project-check.v1).
 - One shared Start Ollama handler (`extension/src/screens/ollamaStart.ts`) serves the Engines tab and every in-place button; `engines pull`, `trial` and `remove` now report the `ollama_not_running` cause so the page can offer it.
+- The `run` command takes `--pause-file`, sends the English `words` finished on its progress lines (contract C-A) and ends a pause with the new `run_paused` cause; the run service keeps paused runs in global state. The style guide no longer bans every time estimate: a running translation's measured end is allowed (6.2).
 
 ---
 

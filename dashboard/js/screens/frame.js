@@ -7,8 +7,15 @@
  *   [ Overview ]  Problems 162   Reports
  *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
  *
+ * A translation run also shows its speed and expected end ("240 words a minute · ends about 4:12 PM",
+ * "Measuring speed..." until there is enough to measure) and a Pause button. A paused run gets its own
+ * bar (frame.paused) with Resume and Stop, kept apart from the run bar so other runs never hide it:
+ *
+ *   (pause) Paused: Translating Urdu  [=======---] 82%  Elapsed 3:14:12      [Resume] [Stop]
+ *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
- *     onSwitch(tab), onRefresh(), onStop(runId), onOpenLog(runId), onFix(fix), onFixToken(tab, token)});
+ *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId), onResume(runId), onOpenLog(runId), onFix(fix),
+ *     onFixToken(tab, token)});
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
  *   frame.setFrame(f)    header freshness, tab counts, run bar
@@ -74,7 +81,19 @@
     const runItem = el("span", { class: "run-item" });
     const runBar = kit.bar();
     const runElapsed = el("span", { class: "run-elapsed" });
+    // Speed and expected end of a translation run (owner ruling: an ETA is wanted), muted like Elapsed.
+    const runPace = el("span", { class: "run-elapsed run-pace", hidden: true });
     const runLog = el("span", { class: "run-log", hidden: true });
+    // The run id whose Pause was clicked: "Pausing..." shows at once and stays until the run's own state
+    // says so (a progress frame sent before the click arrived must not flip the button back).
+    let pauseClicked = null;
+    const runPause = kit.button({ label: t("kit.run.pause"), icon: "debug-pause", busyOnClick: false, onClick: function () {
+      if (!current || !current.run) { return; }
+      pauseClicked = current.run.id;
+      paintPause(current.run);
+      paintPace();
+      if (o.onPause) { o.onPause(current.run.id); }
+    } });
     const runStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
       if (!current || !current.run) { return; }
       // "Stopping..." shows at once; the run's end turns the bar into its summary.
@@ -96,15 +115,49 @@
     const lone = el("div", { class: "kit-actions run-fix-only", hidden: true });
     const runBox = el("div", { class: "run-bar", hidden: true }, [
       el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
-      el("div", { class: "run-progress" }, [runBar.node, runElapsed]),
+      el("div", { class: "run-progress" }, [runBar.node, runElapsed, runPace]),
       runLog,
-      el("div", { class: "run-actions" }, [runStop, runFix, runOpenLog, runDismiss])
+      el("div", { class: "run-actions" }, [runPause, runStop, runFix, runOpenLog, runDismiss])
+    ]);
+
+    // ------------------------------------------------------------ paused bar
+    // One container, one signal: the box's attention border and the pause icon; Resume is the fix in the
+    // same card (style guide 7.11), Stop ends the paused run for good (texts already written stay).
+    const pausedLabel = el("span", { class: "run-label" });
+    const pausedCount = kit.bar();
+    const pausedElapsed = el("span", { class: "run-elapsed" });
+    const pausedNote = el("p", { class: "run-note" });
+    // The paused run whose Resume was clicked, and the refusal count it had then: "Resuming..." shows until
+    // the run goes or a new refusal (a higher noticeSeq) arrives.
+    let resumeClicked = null;
+    let resumeSeq = 0;
+    const pausedResume = kit.button({ label: t("kit.run.resume"), icon: "debug-continue", kind: "action", busyOnClick: false,
+      onClick: function () {
+        const p = current && current.paused;
+        if (!p) { return; }
+        // "Resuming..." at once; the next frame shows the run going (or the paused bar with the reason).
+        resumeClicked = p.id;
+        resumeSeq = p.noticeSeq || 0;
+        paintPaused(p);
+        if (o.onResume) { o.onResume(p.id); }
+      } });
+    const pausedStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
+      const p = current && current.paused;
+      if (!p) { return; }
+      pausedStop.disabled = true;
+      if (o.onStop) { o.onStop(p.id); }
+    } });
+    const pausedBox = el("div", { class: "run-paused", hidden: true }, [
+      el("div", { class: "run-main" }, [kit.icon("debug-pause"), el("div", { class: "run-words" }, [pausedLabel])]),
+      el("div", { class: "run-progress" }, [pausedCount.node, pausedElapsed]),
+      pausedNote,
+      el("div", { class: "run-actions" }, [pausedResume, pausedStop])
     ]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     const body = el("main", { class: "screen-body" });
-    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, body, live]);
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
     container.replaceChildren(screen);
 
     // ------------------------------------------------------------ tabs
@@ -327,6 +380,69 @@
       } else if (runBox.parentNode !== screen) {
         screen.insertBefore(runBox, body);
       }
+      // The paused bar goes in the card of the action that started the run too, after any run bar there.
+      const pausedSlot = slotOf(current && current.paused);
+      if (pausedSlot) {
+        if (pausedBox.parentNode !== pausedSlot) { pausedSlot.appendChild(pausedBox); }
+      } else if (pausedBox.parentNode !== screen) {
+        screen.insertBefore(pausedBox, body);
+      }
+    }
+
+    /** The Pause button of a running translation run: shown only for one, "Pausing..." once asked. */
+    function paintPause(run) {
+      const running = Boolean(run) && run.phase === "running";
+      runPause.hidden = !(running && run.pausable);
+      const pausing = running && (run.pausing || pauseClicked === run.id);
+      runPause.disabled = pausing;
+      runPause.querySelectorAll(".btn-label")[0].textContent = pausing ? t("kit.run.pausing") : t("kit.run.pause");
+    }
+
+    /**
+     * Speed and expected end of a running translation run. Honest early and late states: nothing measured
+     * yet reads "Measuring speed..."; a run that is pausing shows no figure (it is about to stop).
+     */
+    function paintPace() {
+      const run = current && current.run;
+      let words = "";
+      if (run && run.phase === "running" && run.pausable && !run.pausing && pauseClicked !== run.id) {
+        const pace = kit.runPace(run, kit.now());
+        if (!pace) {
+          words = t("kit.run.measuring");
+        } else {
+          const end = pace.endMs === null ? null : kit.clock(pace.endMs);
+          const wpm = pace.wpm === null ? null : kit.number(pace.wpm);
+          // One whole sentence per case, so each stays translatable (no joined fragments).
+          words = wpm !== null && end !== null ? t("kit.run.pace_both", { wpm: wpm, time: end })
+            : wpm !== null ? t("kit.run.pace_words", { wpm: wpm })
+            : end !== null ? t("kit.run.pace_end", { time: end }) : t("kit.run.measuring");
+        }
+      }
+      runPace.textContent = words;
+      runPace.hidden = !words;
+    }
+
+    /** Draw the paused bar from frame.paused; hidden when no run waits for Resume. */
+    function paintPaused(p) {
+      pausedBox.hidden = !p;
+      if (!p) {
+        resumeClicked = null;
+        return;
+      }
+      kit.statusFrame(pausedBox, "attention");
+      pausedLabel.textContent = t("kit.run.paused", { label: p.label || "" });
+      pausedCount.update({ done: p.done, total: p.total, percent: p.percent });
+      const work = kit.runWorkMs(p);
+      pausedElapsed.textContent = work === null ? "" : t("kit.run.elapsed", { time: kit.duration(work) });
+      pausedElapsed.hidden = !pausedElapsed.textContent;
+      const waiting = resumeClicked === p.id && (p.noticeSeq || 0) === resumeSeq;
+      // A refused Resume says why (the notice names what to do); otherwise the one plain fact a person
+      // wants before pressing Resume: nothing done is lost. While a click is pending the old reason is
+      // not shown, so it cannot read as the answer to the new click.
+      pausedNote.textContent = p.notice && !waiting ? p.notice : t("kit.run.paused_kept");
+      pausedResume.disabled = waiting;
+      pausedResume.querySelectorAll(".btn-label")[0].textContent = waiting ? t("kit.run.resuming") : t("kit.run.resume");
+      pausedStop.disabled = false;
     }
 
     /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
@@ -339,7 +455,8 @@
       }
       // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
       // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
-      if (!run || dismissed === run.id || (run.inTab && run.phase !== "running")) {
+      // A paused run is drawn by the paused bar (frame.paused), never twice.
+      if (!run || dismissed === run.id || run.phase === "paused" || (run.inTab && run.phase !== "running")) {
         paintLone(run);
         runBox.hidden = true;
         stopRunTimer();
@@ -359,6 +476,8 @@
         // A new run resets the Stop button the last run may have left as "Stopping...".
         runStop.disabled = false;
         runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stop");
+        // And the Pause click of an earlier part (a resumed run keeps its id, so this matters).
+        pauseClicked = null;
         lastPhase = run.id + ":" + run.phase;
       }
       // A clean finish with no summary of its own would only say "Finished: <action>", which repeats the
@@ -366,7 +485,9 @@
       // elapsed time is folded into that line, so the separate Elapsed text is hidden to say it once).
       // Failures, stops and real summaries keep their words.
       const bareDone = run.phase === "done" && !run.summary;
-      const doneTime = bareDone ? kit.elapsed(run.startedAt, run.endedAt) : null;
+      // Working time, so a resumed run's earlier parts count and its paused time does not.
+      const doneWork = bareDone ? kit.runWorkMs(run) : null;
+      const doneTime = doneWork === null ? null : kit.duration(doneWork);
       runLabel.textContent = bareDone ? (doneTime ? t("kit.run.done_in", { time: doneTime }) : t("kit.run.done")) : runWords(run);
       runLabel.hidden = !runLabel.textContent;
       // The current item ("German: appTitleCount") shows the run is alive.
@@ -383,6 +504,7 @@
       placeRun();
       runLog.hidden = true;
       runStop.hidden = !running;
+      paintPause(run);
       const fix = fixNode(run);
       runFix.replaceChildren.apply(runFix, fix ? [fix] : []);
       runFix.hidden = !fix;
@@ -391,14 +513,16 @@
       if (running) { startRunTimer(); } else { stopRunTimer(); }
     }
 
-    /** Elapsed time since the run started (never time left). */
+    /** Working time of the run (a resumed run counts its earlier parts too), then its speed and end. */
     function paintElapsed() {
       const run = current && current.run;
-      const value = run ? kit.elapsed(run.startedAt, run.phase === "running" ? null : run.endedAt) : null;
+      const work = run ? kit.runWorkMs(run) : null;
+      const value = work === null ? null : kit.duration(work);
       // A bare clean finish already says its time in the label ("Done in 0:12"); not repeated here.
       const inLabel = Boolean(run) && run.phase === "done" && !run.summary;
       runElapsed.textContent = value && !inLabel ? t("kit.run.elapsed", { time: value }) : "";
       runElapsed.hidden = !runElapsed.textContent;
+      paintPace();
     }
 
     /** Tick the elapsed time each second while a run goes. */
@@ -437,6 +561,8 @@
         live.textContent = t("kit.header.check_done");
       }
       paintRun(current && current.run);
+      paintPaused(current && current.paused);
+      placeRun();
     }
 
     // The relative times on the whole screen move on by themselves.

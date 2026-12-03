@@ -478,6 +478,108 @@ class RunBatchAndStepDownTests(_ProjectCase):
         self.assertEqual(backend.calls, [])
 
 
+class RunPauseTests(_ProjectCase):
+    """``run --pause-file``: a clean pause that keeps the finished texts, and a resume that finishes the rest."""
+
+    def setUp(self):
+        """The base project, and how many de texts a fresh run plans."""
+        super().setUp()
+        self.total = len(self.plan().items)
+        # The pause tests need at least two texts to pause between.
+        self.assertGreaterEqual(self.total, 2)
+
+    def plan(self):
+        """Every de string with the fake model."""
+        return runner.plan_run(self.project, locales=["de"], settings=es.resolve({}), model_for=lambda _l: MODEL)
+
+    def test_pause_after_the_first_text_keeps_it_and_sends_nothing_more(self):
+        """Paused after one answer: that text is written, the rest are not sent, the cause is run_paused."""
+        pause = self.tmp / "pause.flag"
+        backend = LoadingBackend()
+        out, err = io.StringIO(), io.StringIO()
+
+        def first_then_pause():
+            """Ask for the pause once the first text is in, as the Pause button would."""
+            if len(backend.calls) >= 1:
+                pause.touch()
+            return pause.exists()
+
+        # Cause lines are written only for a screen (the progress variable), as the run bar sets it.
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE),                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-1", first_then_pause)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual(len(backend.calls), 1)
+        first = self.plan().items
+        # Only the first planned text was sent; it is written and so no longer planned.
+        self.assertEqual(len(first), self.total - 1)
+        # The model is still unloaded at a pause, so graphics memory is given back.
+        self.assertEqual(backend.finished, 1)
+        self.assertIn('"code":"run_paused"', err.getvalue().replace(" ", ""))
+        # The stop line is not printed for a pause: the paused line says it once.
+        self.assertNotIn("stopped early", out.getvalue())
+
+    def test_resume_translates_only_what_is_left(self):
+        """A second run with the same choices plans only the texts the paused run did not reach."""
+        backend = LoadingBackend()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-2", lambda: len(backend.calls) >= 1)
+        left = self.plan()
+        self.assertEqual(len(left.items), self.total - 1)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = run_cli.run_models(left, es.resolve({}), LoadingBackend(), "run-pause-3", lambda: False)
+        self.assertEqual(code, run_cli.EXIT_OK)
+        self.assertEqual(len(self.plan().items), 0)
+
+    def test_paused_before_the_first_model_loads_nothing(self):
+        """A pause asked before any model loads leaves every text to do and loads no model."""
+        backend = LoadingBackend()
+        err = io.StringIO()
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE),                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-4", lambda: True)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual(backend.prepared, [])
+        self.assertIn(f'"left":{self.total}', err.getvalue().replace(" ", ""))
+
+    def test_pause_check_reads_the_file(self):
+        """pause_requested: None without a file; else true only once the file exists."""
+        self.assertIsNone(run_cli.pause_requested(None))
+        flag = self.tmp / "later.flag"
+        check = run_cli.pause_requested(flag)
+        self.assertFalse(check())
+        flag.touch()
+        self.assertTrue(check())
+
+    def test_progress_lines_carry_the_english_words(self):
+        """Each progress line counts the English words finished so far, for words per minute."""
+        err = io.StringIO()
+        expected = sum(run_cli.word_count(i.request.english) for i in self.plan().items)
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            run_cli.run_models(self.plan(), es.resolve({}), LoadingBackend(), "run-words", None)
+        words = [json.loads(line.split(": ", 1)[1]).get("words") for line in err.getvalue().splitlines()
+                 if line.startswith("saropa-progress: ")]
+        # Starts at 0 before the first answer, ends with every planned text's English words.
+        self.assertEqual(words[0], 0)
+        self.assertEqual(words[-1], expected)
+        self.assertGreater(expected, 0)
+
+
+@contextlib.contextmanager
+def mock_env(name: str, value: str):
+    """Set one environment variable for the block, then put back what was there."""
+    import os  # noqa: PLC0415 - only this helper needs it
+    before = os.environ.get(name)
+    os.environ[name] = value
+    try:
+        yield
+    finally:
+        # Put back exactly what was there, so no other test sees the change.
+        if before is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = before
+
+
 class DaemonJobTests(_ProjectCase):
     """Queued jobs run through the engine: run parts, batches, unload at job end."""
 

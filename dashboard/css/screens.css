@@ -176,7 +176,9 @@ a:hover { color: var(--screen-link-active); }
 
 /* ------------------------------------------------------------------ run bar (plan 7) */
 
-.run-bar {
+/* The paused bar (frame.paused) has the run bar's shape; its own class keeps the two apart. */
+.run-bar,
+.run-paused {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -192,6 +194,15 @@ a:hover { color: var(--screen-link-active); }
 .run-bar.phase-done { border-left-color: var(--state-ok); }
 .run-bar.phase-failed { border-left-color: var(--state-bad); }
 .run-bar.phase-stopped { border-left-color: var(--state-missing); }
+/* Paused waits for the person (Resume), so it carries the attention color with its fix beside it. */
+.run-paused { border-left-color: var(--state-warn); }
+/* The paused bar's one plain line (what is kept, or why Resume did not start), full width. */
+.run-note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--screen-muted);
+  overflow-wrap: anywhere;
+}
 .run-main {
   display: flex;
   align-items: center;
@@ -691,7 +702,7 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
 /* The card slot (kit.runSlot): where a card's run bar and inline confirmation appear. Empty, it takes no room. */
 .kit-slot:empty { display: none; }
 .kit-slot { display: grid; gap: 8px; margin-top: 8px; }
-.kit-slot .run-bar { margin-top: 0; }
+.kit-slot .run-bar, .kit-slot .run-paused { margin-top: 0; }
 .kit-confirm-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
 .kit-confirm-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .kit-confirm-detail, .kit-confirm-backup { color: var(--screen-muted); overflow-wrap: anywhere; }

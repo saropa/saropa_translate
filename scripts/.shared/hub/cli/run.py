@@ -9,6 +9,15 @@ Command (``scripts/translate.py run ...``)::
 
     run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
                   [--limit N] [--model TAG] [--dry-run] [--json] [--backup-root DIR]
+                  [--pause-file PATH]
+
+Pause and resume: with ``--pause-file PATH``, the run checks after each
+answered request whether PATH exists. When it does, the answers already in
+are written, nothing more is sent, each model is unloaded and the run ends
+with the ``run_paused`` cause (exit 1). Running the same command again is the
+resume: the plan only holds what is still missing, failed or outdated, so the
+finished texts are kept and never sent twice. The editor screens create the
+file from their Pause button; on a console, create the file by hand.
 
 Order of work:
 
@@ -74,6 +83,10 @@ def configure(parser) -> None:
     parser.add_argument("--json", action="store_true", help=t("engine.run.opt.json"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("engine.run.opt.backup_root"))
+    # The pause request travels as a file, not a signal: Windows has no signal a child can catch
+    # cleanly, and a file also works from a console (create it to pause).
+    parser.add_argument("--pause-file", dest="pause_file", metavar="PATH", type=Path, default=None,
+                        help=t("engine.run.opt.pause_file"))
 
 
 def new_run_id() -> str:
@@ -207,7 +220,7 @@ def run(args) -> int:
     except NoGoAhead as exc:
         _common.err(t("engine.run.no_go", error=str(exc)))
         return EXIT_USAGE
-    code = _dispatch(plan, settings, go, root)
+    code = _dispatch(plan, settings, go, root, getattr(args, "pause_file", None))
     # Every translation run leaves a progress point, a stopped one included.
     record_run(root, plan.project)
     return code
@@ -221,7 +234,7 @@ def record_run(root: Path, project: ProjectRef) -> None:
 
 
 def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead,
-              root: Path | None = None) -> int:
+              root: Path | None = None, pause_file: Path | None = None) -> int:
     """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only."""
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import (  # noqa: PLC0415
@@ -234,7 +247,7 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
                             stall_seconds=float(settings.stall_seconds),
                             sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
-    return run_models(plan, settings, backend, new_run_id())
+    return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file))
 
 
 def plan_progress() -> None:
@@ -242,29 +255,63 @@ def plan_progress() -> None:
     _common.progress(t("engine.run.progress.plan"), step="plan")
 
 
+def pause_requested(pause_file: Path | None):
+    """The pause check of one run: true once *pause_file* exists; None when no file was named.
+
+    A file that cannot be checked (a vanished drive) counts as no pause, so a
+    broken path never stops a run the owner did not ask to stop.
+    """
+    if pause_file is None:
+        return None
+
+    def check() -> bool:
+        """True when the pause file exists now."""
+        try:
+            return pause_file.exists()
+        except OSError:
+            return False
+
+    return check
+
+
+def word_count(text: str) -> int:
+    """Words in an English source text, for the words-per-minute figure (whitespace-separated runs)."""
+    return len(str(text or "").split())
+
+
 def _item_reporter(total: int):
     """The per-string callback of one run: prints the line and reports done of *total*.
 
     One reporter covers every model of the run, so the count does not restart
-    when the next model loads.
+    when the next model loads. It also sends the English words finished so far
+    (progress field ``words``), so a screen can show words per minute.
     """
     done = 0
+    words = 0
 
     def report(item: runner.WorkItem | None, outcome: str = "", detail: str | None = None) -> None:
         """With an item: print it and count it. Without: just show the starting count."""
-        nonlocal done
+        nonlocal done, words
         locale = None
         if item is not None:
             _print_item(item, outcome, detail)
             done += 1
+            # Every finished text counts, parked or refused too: the model read and answered it.
+            words += word_count(item.request.english)
             locale = item.locale
-        _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate")
+        _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate",
+                         words=words)
 
     return report
 
 
-def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str) -> int:
-    """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend."""
+def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str,
+               should_pause=None) -> int:
+    """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend.
+
+    *should_pause* (``pause_requested``) ends the run cleanly between requests;
+    the next model is then not loaded at all, and the run reports ``run_paused``.
+    """
     project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
     reporter = _item_reporter(len(plan.items))
@@ -273,7 +320,15 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     refused_why = ""
     # Shown before the first model loads, which can take a while.
     reporter(None)
+    paused = False
+    # Texts of models never reached because of a pause, for the paused line's "left" count.
+    never_reached = 0
     for model in sorted(set(plan.models.values())):
+        # Paused (now or during an earlier model): no further model is loaded; its texts stay to do.
+        if paused or (should_pause is not None and should_pause()):
+            paused = True
+            never_reached += sum(1 for i in plan.items if i.request.model == model)
+            continue
         try:
             loaded = loading.prepare(backend, model, settings)
         except loading.NoModelLoaded as exc:
@@ -309,7 +364,8 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # first passing value of such a file now creates it; the approval and go-ahead gates
             # above were already passed, and protected projects are refused inside commit_value.
             report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
-                                    batch_size=int(settings.batch_size), create_missing=True)
+                                    batch_size=int(settings.batch_size), create_missing=True,
+                                    should_pause=should_pause)
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE
@@ -320,11 +376,22 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         _print_report(report)
         if report.stopped or report.restored:
             code = EXIT_STOPPED
-        _report_stop(report, backend)
+        # A pause is reported once, after the loop, with the counts of every model.
+        if report.stopped == runner.PAUSED:
+            paused = True
+        else:
+            _report_stop(report, backend)
         for name, count in report.counts().items():
             totals[name] = totals.get(name, 0) + count
         refused_why = refused_why or next((str(detail or "") for _item, outcome, detail in report.outcomes
                                            if outcome == runner.REFUSED), "")
+    if paused:
+        # A pause is the owner's own stop, not a failure, but the run did not finish: exit 1 and say
+        # how far it got, so the screen shows Resume and a console reader knows to run it again.
+        left = totals.get(runner.NOT_SENT, 0) + never_reached
+        _say(t("engine.run.paused", written=totals.get(runner.WRITTEN, 0), left=left))
+        causes.report("run_paused", written=totals.get(runner.WRITTEN, 0), left=left)
+        return EXIT_STOPPED
     _report_nothing_written(totals, refused_why)
     return code
 
@@ -378,7 +445,8 @@ def _print_report(report: runner.RunReport) -> None:
     counts = report.counts()
     _say(t("engine.run.done", written=counts.get(runner.WRITTEN, 0), parked=counts.get(runner.PARKED, 0),
            refused=counts.get(runner.REFUSED, 0), not_sent=counts.get(runner.NOT_SENT, 0)))
-    if report.stopped:
+    # A pause gets its own line after every model (run_models), so it is not called a stop here.
+    if report.stopped and report.stopped != runner.PAUSED:
         _say(t("engine.run.stopped", reason=report.stopped))
     for line in report.restored:
         _say(t("engine.run.restored", line=line))

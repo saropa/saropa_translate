@@ -13,8 +13,9 @@
  *   c.every(node, 1000, fn)   // repeats while node stays in the page
  *
  * Tones are "ok", "warn", "bad", "info" and "muted". A state is always shown as
- * text or a mark as well as a color. No component shows a time estimate or the
- * time remaining: only counts, shares and time elapsed.
+ * text or a mark as well as a color. These job components show counts, shares and
+ * time elapsed only; the expected end of a running translation is the editor run
+ * bar's (style guide 6.2), measured there from the run's own speed.
  *
  * The webview policy blocks style attributes, so bar widths are set through the
  * style object (CSSOM), which the policy allows.

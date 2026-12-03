@@ -64,8 +64,8 @@ class BackendBuilderTests(unittest.TestCase):
         """``translate run`` reaches run_models with a real backend instead of crashing."""
         seen = {}
 
-        def fake_run_models(plan, settings, backend, run_id):
-            """Capture the backend; the run itself is not performed."""
+        def fake_run_models(plan, settings, backend, run_id, should_pause=None):
+            """Capture the backend; the run itself is not performed (should_pause: the --pause-file check)."""
             seen["backend"] = backend
             return 0
 

@@ -30,6 +30,8 @@ export interface ProgressEvent {
   total?: number;
   /** The item being worked on (for example a language code), so the user sees it is alive. */
   item?: string;
+  /** English words of the finished units (translation runs only), for the words-per-minute figure. */
+  words?: number;
 }
 
 /** A finite count of zero or more, else undefined (a bad number must not reach a bar). */
@@ -85,6 +87,11 @@ export function parseProgressLine(line: string): ProgressEvent | null {
   }
   if (item !== undefined) {
     event.item = item;
+  }
+  // Additive field: only a command that counts words sends it; a bad value is dropped like a bad count.
+  const words = count(d.words);
+  if (words !== undefined) {
+    event.words = words;
   }
   return event;
 }

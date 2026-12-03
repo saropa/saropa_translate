@@ -4,7 +4,7 @@
  *
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
  *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, empty, stateView, confirmBar,
- *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, refreshTimes, tp,
+ *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
  *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
  *
  * Rules every helper keeps:
@@ -288,19 +288,56 @@
     start.querySelectorAll(".rel-time").forEach(paintTime);
   }
 
-  /** Time elapsed as m:ss or h:mm:ss; this is how long it has run, never how long is left. */
+  /** Time elapsed as m:ss or h:mm:ss, from fromIso to toIso (or now). */
   function elapsed(fromIso, toIso) {
     const from = parseTime(fromIso);
     if (from === null) {
       return null;
     }
     const to = parseTime(toIso);
-    const total = Math.max(0, Math.floor(((to === null ? now() : to) - from) / 1000));
+    return duration((to === null ? now() : to) - from);
+  }
+
+  /** A length of time in milliseconds as m:ss or h:mm:ss (a negative or bad value reads 0:00). */
+  function duration(ms) {
+    const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
     const two = function (n) { return (n < 10 ? "0" : "") + n; };
     return h > 0 ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s);
+  }
+
+  /**
+   * Working time of a run in milliseconds: the earlier parts of a resumed run (priorMs) plus this part,
+   * up to its end or nowMs. Paused time never counts. Null when the run has no start.
+   */
+  function runWorkMs(run, nowMs) {
+    const from = run ? parseTime(run.startedAt) : null;
+    if (from === null) {
+      return null;
+    }
+    const to = run.phase === "running" ? null : parseTime(run.endedAt);
+    return (Number(run.priorMs) || 0) + Math.max(0, (to === null ? (nowMs === undefined ? now() : nowMs) : to) - from);
+  }
+
+  /**
+   * The speed and expected end of a running run, from the run service's measured speed only (run.speed:
+   * texts and words over working time, absent until there is enough to go on). Returns null while there
+   * is nothing measured yet, so the screen never shows a guess. wpm is null when the run counts no words;
+   * endMs is null when the total is unknown. The owner asked for both figures on a running translation.
+   */
+  function runPace(run, nowMs) {
+    const speed = run && run.phase === "running" ? run.speed : null;
+    if (!speed || !(speed.texts > 0) || !(speed.ms > 0)) {
+      return null;
+    }
+    const wpm = run.words !== undefined && run.words !== null && speed.words > 0
+      ? Math.round(speed.words / (speed.ms / 60000)) : null;
+    const known = run.total !== undefined && run.total !== null && Number(run.total) > 0;
+    const left = known ? Math.max(0, Number(run.total) - Number(run.done || 0)) : null;
+    const endMs = left === null ? null : (nowMs === undefined ? now() : nowMs) + left * (speed.ms / speed.texts);
+    return { wpm: wpm, endMs: endMs };
   }
 
   // ---------------------------------------------------------------- icons and buttons
@@ -1918,7 +1955,7 @@
     fixButton: fixButton, tokenClick: tokenClick, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
-    refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,
+    refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now
   };
 })(typeof window !== "undefined" ? window : globalThis);

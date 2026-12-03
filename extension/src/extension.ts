@@ -199,6 +199,13 @@ class Extension {
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       onChange: (section, run) => this.runChanged(section, run),
       disabled: () => fixtures !== null, newId,
+      // A paused translation run is kept in global state, so Resume works after an editor restart; it is
+      // offered only in the project it belongs to.
+      kept: {
+        get: (key) => context.globalState.get<unknown>(`runService.${key}`),
+        set: (key, value) => void context.globalState.update(`runService.${key}`, value),
+      },
+      project: () => this.projectFolder(),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });

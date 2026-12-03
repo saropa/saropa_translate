@@ -852,7 +852,9 @@ async function translate(ctx: TabContext, data: Extract<Pending, { kind: "transl
     // Missing texts only: without a level the run also redoes failed and outdated ones the question never counted.
     args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, writesProject: true, log: "always" });
   endBusy(mem, "detail");
-  mem.detailNote = out.ok ? { code: "translated", number: data.number }
+  // A paused run is shown by the screen's paused bar with Resume; a "failed" note here would call the
+  // owner's own pause a failure, so the card gets no note for it.
+  mem.detailNote = out.reason === "paused" ? null : out.ok ? { code: "translated", number: data.number }
     : { code: "failed", text: out.message || out.summary, number: data.number };
   ctx.refresh();
 }
