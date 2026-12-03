@@ -778,6 +778,18 @@ describe("approval line (one click each way)", () => {
     return node.querySelectorAll("button")[0] as FakeElement;
   }
 
+  // Owner bug report: Start Ollama acts in the card that shows the cause; like Allow Changes, only a person's click sends it.
+  it("a cause's in-place fix (Start Ollama) sends its token as a confirm on a real click only", () => {
+    const { kit } = load();
+    const sent: string[] = [];
+    const button = kit.fixButton({ label: "Start Ollama", token: "s1" }, { confirm: (tk: string) => sent.push(tk) }) as FakeElement;
+    assert.equal(button.textContent, "Start Ollama");
+    button.fire("click", { isTrusted: false } as never);
+    assert.deepEqual(sent, []);
+    button.fire("click");
+    assert.deepEqual(sent, ["s1"]);
+  });
+
   it("Allow Changes sends its token on a real click; a scripted click (isTrusted false) sends nothing", () => {
     const { kit } = load();
     const sent: string[] = [];

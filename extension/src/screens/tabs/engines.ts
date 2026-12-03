@@ -28,6 +28,7 @@ import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
+import { startOllama } from "../ollamaStart";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "./enginesBlobs";
@@ -925,11 +926,17 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
   delete ctx.memory[DEFAULT_CHANGE];
   switch (p.kind) {
     case "ollama": {
-      const labels = { install: t("Installing Ollama"), update: t("Updating Ollama"), start: t("Starting Ollama") };
+      // The start is the one shared handler every screen's Start Ollama button runs (ollamaStart.ts), so the
+      // command, its label and the check after it cannot drift apart between here and the in-place buttons.
+      if (p.step === "start") {
+        await startOllama(ctx);
+        return;
+      }
+      const labels = { install: t("Installing Ollama"), update: t("Updating Ollama") };
       const outcome = await ctx.run({ label: labels[p.step], script: "translate", args: ["engines", "ollama", p.step, "--format", "jsonl"],
         ownerGo: true, log: "always" });
-      // Re-check runs by itself after an update finishes (owner ruling); a start or install is seen by the status.
-      if (outcome.ok && p.step !== "start") {
+      // Re-check runs by itself after an update finishes (owner ruling); an install is seen by the status.
+      if (outcome.ok) {
         await recheck(ctx);
       } else {
         ctx.requestCheck("engines", `ollama ${p.step}`);

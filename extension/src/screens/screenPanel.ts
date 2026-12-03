@@ -23,6 +23,7 @@ import { CheckKind, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
+import { StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { Frame, FromScreen, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunService } from "./runService";
@@ -338,28 +339,31 @@ export class ScreenHost {
         return;
       case "confirm": {
         const controller = this.controller(m.tab);
-        // A tab without confirm() acts on nothing: the click only redraws (the bar goes away).
-        if (!controller.confirm) {
-          this.sendTab(m.tab);
-          return;
-        }
         // The open confirm bar's id first. It was issued by this host for this tab and is used once.
-        const request = this.confirms.take(m.tab, m.confirmId);
-        if (request) {
+        // A tab without confirm() has no bars of its own, so nothing of its own is taken.
+        const request = controller.confirm ? this.confirms.take(m.tab, m.confirmId) : null;
+        if (request && controller.confirm) {
           this.sendTab(m.tab);
           await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data, request.anchor ?? null));
           return;
         }
         // Else a one-click button's standing token (OneClickStore), also issued here for this tab.
+        // Fix (owner bug report): Start Ollama is offered by the host on every tab's cause cards and run
+        // bar, so its token is redeemed here even on a tab whose controller has no confirm() of its own.
         const one = this.oneClicks.take(m.tab, m.confirmId);
-        if (one?.kind === "act") {
+        if (one?.kind === "act" && (controller.confirm || isStartOllama(one.data))) {
           // This redraw already shows the action as busy (its token is spent), so a second click on
           // the same button cannot start it again while it runs.
           this.sendTab(m.tab);
           try {
-            // The one-click button's own card (anchor op "oneClick", args the button's key) shows the
-            // run bar of its action, so Allow Changes or a row's switch reports beside itself.
-            await controller.confirm(m.confirmId, this.ctx(m.tab, true, one.data, this.anchorOf(m.tab, "oneClick", one.key)));
+            if (isStartOllama(one.data)) {
+              // One handler for every screen: the start runs here, not in each tab's controller.
+              await this.startOllamaFrom(m.tab, one.data);
+            } else {
+              // The one-click button's own card (anchor op "oneClick", args the button's key) shows the
+              // run bar of its action, so Allow Changes or a row's switch reports beside itself.
+              await controller.confirm!(m.confirmId, this.ctx(m.tab, true, one.data, this.anchorOf(m.tab, "oneClick", one.key)));
+            }
           } finally {
             // Retired even when the action threw, so the button never stays busy for good.
             this.oneClicks.settle(m.tab, one.key, m.confirmId);
@@ -432,9 +436,32 @@ export class ScreenHost {
     if (!run?.fix) {
       return run;
     }
-    const fix = screenFix(run.fix, { project: this.deps.project(), ref: (file, line) => this.refs.issue(file, line) });
+    // A fix that acts in place (Start Ollama) gets a one-click token of the run's own tab, for the card the
+    // run bar sits in, so the start's progress and result replace the failure in that same card.
+    const fix = screenFix(run.fix, { project: this.deps.project(), ref: (file, line) => this.refs.issue(file, line),
+      oneClick: (key, data) => this.oneClicks.standing(run.tab, key, data), check: (kind) => this.deps.scheduler.get(kind) },
+    run.anchor ?? null);
     const { fix: _path, ...rest } = run;
     return fix ? { ...rest, fix } : rest;
+  }
+
+  /**
+   * Start Ollama from a Start Ollama button on any tab (owner bug report: fix it at the spot, never send
+   * the person to Setup > Engines). The click is a redeemed one-click token, so the context is a click
+   * and the go-ahead reaches this one child. A start that never ran says why in the clicked card; a start
+   * that worked rechecks the tab, so a check card that failed because Ollama was down clears itself.
+   */
+  private async startOllamaFrom(tab: TabId, data: StartOllamaData): Promise<void> {
+    const outcome = await startOllama(this.ctx(tab, true, data, data.anchor));
+    // A start that was refused before anything ran (fixture mode, no tool files) has no run bar of its own;
+    // a busy screen keeps its running bar, which report() leaves in place.
+    if (outcome.reason === "disabled" || outcome.reason === "no_tool" || outcome.reason === "busy") {
+      this.deps.runs.report(tab, this.deps.t("Starting Ollama"), outcome.summary, data.anchor);
+      return;
+    }
+    if (outcome.ok) {
+      this.forceChecks(tab);
+    }
   }
 
   /** One tab's count and, when its controller gives one, the count's status level. */

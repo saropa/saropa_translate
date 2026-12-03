@@ -126,8 +126,13 @@
         el("span", { class: "translate-grow", text: t("translate.engine.item." + item.id, { model: item.model || "" }) })
       ]);
     });
-    // Every line is fixed on the same tab, so there is one button; a running check has nothing to fix.
-    const fixable = engine.items.some(function (item) { return item.level !== "checking"; });
+    // Fix (owner bug report): a stopped engine is started here (engine.start, a one-click token), not on
+    // Setup > Engines. Open Engines stays only for the lines Start Ollama cannot clear.
+    const start = engine.start ? kit.fixButton(engine.start, ctx) : null;
+    // Every other line is fixed on the same tab, so there is one button; a running check has nothing to fix.
+    const fixable = engine.items.some(function (item) {
+      return item.level !== "checking" && !(start && item.id === "not_running");
+    });
     // With no model chosen the button says that is what it is for (a fresh setup's first step);
     // the model is chosen on Setup > Engines either way.
     const choose = engine.items.some(function (item) { return item.id === "no_model"; });
@@ -135,8 +140,11 @@
     const body = [
       ready ? null : el("p", { text: t(choose ? "translate.engine.choose_why" : "translate.engine.not_ready") }),
       lines.length ? el("ul", { class: "translate-checks" }, lines) : null,
-      fixable ? el("div", { class: "kit-actions" }, kit.button({ label: t(choose ? "translate.engine.choose" : "translate.engine.open"),
-        icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false })) : null,
+      start || fixable ? el("div", { class: "kit-actions" }, [start,
+        fixable ? kit.button({ label: t(choose ? "translate.engine.choose" : "translate.engine.open"),
+          icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false }) : null]) : null,
+      // Start Ollama's progress and result show here, in the card that offered it (anchor "engine").
+      kit.runSlot("engine"),
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       memory,
       engine.better ? el("div", { class: "translate-better" }, [
@@ -487,7 +495,9 @@
     // The run's cause (what happened, then the fix) replaces the general retry sentence. A button that
     // another control on this tab already offers (Open Engines, Review Held Back) is not drawn twice.
     const why = r.cause || null;
+    // Start Ollama is the same act as the engine card's own Start Ollama: drawn once, in the engine card.
     const fixAction = why && why.action && !(why.action.tab === "engines" && state.engine.items.length)
+      && !(why.action.token && state.engine.start)
       && !(why.action.tab === "review" && held) ? why.action : null;
     const whyButton = kit.fixButton(fixAction, ctx);
     const retryHint = !causes.length && !why && (r.phase === "stopped" || r.phase === "failed")

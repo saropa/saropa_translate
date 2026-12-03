@@ -17,7 +17,7 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | Code | Trigger | Message | Fix | Button |
 |---|---|---|---|---|
 | `ollama_not_installed` | Server silent and no Ollama program found | Ollama is not installed on this PC. | Install it on Setup > Engines. | Open Engines |
-| `ollama_not_running` | Server does not answer | Ollama is not running. | Start it on Setup > Engines. | Open Engines |
+| `ollama_not_running` | Server does not answer | Ollama is not running. | Start Ollama. | Start Ollama (starts it in place; Open Engines on a PC with no start command) |
 | `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engines |
 | `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engines |
 | `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engines. | Open Engines |

@@ -1501,11 +1501,29 @@
    */
   function fixButton(action, ctx) {
     if (!action) { return null; }
+    // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
+    // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
+    if (action.token) {
+      return button({ label: action.label, onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
+    }
     return button({ label: action.label, busyOnClick: false, onClick: function () {
       if (action.ref) { ctx.openRef(action.ref); return; }
       if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
       ctx.command(action.command);
     } });
+  }
+
+  /**
+   * Send a fix button's one-click token, only for a person's click (event.isTrusted), the same rule as the
+   * approval switch: a click a script makes sends nothing and the button's busy look is taken off again.
+   * send(token) is the tab's confirm (ctx.confirm) or, for the run bar, the frame's own sender.
+   */
+  function tokenClick(event, token, send) {
+    if (event && event.isTrusted === false) {
+      if (event.currentTarget) { setBusy(event.currentTarget, false); }
+      return;
+    }
+    send(token);
   }
 
   /**
@@ -1897,7 +1915,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
-    fixButton: fixButton, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,

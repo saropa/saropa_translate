@@ -360,6 +360,37 @@ describe("translate tab view model", () => {
     assert.equal(r.state().confirm, null);
   });
 
+  // Owner bug report: a run blocked by a stopped Ollama is fixed on this tab, and the blocked state clears itself.
+  it("Ollama not running: Start Ollama in the engine card starts it here, and the failure clears once it answers", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    const run = r.spawn.last;
+    assert.ok(run.args.includes("run"));
+    // The run finds Ollama stopped; the check after it says so too.
+    r.current.engines = engines({ running: false });
+    run.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    const blocked = r.state();
+    assert.equal(blocked.result?.cause?.line, "Ollama is not running.");
+    assert.deepEqual(blocked.engine.items.map((i) => i.id), ["not_running"]);
+    // The engine card's line has its fix in the card: a one-click Start Ollama, not a link to Setup > Engines.
+    const start = blocked.engine.start!;
+    assert.equal(start.label, "Start Ollama");
+    assert.ok(start.token);
+    await r.message({ type: "confirm", tab: "translate", confirmId: start.token });
+    assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "ollama", "start", "--format", "jsonl"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "a person's click hands on the go-ahead");
+    // Ollama answers: the checklist line, its button and the failed run's card all go by themselves.
+    r.current.engines = engines();
+    r.spawn.last.child.out('{"summary":"Ollama was started."}').close(0);
+    await flush(30);
+    const cleared = r.state();
+    assert.deepEqual(cleared.engine.items, []);
+    assert.equal(cleared.engine.start, undefined);
+    assert.equal(cleared.result, null);
+  });
+
   it("names a better model when the default is old", async () => {
     const r = await rig({ engines: engines({}, true, "old") });
     assert.equal(r.state().engine.level, "attention");

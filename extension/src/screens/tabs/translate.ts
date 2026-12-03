@@ -26,8 +26,9 @@ import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
-import { CauseCard, CauseText, causeCard, outcomeCard } from "../../causes";
+import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } from "../../causes";
 import { Cause, Refusal, appsPart } from "../../progressLine";
+import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
 import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
@@ -36,6 +37,9 @@ import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, 
 
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
+
+/** The engine card's run slot (data-anchor): Start Ollama's progress and result show in that card. */
+export const ENGINE_ANCHOR = "engine";
 
 /** A model as the screen states it (owner ruling: version, tag, size, installed build and date). */
 export interface ModelView {
@@ -136,7 +140,12 @@ export interface TranslateState {
   approvalSwitch: ApprovalSwitch | null;
   engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null;
     /** Models of the next run that cannot load right now for lack of graphics memory; a warning, not a block. */
-    memory?: CauseView[] };
+    memory?: CauseView[];
+    /**
+     * Start Ollama in this card (a one-click token) beside "The engine is not running", so that line has its
+     * fix where it is shown (UI style guide 7.11). Absent when Ollama runs or this PC has no start command.
+     */
+    start?: ScreenFix };
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
@@ -487,7 +496,24 @@ function currentResult(ctx: TabContext, result: ResultView | null): ResultView |
 function engineView(ctx: TabContext, rows: LanguageRow[], result: ResultView | null): TranslateState["engine"] {
   const engine = engineReadiness(ctx, rows);
   const memory = memoryWarnings(ctx, engine, selection(rows).texts, result);
-  return memory.length ? { ...engine, level: "attention", memory } : engine;
+  // Fix (owner bug report): "The engine is not running" offered only Open Engines, so starting Ollama meant
+  // leaving the tab. Its Start Ollama now acts in this card (anchor ENGINE_ANCHOR shows the start's progress).
+  const start = engine.items.some((i) => i.id === "not_running")
+    ? screenFix({ label: ctx.t("Start Ollama"), op: START_OLLAMA_OP }, ctx, ENGINE_ANCHOR) : undefined;
+  const withStart = start ? { ...engine, start } : engine;
+  return memory.length ? { ...withStart, level: "attention", memory } : withStart;
+}
+
+/**
+ * The run's result card is dropped once Ollama answers again, when "Ollama is not running" was why it
+ * failed: the blocked state clears itself after Start Ollama, with no dismiss needed. Only an engine
+ * check newer than the run's end counts (ollamaUpSince).
+ */
+function dropClearedOllamaFailure(ctx: TabContext): void {
+  const ended = ctx.memory.ended as Ended | undefined;
+  if (ended?.cause?.code === "ollama_not_running" && ollamaUpSince(ctx.check("engines"), ended.enginesAt)) {
+    delete ctx.memory.ended;
+  }
 }
 
 /** The result card of the last run of this tab; counted from the first check made after it. */
@@ -610,6 +636,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
+  dropClearedOllamaFailure(ctx);
   const result = currentResult(ctx, resultView(ctx, rows));
   return {
     status, unavailable,

@@ -54,10 +54,12 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
 - A language marked Broken texts no longer shows bare counts with nothing saying which texts, why, or what to do; each kind of problem on Problems now says what to do.
 - A language found on disk but not in the project's languages has its Add to Project Languages button on its row.
+- When Ollama is not running, every card and run bar that says so now has a Start Ollama button that starts it right there, with its progress in the same card; the "not running" line clears by itself once Ollama answers, and a language row no longer shows the same failure twice.
 
 ### Internal
 
 - The project check takes `--rows-locale` and reports `languages[].reasons` (project-check.v1).
+- One shared Start Ollama handler (`extension/src/screens/ollamaStart.ts`) serves the Engines tab and every in-place button; `engines pull`, `trial` and `remove` now report the `ollama_not_running` cause so the page can offer it.
 
 ---
 

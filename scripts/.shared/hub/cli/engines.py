@@ -83,6 +83,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
+from hub import causes
 from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, trash, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
@@ -275,6 +276,10 @@ def _failure(args, exc: Exception, otherwise: str) -> None:
 
     # A timeout means the server answered slowly, not that it is stopped: keep the detail then.
     down = isinstance(exc, OllamaUnavailable) and not exc.timeout
+    if down:
+        # Fix (owner bug report): only the summary sentence reached the page, so its card had no button and
+        # sent the person to Setup > Engines. The cause code lets the page offer Start Ollama in place.
+        causes.report_handled(exc)
     _stopped(args, t("engines.ollama_down") if down else otherwise)
 
 

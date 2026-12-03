@@ -54,6 +54,26 @@ describe("failure causes: words and fixes", () => {
     assert.equal(bad("no_such_file.json").action, undefined);
   });
 
+  // Owner bug report: "Ollama is not running" sent the person to Setup > Engines; it now starts Ollama in place.
+  it("Ollama not running offers Start Ollama in place, else Open Engines", () => {
+    const cause: Cause = { code: "ollama_not_running", facts: {} };
+    const issued: { key: string; data: unknown }[] = [];
+    const oneClick = (key: string, data: unknown) => { issued.push({ key, data }); return "tok"; };
+    const startable = { kind: "engines" as const, at: "a", ok: true, lastGood: null,
+      data: { cli: { ollama_commands: { start: { line: "ollama serve", argv: ["ollama", "serve"] } } } } };
+    // Never a place to go in the sentence: the button beside it is the act.
+    assert.doesNotMatch(causeText(t, cause).fix, /Setup > Engines/);
+    // With the token store and a start command: a one-click token, even on the Engines tab itself.
+    const card = causeCard({ t, project: null, ref: () => "r", tab: "engines", oneClick, check: () => startable }, cause)!;
+    assert.deepEqual(card.action, { label: "Start Ollama", token: "tok" });
+    assert.deepEqual(issued, [{ key: "startOllama:", data: { kind: "startOllama", anchor: null } }]);
+    // No token store (an older host) or no start command on this PC: Open Engines instead.
+    assert.deepEqual(causeCard({ t, project: null, ref: () => "r" }, cause)!.action, { label: "Open Engines", tab: "engines" });
+    const manual = { ...startable, data: { cli: { ollama_commands: { start: { line: null, argv: [] } } } } };
+    assert.deepEqual(causeCard({ t, project: null, ref: () => "r", oneClick, check: () => manual }, cause)!.action,
+      { label: "Open Engines", tab: "engines" });
+  });
+
   it("a refused load wins, then the last known cause", () => {
     const sent: Cause[] = [{ code: "disk_full", facts: {} }, { code: "unknown", facts: {} }];
     assert.equal(pickCause(sent)?.code, "disk_full");

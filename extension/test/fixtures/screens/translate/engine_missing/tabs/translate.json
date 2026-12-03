@@ -29,7 +29,11 @@
         "model": "Qwen 3 8B"
       }
     ],
-    "better": null
+    "better": null,
+    "start": {
+      "label": "Start Ollama",
+      "token": "start-engine"
+    }
   },
   "languages": [
     {

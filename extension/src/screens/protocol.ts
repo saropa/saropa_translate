@@ -47,6 +47,22 @@ export function isSectionId(value: unknown): value is SectionId {
   return typeof value === "string" && (SECTION_IDS as readonly string[]).includes(value);
 }
 
+/**
+ * The fix button of an ended run (causes.ts Fix in the extension; ScreenFix once sent). `op` and
+ * `fallback` stay in the extension: the host turns an in-place fix into a one-click `token`.
+ */
+export interface RunFix {
+  label: string;
+  tab?: TabId;
+  command?: string;
+  file?: string;
+  line?: number;
+  ref?: string;
+  op?: string;
+  fallback?: RunFix;
+  token?: string;
+}
+
 /** The run bar's model (plan 7: the only place progress appears). */
 export interface RunState {
   id: string;
@@ -72,7 +88,7 @@ export interface RunState {
    * The button that helps with the run's cause (causes.ts). A file path in it stays in the
    * extension: the host replaces it with a token before the frame is sent.
    */
-  fix?: { label: string; tab?: TabId; command?: string; file?: string; line?: number; ref?: string };
+  fix?: RunFix;
   /** The tab's own card draws that button (RunRequest.ownFix). */
   ownFix?: boolean;
   /**

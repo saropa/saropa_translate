@@ -8,7 +8,7 @@
  *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
  *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
- *     onSwitch(tab), onRefresh(), onStop(runId), onOpenLog(runId)});
+ *     onSwitch(tab), onRefresh(), onStop(runId), onOpenLog(runId), onFix(fix), onFixToken(tab, token)});
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
  *   frame.setFrame(f)    header freshness, tab counts, run bar
@@ -284,8 +284,16 @@
 
     /** The fix button of an ended run, or null. */
     function fixNode(run) {
-      return run && run.phase !== "running" && run.fix ? kit.button({ label: run.fix.label, busyOnClick: false,
-        onClick: function () { if (o.onFix) { o.onFix(run.fix); } } }) : null;
+      if (!run || run.phase === "running" || !run.fix) { return null; }
+      // A fix that acts in place (Start Ollama, a one-click token of the run's tab) is sent only for a
+      // person's click, and waits busy until the run it starts replaces this bar.
+      if (run.fix.token) {
+        return kit.button({ label: run.fix.label, onClick: function (event) {
+          kit.tokenClick(event, run.fix.token, function (token) { if (o.onFixToken) { o.onFixToken(run.tab, token); } });
+        } });
+      }
+      return kit.button({ label: run.fix.label, busyOnClick: false,
+        onClick: function () { if (o.onFix) { o.onFix(run.fix); } } });
     }
 
     /** Draw the lone fix button in the clicked card of a run whose tab shows the result itself. */
