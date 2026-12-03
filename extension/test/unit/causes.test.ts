@@ -65,13 +65,22 @@ describe("failure causes: words and fixes", () => {
     assert.doesNotMatch(causeText(t, cause).fix, /Setup > Engines/);
     // With the token store and a start command: a one-click token, even on the Engines tab itself.
     const card = causeCard({ t, project: null, ref: () => "r", tab: "engines", oneClick, check: () => startable }, cause)!;
-    assert.deepEqual(card.action, { label: "Start Ollama", token: "tok" });
-    assert.deepEqual(issued, [{ key: "startOllama:", data: { kind: "startOllama", anchor: null } }]);
+    // The card's button names the run slot drawn under it, so the start reports there and not in the header.
+    assert.deepEqual(card.action, { label: "Start Ollama", token: "tok", slot: "cause" });
+    assert.deepEqual(issued, [{ key: "startOllama:cause", data: { kind: "startOllama", anchor: "cause" } }]);
+    // No start command, on the Engines tab: no button, so the sentence points at that tab's Ollama step.
+    assert.match(causeText(t, cause, "engines").fix, /Ollama step on this tab/);
     // No token store (an older host) or no start command on this PC: Open Engines instead.
     assert.deepEqual(causeCard({ t, project: null, ref: () => "r" }, cause)!.action, { label: "Open Engines", tab: "engines" });
     const manual = { ...startable, data: { cli: { ollama_commands: { start: { line: null, argv: [] } } } } };
     assert.deepEqual(causeCard({ t, project: null, ref: () => "r", oneClick, check: () => manual }, cause)!.action,
       { label: "Open Engines", tab: "engines" });
+  });
+
+  it("an unanswered start has its own words and the same in-place button", () => {
+    const text = causeText(t, { code: "ollama_no_answer", facts: {} });
+    assert.equal(text.line, "Ollama was started but did not answer.");
+    assert.equal(text.action?.op, "startOllama");
   });
 
   it("a refused load wins, then the last known cause", () => {

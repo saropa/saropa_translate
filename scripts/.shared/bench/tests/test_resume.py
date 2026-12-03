@@ -19,6 +19,7 @@ import re  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 import urllib.error  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from bench import report, resume, runner, testset  # noqa: E402
 from bench.adapters import INDEX_TAG, resolve  # noqa: E402
@@ -272,6 +273,18 @@ class HttpErrorTest(unittest.TestCase):
             code = bench_run.execute(plan, meta, out, client, lambda wait_s: contextlib.nullcontext(),
                                      _bench_env.FakeSampler, None, 0.0)
         return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_a_stopped_server_is_named_for_the_screens(self):
+        """The cause line lets the page offer Start Ollama and then Run Again."""
+
+        class Stopped(_bench_env.FakeClient):
+            def version(self):
+                raise OllamaUnavailable("gone")
+
+        with mock.patch.object(bench_run.causes, "report_handled") as report:
+            code, _out, _err = self._execute(Stopped(), _plan(), _folder())
+        self.assertEqual(code, 3)
+        self.assertIsInstance(report.call_args.args[0], OllamaUnavailable)
 
     def test_tags_and_ps_stop_cleanly(self):
         """Exit 3 with the reason and the resume hint."""

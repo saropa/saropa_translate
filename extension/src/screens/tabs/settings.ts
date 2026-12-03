@@ -1993,7 +1993,8 @@ async function applyFix(ctx: TabContext, id: string): Promise<void> {
   ctx.refresh();
   try {
     const outcome = await ctx.run({ label: ctx.t("Applying the fix"), script: "translate", args: fixArgs(id, item.preview.join(" ")),
-      ownerGo: NEEDS_GO.has(item.fix_kind || ""), log: "always", resultInTab: true });
+      // A setup fix reports its own outcome and the card offers the fix again after the re-check.
+      ownerGo: NEEDS_GO.has(item.fix_kind || ""), repeat: "never", log: "always", resultInTab: true });
     memory.fixResult = fixOutcome(ctx, item, outcome);
   } catch (err) {
     // A run that throws still ends in the row, with the error's first line; the rest is logged.

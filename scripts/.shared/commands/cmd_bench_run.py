@@ -43,6 +43,7 @@ sys.path.insert(0, str(SHARED))
 
 from bench import admission, gates, locales, paths, resume, runner, server_settings, testset  # noqa: E402
 from bench.adapters import base, resolve  # noqa: E402
+from hub import causes  # noqa: E402
 from hub.cli._common import progress  # noqa: E402
 from hub.l10n import t  # noqa: E402
 
@@ -182,6 +183,8 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
         sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")
         return 2
     except (GpuBusy, OllamaUnavailable, OllamaError, OllamaTimeout, runner.RunAborted) as exc:
+        # A known cause (server down, model missing) also goes to the screen, so it can offer the fix and Run Again.
+        causes.report_handled(exc)
         sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n{resume_hint}\n")
         return 3
     except KeyboardInterrupt:

@@ -22,8 +22,6 @@ from .tools import WINGET, command_text
 
 # winget answers a query quickly; the cap keeps a hung source from blocking the check.
 QUERY_TIMEOUT_S = 60
-# Windows creation flags for a started server: no console, own process group.
-_DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (Windows)
 
 
 class SubprocessRunner:
@@ -48,20 +46,14 @@ class SubprocessRunner:
         the refusal has to sit where the process would start.
         """
         _refuse_in_agent_session()
+        from hub.engines import detach  # noqa: PLC0415 - only a clicked start starts a process
         from hub.pc_profile import active_store  # noqa: PLC0415 - registry read only when a start is clicked
 
         # Fix: the started server inherited this process's environment, which can carry a stale OLLAMA_MODELS from
         # the editor that launched the hub (an old folder). The saved OLLAMA_* values are put in, so Ollama starts on
         # the folder the owner set, never the old one (which it would otherwise recreate and write to).
-        kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                        "stderr": subprocess.DEVNULL, "close_fds": True, "env": active_store.live_ollama_env()}
-        # Windows: no console window and no tie to this console's Ctrl+C.
-        if sys.platform == "win32":
-            kwargs["creationflags"] = _DETACHED
-        else:
-            # POSIX: a new session, so closing the terminal does not stop it.
-            kwargs["start_new_session"] = True
-        subprocess.Popen(argv, **kwargs)  # noqa: S603 - argv built by hub.setup.tools
+        # ``detach`` keeps the server out of this run's process tree, so Stop never ends it.
+        detach.start(argv, active_store.live_ollama_env())
 
 
 # taskkill and tasklist are short: a hung one must not hold the click.

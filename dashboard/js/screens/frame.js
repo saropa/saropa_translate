@@ -158,6 +158,10 @@
 
     const body = el("main", { class: "screen-body" });
     const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
+    // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
+    // "toggle" does not bubble, so it is caught on the way down.
+    screen.addEventListener("toggle", function () { hideTwin(current && current.run); }, true);
+    screen.addEventListener("click", function () { hideTwin(current && current.run); });
     container.replaceChildren(screen);
 
     // ------------------------------------------------------------ tabs
@@ -234,6 +238,8 @@
         tab.panel.hidden = !on;
       });
       if (o.onActivate) { o.onActivate(id, Boolean(byUser) && changed); }
+      // A tab switch shows or hides the card's own copy of the run bar's button.
+      hideTwin(current && current.run);
       // The button speaks for the shown tab only, so a tab switch decides it again.
       syncWarnings();
     }
@@ -341,12 +347,39 @@
       // A fix that acts in place (Start Ollama, a one-click token of the run's tab) is sent only for a
       // person's click, and waits busy until the run it starts replaces this bar.
       if (run.fix.token) {
-        return kit.button({ label: run.fix.label, onClick: function (event) {
-          kit.tokenClick(event, run.fix.token, function (token) { if (o.onFixToken) { o.onFixToken(run.tab, token); } });
-        } });
+        // The kit's one token button, so its click gate and its note are the same as on a card.
+        return kit.fixButton(run.fix, { confirm: function (token) { if (o.onFixToken) { o.onFixToken(run.tab, token); } } });
       }
       return kit.button({ label: run.fix.label, busyOnClick: false,
         onClick: function () { if (o.onFix) { o.onFix(run.fix); } } });
+    }
+
+    /**
+     * True when child is folded away inside node: the body of a closed section (its heading stays in view).
+     * A collapsed list group hides its body with the hidden attribute, which the walk already sees.
+     */
+    function folded(node, child) {
+      const tag = function (n) { return String((n && n.tagName) || "").toLowerCase(); };
+      return tag(node) === "details" && !node.hasAttribute("open") && tag(child) !== "summary";
+    }
+
+    /**
+     * One in-place button per card. Fix: after a Start Ollama failed, the run bar drew Start Ollama under
+     * the row's own Start Ollama. The two share one token, so the bar's copy steps aside.
+     */
+    function hideTwin(run) {
+      const token = run && run.fix ? run.fix.token : null;
+      const panel = token && tabs[run.tab] ? tabs[run.tab].panel : null;
+      const twin = Boolean(panel) && Array.prototype.slice.call(panel.querySelectorAll("button")).some(function (b) {
+        if (b.dataset.token !== token) { return false; }
+        // A copy inside the run bar itself is the bar's own, not the card's. A copy that is not on screen
+        // (hidden, or on a tab that is not shown) is no twin: the bar must not drop the only visible fix.
+        for (let at = b, child = null; at; child = at, at = at.parentNode) {
+          if (at === runBox || at === lone || at.hidden || folded(at, child)) { return false; }
+        }
+        return true;
+      });
+      runFix.hidden = !runFix.children.length || twin;
     }
 
     /** Draw the lone fix button in the clicked card of a run whose tab shows the result itself. */
@@ -387,6 +420,8 @@
       } else if (pausedBox.parentNode !== screen) {
         screen.insertBefore(pausedBox, body);
       }
+      // A redraw of the tab may have added or removed the card's own copy of the bar's button.
+      hideTwin(run);
     }
 
     /** The Pause button of a running translation run: shown only for one, "Pausing..." once asked. */
@@ -507,7 +542,7 @@
       paintPause(run);
       const fix = fixNode(run);
       runFix.replaceChildren.apply(runFix, fix ? [fix] : []);
-      runFix.hidden = !fix;
+      hideTwin(run);
       runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
       if (running) { startRunTimer(); } else { stopRunTimer(); }

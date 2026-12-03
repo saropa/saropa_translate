@@ -18,6 +18,7 @@
  */
 import * as nodePath from "path";
 
+import { ollamaBlocked, ollamaUpSince } from "../ollamaStart";
 import { StatusLevel } from "../status";
 import { TabContext } from "../tab";
 import { currentOllamaFolder } from "./settings";
@@ -169,7 +170,7 @@ export interface BlobsView {
    * The last action's result or failure, with its log token; null before any. `fixed` is true for a refusal whose own
    * sentence already says what to do and where (Undo Move), so the screen adds no generic "run it again" line.
    */
-  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean } | null;
+  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean; blockedAt?: string } | null;
   /** Undo Move for the last move: its button (armed after the first click), or null when no move is remembered. */
   undo: BlobsButton | null;
   result: null | {
@@ -250,7 +251,7 @@ interface Memory {
   /** The Ollama model folder setting when the saved scan was made (null: not known then); only set when restored. */
   savedFolder: string | null;
   ask: Ask | null;
-  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean } | null;
+  outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean; blockedAt?: string } | null;
   use: { folder: string; steps: string[]; command: string } | null;
   /**
    * The last Move that can be sent back (the two folders the tool reported), or null. Held only here and replaced by
@@ -427,7 +428,7 @@ export function blobsView(ctx: TabContext): BlobsView {
   // Undo Move is part of the card whether or not a scan is held: a Move drops the scan (its list is out of date), but
   // the move can still be sent back, so the button and its confirming state cannot depend on the scan.
   const undo = undoButton(ctx, m);
-  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: m.outcome, use: m.use, undo, restored: m.restored };
+  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: shownOutcome(ctx, m.outcome), use: m.use, undo, restored: m.restored };
   if (!m.scan) {
     return { ...base, summary: { state: "unscanned" as const, size: null, age: null, old: false }, result: null,
       ask: m.ask?.what === "undo" && m.undo ? { say: null, path: null } : null, level: m.outcome && !m.outcome.ok ? "attention" : "ok" };
@@ -723,11 +724,27 @@ function argsFor(ask: Ask): string[] {
     : ["engines", "blobs", "--move", ask.dest || "", ...tail, "--format", "json"];
 }
 
+/**
+ * The part's result line as the screen gets it. A removal blocked by a stopped Ollama is worded on every
+ * draw: once Ollama answers, "not running" would be untrue beside Run Again.
+ */
+function shownOutcome(ctx: TabContext, stored: Memory["outcome"]): Memory["outcome"] {
+  if (!stored?.blockedAt) {
+    return stored;
+  }
+  const { blockedAt, ...line } = stored;
+  return { ...line, text: ollamaUpSince(ctx.check("engines"), blockedAt)
+    ? ctx.t("Ollama is running now. This run did not finish. Run it again.")
+    // The sentence says where the fix is by itself: another run can take the run bar and its button.
+    : ctx.t("Ollama is not running. Start Ollama from the Ollama step on this tab.") };
+}
+
 /** Record a finished run's result in the part: its own sentence, or the failure with its log. */
 function settle(ctx: TabContext, m: Memory, outcome: Awaited<ReturnType<TabContext["run"]>>): void {
   const doc = outcome.json as { summary?: unknown } | null;
   const said = typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.summary;
-  m.outcome = { text: said, ok: outcome.ok, logRef: outcome.log ? ctx.ref(outcome.log) : null };
+  m.outcome = { text: said, ok: outcome.ok, logRef: outcome.log ? ctx.ref(outcome.log) : null,
+    ...(ollamaBlocked(outcome) ? { blockedAt: outcome.endedAt ?? new Date().toISOString() } : {}) };
 }
 
 /**
@@ -744,6 +761,16 @@ function sameAsk(a: Ask, b: Ask): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
   }
   return a.what === b.what && (a.path || null) === (b.path || null) && !!a.permanent === !!b.permanent;
+}
+
+/** Run Again of a blocked model removal: show its question again. Only the armed button's click runs it. */
+export function repeatBlobs(p: BlobsPending, ctx: TabContext): void {
+  const m = mem(ctx);
+  // Never over a run under way; a model the list no longer names is refused at the click, as always.
+  if (m.phase === "idle") {
+    m.ask = p.ask;
+  }
+  ctx.refresh();
 }
 
 /** Run the change the confirming click named. Called from the controller's confirm() with ctx.clicked true. */
@@ -814,7 +841,10 @@ export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise
   const label = ask.what === "copies" ? t("Removing unfinished copies")
     : ask.what === "model" ? t("Removing {version} from this PC", { version: ask.tag })
     : ask.what === "delete" ? t("Deleting unused Ollama files") : t("Moving unused Ollama files");
-  const outcome = await ctx.run({ label, script: "translate", args: argsFor(ask), ownerGo: ask.what === "model", log: "always", resultInTab: true });
+  // A model removal needs Ollama, and its question is this card's armed button, not a confirm bar: Run Again
+  // arms it again (repeatBlobs).
+  const outcome = await ctx.run({ label, script: "translate", args: argsFor(ask), ownerGo: ask.what === "model", log: "always", resultInTab: true,
+    repeat: ask.what === "model" ? { text: "", action: "", data: p } : "never" });
   m.phase = "idle";
   settle(ctx, m, outcome);
   const refused = outcome.json as { code?: unknown; trash_reason?: unknown } | null;

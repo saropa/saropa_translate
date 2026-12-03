@@ -12,6 +12,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
+import { RunOutcome } from "../../src/screens/runService";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
 import { keepWords, parseFocus, unusedId } from "../../src/screens/tabs/problemsModel";
@@ -562,5 +563,24 @@ describe("Problems: suspicious short labels", () => {
     assert.equal(r.runs.length, 1);
     assert.deepEqual(r.runs[0].args.slice(0, 3), ["findings", "accept", "--all"]);
     assert.equal(r.state().notice!.undo, true);
+  });
+});
+
+// Run Again of a meaning check blocked by a stopped Ollama.
+describe("Problems: Run Again of a blocked meaning check", () => {
+  it("declares its confirmation, leaves no notice, and the same question starts the same run", async () => {
+    const r = rig({ dev: true, outcome: () => ({ ok: false, code: 2, summary: "Ollama is not running.",
+      cause: { code: "ollama_not_running" } as RunOutcome["cause"] }) });
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    await r.click();
+    assert.equal((r.runs[0] as { repeat?: unknown }).repeat, "confirm");
+    assert.ok(!JSON.stringify(r.state()).includes("Ollama is not running"));
+    // No repeat hook: the host asks the very confirmation that was clicked.
+    assert.equal(controller.repeat, undefined);
+    r.ctx.askConfirm(r.confirms[0]);
+    assert.equal(r.runs.length, 1);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, r.runs[0].args);
+    assert.equal(r.runs[1].ownerGo, true);
   });
 });

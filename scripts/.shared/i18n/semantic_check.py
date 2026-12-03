@@ -23,9 +23,12 @@ a model, so both need the owner's go-ahead.
 from __future__ import annotations
 
 import argparse
+import errno
+import http.client
 import json
 import math
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -117,6 +120,64 @@ def project_pairs(project, locales: set[str] | None) -> dict[str, list[tuple[tup
     return out
 
 
+# Network error numbers that mean nothing answers at the address (the Windows socket codes beside the usual ones).
+_UNREACHABLE = frozenset(getattr(errno, name) for name in
+                         ("ENETDOWN", "ENETUNREACH", "EHOSTDOWN", "EHOSTUNREACH", "EADDRNOTAVAIL", "ECONNREFUSED",
+                          "ECONNRESET", "ECONNABORTED", "EPIPE") if hasattr(errno, name))
+_UNREACHABLE_WIN = frozenset({10049, 10050, 10051, 10053, 10054, 10061, 10064, 10065})
+# The follow-up question after an unclear failure; the version request is answered at once, even mid-run.
+PING_TIMEOUT_S = 3.0
+
+
+def _transport_reason(exc: Exception) -> Exception | None:
+    """What went wrong on the way to the server, or None when *exc* is not such a failure.
+
+    An HTTP error status is a server's answer, and a file error of the project is not the network's.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return None
+    if isinstance(exc, urllib.error.URLError):
+        return exc.reason if isinstance(exc.reason, Exception) else None
+    if isinstance(exc, (ConnectionError, TimeoutError, http.client.HTTPException)):
+        return exc
+    if isinstance(exc, OSError) and (exc.errno in _UNREACHABLE or getattr(exc, "winerror", None) in _UNREACHABLE_WIN):
+        return exc
+    return None
+
+
+def _server_answers() -> bool | None:
+    """Whether the server answers its version request now: True, False, or None when it is only too slow."""
+    # Read only: it loads no model. No proxy: the address is this PC.
+    ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    try:
+        with ask(ollama_url.local_base_url() + "/api/version", timeout=PING_TIMEOUT_S):
+            return True
+    except (OSError, http.client.HTTPException) as exc:
+        reason = _transport_reason(exc)
+        # An error status, or an answer that is not HTTP: something holds the port, so nothing to start.
+        if reason is None or (isinstance(reason, http.client.HTTPException) and not isinstance(reason, ConnectionError)):
+            return True
+        return None if isinstance(reason, TimeoutError) else False
+
+
+def _report_server_down(exc: Exception) -> None:
+    """Name a stopped Ollama for the screens, so the run offers Start Ollama and then Run Again.
+
+    A refused connection settles it. Any other failure on the way (reset, closed without an answer, cut off,
+    unreachable, timed out) counts only when the server then fails to answer a version request for a reason
+    other than slowness: a busy or erroring server is never called stopped. Fix: only a refused connection
+    was named, so a server that went away mid-request left a run with no Start Ollama.
+    """
+    reason = _transport_reason(exc)
+    if reason is None:
+        return
+    if not isinstance(reason, ConnectionRefusedError) and _server_answers() is not False:
+        return
+    from hub import causes  # noqa: PLC0415 - the old target mode must not need the hub
+
+    causes.report("ollama_not_running" if causes.ollama_installed() else "ollama_not_installed")
+
+
 def run_project(args, wanted: set[str] | None) -> int:
     """``--project``: rank a hub project's translations. The caller has passed the go-ahead gate."""
     import project_mode
@@ -136,8 +197,9 @@ def run_project(args, wanted: set[str] | None) -> int:
                 resource, key = row["key"]
                 rows.append({"locale": locale, "resource": resource, "key": key, "english": row["en"],
                              "value": row["value"], "similarity": row["similarity"]})
-    except (project_mode.ProjectError, OSError, RuntimeError, ValueError) as exc:
-        # OSError covers a server that is not running (urllib's URLError).
+    except (project_mode.ProjectError, OSError, RuntimeError, ValueError, http.client.HTTPException) as exc:
+        # OSError covers a server that is not running (urllib's URLError); HTTPException an answer cut off mid-way.
+        _report_server_down(exc)
         return project_mode.fail(f"semantic_check: {exc}")
     doc = {"schema": "semantic-check.v1", "project": project.name, "model": args.model,
            "checked": checked, "rows": rows}

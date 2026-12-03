@@ -138,6 +138,7 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         upgrade_available=live.winget_upgrade_available if updates else None,
                         pull_client=live.OllamaPull(surface),
                         ollama_up=live.ollama_probe(),
+                        start_progress=_start_progress,
                         # Restart Ollama: real process control on Windows only (other platforms keep the
                         # instruction), and the helper's own files say whether a job is running.
                         process_controller=live.WindowsProcessController() if sys.platform == "win32" else None,
@@ -147,6 +148,11 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         server_start=active_store.server_start,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
+
+
+def _start_progress(done: int, total: int) -> None:
+    """One progress line per check of a started server, so the page's run bar moves."""
+    _common.progress(get_localizer().t("setup.fix.start_waiting"), done=done, total=total)
 
 
 def configure(p: argparse.ArgumentParser) -> None:

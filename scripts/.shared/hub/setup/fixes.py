@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 from hub.pc_profile import legacy_settings
@@ -183,7 +184,7 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
     if kind == START_OLLAMA:
         if ctx.command_runner is None:
             raise RuntimeError("no command runner")
-        ctx.command_runner.spawn(list(args["argv"]))
+        _start_ollama(args, ctx)
         return
     # Quit Ollama (exact program names only) and start it again; refuses while a job runs.
     if kind == RESTART_OLLAMA:
@@ -195,6 +196,32 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
         legacy_settings.write_location(Path(args["path"]), args["value"], backup=args.get("backup"))
         return None
     raise ValueError(f"unknown fix kind {kind!r}")
+
+
+# Seam: the pause between checks of a started server (tests replace it).
+_sleep = time.sleep
+
+
+def _start_ollama(args: dict, ctx: SetupContext) -> None:
+    """Start the server and wait, under the start lock, until it answers or the time is up.
+
+    Fix: the lock was released right after the program was launched, so a second start during the
+    seconds before the server answers launched it again.
+    """
+    from hub import causes  # noqa: PLC0415
+    from hub.engines import startguard  # noqa: PLC0415 - only a clicked start takes the lock
+
+    # The same lock as ``engines ollama start``.
+    with startguard.starting() as owned:
+        if not owned:
+            raise FixRefused("setup.fix.start_under_way")
+        ctx.command_runner.spawn(list(args["argv"]))
+        # A context with no probe cannot ask; the re-check after the fix then says the state.
+        if ctx.ollama_up is None:
+            return
+        if not startguard.wait_until(lambda: ctx.ollama_up() is True, _sleep, ctx.start_progress):
+            causes.report("ollama_no_answer")
+            raise FixRefused("setup.fix.start_no_answer")
 
 
 def _loggable(args: dict) -> dict:

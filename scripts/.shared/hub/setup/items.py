@@ -287,6 +287,8 @@ class SetupContext:
     command_runner: CommandRunner | None = None
     which: Callable[[str], str | None] | None = None
     ollama_up: Callable[[], bool | None] | None = None
+    # Told checks made and the most there will be while a started server is waited for.
+    start_progress: Callable[[int, int], None] | None = None
     upgrade_available: Callable[[str], str | None] | None = None
     process_controller: ProcessController | None = None
     job_running: Callable[[], bool] | None = None

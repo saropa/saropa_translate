@@ -28,10 +28,11 @@ import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
-import { startOllama } from "../ollamaStart";
+import { SIGNIN_ANCHOR, SigninPending, SigninView, runSignin, signinConfirm, signinView } from "./enginesSignin";
+import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "../ollamaStart";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
-import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "./enginesBlobs";
+import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 
@@ -67,6 +68,9 @@ export interface OutOfDate {
   recheck: ViewAction;
 }
 
+/** The Ollama step's id, which is also the card of its confirmation and refused-start line. */
+const ENGINES_OLLAMA_ANCHOR = "ollama";
+
 /** One node of the setup flowchart. */
 export interface FlowNode {
   id: "ollama" | "models" | "files" | "ready";
@@ -90,6 +94,8 @@ export interface FlowNode {
   /** The command line behind `next`, selectable with Copy (null when the step runs no command). */
   command: string | null;
   outdated: OutOfDate | null;
+  /** Why the last confirmed Start Ollama of this step started nothing; absent otherwise. */
+  note?: string;
   /**
    * The inline action that clears a warning which has no step of its own (Re-check, open the folder, go to
    * the list that holds the fix). Owner rule: a warning without a control in the same card is not a
@@ -316,6 +322,8 @@ export interface EnginesView {
   blobs: BlobsView | null;
   /** The Ollama program folder and its move (enginesProgram.ts); null when there is nothing to move here. */
   program: ProgramView | null;
+  /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
+  signin: SigninView | null;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
 }
@@ -773,7 +781,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, defaultChange: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, signin: null, defaultChange: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -838,6 +846,7 @@ export function buildView(input: ViewInput): EnginesView {
     baseline: baselineOf(input.baselineTag, models, upgrade),
     blobs: null,
     program: null,
+    signin: null,
     defaultChange: input.defaultChange || null,
   };
 }
@@ -887,12 +896,32 @@ type Pending =
   | { kind: "defaultForLanguage"; locale: string }
   | { kind: "keySet"; engine: string; key: string }
   | { kind: "keyDelete"; engine: string }
+  // The sign-in switch (enginesSignin.ts).
+  | SigninPending
   // A widening switch of the settings part (enginesSettings.ts), saved from its confirm click.
   | SettingPending;
 
 /** The newest engine data from a context. */
 function engineData(ctx: TabContext): EnginesData | null {
   return dataOf(ctx.check<EnginesData>("engines"));
+}
+
+/**
+ * The sign-in card. A last sign-in start that failed offers Start Ollama in this card (a one-click token the
+ * host redeems), and a click the host refused says why under it.
+ */
+function signinCard(ctx: TabContext): SigninView | null {
+  const data = engineData(ctx);
+  const signin = data?.cli.signin;
+  const running = data?.cli.ollama?.state === "running";
+  const failed = !!signin?.last && ["no_answer", "start_failed", "unfinished"].includes(signin.last.result);
+  // A token only where its button is drawn, so no unused go-ahead waits in the host.
+  const offer = failed && !running && canStartOllama(ctx.check("engines"));
+  const start: StartOllamaData = { kind: "startOllama", anchor: SIGNIN_ANCHOR };
+  const refused = offer ? ctx.fixNote?.(startOllamaKey(SIGNIN_ANCHOR)) : undefined;
+  return signinView(signin, (ctx.memory.signinNote as string | undefined) || null,
+    { running, ...(offer && ctx.oneClick ? { startToken: ctx.oneClick(startOllamaKey(SIGNIN_ANCHOR), start) } : {}),
+      ...(refused ? { startNote: refused } : {}) });
 }
 
 /** A model row of the status by tag (case-insensitive, as Ollama treats tags). */
@@ -929,12 +958,18 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       // The start is the one shared handler every screen's Start Ollama button runs (ollamaStart.ts), so the
       // command, its label and the check after it cannot drift apart between here and the in-place buttons.
       if (p.step === "start") {
-        await startOllama(ctx);
+        const started = await startOllama(ctx);
+        // Fix: confirmed while another Setup run was under way, the start was refused with no line at all.
+        if (started.reason === "busy") {
+          ctx.refuseFix?.(startOllamaKey(ENGINES_OLLAMA_ANCHOR));
+          ctx.refresh();
+        }
         return;
       }
       const labels = { install: t("Installing Ollama"), update: t("Updating Ollama") };
+      // Install and update do not wait for a running server, so there is nothing to offer again.
       const outcome = await ctx.run({ label: labels[p.step], script: "translate", args: ["engines", "ollama", p.step, "--format", "jsonl"],
-        ownerGo: true, log: "always" });
+        ownerGo: true, repeat: "never", log: "always" });
       // Re-check runs by itself after an update finishes (owner ruling); an install is seen by the status.
       if (outcome.ok) {
         await recheck(ctx);
@@ -945,7 +980,7 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
     }
     case "download": {
       const outcome = await ctx.run({ label: t("Downloading {version}", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["engines", "pull", p.tag, "--format", "jsonl"], ownerGo: true, log: "always" });
+        args: ["engines", "pull", p.tag, "--format", "jsonl"], ownerGo: true, repeat: "confirm", log: "always" });
       // An update of a newer build is checked online again at once; a first download needs only the status.
       if (outcome.ok && p.update) {
         await recheck(ctx);
@@ -958,7 +993,7 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       // An earlier offer must not stand while a new trial runs.
       delete ctx.memory[BASELINE];
       const outcome = await ctx.run({ label: t("Trying {version} on 20 texts", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["engines", "trial", "--new", p.tag, "--size", "20", "--format", "json"], ownerGo: true, log: "always" });
+        args: ["engines", "trial", "--new", p.tag, "--size", "20", "--format", "json"], ownerGo: true, repeat: "confirm", log: "always" });
       // The trial compares the current default (old) with the model being tried (new). A failed trial
       // whose default is not on this PC lacks the comparison model: the card offers its download
       // (copyable command and the Download button) so the person is not left guessing which is missing.
@@ -973,7 +1008,7 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       break;
     case "remove":
       await ctx.run({ label: t("Removing {version} from this PC", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, log: "always" });
+        args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, repeat: "confirm", log: "always" });
       break;
     case "useForLanguage":
       await ctx.run({ label: t("Choosing {version} for one language", { version: versionLabel(ctx, p.tag) }), script: "translate",
@@ -988,6 +1023,9 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       await ctx.run({ label: t("Storing the service key"), script: "translate", args: ["keys", "set", p.engine, "--stdin"],
         stdin: p.key, log: "onFailure" });
       ctx.requestCheck("keys", "key stored");
+      return;
+    case "signin":
+      await runSignin(p, ctx);
       return;
     case "keyDelete":
       await ctx.run({ label: t("Deleting the service key"), script: "translate", args: ["keys", "delete", p.engine], log: "onFailure" });
@@ -1083,6 +1121,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
   const tag = str(args, "tag");
   const row = rowOf(ctx, tag);
   switch (op) {
+    case "signin":
+      return signinConfirm(args, data?.cli.signin, t);
     case "ollama": {
       const step = str(args, "step");
       const cmds = data?.cli.ollama_commands;
@@ -1162,6 +1202,7 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
 /** Every control of the tab, by inventory id (owner first principle R34). */
 export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
+  { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
   { fn: "engines.online", label: "Re-check", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
@@ -1270,9 +1311,15 @@ export const controller: TabController = {
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
       ctx.check<PrereqData>("prereq"));
     // Unused Ollama files: remembered scan, open question and last result (enginesBlobs.ts).
+    // The refused-start line sits in the Ollama step, where the button was confirmed.
+    const refusedStart = ctx.fixNote?.(startOllamaKey(ENGINES_OLLAMA_ANCHOR));
+    if (refusedStart) {
+      view.flow = view.flow.map((node) => (node.id === "ollama" ? { ...node, note: refusedStart } : node));
+    }
     view.blobs = blobsView(ctx);
     // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
     view.program = programView(ctx);
+    view.signin = signinCard(ctx);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1319,6 +1366,9 @@ export const controller: TabController = {
         return PROGRAM_ANCHOR;
       case "recheck":
         return "flow";
+      case "signin":
+      case "signinCheck":
+        return SIGNIN_ANCHOR;
       case "download":
       case "trial":
       case "makeDefault":
@@ -1436,6 +1486,12 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
+    // The sign-in card's Check Again, for entries that could not be read.
+    if (op === "signinCheck") {
+      ctx.requestCheck("engines", "sign-in entry");
+      ctx.refresh();
+      return;
+    }
     // Set Model Folder on the old NLLB row: the picker, then the path is stored (no model run).
     if (op === "nllbFolder") {
       await pickNllbFolder(ctx);
@@ -1461,6 +1517,15 @@ export const controller: TabController = {
     ctx.refresh();
   },
 
+  // The unused-files card asks with its own armed button; every other question is a confirm bar.
+  repeat(request, ctx) {
+    const pending = request.data as Pending;
+    if (isBlobsPending(pending)) {
+      repeatBlobs(pending, ctx);
+      return;
+    }
+    ctx.askConfirm(request);
+  },
   async confirm(_confirmId, ctx) {
     const pending = ctx.confirmData() as Pending | null;
     // Only data this controller put there (the host already checked the id).

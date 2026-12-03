@@ -354,3 +354,40 @@ describe("speed settings card", () => {
     assert.equal(h.state().speed.note.key, "benchmark.speed.note.pick");
   });
 });
+
+// Run Again of a comparison or a speed test blocked by a stopped Ollama.
+describe("benchmark: Run Again of a blocked model run", () => {
+  const blocked = { ok: false, code: 3, summary: "Ollama is not running.", cause: { code: "ollama_not_running" } as RunOutcome["cause"] };
+
+  for (const [name, op] of [["comparison", "compare"], ["speed test", "speedRun"]] as const) {
+    it(`a blocked ${name} declares its confirmation, keeps no text of its own, and runs again only on the new click`, async () => {
+      const options: { outcome?: Partial<RunOutcome> } = {};
+      const h = harness(options);
+      await h.op(op);
+      const question = h.asked[0];
+      options.outcome = blocked;
+      await h.confirm();
+      const first = h.runs[h.runs.length - 1] as { args: string[]; ownerGo?: boolean; repeat?: unknown };
+      assert.equal(first.ownerGo, true);
+      assert.equal(first.repeat, "confirm");
+      assert.ok(!JSON.stringify(h.state()).includes("Ollama is not running"));
+      const runs = h.runs.length;
+      h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
+      assert.equal(h.runs.length, runs, "asking runs nothing");
+      assert.deepEqual(h.asked[h.asked.length - 1], question);
+      await h.confirm();
+      // The results folder is named by the clock, which this harness holds still.
+      assert.deepEqual(h.runs[h.runs.length - 1].args, first.args);
+    });
+  }
+
+  it("changed choices are said at once instead of asking a question the click would refuse", async () => {
+    const h = harness();
+    await h.op("speedRun");
+    const question = h.asked[0];
+    await h.op("speedList", { key: "batches", value: "4", on: false });
+    h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
+    assert.equal(h.asked.length, 1);
+    assert.equal(h.state().speed.note.key, "benchmark.speed.note.changed");
+  });
+});

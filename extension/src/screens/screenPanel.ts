@@ -23,14 +23,15 @@ import { CheckKind, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
-import { StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
+import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
+import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
-import { RunService } from "./runService";
+import { RunOutcome, RunService } from "./runService";
 import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { ServiceRouter } from "./services";
-import { KeptStore, PickFileRequest, TabContext, TabController } from "./tab";
+import { ConfirmRequest, KeptStore, PickFileRequest, Repeat, TabContext, TabController } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -127,6 +128,11 @@ interface Screen {
   ready: boolean;
 }
 
+/** True for the arguments of `engines ollama start`. */
+function isOllamaStartArgs(args: readonly string[]): boolean {
+  return START_OLLAMA_ARGS.every((arg, i) => args[i] === arg);
+}
+
 export class ScreenHost {
   /** The choices when no store was given: they last as long as this host. */
   private readonly localFolds: Record<string, boolean> = {};
@@ -141,6 +147,10 @@ export class ScreenHost {
   private readonly lastFrames = new Map<SectionId, string>();
   private readonly lastStates = new Map<TabId, string>();
   private readonly memory = new Map<TabId, Record<string, unknown>>();
+  /** Tab -> one-click keys whose Start Ollama was refused because the screen had a run under way. */
+  private readonly refusedStarts = new Map<TabId, Set<string>>();
+  /** Runs that failed because Ollama was not running, for Run Again. */
+  private readonly blocked = new BlockedRuns();
   /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
   private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
   private focusSeq = 0;
@@ -264,7 +274,20 @@ export class ScreenHost {
 
   /** The run service changed a screen's run bar; the frame carries it. */
   runChanged(section: SectionId): void {
+    if (this.deps.runs.busy(section)) {
+      // A new run is a new event: an "out of date" line from an earlier click no longer says anything.
+      this.dropStaleNotes();
+      this.sendFrame(section);
+      return;
+    }
     this.sendFrame(section);
+    // The run that refused a Start Ollama has ended: its "wait" line is taken off the card.
+    for (const tab of [...this.refusedStarts.keys()]) {
+      if (sectionOf(tab) === section) {
+        this.refusedStarts.delete(tab);
+        this.sendTab(tab);
+      }
+    }
   }
 
   /** Another folder is the project: drop questions, tokens and memory of the old one, redraw. */
@@ -274,6 +297,8 @@ export class ScreenHost {
     this.oneClicks.clear();
     this.refs.clear();
     this.memory.clear();
+    this.refusedStarts.clear();
+    this.blocked.clear();
     // A filter handed over for the old project's languages means nothing in the new one.
     this.focuses.clear();
     for (const screen of this.screens.values()) {
@@ -388,7 +413,7 @@ export class ScreenHost {
         const request = controller.confirm ? this.confirms.take(m.tab, m.confirmId) : null;
         if (request && controller.confirm) {
           this.sendTab(m.tab);
-          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data, request.anchor ?? null));
+          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data, request.anchor ?? null, request));
           return;
         }
         // Else a one-click button's standing token (OneClickStore), also issued here for this tab.
@@ -402,7 +427,10 @@ export class ScreenHost {
           try {
             if (isStartOllama(one.data)) {
               // One handler for every screen: the start runs here, not in each tab's controller.
-              await this.startOllamaFrom(m.tab, one.data);
+              await this.startOllamaFrom(m.tab, one.key, one.data);
+            } else if (isRunAgain(one.data)) {
+              // Only asks the question again: the context is not a click, so nothing can start from it.
+              await this.askAgain(m.tab, one.key, one.data);
             } else {
               // The one-click button's own card (anchor op "oneClick", args the button's key) shows the
               // run bar of its action, so Allow Changes or a row's switch reports beside itself.
@@ -412,17 +440,26 @@ export class ScreenHost {
             // Retired even when the action threw, so the button never stays busy for good.
             this.oneClicks.settle(m.tab, one.key, m.confirmId);
             this.sendTab(m.tab);
+            // Fix (review): the run bar of a failed start was drawn while the token was still spent, so its
+            // Start Ollama stayed dead until some check redrew the frame. The frame goes out again now.
+            this.resendFrame(screen.section);
           }
           return;
         }
         // "busy" (its run is still under way), "stale" (flagged: the tab now says nothing changed) or
         // an id this host never issued (forged): nothing runs, the tab is redrawn as it is now.
         this.sendTab(m.tab);
+        // A run bar button waits busy for a new frame; an unchanged one would be dropped (lastFrames).
+        if (one) {
+          this.resendFrame(screen.section);
+        }
         return;
       }
       case "cancelConfirm":
         this.confirms.cancel(m.tab, m.confirmId);
         this.sendTab(m.tab);
+        // A run bar's Run Again was hidden while its question was open; it comes back.
+        this.sendFrame(screen.section);
         return;
       case "service": {
         const reply = await this.deps.services.call(m.id, m.name, m.request);
@@ -479,16 +516,127 @@ export class ScreenHost {
 
   /** The run bar's model as the screen gets it: a file to open becomes a token, never a path. */
   private screenRun(run: RunState | null): RunState | null {
+    const again = run && run.phase !== "running" ? this.barRunAgain(run) : null;
+    if (again) {
+      return again;
+    }
     if (!run?.fix) {
       return run;
     }
     // A fix that acts in place (Start Ollama) gets a one-click token of the run's own tab, for the card the
     // run bar sits in, so the start's progress and result replace the failure in that same card.
     const fix = screenFix(run.fix, { project: this.deps.project(), ref: (file, line) => this.refs.issue(file, line),
-      oneClick: (key, data) => this.oneClicks.standing(run.tab, key, data), check: (kind) => this.deps.scheduler.get(kind) },
+      oneClick: (key, data) => this.oneClicks.standing(run.tab, key, data), check: (kind) => this.deps.scheduler.get(kind),
+      fixNote: (key) => this.fixNote(run.tab, key) },
     run.anchor ?? null);
     const { fix: _path, ...rest } = run;
     return fix ? { ...rest, fix } : rest;
+  }
+
+  /**
+   * The run bar of a card whose blocked run can be repeated: the blocked run itself, or a later run in the
+   * same card (the Start Ollama that fixed it). Null when the bar is not such a surface.
+   */
+  private barRunAgain(run: RunState): RunState | null {
+    const anchor = run.anchor ?? "";
+    const held = this.blocked.get(run.tab, anchor);
+    if (!held?.bar || !canRunAgain(held, this.deps.scheduler.get("engines"))) {
+      return null;
+    }
+    const { fix: _old, ...rest } = run;
+    const fix = this.runAgain(run.tab, anchor);
+    // The blocked run's own sentence still says "not running", which is no longer true.
+    const summary = run.phase === "failed" && run.endedAt === held.failedAt
+      ? this.deps.t("Ollama is running now. This run did not finish. Run it again.") : run.summary;
+    return { ...rest, summary, ...(fix ? { fix } : {}) };
+  }
+
+  /** The Run Again button of a card (TabContext.runAgain). */
+  private runAgain(tab: TabId, anchor?: string): { label: string; token: string; note?: string } | undefined {
+    const at = anchor ?? this.blocked.newest(tab);
+    const held = at === undefined ? undefined : this.blocked.get(tab, at);
+    if (at === undefined || !canRunAgain(held, this.deps.scheduler.get("engines"))) {
+      return undefined;
+    }
+    const open = this.confirms.view(tab);
+    // Its question is already open: the confirm bar is the one button.
+    if (open && (open.anchor ?? "") === (held.request.anchor ?? "")) {
+      return undefined;
+    }
+    const key = runAgainKey(at);
+    const data: RunAgainData = { kind: "runAgain", anchor: at, failedAt: held.failedAt };
+    const token = this.oneClicks.standing(tab, key, data);
+    const note = this.fixNote(tab, key);
+    return { label: this.deps.t("Run Again"), token, ...(note ? { note } : {}) };
+  }
+
+  /** A redeemed Run Again click: open the blocked run's confirmation again. */
+  private async askAgain(tab: TabId, key: string, data: RunAgainData): Promise<void> {
+    const held = this.blocked.get(tab, data.anchor);
+    this.refusedStarts.get(tab)?.delete(key);
+    // Ollama stopped again, or a newer run replaced the offer: the redraw shows the card as it now is.
+    if (!canRunAgain(held, this.deps.scheduler.get("engines"))) {
+      return;
+    }
+    // Confirming now could only be refused, and the tab's result line would replace the blocked one.
+    if (this.deps.runs.busy(sectionOf(tab))) {
+      this.refuse(tab, key);
+      return;
+    }
+    const controller = this.controller(tab);
+    const ctx = this.ctx(tab, false, null, held.request.anchor ?? null);
+    if (!controller.repeat) {
+      ctx.askConfirm(held.request);
+      return;
+    }
+    // Nothing of the blocked run is left: its Run Again goes, unless a newer offer took the card meanwhile.
+    if (await controller.repeat(held.request, ctx, { failedAt: held.failedAt }) === "spent"
+      && this.blocked.get(tab, data.anchor) === held) {
+      this.blocked.delete(tab, data.anchor);
+      this.sendFrame(sectionOf(tab));
+    }
+  }
+
+  /** The question that would start this run again, by what the run declared (TabRunRequest.repeat). */
+  private repeatSource(tab: TabId, repeat: Repeat | undefined, redeemed: ConfirmRequest | null, first: boolean,
+                       anchor: string | undefined): ConfirmRequest | null {
+    if (!repeat || repeat === "never") {
+      return null;
+    }
+    if (repeat !== "confirm") {
+      return { ...repeat, anchor: repeat.anchor ?? anchor };
+    }
+    // A later step offered as "confirm" would start the whole click over, at the wrong step: no offer, and said in the log.
+    if (!first) {
+      this.deps.log(`run again: a later run on ${tab} declared "confirm"; it needs its own question`);
+      return null;
+    }
+    return redeemed;
+  }
+
+  /** Keep or drop a card's Run Again offer by how its newest run ended. */
+  private noteRun(tab: TabId, anchor: string, request: { args: string[]; ownFix?: boolean }, outcome: RunOutcome,
+                  repeat: ConfirmRequest | null): void {
+    // A refused start ran nothing, and Start Ollama is the cure, not a replacement of the blocked run.
+    if (["busy", "disabled", "no_tool"].includes(outcome.reason) || isOllamaStartArgs(request.args)) {
+      return;
+    }
+    this.blocked.delete(tab, anchor);
+    if (repeat && outcome.cause?.code === "ollama_not_running" && outcome.endedAt) {
+      this.blocked.set(tab, anchor, { request: repeat, failedAt: outcome.endedAt, bar: !request.ownFix });
+    }
+  }
+
+  /** Say under a one-click button that its click was refused because the screen is busy. */
+  private refuse(tab: TabId, key: string): void {
+    const keys = this.refusedStarts.get(tab) ?? new Set<string>();
+    keys.add(key);
+    this.refusedStarts.set(tab, keys);
+  }
+
+  /** Take "that button was out of date" lines off the in-place buttons once something newer happened. */
+  private dropStaleNotes(): void {
+    this.oneClicks.clearStale([`${START_OLLAMA_OP}:`, "runAgain:"]);
   }
 
   /**
@@ -497,17 +645,40 @@ export class ScreenHost {
    * and the go-ahead reaches this one child. A start that never ran says why in the clicked card; a start
    * that worked rechecks the tab, so a check card that failed because Ollama was down clears itself.
    */
-  private async startOllamaFrom(tab: TabId, data: StartOllamaData): Promise<void> {
+  private async startOllamaFrom(tab: TabId, key: string, data: StartOllamaData): Promise<void> {
+    this.refusedStarts.get(tab)?.delete(key);
     const outcome = await startOllama(this.ctx(tab, true, data, data.anchor));
-    // A start that was refused before anything ran (fixture mode, no tool files) has no run bar of its own;
-    // a busy screen keeps its running bar, which report() leaves in place.
-    if (outcome.reason === "disabled" || outcome.reason === "no_tool" || outcome.reason === "busy") {
+    // Fix (review): a screen with a run under way keeps that run's bar, so report() showed nothing and the
+    // click looked dead. The card says so under its button instead (fixNote).
+    if (outcome.reason === "busy" && this.deps.runs.busy(sectionOf(tab))) {
+      this.refuse(tab, key);
+      return;
+    }
+    // A start that was refused before anything ran (fixture mode, no tool files) has no run bar of its own.
+    // (A start already under way on another screen is reported by the run service itself.)
+    if (outcome.reason === "disabled" || outcome.reason === "no_tool") {
       this.deps.runs.report(tab, this.deps.t("Starting Ollama"), outcome.summary, data.anchor);
       return;
     }
     if (outcome.ok) {
       this.forceChecks(tab);
     }
+  }
+
+  /** Why the last click on a one-click fix of a tab started nothing, or undefined. */
+  private fixNote(tab: TabId, key: string): string | undefined {
+    if (this.refusedStarts.get(tab)?.has(key) && this.deps.runs.busy(sectionOf(tab))) {
+      return this.deps.t("Nothing started: another run is under way on this screen. Press the button again when it ends.");
+    }
+    // A click that arrived with a token that no longer acts (OneClickStore).
+    return this.oneClicks.status(tab, key).stale
+      ? this.deps.t("Nothing started: that button was out of date. Press it again.") : undefined;
+  }
+
+  /** Post a screen's frame even when it is unchanged, which ends a run bar button's busy look. */
+  private resendFrame(section: SectionId): void {
+    this.lastFrames.delete(section);
+    this.sendFrame(section);
   }
 
   /** One tab's count and, when its controller gives one, the count's status level. */
@@ -625,7 +796,10 @@ export class ScreenHost {
    * card of the clicked control: runs and confirmations the controller starts carry it, so their bars
    * render in that card.
    */
-  private ctx(tab: TabId, clicked: boolean, confirmData: unknown, anchor: string | null = null): TabContext {
+  private ctx(tab: TabId, clicked: boolean, confirmData: unknown, anchor: string | null = null,
+              redeemed: ConfirmRequest | null = null): TabContext {
+    // For Run Again: only the first run of a click can be the redeemed confirmation's own run.
+    let started = 0;
     const memory = this.memory.get(tab) || {};
     this.memory.set(tab, memory);
     const options = this.deps.options();
@@ -639,10 +813,26 @@ export class ScreenHost {
       check: (kind) => this.deps.scheduler.get(kind),
       requestCheck: (kind, reason) => this.deps.scheduler.request(kind, reason),
       // The host fills in tab and click; a controller cannot claim a click it did not get.
-      run: (request) => this.deps.runs.start({ ...request, tab, click: clicked, anchor: request.anchor ?? anchor ?? undefined }),
+      run: async ({ repeat, keepOffer, ...request }) => {
+        const at = request.anchor ?? anchor ?? undefined;
+        const source = this.repeatSource(tab, repeat, redeemed, started === 0, at);
+        started += 1;
+        const outcome = await this.deps.runs.start({ ...request, tab, click: clicked, anchor: at });
+        // A fresh preview made while asking again is not a newer run of the card: its offer stays.
+        if (!keepOffer) {
+          this.noteRun(tab, at ?? "", request, outcome, source);
+        }
+        // The run bar was drawn as the run ended, before the offer was known.
+        this.sendFrame(sectionOf(tab));
+        return outcome;
+      },
+      runAgain: (card) => this.runAgain(tab, card),
+      refuseFix: (key) => this.refuse(tab, key),
       askConfirm: (request) => {
         const id = this.confirms.issue(tab, { ...request, anchor: request.anchor ?? anchor ?? undefined });
         this.sendTab(tab);
+        // A run bar's Run Again steps aside while its question is open.
+        this.sendFrame(sectionOf(tab));
         return id;
       },
       confirmData: () => (clicked ? confirmData : null),
@@ -650,6 +840,7 @@ export class ScreenHost {
       // No redraw here: the token is asked for while the tab's state is built, and goes out with it.
       oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
       oneClickStatus: (key) => this.oneClicks.status(tab, key),
+      fixNote: (key) => this.fixNote(tab, key),
       clicked,
       // A tab's failed action is recorded beside the host's own failures.
       log: (line) => this.deps.log(line),
@@ -683,6 +874,7 @@ export class ScreenHost {
   }
 
   private switchTo(screen: Screen, tab: TabId): void {
+    this.dropStaleNotes();
     screen.active = tab;
     if (screen.ready) {
       screen.handle.post({ type: "activate", tab });
@@ -730,6 +922,7 @@ export class ScreenHost {
   }
 
   private checkChanged(kind: CheckKind): void {
+    this.dropStaleNotes();
     for (const screen of this.screens.values()) {
       // Counts on the tab strip may come from any tab of the screen, so the frame always goes.
       this.sendFrame(screen.section);

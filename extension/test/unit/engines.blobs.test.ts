@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
-import { BlobsScan, BlobsView, SAVED_VERSION, SCAN_OLD_DAYS, SURE_KEY, blobsView, setBlobsClock, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
+import { BlobsScan, BlobsView, SAVED_VERSION, SCAN_OLD_DAYS, SURE_KEY, blobsView, setBlobsClock, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
 import { controller as engines } from "../../src/screens/tabs/engines";
 import { t } from "./helpers";
 
@@ -191,6 +191,36 @@ describe("unused Ollama files", () => {
     assert.deepEqual(h.runs[1].args, ["engines", "remove", "old:1b", "--format", "json"]);
     assert.equal(h.runs[1].ownerGo, true);
     assert.deepEqual(blobsView(h.ctx).result?.models, []);
+  });
+
+  // Run Again of a blocked model removal only arms the card's question again; nothing runs from it.
+  it("a model removal blocked by a stopped Ollama can be asked again", async () => {
+    let down = true;
+    const h = harness((args) => (args[1] === "remove" && down ? { ok: false, code: 1, summary: "Ollama is not running.",
+      cause: { code: "ollama_not_running" } as RunOutcome["cause"], endedAt: "2026-12-03T10:00:00Z" } : scanAnswer()(args)));
+    // The engine check on hand, begun after the failed removal once Ollama is back.
+    let running = false;
+    const base = h.ctx.check;
+    h.ctx.check = (<T>(kind: string) => (kind === "engines"
+      ? { kind, at: "2026-12-03T10:01:00Z", startedAt: "2026-12-03T10:00:30Z", ok: true, data: { ollama: { running } }, lastGood: null }
+      : base(kind as never)) as never as T) as TabContext["check"];
+    await scanned(h);
+    const pending = { kind: "blobs" as const, ask: { what: "model" as const, tag: "old:1b" } };
+    await handleBlobsOp("blobsAsk", { kind: "model", tag: "old:1b" }, h.ctx);
+    await runBlobsPending(pending, h.ctx);
+    assert.equal(blobsView(h.ctx).outcome!.text, "Ollama is not running. Start Ollama from the Ollama step on this tab.");
+    // Once Ollama answers, no "not running" text is left beside Run Again.
+    running = true;
+    assert.equal(blobsView(h.ctx).outcome!.text, "Ollama is running now. This run did not finish. Run it again.");
+    // The run declares the card's own question as what repeats it.
+    assert.deepEqual((h.runs[1] as { repeat?: { data?: unknown } }).repeat?.data, pending);
+    down = false;
+    const runs = h.runs.length;
+    repeatBlobs(pending, h.ctx);
+    assert.equal(h.runs.length, runs, "asking runs nothing");
+    assert.equal(blobsView(h.ctx).result!.models[0].remove.label, SURE_KEY);
+    await runBlobsPending(pending, h.ctx);
+    assert.equal(h.runs.length, runs + 1);
   });
 
   it("hides an ignored store after the tool remembers it", async () => {

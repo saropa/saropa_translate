@@ -61,6 +61,8 @@ export interface RunFix {
   op?: string;
   fallback?: RunFix;
   token?: string;
+  /** Why the last click on this button started nothing, shown under it. */
+  note?: string;
 }
 
 /** The run bar's model (plan 7: the only place progress appears). */

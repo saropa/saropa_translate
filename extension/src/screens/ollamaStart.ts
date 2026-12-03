@@ -71,17 +71,29 @@ export function canStartOllama(result: CheckResult<unknown> | null | undefined):
 }
 
 /**
- * True when an engine check newer than `since` (the time of the check on hand when the failure was
- * recorded) says Ollama is running. A card that says "Ollama is not running" is dropped then, so the
- * blocked state clears itself once the start worked. The same check as before proves nothing new: it
- * may predate the failure.
+ * True when an engine check that began at or after `failedAt` (the end of the failed run) says Ollama is
+ * running. Fix: any other check than the one on hand counted, so a check already under way when the run
+ * failed, which asked Ollama before it stopped, cleared the blocked state early.
  */
-export function ollamaUpSince(result: CheckResult<unknown> | null | undefined, since: string | null | undefined): boolean {
-  if (!result?.ok || result.at === since) {
+export function ollamaUpSince(result: CheckResult<unknown> | null | undefined, failedAt: string | null | undefined): boolean {
+  if (!result?.ok || !failedAt) {
+    return false;
+  }
+  // A result cached by an older version has no start time; its finish time is the closest fact.
+  if (Date.parse(result.startedAt ?? result.at) < Date.parse(failedAt)) {
     return false;
   }
   const data = result.data as { ollama?: { running?: unknown } } | null;
   return data?.ollama?.running === true;
+}
+
+/**
+ * True for a run that failed because Ollama was not running. A tab keeps no sentence of its own for such a
+ * run: the run bar words it, and its words change once Ollama answers, while a stored sentence would go on
+ * saying "not running" beside Run Again.
+ */
+export function ollamaBlocked(outcome: Pick<RunOutcome, "cause">): boolean {
+  return outcome.cause?.code === "ollama_not_running";
 }
 
 /**
@@ -91,8 +103,9 @@ export function ollamaUpSince(result: CheckResult<unknown> | null | undefined, s
  */
 export async function startOllama(ctx: Pick<TabContext, "t" | "run" | "requestCheck">): Promise<RunOutcome> {
   const outcome = await ctx.run({ label: ctx.t("Starting Ollama"), script: "translate", args: [...START_OLLAMA_ARGS],
-    ownerGo: true, log: "always" });
-  // Starting only sends the command; the engine check says whether the server answers now.
+    // Start Ollama is the cure itself: it is never offered as Run Again.
+    ownerGo: true, repeat: "never", log: "always" });
+  // The tool waits a bounded time for the server to answer; the check then updates every card that waited on it.
   ctx.requestCheck("engines", "ollama start");
   return outcome;
 }
