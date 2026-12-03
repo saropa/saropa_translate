@@ -26,7 +26,8 @@ class LocaleTagTests(unittest.TestCase):
         for tag, expected in cases.items():
             with self.subTest(tag=tag):
                 self.assertEqual(locale_tags.is_traditional_chinese(tag), expected)
-                self.assertEqual(languages.name(tag) == "Traditional Chinese", expected)
+                # Region rows (WS27) add the region to the name, so the script is read from its start.
+                self.assertEqual(languages.name(tag).startswith("Traditional Chinese"), expected)
                 # U+8FD9 is a Simplified-only character: reported exactly for Traditional locales.
                 self.assertEqual(bool(script.simplified_in_traditional("Save", "\u8fd9", tag)), expected)
         self.assertFalse(locale_tags.is_traditional_chinese("de-TW"))

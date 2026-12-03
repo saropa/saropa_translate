@@ -13,15 +13,19 @@
 
   // Language tag (as the hub writes it) to ISO 3166 country code, or null when no flag of that
   // country is shipped (the neutral badge shows). One row per hub.locale_tags.TARGET_LOCALES tag
-  // (hub/tests/test_locale_list_sync.py fails on drift) plus the source language: pt-PT and
-  // zh-Hant are not rows, country() resolves them (region "pt"; script Hant to the zh-TW row).
+  // (hub/tests/test_locale_list_sync.py fails on drift) plus the source language: zh-Hant is not
+  // a row, country() resolves it (script Hant to the zh-TW row). The WS27 region varieties are rows;
+  // those whose country has no shipped file (es-419, es-MX, fr-CA, zh-HK) are null, and country()
+  // then falls back to the language's flag, as for any region without a shipped file.
   const LANGUAGES = {
     "en": "us", "en-GB": "gb", "ar": "sa", "bg": null, "bn": "bd", "ca": null, "cs": null, "da": null,
-    "de": "de", "el": null, "es": "es", "et": null, "fa": "ir", "fi": null, "fil": "ph", "fr": "fr",
+    "de": "de", "el": null, "es": "es", "es-419": null, "es-ES": "es", "es-MX": null, "et": null,
+    "fa": "ir", "fi": null, "fil": "ph", "fr": "fr", "fr-CA": null, "fr-FR": "fr",
     "he": "il", "hi": "in", "hr": null, "hu": null, "id": "id", "it": "it", "ja": "jp", "ko": "kr",
     "lt": null, "lv": null, "ms": null, "nb": null, "nl": "nl", "pl": "pl", "pt": "pt", "pt-BR": "br",
-    "ro": null, "ru": "ru", "sk": null, "sl": null, "sr": null, "sv": null, "sw": "tz", "ta": null,
-    "th": "th", "tr": "tr", "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-TW": "tw"
+    "pt-PT": "pt", "ro": null, "ru": "ru", "sk": null, "sl": null, "sr": null, "sv": null, "sw": "tz",
+    "ta": null, "th": "th", "tr": "tr", "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-CN": "cn",
+    "zh-HK": null, "zh-TW": "tw"
   };
   // Only languages with a shipped flag count (null rows have none).
   const SHIPPED = Object.keys(LANGUAGES).map(function (k) { return LANGUAGES[k]; })

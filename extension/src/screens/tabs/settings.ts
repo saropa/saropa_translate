@@ -33,10 +33,16 @@ import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 
-/** Languages offered for "all projects" besides those already chosen. */
-export const COMMON_LANGUAGES = ["ar", "bg", "bn", "ca", "cs", "da", "de", "el", "es", "et", "fa", "fi", "fil", "fr", "he",
-  "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl", "pl", "pt", "pt-BR", "ro", "ru", "sk", "sl",
-  "sr", "sv", "sw", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh-TW"];
+/**
+ * Languages offered for "all projects" besides those already chosen. A synced literal of
+ * hub.locale_tags.TARGET_LOCALES (TypeScript cannot import Python; hub/tests/test_locale_list_sync.py
+ * fails on drift), so the region varieties WS27 added (pt-PT, es-419, es-ES, es-MX, fr-CA, fr-FR,
+ * zh-CN, zh-HK) are offered here in the same order.
+ */
+export const COMMON_LANGUAGES = ["ar", "bg", "bn", "ca", "cs", "da", "de", "el", "es", "es-419", "es-ES", "es-MX", "et",
+  "fa", "fi", "fil", "fr", "fr-CA", "fr-FR", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl",
+  "pl", "pt", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta", "th", "tr", "uk", "ur", "vi", "zh",
+  "zh-CN", "zh-HK", "zh-TW"];
 
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 /** The overnight window offered when the user first turns it on (the helper's own default). */

@@ -50,18 +50,38 @@ class TagLookupTests(unittest.TestCase):
     """The name follows the tag's language, script and region, in any letter case."""
 
     def test_traditional_chinese_tags(self):
-        """Traditional script or a Traditional region, however the tag is written."""
-        for tag in ("zh-TW", "zh-tw", "ZH_TW", "zh-HK", "zh-mo", "zh-Hant", "zh-hant", "zh-Hant-TW", "zh_Hant_HK",
-                    "zh-Hant-CN"):
+        """Traditional script or a region with no row of its own, however the tag is written."""
+        for tag in ("zh-mo", "zh-Hant", "zh-hant", "zh-Hant-TW", "zh_Hant_HK", "zh-Hant-CN"):
             with self.subTest(tag=tag):
                 self.assertEqual(languages.name(tag), "Traditional Chinese")
                 self.assertEqual(languages.name(tag, languages.CHINESE_NAMES), "繁体中文")
 
+    def test_chinese_region_rows(self):
+        """WS27: zh-TW, zh-HK and zh-CN read their own rows in any case (they used to fall to the script row)."""
+        cases = {"zh-TW": ("Traditional Chinese (Taiwan)", "繁体中文（台湾）"),
+                 "zh-tw": ("Traditional Chinese (Taiwan)", "繁体中文（台湾）"),
+                 "ZH_TW": ("Traditional Chinese (Taiwan)", "繁体中文（台湾）"),
+                 "zh-HK": ("Traditional Chinese (Hong Kong)", "繁体中文（香港）"),
+                 "zh-CN": ("Simplified Chinese (Mainland China)", "简体中文（中国大陆）"),
+                 "zh-cn": ("Simplified Chinese (Mainland China)", "简体中文（中国大陆）")}
+        for tag, (english, chinese) in cases.items():
+            with self.subTest(tag=tag):
+                self.assertEqual(languages.name(tag), english)
+                self.assertEqual(languages.name(tag, languages.CHINESE_NAMES), chinese)
+
     def test_simplified_chinese_tags(self):
         """No Traditional marker, or an explicit Hans script, stays Simplified."""
-        for tag in ("zh", "zh-CN", "zh-cn", "zh-SG", "zh-Hans", "zh-hans", "zh-Hans-TW", "zh-Hans-HK"):
+        for tag in ("zh", "zh-SG", "zh-Hans", "zh-hans", "zh-Hans-TW", "zh-Hans-HK"):
             with self.subTest(tag=tag):
                 self.assertEqual(languages.name(tag), "Simplified Chinese")
+
+    def test_spanish_and_french_varieties(self):
+        """WS27 region varieties have names; a region without a row stays the language."""
+        cases = {"es-ES": "European Spanish", "es-419": "Latin American Spanish", "es_mx": "Mexican Spanish",
+                 "fr-FR": "European French", "fr-ca": "Canadian French", "es-AR": "Spanish", "fr-BE": "French"}
+        for tag, expected in cases.items():
+            with self.subTest(tag=tag):
+                self.assertEqual(languages.name(tag), expected)
 
     def test_portuguese_variants(self):
         """Regional Portuguese in any case; other regions and the bare tag stay 'Portuguese'."""

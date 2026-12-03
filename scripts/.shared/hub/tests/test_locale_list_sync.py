@@ -40,7 +40,10 @@ class LocaleListSync(unittest.TestCase):
     def test_canonical_list_is_clean(self):
         """No duplicates, and every tag is a plain language or language-region tag."""
         self.assertEqual(len(set(TARGET_LOCALES)), len(TARGET_LOCALES))
-        self.assertEqual(len(TARGET_LOCALES), 45)
+        # 45 plus the eight WS27 region varieties (pt-PT, es-419, es-ES, es-MX, fr-CA, fr-FR, zh-CN, zh-HK).
+        self.assertEqual(len(TARGET_LOCALES), 53)
+        for tag in ("pt-PT", "es-419", "es-ES", "es-MX", "fr-CA", "fr-FR", "zh-CN", "zh-HK"):
+            self.assertIn(tag, TARGET_LOCALES)
 
     def test_extension_picker_equals_it(self):
         """settings.ts COMMON_LANGUAGES (a literal: TypeScript cannot import Python)."""
@@ -56,7 +59,8 @@ class LocaleListSync(unittest.TestCase):
         """flags.js LANGUAGES: one row per tag (null when no flag ships), plus the source language."""
         text = _text(_FLAGS)
         body = re.search(r"const LANGUAGES = \{(.*?)\};", text, re.DOTALL).group(1)
-        keys = set(re.findall(r'"([A-Za-z-]+)":', body))
+        # Digits allowed: es-419 is a UN M.49 region code.
+        keys = set(re.findall(r'"([A-Za-z0-9-]+)":', body))
         self.assertEqual(keys - _FLAG_EXTRA, set(TARGET_LOCALES))
 
     def test_flag_files_exist_for_every_shipped_country(self):

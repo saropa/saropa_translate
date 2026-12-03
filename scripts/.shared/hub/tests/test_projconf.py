@@ -130,7 +130,8 @@ class ShowTests(_Case):
     def test_available_matches_the_fixture(self):
         """The pick list is the one the screens were built against."""
         self.assertEqual(self.show()["available"], _fixture("project-config.ok.json")["available"])
-        self.assertEqual(len(LANGUAGE_NAMES), 45)
+        # One name per TARGET_LOCALES tag: 45 plus the eight WS27 region varieties.
+        self.assertEqual(len(LANGUAGE_NAMES), 53)
 
     def test_disagreements_and_candidates(self):
         """A saved list that differs from disk is reported; two English files give one likely choice."""

@@ -21,8 +21,12 @@ ENGLISH_NAMES: dict[str, str] = {
     "id": "Indonesian", "it": "Italian", "ja": "Japanese", "ko": "Korean", "nl": "Dutch",
     "pl": "Polish", "pt": "Portuguese", "pt-PT": "European Portuguese", "pt-BR": "Brazilian Portuguese",
     "ru": "Russian", "sw": "Swahili", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "ur": "Urdu",
-    "vi": "Vietnamese", "zh": "Simplified Chinese", "zh-TW": "Traditional Chinese",
+    "vi": "Vietnamese", "zh": "Simplified Chinese", "zh-TW": "Traditional Chinese (Taiwan)",
     "zh-Hant": "Traditional Chinese",
+    # WS27 region varieties: the model must be told which variety to write, so each gets its own name.
+    "es-ES": "European Spanish", "es-419": "Latin American Spanish", "es-MX": "Mexican Spanish",
+    "fr-FR": "European French", "fr-CA": "Canadian French",
+    "zh-CN": "Simplified Chinese (Mainland China)", "zh-HK": "Traditional Chinese (Hong Kong)",
 }
 
 # Chinese names, for the Index-Translate prompt formats.
@@ -31,8 +35,12 @@ CHINESE_NAMES: dict[str, str] = {
     "fil": "菲律宾语", "fr": "法语", "he": "希伯来语", "hi": "印地语", "id": "印度尼西亚语",
     "it": "意大利语", "ja": "日语", "ko": "韩语", "nl": "荷兰语", "pl": "波兰语",
     "pt": "葡萄牙语", "pt-BR": "巴西葡萄牙语", "pt-PT": "欧洲葡萄牙语", "ru": "俄语", "sw": "斯瓦希里语", "th": "泰语", "tr": "土耳其语",
-    "uk": "乌克兰语", "ur": "乌尔都语", "vi": "越南语", "zh": "简体中文", "zh-TW": "繁体中文",
+    "uk": "乌克兰语", "ur": "乌尔都语", "vi": "越南语", "zh": "简体中文", "zh-TW": "繁体中文（台湾）",
     "zh-Hant": "繁体中文",
+    # WS27 region varieties, matching the English rows above.
+    "es-ES": "欧洲西班牙语", "es-419": "拉丁美洲西班牙语", "es-MX": "墨西哥西班牙语",
+    "fr-FR": "欧洲法语", "fr-CA": "加拿大法语",
+    "zh-CN": "简体中文（中国大陆）", "zh-HK": "繁体中文（香港）",
 }
 
 
@@ -49,7 +57,15 @@ def _candidates(locale: str) -> list[str]:
                    if (len(p) == 2 and p.isalpha()) or (len(p) == 3 and p.isdigit())), None)
     if lang == "zh":
         # Shared with the script check, so the prompt asks for what the validator expects.
-        return ["zh-Hant" if is_traditional_chinese(locale) else "zh"]
+        script_row = "zh-Hant" if is_traditional_chinese(locale) else "zh"
+        # Fix (WS27): this returned only the script row, so the zh-TW, zh-HK and zh-CN names were
+        # never read. A region row comes first now; the script row stays the fallback for bare zh,
+        # zh-Hant and regions with no row. A tag that names a script against its region's usual one
+        # (zh-Hans-TW) skips the region row, which names the region's usual script.
+        script = next((p.lower() for p in parts[1:] if len(p) == 4 and p.isalpha()), None)
+        if region and script is None:
+            return [f"zh-{region}", script_row]
+        return [script_row]
     # Elsewhere only the region has names of its own; a script between them is skipped.
     return [f"{lang}-{region}", lang] if region else [lang]
 

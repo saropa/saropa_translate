@@ -8,16 +8,22 @@ separator.
 from __future__ import annotations
 
 # THE target-locale list: the one place that says which languages the hub offers and prepares
-# (45 tags, spelled as the hub writes them). Every other copy derives from this or is held equal
+# (53 tags, spelled as the hub writes them). Every other copy derives from this or is held equal
 # to it by a test (hub/tests/test_locale_list_sync.py): extension/src/screens/tabs/settings.ts
 # COMMON_LANGUAGES (TypeScript cannot import Python, so it is a synced literal), the names in
 # hub/project_config/schema.py LANGUAGE_NAMES, the flag table in dashboard/js/screens/flags.js,
-# and Qwen's supported set. Variant spellings (pt-PT, zh-Hant, ko-KR) are not entries: they fold
-# to a listed tag or to its own rule (is_traditional_chinese), so they are not a second language.
+# and Qwen's supported set.
+# Region varieties of a language (WS27: pt-PT, es-419, es-ES, es-MX, fr-CA, fr-FR, zh-CN, zh-HK
+# beside the older pt-BR and zh-TW) are entries, because a project ships them as their own files
+# and picks one of them as the base the bare tag is written in; the default bases (es-ES, fr-FR,
+# zh-CN) are listed too so a project can list a base tag and the picker, flags and prompt names
+# know it. Script spellings (zh-Hant) and regions with no variety of their own (ko-KR, de-AT) are
+# still not entries: they fold to a listed tag or to their own rule (is_traditional_chinese).
 TARGET_LOCALES: tuple[str, ...] = (
-    "ar", "bg", "bn", "ca", "cs", "da", "de", "el", "es", "et", "fa", "fi", "fil", "fr", "he",
-    "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl", "pl", "pt", "pt-BR",
-    "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta", "th", "tr", "uk", "ur", "vi", "zh", "zh-TW",
+    "ar", "bg", "bn", "ca", "cs", "da", "de", "el", "es", "es-419", "es-ES", "es-MX", "et", "fa",
+    "fi", "fil", "fr", "fr-CA", "fr-FR", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv",
+    "ms", "nb", "nl", "pl", "pt", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta",
+    "th", "tr", "uk", "ur", "vi", "zh", "zh-CN", "zh-HK", "zh-TW",
 )
 
 # Regions that write Chinese in Traditional characters when the tag names no script.

@@ -88,18 +88,22 @@ RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
 # prompt has its own table (``hub.prompts.languages``): it names scripts for a
 # model, these are names for a person.
 # One entry per hub.locale_tags.TARGET_LOCALES tag, no more (a test holds them equal). ko-KR is not
-# listed: it is Korean with a region, shown as "Korean" through hub.prompts.languages.
+# listed: it is Korean with a region, shown as "Korean" through hub.prompts.languages. The WS27
+# region varieties (es-419 ... zh-HK) are listed because a project ships them as their own files.
 LANGUAGE_NAMES = {
     "ar": "Arabic", "bg": "Bulgarian", "bn": "Bangla", "ca": "Catalan", "cs": "Czech",
-    "da": "Danish", "de": "German", "el": "Greek", "es": "Spanish", "et": "Estonian",
-    "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French", "he": "Hebrew",
+    "da": "Danish", "de": "German", "el": "Greek", "es": "Spanish",
+    "es-419": "Spanish (Latin America)", "es-ES": "Spanish (Spain)", "es-MX": "Spanish (Mexico)",
+    "et": "Estonian", "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French",
+    "fr-CA": "French (Canada)", "fr-FR": "French (France)", "he": "Hebrew",
     "hi": "Hindi", "hr": "Croatian", "hu": "Hungarian", "id": "Indonesian", "it": "Italian",
     "ja": "Japanese", "ko": "Korean", "lt": "Lithuanian", "lv": "Latvian", "ms": "Malay",
     "nb": "Norwegian Bokmal", "nl": "Dutch", "pl": "Polish", "pt": "Portuguese",
-    "pt-BR": "Portuguese (Brazil)", "ro": "Romanian", "ru": "Russian", "sk": "Slovak",
+    "pt-BR": "Portuguese (Brazil)", "pt-PT": "Portuguese (Portugal)", "ro": "Romanian", "ru": "Russian", "sk": "Slovak",
     "sl": "Slovenian", "sr": "Serbian", "sv": "Swedish", "sw": "Swahili", "ta": "Tamil",
     "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "ur": "Urdu", "vi": "Vietnamese",
-    "zh": "Chinese", "zh-TW": "Chinese (Traditional)",
+    "zh": "Chinese", "zh-CN": "Chinese (Simplified, China)",
+    "zh-HK": "Chinese (Traditional, Hong Kong)", "zh-TW": "Chinese (Traditional)",
 }
 # A locale tag as the hub writes it: language, then optional subtags.
 LOCALE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")

@@ -52,8 +52,16 @@
       "name": "Chinese"
     },
     {
+      "locale": "zh-CN",
+      "name": "Chinese (Simplified, China)"
+    },
+    {
       "locale": "zh-TW",
       "name": "Chinese (Traditional)"
+    },
+    {
+      "locale": "zh-HK",
+      "name": "Chinese (Traditional, Hong Kong)"
     },
     {
       "locale": "hr",
@@ -86,6 +94,14 @@
     {
       "locale": "fr",
       "name": "French"
+    },
+    {
+      "locale": "fr-CA",
+      "name": "French (Canada)"
+    },
+    {
+      "locale": "fr-FR",
+      "name": "French (France)"
     },
     {
       "locale": "de",
@@ -156,6 +172,10 @@
       "name": "Portuguese (Brazil)"
     },
     {
+      "locale": "pt-PT",
+      "name": "Portuguese (Portugal)"
+    },
+    {
       "locale": "ro",
       "name": "Romanian"
     },
@@ -178,6 +198,18 @@
     {
       "locale": "es",
       "name": "Spanish"
+    },
+    {
+      "locale": "es-419",
+      "name": "Spanish (Latin America)"
+    },
+    {
+      "locale": "es-MX",
+      "name": "Spanish (Mexico)"
+    },
+    {
+      "locale": "es-ES",
+      "name": "Spanish (Spain)"
     },
     {
       "locale": "sw",
