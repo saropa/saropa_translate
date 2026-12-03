@@ -49,6 +49,8 @@ from hub.memory._common import StringId
 from hub.settings import registry
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
+from hub.variants import script_edit
+
 from . import loading, runner
 from .ladder import LadderEngine
 from .parking import ParkingLot
@@ -135,13 +137,15 @@ class JobRunner:
         scope = job["scope"]
         models_dir = self.hub_root / "models"
         from hub.variants.generate import (
-            variant_locales,  # noqa: PLC0415 - WS24, loaded on use
+            engine_skip,  # noqa: PLC0415 - WS24 and WS27, loaded on use
         )
         plan = runner.plan_run(project, locales=scope["locales"], settings=settings,
                                model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
                                levels=scope["levels"], keys=list(scope.get("keys") or []),
                                glossary=runner.merged_glossary(_glossary(self.hub_root), own.get("glossary") or []),
-                               skip_locales=variant_locales(project))
+                               # Fix (WS27 task 9): the daemon skipped only WS24's English tags, so a
+                               # queued job refilled region texts that variants makes from the base.
+                               skip_locales=engine_skip(project))
         backend = self.backend_factory(job, settings, **self._gate_options(job))
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
@@ -155,7 +159,13 @@ class JobRunner:
 
         from hub.audit import levels as audit_levels  # noqa: PLC0415
         project = self._project(job)
-        found = levels_jobs.items_for(job, audit_levels.collect(project.root, project.config))
+        from hub.variants import varieties  # noqa: PLC0415 - WS27, loaded on use
+        covered = set(varieties.engine_skip_pairs(project.config))
+        # WS27 (task 9): base-covered region texts are made by variants and never planned (``_state``
+        # skips them), so their rows are left out here instead of stalling one by one as "not planned".
+        rows = [r for r in audit_levels.collect(project.root, project.config)
+                if (r.resource_name, r.locale) not in covered]
+        found = levels_jobs.items_for(job, rows)
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
         return found
@@ -239,7 +249,14 @@ class JobRunner:
             model = state.sent.get((locale, key), work).request.model
             provenance = runner.engine_provenance(model, _digest(state.backend, model), _prompt_version())
             try:
-                commit_value(state.project, work.ref, key, locale, value, provenance, run_id=run_id)
+                # WS27 Design 3a: the same vocabulary post-edit as a ``run`` (zh-TW, zh-HK of an active zh).
+                value, extra = runner.post_edited(state.project, work, value)
+            except script_edit.RulesError as exc:
+                # A broken rule table refuses the string rather than writing it unedited.
+                refused[key] = f"rules: {exc}"
+                continue
+            try:
+                commit_value(state.project, work.ref, key, locale, value, provenance, run_id=run_id, **extra)
             except RefusedWrite as exc:
                 refused[key] = ", ".join(exc.reasons) or str(exc)
         report = end_run(run_id)

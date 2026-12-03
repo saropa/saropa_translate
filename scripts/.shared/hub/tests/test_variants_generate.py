@@ -479,16 +479,39 @@ class VarietyTests(unittest.TestCase):
         plan, _ = self.run_once(remake_adapted=True)
         self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
 
-    def test_engine_values_not_adopted_until_engines_skip(self):
-        """Engine translations in a region file are counted and kept while the engines still translate it."""
+    def test_engine_values_adopted(self):
+        """Task 9: engine translations in a region file are counted, then replaced by the base-made text."""
         commit_value(self.project, wp.ref("pt-PT"), "b", "pt-PT", "Abrir isto", wp.engine(), run_id="eng")
         end_run("eng")
-        plan, _ = self.run_once()
+        # The code switch off keeps them (the pre-task-9 behavior), still counted.
+        with mock.patch.object(generate, "ADOPT_ENGINE_VALUES", False):
+            plan, _ = self.run_once()
         self.assertEqual(plan.engine_values, 1)
         self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir isto")
-        with mock.patch.object(generate, "ADOPT_ENGINE_VALUES", True):
-            self.run_once()
+        plan = generate.plan_varieties(self.project)
+        self.assertEqual((plan.engine_values, [(i.key, i.action) for i in plan.items]), (1, [("b", "copy")]))
+        self.run_once()
         self.assertEqual(wp.locale_values(self.project, "pt-PT")["b"], "Abrir")
+        self.assertEqual(self.newest("b")["engine"], "variety_base_copy")
+
+    def test_engine_value_equal_to_base_pruned(self):
+        """An engine copy of the base in an only-differences file is removed, so the app shows the base."""
+        commit_value(self.project, wp.ref("pt-PT"), "b", "pt-PT", "Abrir", wp.engine(), run_id="eng")
+        end_run("eng")
+        project = _configure(self.project, fallback="base")
+        _, result = self.run_once(project)
+        self.assertEqual(result.removed, 1)
+        self.assertNotIn("b", wp.locale_values(project, "pt-PT"))
+
+    def test_keep_engine_translations(self):
+        """enabled: false hands pt back to the engines: engine values kept, nothing planned or skipped."""
+        commit_value(self.project, wp.ref("pt-PT"), "b", "pt-PT", "Abrir isto", wp.engine(), run_id="eng")
+        end_run("eng")
+        project = _configure(self.project, extra={"enabled": False})
+        plan, _ = self.run_once(project)
+        self.assertEqual((plan.locales, plan.engine_values), ((), 0))
+        self.assertEqual(wp.locale_values(project, "pt-PT")["b"], "Abrir isto")
+        self.assertEqual(generate.engine_skip(project), ())
 
     def test_unknown_origin_needs_adoption(self):
         """A value no record explains (or a hand edit) is kept unless the run adopts that tag."""

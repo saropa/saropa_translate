@@ -17,7 +17,11 @@ WS27 (task 8): the same run also derives the region varieties of other
 languages (pt-PT beside pt, fr-CA beside fr, ...) from their bare catalog,
 the base, by rules and glossary (``generate.plan_varieties``), for each
 language whose config has a ``varieties.<lang>`` block with an explicit
-``base``; without one nothing changes. The JSON document stays the English
+``base``; without one nothing changes. Task 9: the engines now skip those
+tags, so engine translations already in a region file are replaced by
+texts made from the base (counted first, so a dry run shows how many), and
+script varieties (zh-TW, zh-HK of an active zh) get new vocabulary rows
+applied to their engine translations. The JSON document stays the English
 one until task 11 adds the variety fields.
 
 A configured variant file that does not exist yet is created as an empty
@@ -130,8 +134,21 @@ def _glossary(args, project: ProjectRef) -> list[dict]:
 
 def _variety_lines(vplan, dry_run: bool) -> None:
     """The region-variety summary of a plan (WS27), with its kept, waiting and stale rows."""
-    # Nothing active: say nothing, so an English-only project reads exactly as before.
+    # Script varieties first: their line stands alone when no region tag is derived.
+    if vplan.script_locales:
+        _say(t("variants.varieties.script", locales=", ".join(vplan.script_locales),
+               edits=vplan.count("post_edit"),
+               rechecks=sum(1 for i in vplan.items if i.action == "revalidate" and i.provenance is not None)))
+    # Each Translate Again candidate is named once, with the command that fixes it.
+    if vplan.rules_changed:
+        _say(t("variants.varieties.rules_changed", count=len(vplan.rules_changed),
+               locales=", ".join(sorted({loc for _p, _k, loc in vplan.rules_changed}))))
+        _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in vplan.rules_changed],
+              "variants.varieties.rules_changed_row")
+    # Nothing derived: say nothing more, so an English-only project reads exactly as before.
     if not vplan.locales:
+        _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in vplan.errors],
+              "variants.error")
         return
     _say(t("variants.varieties.summary", locales=", ".join(vplan.locales), writes=vplan.count("write"),
            copies=vplan.count("copy"), removals=vplan.count("remove"), revalidations=vplan.count("revalidate"),
@@ -141,8 +158,11 @@ def _variety_lines(vplan, dry_run: bool) -> None:
     if waiting:
         _say(t("variants.varieties.waiting", count=waiting,
                causes=", ".join(f"{cause} {n}" for cause, n in sorted(vplan.waiting.items()))))
-    if vplan.engine_values or vplan.unknown_origin or vplan.adapted_kept or vplan.human_kept:
-        _say(t("variants.varieties.kept", engine=vplan.engine_values, unknown=vplan.unknown_origin,
+    # Design 6a: engine translations the run replaces are named before the write, with how to keep them.
+    if vplan.engine_values:
+        _say(t("variants.varieties.engine_values", count=vplan.engine_values))
+    if vplan.unknown_origin or vplan.adapted_kept or vplan.human_kept:
+        _say(t("variants.varieties.kept", unknown=vplan.unknown_origin,
                adapted=vplan.adapted_kept, human=vplan.human_kept))
     _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in vplan.stale], "variants.stale")
     _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in vplan.errors], "variants.error")
@@ -182,7 +202,7 @@ def run(args) -> int:
         _common.print_json(_document(project, plan))
         return EXIT_OK
     # Nothing configured (no English variant and no active region variety): say how to turn one on.
-    if not plan.locales and not vplan.locales:
+    if not plan.locales and not vplan.locales and not vplan.script_locales:
         _say(t("variants.none_configured"))
         return EXIT_OK
     # Fix: variants created files and wrote values in any registered project, approved or not. A real
@@ -241,7 +261,7 @@ def run(args) -> int:
         _say(t("write.set.verify_failed", line=line))
     _say(t("variants.written", count=result.written + vresult.written))
     # The variety counts only when a variety was planned, so English-only output is unchanged.
-    if vplan.locales:
+    if vplan.locales or vplan.script_locales:
         _say(t("variants.varieties.done", removed=vresult.removed, revalidated=vresult.revalidated,
                outdated=vresult.outdated))
     refused = result.refused or vresult.refused

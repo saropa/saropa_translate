@@ -22,6 +22,10 @@
   "variants.progress.write": "Writing regional English",
   "variants.varieties.summary": "Regional varieties {locales}: {writes} to write, {copies} base copies, {removals} to remove (same as the base), {revalidations} to recheck, {outdated} to mark outdated, {unchanged} already right, {same} same as the base.",
   "variants.varieties.waiting": "Left as is: {count} texts wait for a current base text ({causes}).",
-  "variants.varieties.kept": "Kept as they are: {engine} engine translations, {unknown} texts of unknown origin, {adapted} model-adapted texts, {human} texts written or approved by a person.",
+  "variants.varieties.kept": "Kept as they are: {unknown} texts of unknown origin, {adapted} model-adapted texts, {human} texts written or approved by a person.",
+  "variants.varieties.engine_values": "{count} engine translations in regional files are replaced by texts made from the base. To keep them instead, set varieties.<language>.enabled to false in the project config before a real run.",
+  "variants.varieties.script": "Vocabulary rules {locales}: {edits} engine translations to update, {rechecks} to recheck.",
+  "variants.varieties.rules_changed": "{count} {locales} texts were edited by a vocabulary rule that has since changed; they are kept as they are. Fix: translate them again with translate.py redo run <project> --engine hub --select FILE.",
+  "variants.varieties.rules_changed_row": "  {string} [{locale}] in {path}",
   "variants.varieties.done": "Regional varieties: {removed} removed, {revalidated} rechecked, {outdated} marked outdated."
 }

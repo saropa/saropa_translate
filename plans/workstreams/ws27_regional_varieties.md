@@ -6,7 +6,7 @@ values, written-in variety of existing base values, rule-row ids instead of a re
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
-tasks 1-8 (see the Implementation order table and "Activation gate" below); tasks 9-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+tasks 1-9 (see the Implementation order table and "Activation gate" below); tasks 10-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
@@ -252,8 +252,10 @@ varieties:
     undone on the stored text, so the value is listed as `rules_changed` and left as is, with a
     Translate Again fix: an engine rerun of exactly those texts through the existing `redo` path
     (`hub/cli/redo.py`, which re-translates chosen texts in place with a backup and needs the
-    owner's go-ahead), since `run` plans only missing, failed and outdated texts. The selection
-    format `redo` takes is checked in task 9;
+    owner's go-ahead), since `run` plans only missing, failed and outdated texts. Checked in task
+    9: `redo run <project> --engine hub --select FILE`, the file a JSON list of `{resource, key,
+    locale}` with `resource` the file path (hub engine values classify as `hub`); the engine write
+    then revalidates an unchanged answer, which clears `rules_changed`;
   - records without `rule_set_hash` (written before WS27) are post-edited forward like the first
     case, with old ids taken as empty.
 
@@ -766,22 +768,27 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 | 6 | **Built.** Rule files pt, es, fr (zh vocabulary only) | new `hub/variants/*_rules.json` | CLOUD |
 | 7 | **Built.** Provenance keys and `latest_by_key`; level rows of Design 6c and `was_approved`; `commit_value` stamps, `removal`, `carry`, `revalidate`, base-copy English-copy exemption; carried stamps in restore, redo restore and repair | `hub/memory/provenance.py`, `hub/memory/levels.py`, `hub/write/commit.py`, `hub/write/restore.py`, `hub/cli/redo.py`, `hub/repair/engine.py` | CLOUD |
 | 8 | **Built.** Generate from current base values; glossary layer; full-file copies; staleness; adoption (6a); written-in detection (6b) | `hub/variants/generate.py`, `hub/variants/varieties.py` | CLOUD |
-| 9 | Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
+| 9 | **Built.** Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
 | 10 | Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
 | 11 | CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
 | 12 | UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
 | 13 | Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |
 | 14 | First real run on one project: preview, then rules, then (owner "run it") adapt on a small sample | `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` | LOCAL |
 
-Activation gate (tasks 7-8, until task 9): stamping (`commit_value`) and derivation (`variants`)
-run only for a language whose config has `varieties.<lang>` with an explicit `base`
-(`varieties.active`), because the engines neither skip base-covered tags nor name the base in
-prompts yet; projects without such a block behave exactly as before. Inside the gate, engine values
-in a region file are counted (`engine_values`) and kept, not adopted (`generate.ADOPT_ENGINE_VALUES
-= False`), so `variants` and the engines never take turns on one text; task 9 relaxes the gate and
-sets the constant once the engines skip base-covered tags. Left to later tasks from Design 3a/6a: the
-`variants`-run reapply of zh-TW/zh-HK rule rows (task 9, with the post-edit), and the new
-`variants-dry.v1` fields (task 11; the real run already prints the variety counts).
+Activation gate (tasks 7-9): stamping (`commit_value`), derivation (`variants`), the engines' skip
+(`varieties.engine_skip_pairs`, through `generate.engine_skip` in `run`, `redo`, the daemon's jobs
+and the Issues count), the base name in prompts (`varieties.prompt_name`) and the zh-TW/zh-HK
+post-edit (`hub/variants/script_edit.py`) all run only for a language whose config has
+`varieties.<lang>` with an explicit `base` (`varieties.active`); projects without such a block behave
+exactly as before. Task 9 kept the gate instead of relaxing it to the defaults (owner safety rule:
+behavior changes only for configs with an explicit base); because every side reads the same switch,
+`variants` and the engines never take turns on one text, and `generate.ADOPT_ENGINE_VALUES` is
+now True (engine values in a region file are counted as `engine_values`, shown by the dry run, then
+replaced; `enabled: false` keeps them). The legacy path (`i18n/rule_locales.py`,
+`i18n/generate_locales.py`) is unchanged: it has no project config, so it cannot see an explicit
+base, and its entry point is disabled (`target_paths.unadapted`). The daemon's job list leaves out
+base-covered rows (they would otherwise stall as "not planned"). Left to task 11: the new
+`variants-dry.v1` fields (the real run and the dry run already print the variety counts).
 
 Each task: CHANGELOG bullet in the open section (user-facing groups for 9, 11, 12, 13; Internal for
 the rest), comments on every function and conditional, isolated tests scoped to touched files.
