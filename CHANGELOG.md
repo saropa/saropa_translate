@@ -70,6 +70,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - The markers guard lists the paused run bar's attention rule (`.run-paused`), which it reported as unknown.
 - Regional varieties (WS27 task 1): the target list gains pt-PT, es-419, es-ES, es-MX, fr-CA, fr-FR, zh-CN and zh-HK (53 tags) in every synced copy (pickers, flags, Qwen labels); prompt names for the new tags, and zh-TW, zh-HK and zh-CN now read their own region names instead of the script fallback (prompt version 5).
 - Regional varieties (WS27 task 2): `locale_tags.language_of`, `region_of` and `is_region_variety` are the one language reduction for the script, invented-word, infinitive and old-detector checks; CLDR plural lookup folds case before the exact row (`pt_PT` and `pt-pt` now get pt-PT's rules); NLLB no longer sends a shipped region variety such as fr-CA as its bare language (pt-BR keeps its old code).
+- Regional varieties (WS27 task 3): project config key `varieties` (per language `base`, `adapt`, `enabled`, `keep_base_keys`, `protected_phrases`, `written_in`; `varieties.en` is `english_variants`) and per-resource `variety_fallback` (`full` or `base`); defaults in `hub/variants/varieties.json`; `hub/variants/varieties.py` decides per resource which tags are variety-made, same-as-base or script-variety and returns the engines' skip list as `(resource, tag)` pairs; config errors for a base in another script, a base that disagrees with a region-named bare file, a region tag listed beside such a file and two resources naming different regions.
 
 ---
 
