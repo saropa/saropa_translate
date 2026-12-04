@@ -134,6 +134,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Issues: a file fix (Apply Portuguese Name, Add Ignore Lines, Add to Requirements) writes on its click with no question, keeps a backup and offers Undo in the issue's card, which puts the files back unless they changed again since; Fix All keeps its question.
 - Reports: Update README Progress Table writes on its click with no question, keeps a backup of the old README and offers Undo in its card, which puts the README back unless it changed again since.
 - Problems: Write Text and Import Corrections write on their click with no question; Write Text's result line now offers Undo too.
+- Overview: Write Safe Fixes on a language row writes on its click with no question and its result line offers Undo; Fix and Retranslate still asks, since it runs the model.
 
 ### Internal
 

@@ -140,7 +140,10 @@
         ctx.op("dismiss", { target: target });
       })
     ]);
-    return kit.statusFrame(box, result.level);
+    const framed = kit.statusFrame(box, result.level);
+    // The shared Undo of the write this line reports (plan 6b and 9.8), under the line in the same card.
+    const undo = result.undo ? kit.undoLine(result.undo, ctx) : null;
+    return undo ? el("div", { class: "ov-result-wrap" }, [framed, undo]) : framed;
   }
 
   /** The inline confirmation bar when it belongs to target, else null. */

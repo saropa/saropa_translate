@@ -48,6 +48,7 @@ import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
 import { plan, stepped, stoppedIn } from "../steps";
+import { UndoData, UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
 
@@ -90,6 +91,8 @@ export interface ResultLine {
   ref?: string;
   /** The button that clears this line's cause, drawn beside it (a model run's line). */
   action?: ScreenFix;
+  /** The shared Undo of the write this line reports (plan 6b and 9.8), drawn under it; absent when none. */
+  undo?: UndoLine;
 }
 
 /** A result line as the tab keeps it: the cause's raw fix stays here and becomes a button on each draw. */
@@ -699,6 +702,9 @@ function outdatedRefused(ctx: TabContext, target: string): boolean {
 function setResult(ctx: TabContext, target: string, result: StoredResult): void {
   const m = mem(ctx);
   m.results = { ...(m.results || {}), [target]: result };
+  // A new line replaces the old one's Undo: an Undo of an earlier write must not show under another action's
+  // result (the write that offers Undo offers it after its own line, offerUndo).
+  clearUndo(ctx, target);
   ctx.refresh();
 }
 
@@ -760,7 +766,9 @@ function shownResult(ctx: TabContext, target: string): ResultLine | null {
   }
   // The target is the card's own run slot, so a start from this button reports in the same card.
   const action = screenFix(fixOf, ctx, target);
-  return action ? { ...line, action } : line;
+  // The Undo of the write this line reports, kept by the shared module under the same target.
+  const undo = undoLine(ctx, target);
+  return { ...line, ...(action ? { action } : {}), ...(undo ? { undo } : {}) };
 }
 
 /** The language name for a tag, from the check, else the settings, else the tag. */
@@ -853,6 +861,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const pending: Pending = { kind: "repair", target, ids, locales, then: retranslate };
+    // Plan 6b: safe fixes alone are written by rules with a backup, and the result line offers Undo, so they
+    // run on this click. Fix: they asked first although they can be taken back. A retranslation runs a
+    // model, so it still asks (the click on the bar is the owner go-ahead).
+    if (ids.length && !retranslate) {
+      await confirmed(ctx, pending);
+      return;
+    }
     if (!ids.length) {
       ask(ctx, pending, plural(ctx, rest, "Retranslate {count} wrong translation in {languages} with the engine? A backup is kept.",
         "Retranslate {count} wrong translations in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
@@ -1400,7 +1415,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             ? ctx.t("{written} safe fix written, {refused} refused: {reason}", refusedArgs)
             : ctx.t("{written} safe fixes written, {refused} refused: {reason}", refusedArgs))
           : plural(ctx, written, "{count} safe fix written. A backup is kept.", "{count} safe fixes written. A backup is kept.");
+        // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
+        // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
+        const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
         setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined });
+        // Offered after the line is set, since setting a line clears the target's older Undo.
+        if (written && backup) {
+          offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],
+            text: ctx.t("The texts before the fixes are kept as a backup."),
+            done: ctx.t("Undone: the fixed texts are back as they were before.") });
+          ctx.refresh();
+        }
         // The retranslation runs only when every fix went in, so a refusal is never buried under a model run.
         if (refused) {
           return;
@@ -1496,6 +1521,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "projectSetting":
           return "settings";
         case "oneClick":
+          // An Undo button's key is "undo:" and the target of the line it sits on; its run bar opens there.
+          if (typeof args === "string" && args.startsWith(undoKey(""))) {
+            return args.slice(undoKey("").length);
+          }
           // `args` is the one-click key; the approval button's key starts with "approval".
           return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
         default:
@@ -1609,6 +1638,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           const target = (args as { target?: unknown } | null)?.target;
           const m = mem(ctx);
           if (typeof target === "string" && m.results?.[target]) {
+            // The line's Undo goes with it: closing the line is the person's choice to leave the write as it is.
+            clearUndo(ctx, target);
             const next = { ...m.results };
             delete next[target];
             m.results = next;
@@ -1622,10 +1653,15 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       }
     },
     async confirm(_id, ctx) {
-      const pending = ctx.confirmData() as Pending | null;
+      const pending = ctx.confirmData() as Pending | UndoData | null;
       if (!pending) {
         mem(ctx).confirmFor = null;
         ctx.refresh();
+        return;
+      }
+      // The Undo button under a result line (screens/undo.ts): restore of exactly that write's run.
+      if (isUndoData(pending)) {
+        await runUndo(ctx, pending);
         return;
       }
       try {
