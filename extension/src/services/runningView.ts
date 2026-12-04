@@ -90,10 +90,14 @@ export function showRunning(host: RunningHost, read: () => Promise<ProcessInfo[]
       items.push(...rows.map((row) => ({ label: `$(${row.icon}) ${row.label}`, description: row.description, detail: row.detail, row,
         alwaysShow: true })));
     }
-    const active = pick.activeItems[0]?.label;
-    pick.items = items;
     // Keep the highlighted row across redraws, or the arrow keys jump back to the top every second.
-    const again = active ? items.find((i) => i.label === active) : undefined;
+    // Fix (review): it was found again by its label, but a running row's label carries the time spent and
+    // changes every second, so the highlight jumped to the top anyway. Rows are now found by their id.
+    const was = pick.activeItems[0];
+    const key = (i: Item | undefined) => (i?.row ? `row:${i.row.id}` : i ? `label:${i.label}` : "");
+    const active = key(was);
+    pick.items = items;
+    const again = active ? items.find((i) => key(i) === active) : undefined;
     if (again) {
       pick.activeItems = [again];
     }
@@ -107,6 +111,9 @@ export function showRunning(host: RunningHost, read: () => Promise<ProcessInfo[]
     reading = true;
     try {
       processes = await read();
+    } catch {
+      // An injected reader that fails lists no processes rather than leaving the list on "Reading...".
+      processes = [];
     } finally {
       reading = false;
     }

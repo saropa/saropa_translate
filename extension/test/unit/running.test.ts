@@ -25,6 +25,8 @@ describe("the window's checks and runs", () => {
     assert.match(rows[0].detail!, /A check writes no translation files\./);
     assert.doesNotMatch(rows[0].detail!, /changes nothing/);
     assert.deepEqual(rows[0].open, { tab: "overview" });
+    // The id stays the same while the label's time spent changes every second.
+    assert.equal(rows[0].id, "check:project");
     assert.equal(rows[0].model, undefined);
   });
 
@@ -37,6 +39,7 @@ describe("the window's checks and runs", () => {
     assert.equal(rows[0].model, true);
     assert.equal(rows[1].label, "Paused: Translate · 0:05");
     assert.equal(rows[1].model, false);
+    assert.equal(rows[0].id, "run:translate:r");
   });
 });
 
@@ -56,7 +59,9 @@ describe("the background helper", () => {
     assert.deepEqual(rows.map((r) => r.label), ["Background helper: translating", "Translating: 4 of 9 texts", "Waiting in the queue: 4 of 9 texts"]);
     assert.equal(rows[0].detail, "Model in use: qwen");
     assert.equal(rows[1].description, "contacts (de, fr)");
-    assert.equal(summaryLine(rows, t), "A model or translation is running: 2");
+    // One translation shows as two rows (the helper's state and its job); the top line says yes, not "2".
+    assert.equal(summaryLine(rows, t), "A model or translation is running.");
+    assert.deepEqual(rows.map((r) => r.id), ["helper", "job:a", "job:b"]);
   });
 
   it("an idle helper holds no model", () => {
@@ -92,7 +97,9 @@ describe("processes on this PC", () => {
     ]);
     assert.match(rows[0].detail!, /Started 14:40 · 0:40 · Tool version 0\.4\.3 · Process 2/);
     assert.match(rows[1].detail!, /Tool version 0\.4\.2/);
-    assert.equal(summaryLine(rows, t), "A model or translation is running: 1");
+    assert.equal(summaryLine(rows, t), "A model or translation is running.");
+    // Each process row is known by its process id, so the highlighted row stays put while its time moves.
+    assert.deepEqual(rows.map((r) => r.id), ["pid:2", "pid:3", "pid:4", "pid:5", "pid:6", "pid:8", "pid:9"]);
   });
 
   it("a real run counts as a translation", () => {

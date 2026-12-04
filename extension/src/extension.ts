@@ -274,6 +274,8 @@ class Extension {
       now: () => Date.now(),
       changed: () => this.screens.sendTab("settings", true),
       log: (l) => this.log.appendLine(l),
+      // Fixture mode serves recorded documents: leftover idle jobs there are not real, so none is canceled.
+      mayCancel: () => fixtures === null,
     });
     // One store for the screens and the automatic commit, so Finish shows what the automatic commit did.
     const screenKept: KeptStore = {

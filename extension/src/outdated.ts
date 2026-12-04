@@ -10,6 +10,10 @@
  * A newer folder counts only when a window reload would really pick it up, because a warning whose fix
  * cannot clear it is not allowed (style guide 7.11).
  *
+ * Limit that code cannot fix: the check lives in the running window's own code, so a window that runs a
+ * version without it (0.4.3 or older) never warns. Such windows need one manual reload (Developer: Reload
+ * Window) after the update; from then on each later update is announced with its Reload Window button.
+ *
  * No vscode import: the file system is injected, so the tests need no real extensions folder.
  */
 import * as path from "path";

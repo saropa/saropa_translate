@@ -162,6 +162,20 @@ describe("check scheduler (contract C-C)", () => {
     assert.ok(!s.isRunning("project"));
   });
 
+  // The activity line's start time exists only while the kind runs, and leaves with the run.
+  it("runningSince gives the run's start while it runs and nothing after", async () => {
+    const project = new ManualKind("project");
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.request("project", "a");
+    await flush();
+    assert.equal(s.runningSince("project"), new Date(timers.now).toISOString());
+    project.resolve();
+    await flush();
+    assert.equal(s.runningSince("project"), null);
+  });
+
   // Regression: a sibling's envelope rewritten during every long check queued the next check, so the
   // sidebar spinners never stopped. Such a change now marks the result stale and runs nothing more.
   it("a .saropa/ change during a run marks the kind stale instead of queueing a rerun", async () => {

@@ -7,7 +7,11 @@
  *   2. asks the running helper to queue one idle job per opted-in project (`jobs.queue_idle`,
  *      daemon/idle_jobs.py). The helper decides the projects and locales and keeps each job waiting
  *      until the PC has been idle long enough (daemon/admission.py);
- *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs and its fix.
+ *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs and its fix;
+ *   4. while the switch is off, cancels the idle jobs still open in the helper's queue (waiting, paused or
+ *      running), so turning it off leaves no job it queued. Only this switch queues jobs with the idle
+ *      window, so an open idle job while it is off is a leftover: one queued just before the switch went
+ *      off, or one kept in the helper's queue file while no helper ran. Finished texts stay finished.
  *
  * The switch is the owner's go-ahead for those scheduled jobs (project CLAUDE.md: a job the owner
  * schedules). This service never sets the run go-ahead variable: the helper starter removes it, and
@@ -27,6 +31,11 @@ export const QUEUE_IDLE: Action = { kind: "jobs.queue_idle" };
 
 /** Job states that are still to run or running (daemon/status.py: everything but done, failed, stopped). */
 const OPEN_STATES = new Set(["queued", "running", "paused"]);
+
+/** The action that ends one job (daemon/api.py ACTIONS); finished texts stay finished. */
+export function cancelJob(jobId: string): Action {
+  return { kind: "jobs.cancel", job_id: jobId };
+}
 
 /** Per-project reasons the helper gives (daemon/idle_jobs.py SKIP_REASONS). */
 export type IdleSkipWhy = "not_included" | "changes_not_allowed" | "already_queued" | "unreadable" | "nothing_missing";
@@ -87,6 +96,11 @@ export interface IdleRunsDeps {
   changed?(): void;
   /** One line for the extension's own log. */
   log?(line: string): void;
+  /**
+   * False where leftover idle jobs must not be canceled (fixture mode serves recorded documents, and an
+   * action there would act on nothing real). Absent: true.
+   */
+  mayCancel?(): boolean;
 }
 
 /** The parsed answer of jobs.queue_idle (daemon/hub_backend.py _queue_idle). */
@@ -111,7 +125,15 @@ export function parseAnswer(raw: unknown): QueueAnswer {
 
 /** Idle jobs still to run, from the helper's status (jobs.v1 rows carry the job's window). */
 export function waitingIdleJobs(jobs: readonly JobRow[]): number {
-  return jobs.filter((j) => j.window === "idle" && OPEN_STATES.has(j.state)).length;
+  return openIdleJobIds(jobs).length;
+}
+
+/**
+ * The ids of the idle jobs still open (waiting, paused or running). A helper older than the window field
+ * sends no window, so its jobs are never taken for idle ones and never canceled by the switch.
+ */
+export function openIdleJobIds(jobs: readonly JobRow[]): string[] {
+  return jobs.filter((j) => j.window === "idle" && OPEN_STATES.has(j.state)).map((j) => j.job_id);
 }
 
 /**
@@ -145,6 +167,19 @@ export class IdleRuns implements IdleRunsControl {
   private busy = false;
   /** The switch's value at the last tick, to notice it being turned off or on. */
   private wasOn = false;
+  /**
+   * Bumped by every reset (switch on or off, Check Again). Fix (review): a helper start or an ask still
+   * under way when the switch went off used to land afterwards, so a helper this service started kept
+   * running and a stale answer showed. Each await now compares the generation it began in.
+   */
+  private generation = 0;
+  /** True while leftover idle jobs are being canceled, so two polls never cancel the same jobs at once. */
+  private sweeping = false;
+  /**
+   * Jobs whose cancel the helper refused, so the next polls do not ask again every few seconds; the job
+   * stays in the helper's queue with its own Cancel in the job menu. Cleared when the switch goes on.
+   */
+  private readonly cancelRefused = new Set<string>();
 
   constructor(private readonly deps: IdleRunsDeps) {}
 
@@ -158,20 +193,27 @@ export class IdleRuns implements IdleRunsControl {
     if (!on) {
       // Turned off: forget everything, so turning it on again starts afresh. Only a helper this
       // service started is stopped; one the owner started by hand keeps running.
+      let stopHelper = false;
       if (this.wasOn) {
+        // Flipped before any await, so a second poll arriving meanwhile does not handle the switch-off again.
+        this.wasOn = false;
         this.reset();
-        if (this.startedHere && this.deps.helper.owned()) {
-          await this.deps.helper.stop();
-        }
+        stopHelper = this.startedHere;
         this.startedHere = false;
         this.deps.changed?.();
       }
-      this.wasOn = false;
+      // The jobs are canceled before the helper is stopped: a stopped helper keeps its queue file, and the
+      // next helper would run them under the idle rules although the switch is off.
+      await this.cancelLeftovers(doc);
+      if (stopHelper && this.deps.helper.owned()) {
+        await this.deps.helper.stop();
+      }
       return;
     }
     if (!this.wasOn) {
       // Just turned on (or the window just started with it on): a fresh start try and a fresh ask.
       this.reset();
+      this.cancelRefused.clear();
       this.wasOn = true;
     }
     if (!doc) {
@@ -214,6 +256,12 @@ export class IdleRuns implements IdleRunsControl {
   }
 
   async retry(): Promise<void> {
+    // A click that arrives after the switch was turned off (a screen drawn before) must not start a
+    // helper for idle runs that are off; the redraw shows the switch off instead.
+    if (!this.deps.enabled()) {
+      this.deps.changed?.();
+      return;
+    }
     // The fix button of every blocked state: a fresh start try and a fresh ask at the next answer.
     this.busy = true;
     this.deps.changed?.();
@@ -237,8 +285,9 @@ export class IdleRuns implements IdleRunsControl {
     }
   }
 
-  /** Forget the last start try and answer. */
+  /** Forget the last start try and answer; anything still under way from before is ignored when it lands. */
   private reset(): void {
+    this.generation += 1;
     this.startTried = false;
     this.startWhy = "";
     this.askedAt = null;
@@ -252,24 +301,92 @@ export class IdleRuns implements IdleRunsControl {
       return;
     }
     this.startTried = true;
+    const generation = this.generation;
     const outcome = await this.deps.helper.start();
-    this.startWhy = outcome.ok ? "" : outcome.why;
-    // Only a helper this window started is ever stopped by the switch.
-    this.startedHere = this.startedHere || (outcome.ok && this.deps.helper.owned());
+    const ours = outcome.ok && this.deps.helper.owned();
     this.deps.log?.(`idle runs: helper start ${outcome.ok ? "ok" : outcome.why}`);
+    if (generation !== this.generation && !this.deps.enabled()) {
+      // Fix (review): the switch went off while the helper was starting. The switch-off saw no helper of
+      // its own yet, so the one that just came up for idle runs is stopped here instead of left running.
+      if (ours) {
+        await this.deps.helper.stop();
+      }
+      this.deps.changed?.();
+      return;
+    }
+    // Only a helper this window started is ever stopped by the switch.
+    this.startedHere = this.startedHere || ours;
+    // A Check Again that began meanwhile made its own try (sharing this start); its answer is the one shown.
+    if (generation === this.generation) {
+      this.startWhy = outcome.ok ? "" : outcome.why;
+    }
     this.deps.changed?.();
+  }
+
+  /**
+   * Cancel the idle jobs still open while the switch is off (see the header, step 4). Runs only on a
+   * helper's answer; with no helper the jobs wait in its queue file and are canceled when one answers.
+   * A refused cancel is logged and not asked again: the job stays in the job menu with its own Cancel.
+   */
+  private async cancelLeftovers(doc: StatusDoc | null): Promise<void> {
+    if (!doc || this.sweeping || this.deps.mayCancel?.() === false) {
+      return;
+    }
+    const ids = openIdleJobIds(doc.jobs || []).filter((id) => !this.cancelRefused.has(id));
+    if (!ids.length) {
+      return;
+    }
+    this.sweeping = true;
+    try {
+      for (const id of ids) {
+        // The switch went on again during the loop: the jobs are wanted again.
+        if (this.deps.enabled()) {
+          return;
+        }
+        try {
+          await this.deps.act(cancelJob(id));
+          this.deps.log?.(`idle runs: switch off, idle job ${id} canceled`);
+        } catch (err) {
+          const hub = err instanceof HubError ? err : null;
+          // The helper went away: the next helper's answer lists the job again and it is canceled then.
+          if (hub?.code === "offline") {
+            return;
+          }
+          // Refused (the job ended meanwhile, or the helper says no): not asked again every poll.
+          this.cancelRefused.add(id);
+          this.deps.log?.(`idle runs: switch off, idle job ${id} not canceled: ${hub ? `${hub.code} ${hub.problems.join("; ")}` : String(err)}`);
+        }
+      }
+    } finally {
+      this.sweeping = false;
+      // The poll brings the queue without the canceled jobs, so the screens stop listing them.
+      this.deps.poll?.();
+    }
   }
 
   /** Ask the running helper for idle jobs. */
   private async ask(): Promise<void> {
     this.asking = true;
+    const generation = this.generation;
     try {
-      this.answer = parseAnswer(await this.deps.act(QUEUE_IDLE));
+      const answer = parseAnswer(await this.deps.act(QUEUE_IDLE));
+      // Fix (review): an answer that lands after the switch went off (or after Check Again) belongs to
+      // the earlier state. It is dropped; jobs it queued while the switch is off are canceled at the next
+      // poll (cancelLeftovers), and after Check Again the next tick asks again.
+      if (generation !== this.generation) {
+        this.deps.log?.(`idle runs: answer dropped (switch changed while asking), ${answer.queued} job(s) queued`);
+        return;
+      }
+      this.answer = answer;
       this.failure = null;
       this.askedAt = this.deps.now();
       this.deps.log?.(`idle runs: ${this.answer.queued} job(s) queued, ${this.answer.skipped.length} project(s) skipped`);
     } catch (err) {
       const hub = err instanceof HubError ? err : null;
+      // A failure of an ask from before the last reset says nothing about the state now.
+      if (generation !== this.generation) {
+        return;
+      }
       if (hub?.code === "offline") {
         // The helper went away between the status and the ask: the next poll sees it down.
         this.doc = null;

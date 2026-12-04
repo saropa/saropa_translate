@@ -21,6 +21,11 @@ import { JobRow, StatusDoc, Translate } from "./types";
 export interface RunningRow {
   /** The group the row is listed under (a separator line in the quick pick). */
   group: "window" | "helper" | "processes";
+  /**
+   * What the row stands for, unchanged while that work lasts (check:<kind>, run:<id>, job:<id>, pid:<n>).
+   * The list keeps the highlighted row by it: the label carries the time spent, which changes every second.
+   */
+  id: string;
   /** A codicon id. */
   icon: string;
   label: string;
@@ -63,7 +68,7 @@ export function checkRows(source: CheckSource, project: string, f: Format): Runn
     const activity = checkActivity(kind, source.progress(kind), at, f.t);
     // The same line the status bar and the screen header show (activity.ts), so the three never disagree.
     const label = activityLine(activity, since(activity.since, f.nowMs), true, f.t, f.number);
-    return { group: "window", icon: "sync~spin", label, description: project || undefined,
+    return { group: "window", id: `check:${kind}`, icon: "sync~spin", label, description: project || undefined,
       // Not "changes nothing": some checks save results in the tool's data folder. None writes a translation file.
       detail: [started(at, f), f.t("A check writes no translation files.")].filter(Boolean).join(" · "),
       open: { tab: CHECK_TAB[kind] } };
@@ -79,7 +84,7 @@ export function runRows(runs: readonly (RunState | null | undefined)[], project:
     const ms = run.phase === "paused" ? run.priorMs ?? null : part === null ? null : (run.priorMs || 0) + part;
     const what = { label: run.step || run.label, ...(counted ? { done: run.done, total: run.total } : {}) };
     const line = activityLine(what, ms, false, f.t, f.number);
-    return { group: "window", icon: run.phase === "paused" ? "debug-pause" : "loading~spin",
+    return { group: "window", id: `run:${run.tab}:${run.id}`, icon: run.phase === "paused" ? "debug-pause" : "loading~spin",
       label: run.phase === "paused" ? f.t("Paused: {activity}", { activity: line }) : line,
       description: project || undefined,
       detail: [started(run.startedAt, f), run.pausable ? f.t("A translation run: it writes translated texts.") : ""]
@@ -98,7 +103,7 @@ export function helperRows(doc: StatusDoc | null, f: Format): RunningRow[] {
   const { t } = f;
   // No answer from the helper is neutral information: nothing runs in the background then.
   if (!doc) {
-    return [{ group: "helper", icon: "circle-outline", label: t("Background helper: not running"),
+    return [{ group: "helper", id: "helper", icon: "circle-outline", label: t("Background helper: not running"),
       detail: t("Nothing is queued or translating in the background.") }];
   }
   const d = doc.daemon;
@@ -108,7 +113,7 @@ export function helperRows(doc: StatusDoc | null, f: Format): RunningRow[] {
     translating: t("Background helper: translating"), paused: t("Background helper: paused"),
     error: t("Background helper: stopped by an error"),
   };
-  const rows: RunningRow[] = [{ group: "helper", icon: d.state === "translating" ? "loading~spin" : "server-process",
+  const rows: RunningRow[] = [{ group: "helper", id: "helper", icon: d.state === "translating" ? "loading~spin" : "server-process",
     label: state[d.state] || t("Background helper: {state}", { state: d.state }),
     description: current ? `${current.project} (${current.locale})` : undefined,
     // The model is named only while the helper holds one; idle helpers hold none.
@@ -127,7 +132,7 @@ function jobRow(job: JobRow, f: Format): RunningRow {
   const words: Record<string, string> = { queued: t("Waiting in the queue"), running: t("Translating"), paused: t("Paused") };
   const what = words[job.state] || job.state;
   const locales = (job.locales || []).join(", ");
-  return { group: "helper", icon: job.state === "running" ? "loading~spin" : job.state === "paused" ? "debug-pause" : "clock",
+  return { group: "helper", id: `job:${job.job_id}`, icon: job.state === "running" ? "loading~spin" : job.state === "paused" ? "debug-pause" : "clock",
     label: t("{state}: {done} of {total} texts", { state: what, done: f.number(job.done), total: f.number(job.total) }),
     description: locales ? `${job.project} (${locales})` : job.project,
     detail: job.updated_at ? t("Last change {time}", { time: f.time(job.updated_at) }) : undefined,
@@ -285,7 +290,7 @@ export function processRows(list: readonly ProcessInfo[], f: Format): RunningRow
     const args = toolArgs(p.cmd);
     if (args) {
       const purpose = toolPurpose(args, t);
-      rows.push({ group: "processes", icon: purpose.model ? "loading~spin" : "terminal", label: purpose.label,
+      rows.push({ group: "processes", id: `pid:${p.pid}`, icon: purpose.model ? "loading~spin" : "terminal", label: purpose.label,
         description: toolProject(args) || undefined,
         detail: [when, toolCopy(p.cmd, t), t("Process {pid}", { pid: p.pid })].filter(Boolean).join(" · "), model: purpose.model });
       continue;
@@ -299,14 +304,14 @@ export function processRows(list: readonly ProcessInfo[], f: Format): RunningRow
       const w = words(p.cmd).map((x) => x.toLowerCase());
       // "serve" waits for requests; a "runner" (or "run") process is a model loaded and at work.
       const runner = w.includes("runner") || w.includes("run");
-      rows.push({ group: "processes", icon: runner ? "loading~spin" : "server-process",
+      rows.push({ group: "processes", id: `pid:${p.pid}`, icon: runner ? "loading~spin" : "server-process",
         label: runner ? t("Ollama model loaded") : t("Ollama server (no model loaded by this process)"),
         detail: [when, t("Process {pid}", { pid: p.pid })].filter(Boolean).join(" · "), model: runner });
       continue;
     }
     // Any other Python process listed by the reader is an NLLB model at work (it matches only those).
     if (/nllb|ctranslate2/i.test(p.cmd)) {
-      rows.push({ group: "processes", icon: "loading~spin", label: t("NLLB model at work"),
+      rows.push({ group: "processes", id: `pid:${p.pid}`, icon: "loading~spin", label: t("NLLB model at work"),
         detail: [when, t("Process {pid}", { pid: p.pid })].filter(Boolean).join(" · "), model: true });
     }
   }
@@ -332,8 +337,13 @@ export function parseProcesses(json: string): ProcessInfo[] {
   });
 }
 
-/** The top line: does any model or translation run? That is the question the list answers first. */
+/**
+ * The top line: does any model or translation run? That is the question the list answers first.
+ *
+ * Fix (review): it used to count the rows marked as model work, but one translation shows as several rows
+ * (the helper's state and its running job; a window's run and its process under "on this PC"), so one run
+ * read as "2" or "3". The line now answers yes or no; the rows below say what runs.
+ */
 export function summaryLine(rows: readonly RunningRow[], t: Translate): string {
-  const busy = rows.filter((r) => r.model).length;
-  return busy ? t("A model or translation is running: {count}", { count: busy }) : t("No model or translation is running.");
+  return rows.some((r) => r.model) ? t("A model or translation is running.") : t("No model or translation is running.");
 }

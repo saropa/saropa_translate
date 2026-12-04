@@ -21,7 +21,7 @@
   "A check writes no translation files.": "A check writes no translation files.",
   "A file is open in another program or write-protected.": "A file is open in another program or write-protected.",
   "A fix is already running. Wait for it to end, then try again.": "A fix is already running. Wait for it to end, then try again.",
-  "A model or translation is running: {count}": "A model or translation is running: {count}",
+  "A model or translation is running.": "A model or translation is running.",
   "A name that must stay was changed": "A name that must stay was changed",
   "A needed file is missing.": "A needed file is missing.",
   "A needed file is missing: {detail}": "A needed file is missing: {detail}",
