@@ -52,6 +52,8 @@ from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.write import baseline as bl
+from hub.write import file_undo
+from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef, is_read_only
 
 from . import _common
@@ -115,6 +117,9 @@ def configure(parser) -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--shrink-baseline", dest="shrink", action="store_true", help=t("write.check.opt.shrink"))
     group.add_argument("--init-baseline", dest="init", action="store_true", help=t("write.check.opt.init"))
+    # Where --init-baseline backs up the known-problems list it writes, so the screen can offer Undo.
+    parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("write.check.opt.backup_root"))
 
 
 def _say(text: str) -> None:
@@ -215,7 +220,7 @@ def run(args) -> int:
                   if args.init or args.shrink else [])
         # In JSON mode the counts go into "action"; stdout holds the document only.
         if args.init:
-            action = {"type": "init", "count": bl.init(path, items + warned)}
+            action = _init(args, project, path, items + warned)
             if not as_json:
                 _say(t("write.check.initialized", count=action["count"]))
         if args.shrink:
@@ -264,6 +269,38 @@ def run(args) -> int:
     if not args.init:
         _say(t("write.check.ok", count=checked))
     return EXIT_OK
+
+
+# The prefix of the run id of a known-problems list write, so the backup list says what wrote it.
+INIT_RUN_PREFIX = "known-problems"
+
+
+def _init(args, project: ProjectRef, path: Path, items: list) -> dict:
+    """Write the first known-problems list as a whole-file run, so Undo can take it back.
+
+    Fix (plan 9.8, undo not confirm): Remember Known Problems asked first because nothing could take the list
+    back. The list is now backed up (as absent: init only writes a new one) before the write and its content
+    recorded after, so ``restore --run`` removes it again, and refuses once a later tidy or edit changed it.
+    The action's ``backup_run`` names that run; null when the record could not be kept (no Undo then).
+    """
+    # An existing list is refused by init itself (shrink only); asked first, so no backup run is left behind.
+    if path.exists():
+        bl.init(path, items)
+    try:
+        root = args.backup_root if args.backup_root is not None else default_root()
+        relative = path.relative_to(project.root).as_posix()
+        run = file_undo.start(Path(root), project.name, Path(project.root), [relative], INIT_RUN_PREFIX)
+    except BackupError as exc:
+        # Invariant 4: no backup, no write.
+        raise bl.BaselineError(str(exc)) from exc
+    action = {"type": "init", "count": bl.init(path, items), "backup_run": None}
+    try:
+        file_undo.finish(run)
+        action["backup_run"] = run.run_id
+    except BackupError:
+        # The list is written; without the record Undo could remove a later change, so none is offered.
+        pass
+    return action
 
 
 def _count(project: ProjectRef, only) -> int:

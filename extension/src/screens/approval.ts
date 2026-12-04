@@ -98,8 +98,8 @@ export function approvalName(ctx: TabContext): string | null {
 
 /**
  * The one line that says why a write did not start. `where` says where the Allow Changes button is
- * drawn for this line: "top" (the tab's approval line at the top: Overview, Translate, Review) or
- * "here" (the button sits on the same line, as on the Problems notice).
+ * drawn for this line: "top" (anywhere else on the screen, or only on Setup > Languages) or "here" (the
+ * button sits on the same line, as on the Problems notice).
  */
 export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "ok_or_unknown">,
   where: "top" | "here" = "top"): string {
@@ -111,7 +111,9 @@ export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "
   // from the button read as a warning with no fix. Each variant now says exactly where to press.
   return where === "here"
     ? ctx.t("Changes to this project are not approved yet. Press Allow Changes on this line first.")
-    : ctx.t("Changes to this project are not approved yet. Press Allow Changes at the top of this tab first.");
+    // Fix: "at the top of this tab" was false on most screens that show this line. The switch on Setup >
+    // Languages always exists, and a screen's own Allow Changes is named without a place on it.
+    : ctx.t("Allow changes to this project first: use Allow Changes on this screen or the switch on Setup > Languages.");
 }
 
 /**
@@ -150,7 +152,7 @@ export function approvalStaleLine(ctx: TabContext): string {
 
 /**
  * The line a tab shows after a click on an outdated approval button: nothing changed, and what holds now.
- * Not allowed: the Allow Changes button is drawn beside the line, so the line names it (the words of
+ * Not allowed: the screen showing the line draws the Allow Changes button, so the line names it (the words of
  * dashboard/strings kit.approval.button). Allowed: no tab draws an approval button any more (UI plan 5.1),
  * so the line states the fact; callers draw it as neutral information, since there is nothing to fix.
  *
@@ -159,20 +161,31 @@ export function approvalStaleLine(ctx: TabContext): string {
 export function approvalStaleFor(ctx: TabContext, allowed: boolean): string {
   return allowed
     ? ctx.t("The screen was out of date, so nothing changed. Changes to this project are allowed.")
-    : ctx.t("The screen was out of date, so nothing changed. The button now says {label}.", { label: ctx.t("Allow Changes") });
+    // Fix: "The button now says Allow Changes" named a button without saying where it was.
+    : ctx.t("The screen was out of date, so nothing changed. Click {label} on this screen.", { label: ctx.t("Allow Changes") });
 }
 
 /**
  * The line for an Allow Changes click that came as a plain op (no one-click token): the screen showed
- * the button without a token, so the click must still say something. The usual cause is a folder the
- * tool does not know yet (no registered name, so no token).
+ * the button without a token, so the click must still say something. The usual cause is a folder with no
+ * registered name yet (so no token).
  *
  * Fix (review): such a click only redrew the tab, so the button looked dead.
  */
 export function approvalOpLine(ctx: TabContext): string {
-  return approvalName(ctx)
-    ? approvalStaleLine(ctx)
-    : ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.");
+  if (approvalName(ctx)) {
+    return approvalStaleLine(ctx);
+  }
+  // The project check is what records a folder's name. Not every screen's Refresh reads it (Review and
+  // Finish do not), so it is asked for here. Once per tab: some tabs build this line while drawing, and a
+  // request on every draw would check without end.
+  if (!ctx.memory.approvalNameAsked) {
+    ctx.memory.approvalNameAsked = true;
+    ctx.requestCheck("project", "approval without a name");
+  }
+  // Fix: "not known to the tool yet. Open Overview once" sent the person to a Check screen and spoke of the
+  // tool's bookkeeping. The header's Refresh on the current screen is the way on.
+  return ctx.t("Changes to this folder cannot be allowed yet. Click Refresh at the top of this screen, then try again.");
 }
 
 /**

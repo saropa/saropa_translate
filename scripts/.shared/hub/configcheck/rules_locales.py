@@ -165,6 +165,56 @@ _SIMPLIFIED_CATALOG = re.compile(r"^zh(?:-(?:cn|sg|hans)\b.*)?$")
 _TRADITIONAL_CATALOG = re.compile(r"^zh-(?:tw|hk|mo|hant)\b")
 
 
+# The word each line pattern cannot match without. One search of a whole file for it rules the file
+# out before it is split into lines (fix for a slow settings check: every line of every source and
+# config file was tested against each pattern).
+_NEEDS: dict[re.Pattern[str], re.Pattern[str]] = {
+    _PT_PLAIN: re.compile("portuguese", re.IGNORECASE),
+    _ZH_TO_SIMPLIFIED: re.compile("zh", re.IGNORECASE),
+    _ZH_SIMPLIFIED_LABEL: re.compile("simplified", re.IGNORECASE),
+    _ZH_BARE_SIMPLIFIED: re.compile("zh", re.IGNORECASE),
+}
+
+# The words one of which every list assignment's name holds (see _list_assignments).
+_LIST_WORD = re.compile("locale|lang", re.IGNORECASE)
+
+
+def _cannot_match(pattern: re.Pattern[str], text: str) -> bool:
+    """True when no line of *text* can match *pattern*, told by the word it needs (_NEEDS)."""
+    needed = _NEEDS.get(pattern)
+    return needed is not None and needed.search(text) is None
+
+
+def _list_assignments(text: str):
+    """The matches ``_LIST_ASSIGN.finditer(text)`` gives, tried only where one can start.
+
+    A match starts at the name or at the quote before it, and the name holds
+    "locale" or "lang", so only the starts of words with one of them are
+    tried. Fix for a slow settings check: ``finditer`` tried the pattern at
+    every character of every file.
+    """
+    end = 0         # Where the last match ended; a later one may not start before it.
+    done = -1       # Start of the word tried last: a word is tried once.
+    for hit in _LIST_WORD.finditer(text):
+        start = hit.start()
+        # Back to the first character of the word that holds the hit.
+        while start and (text[start - 1].isalnum() or text[start - 1] == "_"):
+            start -= 1
+        if start == done:
+            continue
+        done = start
+        quoted = start > 0 and text[start - 1] in "\"'"
+        # The earlier position first, as a left-to-right search would find it.
+        for position in (start - 1, start) if quoted else (start,):
+            if position < end:
+                continue
+            match = _LIST_ASSIGN.match(text, position)
+            if match is not None:
+                end = match.end()
+                yield match
+                break
+
+
 def _always(_root: Path) -> bool:
     """Text rules apply to every project; a project without matches yields nothing."""
     return True
@@ -260,7 +310,7 @@ def locale_lists(root: Path) -> list[tuple[str, int, str, frozenset[str]]]:
     found = []
     bodies: dict[tuple[str, str], list[str]] = {}
     for name, text in _text_files(root):
-        for match in _LIST_ASSIGN.finditer(text):
+        for match in _list_assignments(text):
             body = _body(text, match.end() - 1)
             # Every assignment of the name is recorded for the repeated-record test.
             bodies.setdefault((name, match.group(1).lower()), []).append(body or "")
@@ -297,6 +347,9 @@ def _check_from_disk(root: Path) -> list[ConfigFinding]:
     for name, path, text in files.code_files(root):
         # A file holding an expected list can compare disk against it.
         if _EXPECTED_LIST.search(text):
+            continue
+        # A line can only list files when the file's code does somewhere.
+        if not _LISTS_DIR.search(files.code_text(path)):
             continue
         for number, line in files.code_lines(path):
             if _lists_names(line) and _LOCALE_WORD.search(line):
@@ -369,6 +422,9 @@ def _check_pattern(rule: Rule, pattern: re.Pattern[str], detail: str, root: Path
     """One finding per non-comment line of a source or config file that *pattern* matches."""
     out = []
     for name, text in _text_files(root):
+        # No line of this file can match.
+        if _cannot_match(pattern, text):
+            continue
         for number, line in enumerate(text.splitlines(), start=1):
             # The pattern first: both tests are pure, and the one C-level search rules out almost
             # every line before the slower comment test runs (fix for a slow settings check).
@@ -396,6 +452,9 @@ def _check_zh_bare(root: Path) -> list[ConfigFinding]:
     """
     out = []
     for name, text in _text_files(root):
+        # No line of this file can match.
+        if _cannot_match(_ZH_BARE_SIMPLIFIED, text):
+            continue
         # A file that maps a Traditional tag itself resolves Chinese by region or script.
         if _ZH_TRADITIONAL_TAG.search(text):
             continue
@@ -441,6 +500,9 @@ def _check_zh_detector(root: Path) -> list[ConfigFinding]:
     """
     out = []
     for name, text in _text_files(root):
+        # A detector needs a Traditional marker literal; a file without one has no detector.
+        if not _ZH_MARKER.search(text):
+            continue
         lines = text.splitlines()
         index = 0
         while index < len(lines):
@@ -487,6 +549,9 @@ def _check_zh_language_only(root: Path) -> list[ConfigFinding]:
     for name, text in _text_files(root):
         # Flutter's Locale.languageCode is Dart; supported-locale matching names the supported list.
         if not name.endswith(".dart") or "supported" not in text.lower():
+            continue
+        # _LANGUAGE_ONLY_MATCH reads "languageCode"; without it no line can match.
+        if "languageCode" not in text:
             continue
         # A file that names a Traditional tag or reads script/region codes resolves Chinese itself.
         if _ZH_TRADITIONAL_TAG.search(text) or _SCRIPT_OR_REGION.search(text):

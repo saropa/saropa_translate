@@ -76,7 +76,8 @@ never a traceback), `file`, `line`, `module`, `model`, `need_bytes`, `free_bytes
 
 A command may send more than one line. The reader takes a refused load first, else the last line
 whose code is not `unknown`. A line with an unknown code is worded from its `detail`. A successful
-exit shows only `all_held`, `writes_refused` and `plural_number_held`. `plural_number_held` is sent only by a run
+exit shows only `all_held`, `writes_refused`, `plural_number_held`, `none_included` and `none_registered`
+(the last two: `scan` chose no project, so nothing was checked; the exit code stays 0). `plural_number_held` is sent only by a run
 that finished well (or had nothing to send), and a failed exit never shows it as its cause, even when the tool
 sent it. Helper: `hub.causes.report(code, **facts)`.
 

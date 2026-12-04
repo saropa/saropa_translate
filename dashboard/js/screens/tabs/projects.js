@@ -59,6 +59,11 @@
     return el("span", { class: "projects-switch" }, [el("span", { text: t("projects.row.switch") }), sw, words]);
   }
 
+  /** True when the row's idle job cannot be made, so its idle line is a warning with a fix. */
+  function isBlocked(row) {
+    return row.idle === "blocked_changes" || row.idle === "blocked_unreadable";
+  }
+
   /** The Open button: the project's folder in a new window, where its own settings are made. */
   function openButton(row, state, ctx, kind) {
     if (!state.canOpen) { return null; }
@@ -68,12 +73,18 @@
       onClick: function () { ctx.op("open", { name: row.name }); } });
   }
 
-  /** The row's idle line while idle runs are on; a blocked one names its fix (Open) beside it. */
+  /** The row's idle line while idle runs are on; a blocked one names its fix beside it. */
   function idleLine(row, state, ctx) {
     if (!row.idle) { return null; }
-    const blocked = row.idle === "blocked_changes" || row.idle === "blocked_unreadable";
-    // Waiting and nothing-to-do are neutral info; a blocked row is a warning with Open as its fix.
-    return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle), blocked ? openButton(row, state, ctx, "action") : null);
+    const blocked = isBlocked(row);
+    // This window's project is already open: a new window of the same folder fixed nothing, so its fix is
+    // its own Languages page.
+    const fix = !blocked ? null : row.here
+      ? kit.button({ label: t("projects.row.open_languages"), kind: "action", busyOnClick: false,
+        onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })
+      : openButton(row, state, ctx, "action");
+    // Waiting and nothing-to-do are neutral info; a blocked row is a warning.
+    return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : "")), fix);
   }
 
   /** The row's result line after a refused click: the tool's words, Try Again, and Open Log when one was written. */
@@ -104,8 +115,12 @@
           row.here ? el("span", { class: "kit-muted", text: t("projects.row.here") }) : null
         ]),
         switchOf(row, state, ctx),
-        el("span", {}, [up, down]),
-        row.here ? null : openButton(row, state, ctx)
+        el("span", { class: "projects-moves" }, [up, down,
+          // Fix: a move showed nothing until the new order arrived.
+          state.busy && state.busy.name === row.name && state.busy.what === "move"
+            ? el("span", { class: "kit-muted", role: "status", text: t("projects.row.saving") }) : null]),
+        // A blocked row's Open is the one beside its warning; a second, identical one is not drawn.
+        row.here || isBlocked(row) ? null : openButton(row, state, ctx)
       ]),
       el("span", { class: "kit-muted projects-path", text: row.folder }),
       idleLine(row, state, ctx),
@@ -113,15 +128,26 @@
     ]);
   }
 
-  /** The headline: counts, what the order is for, and the idle switch's state with Open Settings when it is off. */
-  function head(state, ctx) {
+  /** Open Settings, where the idle switch and its card live. kind: "action" beside a warning. */
+  function settingsButton(ctx, kind) {
+    return kit.button({ label: t("projects.idle.open_settings"), icon: "settings-gear", kind: kind || "secondary",
+      busyOnClick: false, onClick: function () { ctx.send({ type: "switchTab", tab: "settings" }); } });
+  }
+
+  /**
+   * The headline: counts, what the order is for, and the idle runs' state with Open Settings when they are
+   * off or cannot start. checkedAt: left out under a "Last good check" label, which already says the time.
+   */
+  function head(state, ctx, checkedAt) {
     const on = state.rows.filter(function (r) { return r.on; }).length;
+    // The sentence about the order must not promise idle runs while they are off; an empty list has no order.
+    const detail = state.rows.length ? t(state.idleOn === false ? "projects.headline.detail_off" : "projects.headline.detail") : null;
     return [
-      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: t("projects.headline.detail"),
-        checkedAt: state.checkedAt }),
+      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: detail, checkedAt: checkedAt }),
       // Neutral: idle runs being off is a choice, not a fault; the way to change it is named beside it.
-      state.idleOn === false ? noteLine(null, t("projects.idle.off"), kit.button({ label: t("projects.idle.open_settings"), icon: "settings-gear",
-        busyOnClick: false, onClick: function () { ctx.send({ type: "switchTab", tab: "settings" }); } })) : null
+      state.idleOn === false ? noteLine(null, t("projects.idle.off"), settingsButton(ctx)) : null,
+      // One line for what stops every idle run; Settings names the cause and its fix. No row claims to wait.
+      state.idleBlocked ? noteLine("attention", t("projects.idle.cannot_start"), settingsButton(ctx, "action")) : null
     ];
   }
 
@@ -140,16 +166,84 @@
     ]);
   }
 
-  /** The failed read, with Try Again and Open Log in the same card. */
+  /**
+   * The failed read, with Try Again and Open Log in the same card, and the last good headline under its
+   * "Last good check" label when an earlier list is shown.
+   */
   function failed(state, ctx) {
-    return kit.failure({ line: (state.error && state.error.line) || t("projects.failed.line"), fix: t("projects.failed.fix"),
-      retry: { label: t("projects.retry"), onClick: function () { ctx.op("recheck"); } },
-      onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null });
+    const error = state.error || {};
+    const logRef = error.logRef || null;
+    // The fix names the log only when one was written; a named cause brings its own words and button.
+    const words = kit.causeProps(error, ctx, { line: error.line || t("projects.failed.line"),
+      fix: t(logRef ? "projects.failed.fix" : "projects.failed.fix_no_log") });
+    // Fix: Try Again changed nothing on screen while the list was being read.
+    const trying = state.retrying ? kit.button({ label: t("projects.retrying"), icon: "refresh", disabled: true }) : null;
+    return kit.failure(Object.assign(words, { fixButton: words.fixButton || trying ? [words.fixButton, trying] : null,
+      retry: state.retrying ? null : { label: t("projects.retry"), onClick: function () { ctx.op("recheck"); } },
+      onOpenLog: logRef ? function () { ctx.openRef(logRef); } : null,
+      lastGood: state.status === "ok" ? { at: state.checkedAt, node: el("div", { class: "projects-slot" }, head(state, ctx, null)) } : null }));
+  }
+
+  /** Python or the tool files are missing: nothing here can be read until Setup > Engine fixes it. */
+  function unavailable(ctx) {
+    return kit.unavailable({ title: t("projects.unavailable.title"), why: t("projects.unavailable.why"),
+      action: { label: t("projects.unavailable.open_engine"), onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } });
+  }
+
+  /** True when node is one of this tab's buttons. */
+  function ownButton(node) {
+    return Boolean(node && holder && String(node.tagName).toLowerCase() === "button" && holder.contains(node));
+  }
+
+  /** What identifies a button across redraws: its accessible name (or words) and its project row. */
+  function describe(button) {
+    let at = button;
+    while (at && !(at.classList && at.classList.contains("projects-row"))) { at = at.parentNode; }
+    return { label: button.getAttribute("aria-label") || button.textContent, row: at ? at.getAttribute("aria-label") : null };
+  }
+
+  /** Every button under node, in page order. */
+  function buttonsUnder(node, found) {
+    Array.prototype.forEach.call(node.children || [], function (child) {
+      if (String(child.tagName).toLowerCase() === "button") { found.push(child); }
+      buttonsUnder(child, found);
+    });
+    return found;
+  }
+
+  /** True when the keyboard is nowhere in particular: unset, the page, or the tab's panel around the holder. */
+  function focusFree() {
+    const active = root.document.activeElement;
+    return !active || active === root.document.body || Boolean(active.contains && active.contains(holder));
+  }
+
+  /**
+   * Put the keyboard back on the button it was on before a redraw replaced it. While a save disables that
+   * button it stays remembered; if it is still disabled afterwards (a row now first or last), its row's
+   * first usable button takes the focus. Focus the person has moved elsewhere is never taken.
+   */
+  function restoreFocus(busy) {
+    if (!holder || !wanted || !focusFree()) { return; }
+    const buttons = buttonsUnder(holder, []);
+    const same = buttons.filter(function (b) {
+      const d = describe(b);
+      return d.label === wanted.label && d.row === wanted.row;
+    })[0];
+    let target = same && !same.disabled ? same : null;
+    if (!target && !busy && wanted.row) {
+      target = buttons.filter(function (b) { return !b.disabled && describe(b).row === wanted.row; })[0] || null;
+    }
+    if (target) {
+      target.focus();
+      wanted = null;
+    }
   }
 
   let holder = null;
   let slots = null;
   let first = null;
+  // The button the keyboard was last on (describe()), kept while a redraw or a save takes it away.
+  let wanted = null;
 
   root.SaropaScreen.register("projects", {
     /** Called once: skeleton rows until the first state arrives. */
@@ -159,6 +253,9 @@
       first = kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking);
       holder.appendChild(first.node);
       slots = null;
+      wanted = null;
+      // Remember a button as it gets the keyboard: its click disables it before the redraw arrives.
+      holder.addEventListener("focusin", function (event) { if (ownButton(event.target)) { wanted = describe(event.target); } });
     },
     /** A new view model: redraw only the parts that changed. */
     update: function (state, ctx) {
@@ -168,20 +265,32 @@
       }
       first = null;
       if (!slots) {
-        slots = { failed: slot("projects-slot"), head: slot("projects-slot"), list: slot("projects-slot") };
-        holder.replaceChildren(slots.failed.node, slots.head.node, slots.list.node);
+        slots = { off: slot("projects-slot"), failed: slot("projects-slot"), head: slot("projects-slot"), list: slot("projects-slot") };
+        holder.replaceChildren(slots.off.node, slots.failed.node, slots.head.node, slots.list.node);
       }
+      // The keyboard's button, read before this redraw removes it; focus moved elsewhere is forgotten.
+      if (ownButton(root.document.activeElement)) {
+        wanted = describe(root.document.activeElement);
+      } else if (!focusFree()) {
+        wanted = null;
+      }
+      const off = state.status === "unavailable";
+      const listed = !off && state.status !== "failed";
       // A failed recheck keeps the last good list under the failure card (style guide 4).
-      const bad = state.status === "failed" || state.lastGood;
-      slots.failed.draw(bad ? [state.status, state.error] : null, function () { return bad ? failed(state, ctx) : null; });
-      if (state.status === "failed") {
-        slots.head.draw(null, function () { return null; });
-        slots.list.draw(null, function () { return null; });
-        return;
+      const bad = !off && (state.status === "failed" || state.lastGood);
+      const headParts = [state.rows.length, state.rows.map(function (r) { return r.on; }), state.checkedAt, state.idleOn, state.idleBlocked];
+      slots.off.draw(off ? state.prereq : null, function () { return off ? unavailable(ctx) : null; });
+      slots.failed.draw(bad ? [state.status, state.error, state.retrying, headParts] : null,
+        function () { return bad ? failed(state, ctx) : null; });
+      // With a last good list the headline sits inside the failure card, under its label.
+      slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx, state.checkedAt) : null; });
+      slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen] : null,
+        function () { return listed ? listCard(state, ctx) : null; });
+      // After the host's own redraw steps, which park focus on the panel when the focused control is gone.
+      if (wanted && typeof root.setTimeout === "function") {
+        const busy = Boolean(state.busy);
+        root.setTimeout(function () { restoreFocus(busy); }, 0);
       }
-      slots.head.draw([state.rows.length, state.rows.map(function (r) { return r.on; }), state.checkedAt, state.idleOn],
-        function () { return head(state, ctx); });
-      slots.list.draw([state.rows, state.busy, state.note, state.canOpen], function () { return listCard(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
     frame: function (frameState) {
@@ -192,6 +301,7 @@
       holder = null;
       slots = null;
       first = null;
+      wanted = null;
     }
   });
 })(typeof window !== "undefined" ? window : globalThis);

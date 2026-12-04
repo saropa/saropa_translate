@@ -264,7 +264,7 @@ class Extension {
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });
     // The switch is read at each poll, so turning it on or off takes effect at the next status answer
-    // (settingsChanged polls at once). Its state redraws Settings, the one screen that shows it.
+    // (settingsChanged polls at once). Its state redraws Settings and Projects, the screens that show it.
     this.idleRuns = new IdleRuns({
       // Fixture mode (screenshots) reads as off, so it never starts a helper or queues a job.
       enabled: () => fixtures === null && this.config().get<boolean>("run.backgroundWhenIdle", false) === true,
@@ -272,7 +272,8 @@ class Extension {
       act: (action) => this.client.act(action),
       poll: () => void this.refresh(false),
       now: () => Date.now(),
-      changed: () => this.screens.sendTab("settings", true),
+      // Setup > Projects shows each project's idle state too, so it is redrawn with Settings.
+      changed: () => (["settings", "projects"] as const).forEach((tab) => this.screens.sendTab(tab, true)),
       log: (l) => this.log.appendLine(l),
       // Fixture mode serves recorded documents: leftover idle jobs there are not real, so none is canceled.
       mayCancel: () => fixtures === null,

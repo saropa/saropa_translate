@@ -223,12 +223,44 @@ class Store:
                          "JOIN issues i ON i.id = e.issue_id WHERE i.project = ? ORDER BY e.id",
                          (project,)).fetchall()
 
-    def last_action(self, issue_id: int, actions: tuple[str, ...]) -> str | None:
-        """The newest event action of one issue among *actions*, or None when it has none of them."""
+    def last_action(self, issue_id: int, actions: tuple[str, ...], *, skip_reason: str | None = None) -> str | None:
+        """The newest event action of one issue among *actions*, or None when it has none of them.
+
+        *skip_reason* leaves out events with that reason: an Undo writes a ``reopened`` event to take back a
+        "mark fixed", and that event must not make a later Stop Ignoring call a first-time issue "back again".
+        """
         marks = ", ".join("?" for _ in actions)
-        row = self._run(f"SELECT action FROM events WHERE issue_id = ? AND action IN ({marks}) ORDER BY id DESC LIMIT 1",
-                        (issue_id, *actions)).fetchone()
+        # IS NOT keeps events without a reason (NULL), which a plain != would drop.
+        extra, params = ("AND reason IS NOT ?", (skip_reason,)) if skip_reason is not None else ("", ())
+        row = self._run(f"SELECT action FROM events WHERE issue_id = ? AND action IN ({marks}) {extra} "
+                        "ORDER BY id DESC LIMIT 1", (issue_id, *actions, *params)).fetchone()
         return row["action"] if row else None
+
+    def last_event(self, issue_id: int, *, skip: tuple[str, ...] = (), only: tuple[str, ...] = ()) -> dict | None:
+        """The newest history record of one issue (id, at, action, reason, actor, detail decoded), or None.
+
+        *skip* leaves out actions that do not change the issue's status (a note), so an Undo is not refused
+        because a note was saved after the action it takes back. *only* keeps just those actions.
+        """
+        where, params = "issue_id = ?", [issue_id]
+        # Each filter is optional; both build placeholders only, never text from the caller into the SQL.
+        if skip:
+            where += f" AND action NOT IN ({', '.join('?' for _ in skip)})"
+            params.extend(skip)
+        if only:
+            where += f" AND action IN ({', '.join('?' for _ in only)})"
+            params.extend(only)
+        row = self._run(f"SELECT id, at, action, reason, actor, detail FROM events WHERE {where} ORDER BY id DESC LIMIT 1",
+                        tuple(params)).fetchone()
+        if row is None:
+            return None
+        # Detail is optional JSON; text the tool did not write is damage, as in events().
+        if isinstance(row["detail"], str):
+            try:
+                row["detail"] = json.loads(row["detail"])
+            except ValueError as exc:
+                raise IssuesStoreError(f"event detail of issue {issue_id} is not JSON") from exc
+        return row
 
     def insert(self, project: str, fields: dict, *, at: str, actor: str | None = None) -> dict:
         """A new issue with the project's next number, and its ``opened`` event; returns the row.
@@ -264,11 +296,15 @@ class Store:
         self._run(f"UPDATE issues SET {sets} WHERE id = :_id", {**values, "_id": issue_id})
 
     def add_event(self, issue_id: int, *, at: str, action: str, reason: str | None = None,
-                  actor: str | None = None, detail: dict | None = None) -> None:
-        """Append one history record (events are never changed or deleted)."""
-        self._run("INSERT INTO events (issue_id, at, action, reason, actor, detail) VALUES (?, ?, ?, ?, ?, ?)",
-                  (issue_id, at, action, reason, actor,
-                   None if detail is None else json.dumps(detail, ensure_ascii=False)))
+                  actor: str | None = None, detail: dict | None = None) -> int:
+        """Append one history record (events are never changed or deleted); returns its id.
+
+        The id lets a screen's Undo name exactly the action it takes back (``issues undo --event``).
+        """
+        cursor = self._run("INSERT INTO events (issue_id, at, action, reason, actor, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                           (issue_id, at, action, reason, actor,
+                            None if detail is None else json.dumps(detail, ensure_ascii=False)))
+        return int(cursor.lastrowid)
 
 
 def _check_layout(conn: sqlite3.Connection, *, create: bool) -> bool:

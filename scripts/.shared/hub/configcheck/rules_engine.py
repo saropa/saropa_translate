@@ -17,6 +17,11 @@ from hub.configcheck.runner import ConfigFinding, Rule, finding
 # The default Ollama address written as a literal (any host spelling).
 _HARDCODED_URL = re.compile(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0):11434")
 
+# The port every spelling of _HARDCODED_URL holds. A file without these characters cannot hold the
+# literal, so nothing else is asked of it (fix for a slow settings check: the _CONNECTS search over
+# every file was its largest single cost).
+_DEFAULT_PORT = ":11434"
+
 # Signs that a file connects to a server itself: a URL, an HTTP client or a
 # command that sends a request. Fix: an address a file only shows to a person
 # (the hub's setup steps: "Afterwards Ollama listens on 127.0.0.1:11434") was
@@ -67,6 +72,10 @@ _SERVE_OR_PULL_ARGS = re.compile(r"""(?<![a-z0-9])ollama[\w.]*["']?\s*,\s*["'](s
 _SERVE_OR_PULL_TEXT = re.compile(
     r"""(?<![a-z0-9_])ollama(?:\.exe)?["']?\s+(?:-ArgumentList\s+)?["']?(serve|pull)\b""", re.IGNORECASE)
 
+# The word both patterns above need. A file whose code does not hold it is not read line by line
+# (fix for a slow settings check: every code line was tested for a command).
+_NAMES_OLLAMA = re.compile("ollama", re.IGNORECASE)
+
 # Confirmation or owner gates that make a serve or pull deliberate: a prompt,
 # a confirm*() call, the owner go-ahead variable, an interactive-terminal check.
 # Fix: "confirm" used to match anywhere in the file (a helper named
@@ -95,6 +104,9 @@ def _check_hardcoded_url(root: Path) -> list[ConfigFinding]:
     """A literal ``localhost:11434`` in a file that connects and never reads ``OLLAMA_HOST``."""
     out = []
     for name, path, text in files.code_files(root):
+        # No default port anywhere in the file: it cannot hold the literal.
+        if _DEFAULT_PORT not in text:
+            continue
         # A literal used only as the fallback after OLLAMA_HOST is the fix, not the bug.
         if _READS_HOST.search(text):
             continue
@@ -181,6 +193,9 @@ def _check_serve_pull(root: Path) -> list[ConfigFinding]:
     """
     out = []
     for name, path, _text in files.code_files(root):
+        # Neither a code line nor its bare form can name the program when the code does not.
+        if not _NAMES_OLLAMA.search(files.code_text(path)):
+            continue
         code = files.code_text(path).splitlines()
         python = path.suffix.lower() == ".py"
         for number, line, bare in files.command_lines(path):

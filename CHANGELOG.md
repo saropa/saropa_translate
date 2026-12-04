@@ -39,7 +39,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.5.0] - Unreleased
 
-The Settings sidebar icon is yellow or red only while a setup item is open.
+Saropa Translate is reorganized around the job (set up, translate, check) with a native VS Code look and new Projects and Languages setup pages; Problems reaches every text, with a guided fix path and an export for AI help; many changes now run on one click with Undo; translating while the PC is idle works; a project can commit its translation files and run its own steps after a run; new checks catch more damaged translations; and the project check is faster.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-0)
 
 ### Added
@@ -64,13 +64,23 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Fixed
 
+- Check > Overview: a project Saropa Translate never changes no longer offers Translate (headline, language rows, menu or "Few texts left"); it says to edit the translation files by hand.
+- The message shown when a check of every project finds none now reads "Nothing was checked: there are no projects yet."
+- Setup > Engine: Open Review opens Review; service keys that could not be read are read again by Check Again; with no folder open Open Folder is the next step; a blocked setup step's own fix is the blue button; an optional upgrade no longer replaces Choose Languages; Download names the model and its size; empty key, copy and folder buttons say what happened.
+- Translate: Change in Projects opens Setup > Projects; a read-only project or turned-off translation is no longer a warning; the button counts the ticked preview texts; a paused run keeps Resume as the next step; after a clean run See Changes in {n} Files is the next step; approval lines name a button that is on the screen.
+- Check > Overview: the headline always offers its next step; a clean project's step opens Finish; read-only rows are neutral and say to edit by hand; rows with only doubtful texts offer Show Doubtful Texts; a failed check has Check Again; while a question is open only its answer is blue.
+- Check > Problems: a suggestion is read before it can be accepted; Unused shows Remove Unused Texts; Clear Filters also shows hidden known problems; held or in-code texts get their own headline and step; rows show plain words instead of tool codes; a failed check offers Try Again and blocks writes from old rows; imports list the refused rows with Edit.
+- Check > Issues: with every issue fixed or ignored the list says so with Show All Issues; a failed change offers Open Log; Undo refused for approval shows Allow Changes beside it; languages are added from Setup > Languages; a typed note is kept until it is saved.
+- Check > Reports: the blocker list sits open under a counted headline; the README's new table can be read before Update; old failed runs no longer turn the past reports red; only-English opens Setup > Languages; report languages show by name.
+- Setup > Projects: with the background helper not running the page says idle runs cannot start, with Open Settings, instead of every project waiting; a saved switch no longer flips back; this window's project offers Open Languages; missing Python or tool files show Open Engine instead of an endless placeholder.
 - A step set to run after translation is no longer skipped when it was turned on from a console or another window: the tool is asked every time, and with no step on nothing is shown, logged or announced.
 - Steps set to run after translation now also follow writes from Check > Problems and Check > Overview; they start once, after the whole click has written (as does the automatic commit), not after a run that changed no translation file, and wait instead of failing while another run is under way on Setup.
+- Check every project no longer says every project was checked, or writes a report from an older check, when every project has Background runs off or none is registered: it says nothing was checked, beside the button, with Open Projects or Open Settings.
 - A step set to run before translation is no longer skipped when it was turned on from a console or another window: every translation run now asks the tool, which runs nothing when no step is on; the end of those steps no longer starts the automatic commit or the steps after translation, and a run stopped by a stopped Ollama is still offered as Run Again after them.
 - On Problems, every change that can be taken back now keeps its own Undo until it is used or closed, instead of losing it to the next message; the line sits in the card of the click (above the list once the row has left it), earlier ones fold under Earlier changes, and a failed Undo keeps its button with the reason.
 - A running command that reads review states is now named "Reading review states" instead of using the internal word "levels".
 - The "more texts translated wrongly" notification says a check found them, since which check, what ran or changed in between and the reasons with counts, and offers Show These Texts instead of a "Do not show again" that silenced these alerts in every project for good; failed runs always notify; an alert that is off is marked on Setup > Settings and Turn Alerts Back On is in the status menu; the new What Is Running list (sidebar pulse button, status menu, or the status bar while a check runs) shows this window's checks and runs, the background helper and its jobs, and the tool's and models' processes from every window, with project, done of total and time spent, and says whether any model or translation is running.
-- Packaging the install file works again, and the Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
+- The Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
 - When Ollama refuses a download because it is too old for the model, `engines pull`, the Setup download and the old pipeline's automatic download now say to update Ollama instead of showing only Ollama's error; on Setup > Engine the refused download's card then looks up the newest Ollama by itself and offers Update Ollama right there, or says what to do when no newer release is out, this PC has no update command, or the lookup got no answer (Look Again), and `engines pull` at the console prints the update command after the same lookup.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
 - VS Code no longer warns that Saropa Translate took a very long time and blocked other extensions: a very large answer from a background check is no longer copied again and again as it arrives, and a check that prints too much is stopped.
@@ -131,6 +141,15 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate in the background when the PC is idle no longer reads "starting" forever when the background helper never answers: after one minute Setup > Settings says so and offers Restart Background Helper.
 - Translate in the background when the PC is idle is now a user setting only, so a workspace value can no longer make two windows queue and cancel the same idle jobs.
 - Stop now ends the whole action where one click starts more than one run: no translation or regional run starts after Stop on the steps before it, no write follows a stopped check or preview, and adding a preset of steps after translation says which steps were not added.
+- Project settings still open when hand-edited settings hold a broken file list, and a settings check no longer stops on a file the disk cannot describe.
+- A write that ends, or a Review check that finishes, while an automatic commit after review is under way is now committed when that commit ends, instead of waiting for a later Review check.
+- Undo of a regional English run now counts as writing those regional files, so the automatic commit and the steps after translation follow it.
+- Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
+- A translation with a stray `**` is now refused as broken also when the English has bold of its own (`**Bold** text` answered `**Fetter** Text **`).
+- A brand name the English writes joined and the translation writes spaced (`DuckDuckGo`, `Duck Duck Go`) is no longer flagged as a doubled word.
+- Review has a Language filter: Overview's Review Waiting Texts on a language row opens Review on that language alone, and the counts, the list and every button cover only the chosen language.
+- Problems: Undo after Remove Translation says "Translations put back: N." and Undo after Write Text says "Texts put back as they were: N.", instead of the Fix sentence "Fixes undone: N.".
+- Review keeps the keyboard focus: a step's Show link keeps it when the headline is redrawn, a closed question gives it back to the button that asked, and opening the page a second time no longer draws two blue buttons.
 
 ### Updated
 
@@ -196,9 +215,13 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Remove Language (Overview and Setup > Languages) runs on its click with no question; the row offers Undo, which puts the language back in the list unless the settings changed again since.
 - The project check is faster with the same result (contacts: 866 s to 479 s): the unused-text scan reads the code once for catalogs with the same scan settings, the placeholder parser looks ahead for its next token instead of trying every pattern at every character, and the settings check lists the project's code files once per check.
 - The project check is faster again with the same result (contacts, back to back on one PC: 553 s to 466 s): each Dart file is read for texts once instead of twice, and the settings check asks the disk less while listing the folder and detects the translation files once.
+- Reversible actions on Overview, Problems, Issues and Setup > Engine run on their click with no question, and their result line offers Undo: Mark Fixed and Ignore (Undo refused once a newer status change exists), Fix All Mechanical Issues (after its preview), Add to Settings and Add All (one change), Remove Bad Translations (Undo leaves texts saved again since), Remove Translation, Dismiss All Short Labels, Remember Known Problems, Fix Plural Texts, Remove Unused Texts (Undo puts every language file back exactly as it was), Setup > Engine's Go Back, each language's Use or Default choice, and Ignore and Use on the unused Ollama files card (Undo shows the folder again or puts back the model folder chosen before); Undo never overwrites a later change and says what to do when it refuses.
+- Questions stay only where nothing can be taken back or a model, download or install runs: Retranslate, Fix and Retranslate, Run Again, Check Meaning, Translate Again, model downloads and removals, Ollama install, update, start and moves, key save and delete, sign-in, settings that widen access, and Issues' Close Fixed Reports (the tool's report list has no backup to undo).
+- The project check is faster a third time with the same result (contacts, back to back on one PC: 434 s to 278 s): the settings check reads only files and words that can hold what a rule looks for, source files are lexed a run at a time, and judging translations skips work on text that cannot hold what is looked for.
 
 ### Internal
 
+- `docs/analysis/ui_new_user_walk.md`: new-user walk of Engine, Translate, Overview, Problems, Issues, Reports and Projects, with every warning and its fix; the banned-word guard also catches "scanned" and "scanning".
 - `docs/UI_STYLE_GUIDE.md` rewritten short: the score sheet and three-theme screenshot matrix are gone; one type, spacing and control-size scale lives in `tokens.css`, and new guard tests check flat cards, no status edges, text row actions and scale-only font sizes.
 - `coverage_report --readme --project` keeps a whole-file backup before it writes (no backup, no write: `coverage.refused.no_backup`), names `backup_run` (coverage-readme.v1) and takes `--backup-root`.
 - `variants --json` on a real run prints `variants-run.v1` (text lines on stderr) naming `backup_run`; files it creates are recorded in that run's backup, and `restore --run --apply` removes a created file that holds no value afterwards (`created`, `removed_files`, `kept_files` in restore.v1).
@@ -230,6 +253,12 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The levels list contract documents the `--made-by` fields; the settings screen fixture is regenerated from the catalog.
 - Backup paths that carry a drive letter are refused, so a copy or restore cannot leave the run folder or the project.
 - The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
+- Packaging the install file works again: the after-translation presets no longer carry one PC's paths, which the package leak check refuses.
+- Backup folder names refuse a trailing line break, and the project view lists only real, non-empty file-name spellings.
+- New Undo commands: `issues undo <folder> N --event ID` (history-based; issues.v1 `event_id`), `models locale-undo ID` (journal `locale_undo.json`, 20 entries), `bad_translations --undo ID --project P` (purge journal under the cache's `bad_translations_undo/`, bad-translations.v1 `undo_id`).
+- Whole-file undo runs for `projconf change --op add-resources` (new, newline-separated, all or nothing), the issue fix-all apply (project files plus the tool's settings copy), `plural_forms --apply` (`backup_run`) and `catalog_check --init-baseline` (`action.backup_run`, new `--backup-root`); `set --remove` now answers `--json` with its backup run.
+- `keyscan remove --json` prints one result document with `backup_run`, and its run backup is recorded as a whole-file run, so `restore --run ID --apply` puts the language files back byte for byte; `engines blobs` adds `--unignore PATH` and `--undo-use USED PREVIOUS`, and `--use` answers with `previous` and `changed`.
+- The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
 
 ---
 

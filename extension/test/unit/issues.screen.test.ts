@@ -206,7 +206,7 @@ describe("Issues screen", () => {
   it("untranslated texts have a Translate button in their card", () => {
     const s = screen();
     s.show(model({}, [3]));
-    buttons(item(s.panel(), 3), "Translate 1 Text")[0].click();
+    buttons(item(s.panel(), 3), "Open Translate for 1")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "translate", args: { number: 3 } });
   });
 
@@ -218,7 +218,7 @@ describe("Issues screen", () => {
     s.show(m);
     const card = item(s.panel(), 3);
     assert.ok(card.textContent.includes("Allow changes to this project to use the fix button."));
-    assert.equal(buttons(card, "Translate 1 Text").length, 0);
+    assert.equal(buttons(card, "Open Translate for 1").length, 0);
     buttons(card, "Allow Changes")[0].click();
     assert.deepEqual(s.posted.filter((x) => x.type === "op").pop(), { type: "op", tab: "issues", op: "approvalAt", args: { number: 3 } });
     assert.deepEqual(s.posted.filter((x) => x.type === "confirm").pop(), { type: "confirm", tab: "issues", confirmId: "tok" });
@@ -505,6 +505,104 @@ describe("Issues screen", () => {
     assert.equal(buttons(s.panel(), "Fix in Problems").length, 0, "no fix pushed for an accepted issue");
     buttons(s.panel(), "Stop Ignoring")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "unignore", args: { number: 4 } });
+  });
+
+  it("nothing open but fixed issues exist: said plainly, with Show All Issues instead of a Clear Filters that does nothing", () => {
+    const s = screen();
+    const doc = fixture("issues.ok.json") as { issues: object[]; summary: object };
+    const closed = { ...doc, summary: { ...doc.summary, open: 0, reopened: 0, broken: 0, warning: 0, closed: 6 },
+      issues: doc.issues.map((i) => ({ ...i, status: "closed", closed_at: AT, close_reason: "check_passed", closed_by: "tool" })) };
+    s.show(model({ checks: { issues: passed("issues", closed) } }));
+    assert.ok(s.panel().textContent.includes("No open issues."));
+    assert.ok(!s.panel().textContent.includes("No issues match these filters."));
+    assert.ok(s.panel().textContent.includes("One issue is one kind of problem in one language."));
+    buttons(s.panel(), "Show All Issues")[0].click();
+    s.win.advance(1000);
+    // The groups of the rows that now show start closed, as always.
+    s.panel().findAll((el) => el.classList.contains("kit-group-toggle") && el.getAttribute("aria-expanded") !== "true")
+      .forEach((el) => el.click());
+    s.win.advance(1000);
+    assert.equal(rowNumbers(s.panel()).length, 6);
+  });
+
+  it("the Undo line redraws on its own, one result line stands, and a refused Undo gets Allow Changes", () => {
+    const s = screen();
+    const base = model({}, [6]);
+    const note = { sync: null, detail: { code: "fixed" as const, number: 6 } };
+    const line = { text: "Changed 1 lines in 1 files.", tone: "neutral" as const, token: "u" };
+    s.show({ ...base, notes: note, undo: { number: 6, line } });
+    assert.ok(!item(s.panel(), 6).textContent.includes("Change made."));
+    s.show({ ...base, notes: note, undo: { number: 6, line: { ...line, busy: true as const } } });
+    assert.ok(item(s.panel(), 6).textContent.includes("Undoing"));
+    s.show({ ...base, approval: "needed", approvalSwitch: { allowed: false, token: "tok" },
+      undo: { number: 6, line: { ...line, text: "Allow changes to this project first, then press Undo again.", tone: "bad" as const } } });
+    assert.equal(buttons(item(s.panel(), 6), "Allow Changes").length, 1);
+    assert.deepEqual(blues(item(s.panel(), 6)), ["Allow Changes"]);
+  });
+
+  it("a failed change draws Open Log when there is one, and names no log otherwise", () => {
+    const s = screen();
+    const base = model({}, [6]);
+    s.show({ ...base, notes: { sync: null, detail: { code: "failed", number: 6, text: "It stopped.", logRef: "L1" } } });
+    buttons(item(s.panel(), 6), "Open Log")[0].click();
+    assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, "L1");
+    s.show({ ...base, notes: { sync: null, detail: { code: "failed", number: 6, text: "It stopped." } } });
+    assert.equal(buttons(item(s.panel(), 6), "Open Log").length, 0);
+    assert.ok(!item(s.panel(), 6).textContent.includes("The log says why"));
+  });
+
+  it("the note draft stays until the saved note matches what was sent, so a note can be cleared", () => {
+    const s = screen();
+    const noted = model({ checks: { issues: listWith(6, { note: "Old" }) } }, [6]);
+    s.show(noted);
+    const area = () => item(s.panel(), 6).findAll((el) => el.tagName === "textarea")[0];
+    area().value = "";
+    area().fire("input");
+    buttons(item(s.panel(), 6), "Save Note")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "note", args: { number: 6, text: "" } });
+    // The save failed: the box still shows what was typed, not the old note.
+    s.show({ ...noted, notes: { sync: null, detail: { code: "failed", number: 6, text: "It stopped." } } });
+    assert.equal(area().value, "");
+    s.show(model({}, [6]));
+    assert.equal(area().value, "");
+    s.show(noted);
+    assert.equal(area().value, "Old", "the draft went once the saved note matched");
+  });
+
+  it("a card without a Translate button never speaks of one; held texts are shown in Problems, languages on Setup", () => {
+    const s = screen();
+    const blocked = model({}, [3]);
+    blocked.approval = "needed";
+    s.show(blocked);
+    assert.ok(!item(s.panel(), 3).textContent.includes("The button opens Translate"));
+    const off = model({}, [3]);
+    off.translation = false;
+    off.details[0].samples[0].ref = "r9";
+    s.show(off);
+    buttons(item(s.panel(), 3), "Open Language File")[0].click();
+    assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, "r9");
+    const held = model({ checks: { issues: listWith(3, { translatable: 0 }) } }, [3]);
+    s.show(held);
+    assert.equal(buttons(item(s.panel(), 3), "Show in Problems").length, 1);
+    buttons(item(s.panel(), 3), "Open Languages")[0].click();
+    assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(),
+      { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+  });
+
+  it("a failed read with a sync error offers Update Issue List once; mixed reports are updated, not closed", () => {
+    const s = screen(true);
+    const failed: CheckResult = { kind: "issues", at: "2026-12-01T10:00:00.000Z", ok: false, data: null,
+      lastGood: { at: AT, data: fixture("issues.ok.json") }, error: { line: "The issue database cannot be read.", log: "L.log" } };
+    const m = model({ dev: true, checks: { issues: failed, project: passed("project", fixture("project-check.issues-error.json")) } });
+    m.qa!.rows[0].tool = "resolved";
+    m.qa!.rows[0].qa = "open";
+    m.qa!.rows[1] = { ...m.qa!.rows[0] };
+    m.qa!.rows[1].tool = "detected";
+    m.qa!.rows[1].qa = "closed";
+    m.qa!.closable = 1;
+    s.show(m);
+    assert.equal(buttons(s.panel(), "Update Issue List").length, 1);
+    assert.equal(buttons(s.panel(), "Update 2 Reports").length, 1);
   });
 
   /** The blue buttons (with or without the tab's marker) shown under node. */

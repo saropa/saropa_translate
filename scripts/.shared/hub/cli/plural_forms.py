@@ -148,7 +148,7 @@ def _apply(args, target, project: ProjectRef) -> int:
     if refusal is not None:
         if args.json:
             _common.print_json({"schema": APPLY_SCHEMA, "texts": 0, "files": [], "failed": [], "refused": refusal,
-                                "backup": None})
+                                "backup": None, "backup_run": None})
         _common.err(refusal)
         return _common.FAILED
     try:
@@ -162,8 +162,9 @@ def _apply(args, target, project: ProjectRef) -> int:
     texts = sum(f["texts"] for f in files)
     failed = [{"resource": path, "reason": reason} for path, reason in result.failed]
     if args.json:
+        # backup_run: the run the screen's Undo restores (restore --run); null when there is nothing to undo.
         _common.print_json({"schema": APPLY_SCHEMA, "texts": texts, "files": files, "failed": failed, "refused": None,
-                            "backup": result.backup})
+                            "backup": result.backup, "backup_run": result.backup_run})
     else:
         for row in files:
             _say(t("plural_forms.row", file=row["resource"], count=row["texts"]))

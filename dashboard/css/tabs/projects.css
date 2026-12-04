@@ -26,4 +26,6 @@
 /* A folder path reads as code and breaks anywhere, so a long path never scrolls the page sideways. */
 .projects-path { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
 .projects-switch { display: inline-flex; align-items: center; gap: 8px; }
+/* Move Up, Move Down and the moving row's "Saving..." stay together on one line. */
+.projects-moves { display: inline-flex; align-items: center; gap: 4px; }
 .projects-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; overflow-wrap: anywhere; }

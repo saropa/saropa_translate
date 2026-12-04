@@ -13,7 +13,7 @@
  *     language, passed to `report` as --levels, --profile, --setup and --page-locale (reportsInclude.ts).
  *   - "What blocks a release": the rules of the release check (`catalog_check --fail-on any`,
  *     `--fail-on-missing`, `--fail-on-orphans`) as ticks, with what the check says under them.
- *   - All Projects Report, developer only; it goes to the tool's own reports folder, so one project's
+ *   - Export All Projects Report, developer only; it goes to the tool's own reports folder, so one project's
  *     numbers are never written into another project.
  *
  * Nothing here runs a model, so no run asks for the owner go-ahead. Each part keeps its own result:
@@ -21,7 +21,7 @@
  *
  * No vscode import: the browser opener is injected, so the tests never start one.
  */
-import { CauseCard, causeCard } from "../../causes";
+import { CauseCard, NOTHING_DONE_CODES, causeCard } from "../../causes";
 import { spawn } from "child_process";
 import * as path from "path";
 
@@ -122,8 +122,6 @@ export interface ReportsView {
     after: string | null; refused: Refusal[]; note: Note | null;
     /** The shared Undo of the last README write (screens/undo.ts), or how its Undo ended; null when none. */
     undo: UndoLine | null };
-  /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
-  pending: "readme" | null;
   /** The one-click Allow Changes button the refusal cards show inline; null when it cannot be offered. */
   approvalSwitch: ApprovalSwitch | null;
   /** What the last Allow Changes click did, shown beside the button that was clicked. */
@@ -133,7 +131,7 @@ export interface ReportsView {
 /** Everything a click can reach; the inventory test reads these ids. */
 export const CONTROLS: ControlSpec[] = [
   { fn: "report", label: "Export Report", gate: "write" },
-  { fn: "report.all", label: "All Projects Report", gate: "dev" },
+  { fn: "report.all", label: "Export All Projects Report", gate: "dev" },
   // The optional pages and the page language of Export Report (flags --levels, --profile, --setup, --page-locale).
   { fn: "report.levels", label: "Include review states", gate: "read" },
   { fn: "report.profile", label: "Include this PC", gate: "read" },
@@ -257,9 +255,17 @@ function pageLanguages(ctx: TabContext): string[] {
 
 /** The release check's state for the screen. */
 function gateView(ctx: TabContext, data: ReportsData | null): ReportsView["gate"] {
-  const options = data?.gateOptions || (ctx.project ? gateOptionsOf(ctx.project.folder) : DEFAULT_GATE);
+  // The ticks are what the user chose, not what the last check ran under.
+  const options = ctx.project ? gateOptionsOf(ctx.project.folder) : DEFAULT_GATE;
+  const check = ctx.check<ReportsData>("reports");
   if (!data) {
-    return { state: ctx.check("reports") ? "unknown" : "loading", options, result: null };
+    return { state: check ? "unknown" : "loading", options, result: null };
+  }
+  // Fix: after a tick the old ticks and the old verdict stayed with no sign of checking. A result made under
+  // other rules says nothing about these: wait for the new one, or say unknown (Check Again) if it failed.
+  const ran = data.gateOptions;
+  if (ran.everyProblem !== options.everyProblem || ran.missing !== options.missing || ran.orphans !== options.orphans) {
+    return { state: check && !check.ok ? "unknown" : "loading", options, result: null };
   }
   // A check that could not be read is "unknown", never "nothing blocks".
   return { state: !data.gate ? "unknown" : data.gate.ok ? "ok" : "blocked", options, result: data.gate };
@@ -292,7 +298,6 @@ export function reportsView(ctx: TabContext): ReportsView {
     gate: gateView(ctx, data),
     files: filesView(ctx, data),
     readme: { ...readmeView(ctx, data), undo: undoLine(ctx, README_CARD) },
-    pending: (ctx.memory.pending as ReportsView["pending"]) || null,
     approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
     approvalNote: (ctx.memory.approvalNote as Note) || null,
   };
@@ -405,6 +410,13 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
     ctx.refresh();
     return;
   }
+  // Fix: with every project excluded the check writes no file and still ends well, so the report was written
+  // from an older check and said "saved". Stop here: the check's run bar, in this card, says that nothing was
+  // checked and carries the button that clears it.
+  if (checked.cause && NOTHING_DONE_CODES.has(checked.cause.code)) {
+    ctx.refresh();
+    return;
+  }
   // Without --audit the report reads the newest check file, which is the one just written.
   const out = await ctx.run({ label: ctx.t("Writing the report for every project"), script: "translate", log: "always",
     args: ["report", "--projects", "all", "--format", format, "--out", folder] });
@@ -459,7 +471,6 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
  * write of this tab (the commit check moved to Finish), so any other kind is ignored with a redraw.
  */
 async function write(ctx: TabContext, kind: string): Promise<void> {
-  ctx.memory.pending = null;
   if (!ctx.project || kind !== "readme") {
     ctx.refresh();
     return;
@@ -627,6 +638,9 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         // An op is not a click, so it never changes the approval; the button had no token, so the
         // note says why instead of the button looking dead.
         ctx.memory.approvalNote = { code: "failed", text: approvalOpLine(ctx) };
+        // Fix: nothing was read again, so the next click had no token either. The review check is what
+        // says whether changes are allowed and brings the one-click button.
+        ctx.requestCheck("review", "approval button without a token");
         ctx.refresh();
       } else {
         // "format" and anything unknown: remember a valid choice and send the state again.

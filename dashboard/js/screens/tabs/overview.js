@@ -187,6 +187,7 @@
       // A link, not a button: VS Code opens it in the browser, and nothing runs in the extension.
       const get = el("a", { class: "btn btn-primary ov-link-button", href: PYTHON_URL }, [kit.icon("link-external"),
         el("span", { class: "btn-label", text: t("overview.prereq.get_python") })]);
+      // Named for the act; the card's sentence names the setting, since the button can only open Settings.
       const other = kit.button({ label: t("overview.prereq.other_python"), busyOnClick: false,
         onClick: function () { ctx.command("workbench.action.openSettings"); } });
       return card("problem", t("overview.prereq." + p.state + ".title", params), t("overview.prereq." + p.state + ".why", params), [get, other]);
@@ -210,6 +211,8 @@
       resultLine(state.result, "general", ctx),
       // Progress or failure of Choose Translation File appears here, under its button.
       kit.runSlot("general"),
+      // Fix: the notes below can add a file to the settings, and this screen had no Save to Project to keep it.
+      saveBar(state, ctx),
       // The settings check runs without translation files too (a .resx project has notes).
       notesBlock(state, ctx)
     ]);
@@ -381,19 +384,20 @@
       });
       h.change.hidden = !change;
       const p = state.primary;
-      // The finish card starts the same translation run from this screen, so the headline does not
-      // repeat that button (one action once); every other primary opens a different place and stays.
-      const cardCarries = Boolean(p && p.kind === "translate_missing" && (state.cards || []).some(function (c) {
-        return c.id === "finish" && !c.blocked && !c.off;
-      }));
-      const key = p && !cardCarries ? p.kind + ":" + p.count : "";
+      // Fix: the button was dropped whenever the "Few texts left" card existed, but that card sits in a
+      // closed part and covers only the nearly complete languages, so missing texts had no primary at all.
+      // While a question is open its own button is the one blue button (one primary per tab), so the
+      // headline's is drawn gray; the open question is therefore part of the key.
+      const asking = Boolean(state.confirm);
+      const key = p ? p.kind + ":" + p.count + ":" + asking : "";
       if (key !== h.primaryKey) {
         h.primaryKey = key;
         h.action.replaceChildren();
-        if (p && !cardCarries) {
+        if (p) {
           // Each label names where it goes when it leaves the tab (plan 5.5): "Fix 9 Wrong Translations in Problems".
           const label = p.kind === "commit_check" ? t("overview.primary.commit_check") : tp("overview.primary." + p.kind, p.count);
-          h.action.appendChild(kit.primary(label, function () { ctx.op("primary"); }));
+          const go = function () { ctx.op("primary"); };
+          h.action.appendChild(asking ? kit.button({ label: label, kind: "secondary", onClick: go }) : kit.primary(label, go));
         }
       }
       // Plan 5.1 and 7 (style rules, item 4): the approval line left the headline. The headline's button only
@@ -502,6 +506,10 @@
    * say what is wrong and how many, so the word never repeats them ("Broken texts" said nothing).
    */
   function rowWord(row) {
+    // A read-only project's rows are neutral (nothing can be pressed to fix them) but still say what is wrong;
+    // the neutral word alone ("Not translated") would be false for a row with wrong or doubtful texts.
+    if (row.level === "neutral" && row.broken > 0) { return t("overview.row.word.problem"); }
+    if (row.level === "neutral" && row.warnings > 0) { return t("overview.row.word.review"); }
     if (row.level !== "attention") { return t("overview.row.word." + row.level); }
     if (row.listed === "disk_only") { return t("overview.row.word.unlisted"); }
     if (row.warnings > 0) { return t("overview.row.word.review"); }
@@ -551,12 +559,24 @@
       onClick: function () { ctx.op("translateLanguage", { locale: row.locale }); } });
   }
 
+  /** True when the closed row's one fix is Show {n} Doubtful Texts (the opened line then does not repeat it). */
+  function fixIsDoubtful(row, state) {
+    return row.broken === 0 && row.warnings > 0 && !translateOffered(row, state);
+  }
+
+  /** Show {n} Doubtful Texts: opens Problems on this language's warnings. "Review" belongs to the Review tab. */
+  function doubtfulButton(row, ctx) {
+    return kit.button({ label: tp("overview.row.doubtful", row.warnings, { count: kit.number(row.warnings) }), icon: "checklist", busyOnClick: false,
+      onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "warning" }); } });
+  }
+
   /**
    * The ONE fix button on the closed row (plan 4.6, 5.3: a warning and its fix sit on the closed row):
    *   - wrong translations: Repair {n} Texts, or Allow Changes while writes are held (none when read-only;
    *     the opened row says why). Off, with the reason, while this window is outdated (item 28);
    *   - untranslated texts only: Translate {n} Texts, which opens Translate (writes nothing, so neither the
    *     approval nor a run holds it);
+   *   - doubtful texts with nothing to translate: Show {n} Doubtful Texts, which opens Problems;
    *   - a language only on disk: Change Languages, which opens Setup > Languages where it is added.
    * Null during a run on the row or the screen, or while its own question is open (the bar's button is the one).
    */
@@ -575,6 +595,8 @@
       return repair;
     }
     if (translateOffered(row, state)) { return translateButton(row, ctx); }
+    // Fix (UI guide 7.11): a row with only doubtful texts had a warning and no fix while closed.
+    if (row.warnings > 0) { return doubtfulButton(row, ctx); }
     if (row.listed === "disk_only") {
       return kit.button({ label: t("overview.row.change_languages"), icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.op("openLanguages"); } });
@@ -610,7 +632,8 @@
     if (row.warnings > 0) {
       // "Review" belongs to the Review tab; this opens Problems, so it says what it shows (plan 4.6).
       lines.push(countLine("warnings", tp("overview.row.warnings", row.warnings, { count: kit.number(row.warnings) }),
-        causeButtons(row, "warning", ctx), show("warning", tp("overview.row.doubtful", row.warnings, { count: kit.number(row.warnings) }), "checklist")));
+        // The button is drawn once: on the closed row when it is that row's fix, else here.
+        causeButtons(row, "warning", ctx), fixIsDoubtful(row, state) ? null : doubtfulButton(row, ctx)));
     }
     const off = translationOff(row, state);
     if (row.missing > 0) {
@@ -629,9 +652,6 @@
       note(t("overview.row.running"));
     } else if (row.broken > 0 && state.busy) {
       note(t("overview.row.waiting"));
-    } else if (row.broken > 0 && state.approval === "read_only") {
-      // Read-only: nothing can be allowed, so the closed row has no fix; the sentence says what to do.
-      note(t("overview.row.read_only"));
     } else if (row.broken > 0 && !held && state.outdated) {
       // Why Repair is off, and where its fix is (the header's Reload Window).
       note(t("overview.row.repair_outdated", { sentence: state.outdated.text }));
@@ -667,6 +687,8 @@
     } });
     r.fix = el("span", { class: "ov-row-fix" });
     r.sub = el("div", { class: "ov-row-sub" }, [r.counts, r.note]);
+    // What to do on a read-only project; outside the folding part, so a closed row shows it too.
+    r.readOnly = el("p", { class: "ov-row-readonly kit-muted", text: t("overview.row.read_only"), hidden: true });
     // The disclosure: a native list button (style guide 5.2), with the language as its label.
     r.toggle = el("button", { type: "button", class: "list-btn ov-row-toggle", "aria-expanded": "false" }, [
       kit.icon("chevron-right", { class: "ov-row-chevron" }), r.flag, el("span", { class: "ov-row-label" }, [r.name, r.code])]);
@@ -688,6 +710,7 @@
         r.toggle,
         el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]),
         r.status.node, r.busy, r.fix, r.menu.button]),
+      r.readOnly,
       r.sub,
       r.slot]);
     // The header's Expand All (kit.closedSections) opens a row like a click on its toggle.
@@ -723,6 +746,8 @@
       }
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
+      // Fix: a read-only row stayed red with nothing to press, and its one way out was hidden in the closed row.
+      r.readOnly.hidden = !(state.approval === "read_only" && row.broken + row.warnings + row.missing > 0);
       r.status.update({ level: row.level, word: rowWord(row) });
       // One signal per status: the badge above; no colored border around the row.
       r.busy.hidden = !row.busy;
@@ -791,8 +816,10 @@
       el("p", { class: "kit-muted", text: t("overview.source.detail") }),
       el("ul", { class: "ov-source-list" }, candidates.map(function (c) {
         return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: c.file }),
-          c.likely ? el("span", { class: "ov-badge", text: t("overview.source.in_use") })
-            : kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
+          // Fix: "In use" was a pill (style guide 5.4 allows none); it is muted text now.
+          c.likely ? el("span", { class: "kit-muted", text: t("overview.source.in_use") }) : null,
+          // Both rows carry the button (plan section 6): on the row in use it saves that choice in the settings.
+          kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
       }))
     ]), "attention");
   }
@@ -859,12 +886,18 @@
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
       : notes.length ? "attention" : "ok";
     const groups = noteGroups(notes);
+    // The card of the left-out files is gone once its last file is added; its outcome then shows under the
+    // list, so an Add to Settings click never ends with nothing on screen.
+    const orphaned = !groups.some(function (g) { return g.key === MANIFEST_NOT_LISTED; });
     return kit.fold({ id: "fold.overview.notes", title: tp("overview.notes.title", notes.length), level: level, class: "ov-notes",
       // The header pill carries its fix too (no warning without its fix): one line, visible while the part is closed.
       note: notes.length ? t("overview.notes.next") : "",
       children: [
         groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
-          : el("p", { class: "kit-muted", text: t("overview.notes.none") })] }).node;
+          : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
+        orphaned ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
+        // The run slot is one node: it is placed here only while no card holds it and an outcome is kept here.
+        orphaned && state.notesResult ? notesSlot() : null] }).node;
   }
 
   /**
@@ -986,7 +1019,9 @@
     const places = g.items.filter(function (n) { return n.evidence; }).map(function (n) {
       return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: n.evidence, title: n.detail }),
         // Adding is the existing, approval-gated change of the tool's copy; the save bar asks before writing.
-        canAdd ? kit.button({ label: t("overview.unlisted.add"), onClick: function () { ctx.op("addResource", { file: n.evidence }); } }) : null]);
+        // Fix: the outcome went to the "general" slot, which a failed first check does not draw, so the click
+        // showed nothing. The target sends the run bar and result to this card.
+        canAdd ? kit.button({ label: t("overview.unlisted.add"), onClick: function () { ctx.op("addResource", { file: n.evidence, target: NOTES_TARGET }); } }) : null]);
     });
     // Few places are listed in the card; many go behind a closed part with their count.
     const placesNode = !places.length ? null
@@ -999,7 +1034,8 @@
         el("strong", { text: g.title }), many ? el("span", { class: "kit-count", text: String(g.items.length) }) : null]),
       // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
       many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
-      el("p", { class: "ov-note-fix", text: g.fix || t("overview.notes.fix_generic") }),
+      // Fix: the fallback pointed at "the file named on this card" even for a note that names no file.
+      el("p", { class: "ov-note-fix", text: g.fix || t(places.length ? "overview.notes.fix_generic" : "overview.notes.fix_no_file") }),
       addAll ? el("div", { class: "kit-actions" }, addAll) : null,
       // The question, the outcome and the run bar of Add All open in this card, next to the button
       // that asked (a result must not sit elsewhere on the screen).
@@ -1543,6 +1579,8 @@
     v.progressKey = null;
     v.notes = el("div", { class: "ov-notes-holder" });
     v.dev = el("div", { class: "ov-dev" });
+    // One node kept across redraws, where Check Every Project's run bar appears.
+    v.devSlot = kit.runSlot("dev");
     // UI plan 4.6: the headline, then the languages as a fixed section of collapsed rows (no fold around
     // them: one level of nesting only, plan 5.3), then the chart, closed, below the list (not beside it),
     // then the suggestions, notes and developer folds, closed. Adding languages, the file choices and the
@@ -1620,6 +1658,10 @@
     v.dev.replaceChildren();
     if (state.dev) {
       v.dev.appendChild(kit.button({ label: t("overview.dev.check_all"), icon: "checklist", onClick: function () { ctx.op("checkAll"); } }));
+      // The outcome and its fix stay in the section that holds the button, never at the top of the screen.
+      kit.append(v.dev, [resultLine(state.devResult, "dev", ctx), v.devSlot]);
+      // A section closed while the check ran opens again, so the result is never hidden.
+      if (state.devResult) { v.devFold.reveal(); }
     }
   }
 
@@ -1795,6 +1837,8 @@
           failedSlot.appendChild(kit.failure(Object.assign(kit.causeProps(state.error, ctx,
             { line: state.error && state.error.line ? state.error.line : t("overview.failed.line"), fix: t("overview.failed.fix") }),
           { log: state.error && state.error.log,
+            // Fix: the card that failed had no retry of its own. This sends the header's Refresh.
+            retry: { label: t("overview.failed.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
             onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null })));
         }
         const hasData = Boolean(state.totals) && state.languages && (state.languages.length || state.view === "result");
@@ -1814,7 +1858,8 @@
         // A failure with no good result before it: the settings notes the failed run made sit under
         // the failure card, so a file that does not load hides no settings note.
         if (state.view === "failed" && !hasData) {
-          kit.append(failedSlot, [notesBlock(state, ctx)]);
+          // The notes can add a file to the settings, so Save to Project goes with them.
+          kit.append(failedSlot, [saveBar(state, ctx), notesBlock(state, ctx)]);
         }
       }
       lastView = state.view;

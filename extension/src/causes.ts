@@ -63,14 +63,21 @@ export interface ScreenFix {
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
-export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held"]);
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held",
+  "none_included", "none_registered"]);
+
+/**
+ * Notices of a run that ended well and did none of its work (`scan` with no project chosen). Why: the exit code
+ * is 0, so the screens said "Every project was checked." and drew a green bar; these are shown as attention.
+ */
+export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included", "none_registered"]);
 
 /**
  * Notices that say something about a run that ended well and nothing about why a run failed. Fix (owner-approved
  * hardening): a failed run with no cause of its own (a crash, a killed child) showed "texts were not sent again"
  * as the reason it failed, because that notice was the last cause the tool had sent. A failure never picks these.
  */
-export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held"]);
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "none_included", "none_registered"]);
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -298,6 +305,15 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         : t("{count} texts were not sent again: the model put a fixed number in a plural form shown for other numbers too.", { count: typeof f.count === "number" ? f.count : 0 }),
         // The Problems tab lists each held text with Edit and Translate Again, so the fix points there.
         t("Each one is listed under Problems: edit it by hand, or translate it again."), problems());
+    case "none_included":
+      // The one place a project is included in "every project" is its Background runs switch.
+      return made(t("Nothing was checked: every project has Background runs set to Off."),
+        then(t("Set Background runs to On for a project on Setup > Projects.")), open("projects", t("Open Projects")));
+    case "none_registered":
+      // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
+      // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
+      return made(t("Nothing was checked: there are no projects yet."),
+        then(t("Open a project folder and press Allow Changes on Setup > Settings.")), settings());
     case "canceled":
       return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
     case "run_paused":

@@ -512,7 +512,7 @@ describe("project choices (screens)", () => {
     const preview = () => d10.findAll((e) => e.classList.contains("ov-import-preview"))[0];
     const before = ops(l.posted).length;
     box.value = "brand_*\nnew_*\nnew_*\n" + "y".repeat(201);
-    button("Add").click();
+    button("Add Entries").click();
     // Counts, plain sentence for the refused one, two act-named buttons; nothing sent.
     assert.equal(preview().hidden, false);
     for (const label of ["New", "Already in the list", "Repeated in the paste", "Left out"]) { assert.ok(preview().textContent.includes(label), label); }
@@ -525,7 +525,7 @@ describe("project choices (screens)", () => {
     assert.equal(ops(l.posted).length, before);
     assert.equal(box.value.startsWith("brand_*"), true);
     // Add again, then the preview's Add sends the original text once.
-    button("Add").click();
+    button("Add Entries").click();
     button("Add 1 entry").click();
     assert.equal(ops(l.posted).length, before + 1);
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", addMany: "brand_*\nnew_*\nnew_*\n" + "y".repeat(201) });
@@ -540,11 +540,11 @@ describe("project choices (screens)", () => {
     const box = d10.findAll((e) => e.tagName === "textarea")[0];
     const find = (label: string) => d10.findAll((e) => e.tagName === "button" && e.textContent === label)[0];
     box.value = "brand_*\nbrand_*";
-    find("Add").click();
+    find("Add Entries").click();
     assert.equal(find("Add 0 entries").disabled, true);
     find("Cancel").click();
     box.value = Array.from({ length: 5000 }, (_, i) => `k${i}_*`).join("\n");
-    find("Add").click();
+    find("Add Entries").click();
     assert.ok(find("Add 5,000 entries"), "count in the button");
     // Collapsed: three examples inline, no chips; expanded: at most 50 rows, however long the paste.
     const rows = () => d10.findAll((e) => e.classList.contains("ov-import-preview"))[0].findAll((e) => e.tagName === "li").length;

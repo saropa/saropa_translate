@@ -335,6 +335,28 @@ describe("automatic commit after review", () => {
     assert.equal((x.kept.get(keptKey("pending", dir)) as { run: string }).run, "r2");
   });
 
+  // Fix: the newer write's Review check landed on the busy try and was dropped, so its files waited for good.
+  it("a try asked for while one is under way runs once that one ends", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab: "problems", wrote: ["fr"] });
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    const first = x.a.attempt();
+    // A second write ends and Review is read after it, all while the first commit is under way.
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    x.a.runChanged({ ...ended("r2", "2026-12-04T10:01:30.000Z"), tab: "problems", wrote: ["de"] });
+    x.setReview(review({}), "2026-12-04T10:02:00.000Z");
+    await x.a.attempt();
+    await first;
+    // The follow-up try is started without a caller to await it: wait for its record to clear.
+    for (let i = 0; i < 100 && x.kept.get(keptKey("pending", dir)) !== undefined; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+    assert.match(await git(dir, "show", "--name-only", "--format=", "HEAD"), /app_de\.arb/);
+  });
+
   // Finish review: a run that only read (an approval, reading a backup) leaves nothing to commit.
   it("ignores a run that wrote no translation file", async () => {
     const dir = await tempRepo();

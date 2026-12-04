@@ -8,6 +8,7 @@ the catalogs are scanned. Inactive projects are skipped unless named.
 from __future__ import annotations
 
 from hub import audit as _audit
+from hub import causes
 from hub import project_config
 from hub.l10n import t
 from hub.settings import registry
@@ -61,8 +62,11 @@ def run(args) -> int:
         # false and named no way out. Say which case it is, each with the command (or screen) that clears it.
         if projects:
             print(t("cli.scan.none_included", projects=", ".join(p.name for p in projects)))
+            # The exit code stays 0, so a screen learns from this line that nothing was checked.
+            causes.report("none_included")
         else:
             print(t("projects.list.empty"))
+            causes.report("none_registered")
         # Still a success: nothing failed, there was only nothing chosen to check.
         return _common.OK
     blocks = []

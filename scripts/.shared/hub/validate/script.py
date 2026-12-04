@@ -216,8 +216,14 @@ _KNOWN_SCRIPTS = frozenset(
 ) | frozenset(_LATIN)
 
 
+@lru_cache(maxsize=None)
 def _script_of(char: str) -> str | None:
-    """The known script of a letter or combining mark, else None (digits, punctuation, unknown names)."""
+    """The known script of a letter or combining mark, else None (digits, punctuation, unknown names).
+
+    Kept per character (bounded by Unicode): a project check asks this of every
+    character of every translated text, and the name lookup was a tenth of
+    judging a language file.
+    """
     # Vowel signs and viramas are marks, not letters, yet they belong to a script ("BENGALI VOWEL SIGN AA").
     if not (char.isalpha() or unicodedata.category(char) in ("Mn", "Mc")):
         return None
@@ -272,6 +278,9 @@ def foreign_script_letters(english: str, value_text: str, locale: str) -> list[F
     # A language with no entry is not judged (see _ALLOWED_SCRIPTS).
     if allowed is None:
         return []
+    # ASCII holds no letter or mark of a script but Latin, which every language may use.
+    if value_text.isascii():
+        return []
     ok = set(allowed) | set(_LATIN) | {s for c in english if (s := _script_of(c))}
     hits: dict[str, list[str]] = {}
     for i, c in enumerate(value_text):
@@ -291,6 +300,12 @@ def foreign_script_letters(english: str, value_text: str, locale: str) -> list[F
                     expected=0, actual=count)]
 
 
+@lru_cache(maxsize=None)
+def _name(char: str) -> str:
+    """The Unicode name of *char* ("" when it has none), kept per character (see _script_of)."""
+    return unicodedata.name(char, "")
+
+
 def wrong_script(value_text: str, locale: str) -> list[Finding]:
     """script.wrong (soft): letters of the value's text runs mostly in the wrong script."""
     letters = [c for c in value_text if c.isalpha()]
@@ -299,14 +314,14 @@ def wrong_script(value_text: str, locale: str) -> list[Finding]:
         return []
     prefixes = _NATIVE.get(_language(locale))
     if prefixes:
-        native = sum(1 for c in letters if unicodedata.name(c, "").startswith(prefixes))
+        native = sum(1 for c in letters if _name(c).startswith(prefixes))
         share = native / len(letters)
         if share < NATIVE_MIN_SHARE:
             return [finding("script.wrong", f"{native} of {len(letters)} letters in the {locale} script",
                             expected=len(letters), actual=native)]
         return []
     # Latin-script locale: count letters of any other script.
-    foreign = sum(1 for c in letters if "LATIN" not in unicodedata.name(c, ""))
+    foreign = sum(1 for c in letters if "LATIN" not in _name(c))
     if foreign / len(letters) > FOREIGN_MAX_SHARE:
         return [finding("script.wrong", f"{foreign} of {len(letters)} letters not Latin for {locale}",
                         expected=0, actual=foreign)]

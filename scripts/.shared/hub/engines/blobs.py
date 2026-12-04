@@ -1068,6 +1068,24 @@ def ignore(root: Path, path: str) -> list[str]:
     return paths
 
 
+def unignore(root: Path, path: str) -> list[str]:
+    """Stop ignoring *path* (compared as a folder); returns the new list.
+
+    Why: Ignore runs on one click (plan 9.8, undo not confirm), so its Undo must show the folder again. A path that
+    is not in the list changes nothing (the list file is not rewritten), so a second Undo is harmless.
+    """
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    paths = load_ignored(root)
+    kept = [p for p in paths if not model_store.same_folder(path, p)]
+    # Only rewritten when something was taken out, so an Undo of nothing touches no file.
+    if len(kept) != len(paths):
+        target = _ignored_file(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"paths": kept}, indent=2) + "\n", encoding="utf-8")
+    return kept
+
+
 # ---- acting on a whole non-active store -----------------------------------------------------------------------------
 
 def require_listed(folder: Path, active: Path, extra: list | None = None, *,

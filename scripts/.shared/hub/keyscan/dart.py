@@ -147,9 +147,16 @@ def getter_uses(file: _scanner.SourceFile, code: Sequence[_lex.Token],
                 accessors: Sequence[str]) -> list[KeyUse]:
     """Keys read as ``<accessor>.<key>`` in one file, for the configured accessor names."""
     patterns = _accessor_patterns(accessors)
+    # The identifiers an accessor can start with. Almost no token is one, and asking this first
+    # saves trying every accessor at every token (fix for a slow project check).
+    starts = frozenset(texts[0] for texts, _call in patterns)
     uses: list[KeyUse] = []
     i = 0
     while i < len(code):
+        # No accessor name begins with this text.
+        if code[i].text not in starts:
+            i += 1
+            continue
         hit = -1
         for texts, call in patterns:
             # An accessor that is itself a member of something else ("x.l10n") is

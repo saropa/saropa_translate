@@ -119,6 +119,8 @@
   "review.chip.stricter": "Fails a newer check",
   "review.hint.stricter": "A check added or tightened since these were translated now stops them.",
   "review.stricter.unknown": "The newer-check list could not be read, so this group is empty.",
+  "review.language.label": "Language",
+  "review.language.every": "Every language",
   "review.scope.label": "Projects",
   "review.scope.this": "This project",
   "review.scope.every": "Every project",

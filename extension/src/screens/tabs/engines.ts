@@ -33,6 +33,7 @@ import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "..
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
+import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
@@ -54,6 +55,8 @@ export interface ViewAction {
   commandArg?: string;
   /** The click scrolls to this part of the tab (a warning whose fix is the list further down). */
   scrollTo?: string;
+  /** A page the action opens in the browser; drawn as a link (the only way a webview opens one). */
+  url?: string;
 }
 
 /** The out-of-date block of a node or row (owner ruling): command with Copy, run button, Re-check. */
@@ -287,6 +290,12 @@ interface DefaultChangeMemory {
   version: string;
   previousTag: string | null;
   previousVersion: string | null;
+  /**
+   * The tag this change made the default. Undo is offered only while the status still names it as the default, so
+   * an Undo never writes over a newer change made elsewhere (the command line, another window). Absent in memory
+   * saved by an older build: then the Undo is offered as before.
+   */
+  tag?: string;
 }
 
 /** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
@@ -341,6 +350,11 @@ export interface EnginesView {
   signin: SigninView | null;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
+  /**
+   * The Undo line of the newest per-language model change (Use for One Language, Use the Default), drawn under the
+   * model table's run slot (plan 6b and 9.8); null when there is none.
+   */
+  localeUndo: UndoLine | null;
   /** Counts the requests to show the model folders (another screen's link); the page opens that section once per count. */
   showFolders: number;
   /** A download Ollama refused as too old, with the newer-Ollama lookup's result, or null (filled by the controller). */
@@ -404,9 +418,10 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   }
   const actions: ViewAction[] = [];
   const params = { version: r.version, size: r.download_text || "" };
-  // Not on this PC: Download (a download; the click is the go-ahead).
+  // Not on this PC: Download (a download; the click is the go-ahead). The row already names the model, so its
+  // label carries only the size.
   if (r.installed === false && !r.too_big) {
-    actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_size" : "engines.action.download",
+    actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_row_size" : "engines.action.download_row",
       params, gate: "download" });
   }
   // On this PC and not the default: it can become the default (Use This Model) or be removed.
@@ -509,6 +524,19 @@ function ollamaNode(data: EnginesData): FlowNode {
 const RECHECK_LOCAL: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "engines" } };
 /** The same local re-check for the project's files step (its own check kind, not the engines one). */
 const RECHECK_FILES: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "project" } };
+/**
+ * Reads the stored service keys again. Fix: the failed keys row used RECHECK_LOCAL (the engines check), so
+ * the check that had failed was never run again and the row stayed red whatever the user clicked.
+ */
+const RECHECK_KEYS: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "keys" } };
+/** The check kinds a card's re-check may ask for: local, read-only ones only. */
+const CARD_CHECKS = ["engines", "project", "keys"] as const;
+
+/**
+ * A step's own copy of a re-check. The step name makes it differ from the same re-check drawn elsewhere (a model
+ * row, the too-old card): without it, promoting it to the headline would draw each of those as primary too.
+ */
+const stepCheck = (action: ViewAction, step: FlowNode["id"]): ViewAction => ({ ...action, args: { ...action.args, step } });
 
 /**
  * Give a warning card the control that clears it. A node that is yellow or red but has no step of its own
@@ -526,7 +554,7 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
   let clear: ViewAction | null = null;
   if (n.id === "ollama") {
     // Not read yet: reading again is the way out.
-    clear = RECHECK_LOCAL;
+    clear = stepCheck(RECHECK_LOCAL, n.id);
   } else if (n.id === "models") {
     if (n.word === "engines.node.models.too_big") {
       // The fix is another model; the table of models below has the choice.
@@ -536,14 +564,14 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
       clear = upgradeDismissed ? { op: "showUpgrade", label: "engines.action.show_upgrade" }
         : { op: "scroll", label: "engines.action.go_to_suggestion", scrollTo: "upgrade" };
     } else {
-      clear = RECHECK_LOCAL;
+      clear = stepCheck(RECHECK_LOCAL, n.id);
     }
   } else if (n.id === "files") {
     if (n.word === "engines.node.files.no_folder") {
       clear = { op: "command", label: "engines.action.open_folder", command: "vscode.openFolder" };
     } else if (n.word === "engines.node.files.failed") {
       // The files step reads the project, so its re-check is the project check.
-      clear = RECHECK_FILES;
+      clear = stepCheck(RECHECK_FILES, n.id);
     } else {
       // No files, or only the source language: the Overview tab points at the files.
       clear = { op: "command", label: "engines.action.open_overview", command: "saropaTranslate.openScreen", commandArg: "overview" };
@@ -621,6 +649,20 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
     return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params };
   }
   return { ...base, level: "ok", word: "engines.node.files.found", detail: "engines.node.files.found_detail", params };
+}
+
+/**
+ * The headline's button when no step has a next step to run: the clearing control of the first step that stops the
+ * chain, or of the "No folder open" step. Fix: a model too big, missing or unreadable files, a stopped or missing
+ * Ollama with no command, and a closed folder left the headline with no button (or offered "Choose Languages").
+ */
+function blockerAction(flow: FlowNode[]): ViewAction | null {
+  const stop = flow.find((n) => n.level !== "waiting" && (n.blocks || n.word === "engines.node.files.no_folder"));
+  if (!stop) {
+    return null;
+  }
+  // Ollama missing with no install command has only its download page, so the page is the step's action.
+  return stop.clear || (stop.link ? { op: "link", label: stop.link.label, url: stop.link.url } : null);
 }
 
 /** Mark nodes after a broken one as waiting (owner ruling); the last node says whether all is ready. */
@@ -701,7 +743,8 @@ function followUps(data: EnginesData): FollowUps | null {
   const goBack = cli.rollback?.available && prev
     ? { op: "goBack", label: "engines.action.go_back", params: { version: versionOf(cli, prev) }, gate: "write" as const } : null;
   const remove = (cli.removable || []).map((r) => ({
-    action: { op: "remove", args: { tag: r.tag }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
+    // "from" tells the anchor this click came from the follow-up section; a model row's menu sends none.
+    action: { op: "remove", args: { tag: r.tag, from: "follow" }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
       params: { version: versionOf(cli, r.tag), size: r.frees_text || "" }, gate: "delete" as const },
     endsGoBack: r.ends_rollback,
   }));
@@ -736,9 +779,11 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
   let note: string | null = null;
   if (!keyData) {
     rows.push({ id: "services", name: "", level: keys && !keys.ok ? "problem" : "checking",
-      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false,
+      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking",
+      // Fix: a failed read kept the "Checking which service keys are stored." sentence, as if still running.
+      detail: keys && !keys.ok ? "engines.engine.services.failed" : "engines.engine.services.checking", params: {}, key: null, devOnly: false,
       // A failed key check is red: the row carries the control that reads the keys again (a checking row needs none).
-      ...(keys && !keys.ok ? { actions: [RECHECK_LOCAL] } : {}),
+      ...(keys && !keys.ok ? { actions: [RECHECK_KEYS] } : {}),
       ...NO_MODEL });
   } else if (!keyData.available) {
     note = "engines.keys.unavailable";
@@ -801,7 +846,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, signin: null, defaultChange: null, showFolders: 0, tooOld: null,
+    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -839,9 +884,10 @@ export function buildView(input: ViewInput): EnginesView {
     };
   });
   const upgrade = upgradeCard(data, models, input.dismissed);
-  // One primary: the first node's next step in chain order, else the upgrade card's step.
+  // One primary: the first step with something to run in chain order. Fix: the upgrade card's step used to be the
+  // fallback, so an optional offer replaced "Choose Languages" (UI plan 4.2) once setup was done.
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
-  const primary = firstStep || upgrade?.step || null;
+  const primary = firstStep || blockerAction(flow);
   const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote);
   // Low disk space is an attention state of its own (diskfolder). An upgrade offer is not: it is optional
   // and blocks nothing, so it no longer raises the screen to attention.
@@ -867,6 +913,8 @@ export function buildView(input: ViewInput): EnginesView {
     program: null,
     signin: null,
     defaultChange: input.defaultChange || null,
+    // Filled by the controller from the shared Undo (screens/undo.ts); the builder stays pure.
+    localeUndo: null,
     // Filled by the controller from what it remembers; the builder stays pure.
     showFolders: 0,
     tooOld: null,
@@ -897,10 +945,7 @@ function onlineState(data: EnginesData): EnginesView["online"] {
 type Pending =
   | { kind: "ollama"; step: "install" | "update" | "start" }
   | { kind: "download"; tag: string; update: boolean }
-  | { kind: "goBack" }
   | { kind: "remove"; tag: string }
-  | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
-  | { kind: "defaultForLanguage"; locale: string }
   | { kind: "keySet"; engine: string; key: string }
   | { kind: "keyDelete"; engine: string }
   // The sign-in switch (enginesSignin.ts).
@@ -1115,20 +1160,9 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       }
       return;
     }
-    case "goBack":
-      await ctx.run({ label: t("Going back to the previous model"), script: "translate", args: ["engines", "go-back", "--format", "json"], log: "always" });
-      break;
     case "remove":
       await ctx.run({ label: t("Removing {version} from this PC", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, repeat: "confirm", log: "always" });
-      break;
-    case "useForLanguage":
-      await ctx.run({ label: t("Choosing {version} for one language", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["models", "choose", p.modelId, "--version", p.tag, "--locale", p.locale], log: "always" });
-      break;
-    case "defaultForLanguage":
-      await ctx.run({ label: t("Sending one language back to the default model"), script: "translate",
-        args: ["models", "clear-locale", p.locale], log: "always" });
       break;
     case "keySet":
       // The key travels on stdin only (never on a command line, never logged); W3-1 builds --stdin.
@@ -1175,22 +1209,100 @@ async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
     args: ["engines", "make-default", row.tag, "--format", "json"], log: "always" });
   // Only a saved change says "Default is now X"; a failure is already on the run bar and leaves no Undo.
   if (outcome.ok) {
-    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion } satisfies DefaultChangeMemory;
+    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion, tag: row.tag } satisfies DefaultChangeMemory;
   }
   ctx.requestCheck("engines", "makeDefault");
   ctx.refresh();
 }
 
-/** The notice view of the remembered Make Default, or null. */
+/**
+ * Go Back on one click (plan 6b and 9.8, owner ruling: reversible actions run with Undo, no question).
+ *
+ * Fix: Go Back asked first in an inline bar, although it only switches the default setting back (no model is
+ * loaded, downloaded or removed) and the switch can be undone the same way Make Default is. It now runs on its
+ * click, and the same notice as Make Default offers Undo back to the default it replaced.
+ */
+async function applyGoBack(ctx: TabContext): Promise<void> {
+  const cli = engineData(ctx)?.cli;
+  // The tag Go Back returns to, from the status the button was drawn from; without one there is nothing to do.
+  const target = cli?.rollback?.available ? cli.rollback.previous?.version || null : null;
+  if (!target) {
+    ctx.refresh();
+    return;
+  }
+  // Captured before the run: afterwards the status names the restored default, so Undo needs this one now.
+  const prev = cli?.default;
+  const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== target.toLowerCase() ? prev.tag : null;
+  const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
+  // A notice from an earlier change must not stand while this one saves.
+  delete ctx.memory[DEFAULT_CHANGE];
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
+    args: ["engines", "go-back", "--format", "json"], log: "always" });
+  // Only a saved change offers Undo; a failure is already on the run bar.
+  if (outcome.ok) {
+    ctx.memory[DEFAULT_CHANGE] = { version: versionLabel(ctx, target), previousTag, previousVersion, tag: target } satisfies DefaultChangeMemory;
+  }
+  ctx.requestCheck("engines", "goBack");
+  ctx.refresh();
+}
+
+/** The shared Undo card of the per-language model changes (screens/undo.ts keys its line and button by it). */
+const LOCALE_UNDO_CARD = "table";
+
+/**
+ * Use for One Language and Use the Default, on one click (plan 6b and 9.8, owner ruling).
+ *
+ * Fix: both asked first in an inline bar, although they only change which model one language uses (no model is
+ * loaded or downloaded). The tool now journals the choice each change replaces (`--json` names its undo_id), so
+ * the model table offers Undo through `models locale-undo`, which refuses when the language changed since.
+ */
+async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | "defaultForLanguage", args: unknown): Promise<void> {
+  const locale = str(args, "locale");
+  const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
+  const row = op === "useForLanguage" ? rowOf(ctx, str(args, "tag")) : null;
+  // Only a language of this project, and (for a model) one the model list knows; anything else only redraws.
+  if (!lang || (op === "useForLanguage" && (!row || row.model_id.startsWith("local:")))) {
+    ctx.refresh();
+    return;
+  }
+  // A newer change: the older Undo no longer speaks of it, and the Make Default notice retires as for any change.
+  clearUndo(ctx, LOCALE_UNDO_CARD);
+  delete ctx.memory[DEFAULT_CHANGE];
+  const outcome = row
+    ? await ctx.run({ label: ctx.t("Choosing {version} for one language", { version: row.version }), script: "translate",
+      args: ["models", "choose", row.model_id, "--version", row.tag, "--locale", lang.locale, "--json"], log: "always" })
+    : await ctx.run({ label: ctx.t("Sending one language back to the default model"), script: "translate",
+      args: ["models", "clear-locale", lang.locale, "--json"], log: "always" });
+  const doc = outcome.json as { ok?: unknown; undo_id?: unknown } | null;
+  const id = outcome.ok && doc?.ok === true && typeof doc.undo_id === "string" ? doc.undo_id : null;
+  // No id: nothing changed (the language already followed the default) or the run failed; no Undo then.
+  if (id) {
+    offerUndo(ctx, LOCALE_UNDO_CARD, { run: `locale-${id}`, project: ctx.project?.folder || "", recheck: ["engines"],
+      command: ["models", "locale-undo", id, "--json"],
+      text: row ? ctx.t("{language} now uses {version}.", { language: lang.name, version: row.version })
+        : ctx.t("{language} now uses the default model.", { language: lang.name }),
+      done: ctx.t("Undone: {language} uses the model it had before.", { language: lang.name }) });
+  }
+  ctx.requestCheck("engines", op);
+  ctx.refresh();
+}
+
+/** The notice view of the remembered Make Default or Go Back, or null. */
 function defaultChangeView(ctx: TabContext): DefaultChange | null {
   const m = ctx.memory[DEFAULT_CHANGE] as DefaultChangeMemory | undefined;
   if (!m) {
     return null;
   }
+  // The default changed since to a third model (another window, the command line): Undo would overwrite that newer
+  // change, so it is not offered. The previous tag still counts: the status read before the change may not have
+  // been refreshed yet.
+  const now = engineData(ctx)?.cli.default?.tag?.toLowerCase();
+  const current = !m.tag || !now || now === m.tag.toLowerCase() || now === m.previousTag?.toLowerCase();
   return {
     version: m.version,
     // Undo is the same one-click make-default, aimed at the previous default.
-    undo: m.previousTag && m.previousVersion
+    undo: current && m.previousTag && m.previousVersion
       ? { op: "undoDefault", args: { tag: m.previousTag }, label: "engines.default_changed.undo", params: { version: m.previousVersion }, gate: "write" } : null,
     dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" },
   };
@@ -1259,9 +1371,7 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending };
     }
     // makeDefault has no confirmation: it applies on one click (applyDefault) and offers Undo instead.
-    case "goBack":
-      return data?.cli.rollback?.available ? { text: t("Go back to the previous default model?"), action: t("Go Back"),
-        data: { kind: "goBack" } satisfies Pending } : null;
+    // goBack has no confirmation either: it applies on one click (applyGoBack) and offers Undo.
     case "remove": {
       // Never the default (the tool refuses it too).
       if (!row || row.is_default || !row.installed) {
@@ -1273,22 +1383,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         : size ? t("Remove {version} from this PC? This frees {size}.", { version: row.version, size }) : t("Remove {version} from this PC?", { version: row.version });
       return { text, action: t("Remove Model"), data: { kind: "remove", tag: row.tag } satisfies Pending };
     }
-    case "useForLanguage": {
-      const locale = str(args, "locale");
-      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
-      // Only a language of this project and a model the model list knows.
-      if (!row || !lang || row.model_id.startsWith("local:")) {
-        return null;
-      }
-      return { text: t("Use {version} for {language}? Other languages keep the default model.", { version: row.version, language: lang.name }), action: t("Use for {language}", { language: lang.name }),
-        data: { kind: "useForLanguage", tag: row.tag, modelId: row.model_id, locale: lang.locale } satisfies Pending };
-    }
-    case "defaultForLanguage": {
-      const locale = str(args, "locale");
-      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
-      return lang ? { text: t("Send {language} back to the default model?", { language: lang.name }), action: t("Use the Default"),
-        data: { kind: "defaultForLanguage", locale: lang.locale } satisfies Pending } : null;
-    }
+    // useForLanguage and defaultForLanguage have no confirmation: they apply on one click (applyLocaleChoice) and offer
+    // Undo of exactly that change (plan 6b and 9.8).
     case "keySet": {
       const engine = engineId(args);
       const key = args && typeof args === "object" ? (args as { key?: unknown }).key : null;
@@ -1313,7 +1409,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
   { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
-  { fn: "engines.online", label: "Re-check", gate: "read" },
+  { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
@@ -1323,6 +1419,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  // Undo on the line of a per-language choice (refused once the language holds another choice).
+  { fn: "models.locale_undo", label: "Undo", gate: "write" },
   { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
   { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
   { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
@@ -1417,6 +1515,8 @@ export const controller: TabController = {
       nllbNote: (ctx.memory[NLLB_NOTE] as EngineRow["note"] | undefined) || null,
       defaultChange: defaultChangeView(ctx),
     });
+    // The per-language change's Undo, kept by the shared module under the model table's card.
+    view.localeUndo = undoLine(ctx, LOCALE_UNDO_CARD);
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
       ctx.check<PrereqData>("prereq"));
@@ -1497,12 +1597,18 @@ export const controller: TabController = {
         }
         return tag && tag === current ? "models" : "table";
       case "goBack":
-      case "remove":
         return view.followUps ? "follow" : "table";
+      case "remove":
+        // Fix: a model row's menu anchored its question to the follow-up section, a closed fold, so the question
+        // was hidden. Only a click made in that section asks there; a row's click asks in the Models section.
+        return view.followUps && str(args, "from") === "follow" ? "follow" : "table";
       case "useForLanguage":
       case "defaultForLanguage":
       case "license":
         return "table";
+      case "oneClick":
+        // The Undo of a per-language change sits under the model table, where the change ran.
+        return args === undoKey(LOCALE_UNDO_CARD) ? "table" : null;
       case "learn":
         // Read Model Licenses sits under "About the model list" in "Folders and disk", not in the model table.
         return "about";
@@ -1564,6 +1670,16 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
+    // The per-language model choices apply on this click, with Undo under the model table (plan 6b and 9.8).
+    if (op === "useForLanguage" || op === "defaultForLanguage") {
+      await applyLocaleChoice(ctx, op, args);
+      return;
+    }
+    // Go Back applies on this click too, with the same Undo (plan 6b and 9.8).
+    if (op === "goBack") {
+      await applyGoBack(ctx);
+      return;
+    }
     // Make Default and its Undo apply on this click, with no confirmation (owner ruling).
     if (op === "makeDefault" || op === "undoDefault") {
       const tag = str(args, "tag");
@@ -1607,8 +1723,8 @@ export const controller: TabController = {
     // Card Recheck: one step's own read-only check, nothing else. The kind is whitelisted because it comes from
     // the page; no online lookup, download, Ollama start or translation is reachable from here.
     if (op === "recheckCard") {
-      const kind = str(args, "kind");
-      if (kind === "engines" || kind === "project") {
+      const kind = CARD_CHECKS.find((k) => k === str(args, "kind"));
+      if (kind) {
         ctx.requestCheck(kind, "card re-check");
       }
       // Always send the tab's state again: the scheduler answers with a result only when the check runs to an
@@ -1680,6 +1796,11 @@ export const controller: TabController = {
     // Only data this controller put there (the host already checked the id).
     if (!pending || typeof pending !== "object" || typeof (pending as { kind?: unknown }).kind !== "string") {
       ctx.refresh();
+      return;
+    }
+    // The Undo button of a per-language model change (screens/undo.ts): models locale-undo of exactly that change.
+    if (isUndoData(pending)) {
+      await runUndo(ctx, pending);
       return;
     }
     ctx.refresh();

@@ -9,6 +9,7 @@ Commands (``scripts/translate.py issues ...``)::
     issues close <folder> NUMBER [--by WHO] [--json]
     issues ignore <folder> NUMBER --reason TEXT [--by WHO] [--json]
     issues unignore <folder> NUMBER [--by WHO] [--json]
+    issues undo <folder> NUMBER --event ID [--by WHO] [--json]
     issues fix <folder> NUMBER (--preview | --apply) [--choice ID] [--expect DIGEST] [--json]
     issues fix-all <folder> (--preview | --apply --expect DIGEST) [--choice NUMBER=ID]... [--json]
 
@@ -21,7 +22,9 @@ reads a saved ``project-check.v1`` result instead. ``close`` closes only
 hand-added issues: an automatic one closes when its check passes. ``ignore``
 marks a known, accepted issue ignored (any origin): it stays on the list,
 is still updated by checks, but no longer counts as open; ``unignore``
-restores it. ``fix`` makes the change that clears a settings issue, for the
+restores it. ``undo`` takes back a Mark Fixed or an Ignore, named by the
+``event_id`` its change document gave, while that is still the issue's newest
+change of status (plan 6b and 9.8: one click, then Undo). ``fix`` makes the change that clears a settings issue, for the
 few rules where that is mechanical (``hub.issues.setting_fixes``); it is the
 one action that writes into the project, so it passes the write approval gate
 and keeps a backup; it prints ``issues-fix.v1``. ``fix-all`` does the same for
@@ -77,7 +80,7 @@ _OPTIONAL_TEXT = ("locale", "resource", "key")
 
 
 def configure(parser) -> None:
-    """The nine actions and their options."""
+    """The ten actions and their options."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     listing = actions.add_parser("list", help=t("issues.list.help"))
     listing.add_argument("folder", help=t("issues.opt.folder"))
@@ -108,6 +111,11 @@ def configure(parser) -> None:
     unignoring = actions.add_parser("unignore", help=t("issues.unignore.help"))
     unignoring.add_argument("folder", help=t("issues.opt.folder"))
     unignoring.add_argument("number", type=int, help=t("issues.opt.number"))
+    # Plan 6b and 9.8: the Undo of Mark Fixed and Ignore, so those run on one click without a question.
+    undoing = actions.add_parser("undo", help=t("issues.undo.help"))
+    undoing.add_argument("folder", help=t("issues.opt.folder"))
+    undoing.add_argument("number", type=int, help=t("issues.opt.number"))
+    undoing.add_argument("--event", type=int, required=True, help=t("issues.opt.event"))
     fixing = actions.add_parser("fix", help=t("issues.fix.help"))
     fixing.add_argument("folder", help=t("issues.opt.folder"))
     fixing.add_argument("number", type=int, help=t("issues.opt.number"))
@@ -130,9 +138,9 @@ def configure(parser) -> None:
     every.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                        help=t("repair.opt.backup_root"))
     # Every action prints JSON on request; the hand-change actions name who made them.
-    for child in (listing, syncing, adding, noting, closing, ignoring, unignoring, fixing, every):
+    for child in (listing, syncing, adding, noting, closing, ignoring, unignoring, undoing, fixing, every):
         child.add_argument("--json", action="store_true", help=t("issues.opt.json"))
-    for child in (adding, noting, closing, ignoring, unignoring):
+    for child in (adding, noting, closing, ignoring, unignoring, undoing):
         child.add_argument("--by", default=DEFAULT_ACTOR, help=t("issues.opt.by"))
 
 
@@ -250,13 +258,18 @@ def _project_ref(folder: Path) -> dict:
 
 
 def _change_doc(action: str, folder: Path, *, changes: _sync.Result | None = None, issue: dict | None = None,
-                reason_key: str | None = None, sources_ran: list[str] | None = None) -> dict:
-    """An ``issues-change.v1`` document."""
+                reason_key: str | None = None, sources_ran: list[str] | None = None,
+                event_id: int | None = None) -> dict:
+    """An ``issues-change.v1`` document.
+
+    ``event_id`` (additive) names the history record a Mark Fixed or Ignore wrote, which ``undo --event``
+    takes back; null for every other action and for a refusal.
+    """
     changes = changes or _sync.Result()
     return {"schema": CHANGE_SCHEMA, "generated_at": _audit.utc_stamp(), "action": action,
             "project": _project_ref(folder), "ok": reason_key is None, "reason_key": reason_key,
             "reason": _reason(reason_key), "changes": changes.as_dict(), "sources_ran": sources_ran or [],
-            "issue": issue}
+            "issue": issue, "event_id": event_id if reason_key is None else None}
 
 
 def _print_json(doc: dict) -> None:
@@ -307,6 +320,8 @@ def run(args) -> int:
         return run_ignore(args, hub, folder)
     if args.action == "unignore":
         return run_unignore(args, hub, folder)
+    if args.action == "undo":
+        return run_undo(args, hub, folder)
     if args.action == "fix":
         return run_fix(args, hub, folder)
     if args.action == "fix-all":
@@ -527,7 +542,7 @@ def run_close(args, hub: Path, folder: Path) -> int:
         return _print_change(_change_doc("close", folder, reason_key=ERROR_STORE), args, str(exc))
     issue = issue_view(outcome.issue) if outcome.issue is not None else None
     return _print_change(_change_doc("close", folder, changes=outcome.changes, issue=issue,
-                                     reason_key=outcome.reason_key), args)
+                                     reason_key=outcome.reason_key, event_id=outcome.event_id), args)
 
 
 def _reason_text(value: str) -> str | None:
@@ -552,7 +567,7 @@ def run_ignore(args, hub: Path, folder: Path) -> int:
         return _print_change(_change_doc("ignore", folder, reason_key=ERROR_STORE), args, str(exc))
     issue = issue_view(outcome.issue) if outcome.issue is not None else None
     return _print_change(_change_doc("ignore", folder, changes=outcome.changes, issue=issue,
-                                     reason_key=outcome.reason_key), args)
+                                     reason_key=outcome.reason_key, event_id=outcome.event_id), args)
 
 
 def run_unignore(args, hub: Path, folder: Path) -> int:
@@ -563,4 +578,15 @@ def run_unignore(args, hub: Path, folder: Path) -> int:
         return _print_change(_change_doc("unignore", folder, reason_key=ERROR_STORE), args, str(exc))
     issue = issue_view(outcome.issue) if outcome.issue is not None else None
     return _print_change(_change_doc("unignore", folder, changes=outcome.changes, issue=issue,
+                                     reason_key=outcome.reason_key), args)
+
+
+def run_undo(args, hub: Path, folder: Path) -> int:
+    """``undo``: take back a Mark Fixed or an Ignore (``--event``), refused when the issue changed since."""
+    try:
+        outcome = _sync.undo_action(hub, folder, args.number, args.event, at=_audit.utc_stamp(), actor=args.by)
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("undo", folder, reason_key=ERROR_STORE), args, str(exc))
+    issue = issue_view(outcome.issue) if outcome.issue is not None else None
+    return _print_change(_change_doc("undo", folder, changes=outcome.changes, issue=issue,
                                      reason_key=outcome.reason_key), args)

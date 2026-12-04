@@ -21,6 +21,7 @@ import { RunService } from "../../src/screens/runService";
 import { ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { TabController } from "../../src/screens/tab";
+import { causeText } from "../../src/causes";
 import { FIXTURES, t } from "./helpers";
 
 const FOLDER = "D:\\src\\my_app";
@@ -554,6 +555,8 @@ describe("overview actions", () => {
     assert.equal(card.result?.level, "problem");
     // One written fix reads in the singular (it used to say "1 safe fixes written").
     assert.equal(card.result?.line, "1 safe fix written, 1 refused: The text changed since the preview.");
+    // A partly refused write names its next act.
+    assert.equal(card.result?.action?.label, "Open Problems");
     // Adversarial review: Stop during the fixes never goes on to the model run.
     const memory3 = {};
     const third = fakeCtx(checks, { memory: memory3, outcomes: [{ json: fixture("repair.ok.json") }] });
@@ -588,16 +591,29 @@ describe("overview actions", () => {
     assert.deepEqual(rec.runs[before].args.slice(0, 4), ["run", "my_app", "--level", "failed"]);
   });
 
-  it("cleanup removes the bad saved translations of the whole project, after the confirm", async () => {
+  // Plan 9.8 (undo, not confirm): the purge journals what it removes, so it runs on its click and offers Undo.
+  it("cleanup removes the bad saved translations of the whole project on its click and offers Undo", async () => {
     const checks = results();
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory });
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: { undo_id: "abc123def456" } }] });
     await controllerWith(rec).handle("card", { id: "cleanup" }, ctx);
-    assert.match(rec.confirms[0].text, /^Remove 2 bad saved translations, in every language\?/);
-    await clickConfirm(checks, rec, memory);
+    assert.equal(rec.confirms.length, 0, "no question first");
     assert.deepEqual(rec.runs[0].args, ["bad_translations", "--purge", "--project", FOLDER, "--json"]);
     assert.ok(!rec.runs[0].ownerGo);
+    assert.ok(!rec.runs[0].writesProject, "only the tool's saved copy changes");
     assert.deepEqual(rec.requested, ["history"]);
+    const line = overviewState(ctx).cards.find((c) => c.id === "cleanup")!.result!;
+    assert.equal(line.line, "2 bad saved translations were removed in every language.");
+    assert.equal(line.undo!.text, "The removed translations are kept, so they can be put back.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:card:cleanup"],
+      outcomes: [{ ok: false, code: 1, json: { ok: false, restored: 0, kept: 0, refused_reason: "already" } }] });
+    await controllerWith(rec).confirm!("tok:undo:card:cleanup", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["bad_translations", "--undo", "abc123def456", "--project", FOLDER, "--json"]);
+    const after = overviewState(ctx).cards.find((c) => c.id === "cleanup")!.result!;
+    // Already undone: nothing can clear it, so the line is neutral information without a button (7.11).
+    assert.equal(after.undo!.text, "These saved translations were already put back.");
+    assert.equal(after.undo!.tone, "neutral");
+    assert.equal(after.undo!.token, null);
   });
 
   it("an off model action says why instead of asking", async () => {
@@ -674,49 +690,50 @@ describe("overview actions", () => {
     return checks;
   }
 
-  it("Add All asks inline first, names the count, then adds each reported file through add-resource", async () => {
+  // Plan 6b and 9.8: Add All changes only the tool's copy, in one change that backs it up, so it runs on its click.
+  it("Add All adds every reported file in one add-resources change on its click and offers Undo in the notes card", async () => {
     const checks = leftOutChecks(["package.nls.json", "other/package.nls.json"]);
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("project-config-change.ok.json") }, { json: fixture("project-config-change.ok.json") }] });
+    const changed = { ...fixture<Record<string, unknown>>("project-config-change.ok.json"), backup_run: "projconf-change-20261204T000000Z-abcd1234" };
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: changed }] });
     const c = controllerWith(rec);
-    // The click only asks: nothing runs and nothing changes until the bar's own button.
-    await c.handle("addAllResources", null, ctx);
-    assert.equal(rec.runs.length, 0, "asking changes nothing");
-    assert.equal(rec.confirms.length, 1);
-    assert.equal(rec.confirms[0].action, "Add All 2 to Settings");
-    assert.match(rec.confirms[0].text, /^Add 2 extension text files to the settings\?/);
-    assert.equal(overviewState(ctx).confirmFor, "notes", "the bar opens in the notes card");
     assert.equal(c.anchor!("addAllResources", null, ctx), "notes");
-    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("project-config-change.ok.json") }, { json: fixture("project-config-change.ok.json") }] });
-    // One add-resource change per file, the same command the per-file button runs; never a project write.
-    assert.deepEqual(rec.runs.map((r) => r.args.slice(3, 7)), [
-      ["--op", "add-resource", "--value", "package.nls.json"], ["--op", "add-resource", "--value", "other/package.nls.json"]]);
+    await c.handle("addAllResources", null, ctx);
+    assert.equal(rec.confirms.length, 0, "no question first");
+    // One change naming both files (one per line), never a project write.
+    assert.deepEqual(rec.runs.map((r) => r.args.slice(3, 7)), [["--op", "add-resources", "--value", "package.nls.json\nother/package.nls.json"]]);
     assert.ok(rec.runs.every((r) => !r.writesProject), "only the tool's copy changes; Save to Project writes");
-    const result = overviewState(fakeCtx(checks, { memory }).ctx).notesResult;
-    assert.equal(result?.level, "ok");
-    assert.match(result?.line || "", /^2 files were added to the settings\. Save to the project to keep them/);
+    const result = overviewState(ctx).notesResult!;
+    assert.equal(result.level, "ok");
+    assert.match(result.line, /^2 files were added to the settings\. Save to the project to keep them/);
     assert.ok(rec.requested.includes("projconf") && rec.requested.includes("project"), "the settings and counts follow");
+    assert.equal(result.undo!.text, "The settings before this change are kept as a backup.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:notes"],
+      outcomes: [{ json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" } }] });
+    await controllerWith(rec).confirm!("tok:undo:notes", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["restore", "my_app", "--run", "projconf-change-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    assert.equal(overviewState(ctx).notesResult!.undo!.text, "Undone: the files are left out of the settings again.");
   });
 
-  it("Add All stops at the first refusal and keeps its reason; fewer than two files is a plain line", async () => {
+  it("Add All keeps the tool's refusal as its line; fewer than two files is a plain line", async () => {
     const checks = leftOutChecks(["a.nls.json", "b.nls.json", "c.nls.json"]);
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory });
-    const c = controllerWith(rec);
-    await c.handle("addAllResources", null, ctx);
-    // The first change is refused by the tool: the run stops there, so the other two are not added.
-    await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });
-    assert.equal(rec.runs.length, 1, "nothing is added on top of a refusal");
-    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).notesResult?.level, "problem");
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });
+    await controllerWith(rec).handle("addAllResources", null, ctx);
+    // One change for all three: refused as a whole, nothing added and no Undo.
+    assert.equal(rec.runs.length, 1);
+    const line = overviewState(ctx).notesResult!;
+    assert.equal(line.level, "problem");
+    assert.equal(line.undo, undefined);
     // One file: the per-file button is the way; the click still ends in a visible line, with no bar and no run.
     const one = leftOutChecks(["a.nls.json"]);
     const solo = fakeCtx(one, { memory: {} });
     await controllerWith(solo.rec).handle("addAllResources", null, solo.ctx);
     assert.equal(solo.rec.confirms.length, 0);
     assert.equal(solo.rec.runs.length, 0);
-    const line = overviewState(solo.ctx).notesResult;
-    assert.equal(line?.level, "neutral");
-    assert.match(line?.line || "", /Use Add to Settings on the file\.$/);
+    const soloLine = overviewState(solo.ctx).notesResult;
+    assert.equal(soloLine?.level, "neutral");
+    assert.match(soloLine?.line || "", /Use Add to Settings on the file\.$/);
   });
 
   it("Add All works while changes are not allowed: it never writes the project, the save bar keeps that gate", async () => {
@@ -727,9 +744,7 @@ describe("overview actions", () => {
     const { ctx, rec } = fakeCtx(checks, { memory });
     assert.equal(overviewState(ctx).approval, "needed");
     await controllerWith(rec).handle("addAllResources", null, ctx);
-    assert.equal(rec.confirms.length, 1, "the question opens even while changes are not allowed");
-    await clickConfirm(checks, rec, memory);
-    assert.equal(rec.runs.length, 2);
+    assert.equal(rec.runs.length, 1);
     assert.ok(rec.runs.every((r) => !r.writesProject));
   });
 
@@ -782,7 +797,7 @@ describe("overview actions", () => {
     const state = overviewState(ctx).manifestText;
     assert.equal(state.plan, null, "a written plan is gone");
     assert.equal(state.result?.level, "ok");
-    assert.equal(state.result?.line, "2 texts now point at package.nls.json. Check again to refresh the notes.");
+    assert.equal(state.result?.line, "2 texts now point at package.nls.json. The notes refresh by themselves.");
     assert.ok(rec.requested.includes("project"), "the notes are checked again, so the fixed note goes away");
     // A click with no plan (stale, or after Cancel) runs nothing.
     const before = rec.runs.length;
@@ -914,6 +929,20 @@ describe("overview actions", () => {
     const dev = fakeCtx(results(), { dev: true });
     await controllerWith(dev.rec).handle("checkAll", null, dev.ctx);
     assert.deepEqual(dev.rec.runs[0].args, ["scan"]);
+    assert.equal(overviewState(dev.ctx).devResult?.line, "Every project was checked.");
+  });
+
+  it("Check Every Project with every project excluded says nothing was checked, with the way to Setup > Projects", async () => {
+    // The run as the run service words it: exit 0 with the tool's notice.
+    const cause = causeText(t, { code: "none_included", facts: {} }, "overview");
+    const { ctx, rec } = fakeCtx(results(), { dev: true, outcomes: [{ cause, summary: `${cause.line} ${cause.fix}` }] });
+    await controllerWith(rec).handle("checkAll", null, ctx);
+    const result = overviewState(ctx).devResult;
+    assert.equal(result?.level, "attention");
+    assert.match(result!.line, /^Nothing was checked: every project has Background runs set to Off\./);
+    assert.deepEqual(result!.action, { label: "Open Projects", tab: "projects" });
+    // Nothing is said at the top of the screen: the line sits in the card of the button.
+    assert.equal(overviewState(ctx).result, null);
   });
 
   it("a result line can be closed on its own", async () => {
@@ -950,7 +979,7 @@ describe("overview and the project's write approval", () => {
     await controller.handle("save", null, ctx);
     await controller.handle("repairLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
-    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Press Allow Changes at the top of this tab first/);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /use Allow Changes on this screen or the switch on Setup > Languages/);
   });
 
   // Hardening (review): Add to Project Languages is offered without the approval because `projconf change`
@@ -1037,6 +1066,21 @@ describe("overview and the project's write approval", () => {
     assert.equal(rec.runs.length, 0);
   });
 
+  // UI guide 7.11: translating can never write a read-only project, so no control on this tab offers it.
+  it("read-only offers no Translate anywhere on the tab", async () => {
+    const checks = notApproved(path.resolve("tool_reports"));
+    const state = stateOf(checks);
+    assert.notEqual(state.primary?.kind, "translate_missing");
+    assert.ok(state.languages.every((r) => !r.menu.includes("translate_missing")));
+    assert.ok(state.cards.filter((c) => c.id === "finish").every((c) => c.blocked));
+    // A click drawn earlier opens nothing.
+    const { ctx, rec } = fakeCtx(checks);
+    await controllerWith(rec).handle("translateLanguage", { locale: "de" }, ctx);
+    assert.equal(rec.runs.length, 0);
+    // Not yet allowed is different: Translate stays, since the Translate tab asks for the approval.
+    assert.ok(stateOf(notApproved()).languages.some((r) => r.menu.includes("translate_missing")));
+  });
+
   it("read-only has nothing to allow", async () => {
     const checks = notApproved(path.resolve("tool_reports"));
     assert.equal(stateOf(checks).approval, "read_only");
@@ -1108,5 +1152,39 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
     assert.deepEqual(values.at(-1), { seq: 2, value: { locale: "fr" } });
     host.projectChanged();
     assert.equal(seen.at(-1), null, "a new project forgets the hand-over");
+  });
+});
+
+describe("overview handover fixes", () => {
+  it("the all-clean primary opens Translate > Finish, where the commit check lives", async () => {
+    const clean = { ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }),
+      review: undefined as unknown as CheckResult };
+    const { ctx, rec } = fakeCtx(clean);
+    await controllerWith(rec).handle("primary", null, ctx);
+    assert.deepEqual(rec.opened.map((o) => o.tab), ["finish"]);
+  });
+
+  it("with translation runs off, missing texts alone give a neutral headline and no translate primary", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const only = { ...check, totals: { ...check.totals, broken: 0, warnings: 0 } };
+    assert.equal(primaryOf(only, 0, false), null);
+    assert.deepEqual(primaryOf(only, 3, false), { kind: "review_waiting", count: 3 });
+    assert.equal(stateOf({ ...results(), project: passed("project", only) }, { translation: false }).level, "neutral");
+    assert.equal(stateOf({ ...results(), project: passed("project", only) }).level, "attention");
+  });
+
+  it("Add to Settings from the notes card reports in that card", async () => {
+    const checks = results();
+    const config = fixture<ProjectConfig>("project-config.ok.json");
+    checks.projconf = passed("projconf", { ...config, save_preview: null,
+      detected: { ...config.detected, unlisted: [{ file: "package.nls.json" }] } } as unknown as ProjectConfig);
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    const c = controllerWith(rec);
+    assert.equal(c.anchor!("addResource", { file: "package.nls.json", target: "notes" }, ctx), "notes");
+    assert.equal(c.anchor!("addResource", { file: "package.nls.json" }, ctx), "general");
+    await c.handle("addResource", { file: "package.nls.json", target: "notes" }, ctx);
+    assert.ok(overviewState(ctx).notesResult);
+    assert.equal(overviewState(ctx).result, null);
   });
 });

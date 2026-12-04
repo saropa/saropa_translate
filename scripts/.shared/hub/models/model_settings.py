@@ -16,6 +16,7 @@ import json
 import os
 import re
 import tempfile
+import uuid
 from pathlib import Path
 
 SETTINGS_ENV = "SAROPA_TRANSLATE_SETTINGS_DIR"
@@ -173,26 +174,89 @@ def load_locale_selections(folder: Path) -> dict:
 
 def save_locale_selection(folder: Path, locale: str, model_id: str, tag: str, quant: str | None,
                           chosen_on: str, tier: str) -> dict:
-    """Route one language to its own model and version (WS17 task 7); returns what was stored."""
+    """Route one language to its own model and version (WS17 task 7); returns what was stored.
+
+    The choice it replaces is kept in the undo journal (:func:`last_locale_undo` names it), so the screen can offer
+    Undo instead of asking first (UI plan 6b and 9.8).
+    """
     key = _locale_key(locale)
     data = _read_json(folder / SELECTION_FILE, {})
     per_locale = dict(data.get("per_locale", {}))
+    before = per_locale.get(key)
     per_locale[key] = _choice(model_id, tag, quant, chosen_on, tier)
     _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
+    _journal(folder, key, before, per_locale[key])
     return per_locale[key]
 
 
 def clear_locale_selection(folder: Path, locale: str) -> bool:
-    """Send a language back to the global model; True when a per-language choice was removed."""
+    """Send a language back to the global model; True when a per-language choice was removed (journaled for Undo)."""
     key = _locale_key(locale)
     data = _read_json(folder / SELECTION_FILE, {})
     per_locale = dict(data.get("per_locale", {}))
     # Nothing set for that language: it already follows the global model.
     if key not in per_locale:
         return False
-    del per_locale[key]
+    before = per_locale.pop(key)
     _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
+    _journal(folder, key, before, None)
     return True
+
+
+# The undo journal of per-language choices (UI plan 9.8): beside the selection file, the newest few changes only.
+UNDO_FILE = "locale_undo.json"
+UNDO_KEEP = 20
+# Why an Undo refused (the CLI words each one).
+UNDO_UNKNOWN, UNDO_ALREADY, UNDO_CHANGED = "unknown", "already", "changed"
+
+
+def _journal(folder: Path, locale: str, before: dict | None, after: dict | None) -> str:
+    """Record one per-language change (the choice before and after it) and return its id.
+
+    The selection file holds only the current choice, so without this record the choice a change replaced would
+    be lost and no Undo could put it back. Kept to the newest UNDO_KEEP entries so the file stays small.
+    """
+    record = _read_json(folder / UNDO_FILE, {})
+    entries = [e for e in record.get("entries", []) if isinstance(e, dict)]
+    change_id = uuid.uuid4().hex[:12]
+    entries.append({"id": change_id, "locale": locale, "before": before, "after": after, "undone": False})
+    _write_json(folder / UNDO_FILE, {"schema": "locale-undo.v1", "entries": entries[-UNDO_KEEP:]})
+    return change_id
+
+
+def last_locale_undo(folder: Path) -> str | None:
+    """The id of the newest per-language change, for the command that made it to name (None when there is none)."""
+    entries = _read_json(folder / UNDO_FILE, {}).get("entries", [])
+    return entries[-1].get("id") if entries and isinstance(entries[-1], dict) else None
+
+
+def undo_locale_change(folder: Path, change_id: str) -> tuple[str | None, str | None]:
+    """Put back the per-language choice change *change_id* replaced: ``(refusal or None, locale or None)``.
+
+    Refused when the id is not in the journal (UNDO_UNKNOWN), was undone before (UNDO_ALREADY), or the language's
+    choice is no longer what that change left (UNDO_CHANGED): a newer change owns it, and Undo never writes over it.
+    """
+    record = _read_json(folder / UNDO_FILE, {})
+    entries = [e for e in record.get("entries", []) if isinstance(e, dict)]
+    entry = next((e for e in entries if e.get("id") == change_id), None)
+    if entry is None:
+        return UNDO_UNKNOWN, None
+    locale = entry.get("locale")
+    if entry.get("undone"):
+        return UNDO_ALREADY, locale
+    data = _read_json(folder / SELECTION_FILE, {})
+    per_locale = dict(data.get("per_locale", {}))
+    # The guard: the language still holds exactly what the change left (None: still no choice of its own).
+    if per_locale.get(locale) != entry.get("after"):
+        return UNDO_CHANGED, locale
+    if entry.get("before") is None:
+        per_locale.pop(locale, None)
+    else:
+        per_locale[locale] = entry["before"]
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
+    entry["undone"] = True
+    _write_json(folder / UNDO_FILE, {"schema": "locale-undo.v1", "entries": entries})
+    return None, locale
 
 
 def selection_for_locale(folder: Path, locale: str) -> dict | None:

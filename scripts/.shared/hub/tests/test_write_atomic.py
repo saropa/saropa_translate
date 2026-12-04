@@ -164,7 +164,8 @@ class BackupTests(unittest.TestCase):
 
     def test_unsafe_names_refused(self):
         """Project names, run ids and paths cannot leave the backup root."""
-        for bad in ("../x", "a/b", "", "..", "C:"):
+        # A trailing line break: "$" in the name pattern also matched before a final one.
+        for bad in ("../x", "a/b", "", "..", "C:", "run-1\n"):
             with self.subTest(name=bad), self.assertRaises(BackupError):
                 RunBackup(self.root, bad, "run-1")
             with self.subTest(run=bad), self.assertRaises(BackupError):

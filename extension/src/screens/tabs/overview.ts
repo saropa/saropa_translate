@@ -47,7 +47,7 @@ import { outdatedSentence } from "../../outdated";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
-import { plan, stepped, stoppedIn } from "../steps";
+import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
@@ -181,7 +181,7 @@ export interface OverviewState {
   totals: ProjectCheck["totals"] | null;
   /** Texts the unused scan could not call unused (code may still read them); kept apart from totals.unused. */
   uncertain: number;
-  level: StatusLevel | null;
+  level: StatusLevel | "neutral" | null;
   /** The change note since the last check, per language. */
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
   primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "show_warnings" | "commit_check"; count: number } | null;
@@ -212,6 +212,8 @@ export interface OverviewState {
   result: ResultLine | null;
   /** The result of Save to Project, shown where the save bar was. */
   saveResult: ResultLine | null;
+  /** The outcome of the developer's Check Every Project, drawn in the Developer section. */
+  devResult: ResultLine | null;
   /** The result of the notes card's Add All, shown in that card. */
   notesResult: ResultLine | null;
   /**
@@ -266,7 +268,6 @@ type Pending =
   | { kind: "remove"; target: string; locale: string }
   | { kind: "save"; target: string }
   /** Add All: every manifest file the tool reports as left out, added to the tool's own copy of the settings. */
-  | { kind: "addAll"; target: string }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approval"; target: string; name: string; allow: boolean };
 
@@ -399,7 +400,12 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
     const blocked = approvalState(ctx) !== "ok_or_unknown";
-    row.menu = menuFor(row, listed.has(l.locale)).filter((item) => !blocked || !WRITE_ITEMS.includes(item));
+    // Fix (UI guide 7.11): a read-only project still offered Translate (menu item and row button), a run that
+    // can never write there. "needed" keeps it, since Translate asks for the approval itself. The row
+    // says to edit the file by hand instead.
+    const readOnly = approvalState(ctx) === "read_only";
+    row.menu = menuFor(row, listed.has(l.locale)).filter((item) =>
+      (!blocked || !WRITE_ITEMS.includes(item)) && !(readOnly && item === "translate_missing"));
     for (const item of row.menu) {
       // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
       if (MODEL_ITEMS.includes(item) && !ctx.translation) {
@@ -409,6 +415,11 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     // Fix (UI guide 7.11): missing texts with translation runs off kept a warning nothing could clear;
     // alone they are a plain fact. Wrong or doubtful texts keep their level, since those have a fix.
     if (!ctx.translation && row.missing > 0 && !row.broken && !row.warnings) {
+      row.level = "neutral";
+    }
+    // Fix (UI guide 7.11): a read-only project's rows stayed red or yellow with nothing to press. Nothing can
+    // ever be allowed there, so they are plain facts; the screen says to edit the file by hand.
+    if (approvalState(ctx) === "read_only" && row.broken + row.warnings + row.missing > 0) {
       row.level = "neutral";
     }
     return row;
@@ -465,7 +476,9 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
     busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
     // Only Repairs writes the project from here. Cleanup changes only the tool's saved copy, and Few texts
     // left hands over to Translate (UI plan 4.6), so neither needs the approval on this screen.
-    blocked: id === "repairs" && approvalState(ctx) !== "ok_or_unknown",
+    // The finish card is held only on a read-only project, where the Translate it opens could never write.
+    blocked: (id === "repairs" && approvalState(ctx) !== "ok_or_unknown")
+      || (id === "finish" && approvalState(ctx) === "read_only"),
   });
   const cards: SuggestionCard[] = [];
   // Few texts left: most texts are there, a few are missing; the fewest missing first.
@@ -493,11 +506,12 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
 }
 
 /** The primary action, in the plan's order: fix broken, translate missing, review waiting, else the commit check. */
-export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewState["primary"] {
+export function primaryOf(check: ProjectCheck, reviewTotal: number, translation = true): OverviewState["primary"] {
   if (check.totals.broken > 0) {
     return { kind: "fix_broken", count: check.totals.broken };
   }
-  if (check.totals.missing > 0) {
+  // Fix: with translation runs off, the headline still offered a run that cannot start.
+  if (check.totals.missing > 0 && translation) {
     return { kind: "translate_missing", count: check.totals.missing };
   }
   if (reviewTotal > 0) {
@@ -507,6 +521,10 @@ export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewSta
   // nothing, so the yellow headline had no fix. The button now opens the warnings themselves.
   if (check.totals.warnings > 0) {
     return { kind: "show_warnings", count: check.totals.warnings };
+  }
+  // Missing texts that nothing here can translate leave no next step: the commit check would only stop on them.
+  if (check.totals.missing > 0) {
+    return null;
   }
   // All clean (plan 4.2 last row): the next useful step is the check before every commit.
   return { kind: "commit_check", count: 0 };
@@ -539,6 +557,19 @@ export function overallLevel(check: ProjectCheck, warningsAsProblems: boolean): 
     return "problem";
   }
   return check.totals.warnings > 0 || check.totals.missing > 0 ? "attention" : "ok";
+}
+
+/**
+ * The headline's level as the screen shows it. Neutral (no warning marker) when nothing can clear it: a
+ * read-only project (UI guide 7.11), or only missing texts while translation runs are off in this build.
+ */
+function headlineLevel(check: ProjectCheck, ctx: TabContext): StatusLevel | "neutral" {
+  const level = overallLevel(check, ctx.option("audit.warningsAsProblems"));
+  const missingOnly = !check.totals.broken && !check.totals.warnings;
+  if (level !== "ok" && (approvalState(ctx) === "read_only" || (!ctx.translation && missingOnly))) {
+    return "neutral";
+  }
+  return level;
 }
 
 /** Sort rows: A to Z by name, or by completeness with the least complete first (the work comes first). */
@@ -590,9 +621,13 @@ export function overviewState(ctx: TabContext): OverviewState {
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
-    config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
+    // Drawn through shownResult: Add to Settings from the file list keeps a backup and its line offers Undo (plan 9.8).
+    config: configView(config, null), confirmFor: m.confirmFor || null, result: shownResult(ctx, "general"),
+    // Drawn through shownResult: its line can carry the button that clears it (Open Projects).
+    devResult: shownResult(ctx, "dev"),
     // The save line carries its Undo (plan 9.8), so it is drawn through shownResult like a row's line.
-    saveResult: shownResult(ctx, "save"), notesResult: m.results?.notes || null,
+    // The notes card's line too: Add to Settings and Add All there offer Undo of their one change (plan 9.8).
+    saveResult: shownResult(ctx, "save"), notesResult: shownResult(ctx, "notes"),
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
@@ -643,9 +678,10 @@ export function overviewState(ctx: TabContext): OverviewState {
   return {
     ...common,
     view: failed ? "failed" : "result",
-    level: overallLevel(check, ctx.option("audit.warningsAsProblems")),
+    level: headlineLevel(check, ctx),
     change: changeNote(check),
-    primary: primaryOf(check, reviewTotal),
+    // On a read-only project translating can never run, so the headline skips it like a build without runs.
+    primary: primaryOf(check, reviewTotal, ctx.translation && approvalState(ctx) !== "read_only"),
     languages: sortRows(rows, base.sort),
     cards: suggestionCards(rows, bad, ctx),
     history: history?.progress ? { name: history.name, progress: history.progress } : null,
@@ -798,6 +834,11 @@ function ask(ctx: TabContext, pending: Pending, text: string, action: string): v
   ctx.askConfirm({ text, action, data: pending });
 }
 
+/** How many files an add-resources value names (one per line, blanks left out), for its result sentence. */
+function resourceCount(value: string): number {
+  return value.split("\n").filter((line) => line.trim()).length;
+}
+
 /** One count in a sentence, with the singular when it is one (vscode.l10n has no plural forms). */
 function plural(ctx: TabContext, count: number, one: string, other: string, args: Record<string, string | number> = {}): string {
   return count === 1 ? ctx.t(one, { count, ...args }) : ctx.t(other, { count, ...args });
@@ -928,7 +969,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         ctx.t("Retranslate {count} Texts", { count: row.broken }));
         return;
       case "cleanup_bad":
-        askCleanup(ctx, target);
+        await askCleanup(ctx, target);
         return;
       case "review_waiting":
         ctx.open?.("review", { locale: row.locale });
@@ -950,8 +991,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
   }
 
-  /** Ask to remove the bad saved translations (the whole project: the command has no language choice). */
-  function askCleanup(ctx: TabContext, target: string): void {
+  /**
+   * Remove the bad saved translations (the whole project: the command has no language choice), on this click.
+   *
+   * Fix (plan 6b and 9.8): it asked first, although only the tool's saved copy changes and the purge now journals
+   * every value it removes (bad-translations.v1 `undo_id`). The result line offers Undo, which puts the values
+   * back and leaves any saved translation that holds a newer value alone.
+   */
+  async function askCleanup(ctx: TabContext, target: string): Promise<void> {
     const bad = dataOf(ctx.check<OverviewHistory>("history"))?.bad || null;
     const count = bad?.found || 0;
     if (!count) {
@@ -959,13 +1006,22 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const folder = checkOf(ctx)?.project.folder || ctx.project?.folder || "";
-    ask(ctx, { kind: "run", target, label: ctx.t("Removing bad saved translations"),
-      args: ["bad_translations", "--purge", "--project", folder, "--json"], model: false, writes: false,
-      done: plural(ctx, count, "{count} bad saved translation was removed in every language.",
-        "{count} bad saved translations were removed in every language."), after: "history" },
-    plural(ctx, count, "Remove {count} bad saved translation, in every language? Only the tool's saved copy changes; a backup is kept.",
-      "Remove {count} bad saved translations, in every language? Only the tool's saved copy changes; a backup is kept."),
-    ctx.t("Remove {count} Bad Translations", { count }));
+    const outcome = await runFor(ctx, target, { label: ctx.t("Removing bad saved translations"), script: "translate",
+      args: ["bad_translations", "--purge", "--project", folder, "--json"], log: "always", resultInTab: true });
+    modelResult(ctx, target, outcome, plural(ctx, count, "{count} bad saved translation was removed in every language.",
+      "{count} bad saved translations were removed in every language."));
+    const undoId = (outcome.json as { undo_id?: unknown } | null)?.undo_id;
+    // Offered after the line is set, since setting a line clears the target's older Undo.
+    if (outcome.ok && typeof undoId === "string" && undoId) {
+      offerUndo(ctx, target, { run: `bad-${undoId}`, project: folder, recheck: ["history"],
+        command: ["bad_translations", "--undo", undoId, "--project", folder, "--json"],
+        refusals: { already: ctx.t("These saved translations were already put back."),
+          unknown: ctx.t("The record of this removal is gone, so Undo cannot put the translations back.") },
+        text: ctx.t("The removed translations are kept, so they can be put back."),
+        done: ctx.t("Undone: the removed saved translations are back, except any saved again since.") });
+      ctx.refresh();
+    }
+    ctx.requestCheck("history", "action finished");
   }
 
   /** Export one language's report into the project's reports folder (choice C7). */
@@ -1001,14 +1057,23 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
+        // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
+        "add-resources": resourceCount(value) === 1
+          ? ctx.t("{count} file was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { count: 1 })
+          : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: resourceCount(value) }),
       };
       setResult(ctx, target, { level: "ok", line: words[op] || ctx.t("Changed. Save to the project to keep it.") });
       // An undoable change (Remove Language) names its backup run: the line offers Undo of exactly that change,
       // which puts the tool's copy back. Offered after the line, since a new line clears the target's Undo.
       if (typeof doc?.backup_run === "string" && doc.backup_run) {
+        // Each undoable change names what Undo brings back: the language (Remove Language), or the files left out
+        // of the settings again (Add to Settings and Add All, plan 9.8).
+        const resources = op === "add-resource" || op === "add-resources";
         offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
-          text: ctx.t("The language list before this change is kept as a backup."),
-          done: ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
+          text: resources ? ctx.t("The settings before this change are kept as a backup.")
+            : ctx.t("The language list before this change is kept as a backup."),
+          done: resources ? ctx.t("Undone: the files are left out of the settings again.")
+            : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
         ctx.refresh();
       }
     }
@@ -1030,6 +1095,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (shown.id === "repairs" && (refused(ctx, target) || outdatedRefused(ctx, target))) {
       return;
     }
+    // A finish card drawn before the project was known to be read-only: say why nothing opens.
+    if (shown.id === "finish" && shown.blocked && refused(ctx, target)) {
+      return;
+    }
     if (shown.off) {
       // Neutral for the same reason: no control here can clear it (UI guide 7.11).
       setResult(ctx, target, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
@@ -1042,7 +1111,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     } else if (shown.id === "repairs") {
       await previewRepairs(ctx, target, locales, true);
     } else {
-      askCleanup(ctx, target);
+      await askCleanup(ctx, target);
     }
   }
 
@@ -1074,57 +1143,22 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   }
 
   /**
-   * Add All: ask first (inline bar, never a dialog), naming the count. The list comes from the tool's own
-   * detection and is read again at the click, never from the screen, so a stale or forged button cannot
-   * add a file the tool did not report. One file is the per-file button's job, so fewer than two ends here
+   * Add All: every left-out file goes into the tool's settings copy on this click, in one change with Undo. The list
+   * comes from the tool's own detection and is read at the click, never from the screen, so a stale or forged button
+   * cannot add a file the tool did not report. One file is the per-file button's job, so fewer than two ends here
    * with a plain line (the click is never silent).
+   *
+   * Fix (plan 6b and 9.8): it asked first in an inline bar and then ran one change per file, so no single backup
+   * covered it. `add-resources` adds every file in one change that backs up the tool's copy first, and the line
+   * offers Undo of exactly that change. Only the tool's copy changes; Save to Project still writes the project.
    */
-  function askAddAll(ctx: TabContext): void {
-    const count = leftOut(ctx).length;
-    if (count < 2) {
+  async function askAddAll(ctx: TabContext): Promise<void> {
+    const files = leftOut(ctx);
+    if (files.length < 2) {
       setResult(ctx, "notes", { level: "neutral", line: ctx.t("Fewer than two files are left out of the settings. Use Add to Settings on the file.") });
       return;
     }
-    // Only the tool's copy changes here; the Save to Project bar still asks, and needs the project's approval, before any write.
-    ask(ctx, { kind: "addAll", target: "notes" },
-      ctx.t("Add {count} extension text files to the settings? Only the tool's copy changes; Save to Project asks before the project is written.", { count }),
-      ctx.t("Add All {count} to Settings", { count }));
-  }
-
-  /**
-   * Run the confirmed Add All: each file goes through the same add-resource change as its own button,
-   * one after the other (each change rewrites the same settings copy). The first refusal or failure stops
-   * the run and stays as the result, so nothing after it is added on top of an error.
-   */
-  async function addAll(ctx: TabContext, target: string): Promise<void> {
-    // One change per file: Stop on one file's run starts no further file's (steps.ts).
-    ctx = stepped(ctx);
-    // Read again at the click: the list may have shrunk since the question was asked.
-    const files = leftOut(ctx);
-    if (!files.length) {
-      setResult(ctx, target, { level: "neutral", line: ctx.t("Every file is already in the settings.") });
-      return;
-    }
-    let added = 0;
-    // Each file is one item of the summary after Stop, named before the first run (steps.ts).
-    plan(ctx, files.map((file) => ({ id: file, name: file })));
-    for (const file of files) {
-      await change(ctx, target, "add-resource", file);
-      // Stopped: the run bar says what was added and what not; no total line is drawn over it.
-      if (stoppedIn(ctx)) {
-        return;
-      }
-      // change() leaves a red line when the tool refused or the run failed: stop there and keep that line.
-      if (mem(ctx).results?.[target]?.level === "problem") {
-        return;
-      }
-      added += 1;
-    }
-    // One summary replaces the per-file lines (each of them said "Save to the project to keep it").
-    // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
-    setResult(ctx, target, { level: "ok", line: added === 1
-      ? ctx.t("{count} file was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { count: added })
-      : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: added }) });
+    await change(ctx, "notes", "add-resources", files.join("\n"));
   }
 
   /**
@@ -1155,7 +1189,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // Every text was left as it is (damaged files or an ambiguous line): the card's own fix sentence still says what to edit by hand.
       setResult(ctx, "manifestText", { level: "neutral", line: doc.skipped.length
         ? ctx.t("None of the texts can be moved without guessing. Edit them by hand as described above.")
-        : ctx.t("No text in package.json still needs moving. Check again to refresh this list.") });
+        : ctx.t("No text in package.json still needs moving. The notes refresh by themselves.") });
+      // Fix: the line asked to "Check again", a button that does not exist; the stale note is rechecked here.
+      if (!doc.skipped.length) {
+        ctx.requestCheck("project", "no literal manifest text left");
+      }
       return;
     }
     m.manifestPlan = doc;
@@ -1206,8 +1244,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       const count = plan.keys.length;
       setResult(ctx, "manifestText", { level: "ok", line: count === 1
         // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
-        ? ctx.t("{count} text now points at package.nls.json. Check again to refresh the notes.", { count })
-        : ctx.t("{count} texts now point at package.nls.json. Check again to refresh the notes.", { count }),
+        // Fix: "Check again" named no button; the check below reruns by itself.
+        ? ctx.t("{count} text now points at package.nls.json. The notes refresh by themselves.", { count })
+        : ctx.t("{count} texts now point at package.nls.json. The notes refresh by themselves.", { count }),
       ref: ctx.ref(path.join(folder, doc.written[doc.written.length - 1])) });
       // The notes come from the project check, so it runs again and the fixed note goes away by itself.
       ctx.requestCheck("project", "manifest texts written");
@@ -1240,14 +1279,21 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     await change(ctx, "general", "set-source", rel.split(path.sep).join("/"));
   }
 
-  /** Developer only: check every project this PC has checked (slow, so it stays a click). */
+  /**
+   * Developer only: check every project this PC has checked (slow, so it stays a click). The result is said in
+   * the Developer section beside the button. Fix: `scan` also exits 0 when it chose no project, and the screen
+   * said "Every project was checked."; the tool's notice now gives the true line and the button that clears it.
+   */
   async function checkAll(ctx: TabContext): Promise<void> {
     if (!ctx.dev) {
       ctx.refresh();
       return;
     }
-    const outcome = await runFor(ctx, "general", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always" });
-    setResult(ctx, "general", outcomeLine(ctx, outcome, ctx.t("Every project was checked.")));
+    // The line below says the outcome and draws the cause's button, so the run bar steps aside when it ends.
+    const outcome = await runFor(ctx, "dev", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always",
+      resultInTab: true, ownFix: true });
+    // modelResult words a run that ended well with a notice as attention, with the notice's fix on the line.
+    modelResult(ctx, "dev", outcome, ctx.t("Every project was checked."));
     ctx.requestCheck("history", "every project checked");
   }
 
@@ -1259,7 +1305,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       translate_missing: ["translate", null],
       review_waiting: ["review", null],
       show_warnings: ["problems", { severity: "warning" }],
-      commit_check: ["reports", { action: "guard" }],
+      // Fix: this opened Reports, which has no commit check any more; it lives on Translate > Finish.
+      commit_check: ["finish", null],
     };
     const link = p ? links[p.kind] : null;
     if (!link || !ctx.open) {
@@ -1433,7 +1480,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
         const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
-        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined });
+        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
+          // Fix (UI guide 7.11): a partly refused write named a reason and no next act; Problems lists the texts.
+          ...(refused ? { fixOf: { label: ctx.t("Open Problems"), tab: "problems" as const } } : {}) });
         // Offered after the line is set, since setting a line clears the target's older Undo.
         if (written && backup) {
           offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],
@@ -1463,10 +1512,6 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     if (pending.kind === "remove") {
       await change(ctx, pending.target, "remove-locale", pending.locale);
-      return;
-    }
-    if (pending.kind === "addAll") {
-      await addAll(ctx, pending.target);
       return;
     }
     // Save to Project: the write needs the project's approval; a refusal says why on the bar.
@@ -1530,10 +1575,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return typeof a.id === "string" ? "card:" + a.id : null;
         case "addLanguage":
         case "useSource":
-        case "addResource":
         case "pickSource":
-        case "checkAll":
           return "general";
+        case "checkAll":
+          // The Developer section holds the button, so its run bar and result open there.
+          return "dev";
+        case "addResource":
+          // The notes card's own Add to Settings reports in that card; the file list's in "general".
+          return (a as { target?: unknown }).target === "notes" ? "notes" : "general";
         case "addAllResources":
           // The notes card holds the button, so its question, run bar and result open there.
           return "notes";
@@ -1623,11 +1672,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             return;
           }
           // Changes only the tool's copy; the save bar then asks before anything is written to the project.
-          await change(ctx, "general", "add-resource", file);
+          // Fix: every Add to Settings reported into "general", which the notes' screens do not all draw.
+          const from = (args as { target?: unknown }).target === "notes" ? "notes" : "general";
+          await change(ctx, from, "add-resource", file);
           return;
         }
         case "addAllResources":
-          askAddAll(ctx);
+          await askAddAll(ctx);
           return;
         case "previewManifestText":
           await previewManifestText(ctx);

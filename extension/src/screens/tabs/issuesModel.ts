@@ -115,6 +115,8 @@ export interface IssueNote {
     | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
+  /** A failed run's log, as a token for the line's Open Log; absent when the run wrote none. */
+  logRef?: string;
 }
 
 /** One language the Report an Issue form offers, with the translation file it fills in for it. */
@@ -581,9 +583,12 @@ export function fixAllArgs(project: string, apply: boolean, choices: string[], e
     ...(expect ? [`--expect=${expect}`] : []), "--json"];
 }
 
-/** `projconf <folder> change --op add-resource`: one left-out manifest file into the tool's settings. */
-export function addResourceArgs(folder: string, file: string): string[] {
-  return ["projconf", folder, "change", "--op", "add-resource", "--value", file, "--json"];
+/**
+ * `projconf <folder> change --op add-resources --value FILES --json`: every left-out file in one change (one per
+ * line), so the change keeps one backup run (project-config-change.v1 `backup_run`) that one Undo takes back.
+ */
+export function addResourceArgs(folder: string, files: readonly string[]): string[] {
+  return ["projconf", folder, "change", "--op", "add-resources", "--value", files.join("\n"), "--json"];
 }
 
 /** `issues sync <folder> --json`: run the project check, which updates the record (issues-change.v1). */
@@ -618,6 +623,14 @@ export function closeArgs(folder: string, number: number): string[] {
 /** `issues ignore <folder> N --reason R --json`: ignore a known, accepted issue (the `=` form keeps "-x" a value). */
 export function ignoreArgs(folder: string, number: number, reason: string): string[] {
   return ["issues", "ignore", folder, String(number), `--reason=${reason}`, "--json"];
+}
+
+/**
+ * `issues undo <folder> N --event ID --json`: take back the Mark Fixed or Ignore that wrote event ID (plan 9.8). The
+ * tool refuses when the issue changed since, so an Undo never writes over a later change.
+ */
+export function undoArgs(folder: string, number: number, event: number): string[] {
+  return ["issues", "undo", folder, String(number), "--event", String(event), "--json"];
 }
 
 /** `issues unignore <folder> N --json`: Stop Ignoring; the issue counts as open (or back again) once more. */

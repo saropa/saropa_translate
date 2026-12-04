@@ -16,7 +16,7 @@ import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
 import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
-import { TranslateState } from "../../src/screens/tabs/translate";
+import { controller, TranslateState } from "../../src/screens/tabs/translate";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
 import { ToScreen } from "../../src/screens/protocol";
 import { FakeChild, FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -222,7 +222,7 @@ describe("translate and the project's write approval", () => {
     assert.equal(r.state().approvalSwitch, null);
     await r.op("approveProject");
     assert.equal(r.spawn.calls.length, 0);
-    assert.match(r.state().approvalError, /not known to the tool yet/);
+    assert.match(r.state().approvalError, /cannot be allowed yet\. Click Refresh at the top of this screen/);
   });
 
   it("an approval lost after the update button was drawn stops the write with a visible line", async () => {
@@ -235,7 +235,7 @@ describe("translate and the project's write approval", () => {
     assert.equal(r.state().manifestUpdate, null);
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, 0);
-    assert.match(r.state().result!.line, /Press Allow Changes at the top of this tab first/);
+    assert.match(r.state().result!.line, /Allow changes to this project first: use Allow Changes on this screen/);
   });
 
   it("read-only is named as such, and an unknown approval runs as before", async () => {
@@ -561,7 +561,7 @@ describe("translate tab view model", () => {
 
   it("names a better model when the default is old", async () => {
     const r = await rig({ engines: engines({}, true, "old") });
-    assert.equal(r.state().engine.level, "attention");
+    assert.equal(r.state().engine.level, "ok");
     assert.equal(r.state().engine.better?.tag, "qwen3.5:9b");
   });
 
@@ -611,7 +611,7 @@ describe("translate tab runs", () => {
     await r.op("runModel", { tag: "qwen3:8b" });
     await r.op("translate");
     assert.equal(r.state().confirm!.action, "Translate 1 Text");
-    assert.match(r.state().confirm!.text, /^Translate 1 chosen texts in 2 languages\? The files in this project are changed\. A backup is kept\.$/);
+    assert.match(r.state().confirm!.text, /^Translate 1 chosen text in 2 languages\? The files in this project are changed\. A backup is kept\.$/);
     assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
     await r.confirm();
     assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja", "--key=hello"]);
@@ -1038,6 +1038,8 @@ describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
     await r.message({ type: "confirm", tab: "translate", confirmId: line.token! });
     const call = r.spawn.last;
     assert.deepEqual(call.args.slice(1), ["restore", "proj", "--run", "variants-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    // Fix: the Undo declared no language, so the automatic commit and the steps after translation never followed it.
+    assert.deepEqual(r.runs.state("run")?.wrote, ["en-GB"]);
     call.child.out(JSON.stringify({ schema: "restore.v1", restored: 2, skipped: 0, refused: [], verify: [], summary: "x",
       removed_files: ["l10n/x.en-GB.json"], kept_files: [] }));
     call.child.close(0);
@@ -1166,7 +1168,7 @@ describe("Flutter text list: Undo instead of a confirm (plan 6b)", () => {
     const calls = r.spawn.calls.length;
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, calls);
-    assert.match(r.state().listUndo!.text, /Press Allow Changes/);
+    assert.match(r.state().listUndo!.text, /Allow changes to this project first, then press Undo again/);
     // The offer stays, so Undo works once changes are allowed again.
     assert.ok(r.state().listUndo!.token);
   });
@@ -1453,5 +1455,38 @@ describe("variety-preview.v1 fixtures (WS27 task 13)", () => {
     assert.equal(named.filter((x) => x.locale === "pt").length, FIX_LIST_MAX);
     assert.deepEqual(named.filter((x) => x.locale === "es").map((x) => x.key), ["k0"]);
     assert.deepEqual(facts.fixTotals.base_old_variety, { pt: FIX_LIST_MAX + 2, es: 1 });
+  });
+});
+
+describe("translate: handover walk fixes", () => {
+  it("a count that fails after a stopped run is marked uncounted, and the next good check counts it", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    r.current.facts = () => { throw new Error("no count"); };
+    r.host.stopRun("run");
+    await flush(80);
+    assert.deepEqual([r.state().result!.phase, r.state().result!.uncounted], ["stopped", true]);
+    r.current.facts = () => facts([["de", "missing", 1]]);
+    r.scheduler.request("flutter", "test");
+    await flush(30);
+    assert.deepEqual([r.state().result!.uncounted, r.state().result!.written, r.state().result!.left], [undefined, 5, 1]);
+  });
+
+  it("a regional note's Translate with the engine not ready says why and narrows nothing", async () => {
+    const r = await rig({ engines: engines({ running: false }),
+      facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4 } }) });
+    const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
+    await r.op("varietyFix", { fix: "translateLanguage", locale: pt.locale });
+    assert.ok(r.state().varietyRefusal);
+    assert.equal(r.state().focus, null);
+    assert.ok(!r.state().confirm);
+  });
+
+  it("the sidebar asks for no attention when nothing can clear it", async () => {
+    const rows = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")) });
+    const ctx = { translation: true, memory: {}, check: (k: string) => rows.scheduler.get(k as CheckKind), project: { name: "proj", folder: FOLDER } };
+    assert.equal(controller.level!(ctx as never), null);
+    assert.equal(controller.level!({ ...ctx, translation: false } as never), null);
   });
 });

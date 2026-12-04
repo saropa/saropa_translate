@@ -62,6 +62,8 @@ REASON_CHECK_FIRED = "check_fired"
 REASON_VALUE_CHANGED = "value_changed"
 REASON_MARKED_FIXED = "marked_fixed"
 REASON_ADDED_AGAIN = "added_again"
+# The reason of the event an Undo writes (``undo_action``): a person took back their own Mark Fixed or Ignore.
+REASON_UNDONE = "undone"
 # Who the tool records as the actor of its own changes.
 ACTOR_TOOL = "tool"
 # Samples kept per issue: enough to show where, small enough for every row.
@@ -484,6 +486,8 @@ class Outcome:
     issue: dict | None
     changes: Result
     reason_key: str | None = None
+    # The history record the action wrote (Mark Fixed, Ignore), so the screen's Undo can name exactly it.
+    event_id: int | None = None
 
 
 # Refusal reason keys of the manual actions (catalog hub/l10n/locales/en/issues.json).
@@ -492,6 +496,8 @@ REFUSE_AUTO = "issues.refuse.auto_close"
 REFUSE_CLOSED = "issues.refuse.already_closed"
 REFUSE_IGNORED = "issues.refuse.already_ignored"
 REFUSE_NOT_IGNORED = "issues.refuse.not_ignored"
+# Undo: the issue changed after the action it would take back (a check, another person, an earlier Undo).
+REFUSE_CHANGED = "issues.refuse.changed_since"
 
 
 def add_manual(hub: Path, folder: Path, *, resource: str, key: str, locale: str, title: str, at: str,
@@ -562,10 +568,10 @@ def close_manual(hub: Path, folder: Path, number: int, *, at: str, actor: str) -
         # An ignored hand-made issue may still be marked fixed; the ignore ends with it and its reason is kept.
         db.update(row["id"], {"status": _store.STATUS_CLOSED, "closed_at": at,
                               "close_reason": REASON_MARKED_FIXED, "closed_by": actor, **_clear_ignore()})
-        db.add_event(row["id"], at=at, action=_store.EVENT_CLOSED, reason=REASON_MARKED_FIXED, actor=actor,
-                     detail=_ignore_detail(row))
+        event = db.add_event(row["id"], at=at, action=_store.EVENT_CLOSED, reason=REASON_MARKED_FIXED, actor=actor,
+                             detail=_ignore_detail(row))
         result.closed.append(number)
-        return Outcome(db.by_number(project, number), result)
+        return Outcome(db.by_number(project, number), result, event_id=event)
 
 
 def ignore_issue(hub: Path, folder: Path, number: int, *, reason: str, at: str, actor: str) -> Outcome:
@@ -589,9 +595,10 @@ def ignore_issue(hub: Path, folder: Path, number: int, *, reason: str, at: str, 
             return Outcome(row, result, REFUSE_IGNORED)
         db.update(row["id"], {"status": _store.STATUS_IGNORED, "ignored_at": at, "ignored_by": actor,
                               "ignore_reason": reason})
-        db.add_event(row["id"], at=at, action=_store.EVENT_IGNORED, actor=actor, detail={"ignore_reason": reason})
+        event = db.add_event(row["id"], at=at, action=_store.EVENT_IGNORED, actor=actor,
+                             detail={"ignore_reason": reason})
         result.updated.append(number)
-        return Outcome(db.by_number(project, number), result)
+        return Outcome(db.by_number(project, number), result, event_id=event)
 
 
 def unignore_issue(hub: Path, folder: Path, number: int, *, at: str, actor: str) -> Outcome:
@@ -607,11 +614,69 @@ def unignore_issue(hub: Path, folder: Path, number: int, *, at: str, actor: str)
         if row["status"] != _store.STATUS_IGNORED:
             return Outcome(row, result, REFUSE_NOT_IGNORED)
         # Restore the status it had: a "back again" issue stays marked as back again.
-        last = db.last_action(row["id"], (_store.EVENT_OPENED, _store.EVENT_REOPENED))
-        status = _store.STATUS_REOPENED if last == _store.EVENT_REOPENED else _store.STATUS_OPEN
+        status = _active_status(db, row)
         db.update(row["id"], {"status": status, **_clear_ignore()})
         db.add_event(row["id"], at=at, action=_store.EVENT_UNIGNORED, actor=actor,
                      detail={"ignore_reason": row.get("ignore_reason")})
+        result.updated.append(number)
+        return Outcome(db.by_number(project, number), result)
+
+
+def _active_status(db: _store.Store, row: dict) -> str:
+    """``reopened`` when the issue's last opening was a reopen by a check or a person, else ``open``.
+
+    The reopen an Undo writes is left out: taking back a Mark Fixed returns the issue to the status it had,
+    and must not make a first-time issue read "back again" later.
+    """
+    last = db.last_action(row["id"], (_store.EVENT_OPENED, _store.EVENT_REOPENED), skip_reason=REASON_UNDONE)
+    return _store.STATUS_REOPENED if last == _store.EVENT_REOPENED else _store.STATUS_OPEN
+
+
+def undo_action(hub: Path, folder: Path, number: int, event_id: int, *, at: str, actor: str) -> Outcome:
+    """Take back a person's Mark Fixed or Ignore (the event *event_id*), or refuse when the issue changed since.
+
+    The plan 6b and 9.8 Undo for the Issues screen. The issue database is shared by every project, so a file
+    backup of it could not be put back without undoing other projects' changes; the history (append-only)
+    is the backup instead. An Undo goes ahead only while that event is still the issue's newest change of
+    status (notes do not count), so it never overwrites what a check or a person did after it, and a second
+    Undo refuses (its own event is then the newest). Like every action here, it appends to the history.
+    """
+    project = folder_id(folder)
+    result = Result()
+    with _store.open_store(hub) as db, db.transaction():
+        row = db.by_number(project, number)
+        # No such issue in this project.
+        if row is None:
+            return Outcome(None, result, REFUSE_NOT_FOUND)
+        last = db.last_event(row["id"], skip=(_store.EVENT_NOTE,))
+        # A later change of status (or an Undo done before) owns the issue now: nothing is written.
+        if last is None or last["id"] != event_id:
+            return Outcome(row, result, REFUSE_CHANGED)
+        closed_by_hand = (last["action"] == _store.EVENT_CLOSED and last["reason"] == REASON_MARKED_FIXED
+                          and row["status"] == _store.STATUS_CLOSED)
+        ignored = last["action"] == _store.EVENT_IGNORED and row["status"] == _store.STATUS_IGNORED
+        # Only these two person actions are undone here; any other event (a check's) is not a person's to undo.
+        if not (closed_by_hand or ignored):
+            return Outcome(row, result, REFUSE_CHANGED)
+        reopen = {"closed_at": None, "close_reason": None, "closed_by": None}
+        detail = last["detail"] if isinstance(last["detail"], dict) else None
+        if closed_by_hand and detail is not None:
+            # It was ignored when marked fixed (the closing event kept the reason): it goes back to ignored, with
+            # the time of the ignore it had. Recorded as an ignore, so the trend replays it as not open.
+            since = db.last_event(row["id"], only=(_store.EVENT_IGNORED,))
+            db.update(row["id"], {**reopen, "status": _store.STATUS_IGNORED, "ignored_at": since["at"] if since else at,
+                                  "ignored_by": detail.get("ignored_by"), "ignore_reason": detail.get("ignore_reason")})
+            db.add_event(row["id"], at=at, action=_store.EVENT_IGNORED, reason=REASON_UNDONE, actor=actor,
+                         detail={"ignore_reason": detail.get("ignore_reason")})
+        elif closed_by_hand:
+            # Open (or back again) before the Mark Fixed: that status returns, as a reopen the trend skips.
+            db.update(row["id"], {**reopen, "status": _active_status(db, row)})
+            db.add_event(row["id"], at=at, action=_store.EVENT_REOPENED, reason=REASON_UNDONE, actor=actor)
+        else:
+            # Undo of an Ignore: the same change as Stop Ignoring, recorded as an Undo.
+            db.update(row["id"], {"status": _active_status(db, row), **_clear_ignore()})
+            db.add_event(row["id"], at=at, action=_store.EVENT_UNIGNORED, reason=REASON_UNDONE, actor=actor,
+                         detail={"ignore_reason": row.get("ignore_reason")})
         result.updated.append(number)
         return Outcome(db.by_number(project, number), result)
 

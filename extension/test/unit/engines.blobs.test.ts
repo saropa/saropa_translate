@@ -223,31 +223,59 @@ describe("unused Ollama files", () => {
     assert.equal(h.runs.length, runs + 1);
   });
 
-  it("hides an ignored store after the tool remembers it", async () => {
+  // Plan 9.8 (undo not confirm): Ignore asked for a second click; it hides on one click and offers Undo.
+  it("hides an ignored store on one click, and Undo shows the same row again", async () => {
     const h = harness(scanAnswer());
     await scanned(h);
-    // A stray Ignore without the first click runs nothing.
+    // A stray op of the old second click runs nothing.
     await handleBlobsOp("blobsIgnore", { path: STRAY }, h.ctx);
     assert.equal(h.runs.length, 1);
     await handleBlobsOp("blobsAsk", { kind: "ignore", path: STRAY }, h.ctx);
-    assert.equal(blobsView(h.ctx).result!.stores[1].actions[2].label, SURE_KEY);
-    await handleBlobsOp("blobsIgnore", { path: STRAY }, h.ctx);
     assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--ignore", STRAY, "--format", "json"]);
-    assert.deepEqual(blobsView(h.ctx).result?.stores.map((s) => s.path), [ACTIVE]);
+    let v = blobsView(h.ctx);
+    assert.deepEqual(v.result?.stores.map((s) => s.path), [ACTIVE]);
+    assert.equal(v.undoSetting?.op, "blobsUndoSetting");
+    await handleBlobsOp("blobsUndoSetting", null, h.ctx);
+    assert.deepEqual(h.runs[2].args, ["engines", "blobs", "--unignore", STRAY, "--format", "json"]);
+    v = blobsView(h.ctx);
+    assert.deepEqual(v.result?.stores.map((s) => s.path), [ACTIVE, STRAY]);
+    assert.equal(v.undoSetting, null);
   });
 
-  it("records the chosen folder and shows the steps and the command to copy", async () => {
+  it("records the chosen folder on one click, shows the steps, and Undo puts back the folder chosen before", async () => {
     const steps = ["Set it.", "Move models.", "Restart Ollama."];
-    const h = harness((args) => (args.includes("--use") ? { json: { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` } } : scanAnswer()(args)));
+    const h = harness((args) => (args.includes("--use")
+      ? { json: { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"`, previous: "E:\\Before", changed: true } }
+      : scanAnswer()(args)));
     await scanned(h);
     await handleBlobsOp("blobsAsk", { kind: "use", path: STRAY }, h.ctx);
-    await handleBlobsOp("blobsUse", { path: STRAY }, h.ctx);
-    const v = blobsView(h.ctx);
+    let v = blobsView(h.ctx);
     assert.deepEqual(v.use, { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` });
     assert.equal(v.result?.stores[1].chosen, true);
     assert.ok(h.runs.every((r) => !r.ownerGo));
     // Setup > Settings reads the same saved folder, so it is re-checked and shows the one value (B61).
     assert.ok(h.checks.includes("settings"));
+    await handleBlobsOp("blobsUndoSetting", null, h.ctx);
+    assert.deepEqual(h.runs[h.runs.length - 1].args, ["engines", "blobs", "--undo-use", STRAY, "E:\\Before", "--format", "json"]);
+    v = blobsView(h.ctx);
+    assert.equal(v.use, null);
+    assert.equal(v.result?.stores[1].chosen, false);
+    assert.equal(v.undoSetting, null);
+  });
+
+  it("Undo of Use after a later choice says why and goes; with no earlier folder it clears the choice", async () => {
+    const refused = { ok: false, code: 2, summary: "x", json: { summary: "Not undone: another model folder was chosen.", code: "changed" } };
+    const h = harness((args) => (args.includes("--use") ? { json: { folder: STRAY, steps: ["s"], command: "c", previous: null, changed: true } }
+      : args.includes("--undo-use") ? refused : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "use", path: STRAY }, h.ctx);
+    await handleBlobsOp("blobsUndoSetting", null, h.ctx);
+    // No earlier folder: the tool is asked to clear the choice ("").
+    assert.deepEqual(h.runs[h.runs.length - 1].args, ["engines", "blobs", "--undo-use", STRAY, "", "--format", "json"]);
+    const v = blobsView(h.ctx);
+    assert.equal(v.outcome?.text, "Not undone: another model folder was chosen.");
+    assert.equal(v.outcome?.fixed, true);
+    assert.equal(v.undoSetting, null);
   });
 
   it("offers no Delete or Move while a download may be running, and says why", async () => {
@@ -277,9 +305,9 @@ describe("unused Ollama files", () => {
     const h = harness(scanAnswer());
     await scanned(h);
     await handleBlobsOp("blobsAsk", { kind: "delete", path: STRAY }, h.ctx);
-    await handleBlobsOp("blobsAsk", { kind: "ignore", path: STRAY }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "move", path: STRAY }, h.ctx);
     const row = blobsView(h.ctx).result!.stores[1];
-    assert.deepEqual(row.actions.map((a) => a.label), ["engines.blobs.store_move", "engines.blobs.store_delete", SURE_KEY, "engines.blobs.use"]);
+    assert.deepEqual(row.actions.map((a) => a.label), [SURE_KEY, "engines.blobs.store_delete", "engines.blobs.ignore", "engines.blobs.use"]);
     assert.deepEqual([row.created, row.updated, row.where], ["2026-03-04", "2026-11-20", { kind: "drive", name: "D:" }]);
     await handleBlobsOp("blobsCancel", null, h.ctx);
     assert.ok(blobsView(h.ctx).result!.stores[1].actions.every((a) => !a.armed));

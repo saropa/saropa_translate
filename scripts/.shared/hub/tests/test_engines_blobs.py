@@ -871,6 +871,44 @@ class StrayCliTests(CliTests):
         code, _, _ = self.run_cli("blobs", "--use", str(self.root / "nope"), "--format", "json")
         self.assertEqual(code, 2)
 
+    # Plan 9.8 (undo not confirm): Ignore and Use run on one click, so each needs an Undo.
+    def test_unignore_shows_the_store_again(self) -> None:
+        """Undo of Ignore: the scan lists the folder again; a second Undo changes nothing."""
+        self.run_cli("blobs", "--ignore", str(self.stray), "--format", "json")
+        for _ in range(2):
+            code, out, _ = self.run_cli("blobs", "--unignore", str(self.stray).upper(), "--format", "json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["action"], "unignore")
+        _, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual([s["path"] for s in json.loads(out)["stores"]], [str(self.store), str(self.stray)])
+
+    def test_undo_use_puts_back_the_earlier_folder_or_none(self) -> None:
+        """Use names the earlier folder; Undo restores it, or clears the choice when there was none."""
+        _, out, _ = self.run_cli("blobs", "--use", str(self.stray), "--format", "json")
+        first = json.loads(out)
+        self.assertIsNone(first["previous"])
+        self.assertTrue(first["changed"])
+        _, out, _ = self.run_cli("blobs", "--use", str(self.store), "--format", "json")
+        self.assertEqual(json.loads(out)["previous"], str(self.stray))
+        code, _, _ = self.run_cli("blobs", "--undo-use", str(self.store), str(self.stray), "--format", "json")
+        self.assertEqual(code, 0)
+        _, scan_out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(json.loads(scan_out)["configured_folder"], str(self.stray))
+        code, _, _ = self.run_cli("blobs", "--undo-use", str(self.stray), "", "--format", "json")
+        self.assertEqual(code, 0)
+        _, scan_out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertIsNone(json.loads(scan_out)["configured_folder"])
+
+    def test_undo_use_refuses_after_a_later_choice(self) -> None:
+        """A folder chosen after Use is a newer choice: Undo leaves it and says why (code changed)."""
+        self.run_cli("blobs", "--use", str(self.stray), "--format", "json")
+        self.run_cli("blobs", "--use", str(self.store), "--format", "json")
+        code, out, _ = self.run_cli("blobs", "--undo-use", str(self.stray), "", "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out.strip().splitlines()[-1])["code"], "changed")
+        _, scan_out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(json.loads(scan_out)["configured_folder"], str(self.store))
+
 
 # The preview's JSON test drives the same command runner as the CLI tests (one copy of the patching).
 OriginPreviewTests.parse = CliTests.parse

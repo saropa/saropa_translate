@@ -10,7 +10,8 @@ fragments). Each was found there on real catalogs; the inventory is
 Hard (the value can never be right; the English never has it):
 
 * ``encoding.mojibake``: UTF-8 read as Latin-1 or cp1252 and saved again ("Ã©").
-* ``leak.commentary``: the model chatted ("**Translation:**", "Here is the translation").
+* ``leak.commentary``: the model chatted ("**Translation:**", "Here is the translation",
+  a stray "**" beside the English bold).
 * ``leak.code``: invented code (``std::``, ``nullptr``) or code fragments (``}/>``).
 
 Soft (reported for review, never blocking):
@@ -31,6 +32,7 @@ brands and links never count. Validators never repair (package ruling).
 from __future__ import annotations
 
 import difflib
+import functools
 import re
 import unicodedata
 from collections import Counter
@@ -66,7 +68,7 @@ def mojibake(english: str, value: str) -> list[Finding]:
 
 # --- leak.commentary (contacts mt_output_validator) -------------------------
 # Markdown bold never starts or sits in a translated UI text unless English has it.
-_BOLD = "**"
+BOLD = "**"
 # Opening words of a chat answer instead of a translation (contacts list).
 _PREAMBLE = re.compile(
     r"^(?:The translation of|Here is the translation|Here's the translation|The (?:correct|sentence)"
@@ -75,12 +77,20 @@ _PREAMBLE = re.compile(
 )
 
 
-def commentary(english: str, value: str) -> list[Finding]:
-    """leak.commentary (hard): chat-style text around or instead of the translation."""
+def commentary(english: str, value: str, stray: tuple[str, str] | None = None) -> list[Finding]:
+    """leak.commentary (hard): chat-style text around or instead of the translation.
+
+    *stray* is the (English, value) translatable text, where well-formed bold
+    pairs are already removed as spans; None when a side did not parse.
+    """
     out: list[Finding] = []
     # Bold the English lacks: the model formatted an answer ("**Translation:**").
-    if _BOLD in value and _BOLD not in english:
+    if BOLD in value and BOLD not in english:
         out.append("markdown bold '**'")
+    # Fix: English with a bold pair excused every "**" in the value, so "**Fetter** Text **" passed.
+    # A marker the parser could not pair is counted against the English unpaired ones.
+    elif stray is not None and stray[1].count(BOLD) > stray[0].count(BOLD):
+        out.append("a stray markdown '**'")
     head = value.strip()
     match = _PREAMBLE.match(head)
     # English that opens the same way (an en-GB value of "The correct password") is the text itself.
@@ -124,10 +134,14 @@ def _script(ch: str) -> str:
 
 def _top_script(text: str) -> str:
     """The script most letters of *text* are in; LATIN when there are no letters."""
+    # Every ASCII letter is Latin, and a text without letters is called Latin too.
+    if text.isascii():
+        return "LATIN"
     counts = Counter(_script(c) for c in text if _LETTER.match(c))
     return counts.most_common(1)[0][0] if counts else "LATIN"
 
 
+@functools.lru_cache(maxsize=None)
 def _is_edge(ch: str) -> bool:
     """True for a character that is not part of a word: not a letter, number, underscore or combining mark."""
     return ch != "_" and unicodedata.category(ch)[0] not in "LNM"
@@ -160,6 +174,54 @@ def _is_repeat(toks: list[str]) -> bool:
 
 
 # --- loop.doubled (contacts V13) --------------------------------------------
+# One run of letters in the English: a possessive or hyphen suffix is not part of a name.
+_NAME = re.compile(r"[^\W\d_]+")
+
+
+def _name_at(words: list[str], start: int, names: dict[str, str]) -> tuple[int, str]:
+    """(next index, text) at *start*: a whole spaced name joined, else the one word unchanged."""
+    joined, parts = "", []
+    for j in range(start, len(words)):
+        word = _bare(words[j])
+        # Punctuation between two words (or standing alone) separates them, so they are not one name.
+        if not word or (parts and not (words[j - 1].endswith(parts[-1]) and words[j].startswith(word))):
+            break
+        parts.append(word)
+        joined += parts[-1].casefold()
+        # Only a spelling that holds a double needs the excuse.
+        if joined in names and any(a.casefold() == b.casefold() for a, b in zip(parts, parts[1:])):
+            # Keep the punctuation around the name as it was.
+            head = words[start][:words[start].find(parts[0])]
+            tail = words[j][words[j].rfind(parts[-1]) + len(parts[-1]):]
+            return j + 1, head + names[joined] + tail
+        # No name starts this way, so no later word can complete one.
+        if not any(n.startswith(joined) for n in names):
+            break
+    return start + 1, words[start]
+
+
+def _join_names(english: str, value_text: str) -> str:
+    """*value_text* with a joined English name that was written spaced put back together.
+
+    Fix for a false positive: "DuckDuckGo" written "Duck Duck Go" read as a doubled word.
+    Only a name with a capital inside it counts, and the value must spell all of it, in words
+    that include the double, with no punctuation between them; any other repeat is still judged.
+    """
+    names = {n.casefold(): n for n in _NAME.findall(english) if any(c.isupper() for c in n[1:]) and not n.isupper()}
+    if not names:
+        return value_text
+    lines = []
+    # Line by line: a newline stands for a protected span, and a name does not reach across it.
+    for line in value_text.split("\n"):
+        words, out, i = line.split(), [], 0
+        while i < len(words):
+            end, text = _name_at(words, i, names)
+            out.append(text)
+            i = end
+        lines.append(" ".join(out))
+    return "\n".join(lines)
+
+
 # Neighboring words shorter than this are not judged ("la la" is a word in some languages).
 _ADJ_MIN_LEN = 3
 # Near-equal neighbors (Arabic "النيجر نيجر") count only at this similarity or more.
@@ -255,8 +317,12 @@ def _countable(word: str) -> bool:
     return len(word) >= _ADJ_MIN_LEN or _top_script(word) != "LATIN"
 
 
-def doubled(en_text: str, value_text: str, locale: str) -> list[Finding]:
-    """loop.doubled (soft): the value says the same thing twice where English does not."""
+def doubled(en_text: str, value_text: str, locale: str, english: str = "") -> list[Finding]:
+    """loop.doubled (soft): the value says the same thing twice where English does not.
+
+    *english* is the whole source: a name excused there may be a protected span, absent from *en_text*.
+    """
+    value_text = _join_names(english or en_text, value_text)
     toks, en_toks = _tokens(value_text), _tokens(en_text)
     # English that is itself a repeat ("Go go") may be translated as one, in its own words.
     if len(toks) < 2 or _is_repeat(en_toks):

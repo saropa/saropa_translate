@@ -321,7 +321,7 @@ describe("review tab: redo", () => {
     files.texts.set("D:\\logs\\run.log", facts({ approved: false }));
     await controller.handle("redo", { chip: "old_engine", ids: [] }, refused.ctx);
     assert.equal(refused.confirms.length, 0);
-    assert.match(refused.view().notice!.text, /not approved yet/);
+    assert.match(refused.view().notice!.text, /Allow changes to this project first/);
   });
 
   it("approved and locked texts are never redone; a single row says 1 text", async () => {
@@ -469,6 +469,68 @@ describe("review tab: other actions", () => {
     assert.equal(r.view().focusChip!.seq, 2);
   });
 
+  it("another tab can land on a language: the chip that holds its texts is asked for once", () => {
+    const r = rig();
+    const row = r.view().rows.find((x) => x.chips.includes("english_changed"))!;
+    controller.focus!({ locale: row.locale }, r.ctx);
+    const first = r.view().focusChip!;
+    assert.ok(r.view().rows.some((x) => x.locale === row.locale && x.chips.includes(first.chip)));
+    assert.equal(r.view().focusChip!.seq, first.seq, "applied once");
+    // A language with no listed text keeps the chip on screen.
+    controller.focus!({ locale: "xx" }, r.ctx);
+    assert.equal(r.view().focusChip!.seq, first.seq);
+  });
+
+  // Fix: Review had no language filter, so Overview's Review Waiting Texts on a language row opened a group that
+  // listed every language. Now that language is chosen: the list, the counts and the headline cover it alone.
+  it("a language handed over by another tab is chosen in the Language filter", () => {
+    const r = rig();
+    const before = r.view();
+    assert.equal(before.language, "");
+    assert.deepEqual(before.languages, ["de", "es", "fr", "ja"]);
+    controller.focus!({ locale: "es" }, r.ctx);
+    const v = r.view();
+    assert.equal(v.language, "es");
+    assert.ok(v.rows.length > 0 && v.rows.every((x) => x.locale === "es"));
+    // The picker still offers every language, so the filter can be changed back.
+    assert.deepEqual(v.languages, ["de", "es", "fr", "ja"]);
+    assert.ok(v.total < before.total);
+    assert.equal(v.chips.reduce((n, c) => n + c.count, 0), m.allRows(reviewData()).filter((x) => x.locale === "es")
+      .reduce((n, x) => n + x.chips.length, 0));
+    // A language with no listed text does not empty the list.
+    controller.focus!({ locale: "xx" }, r.ctx);
+    assert.equal(r.view().language, "es");
+  });
+
+  it("the Language picker takes only a listed language, and lands on that language's fullest group", async () => {
+    const r = rig();
+    await controller.handle("language", { language: "ja" }, r.ctx);
+    assert.equal(r.view().language, "ja");
+    const seq = r.view().focusChip!.seq;
+    assert.ok(r.view().rows.some((x) => x.chips.includes(r.view().focusChip!.chip)));
+    // The screen is untrusted: an unknown value means every language.
+    await controller.handle("language", { language: "../x" }, r.ctx);
+    assert.equal(r.view().language, "");
+    assert.equal(r.view().focusChip!.seq, seq, "no group asked for every language");
+    await controller.handle("language", { language: 7 }, r.ctx);
+    assert.equal(r.view().language, "");
+  });
+
+  // An action with nothing ticked covers the whole group; with a language chosen that is the language's part only.
+  it("with a language chosen, a whole-group action covers only that language's texts", async () => {
+    const r = rig({ options: { "run.confirmWrites": true } });
+    await controller.handle("lock", { chip: "old_engine", ids: [] }, r.ctx);
+    assert.equal(r.confirms[0].action, "Lock 2 Texts");
+    const one = rig({ options: { "run.confirmWrites": true } });
+    const lang = one.view().rows.find((x) => x.chips.includes("old_engine"))!.locale;
+    await controller.handle("language", { language: lang }, one.ctx);
+    await controller.handle("lock", { chip: "old_engine", ids: [] }, one.ctx);
+    assert.equal(one.confirms[0].action, "Lock 1 Text");
+    await one.click();
+    const chosen = JSON.parse([...files.temp.values()].pop()!) as { locale: string }[];
+    assert.ok(chosen.length === 1 && chosen.every((x) => x.locale === lang), JSON.stringify(chosen));
+  });
+
   // Fix: Edit and Import Corrections sent the folder path, which the tool now refuses for any write, and
   // a project whose changes are not allowed yet was written anyway. Neither runs then; the tab says why.
   it("Edit and Import Corrections stop with the approval notice when changes are not allowed", async () => {
@@ -476,10 +538,10 @@ describe("review tab: other actions", () => {
     files.pick = "C:\\Users\\me\\back.csv";
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
     assert.equal(r.confirms.length, 0);
-    assert.match(r.view().notice!.text, /not approved yet\. Press Allow Changes at the top of this tab first/);
+    assert.match(r.view().notice!.text, /Allow changes to this project first: use Allow Changes on this screen/);
     await controller.handle("import", null, r.ctx);
     assert.equal(r.runs.length, 0);
-    assert.match(r.view().notice!.text, /not approved yet/);
+    assert.match(r.view().notice!.text, /Allow changes to this project first/);
     // The approval line's one-click Allow Changes is what is offered instead; the op alone does nothing.
     assert.deepEqual(r.view().approvalSwitch, { allowed: false, token: "tok:approval" });
     await controller.handle("approveProject", null, r.ctx);
@@ -497,7 +559,7 @@ describe("review tab: other actions", () => {
   // says now, so the person knows what a new click does.
   // An allowed project draws no approval button, so its line names none and is neutral.
   it("a stale approval click names the button that is drawn, or states that changes are allowed", () => {
-    for (const [approved, tone, rest] of [[false, "attention", "The button now says Allow Changes."],
+    for (const [approved, tone, rest] of [[false, "attention", "Click Allow Changes on this screen."],
       [true, "neutral", "Changes to this project are allowed."]] as const) {
       const r = rig({ checks: { review: ok("review", reviewData(approved)) } });
       r.staleKeys.add("approval");
