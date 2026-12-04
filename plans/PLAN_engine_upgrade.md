@@ -55,7 +55,7 @@ AI judge.
 | qwen3.5 (2026-02) | 4b; 9b measured | 27b and up | https://ollama.com/library/qwen3.5/tags |
 | qwen3.6 (2026-04) | none | 27b, 35b | https://ollama.com/library/qwen3.6/tags |
 | qwen3.8 (2026-08) | none | 27b, 125b | https://ollama.com/library/qwen3.8/tags |
-| qwen4 | no Ollama page (404); no open weights found (unverified) | | https://ollama.com/library/qwen4 |
+| qwen4 (2026-12, row updated 2026-12-04) | none | 35b-a3b (37 GB download; needs Ollama 0.40.21; quality unverified) | https://ollama.com/library/qwen4/tags |
 | Index-Translate | 9B Q4_K_M 5.78 GB; 2B 1.31 GB | 35B preview (unverified) | https://huggingface.co/IndexTeam/Index-Translate-9B-GGUF |
 
 **qwen3.5:9b is the newest Qwen that fits this card.** Newer Qwen families start at 27b.
