@@ -443,8 +443,8 @@ This page holds the project's setup. It is not a tool setting. It sits second in
 | 5 | Regional English and varieties | Fold, closed | Which regional versions are made. Moved from Translate. The "Create …" run buttons stay on Translate |
 | 6 | How this project is translated | Fold, closed, no status pill | Tone per language, Online services, Reuse translations (and per language), Include in background runs. Moved from Translate's "How this project is translated" card |
 
-| 7 | **Git** | Fixed card | "After review, commit the translation files: Off / On" (default Off) and "Push after committing: Off / On" (default Off). See 9.1 |
-| 8 | **After translation finishes** | Fixed card | The project's own after-run steps (9.6), each with its command, "Run automatically after a run: Off / On" (default Off) and "Run Now" |
+| 7 | **Git** | Fixed card | "After review, commit the translation files: Off / On" (default Off) and "Push after committing: Off / On" (default Off). The tool's own history files are listed separately and unticked by default in the commit step. See 9.1 |
+| 8 | **After translation finishes** | Fixed card | The project's own after-run steps (9.6), each with its command, "Run automatically after a run: Off / On" (default Off) and "Run Now". Saropa Contacts' commands are in 9.6 |
 
 Behavior:
 - This page writes the project's own list, through the existing project-config change (`add-locale` and its remove). While changes are not allowed, it writes the tool-side copy (`store.py:425-430`).
@@ -541,7 +541,7 @@ Engines also has "Try {version} on 20 Texts". It runs `engines trial --size 20`,
 - **Setup > Compare Models** holds every trial:
   - the Benchmark comparison;
   - Engines' "Try {version} on 20 Texts", moved here;
-  - "Try on This Project's Texts", which is the small batch: "Translate the first {n} texts of this project with {model}", writing them with a backup and Undo (section 6b).
+  - "Try on This Project's Texts", which is the small batch: "Preview the first {n} texts of this project with {model}". It is preview only (new behavior): it shows the translations and writes nothing to the project until the user accepts them. Accepting writes them with a backup and Undo (section 6b).
   - The result offers "Use {model} as Default", which writes the one model setting.
 - Benchmark's "Size", variants and speed settings stay inside Compare Models as the comparison's own options. They describe what to compare, not which model runs.
 
@@ -875,7 +875,7 @@ Today nothing lists the files a run changed, shows the diff, or commits. Design 
 - **Where:** a new tab **Translate > Finish**, shown after a run that wrote files. The last-run card on Translate also gets the button "Review Changes in {n} Files".
 - **List:** the translation files that `git status --porcelain -- <paths>` reports changed.
   - Paths come only from the project's resources (`config.yaml` `resources[].pattern`) and the files the run service recorded as written. This is the run's `writes` list, kept in `runService.ts`.
-  - The tool's own `.saropa-translate/` files are listed separately (decision D8).
+  - The tool's own history files under `.saropa-translate/` (`levels.jsonl`, `provenance/*.jsonl`) are listed separately and unticked by default in the commit step. They are committed only when ticked.
 - **Diff:** each row has "Show Changes". It opens VS Code's built-in diff with `HEAD` (git extension API `repository.diffWithHEAD` / the `git.openChange` command). No new diff screen.
 - **Commit by hand:** one button **"Commit {n} Translation Files"**.
   - The message is prefilled and editable in the card, for example "Translate 574 texts (French)".
@@ -923,11 +923,41 @@ Today nothing lists the files a run changed, shows the diff, or commits. Design 
   - the log goes in the project's `reports\` folder.
 - **When it runs automatically:** after the Git step, when one is on. A failed step stops the steps after it.
 - It never runs without that project's opt-in or a click on "Run Now".
-- **Saropa Contacts, found read-only:**
-  - No batch file pushes translations: only `gradlew.bat`, `configurator.bat` and `toggle_flutter_daemon_cleanup.bat` exist.
-  - The upload to the server is Python: `scripts/l10n/setup_arb_translate.py`, whose session runners in `scripts/.shared/l10n/setup/sessions.py` (lines 208, 244, 505, 590) call `publish_arbs_to_r2` in `scripts/.shared/l10n/setup/l10n_cloudflare_publish.py`. That encrypts the translation files and uploads them to Cloudflare R2 with `aws s3 sync`.
-  - `scripts/.shared/l10n/setup/l10n_scoped_publish.py` uploads chosen languages only.
-  - The exact command line for "publish only" (its run mode) is unverified. Nothing was run and nothing in that project was edited.
+#### Saropa Contacts after-translation upload
+
+Source: `D:\src\contacts\scripts\l10n\README.md` and the scripts it names.
+
+- **Working folder:** `D:\src\contacts`. No batch file.
+- **Commands, in order (UI strings):**
+
+  ```powershell
+  & D:\Tools\Python\Python314\python.exe D:\src\contacts\scripts\l10n\regen_l10n.py
+  & D:\Tools\Python\Python314\python.exe D:\src\contacts\scripts\l10n\setup_arb_translate.py --run-mode publish
+  ```
+
+  - `regen_l10n.py` comes first: publish reads `assets/l10n/` and does not copy from `lib/l10n/`. It merges the two folders and regenerates the Dart localization files.
+  - Chosen languages only: add `--locales de,es` to the publish command. `--dry-run` blocks every upload.
+  - Static content (`assets/data/static_source/`), followed by the UI strings: `--run-mode static-publish` in place of `publish`.
+- **Environment variables:** none required. `SAROPA_L10N_OWNER_RUN` is not needed for `publish` or `static-publish`. The step never sets `SAROPA_L10N_ALLOW_BAD_VALUES`, which overrides the bad-value guard.
+- **Required secret names** (lines in files, values never copied into this tool):
+  - `assetZipPasswordV2` in `.secrets/.env`;
+  - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in `.secrets/.env.local`, then `.secrets/.env`, needed only when the AWS profile `r2` does not exist.
+- **Tools:** the `aws` CLI (from `PATH`, otherwise installed under `.dev/.cache/`); Dart and Flutter for `regen_l10n.py`.
+- **What is uploaded** (to the Cloudflare R2 bucket `saropa-contacts-l10n`):
+  - `publish`: one AES-256 zip per translated ARB in `assets/l10n/` plus `manifest.json`, into `assets/l10n_v2/`. `app_en.arb` is not uploaded; keys that fail the value guard are left out. A full publish uses `aws s3 sync --delete`, so a language removed locally is removed from the server. With `--locales`, only those files and their manifest entries change, nothing is deleted, and a live manifest must already exist.
+  - `static-publish`: first the static content zips and manifest into `assets/static_v2/` and the Japanese name pack into `assets/pronunciation/`, then the UI strings as above.
+- **Behavior the step card must state:**
+  - Without a terminal, publish uploads without asking. The step's opt-in or "Run Now" is the only consent.
+  - `publish` then checks the live files and commits `assets/l10n/`, `lib/l10n/` and `assets/data/static_source/` locally, even after a failed upload. It does not push.
+  - The cleanup before that commit can change values after the upload; publish again when it does.
+  - Two publishes never run at once: the publish modes take no lock.
+  - Exit codes: 0 OK, 1 failed, 2 lock held, 3 setup error or refusal, 4 validation error, 130 interrupted.
+- **Unverified:**
+  - neither command has been run from this tool;
+  - whether `.secrets`, the `r2` profile and the `aws` CLI are in place on this PC (`.secrets` was not opened);
+  - whether a run by this tool leaves Contacts' newest values in `lib/l10n/`, `assets/l10n/` or both, and so how the `regen_l10n.py` merge treats them;
+  - how publish's own local commit combines with the Git step (9.1);
+  - the behavior of `static-publish` and `--dry-run` beyond what the README and session code state.
 
 ### 9.7 Controls for the 15 settings that have none (new)
 
@@ -977,16 +1007,12 @@ Also settled:
 - Git is a setup choice plus a Finish page (9.1);
 - after-run steps are configured per project (9.6);
 - reversible actions use backup and Undo (6b);
-- no translation task detours to Check (4.4c).
+- no translation task detours to Check (4.4c);
+- all work items in section 8 are approved, in order;
+- the style guide changes in work item 4: icon buttons lose the blue fill (5.2), one marker per status replaces "border and icon and word" (5.4), "Disallow" becomes a switch;
+- Saropa Contacts' after-translation upload is the one described in `D:\src\contacts\scripts\l10n\README.md` (commands in 9.6);
+- "Try on This Project's Texts" (the small batch) is preview only: it shows translations and writes nothing to the project until the user accepts (4.8);
+- the tool's own history files are listed separately and unticked by default in the commit step (9.1).
 
 Still open:
 - **D7. Branch for commits.** Recommended: the current branch. Alternative: a "Commit to a New Branch" option on Finish.
-- **D8. The tool's own files** (`.saropa-translate/levels.jsonl` at 21 MB, `provenance/*.jsonl`). Recommended: listed separately in Finish and unticked by default. Alternative: always committed with the translations.
-- **D9. Style guide changes.** Recommended:
-  - icon buttons lose the blue fill (5.2);
-  - one marker per status replaces "border and icon and word" (5.4);
-  - "Disallow" becomes a switch.
-
-  These reverse the earlier ruling "Stop Allowing Changes stays blue".
-- **D10. Contacts upload step.** No batch file exists. Recommended: register `setup_arb_translate.py`'s publish-only mode as Contacts' after-run step, once its exact command is confirmed. Alternative: the owner names the file meant.
-- **D11. "Try on This Project's Texts" writes real translations.** It is the old small batch. Recommended: keep it in Compare Models, with backup and Undo. Alternative: make it a preview that writes nothing, which would change what it does today.
