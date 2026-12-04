@@ -17,7 +17,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 |---|---|
 | `schema` | `"repair.v1"` |
 | `repairs` | list |
-| `skipped` | list of `{problem_id, reason_key}` |
+| `skipped` | list of `{problem_id, reason_key, reason, key, locale}` |
 
 ### `repairs[]`
 
@@ -33,6 +33,13 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `revalidated` | boolean | Always `true`: a repair that fails the checks is not offered |
 
 ### `skipped[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `problem_id` | string | The project-check problem with no repair, or the selected id that matched nothing |
+| `reason_key` | string | Why there is no repair (the list below) |
+| `reason` | string | The same reason as one sentence, in the tool's language |
+| `key`, `locale` | string | The text and language of the row; both absent for `repair.skip.not_found` |
 
 `reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
 `repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.plural_needs_words` (a plural form

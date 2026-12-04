@@ -28,7 +28,7 @@ import write_project as wp  # noqa: E402
 
 from hub.cli import _common  # noqa: E402
 from hub.cli import repair as repair_cli  # noqa: E402
-from hub.l10n import configure  # noqa: E402
+from hub.l10n import configure, t  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.repair import engine, fixes, kinds  # noqa: E402
@@ -130,6 +130,9 @@ class PreviewTests(_Case):
                                    self.pid("f", kinds.PLACEHOLDER): fixes.STILL_BROKEN,
                                    # A worded plural form is never copied: left for a person with its reason.
                                    self.pid("f", kinds.PLURAL): fixes.PLURAL_NEEDS_WORDS})
+        # Each skipped row names its text, language and the reason's own sentence, for the screen's row.
+        self.assertEqual([(s["key"], s["locale"]) for s in doc["skipped"]], [("d", "de"), ("f", "de"), ("f", "de")])
+        self.assertTrue(all(s["reason"] == t(s["reason_key"]) != s["reason_key"] for s in doc["skipped"]))
         # Contract order: locale, resource, key.
         self.assertEqual([r["key"] for r in doc["repairs"]], ["a", "b", "c"])
         self.assertEqual(tree(self.project.root), before)
@@ -141,7 +144,9 @@ class PreviewTests(_Case):
         gone = "p-0000000000000000"
         doc = self.preview("--select", self.select([a["id"], self.pid("c", kinds.PLURAL), gone]))
         self.assertEqual([r["key"] for r in doc["repairs"]], ["a", "c"])
-        self.assertEqual(doc["skipped"], [{"problem_id": gone, "reason_key": fixes.NOT_FOUND}])
+        # No row is left for a gone id, so it has a reason but no text or language.
+        self.assertEqual(doc["skipped"], [{"problem_id": gone, "reason_key": fixes.NOT_FOUND,
+                                           "reason": t(fixes.NOT_FOUND)}])
 
     def test_locale_filter(self):
         """--locale leaves other languages out."""

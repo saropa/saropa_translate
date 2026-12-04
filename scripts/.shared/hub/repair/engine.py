@@ -4,7 +4,8 @@ Read side (``plan``): every target-language value of the project is
 checked with the hub validators, exactly as the write path checks it
 (``commit.validate_context``, known-bad values included). Each broken row
 (one text, language and problem kind) becomes either a repair or a skipped
-row with its reason. A repair is offered only when the repaired value has
+row with its text, language and reason (key and sentence), so a screen can
+say why on the row itself. A repair is offered only when the repaired value has
 no hard finding left and is not the English text: re-validated here, by the
 same rules ``commit_value`` applies, so a preview never offers a repair the
 write would refuse.
@@ -252,6 +253,19 @@ def revalidate(row: Row, after: str) -> bool:
     return True
 
 
+def skipped_row(problem_id: str, reason_key: str, row: Row | None = None) -> dict:
+    """One ``skipped[]`` row: the problem, why it has no repair (key and sentence) and, when known, its text.
+
+    The sentence travels with the key so a screen shows the tool's own words
+    without a second copy of them. *row* is None for a selected id that
+    matches nothing now: there is no text or language left to name.
+    """
+    out = {"problem_id": problem_id, "reason_key": reason_key, "reason": t(reason_key)}
+    if row is not None:
+        out.update(key=row.entry.key, locale=row.ref.locale)
+    return out
+
+
 def plan(rows: Sequence[Row], select: Sequence[str] | None = None) -> Plan:
     """Repairs and skipped rows for *rows*; with *select*, only those ids (repair.v1 ``--select``)."""
     result = Plan()
@@ -264,7 +278,7 @@ def plan(rows: Sequence[Row], select: Sequence[str] | None = None) -> Plan:
             # Only rows the selection names, when there is one.
             if chosen is None or row.problem_id in chosen:
                 matched.add(row.problem_id)
-                result.skipped.append({"problem_id": row.problem_id, "reason_key": why.reason_key})
+                result.skipped.append(skipped_row(row.problem_id, why.reason_key, row))
             continue
         repair = Repair(kinds.repair_id(row.problem_id, fix.kind, fix.after), row, fix)
         if chosen is None or row.problem_id in chosen or repair.id in chosen:
@@ -273,7 +287,7 @@ def plan(rows: Sequence[Row], select: Sequence[str] | None = None) -> Plan:
     # A selected id nothing matches any more: the problem is gone or the text changed.
     for sel in chosen or ():
         if sel not in matched:
-            result.skipped.append({"problem_id": sel, "reason_key": fixes.NOT_FOUND})
+            result.skipped.append(skipped_row(sel, fixes.NOT_FOUND))
     return result
 
 
