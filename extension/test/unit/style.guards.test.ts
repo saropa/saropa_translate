@@ -99,7 +99,7 @@ function fragmentStrings(): [string, string, string][] {
 // ---- banned words ------------------------------------------------------------
 
 /** Style guide 3.3. Whole words, any case, with a plain plural. */
-const BANNED = ["audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "locale tag", "key",
+const BANNED = ["audit", "scan", "scanned", "scanning", "doctor", "hub", "registry", "register", "registered", "locale", "locale tag", "key",
   "text ID", "catalog", "resource", "ARB file", "bundle", "finding", "severity", "hard", "soft", "baseline",
   "provenance", "model tag", "quant", "Q4_K_M", "endpoint", "port", "daemon", "orphan host", "dry run", "purge",
   "levels", "blind_approved", "native_approved", "VRAM", "flag", "option", "argument", "exit code", "stdout"];
@@ -125,6 +125,8 @@ describe("banned words (style guide 3.3)", () => {
   it("the matcher takes whole words and plurals, not parts of words or placeholders", () => {
     assert.deepEqual(bannedIn("Run an audit of 3 locales"), ["audit", "locale"]);
     assert.deepEqual(bannedIn("Keyboard shortcuts, a report, {locale} text"), []);
+    // The verb forms are listed on their own: "scan" with a plural ending did not match them.
+    assert.deepEqual(bannedIn("Scanning the drives, scanned just now"), ["scanned", "scanning"]);
     assert.deepEqual(bannedIn("Add or Replace Key for the service"), []);
     // Only that exact opening is let through; the noun is still caught.
     assert.deepEqual(bannedIn("Finding Saropa Translate helpful?"), []);
