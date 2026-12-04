@@ -10,9 +10,10 @@
  *     the next rows with the same read-only command.
  *
  * Writes start only from a click: a settings change (Add <language>, Written in X, Keep Engine
- * Translations, Convert, Remove Name) runs on its click, like the Overview choices; a run that writes
- * texts (Remake with Rules, Replace With Rules, Adapt with the Model, Translate Again) asks inline first,
- * and only the model runs carry the owner go-ahead, from that confirm click.
+ * Translations, Convert, Remove Name) runs on its click, like the Overview choices. Remake with Rules and
+ * Replace With Rules run on their one-click token too (plan 6b and 9.8): rules only, a backup of the run is
+ * kept, and the card offers Undo of it (screens/undo.ts). The model runs (Adapt with the Model, Translate
+ * Again) still ask inline first, and only they carry the owner go-ahead, from that confirm click.
  *
  * The screen gets data (ids, counts, names); its sentences come from translate.en.json. Only confirm
  * bars, run labels and refusal lines are written here. No vscode import.
@@ -22,6 +23,7 @@ import { CheckResult, ProjectCheck, ProjectConfig, VarietySettings } from "../..
 import { approvalState } from "../approval";
 import { localesOf } from "../runService";
 import { TabContext } from "../tab";
+import { backupRunOf, clearUndo, offerUndo } from "../undo";
 import { reviewHooks } from "./review";
 import { redoRunArgs, selectionJson } from "./reviewModel";
 
@@ -30,6 +32,12 @@ export const VARIETY_PAGE = 20;
 
 /** The card (data-anchor) the variety fixes and their runs report in. */
 export const VARIETY_ANCHOR = "regional";
+
+/** The start of the one-click keys of Remake with Rules and Replace With Rules ("variety:remake:pt-PT"). */
+export const VARIETY_KEY_PREFIX = "variety:";
+
+/** The rules-only fixes that write on their one click (no confirm; Undo instead, plan 9.8). */
+const ONE_CLICK_FIXES: readonly VarietyFixId[] = ["remake", "replaceRules"];
 
 /** The memory key of the picked regional version in the Regional differences card. */
 const PICK = "varietyPick";
@@ -47,6 +55,8 @@ export interface VarietyFixButton {
   /** The variety a Written in button names, else absent. */
   tag?: string;
   name?: string;
+  /** Remake and Replace With Rules: the button's one-click token (the run starts on the click). */
+  token?: string;
 }
 
 /**
@@ -223,6 +233,25 @@ function tagNotes(t: VarietyTagFacts, adapt: boolean, allow: NoteEnv): VarietyNo
   ].filter((x): x is VarietyNote => x !== null);
 }
 
+/**
+ * The notes of region tag `tag` with a one-click token on each Remake / Replace With Rules button. The token
+ * carries the run's data (the tag and the count the note shows), so the click starts exactly that run.
+ */
+function withTokens(ctx: TabContext, tag: string, notes: VarietyNote[]): VarietyNote[] {
+  // A host without one-click tokens gets the buttons without one; their op only says to click again.
+  if (!ctx.oneClick) {
+    return notes;
+  }
+  const issue = ctx.oneClick;
+  return notes.map((n) => ({ ...n, fixes: n.fixes.map((f) => {
+    if (!ONE_CLICK_FIXES.includes(f.fix)) {
+      return f;
+    }
+    const data: VarietyRunData = { kind: "variety", what: f.fix as "remake" | "replaceRules", scope: [tag], count: n.count };
+    return { ...f, token: issue(`${VARIETY_KEY_PREFIX}${f.fix}:${tag}`, data) };
+  }) }));
+}
+
 /** The largest count of one waiting cause over a language's tags (each tag counts the same base texts). */
 function waitingMax(tags: VarietyTagFacts[], cause: string): number {
   return tags.reduce((max, t) => Math.max(max, t.waiting_for_base[cause] || 0), 0);
@@ -283,7 +312,7 @@ export function varietiesView(ctx: TabContext): VarietiesView | null {
     return {
       locale: code, name: name(code), base, baseName: base ? name(base) : "", adapt, notes,
       tags: [...tags.map((t): VarietyTagView => ({ tag: t.locale, name: name(t.locale), kind: "region", writes: t.writes, copies: t.copies,
-        removals: t.removals, postEdits: 0, notes: tagNotes(t, adapt, allow) })),
+        removals: t.removals, postEdits: 0, notes: withTokens(ctx, t.locale, tagNotes(t, adapt, allow)) })),
       ...scripts.map((x): VarietyTagView => ({ tag: x.locale, name: name(x.locale), kind: "script", writes: 0, copies: 0, removals: 0,
         postEdits: x.post_edits, notes: [] }))],
     };
@@ -392,7 +421,8 @@ function redoBatch(ctx: TabContext, code: string, scripts: string[]): { items: {
  * One fix click of the regional notes. `deps.translateLanguage` hands a language to the Translate card
  * (selection and its confirm bar), so this module needs nothing else of translate.ts.
  */
-export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { translateLanguage(locale: string): void }): Promise<void> {
+export async function handleVarietyFix(args: unknown, ctx: TabContext,
+  deps: { translateLanguage(locale: string): void; staleClick(): void }): Promise<void> {
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
   const fix = typeof a.fix === "string" ? a.fix : "";
   const code = typeof a.locale === "string" ? a.locale : "";
@@ -431,22 +461,12 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { t
       ctx.open?.("review", { chip: "english_changed" });
       ctx.refresh();
       return;
-    case "remake": {
-      const count = tagView?.notes.find((x) => x.id === "outdated_adapted")?.count || 0;
-      // Fix (review): --remake-adapted remakes every model-adapted text of the version, not only the outdated
-      // ones, so the question says so.
-      ctx.askConfirm({ text: t("Make every model-adapted text of {language} again by rules ({count} are outdated)? No model runs. A backup is kept.",
-        { count: n(count), language: tagView?.name || tag }), action: t("Remake with Rules"), anchor: VARIETY_ANCHOR,
-      data: { kind: "variety", what: "remake", scope: [tag], count } satisfies VarietyRunData });
+    case "remake":
+    case "replaceRules":
+      // Fix (plan 6b and 9.8): these asked first although they are rules-only runs with a backup. They now run on
+      // their one-click token (withTokens) and the card offers Undo; an op is not a click, so it writes nothing.
+      deps.staleClick();
       return;
-    }
-    case "replaceRules": {
-      const count = tagView?.notes.find((x) => x.id === "unknown_origin")?.count || 0;
-      ctx.askConfirm({ text: t("Replace {count} texts of unknown origin in {language} with rule-made texts? No model runs. A backup is kept.",
-        { count: n(count), language: tagView?.name || tag }), action: t("Replace With Rules"), anchor: VARIETY_ANCHOR,
-      data: { kind: "variety", what: "replaceRules", scope: [tag], count } satisfies VarietyRunData });
-      return;
-    }
     case "adapt":
       askAdapt(ctx, [lang.locale]);
       return;
@@ -498,10 +518,11 @@ export function varietyRunArgs(project: string, data: VarietyRunData, selectFile
   switch (data.what) {
     case "adapt":
       return ["variants", project, "--adapt", ...data.scope.flatMap((l) => ["--language", l])];
+    // --json on the rules runs: the tool names the backup run that Undo restores (variants-run.v1 backup_run).
     case "remake":
-      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--remake-adapted"];
+      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--remake-adapted", "--json"];
     case "replaceRules":
-      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--adopt-unknown"];
+      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--adopt-unknown", "--json"];
     default:
       // Translate Again: the redo of the named texts. Fix (review): `redo run` requires --engine; Review's
       // own builder names every engine, so any maker of these texts is redone, with each language's model.
@@ -544,10 +565,15 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   const model = data.what === "adapt" || data.what === "translateAgain";
   // No version listed for the languages: every language is marked rather than none.
   const writesLocales = written.length ? written : "all" as const;
+  // A new rules run replaces the card's Undo: the newest write is the one to take back.
+  if (!model) {
+    clearUndo(ctx, VARIETY_ANCHOR);
+  }
+  let outcome: Awaited<ReturnType<TabContext["run"]>> | null = null;
   try {
     // A model run carries the go-ahead of this click only. Translate Again reads a temporary list, so Run
     // Again (which would read a removed file) is not offered for it.
-    await ctx.run(model
+    outcome = await ctx.run(model
       ? { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data, temp || undefined), ownerGo: true,
         repeat: data.what === "adapt" ? "confirm" : "never", writesProject: true, writesLocales, log: "always", anchor: VARIETY_ANCHOR }
       : { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data), writesProject: true, writesLocales, log: "always",
@@ -557,8 +583,23 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
       reviewHooks.removeTemp(temp);
     }
   }
+  // The rules run kept a backup of every text it wrote: the card offers Undo of exactly that run (plan 9.8).
+  const run = !model && outcome ? backupRunOf(outcome.json) : null;
+  if (run) {
+    offerRegionalUndo(ctx, facts.project, run);
+  }
   ctx.requestCheck("flutter", "regional run ended");
   ctx.refresh();
+}
+
+/**
+ * Offer Undo of a regional rules run (Create Regional, Remake, Replace With Rules) in the regional card. The
+ * restore puts every text back and removes the files the run created, while nothing changed them since.
+ */
+export function offerRegionalUndo(ctx: TabContext, project: string, run: string): void {
+  offerUndo(ctx, VARIETY_ANCHOR, { run, project, recheck: ["flutter", "project"],
+    text: ctx.t("The regional texts before this run are kept as a backup."),
+    done: ctx.t("Undone: the regional texts are back as they were, and files this run created are removed.") });
 }
 
 /** Pick the regional version the differences card shows (only one the card offers). */

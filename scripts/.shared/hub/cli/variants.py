@@ -6,6 +6,7 @@ Commands (``scripts/translate.py variants ...``)::
     variants <project> --locale en-GB       # one locale (repeatable)
     variants <project> --dry-run            # report only, write nothing
     variants <project> --dry-run --json     # the same as one variants-dry.v1 document
+    variants <project> --json               # write; text on stderr, one variants-run.v1 document on stdout
     variants <project> --language pt        # one language's region varieties (repeatable)
     variants <project> --locale pt-PT --adopt-unknown   # also replace that tag's texts of unknown origin
     variants <project> --language pt --remake-adapted   # rules replace that scope's model-adapted texts
@@ -48,11 +49,19 @@ catalog first (``hub.write.create``); ``--dry-run`` only says it would be.
 A real run writes only into a project named by its registered name whose
 changes the owner approved (``hub.write.approval``).
 
+Undo (plan 6b and 9.8): every value goes through ``commit_value`` under one
+run id, and a file the run creates is recorded as absent in that run's
+backup first, so ``restore <project> --run ID --apply`` takes back the
+values and removes the files the run made. ``--json`` on a real run names
+that id (``backup_run``, ``docs/contracts/variants-run.v1.md``), so a
+screen can offer Undo instead of asking before the click.
+
 Exit codes: 0 done (or nothing to do), 1 some value or file was refused,
 2 usage or config error, or a project that may not be written.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -73,7 +82,7 @@ from hub.variants.generate import (
     plan_variants,
     plan_varieties,
 )
-from hub.write.backup import BackupError
+from hub.write.backup import MANIFEST, BackupError, RunBackup, default_root
 from hub.write.commit import ProjectRef, end_run
 
 from . import _common
@@ -281,9 +290,6 @@ def _write_progress(done: int, total: int) -> None:
 
 def _usage_problem(args) -> str | None:
     """The catalog text of a flag combination ``variants`` refuses, or None (Design 8 rules)."""
-    # The document describes a preview; a real run keeps its text output.
-    if args.json and not args.dry_run:
-        return t("variants.json_needs_dry_run")
     # Unknown-origin texts may be hand-written: adoption is per tag, never project-wide.
     if args.adopt_unknown and not args.locale:
         return t("variants.adopt_unknown_needs_locale")
@@ -450,9 +456,45 @@ def run(args) -> int:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_USAGE
     # Before the "none configured" text: the document says that with empty lists.
-    if args.json:
+    if args.json and args.dry_run:
         _common.print_json(_document(project, plan, vplan))
         return EXIT_OK
+    if not args.json:
+        return _write(args, target, project, plan, vplan, glossary, root, {})
+    # A real run with --json (plan 9.8): the text lines go to stderr (the log), and stdout holds only the
+    # variants-run.v1 document, so a screen reads the backup run its Undo restores.
+    outcome: dict = {}
+    with contextlib.redirect_stdout(sys.stderr):
+        code = _write(args, target, project, plan, vplan, glossary, root, outcome)
+    _common.print_json(_run_document(project, outcome, code))
+    return code
+
+
+def _backup_run(project: ProjectRef, run_id: str | None) -> str | None:
+    """*run_id* when its backup holds anything (a value or a created file), else None: nothing to undo."""
+    if run_id is None:
+        return None
+    try:
+        root = project.backup_root if project.backup_root is not None else default_root()
+        # The manifest is written with the first file a run backs up, so its absence means nothing was written.
+        return run_id if (RunBackup(Path(root), project.name, run_id).folder / MANIFEST).is_file() else None
+    except BackupError:
+        return None
+
+
+def _run_document(project: ProjectRef, outcome: dict, code: int) -> dict:
+    """The ``variants-run.v1`` document of a real run (docs/contracts/variants-run.v1.md)."""
+    written = outcome.get("written", 0)
+    created = outcome.get("created", [])
+    return {"schema": "variants-run.v1", "project": project.name, "ok": code == EXIT_OK,
+            "written": written, "created": created, "refused": outcome.get("refused", 0),
+            # The run Undo restores (restore --run ID --apply); null when the run changed nothing.
+            "backup_run": _backup_run(project, outcome.get("run_id")),
+            "summary": t("variants.written", count=written)}
+
+
+def _write(args, target, project: ProjectRef, plan, vplan, glossary, root: Path, outcome: dict) -> int:
+    """The real run (or the text dry run) after planning; fills *outcome* for the JSON document."""
     # Nothing configured (no English variant and no active region variety): say how to turn one on.
     if not plan.locales and not vplan.locales and not vplan.script_locales:
         _say(t("variants.none_configured"))
@@ -485,9 +527,19 @@ def run(args) -> int:
     if args.dry_run:
         _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.would_create")
     elif plan.missing_files or vplan.missing_files:
+        # The run id is fixed before the first file is made, so each created file is recorded in this run's
+        # backup and its Undo removes the file again (plan 9.8).
+        run_id = outcome["run_id"] = new_run_id()
         # Every configured file that does not exist is created empty, English and regional alike.
         for current in (plan, vplan):
-            created, refused_files = create_missing(project, current)
+            try:
+                created, refused_files = create_missing(project, current, run_id)
+            except BackupError as exc:
+                # No backup, no write (invariant 4): the file is not created without its Undo record.
+                _common.err(t("write.set.backup_error", error=str(exc)))
+                end_run(run_id)
+                return EXIT_USAGE
+            outcome.setdefault("created", []).extend(created)
             _rows([{"path": p} for p in created], "variants.created")
             _rows([{"path": p, "locale": loc, "reason": r} for p, loc, r in refused_files],
                   "variants.create_refused")
@@ -508,7 +560,9 @@ def run(args) -> int:
         if args.adapt:
             _say(t("variants.adapt_would", count=sum(1 for c in vplan.adapt_candidates if c.code in scope)))
         return EXIT_FAILED if failed else EXIT_OK
-    run_id = new_run_id()
+    # The run that created files keeps its id, so values and created files are undone together.
+    run_id = outcome.get("run_id") or new_run_id()
+    outcome["run_id"] = run_id
     total = len(plan.writes) + len(vplan.items)
     done = []
     _write_progress(0, total)
@@ -551,4 +605,6 @@ def run(args) -> int:
         if areport.stopped:
             _say(t("variants.adapt_stopped", reason=areport.stopped))
     refused = result.refused or vresult.refused or (areport.refused if areport else [])
+    outcome.update(written=result.written + vresult.written + (areport.written if areport else 0),
+                   refused=len(result.refused) + len(vresult.refused) + len(areport.refused if areport else []))
     return EXIT_FAILED if (failed or refused or not report.ok or acode != EXIT_OK) else EXIT_OK

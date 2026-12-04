@@ -16,8 +16,11 @@ Read by Run > Review (Restore From Backup). Usage errors exit 2 with nothing on 
 {"schema": "restore.v1", "project": "my_app", "run": "r1",
  "items": [{"resource": "lib/l10n/app_de.arb", "key": "save", "locale": "de", "status": "ready",
             "current": "Sichern", "before": "Speichern"}],
- "refused": null}
+ "refused": null, "created": ["lib/l10n/app_en_GB.arb"]}
 ```
+
+`created` (additive, plan 9.8): locale files the run created that are in the project now (empty without
+`--run` filters only). `--apply` removes each one that holds no value after the texts are put back.
 
 `status`: `ready`, `same`, `changed` (changed since the run: left alone), `protected` (needs
 `--include-protected`), `gone`, `bad_backup`. `before` null: the run added the text. `refused` is the
@@ -30,6 +33,8 @@ sentence saying why `--apply` would be refused, or null.
 restore, only `restored`, `skipped` and `summary`. When nothing was restored because every text changed after
 the run (each skipped item is `changed` or `gone`), the document adds `"refused_reason": "changed"` and the
 summary says that Undo never overwrites a later change (the screens' shared Undo then withdraws its button).
+`removed_files` and `kept_files` (additive, plan 9.8): created files removed again, and created files kept because
+they hold values written after the run (the summary then names them too; not a failure).
 
 ## Whole-file runs (`kind: "files"`)
 

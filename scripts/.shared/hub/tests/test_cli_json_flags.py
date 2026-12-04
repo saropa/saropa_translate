@@ -300,10 +300,11 @@ class VariantsTests(_Temp):
                          (1, want["changes"][0]["value"], False))
         self.assertEqual((self.project.root / wp.ref("en-GB").path).read_bytes(), before)
 
-    def test_json_needs_dry_run(self):
-        """A real run keeps its text form."""
+    def test_json_real_run_refused_by_gate_still_documents(self):
+        """Plan 9.8: a real run with --json prints variants-run.v1; a folder (no approval) writes nothing."""
         code, out, _ = self.cli(variants, str(self.project.root), "--json")
-        self.assertEqual((code, out), (2, ""))
+        doc = json.loads(out)
+        self.assertEqual((code, doc["schema"], doc["backup_run"], doc["written"]), (2, "variants-run.v1", None, 0))
 
     def test_write_progress(self):
         """A real run reports plan, then done of total."""

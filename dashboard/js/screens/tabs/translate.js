@@ -655,8 +655,12 @@
     const ticked = r.locales.filter(function (l) { return off.indexOf(l) < 0; });
     if (waiting && !writeBlocked()) {
       // Blue: the safe fix of the card's warning (rule 5.1): spelling rules, no model, a backup is kept.
-      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "action", busyOnClick: true,
-        disabled: busy() || !ticked.length, onClick: function () { ctx.op("regional"); } });
+      // Plan 6b and 9.8: reversible, so it runs on its click (a one-click token) and the card offers Undo; without
+      // a token (an older host) the op only says to click again.
+      const write = state.regionalWrite || null;
+      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "action",
+        disabled: busy() || !ticked.length || Boolean(write && write.busy),
+        onClick: write ? function (event) { kit.tokenClick(event, write.token, ctx.confirm); } : function () { ctx.op("regional"); } });
     }
     // One tick per regional language, only when there is a choice to make.
     const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
@@ -695,7 +699,9 @@
         class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
       varietyNotes.node,
       view.regionalButton || adapt ? el("div", { class: "kit-actions" }, [view.regionalButton, adapt]) : null,
-      // Progress, failure and the question of Create Regional English appear here, under its button.
+      // Undo of the last rules run (Create, Remake, Replace With Rules), or how the Undo ended (shared kit.undoLine).
+      kit.undoLine(state.regionalUndo || null, ctx),
+      // Progress and failure of Create Regional English and of its Undo appear here, under its button.
       kit.runSlot("regional")
       // With nothing to translate, a waiting regional update is the next step, so it opens.
     ], waiting && state.total === 0, level === "attention" ? r.writes || null : null));
@@ -717,8 +723,10 @@
       if (n.level === "attention") { attention = true; }
       const text = t("translate.variety.note." + n.id, { count: kit.number(n.count), language: lang.name, base: lang.baseName });
       const buttons = n.fixes.map(function (f) {
-        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: true, disabled: busy(),
-          onClick: function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); } });
+        // Remake and Replace With Rules carry a one-click token (plan 9.8: they run on the click, with Undo).
+        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: !f.token, disabled: busy(),
+          onClick: f.token ? function (event) { kit.tokenClick(event, f.token, ctx.confirm); }
+            : function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); } });
       });
       return el("li", { class: n.level === "neutral" ? "kit-muted translate-variety-note" : "translate-variety-note" }, [
         n.level === "attention" ? kit.icon("warning", { tone: "attention" }) : null,

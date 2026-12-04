@@ -214,6 +214,60 @@ class CreateTests(unittest.TestCase):
         self.assertIn("Created the empty file", out)
         self.assertEqual(wp.locale_values(self.project, "en-GB")["title"], PROJECT["en-GB"]["title"])
 
+    def test_json_run_then_undo_removes_created_file(self):
+        """Plan 9.8: --json names the backup run; restore of it takes the values back and removes the new file."""
+        from hub.cli import restore as restore_cli  # noqa: PLC0415
+
+        tmp = Path(self._tmp.name)
+        name = wp.approve(tmp / "hub", self.project)
+        common = ["--settings-dir", str(tmp / "hub"), name]
+        code, out, err = wp.run_cli(variants_cli, [*common, "--json", "--backup-root", str(tmp / "b")])
+        self.assertEqual(code, variants_cli.EXIT_OK, out + err)
+        # Only the document is on stdout; the text lines went to stderr (the screen's log).
+        doc = json.loads(out)
+        path = Path(self.project.root) / wp.ref("en-GB").path
+        self.assertEqual((doc["schema"], doc["created"]), ("variants-run.v1", [wp.ref("en-GB").path]))
+        self.assertTrue(doc["written"] and doc["backup_run"] and path.is_file())
+        self.assertIn("Created the empty file", err)
+        undo = [*common, "--run", doc["backup_run"], "--apply", "--json", "--backup-root", str(tmp / "b")]
+        code, out, err = wp.run_cli(restore_cli, undo)
+        self.assertEqual(code, 0, out + err)
+        result = json.loads(out)
+        # The file did not exist before the run, so Undo leaves none behind.
+        self.assertEqual(result["removed_files"], [wp.ref("en-GB").path])
+        self.assertFalse(path.exists())
+        # A second Undo finds the pre-run state already in place: nothing is changed or refused.
+        code, out, err = wp.run_cli(restore_cli, undo)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("refused_reason", json.loads(out))
+        self.assertFalse(path.exists())
+
+    def test_undo_keeps_created_file_with_later_values(self):
+        """A created file that holds a value written after the run is kept: Undo never destroys later work."""
+        from hub.cli import restore as restore_cli  # noqa: PLC0415
+
+        tmp = Path(self._tmp.name)
+        name = wp.approve(tmp / "hub", self.project)
+        common = ["--settings-dir", str(tmp / "hub"), name]
+        code, out, err = wp.run_cli(variants_cli, [*common, "--json", "--backup-root", str(tmp / "b")])
+        self.assertEqual(code, variants_cli.EXIT_OK, out + err)
+        run = json.loads(out)["backup_run"]
+        # A later write of another key, in its own run.
+        # A key the rules left out (same as US English), so the later value is not one the Undo takes back.
+        later = next((k for k in ENGLISH if k not in wp.locale_values(self.project, "en-GB")), None)
+        if later is None:
+            self.skipTest("the fixture has no key the rules leave out")
+        project = ProjectRef.load(self.project.root, self.project.name, tmp / "b2")
+        # The English text plus a word keeps every placeholder, so the write path takes it.
+        text = f"{ENGLISH[later]} (later)"
+        commit_value(project, wp.ref("en-GB"), later, "en-GB", text, wp.owner(), run_id="later-run")
+        end_run("later-run")
+        code, out, err = wp.run_cli(restore_cli, [*common, "--run", run, "--apply", "--json", "--backup-root", str(tmp / "b")])
+        self.assertEqual(code, 0, out + err)
+        result = json.loads(out)
+        self.assertEqual(result["kept_files"], [wp.ref("en-GB").path])
+        self.assertEqual(wp.locale_values(self.project, "en-GB"), {later: text})
+
 
 class ConfigTests(unittest.TestCase):
     """The english_variants block is validated like the rest of the config."""
