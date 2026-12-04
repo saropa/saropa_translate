@@ -131,6 +131,43 @@ describe("review screen", () => {
     assert.equal((op.args as { from: string }).from, "head");
   });
 
+  // Plan critical-state table, Review row: "steps by group when groups differ in their fix". Four groups wait in
+  // this fixture, so the headline lists four steps, the group on screen marked, the others with Show.
+  it("lists one step per waiting group in the headline; Show switches the group", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const head = byClass(s.screen, "kit-headline")[0];
+    const steps = byClass(head, "review-step");
+    assert.deepEqual(steps.map((li) => li.findAll((e) => e.tagName === "span")[0].textContent), [
+      "Held back: Redo 1 Text", "English changed: Redo 1 Text", "Made by an old engine: Redo 2 Texts", "Redone, not accepted: Keep 1 New Text"]);
+    assert.equal(steps[2].getAttribute("aria-current"), "step");
+    assert.equal(byClass(head, "is-current").length, 1);
+    // Still one primary: the step links are text links, not blue buttons.
+    assert.equal(primaries(s.screen).length, 1);
+    buttons(steps[0], "Show")[0].click();
+    assert.equal(byClass(s.screen, "kit-chip")[0].getAttribute("aria-pressed"), "true");
+    assert.equal(byClass(head, "review-step")[0].getAttribute("aria-current"), "step");
+    assert.equal(primaries(s.screen)[0].textContent, "Redo 1 Text");
+  });
+
+  it("one waiting group needs no steps list", () => {
+    const s = load();
+    const v = viewOf(READY) as { chips: { id: string; count: number }[] };
+    s.tab({ ...v, chips: v.chips.map((c) => (c.id === "old_engine" || c.id === "approved" || c.id === "locked" ? c : { ...c, count: 0 })) });
+    assert.equal(byClass(s.screen, "review-steps").filter(shown).length, 0);
+  });
+
+  // Item 9 open point: a new headline (counts changed) took the focus off its kept primary button.
+  it("the headline's primary keeps the keyboard focus when the headline is made anew", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const primary = primaries(s.screen)[0];
+    primary.focus();
+    const v = viewOf(READY) as { total: number };
+    s.tab({ ...v, total: v.total + 1 });
+    assert.equal(s.win.document.activeElement, primary);
+  });
+
   it("each closed group shows its own fix, with no tone, pill or status word (plan 4.5, 5.3)", () => {
     const s = load();
     s.tab(viewOf(READY));

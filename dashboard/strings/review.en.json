@@ -180,5 +180,10 @@
   "review.narrow.since": "Only checks added since version",
   "review.narrow.check": "Only this check",
   "review.narrow.check.any": "Any newer check",
-  "review.narrow.clear": "Show Everything"
+  "review.narrow.clear": "Show Everything",
+  "review.steps.label": "Steps, one group at a time",
+  "review.steps.item": "{group}: {action}",
+  "review.steps.current": "On screen",
+  "review.steps.show": "Show",
+  "review.steps.show_name": "Show {group}"
 }
