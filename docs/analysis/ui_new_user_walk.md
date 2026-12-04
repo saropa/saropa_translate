@@ -225,10 +225,9 @@ and strings, a stub VS Code API, and a control copy without the restore line (ha
   primary; the control loses it to `body`, so the line is what keeps it. The fake-DOM unit test cannot catch a
   regression (it does not blur a moved node).
 - Pass: an opened question keeps its own focus; focus on Refresh or a chip is not taken.
-- Failed and then fixed in this change: a step's Show link lost its focus on a headline rebuild; after a question
-  closed the focus landed on the panel, not on the button that asked; a second `init` drew two primaries (the kept
-  headline of the old mount was reused). Show links are now made once per mount, the asking button gets the focus
-  back when its question closes, and a new mount forgets the old nodes.
+- Fail, not fixed: a step's Show link loses its focus on a headline rebuild; after a question closes the focus
+  lands on the panel, not on the button that asked; a second `init` draws two primaries. A fix made the Review
+  screen test file hang and was not landed: `bugs/infra_review_focus_lost_show_link_question_reinit.md`.
 
 ## Open items (not done, or unverified)
 
