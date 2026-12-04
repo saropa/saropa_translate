@@ -181,11 +181,14 @@ def save_locale_selection(folder: Path, locale: str, model_id: str, tag: str, qu
     """
     key = _locale_key(locale)
     data = _read_json(folder / SELECTION_FILE, {})
+    # Fix (review): read before the change is written, so a damaged journal stops the change instead of
+    # leaving it made with no record (the screen would then offer an Undo naming an older change).
+    record = _read_journal(folder)
     per_locale = dict(data.get("per_locale", {}))
     before = per_locale.get(key)
     per_locale[key] = _choice(model_id, tag, quant, chosen_on, tier)
     _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
-    _journal(folder, key, before, per_locale[key])
+    _journal(folder, key, before, per_locale[key], record)
     return per_locale[key]
 
 
@@ -197,9 +200,11 @@ def clear_locale_selection(folder: Path, locale: str) -> bool:
     # Nothing set for that language: it already follows the global model.
     if key not in per_locale:
         return False
+    # Read before the write, as in save_locale_selection: no change without its Undo record.
+    record = _read_journal(folder)
     before = per_locale.pop(key)
     _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
-    _journal(folder, key, before, None)
+    _journal(folder, key, before, None, record)
     return True
 
 
@@ -210,13 +215,27 @@ UNDO_KEEP = 20
 UNDO_UNKNOWN, UNDO_ALREADY, UNDO_CHANGED = "unknown", "already", "changed"
 
 
-def _journal(folder: Path, locale: str, before: dict | None, after: dict | None) -> str:
+def _read_journal(folder: Path) -> dict:
+    """The undo journal (empty when there is none); ValueError when it is damaged.
+
+    A journal whose ``entries`` is not a list is damage too: read as empty, the next change would write over
+    the record of every earlier one.
+    """
+    record = _read_json(folder / UNDO_FILE, {})
+    if not isinstance(record.get("entries", []), list):
+        raise ValueError(f"{folder / UNDO_FILE}: entries is not a list")
+    return record
+
+
+def _journal(folder: Path, locale: str, before: dict | None, after: dict | None,
+             record: dict | None = None) -> str:
     """Record one per-language change (the choice before and after it) and return its id.
 
     The selection file holds only the current choice, so without this record the choice a change replaced would
     be lost and no Undo could put it back. Kept to the newest UNDO_KEEP entries so the file stays small.
+    *record* is the journal as the caller read it before its write (read here when not given).
     """
-    record = _read_json(folder / UNDO_FILE, {})
+    record = _read_journal(folder) if record is None else record
     entries = [e for e in record.get("entries", []) if isinstance(e, dict)]
     change_id = uuid.uuid4().hex[:12]
     entries.append({"id": change_id, "locale": locale, "before": before, "after": after, "undone": False})
@@ -236,10 +255,12 @@ def undo_locale_change(folder: Path, change_id: str) -> tuple[str | None, str | 
     Refused when the id is not in the journal (UNDO_UNKNOWN), was undone before (UNDO_ALREADY), or the language's
     choice is no longer what that change left (UNDO_CHANGED): a newer change owns it, and Undo never writes over it.
     """
-    record = _read_json(folder / UNDO_FILE, {})
+    # A damaged journal raises (ValueError) rather than reading as "unknown change": the caller says it is damaged.
+    record = _read_journal(folder)
     entries = [e for e in record.get("entries", []) if isinstance(e, dict)]
     entry = next((e for e in entries if e.get("id") == change_id), None)
-    if entry is None:
+    # A record without a language name (hand-edited or damaged) cannot say what to put back.
+    if entry is None or not isinstance(entry.get("locale"), str):
         return UNDO_UNKNOWN, None
     locale = entry.get("locale")
     if entry.get("undone"):

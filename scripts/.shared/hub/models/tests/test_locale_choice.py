@@ -152,6 +152,24 @@ class LocaleCliTests(unittest.TestCase):
         code, out, _ = run_cli("locale-undo", "nope", "--json", "--settings-dir", self.settings)
         self.assertEqual(json.loads(out)["refused_reason"], "unknown")
 
+    def test_damaged_journal_stops_the_change_and_the_undo(self):
+        """A damaged undo journal: the change is not made (no change without its record), Undo says why.
+
+        Why: the change used to be written first, then the journal failed; the screen read "invalid locale"
+        although the language had changed, and Undo ended in a traceback.
+        """
+        folder = model_settings.settings_dir(self.settings)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / model_settings.UNDO_FILE).write_text('{"entries": "broken"}', encoding="utf-8")
+        code, _, _ = run_cli("choose", "qwen3", "--version", "qwen3:8b", "--locale", "ja", "--json",
+                             "--settings-dir", self.settings)
+        self.assertEqual(code, 2)
+        self.assertEqual(model_settings.load_locale_selections(folder), {})
+        code, out, _ = run_cli("locale-undo", "abcdefabcdef", "--json", "--settings-dir", self.settings)
+        doc = json.loads(out)
+        self.assertEqual((code, doc["ok"], doc["refused_reason"]), (2, False, "damaged"))
+        self.assertTrue(doc["reason"])
+
     def test_excluded_model_refused_per_language_too(self):
         """The license gate applies to a per-language choice as to the global one."""
         code, _, err = run_cli("choose", "nllb-200", "--locale", "de", "--settings-dir", self.settings)

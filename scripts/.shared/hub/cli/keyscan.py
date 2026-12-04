@@ -196,11 +196,29 @@ def _resource(cfgs: list[Mapping], name: str) -> Mapping:
     raise KeyScanError(t("keyscan.config.no_resource", resource=name, names=", ".join(c["name"] for c in cfgs)))
 
 
-def _confirmed() -> bool:
-    """True only after a typed "yes"."""
-    sys.stdout.write(t("keyscan.remove.confirm"))
-    sys.stdout.flush()
+def _confirmed(out=None) -> bool:
+    """True only after a typed "yes".
+
+    *out* is where the question is written: stderr when stdout is kept for one JSON document.
+    """
+    out = sys.stdout if out is None else out
+    out.write(t("keyscan.remove.confirm"))
+    out.flush()
     return sys.stdin.readline().strip().lower() == CONFIRM_WORD
+
+
+def _show_preview(preview, out) -> None:
+    """The removal preview as text (title, diff per file, missing files, manual edits) on *out*."""
+    print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource), file=out)
+    # Nothing to change still prints a line, so the run has a visible outcome.
+    if not preview.changes:
+        print(t("keyscan.remove.no_changes"), file=out)
+    for change in preview.changes:
+        out.write(change.diff())
+    for path in preview.missing_files:
+        print(t("keyscan.remove.missing_file", path=path), file=out)
+    for path in preview.manual_edits:
+        print(t("keyscan.remove.manual", path=path), file=out)
 
 
 def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
@@ -213,32 +231,30 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     if args.preview and as_json:
         _common.print_json(preview.as_dict())
         return _common.OK
-    # A removal with --json prints one JSON document only (a screen parses all of stdout), so the text preview
-    # is left out; without --json the person sees the diff before the typed "yes".
-    if not as_json:
-        print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource))
-        # Nothing to change still prints a line, so the run has a visible outcome.
-        if not preview.changes:
-            print(t("keyscan.remove.no_changes"))
-        for change in preview.changes:
-            sys.stdout.write(change.diff())
-        for path in preview.missing_files:
-            print(t("keyscan.remove.missing_file", path=path))
-        for path in preview.manual_edits:
-            print(t("keyscan.remove.manual", path=path))
+    # The click on the confirm button is the "yes"; which one it was is recorded with the removal. Read before
+    # the preview is shown, because where the preview goes depends on it (below). A preview-only run never
+    # confirms anything, so the click signal is not asked for there.
+    clicked = not args.preview and _common.click_confirmed()
+    # A removal with --json prints one JSON document only (a screen parses all of stdout). Fix (review): a
+    # typed "yes" with --json used to be asked with the preview left out, so the person confirmed a removal
+    # without seeing it, and the prompt text broke the JSON on stdout. The preview and the prompt now go to
+    # stderr in that case; only a clicked removal (the screen showed the preview itself) leaves them out.
+    out = sys.stderr if as_json else sys.stdout
+    if not (as_json and clicked):
+        _show_preview(preview, out)
     # The preview only reads; it ends here.
     if args.preview:
         return _common.OK
-    # The click on the confirm button is the "yes"; which one it was is recorded with the removal.
-    confirmed_by = "click" if _common.click_confirmed() else "cli"
+    confirmed_by = "click" if clicked else "cli"
     if confirmed_by == "cli":
         # Piped input is a script or agent, which cannot confirm a removal.
         if not sys.stdin.isatty():
             _common.err(t("keyscan.remove.not_interactive"))
             return _common.FAILED
         # Anything but "yes" cancels.
-        if not _confirmed():
-            print(t("keyscan.remove.canceled"))
+        if not _confirmed(out):
+            # Beside the question: with --json, stdout stays free of anything but a document.
+            print(t("keyscan.remove.canceled"), file=out)
             return _common.FAILED
     where = target_of(target, hub_root)
     # Not approved: the change set is the whole outcome; nothing is written.

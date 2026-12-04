@@ -354,6 +354,18 @@ class BadSavedTests(_Project):
         self.assertEqual(mt_fallback.load_mt_cache()[self.bad], "Hallo {name}")
         self.assertEqual(json.loads(self.check(bt, "--undo", "nope", "--json")[1])["refused_reason"], "unknown")
 
+    def test_undo_of_a_damaged_journal_writes_nothing(self) -> None:
+        """A journal entry without its value refuses the whole Undo with a message, not a traceback."""
+        journal = mt_fallback._CACHE_DIR / bt.UNDO_FOLDER
+        self.addCleanup(lambda: [p.unlink() for p in journal.glob("*")] and None)
+        code, out, _ = self.check(bt, "--purge", "--json")
+        undo_id = json.loads(out)["undo_id"]
+        path = journal / f"{undo_id}.json"
+        path.write_text(json.dumps({"entries": {self.bad: {"provenance": None}}, "undone": False}), encoding="utf-8")
+        code, _, _ = self.check(bt, "--undo", undo_id, "--json")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn(self.bad, mt_fallback.load_mt_cache())
+
     def test_every_detector_reason_has_words(self) -> None:
         for reason in ("empty", "leak:ZZ", "placeholder:x", "wrong-script", "sindhi:U+1", "arabic-letter:U+1",
                        "product-name:x", "blowup:1", "overlong:1", "prompt-leak", "loop:x", "invented:x",

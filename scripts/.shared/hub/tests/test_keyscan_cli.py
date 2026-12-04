@@ -254,6 +254,20 @@ class RemoveCliTests(CliCase):
         self.assertEqual(json.loads(out)["refused_reason"], "changed")
         self.assertEqual(de.read_bytes(), later)
 
+    def test_typed_yes_with_json_shows_preview_on_stderr(self):
+        """A typed "yes" with --json: the preview and question on stderr, one JSON document on stdout.
+
+        Why: the typed confirmation means "remove what was shown". With --json the preview was left out, so
+        the person confirmed blind, and the question text broke the JSON document on stdout.
+        """
+        self.register(True)
+        backups = self.tmp / "backups"
+        code, out, err = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app", "--json",
+                                      "--backup-root", str(backups), stdin=Stdin("yes\n", True))
+        self.assertEqual(code, 0, err)
+        self.assertIn('-  "unusedKey": "Never shown",', err)
+        self.assertEqual(json.loads(out)["removed"], 1)
+
     def run_restore(self, *argv: str) -> tuple[int, str, str]:
         """``restore ...`` against the same temp hub; returns (code, stdout, stderr)."""
         out, err = io.StringIO(), io.StringIO()

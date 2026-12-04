@@ -154,6 +154,9 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Problems: a second Remove Unused Text on a text only English still holds no longer says "1 unused text removed"; it writes nothing and says to delete it from the English file by hand.
 - Undo of Remove Language, Add to Settings or Add All on a project that does not allow changes now runs, as the change itself did, instead of asking to allow changes first.
 - Overview: the safe-fix result line no longer repeats "A backup is kept." above the Undo line that already says so.
+- Remove Unused Texts run from a terminal with `--json` shows the removal and the "yes" question again (on stderr) before anything is removed, and keeps stdout to the one JSON result.
+- Undo of a per-language model change: a damaged list of recent changes now stops the change before it is made, and Undo says the saved choices could not be read instead of stopping with an error.
+- Undo of a saved-translations purge refuses a damaged undo record with a message, before anything is put back.
 
 ### Updated
 
