@@ -199,6 +199,9 @@ class CommandTests(_Base):
         self.assertEqual(data["totals"]["check"], {"parity.count": 1, "residue.qmark": 0})
         self.assertEqual(data["totals"]["locale"], {"de": 1})
         self.assertEqual([r["resource"] for r in data["rows"]], [DE])
+        # The row carries its texts, so a reader needs no whole level list to show it.
+        self.assertTrue(data["rows"][0]["english"])
+        self.assertTrue(data["rows"][0]["value"])
 
     def test_nothing_fails_is_exit_0(self):
         """A check no value fails: exit 0 and a sentence, not an empty table."""
