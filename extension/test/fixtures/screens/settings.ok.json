@@ -279,7 +279,7 @@
         "place": "run_translate",
         "developer": false,
         "label": "How this project is translated",
-        "about": "Choices for translation runs of this project. They are shown on the Translate screen, beside the run they change."
+        "about": "Choices for translation runs of this project."
       }
     ],
     "rows": [
@@ -2420,7 +2420,7 @@
         "choices": [],
         "joint": null,
         "developer": false,
-        "default": true,
+        "default": false,
         "read_only": false,
         "confirm": null,
         "set_scope": null,

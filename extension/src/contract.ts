@@ -22,6 +22,9 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "jobs.queue": ["project", "locales", "levels", "window"],
   // Idle runs (UI plan 9.2): the helper queues one idle job per opted-in project; an older helper refuses the kind.
   "jobs.queue_idle": [],
+  // Cancels every idle job the helper queued that has not started. Listed so the drift test matches
+  // daemon/api.py; this extension cancels idle jobs one by one with jobs.cancel on switch-off instead.
+  "jobs.cancel_idle": [],
   "jobs.run_now": ["job_id"],
   "jobs.pause": ["job_id"],
   "jobs.resume": ["job_id"],
