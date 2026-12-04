@@ -315,8 +315,9 @@ class RunTests(_Base):
 
     def test_command_line_uses_the_platform_shell(self):
         """A command line runs through PowerShell on Windows and sh elsewhere; a list runs as is."""
+        # The command line is passed unchanged, followed by the tool's exit line (on its own lines).
         self.assertEqual(runner.shell_argv("a b", os_name="nt", which=lambda n: "pwsh.exe" if n == "pwsh" else None),
-                         ["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command", "a b"])
+                         ["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command", "a b" + runner._PS_EXIT])
         self.assertEqual(runner.shell_argv("a b", os_name="posix"), ["/bin/sh", "-c", "a b"])
         self.assertEqual(runner.shell_argv(("x", "y")), ["x", "y"])
 
@@ -595,11 +596,13 @@ class ProjconfAndPresetTests(_Base):
         self.assertTrue(found[0]["suggested"])
         cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
         self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
-        # Project scripts, not commands: the settings hold no PC's Python path; the card's Python list chooses it.
-        self.assertEqual([s.script for s in cfg.after_run], ["scripts/l10n/regen_l10n.py", "scripts/l10n/setup_arb_translate.py"])
+        # Project scripts, not commands: the settings name the script only, and the Python is chosen per PC.
         self.assertEqual([s.command for s in cfg.after_run], [None, None])
+        self.assertEqual([s.script for s in cfg.after_run],
+                         ["scripts/l10n/regen_l10n.py", "scripts/l10n/setup_arb_translate.py"])
         self.assertEqual(cfg.after_run[1].args, ("--run-mode", "publish"))
-        self.assertNotIn(presets._translation_python(), json.dumps(found[0]["steps"]))
+        # No interpreter path of this PC is written into the project's settings.
+        self.assertNotIn(os.path.dirname(sys.executable).casefold(), json.dumps(found[0]["steps"]).casefold())
 
     def test_preset_python_is_the_standard_build(self):
         """A free-threaded interpreter is swapped for the python.exe beside it; without one it is kept."""
@@ -611,6 +614,145 @@ class ProjconfAndPresetTests(_Base):
             self.assertEqual(presets._translation_python(), str(self.folder / "python.exe"))
         with mock.patch.object(presets.sysconfig, "get_config_var", return_value=0):
             self.assertEqual(presets._translation_python(), sys.executable)
+
+
+def _run_python(code: str) -> list[str]:
+    """A harmless step: this Python running *code*."""
+    return [sys.executable, "-c", code]
+
+
+class ReviewHardeningTests(_Base):
+    """Review fixes: exit codes through PowerShell, the environment, the lock, limits, links, the Python picker."""
+
+    def setUp(self):
+        super().setUp()
+        python.forget_probes()
+        self.addCleanup(python.forget_probes)
+
+    def project(self):
+        """The fixture project as the runner sees it."""
+        return steps.load_project(self.hub, self.folder)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell command lines run on Windows only")
+    def test_powershell_keeps_the_exit_code(self):
+        """A command line's failed program exit code reaches the result, so its exit_codes words match."""
+        line = f"& '{sys.executable}' -c 'import sys; sys.exit(4)'"
+        self.settings([{"name": "Four", "command": line, "exit_codes": {"4": "four"}}])
+        self.cli("enable", "Four", click=True)
+        code, doc, _ = self.cli("run", "Four", "--json", click=True)
+        self.assertEqual((code, doc["runs"][0]["exit_code"], doc["runs"][0]["result"]), (1, 4, "Exit code 4: four"))
+
+    def test_child_env_drops_every_signal_in_any_case(self):
+        """The go-ahead in lower case, the test target and the machine-translation switch never reach a step."""
+        env = runner.child_env({"saropa_translate_owner_go": "run-it", "SAROPA_TRANSLATE_TARGET": "x",
+                                "SAROPA_I18N_MACHINE_TRANSLATE": "1", "PATH": "x"})
+        self.assertEqual(set(env), {"PATH", "PYTHONIOENCODING"})
+
+    def test_release_keeps_a_lock_that_is_not_ours(self):
+        """A lock taken over by another run while this one held it is left in place at the end."""
+        project = self.project()
+        with runner.folder_lock(self.hub, project):
+            path = next((steps.data_folder(self.hub) / "locks").glob("*.lock"))
+            # Another run's id and start stamp, written over ours (a takeover after the time limit).
+            path.write_text("1 1\n", encoding="utf-8")
+        self.assertTrue(path.exists())
+
+    def test_time_limit_stops_the_whole_tree(self):
+        """A step past its time limit is stopped with the process it started, and reads as failed."""
+        child = "import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']);" \
+                " print(p.pid, flush=True); p.wait()"
+        self.settings([{"name": "Hang", "command": _run_python(child)}])
+        project = self.project()
+        result = runner.run_step(self.hub, project, project.step("Hang"), lambda line: None, timeout=3)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Stopped after", result["result"])
+        grandchild = int(result["tail"][0])
+        from daemon.locks import process_start_time
+        # taskkill or the process group kill has returned before the read ends; allow the OS a moment to reap.
+        for _ in range(50):
+            if process_start_time(grandchild) is None:
+                break
+            __import__("time").sleep(0.1)
+        self.assertIsNone(process_start_time(grandchild))
+
+    def test_long_line_and_log_are_capped(self):
+        """Output without line breaks is read in pieces; past the log limit the output is streamed, not kept."""
+        self.settings([{"name": "Big", "command": _run_python("import sys; sys.stdout.write('x' * 200000); "
+                                                              "print(); [print(i) for i in range(50)]")}])
+        project = self.project()
+        seen: list[str] = []
+        with mock.patch.object(runner, "MAX_LOG_BYTES", 100 * 1024):
+            result = runner.run_step(self.hub, project, project.step("Big"), seen.append)
+        self.assertEqual(result["status"], "done")
+        self.assertTrue(all(len(line) <= runner.MAX_LINE_BYTES for line in seen))
+        self.assertEqual(seen[-1], "49")
+        log = Path(result["log"]).read_text(encoding="utf-8")
+        self.assertIn("The log stops here", log)
+        self.assertNotIn("\n49\n", log)
+
+    def test_cwd_through_a_link_out_of_the_project_does_not_start(self):
+        """A cwd that is a link to a folder outside the project is refused before anything starts."""
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        link = self.folder / "tools"
+        try:
+            os.symlink(outside, link, target_is_directory=True)
+        except OSError:
+            try:
+                import _winapi
+                _winapi.CreateJunction(str(outside), str(link))
+            except (ImportError, OSError):
+                self.skipTest("no symbolic link or junction can be made here")
+        self.settings([{"name": "Out", "command": HELLO, "cwd": "tools"}])
+        project = self.project()
+        result = runner.run_step(self.hub, project, project.step("Out"), lambda line: None)
+        self.assertEqual(result["status"], "not_started")
+        self.assertIn("outside the project", result["result"])
+
+    def test_probe_never_starts_a_program_not_named_python(self):
+        """A path that is not named like a Python is refused without being started."""
+        other = self.folder / "tool.exe"
+        other.write_text("", encoding="utf-8")
+
+        def never(*args, **kwargs):
+            raise AssertionError("started")
+
+        self.assertEqual(python.probe(str(other), runner=never).problem, "not_python")
+
+    def test_probe_answer_is_checked(self):
+        """An answer whose version is not whole numbers reads as not a Python, never a crash."""
+        fake = self.folder / ("python.exe" if os.name == "nt" else "python3")
+        fake.write_text("", encoding="utf-8")
+        for answer in ('{"version": ["x", 1, 2]}', '{"version": [true, 1]}', '{"version": [3]}'):
+            python.forget_probes()
+            done = subprocess.CompletedProcess([], 0, stdout=answer, stderr="")
+            self.assertEqual(python.probe(str(fake), runner=lambda *a, **k: done).problem, "not_python")
+
+    def test_choosing_a_python_starts_nothing_before_consent(self):
+        """Without the click the chosen path is never asked its version; a non-Python name is refused unasked."""
+        self.script_file()
+        self.settings([{"name": "S", "script": "x.py"}])
+        fake = self.tmp / "other" / ("python.exe" if os.name == "nt" else "python3")
+        fake.parent.mkdir()
+        fake.write_text("", encoding="utf-8")
+        code, doc, _ = self.cli("python", "S", str(fake))
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.no_consent")
+        self.assertNotIn(os.path.normcase(str(fake)), python._probed)
+        code, doc, _ = self.cli("python", "S", str(self.folder / "x.py"), click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.not_python")
+        self.assertNotIn(os.path.normcase(str(self.folder / "x.py")), python._probed)
+
+    def script_file(self) -> None:
+        """A fixture script x.py in the project."""
+        (self.folder / "x.py").write_text("print('ran')\n", encoding="utf-8")
+
+    def test_run_auto_with_nothing_set_is_done_at_once(self):
+        """No step set for the moment: exit 0 even in an agent session and while the lock is held."""
+        self.settings([{"name": "Hello", "command": HELLO, "when": "before"}])
+        self.cli("enable", "Hello", click=True)
+        with runner.folder_lock(self.hub, self.project()):
+            code, doc, _ = self.cli("run-auto", "--when", "before", "--json", env={"CLAUDECODE": "1"})
+        self.assertEqual((code, doc["runs"], doc["refused"], doc["skipped"]), (0, [], [], []))
 
 
 if __name__ == "__main__":

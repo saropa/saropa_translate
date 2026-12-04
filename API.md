@@ -121,6 +121,7 @@ after the token check, and refuses a body that carries one.
 | `keyscan.preview_remove` | `project`, `keys` | |
 | `keyscan.remove` | `project`, `keys` | |
 | `jobs.queue` | `project`, `locales`, `levels` (`missing`, `failed`, `outdated`), `window` (`now`, `idle`, `overnight`) | `keys`, `priority`, `limits` (`max_strings`, `max_gpu_hours`, `max_attempts`), `expires_at` |
+| `jobs.cancel_idle` | none | Cancels the unfinished jobs the idle switch queued (job `origin` `idle_switch`; one the person pressed Run now on is kept). Answer: `canceled` (job ids). Sent when the switch is turned off. The helper also cancels such a job when its project is left out, loses Allow Changes or its language limit narrows, and drops waiting ones when it starts |
 | `jobs.queue_idle` | none | One idle job per registered project that is included in background runs, allows changes, has no unfinished job and has missing texts. Answer: `queued` (`project`, `locales`, `job_id`) and `skipped` (`project`, `why`: `not_included`, `changes_not_allowed`, `already_queued`, `unreadable`, `nothing_missing`) |
 | `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
 | `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |

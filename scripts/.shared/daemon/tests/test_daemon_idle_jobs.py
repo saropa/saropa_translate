@@ -26,6 +26,8 @@ from dataclasses import dataclass  # noqa: E402
 from daemon import api, idle_jobs, schema, server  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
 from daemon import queue as q  # noqa: E402
+from daemon import service  # noqa: E402
+from daemon import settings as cfg  # noqa: E402
 from daemon import status as st  # noqa: E402
 
 
@@ -155,6 +157,112 @@ class BackendTests(unittest.TestCase):
             self.backend.act({"kind": "jobs.queue_idle"})
         self.assertEqual(ctx.exception.code, api.ERR_REFUSED)
         self.assertEqual(len(self.queue.entries), 0)
+
+
+class SwitchJobTests(unittest.TestCase):
+    """A job the idle switch queued lives only while the owner's choices still cover it."""
+
+    def setUp(self):
+        self.clock = env.fake_clock()
+        self.root = env.temp_dir(self)
+        self.queue = q.JobQueue.open(self.root / "journal.jsonl", self.clock)
+        self.backend = hb.HubBackend(self.root, self.queue, lambda: {}, clock=self.clock, agent_env=lambda: [])
+        self.projects = [Entry("demo"), Entry("other")]
+        self.backend._projects = lambda: self.projects
+        self.backend._idle_rows = lambda e: [Row("fr", "missing")]
+
+    def _queued(self):
+        """Queue the idle jobs and return them by project name."""
+        answer = self.backend.act({"kind": "jobs.queue_idle"})
+        return {j["project"]: self.queue.get(j["job_id"]) for j in answer["queued"]}
+
+    def test_switch_off_cancels_switch_jobs_only(self):
+        jobs = self._queued()
+        mine = self.queue.add(env.job(project="mine", window=schema.WINDOW_IDLE))
+        self.queue.pause(jobs["other"].job_id)
+        self.assertEqual(api.check_action({"kind": "jobs.cancel_idle"}), [])
+        answer = self.backend.act({"kind": "jobs.cancel_idle"})
+        self.assertEqual(set(answer["canceled"]), {e.job_id for e in jobs.values()})
+        self.assertEqual({e.state for e in jobs.values()}, {st.STOPPED})
+        # A run the person queued for the idle window themselves is theirs.
+        self.assertEqual(mine.state, st.QUEUED)
+
+    def test_run_now_job_is_kept(self):
+        jobs = self._queued()
+        self.queue.run_now(jobs["demo"].job_id)
+        self.backend.act({"kind": "jobs.cancel_idle"})
+        self.assertEqual(jobs["demo"].state, st.QUEUED)
+
+    def test_left_out_unapproved_or_removed_projects_are_uncovered(self):
+        jobs = self._queued()
+        entries = list(self.queue.entries.values())
+        for projects in ([Entry("demo", active=False), Entry("other")],
+                         [Entry("demo", migration_approved=False), Entry("other")], [Entry("other")],
+                         [Entry("demo", locales=("de",)), Entry("other")]):
+            self.assertEqual(idle_jobs.uncovered(entries, projects), [jobs["demo"].job_id])
+        # The same tag written either way is still covered.
+        self.assertEqual(idle_jobs.uncovered(entries, [Entry("demo", locales=("FR",)), Entry("other")]), [])
+
+    def test_next_ask_drops_a_left_out_project(self):
+        jobs = self._queued()
+        self.projects = [Entry("demo", active=False), Entry("other")]
+        self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertEqual(jobs["demo"].state, st.STOPPED)
+        self.assertEqual(jobs["other"].state, st.QUEUED)
+
+    def test_owner_idle_window_run_keeps_its_priority(self):
+        """Fix: reprioritize moved the person's own idle-window run behind the switch's jobs."""
+        mine = self.queue.add(env.job(project="demo", window=schema.WINDOW_IDLE))
+        self.backend.act({"kind": "jobs.queue_idle"})
+        self.assertEqual(mine.job["priority"], 0)
+
+    def test_unknown_origin_is_refused(self):
+        job = env.job()
+        job["origin"] = "anything"
+        self.assertTrue(any(p.startswith("origin") for p in schema.check_job(job)))
+
+
+class ServiceTests(unittest.TestCase):
+    """The helper's own sweeps (service.py)."""
+
+    def setUp(self):
+        self.clock = env.fake_clock()
+        self.root = env.temp_dir(self)
+        self.daemon = service.Service(self.root, clock=self.clock, nightly=self.root / "nightly", port=0,
+                                      settings_loader=cfg.DaemonSettings)
+        self.projects = [Entry("demo")]
+        self.daemon._projects = lambda: self.projects
+
+    def _switch_job(self):
+        """One job as the idle switch queues it."""
+        return self.daemon.queue.add(env.job(project="demo", window=schema.WINDOW_IDLE, priority=100,
+                                             origin=schema.ORIGIN_IDLE_SWITCH))
+
+    def test_tick_drops_a_project_left_out(self):
+        entry = self._switch_job()
+        self.daemon.tick()
+        self.assertEqual(entry.state, st.QUEUED)
+        self.projects = [Entry("demo", active=False)]
+        self.daemon.tick()
+        self.assertEqual(entry.state, st.STOPPED)
+
+    def test_unreadable_registry_reads_as_no_projects(self):
+        daemon = service.Service(env.temp_dir(self), clock=self.clock)
+        daemon.hub_root.joinpath("registry.yaml").write_text("not json", encoding="utf-8")
+        self.assertEqual(daemon._projects(), [])
+
+    def test_a_queued_owner_run_is_waiting_ahead_of_a_running_idle_job(self):
+        entry = self._switch_job()
+        self.daemon.queue.set_state(entry.job_id, st.RUNNING)
+        self.assertFalse(self.daemon._owner_waiting(entry))
+        self.daemon.queue.add(env.job(project="other", window=schema.WINDOW_NOW))
+        self.assertTrue(self.daemon._owner_waiting(entry))
+
+    def test_an_owner_run_never_yields_to_another(self):
+        entry = self.daemon.queue.add(env.job(project="demo", priority=5))
+        self.daemon.queue.set_state(entry.job_id, st.RUNNING)
+        self.daemon.queue.add(env.job(project="other"))
+        self.assertFalse(self.daemon._owner_waiting(entry))
 
 
 if __name__ == "__main__":

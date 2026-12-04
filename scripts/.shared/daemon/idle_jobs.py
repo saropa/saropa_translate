@@ -20,9 +20,22 @@ the locales that have missing texts. Projects come in the owner's priority
 order (``registry.load``, set on Setup > Projects), and each job's priority
 is ``IDLE_PRIORITY_BASE`` plus the project's place in that order, so the
 queue runs idle jobs in that order and an owner-started job (priority 0)
-never waits behind an idle one. The helper's admission rules
+never waits behind an idle one (a running idle job also yields to one,
+``service.py``). The helper's admission rules
 (``admission.py``) keep it waiting until the PC has been idle long enough
 and power and the graphics card allow it. Nothing here starts a model.
+
+Each job is marked ``origin: idle_switch``. The go-ahead behind it is a
+standing switch, so the job is canceled when the switch no longer covers it:
+
+* the switch is turned off (``jobs.cancel_idle``);
+* its project is left out, loses Allow Changes, is no longer registered or
+  its language limit no longer covers the job (``uncovered``, swept every
+  poll and before a running job's next text);
+* the helper starts (the switch may have been turned off while it was down;
+  an extension with the switch on asks for new jobs again).
+
+A job the person pressed Run now on is their own run and is never dropped.
 """
 from __future__ import annotations
 
@@ -30,6 +43,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from hub.locale_tags import fold
+
+from . import queue as q
 from . import schema
 from . import status as st
 
@@ -52,19 +68,62 @@ def priority_for(rank: int) -> int:
     return IDLE_PRIORITY_BASE + rank
 
 
+def switch_jobs(entries: Iterable, states: Iterable[str] | None = None) -> list:
+    """The unfinished jobs the idle switch still owns (``queue.JobEntry`` values), optionally only in *states*.
+
+    A job the person pressed Run now on is left out: that click made it their own run.
+    """
+    wanted = None if states is None else set(states)
+    return [e for e in entries
+            if e.job.get("origin") == schema.ORIGIN_IDLE_SWITCH and not e.run_now
+            and e.state not in st.FINAL_STATES and (wanted is None or e.state in wanted)]
+
+
+def uncovered(entries: Iterable, projects: Iterable) -> list[str]:
+    """Ids of switch jobs the owner's project choices no longer cover (see module doc)."""
+    known = {p.name: p for p in projects}
+    out = []
+    for e in switch_jobs(entries):
+        project = known.get(e.job["scope"]["project"])
+        # Gone from the registry, left out, or no longer allowed to be written: the go-ahead no longer holds.
+        if project is None or not project.active or not project.migration_approved:
+            out.append(e.job_id)
+            continue
+        limit = {fold(a) for a in getattr(project, "locales", ()) or ()}
+        # A narrowed language limit drops the whole job; the next ask queues one inside the limit.
+        if limit and any(fold(loc) not in limit for loc in e.job["scope"]["locales"]):
+            out.append(e.job_id)
+    return out
+
+
+def cancel(queue: q.JobQueue, job_ids: Iterable[str]) -> list[str]:
+    """Cancel each of *job_ids* still unfinished; returns the ids canceled."""
+    done = []
+    for job_id in job_ids:
+        try:
+            queue.cancel(job_id)
+        except q.QueueError:
+            # The job ended, or rotated away, since the list was read: nothing left to stop.
+            continue
+        done.append(job_id)
+    return done
+
+
 def reprioritize(entries: Iterable, projects: Iterable) -> list[tuple[str, int]]:
     """``(job_id, priority)`` for every waiting idle job whose priority no longer matches its project's place.
 
     The owner can reorder projects after their idle jobs were queued; this
-    brings those jobs in line at the next ``jobs.queue_idle``. Jobs of other
-    windows are the owner's own runs and keep their priority.
+    brings those jobs in line at the next ``jobs.queue_idle``. Only switch
+    jobs move: a run the person queued themselves keeps its priority, even
+    in the idle window (fix: such a run was pushed behind the idle jobs).
     """
     rank = {p.name: i for i, p in enumerate(projects)}
     out = []
-    for e in entries:
+    # Paused jobs too, so one resumed later is already in the right place; a running job is left alone.
+    for e in switch_jobs(entries, (st.QUEUED, st.JOB_PAUSED)):
         name = e.job["scope"]["project"]
-        # Only queued idle jobs of registered projects: a running or ended job has left the order.
-        if e.state != st.QUEUED or e.job.get("window") != schema.WINDOW_IDLE or name not in rank:
+        # An unregistered project has no place; the sweep cancels its job.
+        if name not in rank:
             continue
         wanted = priority_for(rank[name])
         if e.job.get("priority") != wanted:
@@ -96,10 +155,11 @@ def missing_locales(rows: Iterable, allowed: Iterable[str] = ()) -> list[str]:
 
     *allowed* is the registry's ``locales`` list for the project; empty means every locale.
     """
-    limit = {a.lower() for a in allowed}
+    # Compared folded: the registry may say pt-BR where the file is named pt_BR.
+    limit = {fold(a) for a in allowed}
     found = {r.locale for r in rows if r.level in IDLE_LEVELS}
     # The registry limit is the owner's choice of languages for that project; others are left alone.
-    return sorted(loc for loc in found if not limit or loc.lower() in limit)
+    return sorted(loc for loc in found if not limit or fold(loc) in limit)
 
 
 def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set[str],
@@ -135,7 +195,7 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
             continue
         # Empty keys: every missing text of those locales, read again when the job starts (levels_jobs.items_for).
         out.jobs.append(schema.new_job(owner, name, locales, now, levels=IDLE_LEVELS, window=schema.WINDOW_IDLE,
-                                       priority=priority_for(rank)))
+                                       priority=priority_for(rank), origin=schema.ORIGIN_IDLE_SWITCH))
     return out
 
 

@@ -37,7 +37,7 @@ import data_paths
 from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
-from . import locks, logs, schema, worker
+from . import idle_jobs, locks, logs, schema, worker
 from . import queue as q
 from . import scheduler as sch
 from . import server as srv
@@ -46,6 +46,10 @@ from . import signals as sg
 from . import status as st
 from . import waits
 
+# Why a running idle-switch job gave way to a run someone queued; not an admission signal, so no back-off.
+YIELD_OWNER_JOB = "owner_job"
+# Why a running idle-switch job was canceled mid-run: the owner's project choices no longer cover it.
+STOP_UNCOVERED = "idle_uncovered"
 POLL_SECONDS = 2.0   # plan 6.5: signals are polled every 2 s while running
 FOLDER = "daemon"
 JOURNAL = "journal.jsonl"
@@ -226,6 +230,45 @@ class Service:
                            night_cap_left=cap_left, backoff_until=self.backoff.active_until(now),
                            expired=schema.is_expired(entry.job, now))
 
+    def _projects(self) -> list:
+        """The registered projects; none when the registry cannot be read (replaceable in tests)."""
+        from hub.settings import registry  # noqa: PLC0415 - loaded on use, as hub_backend does
+
+        try:
+            return registry.load(self.hub_root)
+        except (registry.RegistryError, OSError) as exc:
+            # No proof any project is still included: switch jobs are dropped and queued again later.
+            self.log.log("warning", "registry_unreadable", error=type(exc).__name__)
+            return []
+
+    def _drop_uncovered(self) -> list[str]:
+        """Cancel idle-switch jobs whose project the owner no longer includes (``idle_jobs.uncovered``)."""
+        entries = list(self.queue.entries.values())
+        # The registry is read only when there is a switch job to judge.
+        if not idle_jobs.switch_jobs(entries):
+            return []
+        gone = idle_jobs.cancel(self.queue, idle_jobs.uncovered(entries, self._projects()))
+        if gone:
+            self.log.log("info", "idle_jobs_dropped", jobs=len(gone), why="uncovered")
+        return gone
+
+    def _owner_waiting(self, running: q.JobEntry) -> bool:
+        """True when a run someone queued stands ahead of the running idle-switch job and may run now."""
+        if running not in idle_jobs.switch_jobs([running]):
+            return False
+        for job_id in list(self.queue.order):
+            # Only jobs ahead in run order matter.
+            if job_id == running.job_id:
+                break
+            other = self.queue.entries.get(job_id)
+            if other is None or other.state != st.QUEUED or idle_jobs.switch_jobs([other]):
+                continue
+            ctx = self._context(other, False)
+            # A job outside its window or without a valid record could not use the card anyway.
+            if ctx.owner_ok and not ctx.expired and ctx.in_window and ctx.night_cap_left:
+                return True
+        return False
+
     def tick(self) -> dict:
         """One poll; returns the daemon block."""
         with self._lock:
@@ -233,6 +276,8 @@ class Service:
             self._housekeeping()
             self._agent_requests()
             snap = self._read()
+            # Before picking: a project left out since its job was queued must not be translated.
+            self._drop_uncovered()
             entry = self.queue.next_job()
             if entry is None:
                 self.waits.clear()
@@ -332,13 +377,18 @@ class Service:
         def should_yield() -> str | None:
             snap = self._read()
             refused.clear()
+            why.clear()
+            # Left out mid-run: the job is canceled, and the worker stops before the next text.
+            if entry.job_id in self._drop_uncovered():
+                return STOP_UNCOVERED
+            if self._owner_waiting(entry):
+                return YIELD_OWNER_JOB
             if snap is None:
                 return "signals"
             ctx = self._context(entry, True)
             decision = adm.decide(snap, self.history, ctx, self.settings.thresholds)
             if not decision.admitted:
                 refused.append((decision, snap, ctx))
-            why.clear()
             if decision.reason:
                 why[decision.reason] = decision.params.get(decision.reason, {})
             return decision.reason
@@ -372,7 +422,8 @@ class Service:
         params = why.get(result.reason, {})
         self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason,
                      reason_params=params)
-        if result.state == st.QUEUED and result.reason not in (None, "transient"):
+        # Giving way to a queued run is not the PC being busy, so it never builds up a back-off.
+        if result.state == st.QUEUED and result.reason not in (None, "transient", YIELD_OWNER_JOB):
             # A yield: back off after repeated yields (plan 6.5).
             self.backoff.record_yield(self.clock.now())
         self._alert(self.alerter.ended(job, result.state, result.reason, entry.count(q.OK),
@@ -435,6 +486,12 @@ class Service:
         """Take the instance lock, serve on loopback, write the session file; returns a browser link."""
         self.instance = locks.InstanceLock(self.folder)
         self.instance.acquire()
+        # The idle switch may have been turned off while no helper ran: waiting switch jobs from the last
+        # run are dropped, and a window with the switch still on queues them again.
+        stale = idle_jobs.cancel(self.queue, [e.job_id for e in
+                                              idle_jobs.switch_jobs(self.queue.entries.values(), (st.QUEUED,))])
+        if stale:
+            self.log.log("info", "idle_jobs_dropped", jobs=len(stale), why="helper_start")
         backend = self._backend()
         self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port), self.port)
         self.port = self.server.server_address[1]

@@ -25,7 +25,7 @@ _CONTACTS_MARKER = ("scripts", "l10n", "setup_arb_translate.py")
 
 
 def _translation_python() -> str:
-    """The Python the preset steps start: the one running this tool, in its standard (not free-threaded) build.
+    """The default Python of a project script: the one running this tool, in its standard (not free-threaded) build.
 
     Taken from the running interpreter, never a fixed install folder: this file ships in the install package,
     and the path must exist on the PC that adds the step.

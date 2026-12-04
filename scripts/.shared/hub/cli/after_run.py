@@ -37,7 +37,10 @@ owner's consent, so:
 
 ``run-auto`` runs, in settings order, every step the owner set to run
 automatically after a run; a failed step stops the steps after it. Off by
-default: a step never runs by itself until the owner turns it on.
+default: a step never runs by itself until the owner turns it on. With
+nothing set for the moment asked it exits 0 at once (no lock, no agent
+check), so a caller may run ``run-auto --when before`` before every
+translation run without reading ``list`` first.
 
 ``list``, ``presets``, ``enable``, ``disable`` and ``auto`` print JSON
 (``after-run-steps.v1``; ``--json`` is accepted for the screens' command
@@ -264,12 +267,20 @@ def _choose_python(hub: Path, project: steps.Project, args) -> tuple[dict, int]:
         _python.choose(hub, project.folder, step.name, None)
         applied = True
     elif refused is None:
-        install = _python.probe(args.path.strip())
-        if install.problem is not None:
+        path = os.path.abspath(args.path.strip())
+        # Fix (review): the path was started (probe) before the consent check, so an agent session, or any
+        # caller without the click, could make the tool start any program it named. Now nothing is started
+        # unless the path is named like a Python AND the owner confirmed; only then is it asked its version.
+        if not _python.looks_like_python(path):
             refused = _reason(NOT_PYTHON, path=args.path)
         else:
             refused = _consent("after_run.prompt.python", step.name)
-            if refused is None:
+        if refused is None:
+            install = _python.probe(path)
+            # Named like a Python but did not answer as one (a damaged install, a renamed program).
+            if install.problem is not None:
+                refused = _reason(NOT_PYTHON, path=args.path)
+            else:
                 _python.choose(hub, project.folder, step.name, install.path)
                 applied = True
     doc = _view(hub, project)
@@ -339,18 +350,26 @@ def _run_auto(hub: Path, project: steps.Project, sink, phase: str = "after") -> 
     but whose command changed since counts as a failure: the steps after it
     may depend on it (Contacts' publish reads what the regeneration wrote).
     """
-    found = agent_variables(dict(os.environ))
-    if found:
-        return _result_doc(project, [], [_reason(AGENT, names=", ".join(found))], []), _common.FAILED
-    refused = _reason(UNREADABLE) if project.error is not None else _protected(project)
-    if refused is not None:
-        return _result_doc(project, [], [refused], []), _common.FAILED
+    # Settings the tool cannot read leave the chain unknown: refused, so a step before a run is never skipped
+    # silently (the translation run reads the same settings and would fail on them too).
+    if project.error is not None:
+        return _result_doc(project, [], [_reason(UNREADABLE)], []), _common.FAILED
     chain = _chain(project, steps.enabled_record(hub, project.folder), phase)
-    # Nothing set to run at this moment: answer at once, without the folder lock. Fix: the extension now asks
-    # run-auto even when it has not read the step list in this window, and an empty chain that took the lock
-    # would refuse a translation run as busy while an unrelated step ran in the folder.
+    # Fix (review): nothing set to run automatically for this moment is a plain "done, nothing ran", decided from
+    # the settings and this PC's record alone, before the agent check and the lock. A caller can then run
+    # `run-auto --when before` before EVERY translation run without first reading the list (the screen skipped
+    # the steps before a run when its list was not read yet), and an empty chain is never refused as busy or as
+    # an agent session, which would have stopped a translation run that had nothing to wait for.
     if not chain:
         return _result_doc(project, [], [], []), _common.OK
+    found = agent_variables(dict(os.environ))
+    # The owner's opt-in is the consent of an automatic run; an agent session never runs one.
+    if found:
+        return _result_doc(project, [], [_reason(AGENT, names=", ".join(found))], []), _common.FAILED
+    refused = _protected(project)
+    # A protected folder (saropa_lints) never runs a command, opt-in or not.
+    if refused is not None:
+        return _result_doc(project, [], [refused], []), _common.FAILED
     runs: list[dict] = []
     # Set by a failed before or after step only: a failed check is a finding, so the other checks still run.
     stopped = False
