@@ -1679,6 +1679,52 @@ const OLD_SITE = { name: "old_site", folder: "D:\\src\\old_site" };
 /** The row ids of one group in drawn order. */
 const idsOf = (state: Any, group: string): string[] => groupOf(state, group).rows.map((r: Any) => r.id);
 
+// UI plan 9.7: the nine busy thresholds were "Not changed on this screen yet."; they are now one list of
+// preset words that writes all nine through `settings pause-preset`, and the overnight stop time and days
+// are drawn inside the window part of its first row.
+describe("pause preset and overnight window (UI plan 9.7)", () => {
+  /** Settings data from a tool that reports which preset the saved thresholds match. */
+  const withPreset = (word: string | null) => {
+    const data = settingsData();
+    data.view.pause_preset = word;
+    return data;
+  };
+
+  it("draws one preset list on the first threshold row and saves the word with pause-preset", async () => {
+    const r = rig({ results: { settings: good("settings", withPreset("recommended")) } });
+    const head = rowOf(r.state(), "B19");
+    assert.equal(head.kind, "pick");
+    assert.deepEqual(head.options, ["sooner", "recommended", "later"]);
+    assert.equal(head.options[head.chosen], "recommended");
+    // The other eight thresholds are written by the list, so the normal view does not repeat them.
+    for (const id of ["B20", "B21", "B27"]) {
+      assert.equal(rowOf(r.state(), id), undefined, id);
+    }
+    await r.op("pick", { id: "B19", index: 0 });
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "pause-preset", "sooner"]);
+  });
+
+  it("thresholds set one by one show as such, with no preset chosen", () => {
+    const head = rowOf(rig({ results: { settings: good("settings", withPreset(null)) } }).state(), "B19");
+    assert.equal(head.options[head.chosen], null);
+  });
+
+  it("an older tool with no preset field keeps the old rows", () => {
+    // Why: without pause_preset the tool has no pause-preset command, so the list must not be drawn.
+    assert.notEqual(rowOf(rig().state(), "B19").kind, "pick");
+  });
+
+  it("the stop time and days are not separate rows outside the developer view", () => {
+    const state = rig().state();
+    assert.ok(rowOf(state, "B7"));
+    assert.equal(rowOf(state, "B8"), undefined);
+    assert.equal(rowOf(state, "B9"), undefined);
+    // The developer view lists them with the row that changes them.
+    const b8 = rowOf(rig({ dev: true }).state(), "B8");
+    assert.equal(b8.where, "joint");
+  });
+});
+
 describe("notifications: one set of values (plan 4.6 item 1)", () => {
   it("the job kind switches stand right under the master switch, as its parts", () => {
     const ids = idsOf(rig({ vscode: vscodeDefaults() }).state(), "notifications");
@@ -2004,10 +2050,10 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
  */
 describe("settings inventory (plan step 10)", () => {
   /**
-   * Catalog row ids this tab owns that no screen state shows (plan step 10): only B2, taken off the screen by UI
-   * plan item 6b until plan 9.5 makes it "Default languages for new projects".
+   * Catalog row ids this tab owns that no screen state shows (plan step 10): none. B2, hidden by UI plan item
+   * 6b, is drawn again as "Default languages for new projects" now that plan 9.5 makes it take effect.
    */
-  const MISSING: string[] = ["B2"];
+  const MISSING: string[] = [];
   /** The places whose groups Setup > Settings draws (hub/settings/catalog.py PLACES). */
   const PLACES = new Set(["settings", "settings_developer"]);
 

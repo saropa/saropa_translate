@@ -18,6 +18,8 @@
  *
  * Run > Translate, catalog group `project_run`:
  *   - D8  Tone: per listed language Formal, Informal or Not set (`projconf change --op set-register`);
+ *         UI plan 9.4: plus one tone for the whole project (`--op set-register-all`), each language's
+ *         own pick then reading as its exception ("Same as project" when it has none);
  *   - C5  Online services may receive this project's texts: a switch; turning it on asks inline first
  *         with the catalog's confirm sentence and saves only from that click (`settings set project:NAME`);
  *   - C6  Reuse translations from other projects: Exact matches or Off; C7 the per-language choice in a
@@ -212,7 +214,11 @@ export type OffReason = "not_allowed";
 export interface TranslateSettingsView {
   title: string;
   about: string;
-  tone: (RowBase & { items: (NamedLanguage & { value: "formal" | "informal" | "" })[] }) | null;
+  /**
+   * D8. `all` is the project-wide tone (UI plan 9.4; "" Not set); each item's "" means the language has
+   * no exception, so it takes `all` ("Same as project") or none.
+   */
+  tone: (RowBase & { all: "formal" | "informal" | ""; items: (NamedLanguage & { value: "formal" | "informal" | "" })[] }) | null;
   cloud: (RowBase & { on: boolean; off: OffReason | null }) | null;
   reuse: (RowBase & { value: "exact" | "off"; off: OffReason | null }) | null;
   reuseLocales: (RowBase & { items: (NamedLanguage & { value: "same" | "exact" | "off" })[]; off: OffReason | null }) | null;
@@ -475,6 +481,11 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
     const v = config?.config.register?.[locale];
     return v === "formal" || v === "informal" ? v : "";
   };
+  // UI plan 9.4: the project-wide tone, the unscoped rule the tool reports as register_all.
+  const toneAll = (): "formal" | "informal" | "" => {
+    const v = config?.config.register_all;
+    return v === "formal" || v === "informal" ? v : "";
+  };
   const reuseOf = (locale: string): "same" | "exact" | "off" => {
     const v = perLanguage[locale];
     return v === "exact" || v === "off" ? v : "same";
@@ -482,7 +493,7 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
   const view: TranslateSettingsView = {
     title: group.label,
     about: group.about,
-    tone: d8 && listed.length ? { ...base(ctx, d8), items: listed.map((l) => ({ ...l, value: tone(l.locale) })) } : null,
+    tone: d8 && listed.length ? { ...base(ctx, d8), all: toneAll(), items: listed.map((l) => ({ ...l, value: tone(l.locale) })) } : null,
     cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off } : null,
     reuse: c6 && entry ? { ...base(ctx, c6), value: share, off } : null,
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
@@ -914,7 +925,14 @@ export async function handleTranslateSetting(args: unknown, ctx: TabContext): Pr
     }
     return false;
   };
-  if (view?.tone && id === "D8") {
+  if (view?.tone && id === "D8" && str(args, "scope") === "all") {
+    // UI plan 9.4: one tone for the whole project; the per-language picks stay its exceptions.
+    const value = str(args, "value");
+    if ((value === "" || value === "formal" || value === "informal") && value !== view.tone.all) {
+      await projconfChange(ctx, "D8", "set-register-all", value);
+      return;
+    }
+  } else if (view?.tone && id === "D8") {
     const item = view.tone.items.find((i) => i.locale === locale);
     const value = str(args, "value");
     // "" is Not set; the tool takes only the two tones.

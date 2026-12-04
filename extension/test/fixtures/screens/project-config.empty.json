@@ -29,7 +29,8 @@
     "glossary": [],
     "varieties": {},
     "variety_settings": {},
-    "variety_fallback": []
+    "variety_fallback": [],
+    "locales_from_defaults": false
   },
   "names": {},
   "available": [

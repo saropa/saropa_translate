@@ -170,6 +170,8 @@
   "translate.settings.pick_for": "Choice for {language}",
   "translate.settings.tone.formal": "Formal",
   "translate.settings.tone.informal": "Informal",
+  "translate.settings.tone.all": "Whole project",
+  "translate.settings.tone.same": "Same as project",
   "translate.settings.reuse.exact": "Exact matches",
   "translate.settings.reuse.off": "Off",
   "translate.settings.reuse.same": "Same as above",

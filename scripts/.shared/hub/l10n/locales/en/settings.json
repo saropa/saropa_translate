@@ -91,8 +91,8 @@
 
   "settings.row.b1.label": "Language of messages from the tool",
   "settings.row.b1.about": "The language of messages written by the translation tool itself. Same as VS Code follows the editor's language. Any language with messages can be picked.",
-  "settings.row.b2.label": "Languages for all projects",
-  "settings.row.b2.about": "The languages every project is translated into, unless a project chooses its own. Adding a language queues its texts for the next run.",
+  "settings.row.b2.label": "Default languages for new projects",
+  "settings.row.b2.about": "The languages a new project starts with when it has no language of its own yet. Each project can still change its own list.",
   "settings.row.b3.label": "Default model",
   "settings.row.b3.about": "The model that translates every language without its own model. Until one is chosen, the tool picks one that fits the graphics card.",
   "settings.row.b4.label": "Model for one language",

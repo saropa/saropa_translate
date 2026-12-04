@@ -196,6 +196,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("daemon.serve", "translate", { also: ["settings"] }),
 
   // ---- Run > Review ----
+  // UI plan 9.9: Review reads it with --made-by (who made each text, from the language's history file);
+  // the flag is pinned by review.model.test.ts, as flags of a list that fills itself are.
   auto("levels.list", "review"),
   auto("levels.detect", "review"),
   control("levels.detect_apply", "review"),
@@ -340,6 +342,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Setup > Languages saves the same project run choices as Translate (UI plan 4.3a).
   control("settings.set", "settings", { also: ["engines", "translate", "languages"] }),
   auto("settings.history", "settings"),
+  // UI plan 9.7: the one-word "Pause when the PC is busy" list on Settings.
+  control("settings.pause_preset", "settings"),
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),
   // WS25: the MCP server is started by VS Code itself through the extension's server definition.

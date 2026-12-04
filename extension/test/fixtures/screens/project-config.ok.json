@@ -119,7 +119,8 @@
         "value": null,
         "default": "full"
       }
-    ]
+    ],
+    "locales_from_defaults": false
   },
   "names": {
     "de": "German",

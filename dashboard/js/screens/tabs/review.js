@@ -66,15 +66,14 @@
   }
 
   /**
-   * "Made by ..." for a row (old records that only say "qwen" read "Qwen, version unknown"), or null
-   * when the maker is not known.
+   * "Made by ..." for a row (old records that only say "qwen" read "Qwen, version unknown"); "" when no
+   * maker is known anywhere. UI plan 9.9: the maker also comes from the language's history file.
    */
   function madeByText(m) {
     // Fix (plan 4.5, 6): "Maker not recorded" stood on every group of a project whose records lack the
-    // engine. Nobody can fix that from the screen, so it was a note with no action; an unknown maker now
-    // shows nothing at all.
+    // engine. Nobody can fix that from the screen, so an unknown maker shows nothing at all.
     if (!m) {
-      return null;
+      return "";
     }
     if (m.kind === "qwen_unknown") {
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
@@ -85,7 +84,7 @@
     }
     const key = "review.engine." + m.engine;
     // An engine the record calls "unknown", or one this catalog has no name for, is not a known maker.
-    return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : null;
+    return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : "";
   }
 
   /**
@@ -1106,8 +1105,8 @@
       const head = el("div", { class: "review-row-head" }, [
         // The group header already names the language; the flag keeps the name for screen readers.
         kit.flag(row.locale, { label: languageName(row.locale) }),
-        // When every row of the group has the same maker, the group header says it once instead. An
-        // unknown maker says nothing (plan 4.5: no "Maker not recorded").
+        // When every row of the group has the same maker, the group header says it once instead.
+        // No maker known: no line at all (plan 4.5, UI plan 9.9).
         madeShared[row.id] || !madeByText(row.madeBy) ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
       ]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),

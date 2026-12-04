@@ -74,6 +74,8 @@ export interface SettingsView {
   shared: {
     languages?: string[];
     do_not_translate?: string[];
+    /** B5: fixed translations, each `{term, translations: {tag: text}, note}` (hub.settings.fields._glossary). */
+    glossary?: { term: string; translations?: Record<string, string>; note?: string }[];
     schedule?: { overnight?: { start?: string; stop_by?: string; days?: string[] } | null; max_gpu_hours_per_night?: number | null };
     limits?: { max_strings?: number | null; max_validation_failures?: number | null };
     storage?: { models?: string | null; cache?: string | null; tm?: string | null };
@@ -82,6 +84,11 @@ export interface SettingsView {
   catalog?: { groups: CatalogGroup[]; rows: CatalogRow[] };
   effective?: Record<string, EffectiveValue>;
   overrides?: EnvironmentOverride[];
+  /**
+   * UI plan 9.7: the "Pause when the PC is busy" word the saved thresholds match (sooner, recommended,
+   * later), null when they were set one by one; absent from an older tool, which has no preset command.
+   */
+  pause_preset?: string | null;
 }
 
 /** One change record, oldest first in the file. */
