@@ -189,7 +189,11 @@
     kit.settleMarkers(panel);
     // A redraw can remove the control that had the keyboard (a confirm bar after Cancel, a row after
     // its action); focus then falls to the page and Tab starts over. The tab's panel takes it instead.
-    if (held && !panel.contains(before) && panel.focus) { panel.focus(); }
+    // Fix: only when the focus is really lost. A tab that gave the focus to the right control during its
+    // redraw (Review: the button that asked a question that just closed) kept losing it to the panel here.
+    const now = root.document.activeElement;
+    const rescued = Boolean(now && now !== panel && panel.contains(now));
+    if (held && !panel.contains(before) && !rescued && panel.focus) { panel.focus(); }
     // The redraw may have added, cleared, opened or closed a section with a warning.
     frame.syncWarnings();
     // A redraw replaces the card slots, so the run bar moves back into its card.
