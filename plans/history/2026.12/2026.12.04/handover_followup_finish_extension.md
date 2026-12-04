@@ -47,5 +47,10 @@ the run bar's neutral "Stopped." remains.
 
 ## Tests
 
-See the final report of the session for counts (focused files only: finish.controller, languages.tab,
-translate.controller, afterRun, problems.controller, idleRuns, screens.host).
+Focused files only (finish.controller, languages.tab, translate.controller, afterRun, problems.controller, idleRuns,
+screens.host, review.controller, steps.guard): 370 of 370 pass, `tsc -p .` clean. New assertions: a try asked for
+during a commit runs after it; before-steps carry `quietWhen` and return `stopped` on Stop; regional Undo declares its
+languages.
+
+Unverified: behavior in a live VS Code window (no manual run); whether the new auto-commit test fails without the fix
+(not run against the old code).
