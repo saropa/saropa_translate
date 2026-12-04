@@ -46,6 +46,9 @@ A run that replaced whole files (the Flutter text list, `manifest --json` names 
 "restored": n, "refused_reason": null, "changed": [], "summary": "one sentence"}`, and in the preview also
 `"refused"` (the write-gate sentence or null).
 
+Save to Project (`projconf save`, `backup_run` in project-config-save.v1) is a whole-file run that also changes a file outside the
+project, the tool's copy of the settings: `files` and `changed` name it by its full path.
+
 `refused_reason`: null (done, or the preview found nothing in the way), `changed` (a file differs from what the
 run left; `changed` lists them; nothing is written), `already` (this run was undone before), `bad_backup` (a
 copy is missing or unreadable; nothing is written). Exit 1 when `refused_reason` is set; 2 for a refused write

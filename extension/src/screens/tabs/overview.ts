@@ -591,7 +591,8 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
-    saveResult: m.results?.save || null, notesResult: m.results?.notes || null,
+    // The save line carries its Undo (plan 9.8), so it is drawn through shownResult like a row's line.
+    saveResult: shownResult(ctx, "save"), notesResult: m.results?.notes || null,
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
@@ -1035,8 +1036,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
   }
 
-  /** The Save to Project bar's button: the inline confirm names what changes, then the write. */
-  function askSave(ctx: TabContext): void {
+  /**
+   * The Save to Project bar's button: the write runs on this click.
+   *
+   * Fix (plan 6b and 9.8): it asked first because the save kept no backup. The save now copies the settings file,
+   * the tool's copy it removes and (when it marks texts outdated) the level history before it writes, names that
+   * run (`backup_run`), and the result line offers Undo, so the bar's own list of changes is the preview.
+   */
+  async function askSave(ctx: TabContext): Promise<void> {
     // Saving writes the project's settings file.
     if (refused(ctx, "save")) {
       return;
@@ -1047,10 +1054,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       setResult(ctx, "save", { level: "ok", line: ctx.t("The project's settings file is already up to date.") });
       return;
     }
-    const file = config?.saved.file || ".saropa-translate/config.yaml";
-    ask(ctx, { kind: "save", target: "save" },
-      plural(ctx, diff.length, "Write {count} change to {file} in the project?", "Write {count} changes to {file} in the project?", { file }),
-      ctx.t("Save to Project"));
+    await confirmed(ctx, { kind: "save", target: "save" });
+    ctx.refresh();
   }
 
   /** The manifest files the tool reports as left out of the settings (the only files Add All may name). */
@@ -1454,6 +1459,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     // Save to Project: the write needs the project's approval; a refusal says why on the bar.
     const folder = ctx.project?.folder || check?.project.folder || "";
+    // A new save replaces the line's Undo: the newest write is the one to take back.
+    clearUndo(ctx, "save");
     const outcome = await runFor(ctx, "save", { label: ctx.t("Saving the project's settings"), script: "translate",
       args: ["projconf", folder, "save", "--apply", "--json"],
       // Writes the project's settings file, not a translation file.
@@ -1463,6 +1470,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       setResult(ctx, "save", { level: "problem", line: doc.refused[0].reason });
     } else if (doc?.written) {
       setResult(ctx, "save", { level: "ok", line: ctx.t("Saved to {file}.", { file: doc.written }), ref: ctx.ref(path.join(folder, doc.written)) });
+      // The save kept a backup (project-config-save.v1 backup_run): the line offers Undo of exactly that run, which
+      // puts the old settings file and the tool's copy back. Offered after the line, since a new line clears it.
+      if (typeof doc.backup_run === "string" && doc.backup_run) {
+        offerUndo(ctx, "save", { run: doc.backup_run, project: projectArg(check, ctx), recheck: ["projconf", "project"],
+          text: ctx.t("The settings before this save are kept as a backup."),
+          done: ctx.t("Undone: the project's settings file and the unsaved changes are back as they were before the save.") });
+        ctx.refresh();
+      }
     } else {
       setResult(ctx, "save", outcomeLine(ctx, outcome, ctx.t("Nothing needed saving.")));
     }
@@ -1622,7 +1637,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           await handleOverviewSetting(args, ctx);
           return;
         case "save":
-          askSave(ctx);
+          await askSave(ctx);
           return;
         case "approveProject":
           // An op is not a click (ctx.clicked is false), so it never changes the approval: only the

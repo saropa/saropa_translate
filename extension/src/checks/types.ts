@@ -422,6 +422,8 @@ export interface ProjectConfigSave {
   diff: ConfigDiff[];
   written: string | null;
   refused: Refusal[];
+  /** Plan 9.8, only when written: the backup run `restore --run ID --apply` undoes (null: no Undo record). */
+  backup_run?: string | null;
 }
 
 /** project-config-change.v1 (`translate.py projconf <folder> change --op OP --value V --json`). */

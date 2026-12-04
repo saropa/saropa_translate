@@ -69,6 +69,9 @@ class _Case(unittest.TestCase):
     def cli(self, *argv: str, folder: Path | None = None) -> tuple[int, dict | None, str]:
         """``(exit code, document, stderr)`` of one projconf command line."""
         out, err = io.StringIO(), io.StringIO()
+        # A save keeps its backup in the temp folder (plan 9.8), never under the real LOCALAPPDATA.
+        if argv[:1] == ("save",) and "--apply" in argv:
+            argv = (*argv, "--backup-root", str(self.hub.parent / "backups"))
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(folder or self.project), *argv]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(line)
@@ -401,6 +404,54 @@ class SaveTests(_Case):
             self.assertFalse(self.show()["approved"])
         self.assertEqual((code, doc["written"], doc["refused"][0]["reason_key"]),
                          (1, None, "projconf.refused.protected"))
+        self.assertEqual(_snapshot(self.project), before)
+
+    def test_undo_puts_the_file_and_the_copy_back(self):
+        """Plan 9.8: the save names its backup run; restore of it removes the new file and brings the copy back."""
+        self.approve()
+        self.change("add-dnt", "Saropa")
+        copy_before = self.copy_file().read_bytes()
+        code, doc = self.save()
+        self.assertEqual((code, doc["written"]), (0, SETTINGS))
+        self.assertTrue(doc["backup_run"].startswith("projconf-save-"))
+        self.assertFalse(self.copy_file().exists())
+        undo = ["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "my_app", "--run", doc["backup_run"],
+                "--apply", "--json", "--backup-root", str(self.hub.parent / "backups")]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(undo)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual(json.loads(out.getvalue())["refused_reason"], None)
+        # The project has no settings file again, and the tool's copy holds the unsaved change as before.
+        self.assertFalse((self.project / SETTINGS).exists())
+        self.assertEqual(self.copy_file().read_bytes(), copy_before)
+        self.assertTrue(self.show()["saved"]["in_hub"])
+
+    def test_undo_refused_after_a_later_change(self):
+        """A settings change after the save owns the files: Undo refuses and changes nothing."""
+        self.approve()
+        self.change("add-dnt", "Saropa")
+        _code, doc = self.save()
+        self.change("add-dnt", "Later")
+        before = _snapshot(self.project)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "my_app", "--run",
+                             doc["backup_run"], "--apply", "--json", "--backup-root", str(self.hub.parent / "backups")])
+        self.assertEqual((code, json.loads(out.getvalue())["refused_reason"]), (1, "changed"))
+        self.assertEqual(_snapshot(self.project), before)
+
+    def test_no_backup_no_write(self):
+        """Without a place for the backup the save writes nothing and says why."""
+        self.approve()
+        self.change("add-dnt", "Saropa")
+        before = _snapshot(self.project)
+        from hub.write.backup import BackupError  # noqa: PLC0415
+
+        # A backup that cannot be made (a full or locked backup folder) stands in for every such cause.
+        with mock.patch("hub.cli.projconf.file_undo.start", side_effect=BackupError("disk full")):
+            code, doc = self.save()
+        self.assertEqual((code, doc["written"], doc["refused"][0]["reason_key"]), (1, None, "projconf.refused.no_backup"))
         self.assertEqual(_snapshot(self.project), before)
 
     def test_nothing_to_write(self):

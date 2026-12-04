@@ -71,6 +71,9 @@ class VarietyOpsTests(unittest.TestCase):
     def cli(self, *argv: str) -> tuple[int, dict | None]:
         """``(exit code, document)`` of one projconf command line."""
         out, err = io.StringIO(), io.StringIO()
+        # A save keeps its backup in the temp folder (plan 9.8), never under the real LOCALAPPDATA.
+        if argv[:1] == ("save",) and "--apply" in argv:
+            argv = (*argv, "--backup-root", str(self.hub.parent / "backups"))
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(self.project), *argv]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(line)
@@ -152,6 +155,26 @@ class VarietyOpsTests(unittest.TestCase):
         self.assertEqual((self.l10n / "app_pt.arb").read_bytes(), bare)
         # A first explicit base (the language was inactive) is not a switch: nothing outdated.
         self.assertEqual(self.cli("save", "--apply", "--json")[1].get("outdated"), None)
+
+    def test_undo_of_a_save_that_outdated_texts(self):
+        """Plan 9.8: Undo of the save puts the settings and the level history back, so the texts are current again."""
+        self.settings_file({"pt": {"base": "pt-BR"}})
+        self.approve()
+        self.change("set-variety-base", "pt=pt-PT")
+        code, doc = self.cli("save", "--apply", "--json")
+        self.assertEqual((code, doc["outdated"]), (0, 2))
+        code, result = self.cli_restore(doc["backup_run"])
+        self.assertEqual((code, result["refused_reason"]), (0, None))
+        self.assertEqual((self.level("a"), self.level("b")), ("translated", "translated"))
+
+    def cli_restore(self, run: str) -> tuple[int, dict | None]:
+        """``restore`` of one save run, with the backup folder the saves of this class use."""
+        out, err = io.StringIO(), io.StringIO()
+        line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "my_app", "--run", run, "--apply", "--json",
+                "--backup-root", str(self.hub.parent / "backups")]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(line)
+        return code, json.loads(out.getvalue()) if out.getvalue() else None
 
     def test_first_base_is_not_a_switch(self):
         """Setting a base where none was set changes no level (written-in detection covers old texts)."""
