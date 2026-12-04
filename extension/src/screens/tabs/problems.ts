@@ -46,11 +46,12 @@
  * (hub.write.approval); the tab checks that first so a refused write never looks like a broken row.
  *
  * Rules kept: nothing is written before an inline confirm except the undoable choices (It's Fine and Keep in
- * English, which change no translation, and Fix by rule and Accept, which keep a backup and offer Undo: owner
- * ruling 6b, reversible actions run on their click); a model run gets the owner go-ahead only
+ * English, which change no translation, and Fix by rule, Accept, Write Text and Import Corrections, which keep a
+ * backup and offer Undo: owner ruling 6b, reversible actions run on their click); a model run gets the owner go-ahead only
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
+import { backupRunOf } from "../undo";
 import { ollamaBlocked } from "../ollamaStart";
 import { causeCard } from "../../causes";
 import * as fs from "fs";
@@ -212,7 +213,9 @@ type Undo =
    * A Fix run (R-P13): its run id (the backup folder's name), the rows it wrote (shown again at once when undone)
    * and their languages (the only language rows the run bar marks as being written).
    */
-  | { kind: "fix"; run: string; ids: string[]; locales: string[] };
+  | { kind: "fix"; run: string; ids: string[]; locales: string[];
+    /** Set when the run wrote a person's own texts (Write Text, a person's import): Undo includes protected texts. */
+    includeProtected?: true };
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
 type Pending =
@@ -957,7 +960,7 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
 
 /**
  * Import Corrections from Problems (R-P10): the shared handler (pick, read, preview) with who wrote the answers, then
- * this tab's own inline question. Nothing is written before the question's click.
+ * the write on the same click, with a backup and Undo on its result line (plan 6b).
  */
 async function importCorrections(ctx: TabContext, args: unknown): Promise<void> {
   // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
@@ -973,7 +976,9 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
     return;
   }
   memoryOf(ctx).notice = null;
-  ask(ctx, plan.ask, plan.action, { kind: "import", file: plan.file, count: plan.count, locales: plan.locales, origin });
+  // Plan 6b (R-P10): the check above read the file and found what it will change; the write keeps a backup and
+  // its result line offers Undo, so it runs on this click. Fix: it asked first although it can be taken back.
+  await confirmed(ctx, { kind: "import", file: plan.file, count: plan.count, locales: plan.locales, origin });
 }
 
 /** A row the import left out, as the screen lists it: language and text ID, then the tool's plain reason. */
@@ -1007,7 +1012,9 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   mem.importRefused = refusedRows(json);
   const run = typeof json.run_id === "string" && json.run_id ? json.run_id : null;
   // Undo restores exactly that run; without a run id nothing was written with a backup, so none is offered.
-  const undo: Undo | null = written && run ? { kind: "fix", run, ids: [], locales: data.locales } : null;
+  // A person's answers are protected by this import, so their Undo includes protected texts (fixUndoArgs).
+  const undo: Undo | null = written && run
+    ? { kind: "fix", run, ids: [], locales: data.locales, ...(data.origin === "person" ? { includeProtected: true as const } : {}) } : null;
   const text = mem.importRefused.length
     ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
     : ctx.t("Corrections imported: {count}.", { count: written });
@@ -1089,7 +1096,7 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, jso
  */
 async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
   const mem = memoryOf(ctx);
-  const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), undo.run),
+  const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), undo.run, !!undo.includeProtected),
     writesProject: true, writesLocales: undo.locales, log: "always" });
   // Stopped: the run bar says so; what was not undone can still be undone from the same line.
   if (outcome.reason === "cancel") {
@@ -1112,9 +1119,13 @@ async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): P
     : ctx.t("Fixes undone: {count}.", { count: result.restored }));
 }
 
-/** One `set`-style write per row, in turn; each row leaves or turns red on its own. */
+/**
+ * One `set`-style write per row, in turn; each row leaves or turns red on its own. `seen` gets each row's run
+ * outcome (Write Text reads the backup run its Undo restores).
+ */
 async function eachRow(ctx: TabContext, rows: RowView[], label: (i: number) => string,
-  args: (row: RowView) => string[], log: "always" | "onFailure"): Promise<string[]> {
+  args: (row: RowView) => string[], log: "always" | "onFailure",
+  seen?: (row: RowView, outcome: RunOutcome) => void): Promise<string[]> {
   // One run per row: Stop on one row's run starts no further row's (steps.ts). Handed the caller's stepped
   // context, a Stop here also ends the caller's later steps (the known-problems tidy).
   ctx = stepped(ctx);
@@ -1134,6 +1145,7 @@ async function eachRow(ctx: TabContext, rows: RowView[], label: (i: number) => s
     // Each write touches this row's language only (a value, a removal or a mark kept beside it).
     const outcome = await ctx.run({ label: label(i), script: "translate", args: args(row), writesProject: true, writesLocales: [row.locale], log,
       item: names.get(row.id) });
+    seen?.(row, outcome);
     // The rest carry on after a refusal (plan 7.5: "the row turns red with the reason, the rest continue").
     if (outcome.ok) {
       written.push(row.id);
@@ -1477,11 +1489,20 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   const mem = memoryOf(ctx);
   switch (data.kind) {
     case "edit": {
+      // The backup run the write names (set.v1 backup_run): Undo of exactly this text (plan 6b and 9.8).
+      let run: string | null = null;
       const written = await eachRow(ctx, [data.row], () => ctx.t("Writing the new text"),
-        (row) => setValueArgs(projectArg(ctx), row, data.value), "always");
+        (row) => setValueArgs(projectArg(ctx), row, data.value), "always",
+        (_row, outcome) => { run = outcome.ok ? backupRunOf(outcome.json) : null; });
       // After Stop the tidy's run is skipped by the stepped context.
       if (written.length) {
         await shrinkKnown(ctx);
+      }
+      // The text is written with a backup: the result line offers Undo (the person's own text is protected by
+      // the write, so Undo includes it). No backup run (the same text again) leaves nothing to take back.
+      if (written.length && run) {
+        setNotice(ctx, "ok", ctx.t("Text written. A backup is kept."),
+          { kind: "fix", run, ids: written, locales: [data.row.locale], includeProtected: true });
       }
       return;
     }
@@ -1653,8 +1674,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "warn", t("Type the translation first, or use Remove Translation to show English."));
         return;
       }
-      ask(ctx, t("Write the new {language} text for {id}? A backup is kept.", { language: languageList(ctx, [row]), id: row.key }),
-        t("Write Text"), { kind: "edit", row, value });
+      // Plan 6b: the write keeps a backup and its result line offers Undo, so it runs on this click. Fix: it
+      // asked first although it can be taken back.
+      await confirmed(ctx, { kind: "edit", row, value });
       return;
     }
     case "fine": {

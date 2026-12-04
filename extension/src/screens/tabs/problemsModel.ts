@@ -917,7 +917,9 @@ export function repairApplyArgs(project: string, selectFile: string): string[] {
 
 /** `set <project> <key> <locale> <value> --resource R`: write one translation. */
 export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, value: string): string[] {
-  return ["set", "--resource", row.resource, "--", project, row.key, row.locale, value];
+  // --json (set.v1): the answer names the backup run that Undo restores (plan 6b and 9.8). Before "--", since
+  // everything after it is the text itself.
+  return ["set", "--resource", row.resource, "--json", "--", project, row.key, row.locale, value];
 }
 
 /** `set ... --remove --reason R`: remove a translation, so the app shows English. */
@@ -1044,8 +1046,12 @@ export const FIX_UNDO_REASON = "Fix undone on the Problems screen";
  * puts back only the texts that run wrote and leaves any text changed since then alone, so the Undo stays safe after
  * a later check or edit. "=" keeps a run folder name that starts with "-" from reading as an option.
  */
-export function fixUndoArgs(project: string, run: string): string[] {
-  return ["restore", project, `--run=${run}`, "--apply", "--reason", FIX_UNDO_REASON, "--json"];
+export function fixUndoArgs(project: string, run: string, includeProtected = false): string[] {
+  // A person's own write (Write Text, an import of a person's answers) protects the texts it wrote, and restore
+  // leaves a protected text alone unless told. Fix: Undo of such a write put nothing back. Undo takes back only
+  // the texts that run wrote and still hold its value, so including them is safe (--include-protected).
+  return ["restore", project, `--run=${run}`, "--apply", ...(includeProtected ? ["--include-protected"] : []),
+    "--reason", FIX_UNDO_REASON, "--json"];
 }
 
 /**
