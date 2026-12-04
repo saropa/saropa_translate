@@ -1,8 +1,9 @@
 /*
  * Translate > Finish tab (UI plan 9.1, work item 14): the translation files Git reports changed, VS Code's own
- * diff per file, one commit by explicit path, Undo Commit until pushed, Push as its own click, and the
- * project's two choices for the automatic commit after review. The view model is built by
- * extension/src/screens/tabs/finish.ts (FinishView).
+ * diff per file, one commit by explicit path, Undo Commit until pushed, Push as its own click, the project's
+ * two Git choices shown read-only (they are set on Setup > Languages, in its Git card), and Check Before Every
+ * Commit (moved here from Check > Reports). The view model is built by extension/src/screens/tabs/finish.ts
+ * (FinishView; the commit check's part by commitCheck.ts).
  *
  * Each part has its own slot and is redrawn only when its own data changes, so the commit message being typed
  * and the focused button survive a redraw. Every warning carries its fix in the same card (style guide 7.11).
@@ -191,36 +192,74 @@
     ]);
   }
 
-  /** One of the two choices as a switch that saves on one click. */
-  function switchRow(id, on, label, about, disabled, ctx) {
-    const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
-      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
-    sw.disabled = Boolean(disabled);
-    const words = el("span", { class: "kit-muted", role: "status" });
-    sw.addEventListener("click", function () {
-      // The switch flips and says Saving at once; the redraw shows the saved value.
-      sw.setAttribute("aria-checked", String(!on));
-      sw.disabled = true;
-      words.textContent = t("finish.settings.saving");
-      ctx.op("setting", { key: id, on: !on });
-    });
-    return el("div", { class: "finish-setting" }, [
-      el("div", { class: "finish-setting-text" }, [el("span", { text: label }), el("span", { class: "kit-muted", text: about })]),
-      el("span", {}, [words, sw])
+  /**
+   * The project's two Git choices, read-only: they are set on Setup > Languages (UI plan 4.3a, the Git card), so
+   * this tab only says what they are and offers the way there. Neutral info, never a warning.
+   */
+  function settingsCard(state, ctx) {
+    const s = state.settings;
+    const onOff = function (on) { return t(on ? "finish.settings.on" : "finish.settings.off"); };
+    return card(t("finish.settings.title"), [
+      el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.commit") }), el("span", { class: "kit-muted", text: onOff(s.commitAfterReview) })]),
+      el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.push") }), el("span", { class: "kit-muted", text: onOff(s.pushAfterCommit) })]),
+      el("div", { class: "kit-actions" }, kit.button({ label: t("finish.settings.change"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.op("openLanguages"); } }))
     ]);
   }
 
-  /** The project's two choices (until Setup > Languages has its Git card). */
-  function settingsCard(state, ctx) {
-    const s = state.settings;
-    const n = state.note;
-    return card(t("finish.settings.title"), [
-      switchRow("commitAfterReview", s.commitAfterReview, t("finish.settings.commit"), t("finish.settings.commit_about"), !s.canSave, ctx),
-      switchRow("pushAfterCommit", s.pushAfterCommit, t("finish.settings.push"),
-        s.commitAfterReview ? t("finish.settings.push_about") : t("finish.settings.push_needs_commit"), !s.canSave, ctx),
-      // Neutral: nothing on screen can make this window save; the values are shown as they are.
-      s.canSave ? null : el("p", { class: "kit-muted", text: t("finish.settings.values_only") }),
-      n && n.code === "save_failed" ? noteLine(null, t("finish.note.save_failed")) : null
+  /** The words of the commit check's last click (installed, removed, refused, failed) and Open Log on a failure. */
+  function guardNote(n, ctx) {
+    if (!n) { return null; }
+    const words = n.code === "installed" ? t("finish.guard.installed") : n.code === "removed" ? t("finish.guard.removed")
+      : n.code === "refused" ? (n.text || t("finish.guard.failed")) + " " + t("finish.guard.refused_fix")
+        : n.text || t("finish.guard.failed");
+    const ok = n.code === "installed" || n.code === "removed";
+    return noteLine(ok ? "ok" : "attention", words, n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.openRef(n.logRef); } }) : null);
+  }
+
+  /** Check Again for an unreadable commit check or a refusal that is not about approval. */
+  function guardRecheck(ctx) {
+    return kit.button({ label: t("finish.guard.recheck"), kind: "action", busyOnClick: true, onClick: function () { ctx.op("recheckReports"); } });
+  }
+
+  /**
+   * Check Before Every Commit (moved from Reports): off, on, or not readable, each with what clears it in this card
+   * (style guide 7.11). Adding or removing asks in an inline bar that shows the lines written.
+   */
+  function guardCard(state, ctx) {
+    const g = state.guard;
+    if (g.state === "loading") { return card(t("finish.guard.title"), kit.skeleton("list", 1)); }
+    const asking = Boolean(state.confirm) && g.pending !== null;
+    const preview = g.preview;
+    // A button that cannot work is left out, never shown disabled without a reason.
+    const blocked = Boolean(g.refused.length) || !preview;
+    const change = g.state === "unknown" || asking || blocked ? null : kit.button({
+      label: t(g.state === "installed" ? "finish.guard.remove" : "finish.guard.install"), kind: "action", busyOnClick: false,
+      onClick: function () { ctx.op(g.state === "installed" ? "guardRemove" : "guardInstall"); } });
+    // Only the approval refusal has a one-click fix here; any other refusal is cleared at its cause, then read again.
+    const approve = g.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
+    const status = g.state === "installed" ? t("finish.guard.on") : g.state === "absent" ? t("finish.guard.off") : t("finish.guard.unknown_body");
+    return card(t("finish.guard.title"), [
+      el("p", {}, [el("span", { text: status }), " ", el("span", { class: "kit-muted", text: t("finish.guard.body") })]),
+      g.refused.map(function (r) { return noteLine("attention", r.reason); }),
+      approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
+        onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
+      g.approvalNote ? noteLine("attention", g.approvalNote.text || t("finish.guard.failed")) : null]
+        : g.refused.length ? [el("p", { class: "kit-muted", text: t("finish.guard.refused_fix") }), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      // With no preview and nothing refused there is nothing to add or remove now: said plainly, not as a warning.
+      g.state !== "unknown" && !asking && !preview && !g.refused.length ? el("p", { class: "kit-muted", text: t("finish.guard.no_change") }) : null,
+      asking && preview ? [
+        el("p", { text: t(preview.action === "install" ? "finish.guard.adds" : "finish.guard.removes", { file: preview.file }) }),
+        el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") }),
+        preview.chains_existing ? el("p", { class: "kit-muted", text: t("finish.guard.keeps") }) : null,
+        ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action })
+      ] : null,
+      change ? el("div", { class: "kit-actions" }, change) : null,
+      g.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
+      // The commit check's run bar (progress, failure) appears under its button.
+      kit.runSlot("guard"),
+      guardNote(g.note, ctx)
     ]);
   }
 
@@ -228,6 +267,7 @@
   function blocked(state, ctx) {
     switch (state.status) {
       case "no_folder":
+        // No project: nothing else on the tab can work, the commit check included.
         return kit.unavailable({ title: t("finish.unavailable.title"), why: t("finish.unavailable.why"),
           action: { label: t("finish.unavailable.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } } });
       case "no_host":
@@ -270,17 +310,26 @@
       }
       first = null;
       if (!slots) {
-        slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot") };
+        slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot"),
+          guard: slot("finish-slot") };
         slots.filesCard = card(t("finish.files.title"), slots.files.node);
-        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.settings.node);
+        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.settings.node);
       }
       const off = state.status !== "ok";
       slots.blocked.draw(off ? [state.status, state.error] : null, function () { return off ? blocked(state, ctx) : null; });
       slots.filesCard.hidden = off;
       slots.last.node.hidden = off;
+      // The commit check reads no Git state, so it stays while Git cannot be read; only no project hides it.
+      const noFolder = state.status === "no_folder";
+      slots.guard.node.hidden = noFolder;
+      slots.settings.node.hidden = noFolder;
+      if (!noFolder) {
+        const confirmId = state.confirm && state.guard.pending ? state.confirm.id : null;
+        slots.guard.draw([state.guard, confirmId], function () { return guardCard(state, ctx); });
+        // The Git choices stay visible while Git cannot be read (they wait for the next run).
+        slots.settings.draw(state.settings, function () { return settingsCard(state, ctx); });
+      }
       if (off) {
-        // The project's choices stay reachable while Git cannot be read (they wait for the next run).
-        slots.settings.draw([state.settings, state.note], function () { return settingsCard(state, ctx); });
         return;
       }
       // A failed recheck keeps the last good lists under the failure line with Try Again.
@@ -290,7 +339,6 @@
           retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null, filesCard(state, ctx)];
       });
       slots.last.draw([state.last, state.push, state.busy, state.note, state.files.length], function () { return lastCard(state, ctx); });
-      slots.settings.draw([state.settings, state.note], function () { return settingsCard(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
     frame: function (frameState) {

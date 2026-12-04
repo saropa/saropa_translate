@@ -20,3 +20,8 @@
 .lang-place, .lang-background { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .lang-places { display: flex; flex-direction: column; gap: 8px; }
 .lang-place .kit-path { overflow-wrap: anywhere; }
+
+/* The Git card's switch rows: the label and its sentence stack, the switch stays at the end and wraps under on a
+   narrow panel. */
+.lang-git-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.lang-git-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; }

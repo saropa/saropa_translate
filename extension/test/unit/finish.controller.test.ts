@@ -15,9 +15,9 @@ import { AutoCommit, defaultMessage } from "../../src/git/autoCommit";
 import { GitData, keptKey, readGitState } from "../../src/git/finishModel";
 import { RunState } from "../../src/screens/protocol";
 import { FinishGit, KeptStore, TabContext } from "../../src/screens/tab";
-import { FinishView, controller } from "../../src/screens/tabs/finish";
+import { FinishView, controller, saveGitSetting } from "../../src/screens/tabs/finish";
 import { ReviewCheck } from "../../src/screens/tabs/reviewModel";
-import { t } from "./helpers";
+import { FIXTURES, t } from "./helpers";
 import { RESOURCES, cleanRepos, git, run, tempRepo, write } from "./finishRepo";
 
 after(cleanRepos);
@@ -140,17 +140,31 @@ describe("finish tab", () => {
     assert.equal(s.last?.canUndo, false);
   });
 
+  // The switches are on Setup > Languages' Git card now (UI plan 4.3a); it saves through saveGitSetting.
   it("saves the two choices per project and drops a waiting run when the automatic commit is turned off", async () => {
     const dir = await tempRepo();
     const h = await harness(dir);
-    await h.op("setting", { key: "commitAfterReview", on: true });
-    await h.op("setting", { key: "pushAfterCommit", on: true });
+    assert.equal(saveGitSetting(h.ctx, "commitAfterReview", true), true);
+    assert.equal(saveGitSetting(h.ctx, "pushAfterCommit", true), true);
     assert.deepEqual(h.kept.get(keptKey("settings", dir)), { commitAfterReview: true, pushAfterCommit: true });
+    assert.deepEqual(h.state().settings, { commitAfterReview: true, pushAfterCommit: true, canSave: true });
     h.kept.set(keptKey("pending", dir), { endedAt: "2026-12-04T10:00:00Z" });
-    await h.op("setting", { key: "commitAfterReview", on: false });
+    assert.equal(saveGitSetting(h.ctx, "commitAfterReview", false), true);
     assert.equal(h.kept.get(keptKey("pending", dir)), undefined);
-    await h.op("setting", { key: "somethingElse", on: true });
-    assert.equal(h.state().note?.code, "save_failed");
+    assert.equal(saveGitSetting(h.ctx, "somethingElse", true), false);
+    assert.equal(saveGitSetting(h.ctx, "pushAfterCommit", "yes"), false);
+    // The old op is gone from Finish: it saves nothing.
+    await h.op("setting", { key: "pushAfterCommit", on: false });
+    assert.deepEqual(h.kept.get(keptKey("settings", dir)), { commitAfterReview: false, pushAfterCommit: true });
+  });
+
+  it("Change in Languages opens Setup > Languages", async () => {
+    const dir = await tempRepo();
+    const h = await harness(dir);
+    const went: string[] = [];
+    h.ctx.open = (tab) => { went.push(tab); };
+    await h.op("openLanguages");
+    assert.deepEqual(went, ["languages"]);
   });
 
   it("states without Git: no host, and not a repository", async () => {
@@ -246,5 +260,66 @@ describe("automatic commit after review", () => {
     fs.rmSync(path.join(hooks, "pre-commit"));
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+  });
+});
+
+// ---- Check Before Every Commit (moved here from Reports, UI plan 9.1) --------------------------------------
+
+describe("finish: the commit check", () => {
+  const FIX = path.join(FIXTURES, "screens");
+  const fixture = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(FIX, `${name}.json`), "utf8")) as T;
+  const FOLDER = path.resolve("proj");
+
+  /** A context with the reports check's commit check data and recorded runs and questions; no Git, no child. */
+  function rig(guardChange = "guard.preview", outcome: Record<string, unknown> = {}) {
+    const asked: { text: string; action: string; data?: unknown; anchor?: string }[] = [];
+    const runs: { args: string[]; writesProject?: boolean }[] = [];
+    const requested: string[] = [];
+    let data: unknown = null;
+    const reports = { folder: "r", toolReports: null, files: [], total: 0, guard: fixture("guard.absent"), guardChange: fixture(guardChange),
+      readme: null, gate: null, gateOptions: { everyProblem: false, missing: false, orphans: false } };
+    const ctx = {
+      t, tab: "finish", project: { name: "p", folder: FOLDER }, dev: false, translation: true, option: () => false,
+      check: <T>(kind: CheckKind) => (kind === "reports" ? { kind, at: "x", ok: true, data: reports as T, lastGood: null } : null),
+      requestCheck: (kind: CheckKind) => { requested.push(kind); },
+      run: async (request: { args: string[]; writesProject?: boolean }) => {
+        runs.push(request);
+        return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "", ...outcome };
+      },
+      askConfirm: (request: { text: string; action: string; data?: unknown }) => { asked.push(request); return "c" + asked.length; },
+      confirmData: () => data, clicked: true, ref: (f: string) => "ref:" + f, refresh: () => undefined, memory: {},
+    } as unknown as TabContext;
+    return { ctx, asked, runs, requested, state: () => controller.state(ctx) as FinishView,
+      click: async () => { data = asked[asked.length - 1].data; await controller.confirm!("c1", ctx); data = null; } };
+  }
+
+  it("asks in its own card, then writes the hook only after the confirm click", async () => {
+    const r = rig();
+    assert.equal(r.state().guard.state, "absent");
+    await controller.handle("guardInstall", null, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Add Commit Check");
+    assert.equal(r.asked[0].anchor, "guard");
+    assert.equal(r.state().guard.pending, "guard_install");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["guard", FOLDER, "install", "--json"]);
+    assert.equal(r.runs[0].writesProject, true);
+    assert.equal(r.state().guard.note?.code, "installed");
+    assert.ok(r.requested.includes("reports"));
+  });
+
+  it("asks nothing when the tool would refuse, and shows the refusal before any click", async () => {
+    const r = rig("guard.refused");
+    await controller.handle("guardInstall", null, r.ctx);
+    assert.equal(r.asked.length, 0);
+    assert.equal(r.state().guard.refused[0].reason_key, "guard.refused.not_approved");
+  });
+
+  it("anchors the commit check's clicks in its card and declares its controls", () => {
+    assert.equal(controller.anchor!("guardInstall", null, {} as TabContext), "guard");
+    assert.equal(controller.anchor!("oneClick", "approval:p", {} as TabContext), "guard");
+    assert.equal(controller.anchor!("diff", null, {} as TabContext), null);
+    assert.ok(controller.controls.some((c) => c.fn === "guard.install"));
+    assert.ok(controller.checks.includes("reports"));
   });
 });

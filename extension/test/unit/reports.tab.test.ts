@@ -131,9 +131,9 @@ describe("reports: view model", () => {
   });
 
   it("keeps each part's own answer when another part has none", () => {
-    const view = rig({ reports: ok("reports", reportsData({ guard: null, guardChange: null })) }).view();
-    assert.equal(view.guard.state, "unknown");
-    assert.equal(view.readme.state, "outdated");
+    const view = rig({ reports: ok("reports", reportsData({ readme: null })) }).view();
+    assert.equal(view.readme.state, "unknown");
+    assert.equal(view.gate.state, "ok");
     assert.equal(view.release.state, "blocked");
     assert.equal(view.files.rows.length, 2);
     // Only editor-opened files get a token; the web report opens by name.
@@ -224,25 +224,19 @@ describe("reports: export and browser", () => {
 });
 
 describe("reports: writes into the project ask first", () => {
-  it("adds the commit check only after the confirm click", async () => {
+  // The commit check moved to Translate > Finish (UI plan 9.1): its ops do nothing here (finish.controller.test.ts).
+  it("no longer offers the commit check", async () => {
     const r = rig();
     await r.op("guardInstall");
+    assert.equal(r.asked.length, 0);
     assert.equal(r.runs.length, 0);
-    assert.equal(r.asked[0].action, "Add Commit Check");
-    assert.ok(r.asked[0].text.includes(".git/hooks/pre-commit"));
-    assert.equal(r.view().pending, "guard_install");
-    await r.click();
-    assert.deepEqual(r.runs[0].args, ["guard", PROJECT, "install", "--json"]);
-    assert.equal(r.runs[0].writesProject, true);
-    assert.equal(r.view().guard.note?.code, "installed");
+    assert.ok(!CONTROLS.some((c) => c.fn.startsWith("guard.") || c.fn === "catalog_check.staged"));
   });
 
   it("asks nothing when the tool would refuse, and shows the reasons before any click", async () => {
-    const r = rig({ reports: ok("reports", reportsData({ guardChange: fixture("guard.refused"), readme: fixture("coverage-readme.refused") })) });
-    await r.op("guardInstall");
+    const r = rig({ reports: ok("reports", reportsData({ readme: fixture("coverage-readme.refused") })) });
     await r.op("readme");
     assert.equal(r.asked.length, 0);
-    assert.equal(r.view().guard.refused[0].reason_key, "guard.refused.not_approved");
     assert.equal(r.view().readme.state, "refused");
   });
 
@@ -293,7 +287,7 @@ function screen(state: unknown) {
 }
 
 const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "failed", "unavailable", "empty",
-  "refused", "confirm-guard", "confirm-readme"];
+  "refused", "confirm-readme"];
 
 describe("reports: screen", () => {
   it("draws every screenshot state with at most one primary button and no missing string", () => {
@@ -315,10 +309,10 @@ describe("reports: screen", () => {
     assert.match(s.primaries()[0].textContent, /^Fix \d+ Wrong Translations?$/);
     s.primaries()[0].click();
     s.button("Export Report")!.click();
-    s.button("Check Before Every Commit")!.click();
+    assert.equal(s.button("Check Before Every Commit"), undefined, "the commit check is on Finish now");
     s.button("Update README Progress Table")!.click();
     const sent = s.posted.filter((m) => m.type === "op").map((m) => m.op);
-    assert.deepEqual(sent, ["fix", "export", "guardInstall", "readme"]);
+    assert.deepEqual(sent, ["fix", "export", "readme"]);
     const clean = screen({ ...rig({ project: ok("project", projectCheck("clean")) }).view(), confirm: null });
     assert.deepEqual(clean.primaries().map((x) => x.textContent), ["Export Report"]);
   });
@@ -342,11 +336,11 @@ describe("reports: screen", () => {
 
   it("every unreadable part carries Check Again, and the blocked rule check carries Open Problems", () => {
     const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
-    const unreadable = screen({ ...base, guard: { ...base.guard, state: "unknown", preview: null },
+    const unreadable = screen({ ...base,
       readme: { ...base.readme, state: "unknown" }, gate: { ...base.gate, state: "unknown", result: null },
       files: { ...base.files, state: "failed", error: "x", log: null, logRef: null } });
-    // Four parts (commit check, README table, release rules, past reports) each draw their own button.
-    assert.equal(unreadable.buttons().filter((b) => b.textContent === "Check Again").length, 4);
+    // Three parts (README table, release rules, past reports) each draw their own button.
+    assert.equal(unreadable.buttons().filter((b) => b.textContent === "Check Again").length, 3);
     unreadable.button("Check Again")!.click();
     assert.ok(unreadable.posted.some((m) => m.op === "recheckReports"));
     const blocked = screen({ ...base, gate: { ...base.gate, state: "blocked" } });
@@ -358,29 +352,18 @@ describe("reports: screen", () => {
     const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
     const empty = screen({ ...base, release: { ...base.release, state: "blocked", blockers: [] } });
     assert.deepEqual(empty.primaries().map((b) => b.textContent), ["Check Again"]);
-    const failed = screen({ ...base, guard: { ...base.guard, note: { code: "failed" } },
+    const failed = screen({ ...base, readme: { ...base.readme, note: { code: "failed" } },
       export: { ...base.export, note: { code: "gone" } } });
     assert.ok(failed.root.textContent.includes("Click the button above to try again."));
     // A vanished report is neutral info with a plain next step, not a warning.
     assert.ok(failed.root.textContent.includes("Export a new one."));
   });
 
-  it("downgrades a part that nothing can clear to neutral instead of a warning", () => {
-    const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
-    const s = screen({ ...base, guard: { ...base.guard, state: "absent", preview: null, refused: [] } });
-    assert.ok(s.root.textContent.includes("Saropa cannot change this check right now."));
-    const fold = s.root.findAll((n) => n.dataset.fold === "reports.guard")[0];
-    assert.ok(fold, "guard part is drawn");
-    assert.ok(!fold.classList.contains("level-attention") && !fold.findAll((n) => n.classList.contains("level-attention")).length,
-      "no attention marker without a fix");
-  });
-
   it("moves the primary button to the confirm bar while a question is open", () => {
     const r = rig();
-    void r.op("guardInstall");
-    const s = screen({ ...r.view(), confirm: { id: "c1", text: "Add the commit check?", action: "Add Commit Check" } });
-    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Add Commit Check"]);
-    assert.ok(s.root.textContent.includes("saropa-translate-check"));
+    void r.op("readme");
+    const s = screen({ ...r.view(), confirm: { id: "c1", text: "Write the progress table?", action: "Write Progress Table" } });
+    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Write Progress Table"]);
     s.primaries()[0].click();
     assert.deepEqual(s.posted.find((m) => m.type === "confirm"), { type: "confirm", tab: "reports", confirmId: "c1" });
   });
@@ -397,7 +380,7 @@ describe("reports: screen", () => {
 
   it("a refusal for missing approval offers Allow Changes inline, with the click as a one-click token", () => {
     const doc = JSON.parse(fs.readFileSync(path.join(SCREENS, "reports-tab", "refused", "tabs", "reports.json"), "utf8"));
-    // The commit-check part is a closed fold, so the lookup ignores hidden ancestors.
+    // The README part is a closed fold, so the lookup ignores hidden ancestors.
     const find = (s: ReturnType<typeof screen>) => s.root.findAll((n) => n.tagName === "button" && n.textContent === "Allow Changes")[0];
     const none = screen(doc);
     assert.doesNotMatch(none.root.textContent, /Open Review/);

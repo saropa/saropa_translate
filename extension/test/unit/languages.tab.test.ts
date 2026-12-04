@@ -16,6 +16,7 @@ import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
+import { keptKey } from "../../src/git/finishModel";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
@@ -163,6 +164,21 @@ describe("languages controller", () => {
     assert.match(languagesState(ctx).placeNote, /Nothing chosen/);
   });
 
+  // The Git card: the two choices the automatic commit after review reads, saved per project (Finish shows them).
+  it("the Git card saves the two choices per project, Off by default, and says when it cannot save", async () => {
+    const kept = keptStore();
+    const { ctx } = fakeCtx(results(), { kept });
+    assert.deepEqual(languagesState(ctx).git, { commitAfterReview: false, pushAfterCommit: false, canSave: true, saveFailed: false });
+    await controller.handle("gitSetting", { key: "commitAfterReview", on: true }, ctx);
+    assert.deepEqual(kept.get(keptKey("settings", FOLDER)), { commitAfterReview: true, pushAfterCommit: false });
+    assert.equal(languagesState(ctx).git.commitAfterReview, true);
+    await controller.handle("gitSetting", { key: "rm -rf", on: true }, ctx);
+    assert.equal(languagesState(ctx).git.saveFailed, true);
+    assert.equal(controller.anchor!("gitSetting", null, ctx), "git");
+    // Without a store the switches are shown as they are and cannot save.
+    assert.equal(languagesState(fakeCtx(results()).ctx).git.canSave, false);
+  });
+
   it("Translate {n} Texts opens Translate and starts nothing", async () => {
     const { ctx, rec } = fakeCtx(results());
     await controller.handle("openTranslate", null, ctx);
@@ -243,6 +259,18 @@ describe("languages screen", () => {
     linked.buttons("Open Projects")[0].click();
     assert.deepEqual(linked.posted[linked.posted.length - 1], { type: "op", tab: "languages", op: "openProjects", args: null });
   });
+  it("the Git card has two switches that send gitSetting; push says it needs the automatic commit", () => {
+    const s = screen(stateFor({ git: { commitAfterReview: false, pushAfterCommit: false, canSave: true, saveFailed: false } }));
+    assert.ok(s.root.textContent.includes("After review, commit the translation files"));
+    assert.ok(s.root.textContent.includes("Applies only when the automatic commit above is on."));
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Push after committing")[0];
+    sw.click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "gitSetting",
+      args: { key: "pushAfterCommit", on: true } });
+    const locked = screen(stateFor({ git: { commitAfterReview: true, pushAfterCommit: false, canSave: false, saveFailed: false } }));
+    assert.ok(locked.root.textContent.includes("These choices cannot be saved in this window."));
+  });
+
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {
     const runLocales = { id: "E3", label: "Languages in background runs", about: "Which languages.", outcome: null,
       items: [{ locale: "de", name: "German", on: true }] };

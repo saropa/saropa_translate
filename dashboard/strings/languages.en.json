@@ -35,5 +35,14 @@
   "languages.background.off": "Background runs: this project is not included.",
   "languages.background.on": "Background runs: this project is included.",
   "languages.background.change": "Open Projects",
-  "languages.background.where": "Set on the tool-wide Projects page."
+  "languages.background.where": "Set on the tool-wide Projects page.",
+  "languages.git.title": "Git",
+  "languages.git.commit": "After review, commit the translation files",
+  "languages.git.commit_about": "When a translation run ends and Review has nothing waiting in its languages, the changed translation files are committed by themselves, by explicit path.",
+  "languages.git.push": "Push after committing",
+  "languages.git.push_about": "Pushes the commit the tool just made.",
+  "languages.git.push_needs_commit": "Applies only when the automatic commit above is on.",
+  "languages.git.history": "The tool's history files are never committed by themselves. Translate > Finish lists them, unticked.",
+  "languages.git.saving": "Saving...",
+  "languages.git.values_only": "These choices cannot be saved in this window."
 }

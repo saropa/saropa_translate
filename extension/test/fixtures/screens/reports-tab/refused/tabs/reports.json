@@ -99,17 +99,6 @@
     "logRef": null,
     "where": "project"
   },
-  "guard": {
-    "state": "absent",
-    "refused": [
-      {
-        "reason_key": "guard.refused.not_approved",
-        "reason": "Writing into this project is not approved yet."
-      }
-    ],
-    "preview": null,
-    "note": null
-  },
   "readme": {
     "state": "refused",
     "file": null,
@@ -119,6 +108,10 @@
       {
         "reason_key": "coverage.refused.no_readme",
         "reason": "This project has no README."
+      },
+      {
+        "reason_key": "coverage.refused.not_approved",
+        "reason": "Writing into this project is not approved yet."
       }
     ],
     "note": null

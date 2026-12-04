@@ -113,6 +113,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - A project can set one tone for every language, with per-language exceptions ("Same as project" follows the whole-project tone).
 - Setup > Settings gains controls for settings that had none: the fixed-translation list (add and remove terms), the overnight start, stop and days, and "Pause when the PC is busy" (Pause sooner, Recommended, Pause later) in place of nine separate numbers.
 - Review works on the open project only; "Every project" needs "Show tool developer functions". The developer list of checked projects on Setup > Settings no longer allows or stops changes for other projects: it links to Setup > Projects, and each project does that on its own Languages page.
+- Setup > Languages has a Git card with the two switches "After review, commit the translation files" and "Push after committing" (both Off), moved from Translate > Finish, which now shows them read-only with Change in Languages; "Check Before Every Commit" moved from Check > Reports to Finish, with its preview, inline confirm, Allow Changes and Check Again.
 
 ### Internal
 

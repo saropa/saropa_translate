@@ -38,12 +38,6 @@
     "logRef": null,
     "where": "project"
   },
-  "guard": {
-    "refused": [],
-    "preview": null,
-    "note": null,
-    "state": "loading"
-  },
   "readme": {
     "file": null,
     "before": null,
