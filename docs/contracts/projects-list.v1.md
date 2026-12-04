@@ -7,7 +7,7 @@ Exit `0`; `1` damaged registry (nothing on stdout).
 | Field | Type |
 |---|---|
 | `schema` | `"projects-list.v1"` |
-| `projects` | list, registry order: `name`, `path` (absolute), `active`, `migration_approved`, `protected` (booleans; `protected` true means the tool never writes the project, so it can never be allowed), `locales` (list; `[]` means all) |
+| `projects` | list, registry order: `name`, `path` (absolute), `active`, `migration_approved`, `protected` (booleans; `protected` true means the tool never writes the project, so it can never be allowed), `locales` (list; `[]` means all), `rank` (integer from 1, the owner's priority order; 1 runs first) |
 
 ## Fixtures
 

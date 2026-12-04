@@ -7,7 +7,8 @@
       "active": true,
       "migration_approved": true,
       "protected": false,
-      "locales": []
+      "locales": [],
+      "rank": 1
     },
     {
       "name": "old_site",
@@ -17,7 +18,8 @@
       "protected": false,
       "locales": [
         "de"
-      ]
+      ],
+      "rank": 2
     }
   ]
 }

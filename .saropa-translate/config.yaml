@@ -887,6 +887,46 @@
       }
     },
     {
+      "name": "dashboard_finish",
+      "adapter": "web_json",
+      "source": "dashboard/strings/finish.en.json",
+      "pattern": "dashboard/strings/finish.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
+      "name": "dashboard_languages",
+      "adapter": "web_json",
+      "source": "dashboard/strings/languages.en.json",
+      "pattern": "dashboard/strings/languages.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",
