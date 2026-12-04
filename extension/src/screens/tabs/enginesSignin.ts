@@ -54,6 +54,8 @@ export interface SigninView {
   unread: string[];
   /** The last sign-in start; null while there is no entry of this tool's. */
   last: SigninLast | null;
+  /** True when only the failed last start makes this card a warning: its sentence is then the one to show. */
+  lastIsCause: boolean;
   buttons: SigninButton[];
   /** Why the last click started nothing, or null. */
   note: string | null;
@@ -129,7 +131,7 @@ export function signinView(signin: CliSignin | undefined, note: string | null, o
   return { level, line: stuck ? "engines.signin.on_stale_blocked" : `engines.signin.${signin.state}`, command: signin.command,
     runs: signin.runs ?? null,
     others: signin.others.map((e) => ({ line: `engines.signin.entry.${e.kind ?? "run"}`, name: e.name })),
-    unread, last: started.last, buttons, note };
+    unread, last: started.last, lastIsCause: started.warn && !ATTENTION.includes(signin.state), buttons, note };
 }
 
 /** The question for one click of the switch, or null when the status does not offer that change. */

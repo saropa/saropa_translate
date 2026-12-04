@@ -733,7 +733,8 @@ function shownOutcome(ctx: TabContext, stored: Memory["outcome"]): Memory["outco
     return stored;
   }
   const { blockedAt, ...line } = stored;
-  return { ...line, text: ollamaUpSince(ctx.check("engines"), blockedAt)
+  // Both sentences say what to do, so the screen adds no second "run it again" line under them (fixed).
+  return { ...line, fixed: true, text: ollamaUpSince(ctx.check("engines"), blockedAt)
     ? ctx.t("Ollama is running now. This run did not finish. Run it again.")
     // The sentence says where the fix is by itself: another run can take the run bar and its button.
     : ctx.t("Ollama is not running. Start Ollama from the Ollama step on this tab.") };
@@ -1128,7 +1129,8 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         m.dests[folderKey(s.path)] = dest;
       } else if (dest) {
         // Same rule as the folder Move: a relative name would land wherever the tool runs.
-        m.outcome = { text: t("The folder to move to must be a full path. Choose the folder again."), ok: false, logRef: null };
+        // The sentence names its own fix, so no generic retry line follows it.
+        m.outcome = { text: t("The folder to move to must be a full path. Choose the folder again."), ok: false, logRef: null, fixed: true };
       }
       m.ask = null;
     }
@@ -1149,7 +1151,7 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     // A row's failure described the folders as they were; the new scan shows them as they are now.
     m.rows = {};
     ctx.refresh();
-    const outcome = await ctx.run({ label: t("Scanning for unused Ollama files"), script: "translate",
+    const outcome = await ctx.run({ label: t("Looking for unused Ollama files"), script: "translate",
       args: ["engines", "blobs", "--scan", "--format", "json"], log: "onFailure", resultInTab: true });
     m.phase = "idle";
     const doc = outcome.json as BlobsScan | null;
@@ -1241,7 +1243,7 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         if (dest && !nodePath.isAbsolute(dest)) {
           // Fix: a destination that is not a full path (a relative name) would be resolved against whatever folder the
           // tool runs in and move the files somewhere unseen. It is refused here with a sentence that names the fix.
-          m.outcome = { text: t("The folder to move to must be a full path. Choose the folder again."), ok: false, logRef: null };
+          m.outcome = { text: t("The folder to move to must be a full path. Choose the folder again."), ok: false, logRef: null, fixed: true };
           m.ask = null;
         } else {
           m.ask = dest ? { what: "move", path, dest } : null;

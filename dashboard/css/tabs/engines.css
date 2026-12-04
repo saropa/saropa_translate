@@ -228,6 +228,14 @@
   color: var(--screen-link);
 }
 
+/* The headline's primary when it opens a page: the webview's own link color and underline are put back to the
+   button's (the .btn rules give the rest of the look). */
+a.btn.btn-primary.engines-primary-link,
+a.btn.btn-primary.engines-primary-link:hover {
+  color: var(--accent-fg);
+  text-decoration: none;
+}
+
 .engines-link:hover,
 .engines-link:focus {
   color: var(--screen-link-active);
