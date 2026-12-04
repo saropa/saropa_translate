@@ -17,7 +17,7 @@
  * The screen gets data (ids, counts, names); its sentences come from translate.en.json. Only confirm
  * bars, run labels and refusal lines are written here. No vscode import.
  */
-import { TranslateFacts, VarietyPreviewFacts, VarietyRow, VarietyTagFacts, varietyPreviewFacts } from "../../checks/kinds/flutter";
+import { FIX_LIST_MAX, TranslateFacts, VarietyPreviewFacts, VarietyRow, VarietyTagFacts, varietyPreviewFacts } from "../../checks/kinds/flutter";
 import { CheckResult, ProjectCheck, ProjectConfig, VarietySettings } from "../../checks/types";
 import { approvalState } from "../approval";
 import { TabContext } from "../tab";
@@ -368,6 +368,25 @@ function redoItems(ctx: TabContext, code: string, lists: string[], tags: string[
   return out;
 }
 
+/** The fix lists one Translate Again of a language acts on: base texts first, then script-variety texts. */
+const BASE_REDO_LISTS = ["variety_unknown", "base_old_variety"];
+
+/**
+ * What one Translate Again of language `code` takes: at most FIX_LIST_MAX named texts, and how many exist in
+ * all. Fix (WS27 follow-up): the run was capped over every language, so a later language could get none; now
+ * each language has its own share, and `total` lets the confirm bar say how many stay for the next run.
+ */
+function redoBatch(ctx: TabContext, code: string, scripts: string[]): { items: { resource: string; key: string; locale: string }[]; total: number } {
+  const all = [...redoItems(ctx, code, BASE_REDO_LISTS), ...redoItems(ctx, code, ["rules_changed"], scripts)];
+  const totals = dataOf(ctx.check<TranslateFacts>("flutter"))?.varietyPreview?.fixTotals || {};
+  // Base lists carry the bare tag and script lists the script tag; the tool counts both by language.
+  const counted = [...BASE_REDO_LISTS, ...(scripts.length ? ["rules_changed"] : [])]
+    .reduce((sum, list) => sum + (totals[list]?.[code] || 0), 0);
+  const items = all.slice(0, FIX_LIST_MAX);
+  // An older document without totals: the named texts are all that is known.
+  return { items, total: Math.max(counted, all.length) };
+}
+
 /**
  * One fix click of the regional notes. `deps.translateLanguage` hands a language to the Translate card
  * (selection and its confirm bar), so this module needs nothing else of translate.ts.
@@ -438,14 +457,19 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { t
       }
       // A script variety's changed rules, or the base texts of an unknown or old variety.
       const scripts = lang.tags.filter((x) => x.kind === "script").map((x) => x.tag);
-      const items = [...redoItems(ctx, code, ["variety_unknown", "base_old_variety"]), ...redoItems(ctx, code, ["rules_changed"], scripts)];
+      const { items, total } = redoBatch(ctx, code, scripts);
       if (!items.length) {
         // The list is not read yet (the preview part failed): the card's own failure line says why.
         ctx.refresh();
         return;
       }
-      ctx.askConfirm({ text: t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name }),
-        action: t("Translate Again"), anchor: VARIETY_ANCHOR,
+      // More texts than one run takes: the bar says how many stay; the note keeps their count and this
+      // button after the run, so each click clears the next share until none remain.
+      const text = total > items.length
+        ? t("Translate {count} of {total} texts of {language} again? The other {rest} stay listed for the next Translate Again. The engine runs. A backup is kept.",
+          { count: n(items.length), total: n(total), rest: n(total - items.length), language: lang.name })
+        : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
+      ctx.askConfirm({ text, action: t("Translate Again"), anchor: VARIETY_ANCHOR,
         data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData });
       return;
     }
@@ -497,7 +521,8 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
     const code = data.scope[0] || "";
     const lang = varietiesView(ctx)?.languages.find((l) => l.locale === code);
     const scripts = (lang?.tags || []).filter((x) => x.kind === "script").map((x) => x.tag);
-    const items = [...redoItems(ctx, code, ["variety_unknown", "base_old_variety"]), ...redoItems(ctx, code, ["rules_changed"], scripts)];
+    // The same share the confirm bar counted (at most FIX_LIST_MAX for this language).
+    const { items } = redoBatch(ctx, code, scripts);
     if (!items.length) {
       ctx.refresh();
       return;

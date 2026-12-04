@@ -717,18 +717,26 @@ def _base_wait(ctx: _Ctx, key: str, english: str, found: tuple[str | None, str] 
         return WAIT_BASE_NOT_TRANSLATED
     value, path = found
     sid = StringId(path, key, ctx.bare)
+    rec = ctx.latest(ctx.bare).get((path, key))
+    stamped = rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
+    # A stamp only speaks for the text it was written with; a hand-edited text falls back to written_in.
+    variety = stamped if stamped is not None else ctx.written_in
+    level = ctx.store.level(sid, "translated")
     # Missing, failed, outdated or blocked: not a source until Translate (or the owner) settles it.
-    if ctx.store.level(sid, "translated") not in _CURRENT_BASE_LEVELS:
+    if level not in _CURRENT_BASE_LEVELS:
+        # Fix (WS27 follow-up): a base switch (or a moved written_in) outdates every bare text of the
+        # old variety, a person's too. Counted as "not translated", its fix was Translate, which refuses
+        # a protected human value, so the count never cleared. An outdated person's text in a variety
+        # other than the base waits for the owner instead: Review lists every outdated text (English
+        # changed group), and Keep As Is, Edit or clear each settles it. The text is never overwritten.
+        if level == "outdated" and variety != ctx.base and ctx.protected.protection(sid) is not None:
+            return WAIT_BASE_PROTECTED_OLD
         return WAIT_BASE_NOT_TRANSLATED
     known = _known_english(ctx.store, sid)
     # The base was written for another English and no scan has outdated it yet: deriving from it
     # would stamp an old translation with the new English hash, hiding it from levels detect.
     if known is not None and known != value_hash(english):
         return WAIT_BASE_NOT_TRANSLATED
-    rec = ctx.latest(ctx.bare).get((path, key))
-    stamped = rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
-    # A stamp only speaks for the text it was written with; a hand-edited text falls back to written_in.
-    variety = stamped if stamped is not None else ctx.written_in
     if variety is None:
         return WAIT_WRITTEN_IN_UNSET
     if variety == VARIETY_UNKNOWN:

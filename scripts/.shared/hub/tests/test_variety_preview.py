@@ -168,11 +168,26 @@ class PreviewTests(unittest.TestCase):
         self.assertIn(ENGLISH["a"], out)
         self.assertIn("{+", out)
 
+    def test_fix_lists_capped_per_language(self):
+        """Each language gets its own FIX_MAX share of a fix list; the totals say how many exist."""
+        vplan = generate.VarietyPlan()
+        # Many Portuguese texts listed first must not crowd out a Spanish one listed after them.
+        vplan.fix_keys["base_old_variety"] = ([("pt.json", f"k{i}", "pt") for i in range(variety_preview.FIX_MAX + 3)]
+                                              + [("es.json", "k0", "es")])
+        vplan.rules_changed = [("zh.json", "k0", "zh-TW")]
+        lists, totals, cut = variety_preview._fix_lists(vplan)
+        named = lists["base_old_variety"]
+        self.assertEqual(sum(1 for x in named if x["locale"] == "pt"), variety_preview.FIX_MAX)
+        self.assertEqual([x["key"] for x in named if x["locale"] == "es"], ["k0"])
+        self.assertEqual(totals, {"base_old_variety": {"es": 1, "pt": variety_preview.FIX_MAX + 3},
+                                  "rules_changed": {"zh": 1}})
+        self.assertTrue(cut)
+
     def test_shape(self):
         """variety-preview.v1: the top-level and per-tag fields the screen reads."""
         doc = self.doc()
         self.assertEqual(set(doc), {"schema", "project", "adapt_not_previewed", "locales", "fix_lists",
-                                    "fix_lists_truncated", "errors"})
+                                    "fix_list_totals", "fix_lists_truncated", "errors"})
         loc = doc["locales"][0]
         self.assertEqual(set(loc), {"locale", "language", "base", "kind", "counts", "adapt_not_previewed",
                                     "total_rows", "offset", "rows"})

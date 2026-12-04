@@ -31,7 +31,10 @@ export const REGIONAL_SAMPLE = 10;
  * check keeps only these). Show more reads the next page on its own click.
  */
 export const VARIETY_ROWS = 20;
-/** Texts a fix list may name in the cached result (variety-preview.v1 caps each at 500). */
+/**
+ * Texts a fix list may name per language in the cached result (variety-preview.v1 caps each list at 500
+ * per language), and the most texts one Translate Again of a language takes.
+ */
 export const FIX_LIST_MAX = 500;
 
 /** One text a run would send. */
@@ -137,6 +140,8 @@ export interface VarietyPreviewTag {
 export interface VarietyPreviewFacts {
   tags: VarietyPreviewTag[];
   fixLists: Record<string, { resource: string; key: string; locale: string }[]>;
+  /** list -> language -> texts found (fix_list_totals), so a fix can say how many remain after one run. */
+  fixTotals: Record<string, Record<string, number>>;
 }
 
 /** The data of this check. */
@@ -287,7 +292,8 @@ function varietyRow(raw: unknown): VarietyRow {
 }
 
 /** Shorten a variety-preview.v1 document to what the card shows and the fixes need. */
-export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Record<string, unknown> }): VarietyPreviewFacts {
+export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Record<string, unknown>;
+  fix_list_totals?: Record<string, unknown> }): VarietyPreviewFacts {
   const tags = (Array.isArray(doc.locales) ? doc.locales : []).map((raw) => {
     const r = (raw || {}) as Record<string, unknown>;
     return { locale: String(r.locale || ""), base: typeof r.base === "string" ? r.base : null,
@@ -296,11 +302,25 @@ export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Reco
   }).filter((t) => t.locale);
   const fixLists: VarietyPreviewFacts["fixLists"] = {};
   for (const [name, rows] of Object.entries(doc.fix_lists || {})) {
-    // Only well-formed rows; each list is capped again so a damaged document cannot grow the cache.
+    const seen: Record<string, number> = {};
+    // Only well-formed rows; each list is capped again so a damaged document cannot grow the cache. Fix (WS27
+    // follow-up): the cap is per language, as the tool's own, so a language listed late is never cut to none.
     fixLists[name] = (Array.isArray(rows) ? rows : []).filter((x) => x && typeof x.key === "string" && typeof x.locale === "string")
-      .slice(0, FIX_LIST_MAX).map((x) => ({ resource: String(x.resource || ""), key: String(x.key), locale: String(x.locale) }));
+      .filter((x) => {
+        const code = String(x.locale).split("-")[0].toLowerCase();
+        seen[code] = (seen[code] || 0) + 1;
+        return seen[code] <= FIX_LIST_MAX;
+      })
+      .map((x) => ({ resource: String(x.resource || ""), key: String(x.key), locale: String(x.locale) }));
   }
-  return { tags, fixLists };
+  const fixTotals: VarietyPreviewFacts["fixTotals"] = {};
+  for (const [name, byLanguage] of Object.entries(doc.fix_list_totals || {})) {
+    // Only numbers per language; anything else in a damaged document is dropped.
+    if (byLanguage && typeof byLanguage === "object") {
+      fixTotals[name] = Object.fromEntries(Object.entries(byLanguage as Record<string, unknown>).map(([k, v]) => [k, num(v)]));
+    }
+  }
+  return { tags, fixLists, fixTotals };
 }
 
 /** The check itself. `read` is injected so the tests need no real data folder. */

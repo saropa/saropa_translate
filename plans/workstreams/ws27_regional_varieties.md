@@ -819,4 +819,12 @@ its report (7.11).
    now needs Allow Changes and, when a base was switched while the language was off, writes the
    outdate rows on re-enable. Translate Again from the regional notes redoes only the texts the preview
    names (`fix_lists`, at most 500 per list); a larger set needs a second click after the next check.
+10. Follow-up fixes after task 13 (built): (a) a person's bare text outdated by a base switch (or a moved
+   `written_in`) counted as `base_not_translated`, whose Translate fix refuses a protected value; `_base_wait`
+   now counts an outdated protected bare text in a variety other than the base as `base_protected_old`
+   (named in `fix_keys`), whose Review fix lists it under English changed (Keep As Is, Edit or clear); the
+   text is never written. (b) `fix_lists` were capped at 500 per list over every language, so a later
+   language could get no texts for Translate Again; the cap is now 500 per language in each list (tool and
+   extension), `fix_list_totals` gives the count per list and language, and the Translate Again confirm bar
+   says "{count} of {total}" and how many stay; the note keeps the remaining count and its button.
    The Overview and Translate drawing is unverified visually (fake-DOM tests only).
