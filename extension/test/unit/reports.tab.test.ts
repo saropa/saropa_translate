@@ -75,7 +75,10 @@ function rig(checks: Partial<Record<CheckKind, CheckResult>> = {}, outcomes: Par
     ref: (file: string) => `ref:${path.basename(file)}`,
     refresh: () => undefined,
     memory: {} as Record<string, unknown>,
+    // One-click tokens as the host issues them: the newest data per key, redeemed by clickOneClick.
+    oneClick: (key: string, value: unknown) => { oneClicks[key] = value; return `tok:${key}`; },
   };
+  const oneClicks: Record<string, unknown> = {};
   // The optional pages are written through this fake, so no test touches the disk.
   const written: { kind: string; doc: unknown }[] = [];
   let cleaned = 0;
@@ -91,6 +94,17 @@ function rig(checks: Partial<Record<CheckKind, CheckResult>> = {}, outcomes: Par
       data = asked[asked.length - 1].data;
       await controller.confirm!(`c${asked.length}`, ctx as unknown as TabContext);
       data = null;
+    },
+    /** The click on a one-click button (Undo): its token's data comes back as a clicked confirm, as the host does. */
+    clickOneClick: async (key: string) => {
+      data = oneClicks[key];
+      ctx.clicked = true;
+      try {
+        await controller.confirm!(`tok:${key}`, ctx as unknown as TabContext);
+      } finally {
+        data = null;
+        ctx.clicked = false;
+      }
     },
   };
 }
@@ -240,13 +254,30 @@ describe("reports: writes into the project ask first", () => {
     assert.equal(r.view().readme.state, "refused");
   });
 
-  it("writes the README table after the click and reports a refusal in the card", async () => {
+  // Plan 6b: the README write keeps a backup and offers Undo, so it runs on its click with no question.
+  it("writes the README table on its click and reports a refusal in the card", async () => {
     const r = rig({}, [{ ok: false, code: 1, json: fixture("coverage-readme.refused") }]);
     await r.op("readme");
-    assert.equal(r.asked[0].action, "Write Progress Table");
-    await r.click();
+    assert.equal(r.asked.length, 0);
     assert.deepEqual(r.runs[0].args, ["coverage_report", "--readme", "--project", PROJECT, "--json"]);
     assert.equal(r.view().readme.note?.code, "refused");
+    // A refused write kept nothing, so there is nothing to undo.
+    assert.equal(r.view().readme.undo, null);
+  });
+
+  it("offers Undo of the README write in its card; Undo restores that run by the project's name", async () => {
+    const written = { ...(fixture("coverage-readme.preview") as object), written: true, refused: [], backup_run: "readme-r1" };
+    const r = rig({}, [{ json: written }, { json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "Undone." } }]);
+    await r.op("readme");
+    assert.equal(r.view().readme.note?.code, "written");
+    const undo = r.view().readme.undo!;
+    assert.deepEqual([undo.text, undo.token], ["The old README is kept as a backup.", "tok:undo:readme"]);
+    assert.equal(r.controller.anchor!("oneClick", "undo:readme", r.ctx), "readme");
+    await r.clickOneClick("undo:readme");
+    assert.deepEqual(r.runs[1].args, ["restore", "my_app", "--run", "readme-r1", "--apply", "--json"]);
+    // Undone: the "written" line no longer holds; the Undo result says what happened.
+    assert.equal(r.view().readme.note, null);
+    assert.deepEqual(r.view().readme.undo, { text: "Undone: the README is back as it was before the table was written.", tone: "ok", token: null });
   });
 });
 
@@ -359,13 +390,16 @@ describe("reports: screen", () => {
     assert.ok(failed.root.textContent.includes("Export a new one."));
   });
 
-  it("moves the primary button to the confirm bar while a question is open", () => {
-    const r = rig();
-    void r.op("readme");
-    const s = screen({ ...r.view(), confirm: { id: "c1", text: "Write the progress table?", action: "Write Progress Table" } });
-    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Write Progress Table"]);
-    s.primaries()[0].click();
-    assert.deepEqual(s.posted.find((m) => m.type === "confirm"), { type: "confirm", tab: "reports", confirmId: "c1" });
+  // Plan 6b: Update README Progress Table writes on its click (backup and Undo), so its button sends the op
+  // itself and no confirm bar stands between; the Undo line is drawn in the same card.
+  it("Update README Progress Table sends its op at once; the card draws the Undo line", () => {
+    const base = rig().view();
+    const s = screen({ ...base, confirm: null });
+    s.button("Update README Progress Table")!.click();
+    assert.deepEqual(s.posted.find((m) => m.type === "op" && m.op === "readme"), { type: "op", tab: "reports", op: "readme", args: null });
+    const undone = screen({ ...base, confirm: null, readme: { ...base.readme, undo: { text: "The old README is kept as a backup.", tone: "neutral", token: "tok:undo:readme" } } });
+    assert.ok(undone.root.textContent.includes("The old README is kept as a backup."));
+    assert.ok(undone.button("Undo"));
   });
 
   // Owner UI rules: the log and the fix are inside the card that owns them, never "the bar above".

@@ -1,5 +1,6 @@
 {
   "coverage.refused.no_readme": "This project has no README.",
   "coverage.refused.not_approved": "Writing into this project is not approved yet.",
-  "coverage.refused.protected": "This folder is protected from changes."
+  "coverage.refused.protected": "This folder is protected from changes.",
+  "coverage.refused.no_backup": "No backup of the README could be kept, so it was not changed. Check that the tool's backup folder can be written, then try again."
 }

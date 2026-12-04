@@ -128,9 +128,11 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Review: Save Text and Import Corrections keep a backup and offer Undo in the same card, which puts back exactly what that write changed unless the text changed again since (then it says so and changes nothing); Import Corrections no longer asks before writing (the gear option "Ask before every file change" still asks).
 - Translate > Review: the redo's model is a read-only line with "Change Model" (Setup > Engine); the Review model picker is gone, so Translate, Review's Redo and idle runs all use the one model setting.
 - Issues: a file fix (Apply Portuguese Name, Add Ignore Lines, Add to Requirements) writes on its click with no question, keeps a backup and offers Undo in the issue's card, which puts the files back unless they changed again since; Fix All keeps its question.
+- Reports: Update README Progress Table writes on its click with no question, keeps a backup of the old README and offers Undo in its card, which puts the README back unless it changed again since.
 
 ### Internal
 
+- `coverage_report --readme --project` keeps a whole-file backup before it writes (no backup, no write: `coverage.refused.no_backup`), names `backup_run` (coverage-readme.v1) and takes `--backup-root`.
 - `issues fix --apply` records a whole-file Undo of its backup and names `backup_run` (issues-fix.v1), so `restore --run ID --apply` undoes it file by file; its run id gains a random part, so two fixes in one second no longer share a backup folder.
 - `set --json` prints a `set.v1` document naming the backup run that `restore --run ID --apply` undoes (docs/contracts/set.v1.md); `restore --apply --json` adds `refused_reason: "changed"` when every text changed after the run, and the shared Undo can pass `--include-protected` for a person's own write.
 - The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), points its license link at the plain LICENSE file so Get License Text can fetch it, and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.

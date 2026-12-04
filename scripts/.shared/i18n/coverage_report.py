@@ -187,13 +187,20 @@ def plan_block(text: str, table: str) -> tuple[str | None, str]:
     return None, (head + newline * 2 if head else "") + block + newline
 
 
-def readme_result(project, *, preview: bool) -> dict:
-    """The ``coverage-readme.v1`` document; writes the README unless *preview* or refused."""
+def readme_result(project, *, preview: bool, backup_root: Path | None = None) -> dict:
+    """The ``coverage-readme.v1`` document; writes the README unless *preview* or refused.
+
+    A write keeps a whole-file backup first (plan 6b and 9.8): ``backup_run`` names the run that
+    ``restore <project> --run ID --apply`` undoes. No backup means no write. *backup_root* is the
+    ``%LOCALAPPDATA%`` default when None (tests pass a temporary folder).
+    """
     from hub.l10n import t
+    from hub.write import file_undo
     from hub.write.atomic import atomic_write_bytes
+    from hub.write.backup import BackupError, default_root
 
     doc = {"schema": "coverage-readme.v1", "project": project.name, "file": None, "changed": False,
-           "before": None, "after": None, "written": False, "refused": []}
+           "before": None, "after": None, "written": False, "refused": [], "backup_run": None}
 
     def refuse(key: str) -> dict:
         """Add one refusal and return the document."""
@@ -216,8 +223,21 @@ def readme_result(project, *, preview: bool) -> dict:
     # D30: only a project whose writes the owner approved; an unregistered folder never is.
     if project.entry is None or not project.entry.migration_approved:
         return refuse("coverage.refused.not_approved")
+    # Fix (plan 6b): the README was rewritten without a backup, so the write could not be taken back and the
+    # screen had to ask first. The old file is copied first, under the registered name restore resolves.
+    try:
+        run = file_undo.start(backup_root if backup_root is not None else default_root(), project.entry.name,
+                              Path(project.root), [readme.name], "readme")
+    except BackupError:
+        return refuse("coverage.refused.no_backup")
     atomic_write_bytes(readme, new.encode("utf-8"))
     doc["written"] = True
+    try:
+        # Without the record Undo cannot tell a later edit from this write, so no Undo is offered then.
+        file_undo.finish(run)
+        doc["backup_run"] = run.run_id
+    except BackupError:
+        doc["backup_run"] = None
     return doc
 
 
@@ -228,7 +248,8 @@ def run_project(args) -> int:
     try:
         project = project_mode.open_project(args.project, args.settings_dir)
         if args.readme:
-            doc = readme_result(project, preview=args.preview)
+            doc = readme_result(project, preview=args.preview,
+                                backup_root=Path(args.backup_root) if args.backup_root else None)
         else:
             rows = project_rows(project)
             doc = {"schema": "coverage.v1", "project": project.name, "overall_pct": overall_share(rows),
@@ -256,6 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
     ap.add_argument("--preview", action="store_true", help="with --readme --project: write nothing")
     ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
+    # Where the README's backup goes (with --readme --project); the default is under LOCALAPPDATA.
+    ap.add_argument("--backup-root", help="folder for the README backup (default under LOCALAPPDATA)")
     args = ap.parse_args(argv)
     # --preview without --project would be ignored, and the old --readme would write.
     if args.preview and not (args.project and args.readme):

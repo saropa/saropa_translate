@@ -363,7 +363,9 @@
       r.state === "unknown" ? recheckButton(ctx) : null,
       // The README write's run bar (progress, failure) appears under its button.
       kit.runSlot("readme"),
-      note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx)
+      note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx),
+      // The shared Undo of the last write (plan 6b and 9.8): gray Undo, or how the Undo ended.
+      kit.undoLine(r.undo || null, ctx)
     ], asking || Boolean(r.note));
   }
 
