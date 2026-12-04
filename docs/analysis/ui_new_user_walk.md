@@ -64,7 +64,7 @@ Rules checked: `docs/UI_STYLE_GUIDE.md`, `docs/analysis/ui_reorganization_plan.m
 |---|---|
 | Headline primary dropped whenever the closed "finish" card existed | Always drawn |
 | Clean-state primary opened Reports (commit check moved) | "Open Finish: Commit Check" opens Translate > Finish |
-| "Review Waiting Texts" lost the language | Review opens the group holding most of that language's texts (no language filter exists; see open items) |
+| "Review Waiting Texts" lost the language | Review opens with that language chosen in its Language filter, on the group holding most of its texts |
 | Read-only rows red with nothing to press | Neutral, edit-by-hand sentence on the closed row |
 | Rows with only doubtful texts had no fix while closed; "Needs review" word | "Show {n} Doubtful Texts"; word "May be wrong" |
 | Notes "Add to Settings" result went to an undrawn slot | Shown in the notes card |
@@ -234,7 +234,6 @@ and strings, a stub VS Code API, and a control copy without the restore line (ha
 - Nothing was seen in a real VS Code window. Webview behavior differs from the headless check (iframe, CSP, Electron).
 - Confirmations on reversible actions remain on Engine, Overview, Problems and Issues (plan 6b); they need tool-side
   backups and Undo, not in this pass.
-- Review has no language filter, so "Review Waiting Texts" from an Overview row opens a group, not the language.
 - Problems: the Remove result lines may repeat what the list already shows (style guide 7.12).
 - Problems import refused rows not in the problem list get no Edit; the R-P10 import preview step is not built.
 - Overview on a read-only project still offers the row Translate button and the translate primary.

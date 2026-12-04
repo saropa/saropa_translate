@@ -27,8 +27,16 @@ export interface FakeEvent {
 
 /** Text and element nodes share this base. */
 export class FakeNode {
-  parentNode: FakeElement | null = null;
-  constructor(readonly nodeType: number) {}
+  /**
+   * The parent, a back link up the tree. Not enumerable: assert's failure message inspects both operands at
+   * depth 1000 with getters and without custom inspectors, and walked the nodes again and again through each
+   * back link (parentNode, ownerDocument), so one failed assert.equal on two elements grew past 15 GB and never
+   * ended. Without the back links the walk covers each node once, down the children only.
+   */
+  declare parentNode: FakeElement | null;
+  constructor(readonly nodeType: number) {
+    Object.defineProperty(this, "parentNode", { value: null, writable: true, enumerable: false, configurable: true });
+  }
 
   get textContent(): string {
     return "";
@@ -54,9 +62,12 @@ export class FakeText extends FakeNode {
 }
 
 export class FakeElement extends FakeNode {
-  children: FakeNode[] = [];
+  // The child nodes; not enumerable either: with them, a failed assert.equal on a screen's panel printed the
+  // whole page (over 1 GB and most of a second per failure). The `summary` getter names the element instead.
+  declare children: FakeNode[];
   readonly attributes = new Map<string, string>();
-  private readonly listeners = new Map<string, Listener[]>();
+  // Handlers by event type; not enumerable for the same reason as parentNode (their closures reach the page).
+  private declare readonly listeners: Map<string, Listener[]>;
   /** Live form state (the attribute is only the initial value, as in a browser). */
   private valueState: string | null = null;
   private checkedState: boolean | null = null;
@@ -67,8 +78,18 @@ export class FakeElement extends FakeNode {
   readonly dataset: Record<string, string>;
   readonly classList: { add(c: string): void; remove(c: string): void; toggle(c: string, on?: boolean): boolean; contains(c: string): boolean };
 
-  constructor(readonly tagName: string, readonly ownerDocument: FakeDocument) {
+  // The document, a back link like parentNode, so not enumerable either (see FakeNode.parentNode).
+  declare readonly ownerDocument: FakeDocument;
+
+  constructor(readonly tagName: string, ownerDocument: FakeDocument) {
     super(1);
+    Object.defineProperty(this, "ownerDocument", { value: ownerDocument, enumerable: false });
+    Object.defineProperty(this, "listeners", { value: new Map<string, Listener[]>(), enumerable: false });
+    Object.defineProperty(this, "children", { value: [], writable: true, enumerable: false });
+    // What a failed assert prints for an element (it reads own getters): its tag, classes and the start of its
+    // text, enough to tell which element a test got without printing the page.
+    Object.defineProperty(this, "summary", { enumerable: true, get: () =>
+      `<${this.tagName} class="${this.getAttribute("class") || ""}">${this.textContent.slice(0, 60)}` });
     const self = this;
     // dataset maps camelCase names to data-* attributes, as the browser does.
     this.dataset = new Proxy({} as Record<string, string>, {
@@ -171,6 +192,27 @@ export class FakeElement extends FakeNode {
     this.replaceChildren(this.ownerDocument.createTextNode(String(text)));
   }
 
+  /**
+   * Detach from the parent. As in a browser, a focused element that leaves the page (removed, or moved to a
+   * new parent, which removes it first) loses the focus to the body. Without this the fake page kept the focus
+   * on a moved button, so a screen that dropped its user's focus on a redraw still passed its tests.
+   */
+  remove(): void {
+    this.dropFocus();
+    super.remove();
+  }
+
+  /** Give the focus to the body when it is on this element or below it and this element leaves the page. */
+  dropFocus(): void {
+    const doc = this.ownerDocument;
+    const active = doc.activeElement;
+    // Only a node on the page can hold the focus; a detached part being built has nothing to lose.
+    if (this.parentNode && active && this.contains(active) && doc.documentElement.contains(this)) {
+      active.focused = false;
+      doc.activeElement = doc.body;
+    }
+  }
+
   appendChild<T extends FakeNode>(child: T): T {
     child.remove();
     child.parentNode = this;
@@ -204,7 +246,11 @@ export class FakeElement extends FakeNode {
   }
 
   replaceChildren(...nodes: (FakeNode | string)[]): void {
-    this.children.forEach((c) => { c.parentNode = null; });
+    // Each old child leaves the page, so a focused one among them loses the focus (see remove()).
+    this.children.forEach((c) => {
+      if (c instanceof FakeElement) { c.dropFocus(); }
+      c.parentNode = null;
+    });
     this.children = [];
     nodes.forEach((n) => this.appendChild(typeof n === "string" ? this.ownerDocument.createTextNode(n) : n));
   }

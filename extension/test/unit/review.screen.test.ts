@@ -69,15 +69,17 @@ function load() {
   (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
   win.advance(0);
   const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: "run", active: "review", dev: false, features: { translation: true }, strings: strings(),
-    tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: 5 }, { id: "benchmark", label: "Benchmark", count: null }],
-    frame: { project: { name: "my_app", folder: FOLDER }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   let version = 0;
+  /** "init" builds the page; sent again (screenPanel.optionsChanged) it mounts the tab anew. */
+  const init = () => { version = 0; send({ type: "init", section: "run", active: "review", dev: false, features: { translation: true }, strings: strings(),
+    tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: 5 }, { id: "benchmark", label: "Benchmark", count: null }],
+    frame: { project: { name: "my_app", folder: FOLDER }, checkedAt: null, rechecking: null, run: null, tabs: [] } }); };
+  init();
   const tab = (state: unknown, confirm: unknown = null) => {
     version += 1;
     send({ type: "tab", tab: "review", version, state: { ...(state as object), confirm } });
   };
-  return { win, screen, posted, tab, ops: () => posted.filter((p) => p.type === "op") };
+  return { win, screen, posted, tab, init, ops: () => posted.filter((p) => p.type === "op") };
 }
 
 const byClass = (root: FakeElement, name: string) => root.findAll((el) => el.classList.contains(name));
@@ -166,6 +168,108 @@ describe("review screen", () => {
     const v = viewOf(READY) as { total: number };
     s.tab({ ...v, total: v.total + 1 });
     assert.equal(s.win.document.activeElement, primary);
+  });
+
+  // The fake DOM drops the focus of a moved node as a browser does, so this fails if the rebuilt steps list
+  // leaves a keyboard user on the page body instead of the same Show link.
+  it("a focused Show link keeps the focus when the counts change", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const link = buttons(byClass(s.screen, "review-step")[0], "Show")[0];
+    link.focus();
+    const v = viewOf(READY) as { total: number; chips: { id: string; count: number }[] };
+    s.tab({ ...v, total: v.total + 1, chips: v.chips.map((c) => (c.id === "held_back" ? { ...c, count: c.count + 1 } : c)) });
+    s.win.advance(0);
+    assert.equal(buttons(byClass(s.screen, "review-step")[0], "Show")[0], link);
+    assert.equal(s.win.document.activeElement, link);
+  });
+
+  it("pressing Show moves the focus to that group's fix", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const link = buttons(byClass(s.screen, "review-step")[0], "Show")[0];
+    link.focus();
+    link.click();
+    s.win.advance(0);
+    assert.equal(s.win.document.activeElement, primaries(s.screen)[0]);
+  });
+
+  it("a Show link whose group stops waiting hands the focus to the primary", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    buttons(byClass(s.screen, "review-step")[0], "Show")[0].focus();
+    const v = viewOf(READY) as { total: number; chips: { id: string; count: number }[] };
+    s.tab({ ...v, total: v.total - 1, chips: v.chips.map((c) => (c.id === "held_back" ? { ...c, count: 0 } : c)) });
+    s.win.advance(0);
+    assert.equal(s.win.document.activeElement, primaries(s.screen)[0]);
+  });
+
+  for (const how of ["answered", "cancelled"]) {
+    it(`a question asked from the primary gives the focus back when it is ${how}`, () => {
+      const s = load();
+      s.tab(viewOf(READY));
+      const primary = primaries(s.screen)[0];
+      primary.focus();
+      primary.click();
+      const question = { id: "c1", text: "Redo 2 texts?", action: "Redo Now", anchor: "head" };
+      s.tab(viewOf(READY), question);
+      s.win.advance(0);
+      const bar = byClass(s.screen, "kit-confirm")[0];
+      const ok = buttons(bar, "Redo Now")[0];
+      assert.equal(s.win.document.activeElement, ok);
+      if (how === "cancelled") { buttons(bar, "Cancel")[0].click(); } else { ok.click(); }
+      const v = viewOf(READY) as { total: number };
+      s.tab({ ...v, total: v.total + 1 });
+      s.win.advance(0);
+      assert.equal(s.win.document.activeElement, primaries(s.screen)[0]);
+    });
+  }
+
+  it("a closing question leaves a focus the user moved elsewhere", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    primaries(s.screen)[0].focus();
+    primaries(s.screen)[0].click();
+    s.tab(viewOf(READY), { id: "c1", text: "Redo 2 texts?", action: "Redo Now", anchor: "head" });
+    s.win.advance(0);
+    const refresh = byClass(s.screen, "screen-refresh")[0];
+    refresh.focus();
+    s.tab(viewOf(READY));
+    s.win.advance(0);
+    assert.equal(s.win.document.activeElement, refresh);
+  });
+
+  // screenPanel.optionsChanged sends "init" again to an open page.
+  it("a second init draws one primary and the steps list again", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const steps = byClass(s.screen, "review-step").length;
+    s.init();
+    s.tab(viewOf(READY));
+    assert.equal(primaries(s.screen).length, 1);
+    assert.equal(byClass(s.screen, "review-step").length, steps);
+    assert.equal(primaries(byClass(s.screen, "kit-headline")[0]).length, 1);
+    assert.deepEqual(s.win.warnings, []);
+  });
+
+  // Overview's Review Waiting Texts on a language row hands its language over; the picker shows it chosen.
+  it("the Language picker offers every listed language by name, shows the chosen one and sends a change", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const box = byClass(s.screen, "review-language")[0];
+    assert.ok(shown(box));
+    const select = byClass(box, "review-language-select")[0];
+    assert.deepEqual(select.findAll((o) => o.tagName === "option").map((o) => o.textContent),
+      ["Every language", "French", "German", "Japanese", "Spanish"]);
+    assert.equal(select.value, "");
+    s.tab({ ...(viewOf(READY) as object), language: "es" });
+    assert.equal(select.value, "es");
+    select.value = "ja";
+    select.dispatch("change");
+    assert.deepEqual(s.ops().pop()!.args, { language: "ja" });
+    // One language listed and none chosen: nothing to choose, so no picker.
+    s.tab({ ...(viewOf(READY) as object), languages: ["fr"], language: "" });
+    assert.equal(shown(box), false);
   });
 
   it("each closed group shows its own fix, with no tone, pill or status word (plan 4.5, 5.3)", () => {

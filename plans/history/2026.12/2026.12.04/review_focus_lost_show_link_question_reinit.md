@@ -41,3 +41,30 @@ against the unpatched `review.js` was not checked.
 Run the two hanging tests against unpatched `review.js` to tell a test-side loop from a screen-side one; then a
 node `--inspect` pause during the hang gives the looping stack. Reproduction harness for the real-browser check:
 `D:/tmp/st_wt/focuscheck/` (`node build.js && node run.js`).
+
+## Resolution (2026-12-04)
+
+Cause of the hang: not a loop in `review.js` or in the fake DOM's own loops. The patch's two tests failed an
+`assert.equal` on two fake elements (focus on the tab panel instead of the primary). Node's AssertionError builds its
+diff with `util.inspect(..., { depth: 1000, getters: true, customInspect: false })`, and every fake element carried
+enumerable back links (`parentNode`, `ownerDocument`, `listeners`), so the inspect walked the page again through each
+link. Stack paused from outside the process: `strictEqual > innerFail > AssertionError > createErrDiff > inspectValue >
+inspect > formatValue ...`. Before: past 1.5 GB in 5.4 s (killed; an uncapped run reached 15.7 GB). After: the same
+failing test ends in about 20 ms, the whole file peaks at 161 MB with six failures.
+
+Why the tests failed: the patch gave the focus back one frame late, but the fake page has no frame, so the callback ran
+inside `update()` and the host's `deliver` then moved the focus to the panel anyway.
+
+Fix:
+- `extension/test/unit/fakeDom.ts`: back links and children are not enumerable; a `summary` getter names the element in
+  a failed assert; a focused element that is moved or removed drops the focus to the body, as in a browser, so the
+  existing headline-focus test now fails without the restore line (checked).
+- `dashboard/js/screens/host.js`: the panel takes the focus only when the redraw left it nowhere in the panel.
+- `dashboard/js/screens/tabs/review.js`: the patch's kept Show links, question opener and mount reset, with the focus
+  given back at once instead of a frame later.
+- Tests: `fakeDom.test.ts` (bounded failure message, focus drop) and seven Review screen tests; all six new failing
+  cases fail against the unpatched screen.
+
+Real browser (headless Edge and Chrome 158, `D:/tmp/st_wt/focuscheck`): all 18 cases pass; the control copy fails the
+two headline cases as before. Product code cannot loop like this in a real window: the growth was in the test's
+assert message only.

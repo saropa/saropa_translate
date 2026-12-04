@@ -170,6 +170,12 @@ export interface ReviewView {
   errors: Record<string, string>;
   notice: Notice | null;
   scope: Scope;
+  /**
+   * The Language filter: the language whose texts the list, the counts and every action cover ("" for every
+   * language), and the languages that have texts listed (codes, sorted), which the picker offers.
+   */
+  language: string;
+  languages: string[];
   /** The Projects picker is offered: only with "Show tool developer functions". */
   scopePicker: boolean;
   /** Every project is chosen and its list is not read yet. */
@@ -260,6 +266,8 @@ interface Memory {
   past: { run: string; decision: RedoDecision | ""; entries: PastRedo[] | null; loading: boolean; error: string | null; runs: string[] };
   /** The green line of a row whose Add to Glossary went through, by row id. */
   notes: Record<string, string>;
+  /** The Language filter ("" for every language); kept until changed or the folder changes. */
+  language: string;
 }
 
 /**
@@ -283,6 +291,7 @@ function mem(ctx: TabContext): Memory {
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
   m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
   m.notes = m.notes || {};
+  m.language = typeof m.language === "string" ? m.language : "";
   return m as Memory;
 }
 
@@ -302,15 +311,38 @@ function everyData(ctx: TabContext): EveryCheck | null {
   return (r?.ok ? r.data : r?.lastGood?.data) || null;
 }
 
-/** Every row of the newest usable data (an action covers rows the screen may not have drawn). */
+/**
+ * Every row of the newest usable data in the chosen language (an action covers rows the screen may not have
+ * drawn, but never rows of a language the Language filter hides).
+ */
 function rowsNow(ctx: TabContext): { data: ReviewCheck | null; rows: Row[] } {
   const { data } = dataOf(ctx.check<ReviewCheck>("review"));
+  return { data, rows: ofLanguage(ctx, rowsOfScope(ctx)) };
+}
+
+/** Every row of the chosen projects, in every language (the Language picker offers their languages). */
+function rowsOfScope(ctx: TabContext): Row[] {
   // The chosen projects decide which rows an action can name.
   if (mem(ctx).scope === "every") {
     const every = everyData(ctx);
-    return { data, rows: every ? everyRows(every) : [] };
+    return every ? everyRows(every) : [];
   }
-  return { data, rows: data ? allRows(data) : [] };
+  const { data } = dataOf(ctx.check<ReviewCheck>("review"));
+  return data ? allRows(data) : [];
+}
+
+/**
+ * The rows of the chosen language (all rows when none is chosen). Applied wherever rows are read, so the
+ * primary button, the group fixes and the bulk buttons never act on a language the list does not show.
+ */
+function ofLanguage(ctx: TabContext, rows: Row[]): Row[] {
+  const language = mem(ctx).language;
+  return language ? rows.filter((r) => r.locale === language) : rows;
+}
+
+/** The languages that have texts listed, sorted, for the Language picker. */
+function listedLanguages(rows: readonly Row[]): string[] {
+  return [...new Set(rows.map((r) => r.locale))].sort();
 }
 
 /** The engines check data, or its last good data (the picker keeps working while a recheck fails). */
@@ -416,18 +448,32 @@ function state(ctx: TabContext): ReviewView {
   const every = m.scope === "every";
   const all = every ? everyData(ctx) : null;
   const everyResult = every ? ctx.check<EveryCheck>("review_all") : null;
-  const rows = every ? (all ? everyRows(all) : []) : data ? allRows(data) : [];
+  // Every language's rows: the picker offers their languages; the filter below narrows the rest.
+  const allListed = rowsOfScope(ctx);
+  const languages = listedLanguages(allListed);
   const chips = every ? EVERY_CHIPS : CHIPS;
-  const counts = chipCounts(rows);
   // A language another tab asked for waits here until the list has been read, then picks its chip once.
   const wanted = ctx.memory.focusLocale;
   if (typeof wanted === "string" && (every ? all : data)) {
     delete ctx.memory.focusLocale;
-    const chip = chipForLocale(rows, wanted);
+    // Overview's Review Waiting Texts on a language row: the list shows that language only, on its fullest
+    // group. Fix: Review had no language filter, so the button opened a group with every language in it.
+    if (languages.includes(wanted)) {
+      m.language = wanted;
+    }
+    const chip = chipForLocale(allListed, wanted);
     if (chip) {
       requestChip(ctx, chip);
     }
   }
+  // A chosen language with no texts left (all reviewed) gives way to every language, so the list is never
+  // empty because of a filter the person cannot see a reason for.
+  if (m.language && (every ? all : data) && !languages.includes(m.language)) {
+    m.language = "";
+  }
+  // The chips, the headline and the list count only the chosen language, like the actions (rowsNow).
+  const rows = ofLanguage(ctx, allListed);
+  const counts = chipCounts(rows);
   const shown = shownRows(rows);
   const hidden: Partial<Record<ChipId, number>> = {};
   for (const chip of CHIPS) {
@@ -460,7 +506,7 @@ function state(ctx: TabContext): ReviewView {
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
     busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: sw.allowed ? "neutral" : "attention", text: approvalStaleFor(ctx, sw.allowed) } : m.notice,
     // The Projects picker is drawn only for developers (UI plan 4.3b P7).
-    scope: m.scope, scopePicker: ctx.dev, everyLoading: every && !all && !everyResult,
+    scope: m.scope, language: m.language, languages, scopePicker: ctx.dev, everyLoading: every && !all && !everyResult,
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
@@ -960,7 +1006,8 @@ async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>
     notify(ctx, { tone: "neutral", text: ctx.t("Those texts are no longer in the list. Nothing was changed.") });
     return;
   }
-  const whole = a.ids.length ? null : everyLevelArgs(a.what, a.chip);
+  // One --all-projects command covers every language, so with a language chosen the chosen rows go by selection.
+  const whole = a.ids.length || mem(ctx).language ? null : everyLevelArgs(a.what, a.chip);
   if (whole) {
     await runFor(ctx, chosen, everyLabel(ctx, a.what, chosen.length), whole,
       { writes: levelWrites(a.what, chosen), writesIn: writesIn(ctx, a.what, chosen) });
@@ -1509,7 +1556,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const folder = ctx.project?.folder || "";
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
   // The every-project view offers only level changes; they take their own path.
-  if (mem(ctx).scope === "every" && op !== "scope" && op !== "dismissNotice") {
+  if (mem(ctx).scope === "every" && op !== "scope" && op !== "language" && op !== "dismissNotice") {
     const what = ({ redo: "queue", approve: "approve", lock: "block", unlock: "unblock", useEnglish: "clear" } as
       Record<string, EveryWhat>)[op];
     if (what) {
@@ -1544,6 +1591,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       setFilters(folder, next);
       ctx.requestCheck("review", "narrow the list changed");
+      ctx.refresh();
+      return;
+    }
+    case "language": {
+      // The Language picker. The screen is untrusted: only a language that has texts listed, or "" for every
+      // language, is taken. The list lands on the group holding most of the chosen language's texts.
+      const value = typeof a.language === "string" ? a.language : "";
+      const known = listedLanguages(rowsOfScope(ctx));
+      mem(ctx).language = known.includes(value) ? value : "";
+      const chip = mem(ctx).language ? chipForLocale(rowsNow(ctx).rows, mem(ctx).language) : null;
+      if (chip) {
+        requestChip(ctx, chip);
+      }
       ctx.refresh();
       return;
     }

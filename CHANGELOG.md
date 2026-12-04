@@ -64,6 +64,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 
 ### Fixed
 
+- Check > Overview: a project Saropa Translate never changes no longer offers Translate (headline, language rows, menu or "Few texts left"); it says to edit the translation files by hand.
+- The message shown when a check of every project finds none now reads "Nothing was checked: there are no projects yet."
 - Setup > Engine: Open Review opens Review; service keys that could not be read are read again by Check Again; with no folder open Open Folder is the next step; a blocked setup step's own fix is the blue button; an optional upgrade no longer replaces Choose Languages; Download names the model and its size; empty key, copy and folder buttons say what happened.
 - Translate: Change in Projects opens Setup > Projects; a read-only project or turned-off translation is no longer a warning; the button counts the ticked preview texts; a paused run keeps Resume as the next step; after a clean run See Changes in {n} Files is the next step; approval lines name a button that is on the screen.
 - Check > Overview: the headline always offers its next step; a clean project's step opens Finish; read-only rows are neutral and say to edit by hand; rows with only doubtful texts offer Show Doubtful Texts; a failed check has Check Again; while a question is open only its answer is blue.
@@ -145,6 +147,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
 - A translation with a stray `**` is now refused as broken also when the English has bold of its own (`**Bold** text` answered `**Fetter** Text **`).
 - A brand name the English writes joined and the translation writes spaced (`DuckDuckGo`, `Duck Duck Go`) is no longer flagged as a doubled word.
+- Review has a Language filter: Overview's Review Waiting Texts on a language row opens Review on that language alone, and the counts, the list and every button cover only the chosen language.
+- Review keeps the keyboard focus: a step's Show link keeps it when the headline is redrawn, a closed question gives it back to the button that asked, and opening the page a second time no longer draws two blue buttons.
 
 ### Updated
 
@@ -251,6 +255,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Backup folder names refuse a trailing line break, and the project view lists only real, non-empty file-name spellings.
 - New Undo commands: `issues undo <folder> N --event ID` (history-based; issues.v1 `event_id`), `models locale-undo ID` (journal `locale_undo.json`, 20 entries), `bad_translations --undo ID --project P` (purge journal under the cache's `bad_translations_undo/`, bad-translations.v1 `undo_id`).
 - Whole-file undo runs for `projconf change --op add-resources` (new, newline-separated, all or nothing), the issue fix-all apply (project files plus the tool's settings copy), `plural_forms --apply` (`backup_run`) and `catalog_check --init-baseline` (`action.backup_run`, new `--backup-root`); `set --remove` now answers `--json` with its backup run.
+- The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
 
 ---
 
