@@ -314,7 +314,7 @@ def _catalog_locales(root: Path) -> frozenset[str]:
     set is what the project ships, independent of any list in its code.
     Empty when no catalog set is detected (HTML TM, data-only projects).
     """
-    found = detect.kept(detect.detect(root))
+    found = detect.kept(files.detected(root))
     tags = (tag.lower().replace("_", "-") for item in found for tag in item.locales)
     return frozenset(tag for tag in tags if tag != "en" and not tag.startswith("en-"))
 

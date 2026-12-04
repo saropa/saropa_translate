@@ -1,6 +1,6 @@
 """The faster project check gives exactly the results of the original code paths.
 
-Why these tests: the project check (``health``) was made faster in three
+Why these tests: the project check (``health``) was made faster in several
 places, and each must change nothing in what it reports:
 
 * the span parser finds each pattern's next match with one search instead of
@@ -8,7 +8,12 @@ places, and each must change nothing in what it reports:
 * the unused-text scan scans the code once for resources with equal scan
   options instead of once per resource (``health.unused._source_scan``);
 * the settings check builds each ``code_files`` list once per session, and
-  ``_check_pattern`` runs its pattern before the comment test.
+  ``_check_pattern`` runs its pattern before the comment test;
+* the Dart scan lexes each file once, noting the places that could be reads
+  through a derived accessor and deciding them at the end
+  (``keyscan.dart.DerivedReads``), and globs the sources once;
+* the settings walk takes each entry's kind from the folder listing, and one
+  session detects the catalog sets once (``configcheck.files``).
 
 Each test runs the new path and a reference that restores the original
 behavior (by patching the shortcut away) on the same input, and compares
@@ -33,7 +38,10 @@ from unittest import mock  # noqa: E402
 from hub import configcheck  # noqa: E402
 from hub.configcheck import files, rules_locales  # noqa: E402
 from hub.health import unused  # noqa: E402
+from hub.keyscan import _lex, _scanner, dart  # noqa: E402
 from hub.keyscan import scan as _scan  # noqa: E402
+from hub.keyscan.model import KeyUse  # noqa: E402
+from hub.project_config import detect  # noqa: E402
 from hub.spans import parser  # noqa: E402
 from hub.spans.icu import SpanParseError  # noqa: E402
 from hub.spans.profiles import PROFILES  # noqa: E402
@@ -228,6 +236,131 @@ class SettingsCheckEqualTests(unittest.TestCase):
         # The fixture means something: the zh mapping on a code line is reported, the comment is not.
         self.assertIn("lib/locales.dart:2", [evidence for _r, _s, evidence, _d in new[0]])
         self.assertNotIn("lib/locales.dart:1", [evidence for _r, _s, evidence, _d in new[0]])
+
+
+def _original_derived_uses(path, code, types, names):
+    """``keyscan.dart.derived_uses`` as it was, run with the final names (the reference)."""
+    uses = []
+    for i, tok in enumerate(code):
+        if tok.text == "(" and tok.kind == _lex.PUNCT:
+            end = dart._paren_object_end(code, i, types, names)
+            member = dart._member_after(code, end) if end >= 0 else None
+            if member is not None:
+                uses.append(KeyUse(member[0], path, member[1], inferred=True))
+            continue
+        if tok.kind != _lex.IDENT:
+            continue
+        end = dart._type_accessor_end(code, i, types)
+        if end < 0 and tok.text in names:
+            end = i + 1
+            if end < len(code) and code[end].text == "(":
+                end = dart._skip_parens(code, end)
+        if end < 0:
+            continue
+        member = dart._member_after(code, end)
+        if member is not None:
+            uses.append(KeyUse(member[0], path, member[1], inferred=True))
+    return uses
+
+
+# One line per shape of read, and of near-read, the noted-places pass must decide as the original did.
+DERIVED_DART = """
+String a() => AppLocalizations.of(context)!.alpha;
+String b() => AppLocalizationsEn().bravo + S.current.charlie + S.of(c)?.delta;
+String c() => l.echo + l!.foxtrot + l?.golf + boardL10n(ctx).hotel + boardL10n(wrap(of(ctx)))!.india;
+String d() => (l ?? AppLocalizationsEn()).juliett + (widget.l).kilo + (context.words!).lima;
+String e() => (a ?? l ?? boardL10n(f(1, 'x)'))).mike + (loc.AppLocalizations.of(c) ?? l).november;
+String f() => (l.title).oscar + (l + w).papa + (other).quebec + other(l).romeo + (S.current).sierra;
+String g() => Theme.of(context).textTheme + foo(bar).baz + [l].tango + (l)(1).uniform;
+String h() => AppLocalizations.delegate + S.x.victor + AppLocalizations.of.whiskey;
+String i() => '${l.xray} and $l.not ${(l ?? S.current).yankee}';
+String j() => list.map((x) => x.name).zulu + open(l.alpha2;
+// l.commented
+"""
+
+
+class SingleLexTests(unittest.TestCase):
+    """One lex per Dart file gives the reads of the two-pass scan."""
+
+    def test_derived_reads_equal_original(self):
+        """For several sets of accessor names, the noted-then-decided reads equal the direct ones."""
+        code = _scanner.without_comments(_lex.tokenize(DERIVED_DART, _lex.DART))
+        types = frozenset({"AppLocalizations", "AppLocalizationsEn", "S"})
+        seen = 0
+        for names in (set(), {"l"}, {"boardL10n"}, {"l", "boardL10n", "words", "w", "a", "other", "widget", "x"}):
+            reads = dart.DerivedReads(types)
+            noted = reads.note(code)
+            new = reads.uses("a.dart", noted, reads.decide(names))
+            self.assertEqual(new, _original_derived_uses("a.dart", code, types, names), names)
+            seen = max(seen, len(new))
+        # The fixture means something: the widest names find many reads of both kinds.
+        self.assertGreater(seen, 15)
+
+    def test_scan_lexes_each_file_once_and_names_cross_files(self):
+        """A name declared in a later file still counts in an earlier one, with one lex per file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "lib").mkdir()
+            (root / "lib" / "a.dart").write_text(
+                "String t() => words.hello + (words ?? S.current).bye + tr('lookup');\n", encoding="utf-8")
+            (root / "lib" / "z.dart").write_text("AppLocalizations words = make();\n", encoding="utf-8")
+            (root / "lib" / "app_localizations.dart").write_text("class AppWords {}\n", encoding="utf-8")
+            with mock.patch.object(_scanner, "tokens_of", side_effect=_scanner.tokens_of) as lexed:
+                found = dart.scan(root, _scanner.ScanOptions(functions=("tr",)))
+        self.assertEqual(sorted(call.args[0].path for call in lexed.call_args_list), ["lib/a.dart", "lib/z.dart"])
+        # Order per file: configured reads, derived reads, lookup calls (the "where used" order).
+        self.assertEqual([(u.key, u.file, u.inferred) for u in found.uses],
+                         [("hello", "lib/a.dart", True), ("bye", "lib/a.dart", True), ("lookup", "lib/a.dart", False)])
+        self.assertEqual(found.files, 2)
+
+
+def _original_walk(root):
+    """``configcheck.files._walk_disk`` as it was: a Path listing and two disk questions per entry."""
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        for child in sorted(current.iterdir(), key=lambda p: p.name, reverse=True):
+            if child.is_symlink():
+                continue
+            if child.is_dir():
+                if not files._skipped_dir(child.name):
+                    stack.append(child)
+                continue
+            if not files.is_protected(child.name):
+                yield child
+
+
+class SharedWalkTests(unittest.TestCase):
+    """The cheaper walk lists the same files; one session detects the catalog sets once."""
+
+    def test_walk_equals_original(self):
+        """Same paths in the same order, with skipped folders, protected names and nesting."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _project(root)
+            for rel in ("node_modules/x.js", "out-test/y.js", "a/b/c/Z.py", "a/b/.env", "a/B.txt", ".github/w.yml"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("x", encoding="utf-8")
+            new = list(files.walk(root))
+            self.assertEqual(new, list(_original_walk(root)))
+            self.assertEqual(list(files.walk(root, frozenset({".py"}))), [root / "a" / "b" / "c" / "Z.py"])
+
+    def test_one_detection_per_session(self):
+        """Two requests in a session walk once and give what an unshared detection gives."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _project(root)
+            plain = detect.detect(root)
+            with mock.patch.object(detect, "detect", side_effect=detect.detect) as walked:
+                with files.session():
+                    first, second = files.detected(root), files.detected(root)
+                self.assertEqual(walked.call_count, 1)
+                # Outside a session nothing is kept: the disk is read as it is now.
+                files.detected(root)
+                self.assertEqual(walked.call_count, 2)
+        self.assertEqual(first, plain)
+        self.assertEqual(second, plain)
+        self.assertTrue(plain)
 
 
 if __name__ == "__main__":

@@ -120,12 +120,8 @@ def _excluded(rel: str, patterns: Sequence[str]) -> bool:
     return False
 
 
-def source_files(root: Path, globs: Sequence[str], exclude: Sequence[str]) -> list[SourceFile]:
-    """Files under *root* matching *globs* minus *exclude*, read as UTF-8, sorted by path.
-
-    An unreadable or undecodable file stops the scan (:class:`KeyScanError`):
-    skipping it would report its keys as unused.
-    """
+def source_paths(root: Path, globs: Sequence[str]) -> list[str]:
+    """Relative paths of the files under *root* matching *globs*, sorted; nothing excluded or read."""
     found: set[str] = set()
     for pattern in globs:
         try:
@@ -136,8 +132,21 @@ def source_files(root: Path, globs: Sequence[str], exclude: Sequence[str]) -> li
             # Folders can match a glob; only files hold code.
             if path.is_file():
                 found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def source_files(root: Path, globs: Sequence[str], exclude: Sequence[str],
+                 paths: Sequence[str] | None = None) -> list[SourceFile]:
+    """Files under *root* matching *globs* minus *exclude*, read as UTF-8, sorted by path.
+
+    *paths*, when given, is :func:`source_paths` of the same globs, so a
+    caller that needs the unfiltered list too does not glob the tree twice.
+
+    An unreadable or undecodable file stops the scan (:class:`KeyScanError`):
+    skipping it would report its keys as unused.
+    """
     out = []
-    for rel in sorted(found):
+    for rel in source_paths(root, globs) if paths is None else paths:
         # Excluded after globbing so an explicit source glob can still be narrowed.
         if _excluded(rel, exclude):
             continue
