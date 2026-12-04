@@ -242,7 +242,10 @@
     const status = g.state === "installed" ? t("finish.guard.on") : g.state === "absent" ? t("finish.guard.off") : t("finish.guard.unknown_body");
     return card(t("finish.guard.title"), [
       el("p", {}, [el("span", { text: status }), " ", el("span", { class: "kit-muted", text: t("finish.guard.body") })]),
-      g.refused.map(function (r) { return noteLine("attention", r.reason); }),
+      // Fix (duplicate warning): the "changes not allowed" refusal drew its own warning line right above the approval
+      // line, which says the same with its Allow Changes fix. The approval line alone carries that fact now.
+      g.refused.filter(function (r) { return !(approve && /\.not_approved$/.test(r.reason_key)); })
+        .map(function (r) { return noteLine("attention", r.reason); }),
       approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
         onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
       g.approvalNote ? noteLine("attention", g.approvalNote.text || t("finish.guard.failed")) : null]

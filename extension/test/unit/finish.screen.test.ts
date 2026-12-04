@@ -136,6 +136,8 @@ describe("finish screen", () => {
   it("a commit check refused for approval offers Allow Changes inline with its one-click token", () => {
     const refused = [{ reason_key: "guard.refused.not_approved", reason: "Writing into this project is not approved yet." }];
     const d = show(view({ guard: { ...(view().guard as object), refused, preview: null, approvalSwitch: { allowed: false, token: "t1" } } }));
+    // One warning for one fact: the approval line with its fix, not the refusal sentence above it as well.
+    assert.ok(!d.screen.textContent.includes("not approved yet"));
     d.buttons("Allow Changes")[0].click();
     assert.deepEqual(d.last(), { type: "confirm", tab: "finish", confirmId: "t1" });
   });

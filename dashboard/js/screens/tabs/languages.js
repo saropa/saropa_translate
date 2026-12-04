@@ -96,9 +96,14 @@
     const count = state.languages.length;
     const name = (state.project && state.project.name) || t("languages.project_unknown");
     // The one primary of the tab: Translate while texts wait; with no language the list's Add is primary.
+    // Fix: while an inline question is open (the online services switch, a removal) its bar holds the tab's
+    // one primary, so Translate steps down to secondary; before, the page showed two blue buttons at once.
+    const asking = Boolean(state.confirm);
+    const label = tp("languages.translate", state.missing, { count: kit.number(state.missing) });
+    const open = function () { ctx.op("openTranslate"); };
     const go = count && state.missing > 0
-      ? kit.primary(tp("languages.translate", state.missing, { count: kit.number(state.missing) }),
-        function () { ctx.op("openTranslate"); }, { icon: "globe" }) : null;
+      ? (asking ? kit.button({ label: label, kind: "secondary", icon: "globe", onClick: open })
+        : kit.primary(label, open, { icon: "globe" })) : null;
     return el("div", { class: "kit-card lang-headline" }, [
       el("h2", { class: "kit-headline-title" }, [el("span", { text: tp("languages.headline", count, { project: name, count: kit.number(count) }) })]),
       go ? el("div", { class: "kit-actions" }, go) : null
@@ -151,7 +156,8 @@
     const p = parts();
     const rows = state.languages;
     // With no language yet, Add is the next step and the tab's one primary (the headline has none then).
-    const add = state.config ? p.addLanguage(state, ctx, rows.length === 0) : null;
+    // Not while an inline question is open: its bar's action is the primary then (one blue button per tab).
+    const add = state.config ? p.addLanguage(state, ctx, rows.length === 0 && !state.confirm) : null;
     return card(t("languages.list.title"), rows.length ? null : "attention", [
       rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
         : el("p", { text: t("languages.list.none") }),
