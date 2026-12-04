@@ -128,6 +128,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - "After review, commit the translation files" now also follows writes from Check > Problems and Check > Overview (safe fixes and their Undo included), and commits only the files of the languages the tool wrote; a write that ends while a commit is under way is committed next instead of being dropped.
 - Translate in the background when the PC is idle no longer reads "starting" forever when the background helper never answers: after one minute Setup > Settings says so and offers Restart Background Helper.
 - Translate in the background when the PC is idle is now a user setting only, so a workspace value can no longer make two windows queue and cancel the same idle jobs.
+- Stop now ends the whole action where one click starts more than one run: no translation or regional run starts after Stop on the steps before it, no write follows a stopped check or preview, and adding a preset of steps after translation says which steps were not added.
 
 ### Updated
 
