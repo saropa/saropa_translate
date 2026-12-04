@@ -113,6 +113,7 @@ _SHARED_DIR = Path(__file__).resolve().parent.parent
 # scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
 if str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
+from hub import causes  # noqa: E402 - path set just above; standard library only
 from hub.locale_tags import TARGET_LOCALES  # noqa: E402 - path set just above
 from hub.models import model_pick  # noqa: E402 - path set just above
 
@@ -1075,6 +1076,48 @@ def _owner_go_given() -> bool:
     return target_paths.owner_go_given()
 
 
+# How much of `ollama pull`'s error output is kept to read its refusal (the progress bars before it are dropped).
+_PULL_TAIL_BYTES = 8192
+
+
+def _pull_keeping_tail(argv: list[str]) -> tuple[int, str]:
+    """Run `ollama pull` with its progress passed through to stderr; return its exit code and the end of stderr.
+
+    The person still sees the progress as before (each chunk is written on at once); the kept tail is
+    only read for Ollama's own error line, so a refusal can be worded with its fix.
+    """
+    proc = subprocess.Popen(argv, stderr=subprocess.PIPE)  # noqa: S603 - argv is the ollama program and a tag
+    tail = b""
+    assert proc.stderr is not None  # noqa: S101 - stderr=PIPE above always gives a stream
+    # read1 returns what is there, so a progress bar redrawn with \r is passed on without waiting for a newline.
+    try:
+        for chunk in iter(lambda: proc.stderr.read1(4096), b""):
+            try:
+                sys.stderr.buffer.write(chunk)
+                sys.stderr.flush()
+            except (AttributeError, OSError, ValueError):
+                # A replaced or closed stderr (tests, a reader that went away) never stops the download.
+                pass
+            tail = (tail + chunk)[-_PULL_TAIL_BYTES:]
+        return proc.wait(), tail.decode("utf-8", errors="replace")
+    except BaseException:
+        # An interrupt must not leave the download running on its own (subprocess.run, used before, killed it).
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        proc.stderr.close()
+
+
+def _version_refusal_line(text: str) -> str | None:
+    """Ollama's own line saying it is too old for the model, from `ollama pull` output; None when absent."""
+    # Progress redraws use \r, so both separators split lines; the last matching line is the error.
+    lines = [line.strip() for line in re.split(r"[\r\n]+", text or "") if line.strip()]
+    # The registry's multi-line 412 answer matches on its "manifest: 412" line and on its sentence line alike.
+    found = [line for line in lines if causes.is_version_refusal(line)]
+    return causes.one_line(found[-1].removeprefix("Error:").strip()) if found else None
+
+
 def _ensure_ready() -> tuple[bool, str]:
     # saropa_translate: this starts `ollama serve` and may `ollama pull`.
     # Neither may happen without the owner's explicit go-ahead for the run.
@@ -1160,13 +1203,22 @@ def _ensure_ready() -> tuple[bool, str]:
             f"— pulling ({_model_pull_size()}, one-time)...\n"
         )
         try:
-            result = subprocess.run(
-                [ollama, "pull", _model_tag()], check=False  # noqa: S603
-            )
+            returncode, tail = _pull_keeping_tail([ollama, "pull", _model_tag()])
         except Exception as exc:  # noqa: BLE001
             return False, f"`ollama pull {_model_tag()}` failed: {exc}"
-        if result.returncode != 0:
-            return False, f"`ollama pull {_model_tag()}` exited {result.returncode}"
+        if returncode != 0:
+            # Fix: an Ollama too old for the model only showed "`ollama pull X` exited 1" (its own words
+            # scrolled by in the progress output). The refusal is now named, with the update as its fix,
+            # and sent as the ollama_too_old cause so the run's card says the same as the Engines page.
+            refusal = _version_refusal_line(tail)
+            if refusal:
+                causes.report("ollama_too_old", detail=refusal, model=_model_tag())
+                return False, (
+                    f"Ollama is too old for {_model_tag()} ({refusal}). Update Ollama "
+                    "(Setup > Engine > Update Ollama, or translate.py engines ollama "
+                    "update), then run again"
+                )
+            return False, f"`ollama pull {_model_tag()}` exited {returncode}"
         if not _has_model():
             return False, f"Pull completed but {_model_tag()} not found in tags"
 

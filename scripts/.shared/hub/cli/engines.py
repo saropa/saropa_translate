@@ -499,9 +499,46 @@ def _pull(args, root: Path) -> int:
         return _common.USAGE
     except (OllamaError, OllamaUnavailable, Stalled) as exc:
         eventlog.write("engines.pull.failed", {"tag": args.tag, "error": str(exc)})
+        # Fix: an older Ollama's refusal of a newer model reached the page as "download failed: <Ollama's words>"
+        # with no fix. Either wording Ollama uses for it now gets the update-Ollama sentence instead.
+        if actions.is_version_refusal(str(exc)):
+            # _stopped's error line also sends the ollama_too_old cause (causes.classify names it), which lets the
+            # page put the newer-Ollama lookup and Update Ollama in the error's own card.
+            _stopped(args, t("engines.pull.ollama_refused", tag=args.tag, error=str(exc)), code="ollama_too_old")
+            # A person at the console gets the lookup here; the page runs its own, with progress in the card.
+            if args.format == "text":
+                _ollama_update_hint()
+            return _common.FAILED
         _failure(args, exc, t("engines.pull.failed", tag=args.tag, error=str(exc)))
         return _common.FAILED
     return _common.OK
+
+
+def _ollama_update_hint() -> None:
+    """After Ollama refused a download as too old: look up the newest Ollama and print what to type next.
+
+    Read only: one GET of Ollama's latest-release page and the local server's version. Nothing is
+    installed or downloaded here; the line names the update command (or the download page) instead.
+    """
+    _say(t("engines.pull.looking_for_update"))
+    local = upgrade.read_ollama(_read_client, installed=upgrade.ollama_installed(_which))
+    newest = online.latest_ollama(local.version, _fetch, online.TIMEOUT_S)
+    cmds = commands.ollama_commands(_platform(), _which)
+    update_line = (cmds.get(commands.STEP_UPDATE) or {}).get("line")
+    installed = newest.get("installed") or "?"
+    if newest.get("update_available") is True:
+        # A newer release is out: the command when this PC has one, else the download page.
+        if update_line:
+            _say(t("engines.pull.update_ready", latest=newest["latest"], installed=installed, command=update_line))
+        else:
+            _say(t("engines.pull.update_manual", latest=newest["latest"], installed=installed, url=cmds["download_url"]))
+    elif newest.get("update_available") is False:
+        # Already the newest release: only a test release can be newer, which no command here installs.
+        _say(t("engines.pull.update_none", latest=newest["latest"], installed=installed, url=cmds["download_url"]))
+    else:
+        # No answer, or a version that cannot be compared: the download page is the way that always works.
+        _say(t("engines.pull.update_unknown", error=newest.get("error") or t("engines.pull.update_unknown_reason"),
+               url=cmds["download_url"]))
 
 
 # ---- trial -------------------------------------------------------------------------------

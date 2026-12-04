@@ -149,6 +149,14 @@ current." An offline result is never cached. Builds are listed only when Ollama 
 {"schema": "engines-pull.v1", "event": "done", "tag": "...", "total_bytes": 6600000000, "started_at": "...", "finished_at": "..."}
 ```
 
+Ollama's refusal of a model too new for it (`model requires ollama version X or newer`, or the registry's 412
+`requires a newer version of Ollama`; matched loosely by `hub.causes.is_version_refusal`): exit 1, last line
+`{"summary": "...", "code": "ollama_too_old"}` saying to update Ollama, and the cause line `ollama_too_old` on stderr.
+With `--format text` the command then looks up Ollama's newest release (one GitHub request; nothing is installed)
+and prints the update command, the download page when this PC has no update command or no newer release is out, or
+that the lookup got no answer. With `--format jsonl` it does not go online: the page runs `engines online --refresh`
+itself, with progress in the refused download's card, and offers Update Ollama there.
+
 Not enough disk: exit 2 before any download. Stop = end the process; Ollama keeps the parts and the next `pull`
 resumes. No time estimates are produced.
 

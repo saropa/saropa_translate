@@ -41,6 +41,8 @@ UNKNOWN = "unknown"
 CODES: tuple[str, ...] = (
     # Ollama and models.
     "ollama_not_installed", "ollama_not_running", "ollama_no_answer", "ollama_timeout", "ollama_server_error", "ollama_error",
+    # Ollama refused a model that needs a newer Ollama (is_version_refusal below); updating Ollama clears it.
+    "ollama_too_old",
     "out_of_memory", "vram", "vram_unknown", "not_pulled", "not_resident", "load_failed", "no_model",
     # Permission to run or to write.
     "owner_go_missing", "agent_session", "changes_not_allowed", "project_not_registered", "project_protected",
@@ -96,6 +98,27 @@ _FILE = re.compile(r"((?:[A-Za-z]:[\\/])?[\w.@\-\\/]+\.(?:arb|json|jsonl|yaml|ym
 _LINE = re.compile(r"\bline (\d+)")
 # Windows error numbers for a full disk (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL).
 _WIN_DISK_FULL = (112, 39)
+
+# Ollama's refusals of a model that needs a newer server. Checked against Ollama's source on 2026-12-04:
+# server/images.go checkPullRequires says "model requires ollama version X or newer (current version is vY)";
+# the registry (closed source) answers the manifest request with HTTP 412 and "The model you are attempting
+# to pull requires a newer version of Ollama". Matched loosely on purpose, so a reworded release still counts:
+# "requires" near "newer/later/more recent version of Ollama", "requires Ollama (version) <number>",
+# "Ollama <number> or newer/later/higher", or "manifest: 412" (the registry's version gate). The 412 must
+# follow "manifest:" directly, so another error that merely holds the number (a port, a byte count) is not it.
+# Kept here (standard library only) so the cause classifier and every caller share one matcher.
+_VERSION_REFUSAL = re.compile(
+    r"requires\s+(?:a\s+)?(?:newer|later|more\s+recent)\s+version\s+of\s+ollama"
+    r"|requires\s+ollama\s+(?:version\s+)?v?\d"
+    r"|ollama\s+(?:version\s+)?v?\d[\w.\-]*\s+or\s+(?:newer|later|higher)"
+    r"|manifest:\s*412\b",
+    re.IGNORECASE,
+)
+
+
+def is_version_refusal(text: str | None) -> bool:
+    """True when an Ollama error says the server is too old for the model (any wording above)."""
+    return bool(_VERSION_REFUSAL.search(text or ""))
 
 
 @dataclass(frozen=True)
@@ -156,6 +179,10 @@ def _ollama(exc: BaseException) -> str:
         if getattr(exc, "timeout", False):
             return "ollama_timeout"
         return "ollama_not_running" if ollama_installed() else "ollama_not_installed"
+    # A server too old for the model: its fix is an Ollama update, not a restart or another model, so it is
+    # named before the generic error codes below (an in-stream refusal arrives as HTTP 500).
+    if is_version_refusal(str(exc)):
+        return "ollama_too_old"
     if "memory" in str(exc).lower():
         return "out_of_memory"
     return "ollama_server_error" if getattr(exc, "status", 0) >= 500 else "ollama_error"

@@ -365,6 +365,15 @@ class Ws10BindingTests(unittest.TestCase):
         with self.assertRaises(OllamaError):
             live.OllamaPull("cli", environ=self.CLEAN, transport=send).pull("x:1b")
 
+    def test_ollama_refusing_as_too_old_is_worded_with_the_fix(self):
+        """Ollama's own too-old refusal (HTTP 500 on a non-streamed pull) becomes the update sentence."""
+        from hub.setup.items import FixRefused
+        send, _calls = self.transport({"/api/pull": (500, {"error": "model requires ollama version 0.40.21 or newer "
+                                                                    "(current version is v0.40.16)"})})
+        with self.assertRaises(FixRefused) as caught:
+            live.OllamaPull("cli", environ=self.CLEAN, transport=send).pull("x:1b")
+        self.assertEqual(caught.exception.reason, "setup.fix.ollama_refused")
+
     def test_probe(self):
         """Up, down, not Ollama (unknown), and an agent variable does not hide the status."""
         from hub.engines.ollama import OllamaUnavailable

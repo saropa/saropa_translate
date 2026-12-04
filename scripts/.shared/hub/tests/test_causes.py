@@ -76,6 +76,35 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(causes.classify(ollama.OllamaError(500, "boom")).code, "ollama_server_error")
         self.assertEqual(causes.classify(ollama.OllamaError(400, "bad")).code, "ollama_error")
 
+    def test_ollama_too_old_is_named_before_other_server_errors(self):
+        """Ollama's refusal of a newer model (in-stream, so HTTP 500) is ollama_too_old, with its own words kept."""
+        words = "pull qwen4:35b-a3b: model requires ollama version 0.40.21 or newer (current version is v0.40.16)"
+        found = causes.classify(ollama.OllamaError(500, words))
+        self.assertEqual(found.code, "ollama_too_old")
+        self.assertIn("0.40.21", found.facts["detail"])
+
+    def test_version_refusal_matches_reworded_releases(self):
+        """Both known wordings and plausible rewordings match; other errors (memory, missing tags) do not."""
+        refusals = (
+            # server/images.go checkPullRequires, as checked on 2026-12-04.
+            "model requires ollama version 0.40.21 or newer (current version is v0.40.16)",
+            # The registry's 412 answer, as the CLI prints it (several lines).
+            "Error: pull model manifest: 412: \n\nThe model you are attempting to pull requires a newer version of "
+            "Ollama that may be in pre-release.\n\nPlease see https://github.com/ollama/ollama/releases for more details.",
+            # The 412 line alone, with its sentence cut off.
+            "pull model manifest: 412",
+            # Rewordings a later release might use.
+            "this model requires Ollama v0.41.0 or later",
+            "requires a more recent version of Ollama",
+            "Ollama 0.41 or higher is required for this model",
+        )
+        for text in refusals:
+            self.assertTrue(causes.is_version_refusal(text), text)
+        for text in ("model requires more system memory (12 GiB) than is available",
+                     "pull model manifest: file does not exist", "pull model manifest: 404",
+                     'pull model manifest: Get "https://registry.ollama.ai/v2/": read tcp 10.0.0.2:412: reset', "", None):
+            self.assertFalse(causes.is_version_refusal(text), text)
+
     def test_refused_load_keeps_its_numbers(self):
         """A refusal keeps the model and the byte counts."""
         found = causes.classify(ollama.NotEnoughVram(MODEL, 10, 4, "card"))

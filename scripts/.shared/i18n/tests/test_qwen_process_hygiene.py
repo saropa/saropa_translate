@@ -22,6 +22,7 @@ checked "some kill happened" would have passed against the broken code.
 
 from __future__ import annotations
 
+import io
 import os
 import signal
 import sys
@@ -602,6 +603,50 @@ class RestartNeedsOwnerGoTests(unittest.TestCase):
             self.assertFalse(qe.restart_ollama(log=lambda _m: None))
         which.assert_not_called()
         popen.assert_not_called()
+
+
+# Ollama's refusal of a model too new for it, as `ollama pull` prints it after its progress line.
+_REFUSAL_OUTPUT = ("pulling manifest ⠋ \rpulling manifest \r\n"
+                   "Error: model requires ollama version 0.40.21 or newer (current version is v0.40.16)\n")
+
+
+class AutoPullTooOldTests(unittest.TestCase):
+    """The old pipeline's automatic pull names an Ollama too old for the model, with the update as its fix."""
+
+    def test_refusal_line_is_found_after_progress_redraws(self) -> None:
+        # Progress redraws with \r; the error line is Ollama's own words without its "Error:" lead.
+        self.assertEqual(qe._version_refusal_line(_REFUSAL_OUTPUT),
+                         "model requires ollama version 0.40.21 or newer (current version is v0.40.16)")
+        # The registry's 412 answer over several lines counts too; any other failure does not.
+        self.assertTrue(qe._version_refusal_line("Error: pull model manifest: 412: \n\nThe model you are attempting "
+                                                 "to pull requires a newer version of Ollama.\n"))
+        self.assertIsNone(qe._version_refusal_line("Error: pull model manifest: file does not exist\n"))
+
+    def test_pull_output_is_passed_on_and_its_end_kept(self) -> None:
+        # A stand-in child (this Python, no Ollama): writes the refusal to stderr and exits 1, as `ollama pull` does.
+        script = f"import sys; sys.stderr.write({_REFUSAL_OUTPUT!r}); sys.exit(1)"
+        code, tail = qe._pull_keeping_tail([sys.executable, "-c", script])
+        self.assertEqual(code, 1)
+        self.assertIn("requires ollama version 0.40.21", tail)
+
+    def test_ensure_ready_says_to_update_and_sends_the_cause(self) -> None:
+        # Server up, model missing, pull refused: no spawn, and the reason names the update, not "exited 1".
+        fake_model = ("qwen4:35b-a3b", "qwen4_local", "37 GB", "stubbed for test")
+        err = io.StringIO()
+        with mock.patch.object(qe.shutil, "which", return_value="ollama"), \
+                mock.patch.object(qe, "_get_qwen_model", return_value=fake_model), \
+                mock.patch.object(qe, "preflight_orphan_check", return_value=(True, "clean")), \
+                mock.patch.object(qe, "_endpoint_up", return_value=True), \
+                mock.patch.object(qe, "_has_model", return_value=False), \
+                mock.patch.object(qe, "_owner_go_given", return_value=True), \
+                mock.patch.object(qe, "_pull_keeping_tail", return_value=(1, _REFUSAL_OUTPUT)), \
+                mock.patch.dict(os.environ, {"SAROPA_PROGRESS": "json"}), \
+                mock.patch.object(sys, "stderr", err):
+            ok, detail = qe._ensure_ready()
+        self.assertFalse(ok)
+        for words in ("Ollama is too old for qwen4:35b-a3b", "0.40.21", "Update Ollama", "engines ollama update"):
+            self.assertIn(words, detail)
+        self.assertIn('saropa-cause: {"v":1,"code":"ollama_too_old"', err.getvalue())
 
 
 if __name__ == "__main__":

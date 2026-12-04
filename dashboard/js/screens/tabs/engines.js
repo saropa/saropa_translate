@@ -255,7 +255,8 @@
       step && node.outdated ? null : detailLine(ctx, node),
       staleLine(ctx, view, node)
     // main also hangs the inline-slot placeholder under the ollama and models cards; keep it with dedup's detail line.
-    ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models" ? [refused, slot(node.id)] : []);
+    ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models"
+      ? [refused, node.id === "models" ? tooOldIn(ctx, view, "models", confirming(view, "models"), node.level === "attention" || node.level === "problem") : null, slot(node.id)] : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
@@ -384,6 +385,36 @@
     ]);
   }
 
+  /**
+   * A download Ollama refused as too old, in the card it was clicked in: the refusal, then what the newer-Ollama
+   * lookup (run by itself after the refusal) found, with its fix: Update Ollama, the download page, or Look Again
+   * (style guide 7.11). While the lookup runs, the run bar in this card's slot shows its progress, so no sentence
+   * here repeats it. Drawn as a plain group inside the card, never a box of its own (one container, one signal).
+   */
+  function tooOldBlock(ctx, view, b, asking, marked) {
+    const title = ctx.t("engines.too_old.title", { version: b.version });
+    const fixes = [];
+    // Update Ollama runs the same command as the Ollama step's own Update button, which is the tab's one primary
+    // (headline) once the status has read the lookup; drawn here as a secondary button so the tab keeps one primary.
+    if (b.update) { fixes.push(actionButton(ctx, view, b.update)); }
+    if (b.url) { fixes.push(pageLink(ctx, "engines.action.get_ollama", b.url)); }
+    if (b.again) { fixes.push(actionButton(ctx, view, b.again)); }
+    return el("div", { class: "engines-baseline engines-too-old", role: "group", "aria-label": title }, [
+      // Inside a card already framed as a warning, a second warning icon would nest markers (one per status).
+      el("p", { class: "engines-baseline-title" }, [marked ? null : kit.icon("warning"), el("span", { text: title })]),
+      // Ollama's own words (with the versions), as the cause words them.
+      el("p", { class: "kit-muted", text: b.line }),
+      b.help ? el("p", { role: "status", text: ctx.t(b.help, b.params || {}) }) : null,
+      // While this card's question is open the question takes the buttons' place (in the slot below).
+      asking || !fixes.length ? null : el("div", { class: "kit-actions" }, fixes)
+    ]);
+  }
+
+  /** The too-old block when it belongs to the card *anchor*, else null. */
+  function tooOldIn(ctx, view, anchor, asking, marked) {
+    return view.tooOld && view.tooOld.anchor === anchor ? tooOldBlock(ctx, view, view.tooOld, asking, marked) : null;
+  }
+
   /** The upgrade card: current and suggested side by side, measured numbers, one step, Not Now (plan 8). */
   function upgradeCard(ctx, view, card, asking) {
     const pair = el("div", { class: "engines-upgrade-pair" }, [
@@ -416,6 +447,7 @@
       facts,
       card.command ? commandBox(ctx, card.command) : null,
       view.baseline && view.baseline.anchor === "upgrade" ? baselineBlock(ctx, view, view.baseline) : null,
+      tooOldIn(ctx, view, "upgrade", asking),
       // While the card's confirmation is open the question takes the buttons' place (in the slot below).
       asking ? null : el("div", { class: "kit-actions" }, [
         actionButton(ctx, view, card.step),
@@ -1483,7 +1515,7 @@
           { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked } : null, function () {
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
         const steps = stepNodes(view);
         return [flowHead(ctx, view),
           // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
@@ -1496,7 +1528,7 @@
       const flowLevel = chainLevel(view);
       const flowWarn = view.flow.length && view.status !== "failed" && (flowLevel === "problem" || flowLevel === "attention");
       kit.statusFrame(part("flow"), flowWarn ? flowLevel : null);
-      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, baseline: view.baseline } : null,
+      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, baseline: view.baseline, tooOld: view.tooOld } : null,
         function (d) { return upgradeCard(ctx, view, d.card, asked === "upgrade"); });
       // One click applies Make Default (no confirm bar): this notice in the step's own area is the
       // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
@@ -1506,8 +1538,10 @@
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows), with the comparison-model offer when the table's Try failed.
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { baseline: view.baseline, asked: asked }, function () {
-        return [slot("table"), view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
+      redraw("tableTop", { baseline: view.baseline, asked: asked, tooOld: view.tooOld }, function () {
+        // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
+        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table"),
+          view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
       // group's header is hidden by the stylesheet, since the section's header says the same title.
@@ -1600,6 +1634,8 @@
       // A question or a trial's missing model inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
       if (view.baseline && view.baseline.anchor === "table") { sections.models.open(); }
+      // A table row's refused download opens the closed Models section, so its fix is in view.
+      if (view.tooOld && view.tooOld.anchor === "table") { sections.models.open(); }
       // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
       if (view.showFolders && view.showFolders !== shownFolders) {
         shownFolders = view.showFolders;
