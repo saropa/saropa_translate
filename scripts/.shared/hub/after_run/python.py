@@ -163,8 +163,9 @@ def _candidates(which: Callable[[str], str | None], roots: Iterable[Path]) -> li
             found.append(hit)
     for root in roots:
         found.append(str(root / exe))
-        # A drive root (C:\) holds every program folder of the PC: only "Python..." folders count there, never a
-        # bare number, so a folder such as C:\1Password is not started to ask its version.
+        # A drive root holds every program folder of the PC: only "Python..." folders count there, never a
+        # bare number, so a folder such as 1Password at the root is not started to ask its version.
+        # (Written without a drive path: this file ships in the .vsix, whose check refuses drive paths.)
         is_drive_root = Path(root).parent == Path(root)
         try:
             children = sorted(os.listdir(root))

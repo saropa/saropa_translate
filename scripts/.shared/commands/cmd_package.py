@@ -61,6 +61,10 @@ TOOL = EXTENSION / "tool"
 # engine trial and the benchmark read relative to the tool root.
 TOOL_FOLDERS = ("scripts", "dashboard")
 TOOL_DATA = ("bench/sets/round1.jsonl",)
+# License notices of third-party files inside the tool folders. Their names have no shipped
+# suffix, so the suffix rule alone left them out; the flag pictures' MIT license asks that its
+# notice go with every copy of them.
+TOOL_NOTICES = ("dashboard/flags/LICENSE",)
 # The test set records where each string came from as a full path on the machine that
 # built it. The bundled copy keeps only the part below the source folder ("<project>/...").
 # Its file hash therefore differs from the checkout's; the strings and checks do not.
@@ -75,14 +79,25 @@ TOOL_HIDDEN = ".shared"
 # in bundled tool files only. Any other drive path still refuses the package.
 # Written lowercase with forward slashes, the form the check compares in.
 TOOL_PATH_EXAMPLES = (
-    "c:/windows/system32",
+    # Fix: the fallback when SystemRoot is unset (after_run/runner.py) is the bare Windows
+    # folder, which "c:/windows/system32" did not cover; the one entry covers both.
+    "c:/windows",
     "d:/tmp",
-    "d:/tools/python/",
+    # Fix: written without the slash so the bare folder in a docstring (after_run/python.py)
+    # passes too; the boundary rule below still refuses a longer name such as "python314".
+    "d:/tools/python",
+    # The fixed install folders the Python scan looks in (after_run/python.py, Saropa Workspace's
+    # list), and the PythonNNN placeholder its docstring names for the versioned ones.
+    "c:/python",
+    "d:/python",
+    "c:/pythonnnn",
     "d:/src/saropa_translate/scripts/",
     "d:/path/",
     "d:/data/",
     "d:/my run",
     "d:/x",
+    # A comment's example of a drive-relative join (write/backup.py), like "d:/x" above.
+    "c:/x",
 )
 
 # Everything a .vsix may hold (names inside the zip). An allowlist, so a new
@@ -90,7 +105,9 @@ TOOL_PATH_EXAMPLES = (
 ALLOWED = (
     r"extension\.vsixmanifest",
     r"\[Content_Types\]\.xml",
-    r"extension/(package\.json|package\.nls\.json|readme\.md|changelog\.md|LICENSE\.txt)",
+    # Fix: package.nls.<language>.json (the translated manifest text) was not allowed, so a
+    # package holding package.nls.fr.json would have been refused.
+    r"extension/(package\.json|package\.nls(\.[A-Za-z-]+)?\.json|readme\.md|changelog\.md|LICENSE\.txt)",
     r"extension/l10n/bundle\.l10n(\.[A-Za-z-]+)?\.json",
     # The extension icon and activity-bar glyph; the app SVG source stays out.
     r"extension/media/(icon\.png|saropa-translate-activitybar\.svg)",
@@ -99,7 +116,8 @@ ALLOWED = (
     # The top level and the screen rebuild's folders; without them every package was refused.
     # Fix: "siblings" was missing here and in .vscodeignore, so 0.2.1 shipped suiteHost.js
     # without the ./siblings/capture module it requires and the extension did not activate.
-    r"extension/out/src/((screens|checks|services|siblings)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
+    # Fix (0.5.0): "git" (Translate > Finish and the automatic commit) was missing on both lists too.
+    r"extension/out/src/((screens|checks|services|siblings|git)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
     # The one runtime dependency: the icon font the screens use, and its license.
     r"extension/node_modules/@vscode/codicons/(dist/codicon\.(css|ttf)|LICENSE)",
 )
@@ -139,7 +157,8 @@ DROPPED_ENV = ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_TARGET", "SAROPA_I
 
 def shippable(relative: str) -> bool:
     """True when a repo-relative path (forward slashes) belongs in the bundled tool."""
-    if relative in TOOL_DATA:
+    # Named files outside the suffix rule: the benchmark set and third-party notices.
+    if relative in TOOL_DATA or relative in TOOL_NOTICES:
         return True
     parts = relative.split("/")
     # Only files inside the two tool folders; ".." would escape them.

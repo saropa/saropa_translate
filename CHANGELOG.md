@@ -266,6 +266,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Whole-file undo runs for `projconf change --op add-resources` (new, newline-separated, all or nothing), the issue fix-all apply (project files plus the tool's settings copy), `plural_forms --apply` (`backup_run`) and `catalog_check --init-baseline` (`action.backup_run`, new `--backup-root`); `set --remove` now answers `--json` with its backup run.
 - `keyscan remove --json` prints one result document with `backup_run`, and its run backup is recorded as a whole-file run, so `restore --run ID --apply` puts the language files back byte for byte; `engines blobs` adds `--unignore PATH` and `--undo-use USED PREVIOUS`, and `--use` answers with `previous` and `changed`.
 - The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
+- The .vsix now ships the compiled `out/src/git` folder (Finish and the automatic commit), `package.nls.fr.json` and the flag pictures' MIT notice, and the package check accepts the Windows and Python install folders the bundled tool names while the contacts source path in `garble.py` is written as a project name, so the 0.5.0 package step no longer stops.
 
 ---
 

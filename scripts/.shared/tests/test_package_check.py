@@ -93,6 +93,26 @@ class CheckVsixTests(unittest.TestCase):
             self.assertIn(f"!out/src/{folder.name}/**/*.js", lines, folder.name)
             self.assertEqual(self._problems({f"extension/out/src/{folder.name}/x.js": ""}), [], folder.name)
 
+    def test_translated_manifest_text_ships(self):
+        """Fix: package.nls.fr.json was on neither list, so the French manifest text never shipped."""
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!package.nls.*.json", lines)
+        # Every translated manifest file in the extension passes the built-file check.
+        for path in sorted(cmd_package.EXTENSION.glob("package.nls.*.json")):
+            self.assertEqual(self._problems({"extension/" + path.name: ""}), [], path.name)
+        # A name that is not a language file is still refused.
+        self.assertEqual(len(self._problems({"extension/package.nls.json.bak": ""})), 1)
+
+    def test_third_party_notices_ship_with_the_tool(self):
+        """Fix: the flag pictures shipped without their MIT notice, a name the suffix rule never took."""
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        for name in cmd_package.TOOL_NOTICES:
+            self.assertTrue(cmd_package.shippable(name), name)
+            self.assertIn(f"!tool/{name}", lines)
+            self.assertTrue((cmd_package.REPO / name).is_file(), name)
+        # Only the named notice: another suffix-less file in the same folder stays out.
+        self.assertFalse(cmd_package.shippable("dashboard/flags/NOTES"))
+
     def test_bundled_tool_files_pass(self):
         """Tool code, catalogs, pages and the benchmark set ship."""
         self.assertEqual(self._problems({
