@@ -40,6 +40,7 @@ from hub.project_config._io import (
 from hub.l10n import t
 
 from . import catalog, fields, keys_bridge, models_bridge, overrides, paths, registry
+from .lock import writing
 
 SCHEMA = "settings.v1"
 SHARED_FILE_SCHEMA = "settings-shared.v1"
@@ -347,9 +348,11 @@ def apply_change(request: Mapping, root=None, *, actor: str = "cli",
     # Keys never pass through settings (C13, owner ruling R26).
     if parts[0] == _KEYS_HEAD or (len(parts) > 1 and parts[1] == _KEYS_HEAD):
         return ChangeResult(REFUSED, scope, path, ["API keys change only through the key store (C13)"])
-    if scope == SHARED_SCOPE:
-        return _apply_shared(base, parts, value, reason, actor, _now(now))
-    return _apply_project(base, scope[len(PROJECT_SCOPE_PREFIX):], parts, value, reason, actor, _now(now))
+    # One writer at a time from the read to the write, or a change made in between would be lost.
+    with writing(base):
+        if scope == SHARED_SCOPE:
+            return _apply_shared(base, parts, value, reason, actor, _now(now))
+        return _apply_project(base, scope[len(PROJECT_SCOPE_PREFIX):], parts, value, reason, actor, _now(now))
 
 
 def _apply_shared(base, parts: list[str], value: object, reason: str, actor: str,

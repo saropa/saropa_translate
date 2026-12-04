@@ -24,6 +24,7 @@ overnight run happens only for a job the owner queued with the
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 
@@ -105,7 +106,8 @@ def check(value: object, where: str = "daemon") -> list[str]:
             elif key == "require_ac":
                 if not isinstance(number, bool):
                     problems.append(f"{where}.auto_pause.require_ac: must be true or false")
-            elif not (_number(number) and number >= 0):
+            # NaN fails ">= 0"; infinity passes it, switches the rule off and is not valid JSON.
+            elif not (_number(number) and 0 <= number < math.inf):
                 problems.append(f"{where}.auto_pause.{key}: must be a number of 0 or more")
     alerts = value.get("alerts", {})
     if not isinstance(alerts, Mapping):

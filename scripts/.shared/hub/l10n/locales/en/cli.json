@@ -110,6 +110,7 @@
   "cli.settings.set.help": "Change one setting.",
   "cli.settings.history.help": "Print the history of settings changes as JSON.",
   "cli.settings.pause_preset.help": "Set the nine \"Pause when the PC is busy\" thresholds of one preset at once.",
+  "cli.settings.busy": "Another change to the tool's settings is still being saved. Nothing was changed. Try again.",
   "cli.settings.opt.pause_preset": "sooner (yield to your own work earlier), recommended, or later (keep running under more load).",
   "cli.settings.opt.scope": "shared, or project:<name>.",
   "cli.settings.opt.path": "Setting path, for example shared.languages or settings.locales.",

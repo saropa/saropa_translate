@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -51,12 +52,29 @@ def read_object(path: Path, *, label: str) -> dict | None:
     return data
 
 
+# Waits between replace attempts: the background helper reads settings every few seconds, and each read is brief.
+_REPLACE_WAITS = (0.02, 0.05, 0.1, 0.2, 0.4)
+
+
+def _replace(source: str, target: Path) -> None:
+    """``os.replace``, tried again while a reader holds *target* open (Windows refuses meanwhile)."""
+    for wait in _REPLACE_WAITS:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    # The last try lets a lasting refusal (read-only file, no right) reach the caller.
+    os.replace(source, target)
+
+
 def write_json_atomic(path: Path, data: object) -> None:
     """Write *data* as JSON to *path* through a temp file and ``os.replace``.
 
     A crash leaves either the old file or the new one, never half of one.
-    LOCAL-VERIFY: ``os.replace`` over a file another process holds open
-    fails on Windows; the error is raised to the caller, never swallowed.
+    ``os.replace`` over a file another process is reading fails on Windows
+    for as long as the read lasts, so it is tried a few times; a lasting
+    refusal is raised to the caller, never swallowed.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
@@ -66,7 +84,7 @@ def write_json_atomic(path: Path, data: object) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         # Remove the temp file on any failure so no stray files accumulate.
         Path(tmp).unlink(missing_ok=True)

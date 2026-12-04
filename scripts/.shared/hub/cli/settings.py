@@ -28,7 +28,7 @@ import sys
 from daemon import admission
 from hub import settings as _settings
 from hub.l10n import t
-from hub.settings import allowlist
+from hub.settings import allowlist, lock
 
 from . import _common
 
@@ -128,14 +128,16 @@ def run(args) -> int:
         # Read (and so used up) first: the click signal must never outlive this one command.
         clicked = _common.click_confirmed()
         if args.action == "pause-preset":
-            request = _pause_request(root, args)
-            # The same catalog gate as set: every row under the parent must be changeable.
-            verdict = allowlist.check(request["scope"], request["path"], request["value"])
-            for problem in verdict.problems:
-                _common.err(problem)
-            if verdict.problems:
-                return _common.FAILED
-            result = _settings.apply_change(request, root, actor=ACTOR)
+            # The preset lays its nine values over the saved block: read and write under one lock.
+            with lock.writing(root):
+                request = _pause_request(root, args)
+                # The same catalog gate as set: every row under the parent must be changeable.
+                verdict = allowlist.check(request["scope"], request["path"], request["value"])
+                for problem in verdict.problems:
+                    _common.err(problem)
+                if verdict.problems:
+                    return _common.FAILED
+                result = _settings.apply_change(request, root, actor=ACTOR)
             return _outcome(result)
         value = _value(args.value)
         # Plan step 3: only what the catalog allows; refused before any file is read or written.
@@ -150,6 +152,10 @@ def run(args) -> int:
                                          "reason": args.reason}, root, actor=ACTOR)
     except _settings.SettingsError as exc:
         _common.err(t("cli.settings.damaged", detail=str(exc)))
+        return _common.FAILED
+    except lock.HubBusy as exc:
+        # Another change held the lock for the whole wait; nothing was written.
+        _common.err(str(exc))
         return _common.FAILED
     return _outcome(result)
 
