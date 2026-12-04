@@ -47,6 +47,16 @@ describe("failure causes: words and fixes", () => {
     assert.equal(causeText(t, cause, "engines").action, undefined);
   });
 
+  it("Ollama too old for a model keeps Ollama's own words and says to update", () => {
+    const cause: Cause = { code: "ollama_too_old", facts: { detail: "model requires ollama version 0.40.21 or newer (current version is v0.40.16)" } };
+    const text = causeText(t, cause, "translate");
+    assert.equal(text.line, "Ollama is too old for this model: model requires ollama version 0.40.21 or newer (current version is v0.40.16).");
+    assert.equal(text.fix, "Update Ollama, then download again.");
+    assert.equal(text.action?.tab, "engines");
+    // On the Engine tab the refused download's own card does the lookup and offers Update Ollama, so no button here.
+    assert.equal(causeText(t, cause, "engines").action, undefined);
+  });
+
   it("a file that does not exist gets no button, and its path is never sent", () => {
     const where = { t, project: { folder: path.join(REPO, "extension") }, ref: () => "token" };
     const bad = (file: string) => causeCard(where, { code: "file_unreadable", facts: { file, detail: "x" } })!;

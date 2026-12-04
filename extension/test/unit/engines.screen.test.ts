@@ -27,7 +27,8 @@ function strings(): Record<string, string> {
 }
 
 /** The view model of a fixture state, as the extension sends it. */
-function stateOf(name: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+function stateOf(name: string, extra: Record<string, unknown> = {},
+  edit?: (checks: Map<CheckKind, CheckResult>) => void): Record<string, unknown> {
   const checks = new Map<CheckKind, CheckResult>();
   const dir = path.join(ENGINES, name, "checks");
   for (const file of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
@@ -35,6 +36,8 @@ function stateOf(name: string, extra: Record<string, unknown> = {}): Record<stri
     const doc = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
     checks.set(kind, doc && typeof doc.ok === "boolean" && doc.kind ? doc : { kind, at: new Date(NOW).toISOString(), ok: true, data: doc, lastGood: null });
   }
+  // A test may change the fixture's check data first (a model row the fixture lacks).
+  edit?.(checks);
   // ref stands in for the extension's log token, so the failed state can draw Open Log.
   const ctx = { t, dev: false, memory: {}, check: (kind: CheckKind) => checks.get(kind) || null, ref: (file: string) => `ref:${file}` } as unknown as TabContext;
   return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
@@ -463,6 +466,93 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.ok(block.textContent.includes("ollama pull qwen3:8b"));
     block.findAll((el) => el.tagName === "button" && el.textContent === "Download")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "download", args: { tag: "qwen3:8b" } });
+  });
+
+  it("the Qwen4 row on an 8 GB card is listed as too big, with its estimate, no Download and Get License Text", () => {
+    // The row as the status builder makes it for qwen4:35b-a3b (registry entry of 2026-12-04) on the fixture's 8 GB card.
+    const addQwen4 = (checks: Map<CheckKind, CheckResult>) => {
+      const cli = (checks.get("engines")!.data as { cli: { models: Record<string, unknown>[] } }).cli;
+      const base = cli.models.find((m) => m.tag === "qwen3.6:27b")!;
+      cli.models.push({ ...base, tag: "qwen4:35b-a3b", model_id: "qwen4", name: "Qwen4", family: "qwen4", version: "Qwen 4-35B-A3B",
+        download_bytes: 37000000000, download_text: "37.0 GB", vram_need_gb: 43.0, vram_source: "estimate",
+        commands: { pull: { line: "ollama pull qwen4:35b-a3b", run: ["engines", "pull", "qwen4:35b-a3b", "--format", "jsonl"] },
+          remove: { line: "ollama rm qwen4:35b-a3b", run: ["engines", "remove", "qwen4:35b-a3b", "--format", "json"] } },
+        license: { name: "Apache-2.0", source_url: "https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/LICENSE", verification: "verified" } });
+    };
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state: stateOf("download", {}, addQwen4), version: 1 });
+    assert.deepEqual(l.win.warnings, []);
+    const row = byClass(l.screen, "engines-model").find((r) => r.textContent.includes("Qwen 4-35B-A3B"))!;
+    assert.ok(row, "the Qwen4 row is drawn");
+    // Too big is said with the estimate; the row offers no download a card this size cannot use.
+    assert.ok(row.textContent.includes("43"), row.textContent);
+    assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")).length, 0);
+    // Its group is the closed "Too big for this card" one.
+    const group = byClass(l.screen, "kit-group").find((g) => g.textContent.includes("Too big for this card") && g.textContent.includes("Qwen 4-35B-A3B"));
+    assert.ok(group, "listed under Too big for this card");
+    // Get License Text is in the row's menu, aimed at the plain license file.
+    const view = stateOf("download", {}, addQwen4) as { models: { tag: string; role: string; actions: { op: string }[] }[] };
+    const q = view.models.find((m) => m.tag === "qwen4:35b-a3b")!;
+    assert.equal(q.role, "too_big");
+    assert.deepEqual(q.actions.map((a) => a.op), ["license"]);
+  });
+
+  // Ollama refused a download as too old: the refused download's own card says so and holds the fix.
+  const tooOld = (anchor: string, extra: Record<string, unknown>) => ({ anchor, tag: "qwen3.5:9b", version: "Qwen 3.5, 9B",
+    line: "Ollama is too old for this model: model requires ollama version 0.40.21 or newer.", state: "update",
+    help: null, params: { version: "Qwen 3.5, 9B" }, update: null, url: null, again: null, ...extra });
+
+  it("a download refused as too old offers Update Ollama in the upgrade card it was clicked in", () => {
+    const update = { op: "ollama", args: { step: "update", card: "upgrade" }, label: "engines.action.update_ollama", params: { latest: "0.40.21" }, gate: "download" };
+    const l = showing("download", { tooOld: tooOld("upgrade", { help: "engines.too_old.update", params: { version: "Qwen 3.5, 9B", latest: "0.40.21" }, update }) });
+    const card = byClass(l.screen, "engines-upgrade")[0];
+    const block = byClass(card, "engines-too-old")[0];
+    assert.ok(block.textContent.includes("Qwen 3.5, 9B was not downloaded"), block.textContent);
+    // Ollama's own words once, then the lookup's result with its fix (style guide 7.11).
+    assert.ok(block.textContent.includes("requires ollama version 0.40.21"));
+    assert.ok(block.textContent.includes("Ollama 0.40.21 is out. Update it, then download Qwen 3.5, 9B again."));
+    // The block sits above the card's run slot, so the Update question and its run bar open under it.
+    assert.equal(byClass(card, "run-slot").length, 1);
+    const button = block.findAll((el) => el.tagName === "button" && el.textContent.includes("Update Ollama to 0.40.21"))[0];
+    button.click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "ollama", args: { step: "update", card: "upgrade" } });
+    // No second primary button anywhere on the tab, and no box inside the card (one container, one signal).
+    assert.ok(primaries(l.screen).length <= 1);
+    assert.equal(byClass(block, "kit-card").length, 0);
+  });
+
+  it("with no button that can help, the card says what to do and where; no answer offers Look Again", () => {
+    const manual = showing("not-installed", { tooOld: tooOld("table", { state: "manual", help: "engines.too_old.manual",
+      params: { version: "Qwen 3.5, 9B", latest: "0.40.21" }, url: "https://ollama.com/download" }) });
+    const block = byClass(manual.screen, "engines-too-old")[0];
+    assert.ok(block.textContent.includes("this PC has no command that updates it"), block.textContent);
+    assert.equal(block.findAll((el) => el.tagName === "a" && el.getAttribute("href") === "https://ollama.com/download").length, 1);
+    // A table row's refusal opens the closed Models section, so its fix is in view.
+    assert.ok(isOpen(manual, "models"));
+    const failed = showing("not-installed", { tooOld: tooOld("table", { state: "failed", help: "engines.too_old.failed",
+      again: { op: "tooOldLook", args: { card: "table" }, label: "engines.action.look_again", gate: "online" } }) });
+    const again = byClass(failed.screen, "engines-too-old")[0].findAll((el) => el.tagName === "button" && el.textContent.includes("Look Again"))[0];
+    again.click();
+    assert.deepEqual(failed.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "tooOldLook", args: { card: "table" } });
+  });
+
+  it("inside a Model step already framed as a warning, the block adds no second marker", () => {
+    // The Model step as it is when its model is missing: a framed problem.
+    const flow = (stateOf("download").flow as { id: string }[]).map((n) => (n.id === "models" ? { ...n, level: "problem" } : n));
+    const l = showing("download", { flow, tooOld: tooOld("models", { state: "current", help: "engines.too_old.current",
+      url: "https://ollama.com/download" }) });
+    const block = byClass(l.screen, "engines-too-old")[0];
+    assert.equal(byClass(block, "codicon-warning").length, 0);
+    // The upgrade card's frame is neutral, so there the block carries the one warning marker.
+    const offer = showing("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
+    assert.equal(byClass(byClass(offer.screen, "engines-too-old")[0], "codicon-warning").length, 1);
+  });
+
+  it("while the lookup runs the card says the fix in words; its progress is the run bar in the slot", () => {
+    const l = showing("download", { tooOld: tooOld("upgrade", { state: "checking", help: "engines.too_old.checking" }) });
+    const block = byClass(l.screen, "engines-too-old")[0];
+    assert.equal(block.findAll((el) => el.tagName === "button").length, 0);
+    assert.ok(block.textContent.includes("Update Ollama, then download Qwen 3.5, 9B again."), block.textContent);
   });
 });
 

@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from hub import causes
 from hub.engines import base as eb
 from hub.engines import eventlog
 from hub.spans import DEFAULT_DNT, SpanParseError, parse
@@ -45,6 +46,15 @@ PULL_SCHEMA = "engines-pull.v1"
 
 class DiskTooSmall(RuntimeError):
     """Free disk space is below the download size; nothing was downloaded."""
+
+
+def is_version_refusal(text: str | None) -> bool:
+    """True when an Ollama error says the server is too old for the model.
+
+    The matcher lives in ``hub.causes`` (one place, standard library only), so the engine pull, the
+    Setup download, the old pipeline's automatic pull and the cause classifier all agree on the wording.
+    """
+    return causes.is_version_refusal(text)
 
 
 # ---- download ----------------------------------------------------------------------------

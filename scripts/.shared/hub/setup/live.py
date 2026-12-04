@@ -218,8 +218,24 @@ class OllamaPull:
         self.transport = transport
 
     def pull(self, tag: str) -> None:
-        """Download *tag*; raises NoGoAhead, OllamaError or OllamaUnavailable on failure."""
-        _client(self.surface, self.environ, self.transport).pull(tag)
+        """Download *tag*; raises NoGoAhead, OllamaError or OllamaUnavailable on failure.
+
+        Raises ``FixRefused`` (a plain sentence with the fix) instead when Ollama refuses the
+        pull because it is too old for the model, as the Engines page's Download words it.
+        """
+        from hub.engines import actions  # noqa: PLC0415 - the shared refusal matcher, loaded on use
+        from hub.engines.ollama import OllamaError  # noqa: PLC0415
+
+        from .items import FixRefused  # noqa: PLC0415
+
+        client = _client(self.surface, self.environ, self.transport)
+        try:
+            client.pull(tag)
+        except OllamaError as exc:
+            # Fix: an older Ollama's refusal showed as "failed (OllamaError)" with no fix; it now says to update.
+            if actions.is_version_refusal(str(exc)):
+                raise FixRefused("setup.fix.ollama_refused", {"tag": tag, "error": str(exc)}) from exc
+            raise
 
 
 def ollama_probe(*, transport=None) -> Callable[[], bool | None]:

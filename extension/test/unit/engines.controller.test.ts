@@ -971,3 +971,149 @@ describe("engines: the sign-in switch", () => {
     assert.ok(c.requested.filter((k) => k === "engines").length >= 2);
   });
 });
+
+// Ollama refused a download as too old (cause ollama_too_old): the newer-Ollama lookup runs by itself, and the
+// refused download's own card offers Update Ollama or says what to do instead (owner-approved feature).
+describe("a download Ollama refuses as too old", () => {
+  const TAG = "qwen3.5:9b";
+  const REFUSED: Partial<RunOutcome> = { ok: false, code: 1, summary: "refused",
+    cause: { code: "ollama_too_old", line: "Ollama is too old for this model: model requires ollama version 0.40.21 or newer.",
+      fix: "Update Ollama, then download again." } };
+
+  /** A confirmed download in the upgrade card whose runs answer in turn: the refused pull, then the lookup. */
+  function refusedDownload(lookup: Partial<RunOutcome>) {
+    const c = context("download", { clicked: true, data: { kind: "download", tag: TAG, update: false } });
+    const answers = [REFUSED, lookup];
+    c.ctx.run = async (request) => {
+      c.runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...answers.shift() };
+    };
+    (c.ctx as { anchor?: string | null }).anchor = "upgrade";
+    return c;
+  }
+
+  /** The online document the lookup prints (engines-online.v1), with Ollama's release as given. */
+  const online = (release: Record<string, unknown> | null, offline = false) => ({ schema: "engines-online.v1", checked_at: AT,
+    from_cache: false, offline, builds: [], watch: [], ollama_release: release });
+
+  it("looks up the newest Ollama at once, with progress, and offers Update Ollama in the same card", async () => {
+    const c = refusedDownload({ json: online({ latest: "0.40.21", installed: "0.40.16", update_available: true, error: null }) });
+    await controller.confirm!("c1", c.ctx);
+    // The pull, then the read-only lookup: no install, no second download, no go-ahead on the lookup.
+    assert.deepEqual(c.runs.map((r) => r.args), [["engines", "pull", TAG, "--format", "jsonl"], REFRESH_ARGS]);
+    assert.equal(c.runs[1].ownerGo, undefined);
+    assert.equal(c.runs[1].label, "Looking for a newer Ollama");
+    // The bar steps aside when the lookup ends; the card's sentence says the result once.
+    assert.equal(c.runs[1].resultInTab, true);
+    assert.ok(c.requested.includes("engines"));
+    const tooOld = (controller.state(c.ctx) as EnginesView).tooOld!;
+    assert.equal(tooOld.anchor, "upgrade");
+    assert.equal(tooOld.state, "update");
+    assert.match(tooOld.line, /0\.40\.21/);
+    assert.equal(tooOld.help, "engines.too_old.update");
+    assert.deepEqual(tooOld.update, { op: "ollama", args: { step: "update", card: "upgrade" }, label: "engines.action.update_ollama",
+      params: { latest: "0.40.21" }, gate: "download" });
+    // Its click asks the existing inline question, in this card (not on the Ollama step).
+    assert.equal(controller.anchor!("ollama", tooOld.update!.args, c.ctx), "upgrade");
+    const ask = context("download");
+    await controller.handle("ollama", tooOld.update!.args, ask.ctx);
+    assert.equal(ask.asked.length, 1);
+    assert.deepEqual(ask.asked[0].data, { kind: "ollama", step: "update" });
+  });
+
+  it("says what to do when the lookup gets no answer, finds no newer release, or this PC cannot update by button", async () => {
+    const cases: [Partial<RunOutcome>, string, boolean][] = [
+      [{ ok: false, code: 1, json: null }, "engines.too_old.failed", false],
+      [{ json: online(null, true) }, "engines.too_old.failed", false],
+      [{ json: online({ latest: "0.40.16", installed: "0.40.16", update_available: false, error: null }) }, "engines.too_old.current", true],
+    ];
+    for (const [lookup, help, link] of cases) {
+      const c = refusedDownload(lookup);
+      await controller.confirm!("c1", c.ctx);
+      const tooOld = (controller.state(c.ctx) as EnginesView).tooOld!;
+      assert.equal(tooOld.help, help);
+      assert.equal(tooOld.update, null);
+      // Every outcome has its fix: the download page, or Look Again for no answer.
+      assert.equal(tooOld.url !== null, link, help);
+      assert.equal(tooOld.again !== null, !link, help);
+    }
+    // A newer release but no update command here: the download page, never a button that cannot run.
+    const c = refusedDownload({ json: online({ latest: "0.40.21", installed: "0.40.16", update_available: true, error: null }) });
+    const engines = c.checks.get("engines")!.data as EnginesData;
+    engines.cli.ollama_commands!.update = { line: null, argv: null } as unknown as CliCommandLike;
+    await controller.confirm!("c1", c.ctx);
+    const manual = (controller.state(c.ctx) as EnginesView).tooOld!;
+    assert.equal(manual.help, "engines.too_old.manual");
+    assert.equal(manual.update, null);
+    assert.equal(manual.url, "https://ollama.com/download");
+  });
+
+  it("Look Again repeats only the lookup; a forged card name falls back to the Ollama step", async () => {
+    const c = refusedDownload({ ok: false, code: 1, json: null });
+    await controller.confirm!("c1", c.ctx);
+    const again = (controller.state(c.ctx) as EnginesView).tooOld!.again!;
+    assert.equal(controller.anchor!(again.op, again.args, c.ctx), "upgrade");
+    c.ctx.run = async (request) => { c.runs.push(request); return { ok: true, code: 0, reason: "exit", log: null, summary: "done",
+      json: online({ latest: "0.40.21", installed: "0.40.16", update_available: true, error: null }) }; };
+    await controller.handle(again.op, again.args, c.ctx);
+    assert.deepEqual(c.runs[c.runs.length - 1].args, REFRESH_ARGS);
+    assert.equal((controller.state(c.ctx) as EnginesView).tooOld!.state, "update");
+    assert.equal(controller.anchor!("ollama", { step: "update", card: "elsewhere" }, c.ctx), "ollama");
+  });
+
+  it("a late or repeated lookup, an outside update and a missing upgrade card leave no stale or lost block", async () => {
+    // The refusal is cleared while its lookup runs: the late answer does not bring it back.
+    const c = refusedDownload({});
+    const answers = [REFUSED, {}];
+    c.ctx.run = async (request) => {
+      c.runs.push(request);
+      if (c.runs.length === 2) {
+        delete c.ctx.memory["engines.ollamaTooOld"];
+      }
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...answers.shift() };
+    };
+    await controller.confirm!("c1", c.ctx);
+    assert.equal((controller.state(c.ctx) as EnginesView).tooOld, null);
+    const d = refusedDownload({ json: online({ latest: "0.40.21", installed: "0.40.16", update_available: true, error: null }) });
+    await controller.confirm!("c1", d.ctx);
+    // A download refused as busy started nothing, so the earlier refusal and its fix stay.
+    const busy = context("download", { clicked: true, data: { kind: "download", tag: TAG, update: false },
+      outcome: { ok: false, code: null, reason: "busy" } });
+    busy.ctx.memory = d.ctx.memory;
+    await controller.confirm!("c1", busy.ctx);
+    assert.ok((controller.state(busy.ctx) as EnginesView).tooOld);
+    // Look Again while a lookup is still running starts no second one.
+    (d.ctx.memory["engines.ollamaTooOld"] as { state: string }).state = "checking";
+    const before = d.runs.length;
+    await controller.handle("tooOldLook", { card: "upgrade" }, d.ctx);
+    assert.equal(d.runs.length, before);
+    // Not Now takes the upgrade card away: the block moves to the model table, with its button.
+    d.ctx.memory["engines.ollamaTooOld"] = { ...(d.ctx.memory["engines.ollamaTooOld"] as object), state: "update" };
+    const upgrade = (controller.state(d.ctx) as EnginesView).upgrade!;
+    await controller.handle("notNow", { tag: upgrade.suggested.tag }, d.ctx);
+    const moved = (controller.state(d.ctx) as EnginesView).tooOld!;
+    assert.equal(moved.anchor, "table");
+    assert.deepEqual(moved.update!.args, { step: "update", card: "table" });
+    // Ollama was updated outside the tab: the status shows another version, so the refusal is history.
+    (d.checks.get("engines")!.data as EnginesData).cli.ollama.version = "99.0.0";
+    assert.equal((controller.state(d.ctx) as EnginesView).tooOld, null);
+  });
+
+  it("a successful Ollama update or a new download clears the card; other failures never start the lookup", async () => {
+    const c = refusedDownload({ json: online({ latest: "0.40.21", installed: "0.40.16", update_available: true, error: null }) });
+    await controller.confirm!("c1", c.ctx);
+    const update = context("download", { clicked: true, data: { kind: "ollama", step: "update" } });
+    update.ctx.memory = c.ctx.memory;
+    await controller.confirm!("c1", update.ctx);
+    assert.equal((controller.state(update.ctx) as EnginesView).tooOld, null);
+    // Any other failed download is left to its own run bar: no lookup runs.
+    const other = context("download", { clicked: true, data: { kind: "download", tag: TAG, update: false },
+      outcome: { ok: false, code: 1, cause: { code: "ollama_error", line: "x", fix: "y" } } });
+    await controller.confirm!("c1", other.ctx);
+    assert.equal(other.runs.length, 1);
+    assert.equal((controller.state(other.ctx) as EnginesView).tooOld, null);
+  });
+});
+
+/** The shape of a status command entry, loose enough to say "no command on this PC". */
+type CliCommandLike = { line: string | null; argv: string[] | null };

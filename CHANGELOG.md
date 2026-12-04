@@ -108,7 +108,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Internal
 
-- The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
+- The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), points its license link at the plain LICENSE file so Get License Text can fetch it, and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
 - Ollama's "too old for this model" refusal is one shared, loosely worded match (`hub.causes.is_version_refusal`) and a new cause code `ollama_too_old`, with tests for both known wordings, likely rewordings and the Qwen4 row on the Engine screen.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 - Finish's Git work runs the git program VS Code's Git extension uses, without a shell or terminal prompt; tests use temporary repositories and a temporary bare remote only.

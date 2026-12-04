@@ -22,6 +22,7 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 | `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engine |
 | `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engine |
 | `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engine. | Open Engine |
+| `ollama_too_old` | Ollama refused a model that needs a newer Ollama (`causes.is_version_refusal`: "model requires ollama version X or newer", the registry's 412 "requires a newer version of Ollama"); sent by `engines pull` and the old pipeline's automatic pull | Ollama is too old for this model: {detail} | Update Ollama, then download again. On Setup > Engine the error's card looks up the newest Ollama itself and offers Update Ollama there. | Open Engine (none on Setup > Engine) |
 | `out_of_memory` | Server error that names memory | Memory ran out while the model was working. | Close apps that use the graphics card, or choose a smaller model. | Open Engine |
 | `vram` | Load refused: too little free graphics memory | {model} was not loaded: too little free graphics memory. | Free {short} MB or more: close {apps}. | none |
 | `vram_unknown` | Free graphics memory cannot be read | {model} was not loaded: free graphics memory could not be read. | Restart the PC, or reinstall the NVIDIA driver. | none |

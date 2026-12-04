@@ -109,8 +109,18 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("no territory exclusion", hy["license"]["notes"])
 
     def test_nothing_verified_from_statements(self):
-        """No registry entry claims a verified read (none is recorded in the docs)."""
-        self.assertFalse([m["id"] for m in self.models if m["license"]["verification"] == "verified"])
+        """Only an entry whose full license text read is recorded (date, source and hash) claims verified.
+
+        Qwen4's LICENSE file was downloaded and read in full on 2026-12-04; every other entry rests on a
+        statement only.
+        """
+        verified = [m for m in self.models if m["license"]["verification"] == "verified"]
+        self.assertEqual([m["id"] for m in verified], ["qwen4"])
+        lic = verified[0]["license"]
+        # A verified read names its source file, its date and the hash of the text read.
+        self.assertTrue(lic["source_url"].endswith("/raw/main/LICENSE"))
+        self.assertEqual(lic["date_checked"], "2026-12-04")
+        self.assertIn("sha256 50cbab8a", lic["notes"])
 
 
 class RankTests(unittest.TestCase):

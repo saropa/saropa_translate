@@ -117,6 +117,7 @@
   "setup.fix.restart_cannot_quit": "Not applied: {name} could not be ended ({error}). Quit Ollama from its tray icon instead, then start it again.",
   "setup.fix.restart_still_running": "Not applied: Ollama was still running after it was asked to quit. Quit it from its tray icon, then start it again.",
   "setup.fix.applied_log_failed": "Fixed {item_id}, but the fix log could not be written ({error}).",
+  "setup.fix.ollama_refused": "Not applied: Ollama says it is too old for {tag} ({error}). Update Ollama on Setup > Engine (Update Ollama), then try again.",
   "setup.fix.failed": "The fix for {item_id} failed ({error}); nothing else was changed.",
   "setup.fix.log_failed": "The fix log could not be written ({error}); nothing was changed.",
   "setup.fix.no_log": "No logs folder is configured, so no fix is applied (every fix is logged).",

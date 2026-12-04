@@ -20,7 +20,10 @@ Three questions, one request each:
   (one manual proof on an up-to-date model), the hashes are reported but
   ``newer_build`` stays None, so the page offers no Update button on a guess.
 * **Watched tags.** For each ``watch`` name (``qwen4:8b``), 200 means it is
-  out and 404 means not yet; anything else is unknown.
+  out and 404 means not yet; anything else is unknown. Only named tags can be
+  asked: the registry has no tag list (``/v2/library/qwen4/tags/list`` answered
+  404 on 2026-12-04), so a size nobody put in ``watch`` is never reported. The
+  watch list therefore names the likely sizes of a new line as guesses.
 
 * **Latest Ollama.** The newest release of ``ollama/ollama`` on GitHub, compared
   with the running server's version.

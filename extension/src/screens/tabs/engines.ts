@@ -24,7 +24,7 @@
  */
 import { CauseCard, causeCard } from "../../causes";
 import type { Cause } from "../../progressLine";
-import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks/kinds/engines";
+import { EnginesData, CliModelRow, CliCommand, CliOnline, REFRESH_ARGS } from "../../checks/kinds/engines";
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
@@ -246,6 +246,36 @@ export interface TrialBaseline {
   anchor: "upgrade" | "table";
 }
 
+/** The cards a download can be clicked in, so the only ones a "too old" block or its Update click may name. */
+export const DOWNLOAD_CARDS = ["upgrade", "models", "table"] as const;
+export type DownloadCard = typeof DOWNLOAD_CARDS[number];
+
+/**
+ * Ollama refused a download because it is too old for the model (cause ollama_too_old). The card the download
+ * was clicked in says so, and the newest-Ollama lookup that ran by itself afterwards ends in exactly one of:
+ * Update Ollama (with its inline confirmation in this same card), a sentence with the download page (no
+ * command updates Ollama on this PC, or no newer release is out), or a sentence with Look Again (the lookup
+ * got no answer). Style guide 7.11: the warning never stands without its fix.
+ */
+export interface OllamaTooOld {
+  anchor: DownloadCard;
+  tag: string;
+  version: string;
+  /** The refusal as the cause words it ("Ollama is too old for this model: <Ollama's own words>."). */
+  line: string;
+  /** checking: the lookup runs (its progress is the run bar in this card's slot). */
+  state: "checking" | "update" | "manual" | "current" | "failed";
+  /** String key of the sentence after the lookup, or null while it runs. */
+  help: string | null;
+  params: Record<string, string | number>;
+  /** Update Ollama, only when a newer release is out and this PC has the update command. */
+  update: ViewAction | null;
+  /** Ollama's download page, when no button can update it here. */
+  url: string | null;
+  /** Look Again, when the lookup got no answer. */
+  again: ViewAction | null;
+}
+
 /** After a default change: go back, remove the old model, find texts made by the old one. */
 export interface FollowUps {
   goBack: ViewAction | null;
@@ -329,6 +359,8 @@ export interface EnginesView {
   defaultChange: DefaultChange | null;
   /** Counts the requests to show the model folders (another screen's link); the page opens that section once per count. */
   showFolders: number;
+  /** A download Ollama refused as too old, with the newer-Ollama lookup's result, or null (filled by the controller). */
+  tooOld: OllamaTooOld | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -784,7 +816,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, signin: null, defaultChange: null, showFolders: 0,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, signin: null, defaultChange: null, showFolders: 0, tooOld: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -853,6 +885,7 @@ export function buildView(input: ViewInput): EnginesView {
     defaultChange: input.defaultChange || null,
     // Filled by the controller from what it remembers; the builder stays pure.
     showFolders: 0,
+    tooOld: null,
   };
 }
 
@@ -953,6 +986,106 @@ async function recheck(ctx: TabContext): Promise<void> {
   ctx.requestCheck("engines", "re-check");
 }
 
+/** What the tab remembers of a download Ollama refused as too old (TOO_OLD), until a new download or an update. */
+interface TooOldMemory {
+  tag: string;
+  anchor: DownloadCard;
+  line: string;
+  state: OllamaTooOld["state"];
+  latest?: string | null;
+  /** The Ollama version at the refusal; a different one means Ollama was changed since, so the refusal is history. */
+  had: string | null;
+}
+
+/** A card name from the page or a confirmation, kept only when a download can be clicked there (else the table). */
+function downloadCard(value: unknown): DownloadCard {
+  return (DOWNLOAD_CARDS as readonly unknown[]).includes(value) ? value as DownloadCard : "table";
+}
+
+/**
+ * After Ollama refused a download as too old: run the online lookup by itself (version numbers only; nothing
+ * is installed or downloaded), with its progress as the run bar in the refused download's own card. What it
+ * found is remembered for that card: a newer release with an update command here (Update Ollama), a newer
+ * release with no command (the download page), no newer release, or no answer (Look Again).
+ */
+async function lookForNewerOllama(ctx: TabContext, refused: Pick<TooOldMemory, "tag" | "anchor" | "line">): Promise<void> {
+  // The card says "checking" at once, so the click that led here never looks idle.
+  const had = engineData(ctx)?.cli.ollama.version ?? null;
+  const checking: TooOldMemory = { ...refused, had, state: "checking" };
+  ctx.memory[TOO_OLD] = checking;
+  ctx.refresh();
+  // resultInTab and ownFix: the bar steps aside when the lookup ends, and the card's own sentence and button
+  // say the result once.
+  const outcome = await ctx.run({ label: ctx.t("Looking for a newer Ollama"), script: "translate", args: REFRESH_ARGS,
+    log: "onFailure", resultInTab: true, ownFix: true });
+  // Replaced or cleared while the lookup ran (a new download, an Ollama update): a late answer must not
+  // bring the old refusal back.
+  if (ctx.memory[TOO_OLD] !== checking) {
+    ctx.refresh();
+    return;
+  }
+  const doc = outcome.json as CliOnline | null;
+  // Only a real answer counts: a failed run, another document, or an offline lookup is "no answer".
+  const release = outcome.ok && doc?.schema === "engines-online.v1" && !doc.offline ? doc.ollama_release ?? null : null;
+  let state: TooOldMemory["state"] = "failed";
+  if (release?.update_available === true && release.latest) {
+    // The button runs the same command the Ollama step shows; without one here, the download page is the way.
+    state = usable(engineData(ctx)?.cli.ollama_commands?.update) ? "update" : "manual";
+  } else if (release?.update_available === false) {
+    state = "current";
+  }
+  ctx.memory[TOO_OLD] = { ...refused, had, state, latest: release?.latest ?? null } satisfies TooOldMemory;
+  // The status reads the fresh lookup too, so the Ollama step shows "out of date" with the same update.
+  ctx.requestCheck("engines", "ollama too old");
+  ctx.refresh();
+}
+
+/**
+ * The "too old" block of the card the refused download was clicked in, or null when there is none to show.
+ * *hasUpgrade*: whether the upgrade card is drawn now.
+ */
+function tooOldView(ctx: TabContext, hasUpgrade: boolean): OllamaTooOld | null {
+  const m = ctx.memory[TOO_OLD] as TooOldMemory | undefined;
+  if (!m) {
+    return null;
+  }
+  const row = rowOf(ctx, m.tag);
+  // Downloaded meanwhile (by hand, or from another card): the refusal is history, so nothing is shown.
+  if (row?.installed === true) {
+    return null;
+  }
+  // Ollama was updated outside this tab (the download page, a console): the refusal was about the old version.
+  const now = engineData(ctx)?.cli.ollama.version;
+  if (m.had && now && now !== m.had) {
+    return null;
+  }
+  // Fix: an upgrade card that went away (Not Now, a new suggestion state) took the warning and its fix with
+  // it; the block then moves to the model table, which is always there.
+  const anchor: DownloadCard = m.anchor === "upgrade" && !hasUpgrade ? "table" : m.anchor;
+  const version = row?.version || m.tag;
+  const url = engineData(ctx)?.cli.ollama_commands?.download_url || "https://ollama.com/download";
+  const base = { anchor, tag: m.tag, version, line: m.line, state: m.state, help: null, params: { version },
+    update: null, url: null, again: null };
+  const latest = m.latest || "";
+  switch (m.state) {
+    case "update":
+      // The card names itself on the Update click, so its question and its run bar open here, not on the Ollama step.
+      return { ...base, help: "engines.too_old.update", params: { version, latest },
+        update: { op: "ollama", args: { step: "update", card: anchor }, label: "engines.action.update_ollama", params: { latest }, gate: "download" } };
+    case "manual":
+      return { ...base, help: "engines.too_old.manual", params: { version, latest }, url };
+    case "current":
+      return { ...base, help: "engines.too_old.current", url };
+    case "failed":
+      return { ...base, help: "engines.too_old.failed",
+        again: { op: "tooOldLook", args: { card: anchor }, label: "engines.action.look_again", gate: "online" } };
+    default:
+      // checking: the run bar in this card's slot shows the lookup's progress; the sentence already names the fix,
+      // so the warning never stands without one while the button is being looked for (style guide 7.11).
+      return { ...base, help: "engines.too_old.checking" };
+  }
+}
+
 /** Run the clicked action; afterwards the engine check runs again so every row shows the new state. */
 async function runPending(p: Pending, ctx: TabContext): Promise<void> {
   // An install, update or download is followed by the online re-check: one action, so Stop on the first run
@@ -980,6 +1113,8 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
         ownerGo: true, repeat: "never", log: "always" });
       // Re-check runs by itself after an update finishes (owner ruling); an install is seen by the status.
       if (outcome.ok) {
+        // A refused download's "Ollama is too old" no longer holds once Ollama is updated: its card clears.
+        delete ctx.memory[TOO_OLD];
         await recheck(ctx);
       } else {
         ctx.requestCheck("engines", `ollama ${p.step}`);
@@ -987,8 +1122,22 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       return;
     }
     case "download": {
+      // A new download replaces what an earlier refused one said.
+      const earlier = ctx.memory[TOO_OLD];
+      delete ctx.memory[TOO_OLD];
       const outcome = await ctx.run({ label: t("Downloading {version}", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "pull", p.tag, "--format", "jsonl"], ownerGo: true, repeat: "confirm", log: "always" });
+      // Fix: a download refused because another run was under way started nothing, yet had already cleared
+      // the earlier refusal and its fix; it is put back.
+      if (outcome.reason === "busy" && earlier) {
+        ctx.memory[TOO_OLD] = earlier;
+      }
+      // Ollama refused the model as too old for it: look up the newest Ollama at once (read-only), so the
+      // card that showed the refusal also offers Update Ollama, or says what to do instead (owner-approved).
+      if (!outcome.ok && outcome.cause?.code === "ollama_too_old") {
+        await lookForNewerOllama(ctx, { tag: p.tag, anchor: downloadCard(ctx.anchor), line: `${outcome.cause.line}` });
+        return;
+      }
       // An update of a newer build is checked online again at once; a first download needs only the status.
       if (outcome.ok && p.update) {
         await recheck(ctx);
@@ -1243,6 +1392,8 @@ export const NLLB_HIDDEN_SETTING = "nllbHidden";
 const LICENSES = "engines.licenses";
 /** The memory key of the comparison model a failed trial lacked. */
 const BASELINE = "engines.baseline";
+/** The memory key of a download Ollama refused as too old, and what the newer-Ollama lookup found. */
+const TOO_OLD = "engines.ollamaTooOld";
 /** The memory key of the last one-click Make Default (its notice and Undo). */
 const DEFAULT_CHANGE = "engines.defaultChange";
 
@@ -1333,6 +1484,8 @@ export const controller: TabController = {
     view.signin = signinCard(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
+    // A download Ollama refused as too old: its card says so with the lookup's result and its fix.
+    view.tooOld = tooOldView(ctx, !!view.upgrade);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1370,7 +1523,12 @@ export const controller: TabController = {
     const current = view.models.find((m) => m.role === "current")?.tag.toLowerCase() || null;
     switch (op) {
       case "ollama":
-        return "ollama";
+        // Update Ollama drawn in a refused download's card names that card, so its question and run bar open
+        // there; any other Ollama step (and any card name a download cannot have) belongs to the Ollama step.
+        return (DOWNLOAD_CARDS as readonly unknown[]).includes(str(args, "card")) ? downloadCard(str(args, "card")) : "ollama";
+      case "tooOldLook":
+        // Look Again sits in the refused download's card; its lookup reports there.
+        return downloadCard(str(args, "card"));
       case "programAsk":
       case "programRecover":
       case "programChoose":
@@ -1469,6 +1627,18 @@ export const controller: TabController = {
     if (op === "nllbHide" || op === "nllbShow") {
       await ctx.updateSetting?.(NLLB_HIDDEN_SETTING, op === "nllbHide" ? true : undefined);
       ctx.refresh();
+      return;
+    }
+    // Look Again in a refused download's card: the same read-only lookup, for the remembered refusal only.
+    if (op === "tooOldLook") {
+      const m = ctx.memory[TOO_OLD] as TooOldMemory | undefined;
+      // A second click while the first lookup still runs would be refused as busy and read as "no answer".
+      if (m && m.state !== "checking") {
+        await lookForNewerOllama(ctx, { tag: m.tag, anchor: m.anchor, line: m.line });
+      } else {
+        // Already looking, or nothing remembered (a reload cleared it): the redraw is the click's visible outcome.
+        ctx.refresh();
+      }
       return;
     }
     // Re-check and Look Online Now: a click that goes online for version numbers only.

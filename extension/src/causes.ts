@@ -178,6 +178,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "ollama_error":
       return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
         then(t("Check the model on Setup > Engine.")), engines());
+    case "ollama_too_old":
+      // Ollama refused a model that needs a newer Ollama (hub causes.is_version_refusal). Ollama's own words
+      // carry the versions, so they are kept. On Setup > Engine the error's card looks up the newest Ollama by
+      // itself and offers Update Ollama there, so no button here would only reopen the tab it is on.
+      return made(withDetail(t("Ollama is too old for this model."), t("Ollama is too old for this model: {detail}", { detail })),
+        t("Update Ollama, then download again."), engines());
     case "out_of_memory":
       return made(t("Memory ran out while the model was working."),
         then(t("Close apps that use the graphics card, or choose a smaller model.")), engines());

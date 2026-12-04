@@ -12,6 +12,7 @@ client tests do.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from daemon import schema  # noqa: E402
+from hub import causes as causes_mod  # noqa: E402
 from hub.cli import engines as engines_cli  # noqa: E402
 from hub.engines import actions, eventlog, online, upgrade  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
@@ -126,6 +128,26 @@ class RegistryTests(unittest.TestCase):
         row = {r["tag"]: r for r in status()["models"]}[tag]
         self.assertEqual((row["too_big"], row["offer"], row["vram_source"]), (True, "none", "estimate"))
         self.assertEqual(row["version"], "Qwen 4-35B-A3B")
+        # Get License Text refuses a web page, so the link must be the plain license file.
+        lic = model_registry.find_model(MODELS, "qwen4")["license"]
+        self.assertTrue(lic["source_url"].endswith("/raw/main/LICENSE"), lic["source_url"])
+
+    def test_qwen4_is_offered_only_as_a_download_where_it_fits(self):
+        """A card with room gets it as the suggested download; the default stays until a person changes it."""
+        s = status(card_gb=48.0, installed=("qwen3:8b",))
+        rep = s["default"]["replacement"]
+        self.assertEqual((rep["tag"], rep["offer"], rep["download_text"], rep["disk_ok"]),
+                         ("qwen4:35b-a3b", "download", "37.0 GB", True))
+        # With nobody choosing, the automatic choice on that card is still the ladder's top, not the new model.
+        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=48.0).tag, "qwen3:14b")
+
+    def test_qwen4_records_its_license_read_and_required_ollama(self):
+        """The license counts as verified with its hash; the required Ollama is a plain note, written once."""
+        model, version = model_registry.find_version(MODELS, "qwen4:35b-a3b")
+        self.assertEqual(model["license"]["verification"], "verified")
+        self.assertIn("sha256 ", model["license"]["notes"])
+        self.assertEqual(json.dumps(model).count("Ollama 0.40.21 or newer is required"), 1)
+        self.assertIn("Ollama 0.40.21 or newer is required", version["status"])
 
     def test_every_model_has_a_family_and_every_version_a_need_block(self):
         """No model or version is missing the fields the upgrade check reads."""
@@ -478,6 +500,27 @@ class PullTests(unittest.TestCase):
         with self.assertRaises(OllamaError):
             list(client.pull_stream("nope:1"))
 
+    def test_pull_error_text_reaches_the_caller(self):
+        """An Ollama too old for a model (qwen4 on an old server) fails with Ollama's own words, not silently."""
+        def stream(url, body, first, idle):
+            """The refusal as Ollama v0.40.21 words it (server/images.go), as an in-stream error line."""
+            yield b'{"status":"pulling manifest"}\n'
+            yield b'{"error":"model requires ollama version 0.40.21 or newer (current version is v0.40.16)"}\n'
+        client = OllamaClient(go_ahead(), transport=lambda *a: (200, b"{}"), stream_transport=stream)
+        events = []
+        with self.assertRaisesRegex(OllamaError, "requires ollama version 0.40.21") as caught:
+            actions.pull(client, "qwen4:35b-a3b", need_bytes=None, free_bytes=None, emit=events.append)
+        # The page got the start line and no false "done".
+        self.assertEqual([e["event"] for e in events if e["event"] != "progress"], ["start"])
+        self.assertTrue(actions.is_version_refusal(str(caught.exception)))
+
+    def test_version_refusal_wordings(self):
+        """Both of Ollama's wordings (local check and the registry's 412) are known; other errors are not."""
+        self.assertTrue(actions.is_version_refusal("pull model manifest: 412: The model you are attempting to pull "
+                                                   "requires a newer version of Ollama that may be in pre-release."))
+        self.assertFalse(actions.is_version_refusal("pull model manifest: file does not exist"))
+        self.assertFalse(actions.is_version_refusal(None))
+
 
 class TrialTests(unittest.TestCase):
     """B6: the sample, old against new, nothing written."""
@@ -619,6 +662,85 @@ class CliTests(unittest.TestCase):
         summary = json.loads(out)["summary"]
         self.assertIn("CLAUDE_AGENT_SDK_VERSION", summary)
         self.assertIn("try again", summary)
+
+    def test_ollama_refusing_the_pull_as_too_old_says_to_update(self):
+        """engines pull on an Ollama too old for the model: the update fix and its code, not a bare error."""
+        with mock.patch.object(engines_cli, "_action_client", self._refusing_client):
+            code, out, _err = self.cli("pull", "qwen4:35b-a3b", "--format", "jsonl")
+        self.assertEqual(code, 1)
+        last = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(last["code"], "ollama_too_old")
+        for words in ("0.40.21", "Update Ollama", "engines ollama update"):
+            self.assertIn(words, last["summary"])
+
+    def _refusing_client(self):
+        """A client whose pull is refused in-stream by an Ollama too old for the model."""
+        client = FakeClient()
+
+        def refused(tag):
+            """The in-stream refusal, raised as the real client raises it."""
+            raise OllamaError(500, f"pull {tag}: model requires ollama version 0.40.21 or newer (current version is v0.40.16)")
+            yield  # pragma: no cover - makes this a generator like the real pull_stream
+        client.pull_stream = refused
+        return client
+
+    def test_the_page_format_never_goes_online_after_a_refusal(self):
+        """jsonl (the page): the page runs its own lookup with progress, so the CLI asks nothing online."""
+        with mock.patch.object(engines_cli, "_action_client", self._refusing_client), \
+                mock.patch.object(engines_cli, "_fetch", side_effect=AssertionError("went online")):
+            code, _out, _err = self.cli("pull", "qwen4:35b-a3b", "--format", "jsonl")
+        self.assertEqual(code, 1)
+
+    def test_the_page_gets_the_cause_line_of_a_refusal(self):
+        """With machine progress on, stderr carries the ollama_too_old cause with Ollama's own words."""
+        with mock.patch.object(engines_cli, "_action_client", self._refusing_client), \
+                mock.patch.dict(os.environ, {causes_mod.PROGRESS_ENV: causes_mod.PROGRESS_MODE}):
+            _code, _out, err = self.cli("pull", "qwen4:35b-a3b", "--format", "jsonl")
+        lines = [json.loads(line[len(causes_mod.CAUSE_PREFIX):]) for line in err.splitlines()
+                 if line.startswith(causes_mod.CAUSE_PREFIX)]
+        self.assertEqual([c["code"] for c in lines], ["ollama_too_old"])
+        self.assertIn("0.40.21", lines[0]["detail"])
+
+    def test_the_console_gets_the_update_command_after_the_lookup(self):
+        """text: a newer release with an update command here prints that command; no other answer is guessed."""
+        cases = (
+            # A newer release, and this PC (Linux) has the installer command.
+            ("linux", lambda url, timeout: (200, b'{"tag_name": "v0.40.21"}'), ("0.40.21 is out", "this PC has 0.40.16",
+                                                                                  "install.sh", "download again")),
+            # Already the newest release: only a test release can be newer.
+            ("linux", lambda url, timeout: (200, b'{"tag_name": "v0.40.16"}'), ("No newer Ollama release", "ollama.com/download")),
+        )
+        for plat, fetch, expected in cases:
+            with self.subTest(fetch=expected[0]), \
+                    mock.patch.object(engines_cli, "_action_client", self._refusing_client), \
+                    mock.patch.object(engines_cli, "_platform", lambda plat=plat: plat), \
+                    mock.patch.object(engines_cli, "_fetch", fetch):
+                code, out, _err = self.cli("pull", "qwen4:35b-a3b")
+            self.assertEqual(code, 1)
+            self.assertIn("Looking up the newest Ollama release online", out)
+            for words in expected:
+                self.assertIn(words, out)
+
+    def test_the_console_is_told_the_way_when_no_button_or_answer_helps(self):
+        """text: no update command on this PC names the download page; no answer says so and names it too."""
+        def no_winget(name):
+            """Ollama is installed, winget is not: Windows has no update command then."""
+            return "ollama" if name == "ollama" else None
+
+        def offline(url, timeout):
+            """No connection, as urllib reports it."""
+            raise OSError("no route to host")
+        cases = ((no_winget, lambda url, timeout: (200, b'{"tag_name": "v0.40.21"}'), "no command that updates it"),
+                 (lambda name: "ollama", offline, "could not be looked up (no route to host)"))
+        for which, fetch, expected in cases:
+            with self.subTest(expected=expected), \
+                    mock.patch.object(engines_cli, "_action_client", self._refusing_client), \
+                    mock.patch.object(engines_cli, "_platform", lambda: "windows"), \
+                    mock.patch.object(engines_cli, "_which", which), \
+                    mock.patch.object(engines_cli, "_fetch", fetch):
+                _code, out, _err = self.cli("pull", "qwen4:35b-a3b")
+            self.assertIn(expected, out)
+            self.assertIn("https://ollama.com/download", out)
 
     def test_a_stopped_ollama_is_said_with_the_button_to_press(self):
         """A refused connection names the start command; a timeout keeps its own detail."""
