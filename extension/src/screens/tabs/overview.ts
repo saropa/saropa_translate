@@ -181,7 +181,7 @@ export interface OverviewState {
   totals: ProjectCheck["totals"] | null;
   /** Texts the unused scan could not call unused (code may still read them); kept apart from totals.unused. */
   uncertain: number;
-  level: StatusLevel | null;
+  level: StatusLevel | "neutral" | null;
   /** The change note since the last check, per language. */
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
   primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "show_warnings" | "commit_check"; count: number } | null;
@@ -413,6 +413,11 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (!ctx.translation && row.missing > 0 && !row.broken && !row.warnings) {
       row.level = "neutral";
     }
+    // Fix (UI guide 7.11): a read-only project's rows stayed red or yellow with nothing to press. Nothing can
+    // ever be allowed there, so they are plain facts; the screen says to edit the file by hand.
+    if (approvalState(ctx) === "read_only" && row.broken + row.warnings + row.missing > 0) {
+      row.level = "neutral";
+    }
     return row;
   });
   // A language found on disk but not in the check (it is not in the settings yet) still gets a row.
@@ -495,11 +500,12 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
 }
 
 /** The primary action, in the plan's order: fix broken, translate missing, review waiting, else the commit check. */
-export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewState["primary"] {
+export function primaryOf(check: ProjectCheck, reviewTotal: number, translation = true): OverviewState["primary"] {
   if (check.totals.broken > 0) {
     return { kind: "fix_broken", count: check.totals.broken };
   }
-  if (check.totals.missing > 0) {
+  // Fix: with translation runs off, the headline still offered a run that cannot start.
+  if (check.totals.missing > 0 && translation) {
     return { kind: "translate_missing", count: check.totals.missing };
   }
   if (reviewTotal > 0) {
@@ -509,6 +515,10 @@ export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewSta
   // nothing, so the yellow headline had no fix. The button now opens the warnings themselves.
   if (check.totals.warnings > 0) {
     return { kind: "show_warnings", count: check.totals.warnings };
+  }
+  // Missing texts that nothing here can translate leave no next step: the commit check would only stop on them.
+  if (check.totals.missing > 0) {
+    return null;
   }
   // All clean (plan 4.2 last row): the next useful step is the check before every commit.
   return { kind: "commit_check", count: 0 };
@@ -541,6 +551,19 @@ export function overallLevel(check: ProjectCheck, warningsAsProblems: boolean): 
     return "problem";
   }
   return check.totals.warnings > 0 || check.totals.missing > 0 ? "attention" : "ok";
+}
+
+/**
+ * The headline's level as the screen shows it. Neutral (no warning marker) when nothing can clear it: a
+ * read-only project (UI guide 7.11), or only missing texts while translation runs are off in this build.
+ */
+function headlineLevel(check: ProjectCheck, ctx: TabContext): StatusLevel | "neutral" {
+  const level = overallLevel(check, ctx.option("audit.warningsAsProblems"));
+  const missingOnly = !check.totals.broken && !check.totals.warnings;
+  if (level !== "ok" && (approvalState(ctx) === "read_only" || (!ctx.translation && missingOnly))) {
+    return "neutral";
+  }
+  return level;
 }
 
 /** Sort rows: A to Z by name, or by completeness with the least complete first (the work comes first). */
@@ -647,9 +670,9 @@ export function overviewState(ctx: TabContext): OverviewState {
   return {
     ...common,
     view: failed ? "failed" : "result",
-    level: overallLevel(check, ctx.option("audit.warningsAsProblems")),
+    level: headlineLevel(check, ctx),
     change: changeNote(check),
-    primary: primaryOf(check, reviewTotal),
+    primary: primaryOf(check, reviewTotal, ctx.translation),
     languages: sortRows(rows, base.sort),
     cards: suggestionCards(rows, bad, ctx),
     history: history?.progress ? { name: history.name, progress: history.progress } : null,
@@ -1159,7 +1182,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // Every text was left as it is (damaged files or an ambiguous line): the card's own fix sentence still says what to edit by hand.
       setResult(ctx, "manifestText", { level: "neutral", line: doc.skipped.length
         ? ctx.t("None of the texts can be moved without guessing. Edit them by hand as described above.")
-        : ctx.t("No text in package.json still needs moving. Check again to refresh this list.") });
+        : ctx.t("No text in package.json still needs moving. The notes refresh by themselves.") });
+      // Fix: the line asked to "Check again", a button that does not exist; the stale note is rechecked here.
+      if (!doc.skipped.length) {
+        ctx.requestCheck("project", "no literal manifest text left");
+      }
       return;
     }
     m.manifestPlan = doc;
@@ -1210,8 +1237,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       const count = plan.keys.length;
       setResult(ctx, "manifestText", { level: "ok", line: count === 1
         // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
-        ? ctx.t("{count} text now points at package.nls.json. Check again to refresh the notes.", { count })
-        : ctx.t("{count} texts now point at package.nls.json. Check again to refresh the notes.", { count }),
+        // Fix: "Check again" named no button; the check below reruns by itself.
+        ? ctx.t("{count} text now points at package.nls.json. The notes refresh by themselves.", { count })
+        : ctx.t("{count} texts now point at package.nls.json. The notes refresh by themselves.", { count }),
       ref: ctx.ref(path.join(folder, doc.written[doc.written.length - 1])) });
       // The notes come from the project check, so it runs again and the fixed note goes away by itself.
       ctx.requestCheck("project", "manifest texts written");
@@ -1270,7 +1298,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       translate_missing: ["translate", null],
       review_waiting: ["review", null],
       show_warnings: ["problems", { severity: "warning" }],
-      commit_check: ["reports", { action: "guard" }],
+      // Fix: this opened Reports, which has no commit check any more; it lives on Translate > Finish.
+      commit_check: ["finish", null],
     };
     const link = p ? links[p.kind] : null;
     if (!link || !ctx.open) {
@@ -1444,7 +1473,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
         const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
-        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined });
+        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined,
+          // Fix (UI guide 7.11): a partly refused write named a reason and no next act; Problems lists the texts.
+          ...(refused ? { fixOf: { label: ctx.t("Open Problems"), tab: "problems" as const } } : {}) });
         // Offered after the line is set, since setting a line clears the target's older Undo.
         if (written && backup) {
           offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],
@@ -1541,12 +1572,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return typeof a.id === "string" ? "card:" + a.id : null;
         case "addLanguage":
         case "useSource":
-        case "addResource":
         case "pickSource":
           return "general";
         case "checkAll":
           // The Developer section holds the button, so its run bar and result open there.
           return "dev";
+        case "addResource":
+          // The notes card's own Add to Settings reports in that card; the file list's in "general".
+          return (a as { target?: unknown }).target === "notes" ? "notes" : "general";
         case "addAllResources":
           // The notes card holds the button, so its question, run bar and result open there.
           return "notes";
@@ -1636,7 +1669,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             return;
           }
           // Changes only the tool's copy; the save bar then asks before anything is written to the project.
-          await change(ctx, "general", "add-resource", file);
+          // Fix: every Add to Settings reported into "general", which the notes' screens do not all draw.
+          const from = (args as { target?: unknown }).target === "notes" ? "notes" : "general";
+          await change(ctx, from, "add-resource", file);
           return;
         }
         case "addAllResources":
