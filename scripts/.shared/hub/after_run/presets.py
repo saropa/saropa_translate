@@ -5,34 +5,52 @@ writes the project's settings through ``projconf change --op add-after-step``
 like any hand-written step, and it still runs only after the owner enables it
 on this PC. Nothing here runs anything.
 
-The Contacts steps follow ``D:\\src\\contacts\\scripts\\l10n\\README.md`` (plan
-9.6): ``regen_l10n.py`` first, because publish reads ``assets/l10n/`` and
-does not copy from ``lib/l10n/``; then the publish, which uploads. The
+The Contacts steps follow Saropa Contacts' own ``scripts/l10n/README.md``
+(plan 9.6): ``regen_l10n.py`` first, because publish reads ``assets/l10n/``
+and does not copy from ``lib/l10n/``; then the publish, which uploads. The
 publish's note states what the step card must say (uploads without asking,
 deletes server files of removed languages, commits locally even after a
 failed upload); its exit codes are the README's.
 """
 from __future__ import annotations
 
+import sys
+import sysconfig
 from pathlib import Path
 
 from hub.l10n import t
 
-# The Python that runs translation work on the owner's PC (project CLAUDE.md, "Translation Python").
-TRANSLATION_PYTHON = r"D:\Tools\Python\Python314\python.exe"
 # The file whose presence says a folder is Saropa Contacts (the preset is then suggested first).
 _CONTACTS_MARKER = ("scripts", "l10n", "setup_arb_translate.py")
 
 
+def _translation_python() -> str:
+    """The Python the preset steps start: the one running this tool, in its standard (not free-threaded) build.
+
+    Taken from the running interpreter, never a fixed install folder: this file ships in the install package,
+    and the path must exist on the PC that adds the step.
+    """
+    # The Windows launcher's "py -3" (the extension's default) can pick a free-threaded build such as
+    # python3.14t.exe, which translation work must not use; the standard python.exe is installed beside it.
+    if sysconfig.get_config_var("Py_GIL_DISABLED"):
+        standard = Path(sys.executable).with_name("python.exe")
+        # Only a free-threaded-only install lacks the sibling; its own interpreter is then all there is.
+        if standard.is_file():
+            return str(standard)
+    return sys.executable
+
+
 def _contacts_steps() -> list[dict]:
     """The two Contacts steps in run order, each as a settings-file ``after_run`` entry."""
+    # One lookup, so both steps always start the same interpreter.
+    python = _translation_python()
     return [
         {"name": t("after_run.preset.contacts.regen.name"),
          # Relative script path: the step runs in the project folder, wherever Contacts is checked out.
-         "command": [TRANSLATION_PYTHON, r"scripts\l10n\regen_l10n.py"],
+         "command": [python, r"scripts\l10n\regen_l10n.py"],
          "note": t("after_run.preset.contacts.regen.note")},
         {"name": t("after_run.preset.contacts.publish.name"),
-         "command": [TRANSLATION_PYTHON, r"scripts\l10n\setup_arb_translate.py", "--run-mode", "publish"],
+         "command": [python, r"scripts\l10n\setup_arb_translate.py", "--run-mode", "publish"],
          # Uploads to the server and deletes server files: a manual run confirms inline first.
          "irreversible": True,
          "note": t("after_run.preset.contacts.publish.note"),
