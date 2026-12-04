@@ -309,6 +309,8 @@ export interface ProjectConfigFields {
   english_only: string[];
   /** D9: the variety the prompt names for a language ({pt: "Brazilian Portuguese"}). */
   language_names?: Record<string, string>;
+  /** Languages the settings spell differently in file names ({"pt-BR": ["pt_BR"]}); absent when none differs. */
+  file_tags?: Record<string, string[]>;
   /** D8: the tone of each language set from a screen. */
   register?: Record<string, "formal" | "informal" | string>;
   /** D8: the tone for every text (the plain form, or a rule with no scope), or null. */

@@ -1435,6 +1435,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // Offered after the line is set, since setting a line clears the target's older Undo.
         if (written && backup) {
           offerUndo(ctx, pending.target, { run: backup, project: projectArg(check, ctx), recheck: ["project"],
+            // Undo writes the fixed languages' translation files back.
+            locales: pending.locales,
             text: ctx.t("The texts before the fixes are kept as a backup."),
             done: ctx.t("Undone: the fixed texts are back as they were before.") });
           ctx.refresh();

@@ -580,6 +580,11 @@ def _view(state: _State) -> dict:
                      # project; a screen says "From your default languages" and Keep sends
                      # use-default-languages (any other language change keeps it too).
                      "locales_from_defaults": from_defaults}
+    # Where the settings spell a language differently in file names, so the extension can tie a changed file
+    # to the language a run wrote (its automatic commit takes only those). Left out when no spelling differs.
+    spellings = _file_spellings(data)
+    if spellings:
+        doc["config"]["file_tags"] = spellings
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
@@ -588,6 +593,20 @@ def _view(state: _State) -> dict:
             [{"kind": "on_disk_not_listed", "locale": x} for x in on_disk if fold(x) not in wanted]
             + [{"kind": "listed_not_on_disk", "locale": x} for x in listed if fold(x) not in disk])
     return doc
+
+
+def _file_spellings(data: Mapping) -> dict[str, list[str]]:
+    """``{hub tag: [file tags]}`` from every resource's ``file_tags``, only where the two differ."""
+    found: dict[str, set[str]] = {}
+    for resource in data.get("resources", []):
+        tags = resource.get("file_tags")
+        # A malformed file_tags is the adapter's error to report; nothing to read here.
+        if not isinstance(tags, Mapping):
+            continue
+        for hub, tag in tags.items():
+            if isinstance(tag, str) and tag != hub:
+                found.setdefault(str(hub), set()).add(tag)
+    return {hub: sorted(tags) for hub, tags in sorted(found.items())}
 
 
 # ---- changes -------------------------------------------------------------------------

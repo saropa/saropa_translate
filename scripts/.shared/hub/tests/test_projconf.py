@@ -127,6 +127,8 @@ class ShowTests(_Case):
                          {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                           "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de", "pt-BR"]})
         self.assertEqual(doc["names"], {"de": "German", "pt-BR": "Portuguese (Brazil)"})
+        # The file app_pt_BR.arb holds pt-BR: the extension needs the spelling to commit only written files.
+        self.assertEqual(doc["config"]["file_tags"], {"pt-BR": ["pt_BR"]})
         self.assertEqual((doc["detected"]["candidates"], doc["disagreements"], doc["approved"]), ([], [], False))
         self.assertEqual(_snapshot(self.project), before)
         self.assertFalse(self.hub.exists())

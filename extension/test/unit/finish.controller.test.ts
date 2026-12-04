@@ -11,7 +11,7 @@ import * as path from "path";
 import { after, describe, it } from "node:test";
 
 import { CheckKind, CheckResult, ProjectConfig } from "../../src/checks/types";
-import { AutoCommit, defaultMessage } from "../../src/git/autoCommit";
+import { AutoCommit, defaultMessage, writtenFiles, wroteIn } from "../../src/git/autoCommit";
 import { GitData, keptKey, readGitState } from "../../src/git/finishModel";
 import { RunState } from "../../src/screens/protocol";
 import { FinishGit, KeptStore, TabContext } from "../../src/screens/tab";
@@ -274,6 +274,65 @@ describe("automatic commit after review", () => {
     fs.rmSync(path.join(hooks, "pre-commit"));
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+  });
+
+  // Writes from Problems and Overview are followed too, and only the written languages' files are taken.
+  it("commits what a Problems or Overview write changed, and no file the tool did not write", async () => {
+    for (const tab of ["problems", "overview"] as const) {
+      const dir = await tempRepo();
+      write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+      // A hand edit in a language the run did not write stays for the person.
+      write(dir, "lib/l10n/app_de.arb", "{}\n");
+      const x = await auto(dir, { commitAfterReview: true });
+      x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab, wrote: ["fr"] });
+      x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+      await x.a.attempt();
+      assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_fr.arb"]);
+      assert.match(await git(dir, "status", "--porcelain", "--untracked-files=all"), /app_de\.arb/);
+      assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+    }
+  });
+
+  it("keeps the languages of earlier row writes, and still waits for Review", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab: "problems", wrote: ["fr"] });
+    x.a.runChanged({ ...ended("r2", "2026-12-04T10:00:01.000Z"), tab: "problems", wrote: ["de"] });
+    x.setReview(review({ de: 1 }), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    x.setReview(review({}), "2026-12-04T10:02:00.000Z");
+    await x.a.attempt();
+    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"),
+      ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"]);
+  });
+
+  it("matches a language the settings spell differently in file names", () => {
+    const file = { path: "res/values-pt-rBR/strings.xml", change: "modified" as const, tag: "pt-rBR" };
+    assert.equal(writtenFiles([file], ["pt-BR"], { "pt-BR": ["pt-rBR"] }).length, 1);
+    assert.equal(writtenFiles([file], ["fr"], { "pt-BR": ["pt-rBR"] }).length, 0);
+    assert.equal(writtenFiles([file], "all").length, 1);
+  });
+
+  it("takes only the open project's languages from a run over several projects", () => {
+    const run = { ...ended("r1", "2026-12-04T10:00:00.000Z"), wrote: ["de", "fr"], wroteIn: [{ folder: "C:/one", locales: ["fr"] }] };
+    assert.deepEqual(wroteIn(run, "C:/one"), ["fr"]);
+    assert.equal(wroteIn(run, "C:/two"), null);
+  });
+
+  it("a write that ends while a commit is under way keeps its own record", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab: "problems", wrote: ["fr"] });
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    const first = x.a.attempt();
+    // Ends before the commit above settles.
+    x.a.runChanged({ ...ended("r2", "2026-12-04T10:01:30.000Z"), tab: "problems", wrote: ["de"] });
+    await first;
+    assert.equal((x.kept.get(keptKey("pending", dir)) as { run: string }).run, "r2");
   });
 
   // Finish review: a run that only read (an approval, reading a backup) leaves nothing to commit.

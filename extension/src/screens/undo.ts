@@ -36,6 +36,11 @@ export interface UndoOffer {
    * the run wrote (restore refuses when it changed since), so it may include it (--include-protected).
    */
   includeProtected?: true;
+  /**
+   * Languages whose translation files the undone write changed, so Undo declares writing them back (their rows
+   * show the run, and the automatic commit follows). Absent: Undo restores no translation file.
+   */
+  locales?: string[];
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -148,8 +153,9 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   }
   const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
     args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
-    // Undo writes the project's files back; it touches no translation file of a language (the list, a config).
-    writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
+    // Undo writes the project's files back: the languages the offer names, else no translation file (the
+    // list, a config). Fix: safe fixes' Undo declared none, so its restored files were never committed.
+    writesProject: true, writesLocales: offer.locales ?? [], log: "onFailure", resultInTab: true });
   const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown } | null;
   const reason = typeof doc?.refused_reason === "string" ? doc.refused_reason : null;
   if (outcome.ok && !reason) {
