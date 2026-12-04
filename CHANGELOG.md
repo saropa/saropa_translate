@@ -52,6 +52,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Fixed
 
+- Packaging the install file works again, and the Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
 - When Ollama refuses a download because it is too old for the model, `engines pull` and the Setup download now say to update Ollama instead of showing only Ollama's error.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
 - VS Code no longer warns that Saropa Translate took a very long time and blocked other extensions: a very large answer from a background check is no longer copied again and again as it arrives, and a check that prints too much is stopped.

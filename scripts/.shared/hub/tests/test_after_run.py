@@ -360,6 +360,19 @@ class ProjconfAndPresetTests(_Base):
         cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
         self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
         self.assertIn("publish", cfg.after_run[1].command)
+        # Both steps start the one interpreter found at run time, so no machine's install folder is in the code.
+        self.assertEqual({s.command[0] for s in cfg.after_run}, {presets._translation_python()})
+
+    def test_preset_python_is_the_standard_build(self):
+        """A free-threaded interpreter is swapped for the python.exe beside it; without one it is kept."""
+        threaded = self.folder / "python3.14t.exe"
+        with mock.patch.object(presets.sys, "executable", str(threaded)), \
+                mock.patch.object(presets.sysconfig, "get_config_var", return_value=1):
+            self.assertEqual(presets._translation_python(), str(threaded))
+            (self.folder / "python.exe").write_text("", encoding="utf-8")
+            self.assertEqual(presets._translation_python(), str(self.folder / "python.exe"))
+        with mock.patch.object(presets.sysconfig, "get_config_var", return_value=0):
+            self.assertEqual(presets._translation_python(), sys.executable)
 
 
 if __name__ == "__main__":
