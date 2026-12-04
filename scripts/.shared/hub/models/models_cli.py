@@ -428,6 +428,11 @@ def cmd_choose(args: argparse.Namespace) -> int:
         except ValueError:
             print(t("models.locale.invalid"), file=sys.stderr)
             return 2
+        # --json (UI plan 9.8): the screen needs the change's undo id, so it can offer Undo instead of asking first.
+        if getattr(args, "json", False):
+            print(json.dumps({"ok": True, "locale": args.locale.lower(), "model": stored["model"],
+                              "version": stored["version"], "undo_id": model_settings.last_locale_undo(folder)}))
+            return 0
         print(t("models.locale.saved", locale=args.locale.lower(), model=stored["model"],
                 version=stored["version"], tier=tier, path=str(folder / model_settings.SELECTION_FILE)))
         return 0
@@ -447,8 +452,27 @@ def cmd_clear_locale(args: argparse.Namespace) -> int:
         print(t("models.locale.invalid"), file=sys.stderr)
         return 2
     key = "models.locale.cleared" if removed else "models.locale.none_set"
+    # --json (UI plan 9.8): the undo id of the change, or null when nothing was set (nothing to undo).
+    if getattr(args, "json", False):
+        print(json.dumps({"ok": True, "locale": args.locale.lower(), "removed": removed,
+                          "undo_id": model_settings.last_locale_undo(folder) if removed else None}))
+        return 0
     print(t(key, locale=args.locale.lower()))
     return 0
+
+
+def cmd_locale_undo(args: argparse.Namespace) -> int:
+    """Take back one per-language model change (UI plan 9.8), refused when the language changed since."""
+    folder = model_settings.settings_dir(args.settings_dir)
+    refused, locale = model_settings.undo_locale_change(folder, args.undo_id)
+    reason = t(f"models.locale_undo.{refused}") if refused else None
+    if args.json:
+        print(json.dumps({"ok": refused is None, "locale": locale, "refused_reason": refused, "reason": reason}))
+    elif reason:
+        print(reason, file=sys.stderr)
+    else:
+        print(t("models.locale_undo.done", locale=locale))
+    return 0 if refused is None else 1
 
 
 def cmd_selection(args: argparse.Namespace) -> int:
@@ -571,6 +595,7 @@ def build_parser() -> argparse.ArgumentParser:
     choose.add_argument("model", help=t("models.help.choose_model"))
     choose.add_argument("--version", help=t("models.help.choose_version"))
     choose.add_argument("--locale", help=t("models.help.choose_locale"))
+    choose.add_argument("--json", action="store_true", help=t("models.help.locale_json"))
     choose.set_defaults(func=cmd_choose)
 
     selection = sub.add_parser("selection", parents=[shared], help=t("models.help.selection"))
@@ -579,7 +604,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     clear = sub.add_parser("clear-locale", parents=[shared], help=t("models.help.clear_locale"))
     clear.add_argument("locale", help=t("models.help.locale"))
+    clear.add_argument("--json", action="store_true", help=t("models.help.locale_json"))
     clear.set_defaults(func=cmd_clear_locale)
+
+    # UI plan 9.8: the Undo of Use for One Language and Use the Default.
+    undo = sub.add_parser("locale-undo", parents=[shared], help=t("models.help.locale_undo"))
+    undo.add_argument("undo_id", help=t("models.help.undo_id"))
+    undo.add_argument("--json", action="store_true", help=t("models.help.locale_json"))
+    undo.set_defaults(func=cmd_locale_undo)
 
     qimport = sub.add_parser("quality-import", parents=[shared],
                              help=t("models.help.quality_import"))
