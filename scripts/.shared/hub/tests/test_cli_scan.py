@@ -105,6 +105,33 @@ class ScanTests(_HubFolder):
         self.assertEqual(self.cli("scan", "--project", "nope")[0], 2)
 
 
+class ScanNothingIncludedTests(_HubFolder):
+    """Every registered project excluded, which is how a project starts."""
+
+    projects: ClassVar[dict] = {"seeded_app": {"path": str(AUDIT / "seeded"), "active": False}}
+
+    def test_every_project_excluded_names_the_fix(self):
+        """Not "no projects": the message names the projects and how to include or name one; no file."""
+        code, out, _ = self.cli("scan")
+        self.assertEqual(code, 0)
+        for words in ("every project is excluded", "seeded_app", "projects set-active NAME on", "--project NAME"):
+            self.assertIn(words, out)
+        self.assertNotIn("No projects registered", out)
+        self.assertFalse((self.root / "audits").exists())
+
+
+class ScanNoProjectsTests(_HubFolder):
+    """An empty registry."""
+
+    projects: ClassVar[dict] = {}
+
+    def test_empty_registry_names_the_add_command(self):
+        """With nothing registered the message says how to add a project."""
+        code, out, _ = self.cli("scan")
+        self.assertEqual(code, 0)
+        self.assertIn("translate.py projects add", out)
+
+
 class DoctorTests(_HubFolder):
     """doctor --config over WS06 fixture trees."""
 

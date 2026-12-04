@@ -57,7 +57,13 @@ def run(args) -> int:
     # Named projects are scanned even when inactive; otherwise active ones only.
     chosen = [p for p in projects if p.name in named] if named else [p for p in projects if p.active]
     if not chosen:
-        print(t("cli.status.no_projects"))
+        # Fix: projects start excluded, and with none included this said "No projects registered", which was
+        # false and named no way out. Say which case it is, each with the command (or screen) that clears it.
+        if projects:
+            print(t("cli.scan.none_included", projects=", ".join(p.name for p in projects)))
+        else:
+            print(t("projects.list.empty"))
+        # Still a success: nothing failed, there was only nothing chosen to check.
         return _common.OK
     blocks = []
     # Project roots by block name, for the progress history.
