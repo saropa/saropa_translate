@@ -93,6 +93,12 @@ export interface LevelRow {
   sourceChanged: boolean | null;
   /** The project's name, only in an every-project list. */
   project?: string;
+  /**
+   * Who made the current text (UI plan 9.9), from the language's history file (`levels list --made-by`):
+   * the engine family and exact model, as `redo attention` names them. Absent from a list read without it.
+   */
+  engine?: string;
+  model?: string;
 }
 
 /** The levels list. */
@@ -218,6 +224,8 @@ export function parseLevels(output: unknown): LevelsData | null {
       sourceChanged: typeof r.source_changed === "boolean" ? r.source_changed : null,
       // Present only with --all-projects (the one-project list keeps its shape).
       ...(typeof r.project === "string" && r.project ? { project: r.project } : {}),
+      // Present only with --made-by (UI plan 9.9): the maker from the language's history file.
+      ...(typeof r.engine === "string" ? { engine: r.engine, model: typeof r.model === "string" ? r.model : "" } : {}),
     };
   });
   return { counts, strings: rows };
@@ -397,8 +405,10 @@ export interface Row {
 
 /** A row for a text known only from the level records (no engine, redo or reason known). */
 function levelRow(s: LevelRow, chips: ChipId[]): Row {
+  // UI plan 9.9: the maker comes from the language's history file when the list carried it; before that
+  // fix every approved or locked row said "Maker not recorded" although the history named its model.
   return { id: itemId(s), chips, resource: s.resource, key: s.key, locale: s.locale, level: s.level,
-    english: s.english, value: s.value, oldValue: null, entry: null, engine: "unknown", model: "", notes: [],
+    english: s.english, value: s.value, oldValue: null, entry: null, engine: s.engine || "unknown", model: s.model || "", notes: [],
     reasons: [], ...(s.project ? { project: s.project } : {}) };
 }
 
@@ -656,7 +666,8 @@ const REVIEW_ROWS_FLAG = "--review-rows";
  * second time for the approved and locked groups and keeps the whole list for everything else.
  */
 export function levelsListArgs(project: string, filters?: ReviewFilters): string[] {
-  return ["levels", "list", project, "--format", "json", REVIEW_ROWS_FLAG, ...(filters ? listFilterArgs(filters) : [])];
+  // --made-by (UI plan 9.9): each text's maker from the language's history file, for the "Made by" line.
+  return ["levels", "list", project, "--format", "json", REVIEW_ROWS_FLAG, "--made-by", ...(filters ? listFilterArgs(filters) : [])];
 }
 
 /** The tool's list of projects with their approval (read only; the review check). */

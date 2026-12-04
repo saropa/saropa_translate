@@ -45,6 +45,21 @@ describe("review model: readers", () => {
     assert.equal(m.parseLevels({ strings: [] }), null);
   });
 
+  it("fills an approved row's maker from the levels list (UI plan 9.9)", () => {
+    // Why: approved and locked rows came only from the levels list, which carried no maker, so each said
+    // "Maker not recorded" although the language's history file named the model.
+    const raw = { counts: {}, strings: [
+      { resource: "a.arb", key: "k1", locale: "de", level: "native_approved", english: "Hi", value: "Hallo", engine: "hub", model: "qwen3:8b" },
+      { resource: "a.arb", key: "k2", locale: "de", level: "native_approved", english: "Bye", value: "Tschuss" }] };
+    const levels = m.parseLevels(raw)!;
+    assert.deepEqual([levels.strings[0].engine, levels.strings[0].model], ["hub", "qwen3:8b"]);
+    const rows = m.allRows({ attention: { project: "p", total: 0, items: [] }, levels, approval: { approved: true, name: "p" }, exportFolder: null });
+    const made = (key: string) => m.madeBy(rows.find((r) => r.key === key)!);
+    assert.equal(made("k1").kind, "model");
+    // No maker anywhere: the row stays "unknown", which the screen draws as nothing.
+    assert.deepEqual(made("k2"), { kind: "engine", engine: "unknown", model: null });
+  });
+
   it("matches the project's approval by folder, any case and slash", () => {
     const list = fixture("projects-list.ok.json");
     assert.deepEqual(m.parseApproval(list, "d:/src/my_app/"),
@@ -191,7 +206,8 @@ describe("review model: command lines", () => {
     assert.deepEqual(m.detectArgs("P"), ["levels", "detect", "P", "--apply"]);
     assert.deepEqual(m.approveProjectArgs("my_app"), ["projects", "approve", "my_app", "--yes"]);
     assert.deepEqual(m.attentionArgs("P"), ["redo", "attention", "P", "--format", "json"]);
-    assert.deepEqual(m.levelsListArgs("P"), ["levels", "list", "P", "--format", "json", "--review-rows"]);
+    // UI plan 9.9: --made-by brings each text's maker from the language's history file.
+    assert.deepEqual(m.levelsListArgs("P"), ["levels", "list", "P", "--format", "json", "--review-rows", "--made-by"]);
   });
 
   it("reads the preview's facts line", () => {

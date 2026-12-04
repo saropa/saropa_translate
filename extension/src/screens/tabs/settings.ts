@@ -86,6 +86,8 @@ const controls: ControlSpec[] = [
   { fn: "settings.set", label: "Remove", gate: "write" },
   // The same command for the open project's assistant choices (C8-C11, plan step 8), scope project:NAME.
   { fn: "settings.set", label: "What assistants may do in this project", gate: "write" },
+  // UI plan 9.7: the busy preset list (Pause sooner, Recommended, Pause later) saves one word at once.
+  { fn: "settings.pause_preset", label: "Pause when the PC is busy", gate: "write" },
   { fn: "settings.history", label: "Change History", gate: "auto" },
   { fn: "pc_profile.check", label: "This PC", gate: "auto" },
   { fn: "pc_profile.write", label: "This PC", gate: "auto" },
@@ -570,7 +572,36 @@ const PLACE_DEVELOPER = "settings_developer";
  * worked before is rewritten.
  */
 const BESPOKE: Record<string, string> = { B2: "languages", B6: "words", B14: "folder:models", B15: "folder:cache",
-  B16: "folder:tm", E2: "projects" };
+  B16: "folder:tm", E2: "projects",
+  // UI plan 9.7: the glossary list editor (B5) and the overnight window (B7, with B8 and B9 drawn inside it).
+  // Both replace "Not changed on this screen yet."; each writes through the same checked edit as the chips.
+  B5: "glossary", B7: "overnight" };
+
+/** The joint control of the overnight window (B7-B9); its first row draws the whole window. */
+const OVERNIGHT = "overnight";
+
+/**
+ * The joint control of the nine busy thresholds (B19-B27, UI plan 9.7). Its first row is drawn as the one
+ * "Pause when the PC is busy" list of preset words; the tool maps a word to the nine numbers
+ * (`settings pause-preset`, daemon.admission.preset), so the screen never guesses a number.
+ */
+const AUTO_PAUSE = "auto_pause";
+/** The preset words in list order, as `settings pause-preset` takes them. */
+export const PAUSE_PRESETS = ["sooner", "recommended", "later"] as const;
+
+/** The first row of a joint control in catalog order (the one that draws it), or null. */
+function jointHead(rows: readonly CatalogRow[], joint: string): CatalogRow | null {
+  return rows.find((r) => r.joint === joint) || null;
+}
+
+/**
+ * The row that draws the busy preset list, or null when this tool cannot take a preset (an older tool
+ * sends no `pause_preset`) or the rows are not saved by `settings set` here.
+ */
+function pauseHead(data: SettingsData): CatalogRow | null {
+  const head = jointHead(data.view.catalog?.rows || [], AUTO_PAUSE);
+  return head && data.view.pause_preset !== undefined && head.set_scope === "shared" && !head.read_only ? head : null;
+}
 
 /**
  * The group of A9 alone (plan 4.2 group 9): shown only while automatic actions on broken text are
@@ -583,9 +614,6 @@ const PAUSED_SETTING = VSCODE_PREFIX + "corruption.pauseAutomaticActions";
 /** The catalog row and VS Code key of the new wrong-translation alerts switch (A21), marked while it is off. */
 const ALERTS_ROW = "A21";
 const ALERTS_KEY = "notifyNewProblems";
-
-/** Catalog rows this tab does not draw (see groupRows for why): B2, until plan 9.5 makes it work. */
-const HIDDEN_ROWS: readonly string[] = ["B2"];
 
 /** The group that lists only the PC environment variables that are set (plan 4.2 group 10). */
 const SET_ON_PC = "this_pc";
@@ -1017,6 +1045,29 @@ function holdsClicked(ctx: TabContext, line: ToggleLine | null): boolean {
   return line?.phase === "saved" && line.at !== undefined && line.at === (ctx.check<SettingsData>("settings")?.at ?? null);
 }
 
+/** The name of the busy preset list, shared by its row and the developer rows it writes. */
+function pauseLabel(ctx: TabContext): string {
+  return ctx.t("Pause when the PC is busy");
+}
+
+/**
+ * The busy preset row (UI plan 9.7): Pause sooner, Recommended, Pause later, saved at once with
+ * `settings pause-preset`. Thresholds set one by one (developer view or by hand) match no word, so the
+ * list then shows "Set one by one" as the chosen entry instead of naming a preset that is not in force.
+ */
+function pauseRow(ctx: TabContext, data: SettingsData, line: ToggleLine | null): Partial<RowView> & Pick<RowView, "kind"> {
+  // While its save runs (and until the settings are read again) the list keeps the clicked word.
+  const word = holdsClicked(ctx, line) ? line!.value : data.view.pause_preset ?? null;
+  const options: unknown[] = [...PAUSE_PRESETS];
+  if (!options.includes(word)) {
+    options.push(null);
+  }
+  return { kind: "pick", label: pauseLabel(ctx),
+    about: ctx.t("How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC; Pause later keeps running under more load."),
+    // No "(recommended)" mark: the middle word already says it.
+    options, chosen: options.indexOf(word), defaultIndex: -1 };
+}
+
 /** One catalog row as the screen draws it. */
 function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[], row: CatalogRow): RowView {
   const memory = memoryOf(ctx);
@@ -1042,6 +1093,24 @@ function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[
   if (row.id === OLLAMA_ROW && ollamaRow(ctx)) {
     const folder = ollamaFolder(data, row);
     return { ...base, kind: "ollama", outcome, ollama: { folder, command: folder ? ollamaCommand(folder) : "" } };
+  }
+  // UI plan 9.7: the nine busy thresholds are one list of preset words on their first row.
+  const pause = row.joint === AUTO_PAUSE ? pauseHead(data) : null;
+  if (pause === row) {
+    return { ...base, ...pauseRow(ctx, data, line), outcome };
+  }
+  if (pause) {
+    // Developer view only (groupRows hides these otherwise): the exact number the preset wrote, with where
+    // it is changed, instead of the old "Not changed on this screen yet."
+    return { ...base, kind: "value", value: effectiveOf(data, row), where: "joint", jointWith: pauseLabel(ctx),
+      reason: null, env: null };
+  }
+  // Developer view only (groupRows hides these otherwise): the overnight stop time and days are written
+  // by the window part on the first row, so they show their value and name that row as where they change.
+  const nightHead = row.joint === OVERNIGHT ? jointHead(rows, OVERNIGHT) : undefined;
+  if (nightHead && nightHead !== row) {
+    return { ...base, kind: "value", value: effectiveOf(data, row), where: "joint", jointWith: nightHead.label ?? null,
+      reason: null, env: null };
   }
   const vscode = vscodeKey(row) !== null;
   if (oneClickToggle(ctx, row)) {
@@ -1127,16 +1196,30 @@ function unattendedHere(ctx: TabContext, data: SettingsData): boolean {
   return !!open && projectLevel(ctx, data, open) === "unattended";
 }
 
+/**
+ * True for a member row another row already draws (UI plan 9.7): the overnight stop time and days sit
+ * inside the window part of its first row, and the eight further busy thresholds are written by the
+ * preset list. The developer view still lists every member one by one.
+ */
+function drawnByHead(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[], row: CatalogRow): boolean {
+  // The developer view still lists the stop time and days one by one (as joint value rows), so every
+  // catalog row this tab owns stays visible somewhere (settings inventory, plan step 10).
+  if (row.joint === OVERNIGHT) {
+    return jointHead(rows, OVERNIGHT) !== row && !ctx.dev;
+  }
+  const pause = row.joint === AUTO_PAUSE ? pauseHead(data) : null;
+  return !!pause && pause !== row && !ctx.dev;
+}
+
 /** The rows of one group: the catalog's rows, or for "Set on this PC" one row per variable that is set. */
 function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): RowView[] {
   const rows = data.view.catalog?.rows || [];
   // The open project's own rows (C8-C11) are drawn in the "This project" section (projectView), not in
   // the app-wide group they share a catalog group with (owner ruling: Settings focuses on the open project).
-  // B2 (the languages for all projects) is not drawn (UI plan 4.3, item 6b): nothing reads it when translating,
-  // so a list here read as the project's languages, which live on Setup > Languages now. It comes back as
-  // "Default languages for new projects" once a new project is started from it (plan 9.5).
+  // B2 is drawn again as "Default languages for new projects" (UI plan 9.5): item 6b hid it while nothing
+  // read it, and a project with no languages of its own now starts from it (projconf).
   const mine = orderUnderMaster(rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer)
-    && !projectAssistantRow(r) && !HIDDEN_ROWS.includes(r.id)));
+    && !projectAssistantRow(r) && !drawnByHead(ctx, data, rows, r)));
   if (group.id !== SET_ON_PC) {
     return mine.map((r) => rowView(ctx, data, rows, r));
   }
@@ -1178,9 +1261,9 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (rows.some((r) => r.id === ALERTS_ROW) && vscodeValue(ctx, VSCODE_PREFIX + ALERTS_KEY) === false) {
     add("alerts_off", "attention");
   }
-  // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, but B2 is no longer drawn here and
-  // nothing reads it when translating, so the warning had no fix on screen and no effect; it is gone.
-  // Idle runs (plan 9.2). Fix: the group read a green "OK" while idle translation could not run at all.
+  // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, with no fix on screen. B2 is now
+  // the default languages for new projects (UI plan 9.5), and an empty default is a valid choice, so it
+  // raises no level at all; the empty list with Add a language beside it says enough.  // Idle runs (plan 9.2). Fix: the group read a green "OK" while idle translation could not run at all.
   // Now: off or still starting is neutral (nothing to judge yet), blocked is yellow with its fix in the
   // group's idle card (Check Again or a sentence naming where), and only a working setup is green.
   if (group.id === "schedule") {
@@ -1332,7 +1415,8 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
  * its log. Called from a click on the switch, or from the confirm click of a confirm-marked toggle; only
  * the latter carries the click to the tool, which needs it for a change that widens what it may do.
  */
-async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scope = "shared"): Promise<boolean> {
+async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scope = "shared",
+  args?: string[]): Promise<boolean> {
   const memory = memoryOf(ctx);
   const toggles = (memory.toggles = { ...(memory.toggles || {}) });
   const at = ctx.check<SettingsData>("settings")?.at ?? null;
@@ -1347,7 +1431,8 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scop
   try {
     outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
       // `scope` is "shared", or "project:NAME" for the open project's rows (the same one-click save).
-      args: ["settings", "set", scope, row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
+      // `args` replaces the set line for a row saved by its own command (the busy preset, UI plan 9.7).
+      args: args || ["settings", "set", scope, row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
   } catch (err) {
     // A run that throws still ends in the row, with the error's first line; the rest is logged.
     ctx.log?.(`settings toggle ${row.id} threw: ${String((err as Error)?.message || err)}`);
@@ -1435,6 +1520,11 @@ async function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: 
   ctx = stepped(ctx);
   const rows = data.view.catalog?.rows || [];
   const row = rows.find((r) => r.id === id);
+  // The busy preset list saves one word with its own command, not a value per row.
+  if (row && row === pauseHead(data)) {
+    await choosePreset(ctx, data, row, index);
+    return;
+  }
   const pick = row ? pickOf(ctx, data, row) : null;
   if (!row || !pick || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= pick.options.length
     || (row.developer && !ctx.dev)) {
@@ -1466,6 +1556,21 @@ async function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: 
       return;
     }
   }
+}
+
+/**
+ * A pick from the busy preset list (UI plan 9.7), by its place in the list offered: the tool writes the
+ * nine thresholds of that word. "Set one by one" and the word already in force write nothing.
+ */
+async function choosePreset(ctx: TabContext, data: SettingsData, row: CatalogRow, index: unknown): Promise<void> {
+  const view = pauseRow(ctx, data, memoryOf(ctx).toggles?.[row.id] || null);
+  const options = view.options || [];
+  const word = Number.isInteger(index) && (index as number) >= 0 ? options[index as number] : undefined;
+  if (typeof word !== "string" || !(PAUSE_PRESETS as readonly string[]).includes(word) || word === data.view.pause_preset) {
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, word, "shared", ["settings", "pause-preset", word]);
 }
 
 /** A VS Code row drawn as a folder or program choice (vscodeRow "path"), or null for anything else. */
@@ -1714,6 +1819,16 @@ function speeds(report: Record<string, any>) { // eslint-disable-line @typescrip
   return rows;
 }
 
+/** The saved glossary entries in the shape the editor sends back (a damaged entry is left out). */
+function glossaryEntries(value: unknown): { term: string; translations: Record<string, string>; note?: string }[] {
+  return (Array.isArray(value) ? value : []).filter((e) => isObject(e) && typeof e.term === "string").map((e) => {
+    const translations = isObject(e.translations) ? Object.fromEntries(Object.entries(e.translations)
+      .filter(([, text]) => typeof text === "string")) as Record<string, string> : {};
+    // A note is kept as written; an absent note stays absent, so saving back changes nothing else.
+    return typeof e.note === "string" ? { term: e.term as string, translations, note: e.note } : { term: e.term as string, translations };
+  });
+}
+
 /** The settings groups, with the unsaved values already applied. */
 function groups(ctx: TabContext, data: SettingsData) {
   const memory = memoryOf(ctx);
@@ -1728,6 +1843,10 @@ function groups(ctx: TabContext, data: SettingsData) {
   return {
     languages: { selected: languages, available: COMMON_LANGUAGES.filter((c) => !languages.includes(c)) },
     words: list(value("shared.do_not_translate")),
+    // UI plan 9.7: the glossary editor's entries, and the languages offered for a translation (the default
+    // languages first, then every other common language).
+    glossary: { entries: glossaryEntries(value("shared.glossary")),
+      languages: [...languages, ...COMMON_LANGUAGES.filter((c) => !languages.includes(c))] },
     schedule: {
       overnight: !!window,
       start: window?.start || DEFAULT_WINDOW.start,

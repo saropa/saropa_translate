@@ -42,7 +42,9 @@
   // B1: no saved message language follows VS Code's display language (settings UI plan 4.6 item 2).
   // Fix: B33 is not listed: its "Never" is 0 (drawn by valueWords), and an empty B33 is the default step.
   const EMPTY_WORDS = { B11: "settings.no_limit", B12: "settings.no_limit",
-    C8: "settings.value.same_as_shared", B1: "settings.value.same_as_vscode" };
+    C8: "settings.value.same_as_shared", B1: "settings.value.same_as_vscode",
+    // UI plan 9.7: the busy preset list shows thresholds set one by one as their own entry, not as a preset.
+    B19: "settings.value.one_by_one" };
 
   let holder = null;
   // The box for failed checks at the top of the tab (each with its fix and log); empty otherwise.
@@ -587,12 +589,11 @@
     },
 
     /**
-     * Overnight runs are not ruled yet (owner ruling O3), so the section says runs start only by hand,
-     * in one line, instead of offering a window that does nothing (visual pass 1). scheduleControls
-     * below stays for the day the ruling comes.
+     * The overnight window's line above the group: what the window is for, in one plain sentence. Jobs
+     * queued for overnight (from the background helper's page) wait for it; nothing else does.
      */
     schedule: function () {
-      return [el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("settings.schedule.off") })])];
+      return [el("p", { class: "kit-muted", text: t("settings.schedule.off") })];
     },
 
     /**
@@ -634,8 +635,12 @@
       return lines;
     },
 
-    /** The overnight window controls; unused until overnight runs are ruled (O3). */
-    scheduleControls: function (g) {
+    /**
+     * The overnight window (UI plan 9.7, rows B7-B9 as one part): start and stop on the half hour, on the
+     * 12-hour clock, and the days. Every change sends the whole window, so it is never half saved; a
+     * window with no day is refused by the controller and the box comes back.
+     */
+    overnight: function (g) {
       const s = g.schedule;
       const send = function (change) {
         edit("shared.schedule.overnight", Object.assign({ start: s.start, stop_by: s.stop, days: s.days }, change));
@@ -648,31 +653,62 @@
       const withTime = function (value) {
         return (times.indexOf(value) < 0 ? times.concat([value]).sort() : times).map(function (v) { return [v, time12(v)]; });
       };
-      const mode = pick(t("settings.schedule.when"), [["manual", t("settings.schedule.manual")], ["overnight", t("settings.schedule.overnight")]],
-        s.overnight ? "overnight" : "manual", function (v) {
-          if (v === "overnight") { send({}); } else { edit("shared.schedule.overnight", null); }
-        }, "when");
-      // The window's own controls appear only when the window is chosen.
-      if (!s.overnight) { return [mode]; }
       const days = el("fieldset", { class: "set-days" }, [el("legend", { class: "set-label", text: t("settings.schedule.days") })]
         .concat(s.allDays.map(function (day) {
           const box = el("input", { type: "checkbox", dataset: { focus: "day-" + day } });
           box.checked = s.days.indexOf(day) >= 0;
           box.addEventListener("change", function () {
-            // No day left is refused by the controller; the box comes back.
             send({ days: s.allDays.filter(function (d) { return d === day ? box.checked : s.days.indexOf(d) >= 0; }) });
           });
           return el("label", { class: "set-day" }, [box, el("span", { text: t("settings.day." + day) })]);
         })));
-      return [mode,
+      return [el("div", { class: "set-row" }, [
         pick(t("settings.schedule.start"), withTime(s.start), s.start, function (v) { send({ start: v }); }, "start"),
-        pick(t("settings.schedule.stop"), withTime(s.stop), s.stop, function (v) { send({ stop_by: v }); }, "stop"),
-        days,
-        pick(t("settings.schedule.hours"), [["", t("settings.default")]].concat(s.hourChoices.map(function (n) {
-          return [n, kit.tp("settings.schedule.hours_value", n)];
-        })), s.hours === null ? "" : s.hours, function (v) {
-          edit("shared.schedule.max_gpu_hours_per_night", v === "" ? null : Number(v));
-        }, "hours")];
+        pick(t("settings.schedule.stop"), withTime(s.stop), s.stop, function (v) { send({ stop_by: v }); }, "stop")]),
+        days];
+    },
+
+    /**
+     * The glossary (UI plan 9.7, row B5): each fixed translation as a chip ("Saropa, German: Saropa") with
+     * Remove, then one line to add a term with its translation in one language. Adding a term already
+     * listed adds or replaces that language's translation. Every change sends the whole list.
+     */
+    glossary: function (g) {
+      const list = g.glossary.entries;
+      const describe = function (entry) {
+        const parts = Object.keys(entry.translations).map(function (tag) {
+          return t("settings.glossary.pair", { language: languageName(tag), text: entry.translations[tag] });
+        });
+        return parts.length ? t("settings.glossary.entry", { term: entry.term, translations: parts.join(", ") }) : entry.term;
+      };
+      const term = el("input", { type: "text", class: "set-input", maxlength: "100", dataset: { focus: "gloss-term" },
+        "aria-label": t("settings.glossary.term"), placeholder: t("settings.glossary.term") });
+      const text = el("input", { type: "text", class: "set-input", maxlength: "200", dataset: { focus: "gloss-text" },
+        "aria-label": t("settings.glossary.translation"), placeholder: t("settings.glossary.translation") });
+      const language = el("select", { class: "set-select", "aria-label": t("settings.glossary.language"), dataset: { focus: "gloss-lang" } },
+        g.glossary.languages.map(function (c) { return el("option", { value: c, text: languageName(c) + " (" + c + ")" }); }));
+      const add = function () {
+        const word = String(term.value || "").trim();
+        const said = String(text.value || "").trim();
+        // Both are needed: a term with no translation would tell a run nothing.
+        if (!word || !said) { return; }
+        const known = list.some(function (e) { return e.term === word; });
+        const next = known ? list.map(function (e) {
+          if (e.term !== word) { return e; }
+          const translations = Object.assign({}, e.translations);
+          translations[language.value] = said;
+          return Object.assign({}, e, { translations: translations });
+        }) : list.concat([{ term: word, translations: (function () { const o = {}; o[language.value] = said; return o; })() }]);
+        edit("shared.glossary", next);
+      };
+      text.addEventListener("keydown", function (event) { if (event.key === "Enter") { add(); } });
+      return [list.length ? el("ul", { class: "set-chips" }, list.map(function (entry, i) {
+        return chip(describe(entry), null, entry.term, function () {
+          edit("shared.glossary", list.filter(function (e, j) { return j !== i; }));
+        }, "gloss-" + i);
+      })) : el("p", { class: "kit-muted", text: t("settings.glossary.none") }),
+      el("div", { class: "set-row" }, [term, language, text,
+        kit.button({ label: t("settings.glossary.add"), icon: "add", busyOnClick: false, onClick: add })])];
     },
 
     /**
@@ -913,6 +949,9 @@
   function bespoke(row, g, state) {
     if (row.part === "languages") { return draw.languages(g); }
     if (row.part === "words") { return draw.words(g); }
+    // UI plan 9.7: the glossary editor and the overnight window.
+    if (row.part === "glossary") { return draw.glossary(g); }
+    if (row.part === "overnight") { return draw.overnight(g); }
     if (row.part.indexOf("folder:") === 0) { return draw.folder(g, row.part.slice(7), row.label); }
     if (row.part === "projects") { return state.dev ? draw.projects(state.dev) : null; }
     return null;
@@ -1116,7 +1155,9 @@
     // The schedule group redraws when idle runs change (state.settings.idle), whatever the older model holds.
     if (id === "schedule") { return { idle: (state.settings && state.settings.idle) || null }; }
     if (!g) { return null; }
-    if (id === "languages") { return { languages: g.languages, words: g.words }; }
+    if (id === "languages") { return { languages: g.languages, words: g.words, glossary: g.glossary }; }
+    // The overnight window part reads the saved window (UI plan 9.7).
+    if (id === "schedule") { return { schedule: g.schedule }; }
     if (id === "folders") { return { folders: g.folders, speeds: g.speeds, canTest: g.canTest }; }
     if (id === "helper" || id === "checked_projects") { return state.dev || null; }
     return null;

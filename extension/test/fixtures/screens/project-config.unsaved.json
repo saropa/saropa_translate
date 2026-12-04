@@ -131,7 +131,8 @@
         "value": null,
         "default": "full"
       }
-    ]
+    ],
+    "locales_from_defaults": false
   },
   "names": {
     "ar": "Arabic",

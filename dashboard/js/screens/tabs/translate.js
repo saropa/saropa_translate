@@ -922,6 +922,19 @@
       return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(locale, { name: name }), el("span", { text: name })]), select]);
     }
 
+    /**
+     * The project-wide tone (UI plan 9.4): one list beside the row's name, saved at once; the per-language
+     * picks under it are the exceptions. While a save runs the list waits, like the per-language ones.
+     */
+    function toneAll(s, tones) {
+      const select = el("select", { class: "set-select", dataset: { focus: "translate-" + s.id + "-all" },
+        "aria-label": t("translate.settings.tone.all") }, tones.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
+      select.value = s.all || "";
+      select.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
+      select.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, scope: "all", value: select.value }); });
+      return el("label", { class: "set-field" }, [el("span", { class: "set-label", text: t("translate.settings.tone.all") }), select]);
+    }
+
     /** Two to four buttons, one pressed (the plan's "segments"); a click on another saves it. */
     function segments(s, items) {
       return el("div", { class: "translate-segments", role: "group", "aria-label": s.label }, items.map(function (item) {
@@ -954,12 +967,14 @@
     function settingsContent(s) {
       const tones = [["formal", t("translate.settings.tone.formal")], ["informal", t("translate.settings.tone.informal")],
         ["", t("translate.settings.not_set")]];
+      // UI plan 9.4: with a project-wide tone, a language without its own pick takes it ("Same as project").
+      const perTone = s.tone && s.tone.all ? tones.slice(0, 2).concat([["", t("translate.settings.tone.same")]]) : tones;
       const reuse = [["exact", t("translate.settings.reuse.exact")], ["off", t("translate.settings.reuse.off")]];
       const perLanguage = [["same", t("translate.settings.reuse.same")]].concat(reuse);
       return [
         el("p", { class: "kit-muted", text: s.about }),
-        s.tone ? choiceRow(s.tone, null, el("div", { class: "translate-setting-picks" }, s.tone.items.map(function (i) {
-          return settingPick(s.tone.id, i.locale, i.name, tones, i.value, s.tone.outcome && s.tone.outcome.phase === "saving");
+        s.tone ? choiceRow(s.tone, toneAll(s.tone, tones), el("div", { class: "translate-setting-picks" }, s.tone.items.map(function (i) {
+          return settingPick(s.tone.id, i.locale, i.name, perTone, i.value, s.tone.outcome && s.tone.outcome.phase === "saving");
         }))) : null,
         s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,

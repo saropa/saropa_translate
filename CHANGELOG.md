@@ -70,6 +70,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Reports > Export Report no longer has fewer warnings than Problems without saying so: the check's audit file now also holds the old checks' warnings and the ID of each missing text, and the saved line names how many warnings the report leaves out, which Problems lists.
 - The "When translation runs" settings group no longer shows a green status while idle translation cannot run: off reads neutral, and blocked reads yellow with its fix.
 - Translate's "Open Overview" for adding a regional language now opens Setup > Languages, so a translation task no longer sends the user to a Check page.
+- Review's "Made by" line on approved and locked texts now names the engine and model from the language's history file, and a text with no recorded maker shows no line instead of "not recorded".
 
 ### Updated
 
@@ -101,6 +102,9 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Review: the tab-wide Redo sits in the headline, which says how many texts a check stopped; only chips with texts show (empty ones behind "Show Other Groups (0)") and none is colored; every language group starts closed with its own fix ("Redo 54 French Texts", "Approve 54 French Texts", "Keep 3 New Japanese Texts") and no red edge, name or pill; rows carry no status word; "Maker not recorded" is gone; the Model and "Old text found in" pickers moved into "Narrow the list", which now shows again.
 - Issues: a top block states the count with one blue button for the first open issue's fix; the kind groups start closed, each with its count, how many need work and a gray "Open Issue" button; each issue card keeps one blue button; "Translate {n} Texts" now opens Translate with that language chosen instead of running from the card.
 - The project's Allow/Disallow switch now lives on Setup > Languages as "Changes to this project's files: Allowed / Not allowed"; the Developer list on Settings still lists every project.
+- Setup > Settings lists "Default languages for new projects" again, and they now take effect: a project with no languages of its own starts with them, and its first change saves them into the project.
+- A project can set one tone for every language, with per-language exceptions ("Same as project" follows the whole-project tone).
+- Setup > Settings gains controls for settings that had none: the fixed-translation list (add and remove terms), the overnight start, stop and days, and "Pause when the PC is busy" (Pause sooner, Recommended, Pause later) in place of nine separate numbers.
 
 ### Internal
 
@@ -116,6 +120,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - New helper action `jobs.queue_idle` (`daemon/idle_jobs.py`) and extension service `services/idleRuns.ts`, with focused tests; catalog row A20 is writable.
 - The problems export strings file is listed in the hub's own translation config, so audits cover it.
 - Setup > Languages composes Overview's and Translate's existing actions (their builders are shared through SaropaOverviewParts and SaropaTranslateParts); the Flutter text list place moved from Translate's tab memory to a shared store (manifestPlace.ts); the Get Started step id is now "languages".
+- CLI: `settings pause-preset NAME`, `settings show` reports `pause_preset`, `levels list --made-by` adds each text's engine and model, and the project config gains the `set-register-all` and `use-default-languages` changes and the `locales_from_defaults` field.
+- The translation-memory database and export settings keep no screen control, since nothing in the tool reads them yet.
 
 ---
 

@@ -732,8 +732,8 @@
         "confirm": null,
         "set_scope": "shared",
         "set_path": "shared.languages",
-        "label": "Languages for all projects",
-        "about": "The languages every project is translated into, unless a project chooses its own. Adding a language queues its texts for the next run.",
+        "label": "Default languages for new projects",
+        "about": "The languages a new project starts with when it has no language of its own yet. Each project can still change its own list.",
         "read_only_reason": null
       },
       {
