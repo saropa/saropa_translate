@@ -140,6 +140,14 @@ def start(backup_root: Path, project: str, project_root: Path, paths: list[str],
         except OSError as exc:
             raise BackupError(f"cannot back up {source} to {copy}: {exc}") from exc
         kept[label] = {"path": str(source.resolve()), "present": present}
+    # A run of outside files only (a change to the tool's own settings copy) backs up no project file, so the
+    # run folder's manifest, which restore reads first, is written here: the run is then found like any other.
+    if not keys:
+        try:
+            backup.folder.mkdir(parents=True, exist_ok=True)
+            backup._write_manifest()  # noqa: SLF001 - same package; the manifest format stays in one place
+        except OSError as exc:
+            raise BackupError(f"cannot start the backup of run {backup.run_id}: {exc}") from exc
     return FileRun(backup, Path(project_root), keys, kept)
 
 
@@ -165,6 +173,21 @@ def is_file_run(backup_root: Path, project: str, run_id: str) -> bool:
     """True when *run_id* is a whole-file run (its folder holds ``written.json``)."""
     folder = Path(backup_root) / safe_name(project, "project name") / safe_name(run_id, "run id")
     return (folder / WRITTEN).is_file()
+
+
+def touches_project(backup_root: Path, project: str, run_id: str) -> bool:
+    """True when the whole-file run *run_id* changed a file of the project (not only the tool's own files).
+
+    Undo of a run that wrote only the tool's settings copy changes nothing in the project, so it needs no
+    approval to write there (the change itself did not either). A record that cannot be read counts as
+    touching the project, so the write gate is never skipped by mistake.
+    """
+    folder = Path(backup_root) / safe_name(project, "project name") / safe_name(run_id, "run id")
+    try:
+        files, _outside = _written(folder)
+    except BackupError:
+        return True
+    return bool(files)
 
 
 def _written(folder: Path) -> tuple[dict[str, str | None], dict[str, dict]]:

@@ -115,17 +115,13 @@ describe("languages controller", () => {
     assert.equal(rec.runs.length, 1, "nothing runs for a language the tool does not offer");
   });
 
-  it("asks on the row before removing, and removes only on the confirm click", async () => {
+  // Plan 6b and 9.8: removing changes only the tool's copy, which is backed up, so it runs on its click with Undo.
+  it("removes on its click, in the row's own place, with no question first", async () => {
     const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(results(), { memory });
     await controller.handle("removeLanguage", { locale: "de" }, ctx);
-    assert.equal(rec.runs.length, 0, "nothing is removed before the click");
-    assert.equal(rec.confirms.length, 1);
-    assert.match(rec.confirms[0].text, /Remove German/);
-    assert.equal(languagesState(ctx).confirmFor, "lang:de");
+    assert.equal(rec.confirms.length, 0);
     assert.equal(controller.anchor!("removeLanguage", { locale: "de" }, ctx), "lang:de");
-    const click = fakeCtx(results(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data }).ctx;
-    await controller.confirm!("c1", click);
     assert.equal(rec.runs.length, 1);
     assert.ok(rec.runs[0].args.includes("remove-locale") && rec.runs[0].args.includes("de"), rec.runs[0].args.join(" "));
   });

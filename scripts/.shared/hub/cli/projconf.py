@@ -172,6 +172,11 @@ NO_BACKUP = "projconf.refused.no_backup"
 SAVE_RUN_PREFIX = "projconf-save"
 # The label of the tool's own settings copy in a save's backup (a file outside the project).
 HUB_COPY_LABEL = "hub-config"
+# The backup run prefix of a change to the tool's copy that the screen offers Undo for.
+CHANGE_RUN_PREFIX = "projconf-change"
+# Changes that run on their click with Undo instead of a question (UI plan 6b and 9.8): they change only the
+# tool's copy of the settings, so a whole-file backup of that copy takes them back exactly.
+UNDO_CHANGE_OPS = ("remove-locale",)
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -198,6 +203,9 @@ def configure(parser) -> None:
     change.add_argument("--op", required=True, choices=CHANGE_OPS, help=t("projconf.opt.op"))
     change.add_argument("--value", required=True, help=t("projconf.opt.value"))
     change.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
+    # Where an undoable change keeps its backup (default under LOCALAPPDATA, where restore looks).
+    change.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("projconf.opt.backup_root"))
     save = actions.add_parser("save", help=t("projconf.save.help"))
     # Exactly one of the two: a save without a flag must not write into the project.
     mode = save.add_mutually_exclusive_group(required=True)
@@ -1261,13 +1269,17 @@ def _needs_save(state: _State, op: str, value: str) -> bool:
     return True
 
 
-def _change(state: _State, op: str, value: str, shown: str | None = None) -> tuple[dict, int]:
+def _change(state: _State, op: str, value: str, shown: str | None = None,
+            backup_root: Path | None = None) -> tuple[dict, int]:
     """``change``: edit the tool's copy; the project is not written.
 
     *shown* is the value the document echoes when *value* was read from standard input (a list of
-    thousands is not echoed back).
+    thousands is not echoed back). An op of ``UNDO_CHANGE_OPS`` backs up the tool's copy first and names
+    the run (``backup_run``) that ``restore --run ID --apply`` undoes; no backup, no change.
     """
     applied, refused, counts, outdated = False, [], None, None
+    run = None
+    backup_run = None
     if state.unreadable:
         refused.append(_reason(UNREADABLE))
     elif op in VARIETY_SWITCH_OPS and not _approved(state):
@@ -1286,7 +1298,13 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
             if data != before:
                 # Checked before it is kept, so the copy is never one the audit refuses.
                 project_config.parse(data, state.name, label=NAME)
-                held = paths.hub_config_file(state.hub, _register(state))
+                name = _register(state)
+                held = paths.hub_config_file(state.hub, name)
+                # Fix (plan 6b and 9.8): Remove Language asked first although only the tool's copy changes. The
+                # copy (or its absence) is backed up before the write, so the screen offers Undo instead.
+                if op in UNDO_CHANGE_OPS:
+                    root = backup_root if backup_root is not None else default_root()
+                    run = file_undo.start(root, name, state.folder, [], CHANGE_RUN_PREFIX, {HUB_COPY_LABEL: held})
                 # Back to what the project holds: there is nothing unsaved, so no copy.
                 if data == state.saved:
                     held.unlink(missing_ok=True)
@@ -1301,6 +1319,16 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
                     outdated = settings_rows.outdate_variety_rows(state.folder, state.name, before, data)
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
+        except BackupError as exc:
+            # No backup, no change: the copy is left as it was, and the refusal says why.
+            refused.append({**_reason(NO_BACKUP), "detail": str(exc)})
+        if run is not None and applied:
+            try:
+                file_undo.finish(run)
+                backup_run = run.run_id
+            except BackupError as exc:
+                # Changed, but without the record Undo cannot tell a later change from this one.
+                _common.err(t("projconf.save.no_undo", error=str(exc)))
     doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": shown if shown is not None else value,
            "refused": refused, "view": _view(state),
            # Said from the files as they are after this change, so a screen never calls it done early.
@@ -1311,6 +1339,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
     # Only a variety switch that took effect now reports how many bare texts it marked outdated.
     if outdated is not None:
         doc["outdated"] = outdated
+    # Additive (plan 9.8): an undoable change that was applied names the run that takes it back.
+    if backup_run is not None:
+        doc["backup_run"] = backup_run
     return doc, _common.FAILED if refused else _common.OK
 
 
@@ -1547,7 +1578,7 @@ def run(args) -> int:
             if args.op.endswith("-many") and args.op in _VARIETY_LISTS and eq and listed == STDIN_LIST:
                 shown = value
                 value = f"{lang}=" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-            doc, code = _change(state, args.op, value, shown)
+            doc, code = _change(state, args.op, value, shown, args.backup_root)
         elif args.action == "manifest-text":
             doc, code = _manifest_text(state, args.apply, args.expect)
         else:

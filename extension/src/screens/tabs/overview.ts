@@ -941,9 +941,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         await change(ctx, target, "add-locale", row.locale);
         return;
       case "remove_language":
-        ask(ctx, { kind: "remove", target, locale: row.locale },
-          ctx.t("Remove {language} from the project's languages? Its translation file stays on disk.", { language: row.name }),
-          ctx.t("Remove {language}", { language: row.name }));
+        // Fix (plan 6b and 9.8): this asked first, although it changes only the tool's copy of the settings (the
+        // translation file stays on disk). The copy is backed up and the result line offers Undo instead.
+        await change(ctx, target, "remove-locale", row.locale);
         return;
     }
   }
@@ -1001,6 +1001,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
       };
       setResult(ctx, target, { level: "ok", line: words[op] || ctx.t("Changed. Save to the project to keep it.") });
+      // An undoable change (Remove Language) names its backup run: the line offers Undo of exactly that change,
+      // which puts the tool's copy back. Offered after the line, since a new line clears the target's Undo.
+      if (typeof doc?.backup_run === "string" && doc.backup_run) {
+        offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
+          text: ctx.t("The language list before this change is kept as a backup."),
+          done: ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
+        ctx.refresh();
+      }
     }
     // The settings view (and the save bar with it) and the counts follow the change.
     ctx.requestCheck("projconf", "settings changed");

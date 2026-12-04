@@ -4,7 +4,7 @@
  * Parts, in order:
  *   1. Headline: "{project}: translated into {k} languages", with Translate {n} Texts (opens Translate).
  *   2. Languages: one row per language (flag, name, code, share translated, remove x), Add a Language,
- *      and the Save to Project bar. Removing asks first, inline on the row.
+ *      and the Save to Project bar. Removing runs on its click and the row offers Undo (plan 9.8).
  *   3. Changes to this project's files: a native switch, Allowed / Not allowed, "Every change keeps a backup."
  *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
  *      files left out of the settings, and (Flutter) the text list's folder and English file with Change.

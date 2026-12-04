@@ -1,6 +1,6 @@
 # `project-config-change.v1`
 
-`translate.py projconf <folder> change --op OP --value V --json`
+`translate.py projconf <folder> change --op OP --value V --json [--backup-root DIR]`
 
 Changes the copy held in the tool's data folder. The project is not written.
 
@@ -45,6 +45,7 @@ Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 | `counts` | `{added, already, skipped}` | Only for the `-many` actions: entries added, entries already listed (or repeated in the list), entries not kept (too long or control characters). Absent for every other op; `value` is echoed as given (`add-keep-many:-`, not the list) |
 | `needs_save` | boolean | `add-resource` only: true when the project has a saved settings file and the added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
 | `outdated` | integer | WS27, only for `set-variety-base`, `set-variety-written-in`, `set-variety-enabled` and `convert-language-name` when the change is in force at once (the project has no settings file of its own, so the tool's copy is its settings): bare texts marked outdated (`outdate_variety`) for Translate to rewrite in the base. Absent otherwise |
+| `backup_run` | string | Plan 9.8, only for an applied `remove-locale`: the whole-file run (the tool's copy of the settings, a file outside the project) that `restore <name> --run ID --apply --json` undoes; that Undo needs no write approval, since it writes no project file. The copy is backed up first; when it cannot be, nothing changes and `refused` has `projconf.refused.no_backup`. Absent otherwise |
 | `view` | object | The [project-config.v1](project-config.v1.md) view after the call |
 
 ## Fixtures

@@ -438,6 +438,8 @@ export interface ProjectConfigChange {
   /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
   counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;
+  /** Plan 9.8, only for an applied remove-locale: the backup run `restore --run ID --apply` undoes. */
+  backup_run?: string;
 }
 
 /** progress-view.v1 (`translate.py status progress <name> --json`): history points per project. */
