@@ -124,9 +124,11 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate > Translate: the Flutter text list card shows the translation files folder and English file paths with "(found automatically)" and "Change…", instead of "Found automatically" in a closed fold; "Update Flutter Text List" and "Create Regional English" are blue as the safe fix of their card.
 - Translate > Translate: a run that wrote texts offers "Review Changes in {n} Files", which opens Translate > Finish; "Open Languages" replaces "Open Overview" when the project has no language yet.
 - Setup > Settings keeps "Translate when the PC is idle", what it is doing and its fix on the "Background and idle runs" card beside the background helper, instead of inside "When translation runs".
+- Review: Save Text and Import Corrections keep a backup and offer Undo in the same card, which puts back exactly what that write changed unless the text changed again since (then it says so and changes nothing); Import Corrections no longer asks before writing (the gear option "Ask before every file change" still asks).
 
 ### Internal
 
+- `set --json` prints a `set.v1` document naming the backup run that `restore --run ID --apply` undoes (docs/contracts/set.v1.md); `restore --apply --json` adds `refused_reason: "changed"` when every text changed after the run, and the shared Undo can pass `--include-protected` for a person's own write.
 - The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), points its license link at the plain LICENSE file so Get License Text can fetch it, and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
 - Ollama's "too old for this model" refusal is one shared, loosely worded match (`hub.causes.is_version_refusal`) and a new cause code `ollama_too_old`, with tests for both known wordings, likely rewordings and the Qwen4 row on the Engine screen.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.

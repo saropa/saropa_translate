@@ -20,6 +20,9 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
+import json  # noqa: E402
+
+from hub.cli import restore as restore_cli  # noqa: E402
 from hub.cli import set as set_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
@@ -89,6 +92,48 @@ class SetCliTests(unittest.TestCase):
         sid = StringId(wp.ref("de").path, "a", "de")
         self.assertEqual(ProtectedStore.for_project(self.project.root).protection(sid).tier, "manual")
         self.assertTrue(any(self.backups.rglob("bundle.l10n.de.json")))
+
+    def test_json_names_the_backup_run_that_undo_restores(self):
+        """--json prints set.v1 with backup_run; restore --run of that run puts the old text back (plan 9.8)."""
+        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "b", "de", "Sichern",
+                                              "--backup-root", str(self.backups), "--json"])
+        self.assertEqual(code, set_cli.EXIT_OK, out + err)
+        doc = json.loads(out)
+        self.assertEqual((doc["schema"], doc["changed"], doc["removed"]), ("set.v1", True, False))
+        self.assertTrue(doc["backup_run"].startswith("set-"))
+        self.assertIn("Wrote b [de]", doc["summary"])
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Sichern")
+        # The screen's Undo: the same restore the shared Undo runs, by the run the document named. The text the
+        # owner typed is protected, and Undo takes back exactly that text, so it includes protected values.
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.hub), self.name, "--run", doc["backup_run"],
+                                                  "--apply", "--include-protected", "--json",
+                                                  "--backup-root", str(self.backups)])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)["restored"], 1)
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Speichern")
+
+    def test_undo_after_a_later_change_names_the_cause(self):
+        """A text changed after the run is never overwritten: restore says so (refused_reason changed)."""
+        _code, out, _err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "b", "de", "Sichern",
+                                                "--backup-root", str(self.backups), "--json"])
+        run = json.loads(out)["backup_run"]
+        # A later change of the same text owns it now.
+        self.assertEqual(self.run_set("b", "de", "Ablegen")[0], set_cli.EXIT_OK)
+        code, out, _err = wp.run_cli(restore_cli, ["--settings-dir", str(self.hub), self.name, "--run", run,
+                                                   "--apply", "--include-protected", "--json",
+                                                   "--backup-root", str(self.backups)])
+        doc = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual((doc["restored"], doc["refused_reason"]), (0, "changed"))
+        self.assertIn("never overwrites a later change", doc["summary"])
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Ablegen")
+
+    def test_json_names_no_backup_run_when_nothing_changed(self):
+        """A write of the same text changes no bytes, so there is nothing for Undo to put back."""
+        code, out, _err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "b", "de", "Speichern",
+                                               "--backup-root", str(self.backups), "--json"])
+        self.assertEqual(code, set_cli.EXIT_OK, out)
+        self.assertIsNone(json.loads(out)["backup_run"])
 
     def test_damaged_value_refused_with_reason(self):
         """A dropped {0} is refused, the finding is printed, the file is unchanged."""

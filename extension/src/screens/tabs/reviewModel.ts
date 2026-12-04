@@ -680,7 +680,9 @@ export function projectsListArgs(): string[] {
  * text or ID that starts with "-" is never read as an option.
  */
 export function editArgs(project: string, item: { resource: string; key: string; locale: string }, value: string): string[] {
-  return ["set", "--resource", item.resource, "--reason", SCREEN_REASON, "--", project, item.key, item.locale, value];
+  // --json (set.v1): the answer names the backup run, which the row's Undo restores (plan 6b and 9.8). It
+  // goes before "--", since everything after it is the text itself.
+  return ["set", "--resource", item.resource, "--reason", SCREEN_REASON, "--json", "--", project, item.key, item.locale, value];
 }
 
 /**

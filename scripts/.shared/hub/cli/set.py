@@ -37,6 +37,12 @@ or an unapproved project is refused before anything is read for writing.
 Who runs it: a person at a terminal. Values typed here carry provenance
 tier ``manual`` and actor ``owner``. Backups go to ``--backup-root`` or the
 ``%LOCALAPPDATA%`` default (plan 6.6).
+
+``--json`` (plan 6b and 9.8, the screens' shared Undo): a value written,
+removed or kept prints one ``set.v1`` document instead of its text lines
+(docs/contracts/set.v1.md). It names ``backup_run``, the run whose backup
+``restore <project> --run ID --apply`` undoes, so a screen can offer Undo
+for exactly that write. A refusal still prints its text lines and exits 1.
 """
 from __future__ import annotations
 
@@ -81,6 +87,8 @@ def configure(parser) -> None:
     parser.add_argument("--keep-as-is", dest="keep_as_is", action="store_true", help=t("write.set.opt.keep_as_is"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
+    # The screens' Undo needs the run id of the write; a person at a terminal keeps the text lines.
+    parser.add_argument("--json", action="store_true", help=t("write.set.opt.json"))
 
 
 def owner_provenance() -> Provenance:
@@ -277,19 +285,39 @@ def run(args) -> int:
     # The run-end check undid the write: report it as refused.
     if not report.ok:
         return EXIT_REFUSED
+    lines: list[str] = []
     if accept:
-        _say(t("write.set.accepted", finding=args.accept_finding, string=args.key, locale=args.locale))
+        lines.append(t("write.set.accepted", finding=args.accept_finding, string=args.key, locale=args.locale))
     if args.keep_as_is:
         # No bytes change by design; the level line says whether the text is current again.
-        _say(t("write.set.kept", string=args.key, locale=args.locale, level=result.level_to))
+        lines.append(t("write.set.kept", string=args.key, locale=args.locale, level=result.level_to))
     elif not result.changed:
         # An override on the current value changes no bytes; say so only without one.
         if not accept:
-            _say(t("write.set.unchanged", string=args.key, locale=args.locale))
+            lines.append(t("write.set.unchanged", string=args.key, locale=args.locale))
     elif result.value is None:
-        _say(t("write.set.removed", string=args.key, locale=args.locale, path=ref.path))
+        lines.append(t("write.set.removed", string=args.key, locale=args.locale, path=ref.path))
     else:
-        _say(t("write.set.written", string=args.key, locale=args.locale, path=ref.path))
-    for f in result.soft_findings:
-        _say(t("write.set.soft", check=f.check_id, detail=f.detail))
+        lines.append(t("write.set.written", string=args.key, locale=args.locale, path=ref.path))
+    soft = [t("write.set.soft", check=f.check_id, detail=f.detail) for f in result.soft_findings]
+    if args.json:
+        _print_document(project.name, ref, args, result, run_id, lines + soft)
+        return EXIT_OK
+    for line in lines + soft:
+        _say(line)
     return EXIT_OK
+
+
+def _print_document(project: str, ref, args, result, run_id: str, lines: list[str]) -> None:
+    """The ``set.v1`` document of a write that went through (docs/contracts/set.v1.md).
+
+    ``backup_run`` names the run only when bytes changed: commit_value backed the file up before that write,
+    so ``restore --run`` can put the old text back. A write that changed no bytes (Keep As Is, an override on
+    the current value) has nothing for Undo to put back, so it names none and the screen offers no Undo.
+    """
+    _common.print_json({"schema": "set.v1", "project": project, "resource": ref.path, "key": args.key,
+                        "locale": args.locale, "changed": bool(result.changed),
+                        "removed": bool(result.changed and result.value is None),
+                        "backup_run": run_id if result.changed else None,
+                        # The first line is the outcome sentence the screen shows; the rest are soft findings.
+                        "summary": lines[0] if lines else "", "lines": lines})

@@ -1274,7 +1274,7 @@ Glossary list editor, overnight time and day pickers, the pause threshold preset
 
 - Every action in the first table of 6b keeps its backup and shows "Undo" in its card until the next change to the same files.
 - The pieces exist (run backups; Review "Restore From Backup"; Problems "Undo"). One shared Undo across tabs is new.
-- Shared mechanism (work item 19): `extension/src/screens/undo.ts` (offerUndo, undoLine, runUndo) and `kit.undoLine` draw Undo in the action's card; Undo runs `restore <project> --run ID --apply --json`, which also undoes whole-file runs (`hub.write.file_undo`) and refuses when a file changed since. First applied to Update Flutter Text List (one click, backup, Undo in the list card).
+- Shared mechanism (work item 19): `extension/src/screens/undo.ts` (offerUndo, undoLine, runUndo) and `kit.undoLine` draw Undo in the action's card; Undo runs `restore <project> --run ID --apply --json`, which also undoes whole-file runs (`hub.write.file_undo`) and refuses when a file changed since. First applied to Update Flutter Text List (one click, backup, Undo in the list card). Review: Save Text (`set --json` names `backup_run`, set.v1) and Import Corrections (import.v1 `run_id`) offer Undo in the card of the write (`--include-protected`, since the person's own text is protected by that write); Import Corrections lost its confirm. Review keeps its confirm on Use English (its backup is under the tool folder's `backups`, not where restore reads, and `levels` names no run), Restore Old (the redo journal would still say "restored" after an Undo), Restore From Backup (itself the undo of a run, often several restore calls), and every-project changes (several projects, one Undo cannot name them).
 
 ### 9.9 Maker of a text (made to work)
 

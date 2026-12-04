@@ -30,6 +30,12 @@ export interface UndoOffer {
   done: string;
   /** The checks to run again after an Undo, so the card shows the restored state. */
   recheck: CheckKind[];
+  /**
+   * Set for a write of a person's own text (Save Text, Import Corrections): that write protects the text it
+   * wrote, and restore leaves a protected text alone unless told otherwise. Undo takes back exactly the text
+   * the run wrote (restore refuses when it changed since), so it may include it (--include-protected).
+   */
+  includeProtected?: true;
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -141,7 +147,7 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     return;
   }
   const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-    args: ["restore", offer.project, "--run", offer.run, "--apply", "--json"],
+    args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
     // Undo writes the project's files back; it touches no translation file of a language (the list, a config).
     writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
   const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown } | null;

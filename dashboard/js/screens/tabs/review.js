@@ -206,6 +206,9 @@
       buildPast();
       p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
+      // The shared Undo of the newest write (Save Text, Import Corrections; plan 6b and 9.8), kept as one node
+      // and moved into the card of that write like the notice.
+      p.undo = el("div", { class: "review-undo", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
       placeConfirm = kit.confirmPlacer(function () { return p.holder; }, function () { return p.confirm; }, null);
       // The action bar's, the more-actions section's, the backup section's and the approval line's slots:
@@ -282,7 +285,7 @@
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
       kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore, p.past]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
 
@@ -730,6 +733,31 @@
         n.ref ? kit.button({ label: n.refLabel || t("review.notice.open"), kind: "secondary", busyOnClick: false, icon: "go-to-file",
           onClick: function () { ctx.openRef(n.ref); } }) : null,
         kit.iconButton("close", t("review.notice.dismiss"), function () { ctx.op("dismissNotice", null); })]);
+    }
+
+    /** The Undo line of the newest write (kit.undoLine), or nothing when there is none. */
+    function drawUndo() {
+      const view = state.undo || null;
+      p.undo.replaceChildren();
+      const line = view ? kit.undoLine(view.line, ctx) : null;
+      p.undo.hidden = !line;
+      if (line) { p.undo.appendChild(line); }
+    }
+
+    /**
+     * Move the Undo line into the card of its write (state.undo.anchor). A card not drawn now (a row in
+     * another group) falls back to the action bar's slot, then to under the headline, so Undo stays reachable.
+     */
+    function placeUndo() {
+      const anchor = state.undo ? state.undo.anchor : null;
+      const slots = Array.prototype.slice.call(p.holder.querySelectorAll(".run-slot"));
+      const find = function (name) { return slots.filter(function (node) { return node.dataset.anchor === name; })[0] || null; };
+      const slot = anchor ? find(anchor) || find("actions") : null;
+      if (slot) {
+        if (p.undo.parentNode !== slot) { slot.appendChild(p.undo); }
+      } else if (p.undo.parentNode !== p.holder) {
+        p.holder.insertBefore(p.undo, p.confirm);
+      }
     }
 
     /**
@@ -1289,10 +1317,12 @@
         drawApproval();
         drawScope();
         drawNotice();
+        drawUndo();
         drawRestore();
         drawPast();
         if (!ready || state.everyLoading) {
           placeNotice();
+          placeUndo();
           drawConfirm();
           return;
         }
@@ -1301,6 +1331,7 @@
         drawActions();
         // The cards' slots exist now: the notice and the question go to the card that owns them.
         placeNotice();
+        placeUndo();
         drawConfirm();
       },
       /** The frame changed: only the first-check words follow it. */

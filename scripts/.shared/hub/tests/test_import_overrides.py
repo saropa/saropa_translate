@@ -19,6 +19,7 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
 from hub.cli import import_overrides as cli  # noqa: E402
+from hub.cli import restore as restore_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.memory import provenance as prov  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
@@ -123,6 +124,19 @@ class ImportTests(unittest.TestCase):
         for key in ("c", "d", "gone"):
             self.assertIsNone(store.protection(self.sid(key)))
         self.assertIn("gone", out)
+
+    def test_undo_restores_the_run_the_report_names(self):
+        """Plan 9.8: the run_id of a real import is what Review's Undo restores; the old texts come back."""
+        code, data = self.report()
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        self.assertEqual(wp.locale_values(self.project, "de")["a"], "{0} öffnen")
+        # The imported texts are a person's and protected; Undo takes back exactly those, so it includes them.
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.tmp / "hub"), self.name, "--run",
+                                                  data["run_id"], "--apply", "--include-protected", "--json",
+                                                  "--backup-root", str(self.tmp / "backups")])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)["restored"], 1)
+        self.assertEqual(wp.locale_values(self.project, "de")["a"], "Offnen {0}")
 
     def test_repeat_is_a_no_op(self):
         """A second run changes no byte."""

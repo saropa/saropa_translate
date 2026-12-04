@@ -231,10 +231,18 @@ def run(args) -> int:
     code = _common.FAILED if skipped or outcome.refused or outcome.verify else _common.OK
     done = t("write.restore.done", count=len(outcome.restored), run=run_id)
     if args.json:
+        # Fix (plan 9.8, the screens' shared Undo): when every text was changed after the run, nothing could
+        # be put back, yet the document said only "Restored 0 values", so a screen's Undo stayed offered and
+        # refused the same way on every click. It now names the cause as a whole-file run does
+        # (refused_reason "changed", with the sentence that says what to do), so Undo is withdrawn.
+        later = [i for i in skipped if i.status in (restore.CHANGED, restore.GONE)]
+        all_later = not outcome.restored and not outcome.refused and bool(later) and len(later) == len(skipped)
+        summary = t("write.undo.changed", files=", ".join(sorted({i.resource for i in later})), run=args.run_id)             if all_later else done
         _document(project.name, run=args.run_id, restore_run=run_id, restored=len(outcome.restored),
                   skipped=len(skipped), refused=[{"key": i.key, "locale": i.locale, "reason": why}
                                                  for i, why in outcome.refused],
-                  verify=list(outcome.verify), summary=done)
+                  verify=list(outcome.verify), summary=summary,
+                  **({"refused_reason": "changed"} if all_later else {}))
         return code
     for item, why in outcome.refused:
         _say(t("write.restore.refused", string=item.key, locale=item.locale, reason=why))

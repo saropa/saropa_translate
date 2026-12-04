@@ -46,6 +46,7 @@
   "write.set.no_resource": "No configured {locale} file has the key {string}.",
   "write.set.ambiguous": "The key {string} is in more than one {locale} file; pass --resource with one of: {paths}",
   "write.set.value_and_remove": "Give a value or --remove, not both.",
+  "write.set.opt.json": "print one set.v1 document (names the backup run Undo restores) instead of text lines",
   "write.set.opt.keep_as_is": "confirm the text the file holds now, unchanged: an outdated or failed text becomes current again (Review's Keep As Is)",
   "write.set.keep_alone": "--keep-as-is needs the current value and takes no --remove or --accept-finding.",
   "write.set.keep_changed": "{string} [{locale}] changed since it was shown; nothing kept. Look at the new text first.",
