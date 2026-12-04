@@ -238,5 +238,110 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(tree(self.project.root), before)
 
 
+class AiAnswerTests(unittest.TestCase):
+    """UI plan 4.7a R-P9 and R-P10: the filled Problems export, AI origin, file-specific answers."""
+
+    # The same temp project and helpers as ImportTests, borrowed rather than inherited so
+    # ImportTests' own tests do not run a second time under this class.
+    setUp, tearDown, write, cli, sid, report = (ImportTests.setUp, ImportTests.tearDown, ImportTests.write,
+                                                ImportTests.cli, ImportTests.sid, ImportTests.report)
+
+    def export_file(self, rows):
+        """Write a file shaped like the Problems export: extra top-level fields and extra row fields."""
+        data = {"generated_at": "2026-12-04T10:00:00Z", "tool_version": "0.0.0", "project": "synthetic",
+                "instructions": ["Answer only in overrides."], "problems": [{"id": "p1", "key": "a"}],
+                "glossary": [], "register": "informal", "overrides": rows}
+        self.file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_export_file_imports_as_it_is(self):
+        """Extra top-level fields and an extra row id are ignored; the answer applies (R-P9)."""
+        self.export_file([dict(entry("de", "a", "Offnen {0}", "{0} öffnen"), id="p1")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_OK, {"apply": 1}))
+        self.assertEqual(wp.locale_values(self.project, "de")["a"], "{0} öffnen")
+
+    def test_ai_answers_are_machine_values(self):
+        """AI answers are recorded as an agent's llm_api value, never manual or owner, and never protected."""
+        self.export_file([entry("de", "a", "Offnen {0}", "{0} öffnen")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertEqual(data["origin"], "ai")
+        record = prov.history(self.project.root, self.sid("a"))[-1]
+        self.assertEqual((record["tier"], record["actor"], record["engine"]), ("llm_api", "agent", "ai_answers"))
+        self.assertIsNone(ProtectedStore.for_project(self.project.root).protection(self.sid("a")))
+
+    def test_person_answers_stay_manual_by_default(self):
+        """Without --origin the import keeps its old meaning: the owner's own text."""
+        self.export_file([entry("de", "a", "Offnen {0}", "{0} öffnen")])
+        code, data = self.report()
+        self.assertEqual((code, data["origin"]), (cli.EXIT_OK, "person"))
+        self.assertEqual(prov.history(self.project.root, self.sid("a"))[-1]["actor"], "owner")
+
+    def test_ai_never_replaces_a_protected_value(self):
+        """A manual value an AI row names as its starting point is still the person's: conflict, untouched."""
+        ProtectedStore.for_project(self.project.root).protect(self.sid("c"), "Zu", "manual", "owner")
+        self.export_file([entry("de", "c", "Zu", "Schließen")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_ATTENTION, {"conflict": 1}))
+        self.assertEqual(wp.locale_values(self.project, "de")["c"], "Zu")
+
+    def test_ai_answer_equal_to_the_file_records_nothing(self):
+        """An AI answer the file already holds is done; no AI origin is stamped on that text."""
+        self.export_file([entry("de", "b", "Speichern", "Speichern")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_OK, {"done": 1}))
+        self.assertEqual(prov.history(self.project.root, self.sid("b")), [])
+
+    def test_refused_rows_are_listed_by_id_with_a_reason(self):
+        """Every row that needs a person carries its text ID, row number, plain reason and exact cause."""
+        code, data = self.report("--dry-run")
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        rows = {r["key"]: r for r in data["problems"]}
+        self.assertEqual(set(rows), {"gone", "c", "d", "a"})
+        refused = rows["d"]
+        self.assertEqual((refused["status"], refused["row"]), ("refused", 4))
+        self.assertTrue(refused["reason"])
+        self.assertTrue(refused["detail"])
+        self.assertIn("file holds", rows["c"]["detail"])
+
+    def test_preview_lists_what_will_change(self):
+        """The dry run names each write with the text now and the answer; a real run adds its run id."""
+        self.export_file([entry("de", "a", "Offnen {0}", "{0} öffnen")])
+        _code, data = self.report("--dry-run", "--origin", "ai")
+        self.assertEqual([(c["key"], c["from"], c["to"]) for c in data["changes"]],
+                         [("a", "Offnen {0}", "{0} öffnen")])
+        self.assertNotIn("run_id", data)
+        _code, data = self.report("--origin", "ai")
+        self.assertTrue(data["run_id"].startswith("import-"))
+        self.assertEqual(data["changes"][0]["from"], "Offnen {0}")
+
+    def test_resource_limits_the_answer_to_one_file(self):
+        """A row naming its file (backslashes allowed) applies there; a file without the key is reported."""
+        path = wp.ref("de").path.replace("/", "\\")
+        self.export_file([dict(entry("de", "a", "Offnen {0}", "{0} öffnen"), resource=path),
+                          dict(entry("de", "c", "Zu", "Schließen"), resource="l10n/other.json")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_ATTENTION, {"apply": 1, "unknown_resource": 1}))
+        self.assertEqual(wp.locale_values(self.project, "de")["a"], "{0} öffnen")
+        self.assertEqual(wp.locale_values(self.project, "de")["c"], "Zu")
+        bad = data["problems"][0]
+        self.assertEqual((bad["key"], bad["resource"]), ("c", "l10n/other.json"))
+
+    def test_file_specific_answer_wins_over_a_general_one(self):
+        """A general and a file-specific answer for one string plan one write, the specific one."""
+        self.export_file([entry("de", "c", "Zu", "Schluss"),
+                          dict(entry("de", "c", "Zu", "Schließen"), resource=wp.ref("de").path)])
+        items = overrides.plan(self.project, overrides.load(self.file), overrides.ORIGIN_AI)
+        self.assertEqual([(i.status, i.decision.value) for i in items], [("apply", "Schließen")])
+
+    def test_bad_resource_or_origin_is_refused(self):
+        """A non-text resource stops the file; an unknown origin is never taken as the owner."""
+        self.export_file([dict(entry("de", "a", "Offnen {0}", "{0} öffnen"), resource=5)])
+        with self.assertRaises(overrides.OverrideFileError):
+            overrides.load(self.file)
+        with self.assertRaises(ValueError):
+            overrides.provenance_for("robot")
+
+
 if __name__ == "__main__":
     unittest.main()

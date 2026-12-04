@@ -5,7 +5,19 @@ File format (contacts ``manual_translation_overrides.json``)::
     {"version": 1, "overrides": [
         {"locale": "hi", "key": "k", "from_value": "...", "new_value": "...", "reason": "..."}]}
 
-``from_value`` is null when the locale had no value for the key.
+``from_value`` is null when the locale had no value for the key. A row may
+also carry ``resource`` (a project-relative locale file path, or the
+configured resource name): the answer then applies to that file only;
+without it, one answer applies to every file holding the key in that
+language. Any other field, in a row or at the top level, is ignored, so the
+Problems export (``problems_export``, UI plan 4.7a R-P5) imports as it is
+once its ``overrides`` list is filled (R-P9).
+
+Origin (R-P10): ``person`` answers are the owner's own decisions (tier
+``manual``, actor ``owner``, protected). ``ai`` answers are machine values
+(tier ``llm_api``, actor ``agent``, engine ``ai_answers``): never protected,
+never written over a protected, approved or blocked string, and never
+recorded over a text the file already holds.
 
 Per string and locale file:
 
@@ -15,7 +27,8 @@ Per string and locale file:
 * the string is protected with another value: ``conflict`` (plan 7.5);
 * the file differs from a ``reviewed`` value: ``conflict`` (writing it would lower the tier);
 * the value fails validation: ``refused`` (plan 7.6, never validated);
-* no configured English file has the key: ``orphan``.
+* no configured English file has the key: ``orphan``;
+* the row's ``resource`` names no locale file of that language holding the key: ``unknown_resource``.
 
 Several rows for one string are successive decisions: the last
 ``new_value`` wins, and any earlier value is an accepted starting point.
@@ -48,9 +61,15 @@ from . import commit
 APPLY, RECORD, DONE = "apply", "record", "done"
 ORPHAN, DRIFT, CONFLICT, REFUSED = "orphan", "drift", "conflict", "refused"
 UNKNOWN_LOCALE, MISSING_FILE = "unknown_locale", "missing_file"
-ATTENTION = (ORPHAN, DRIFT, CONFLICT, REFUSED, UNKNOWN_LOCALE, MISSING_FILE)
+UNKNOWN_RESOURCE = "unknown_resource"
+ATTENTION = (ORPHAN, DRIFT, CONFLICT, REFUSED, UNKNOWN_LOCALE, MISSING_FILE, UNKNOWN_RESOURCE)
 # Fields every row must have, all text.
 FIELDS = ("locale", "key", "from_value", "new_value", "reason")
+# Who wrote the answers (R-P10): the owner, or an AI whose answers must never pass as a person's.
+ORIGIN_PERSON, ORIGIN_AI = "person", "ai"
+ORIGINS = (ORIGIN_PERSON, ORIGIN_AI)
+# Engine name on the provenance of AI answers, so their records are told apart from MCP agent writes.
+AI_ENGINE = "ai_answers"
 
 
 class OverrideFileError(ValueError):
@@ -86,6 +105,8 @@ class Decision:
     reason: str
     # Position of the newest row folded in, so "last wins" holds across locale spellings.
     row: int = 0
+    # The one locale file the answer is for (normalized path or resource name); None: every file.
+    resource: str | None = None
 
 
 @dataclass(frozen=True)
@@ -115,12 +136,27 @@ def load(path: Path) -> list[Decision]:
                 f in row and (isinstance(row[f], str) or (f == "from_value" and row[f] is None))
                 for f in FIELDS):
             raise OverrideFileError(f"overrides[{number}]: needs the text fields {', '.join(FIELDS)}")
-        # "pt_BR" and "pt-br" are one string, not two competing decisions.
-        slot = (fold(row["locale"]), row["key"])
+        resource = row.get("resource")
+        # resource is optional (R-P10); when given it must name a file, or the row's target is unclear.
+        if resource is not None and (not isinstance(resource, str) or not _norm_path(resource)):
+            raise OverrideFileError(f"overrides[{number}]: 'resource' must be a file path or left out")
+        resource = _norm_path(resource) if resource is not None else None
+        # "pt_BR" and "pt-br" are one string, not two competing decisions. Answers for two
+        # different files of one string are two decisions, so the file is part of the slot.
+        slot = (fold(row["locale"]), row["key"], resource)
         decision = Decision(row["locale"], row["key"], row["new_value"], frozenset({row["from_value"]}),
-                            row["reason"], number)
+                            row["reason"], number, resource)
         folded[slot] = _merge(folded[slot], decision) if slot in folded else decision
     return list(folded.values())
+
+
+def _norm_path(path: str | None) -> str:
+    """A project-relative path as ``ResourceRef.path`` spells it: forward slashes, no leading ``./``."""
+    # An AI or a Windows user may write backslashes; ResourceRef paths always use forward slashes.
+    text = (path or "").strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text
 
 
 def _merge(one: Decision, other: Decision) -> Decision:
@@ -163,8 +199,23 @@ def _files(project: commit.ProjectRef):
     return found, english
 
 
-def plan(project: commit.ProjectRef, decisions: list[Decision]) -> list[Item]:
-    """What an import would do; reads only."""
+def _check_origin(origin: str) -> None:
+    """Refuse an origin the import does not know, so a typo never falls back to the owner's tier."""
+    if origin not in ORIGINS:
+        raise ValueError(f"unknown origin {origin!r}; one of {ORIGINS}")
+
+
+def _names_file(decision: Decision, res, ref) -> bool:
+    """True when the decision's ``resource`` names this locale file (by path or resource name)."""
+    # No resource: the answer is for every file holding the key (R-P6 instructions say so).
+    if decision.resource is None:
+        return True
+    return decision.resource in (ref.path, res.name)
+
+
+def plan(project: commit.ProjectRef, decisions: list[Decision], origin: str = ORIGIN_PERSON) -> list[Item]:
+    """What an import would do; reads only. *origin* (``person`` or ``ai``) changes what is safe."""
+    _check_origin(origin)
     found, english = _files(project)
     protected = ProtectedStore.for_project(project.root)
     known_bad = KnownBadStore.for_project(project.root)
@@ -172,12 +223,22 @@ def plan(project: commit.ProjectRef, decisions: list[Decision]) -> list[Item]:
     items: list[Item] = []
     names = _locale_names(found)
     # Rows naming one locale two ways ("he" and the file tag "iw") become one decision here.
-    resolved: dict[tuple[str, str], Decision] = {}
+    resolved: dict[tuple[str, str, str | None], Decision] = {}
     for decision in decisions:
         # An unknown tag is kept as written, to be reported as such.
         named = replace(decision, locale=names.get(fold(decision.locale), decision.locale))
-        slot = (named.locale, named.key)
+        slot = (named.locale, named.key, named.resource)
         resolved[slot] = _merge(resolved[slot], named) if slot in resolved else named
+    # Files a file-specific answer claims: a general answer for the same string leaves them to it,
+    # or one file would get two writes from one import.
+    claimed: set[tuple[str, str, str]] = set()
+    for decision in resolved.values():
+        # Only file-specific answers claim a file.
+        if decision.resource is None:
+            continue
+        for res, ref, keys, _entries in found:
+            if ref.locale == decision.locale and decision.key in keys and _names_file(decision, res, ref):
+                claimed.add((decision.locale, decision.key, ref.path))
     for decision in resolved.values():
         # The key check comes first: an orphan is an orphan in any language.
         if decision.key not in english:
@@ -187,27 +248,48 @@ def plan(project: commit.ProjectRef, decisions: list[Decision]) -> list[Item]:
         # One target per file path: two English files sharing a locale file would
         # otherwise plan, and write, the same override twice.
         by_path: dict[str, tuple] = {}
+        in_locale = False
         for res, ref, keys, entries in found:
-            if ref.locale == decision.locale and decision.key in keys:
+            # Not this string's language, or a file without the key: not a target.
+            if ref.locale != decision.locale or decision.key not in keys:
+                continue
+            in_locale = True
+            # A general answer skips files a file-specific answer took; a specific one keeps to its file.
+            if decision.resource is None and (decision.locale, decision.key, ref.path) in claimed:
+                continue
+            if _names_file(decision, res, ref):
                 by_path.setdefault(ref.path, (res, ref, entries))
         targets = list(by_path.values())
         if not targets:
-            items.append(Item(decision, UNKNOWN_LOCALE))
+            # The language exists but the named file does not hold the key: say which part is wrong.
+            if in_locale and decision.resource is not None:
+                items.append(Item(decision, UNKNOWN_RESOURCE, None, f"resource: {decision.resource!r}"))
+            # Every file was claimed by file-specific answers: those items carry the work.
+            elif in_locale:
+                continue
+            else:
+                items.append(Item(decision, UNKNOWN_LOCALE))
             continue
         for res, ref, entries in targets:
             if entries is None:
                 items.append(Item(decision, MISSING_FILE, ref))
                 continue
             items.append(_classify(project, res, ref, entries[decision.key], decision,
-                                   protected, known_bad, levels))
+                                   protected, known_bad, levels, origin))
     return items
 
 
-def _classify(project, res, ref, entry, decision, protected, known_bad, levels) -> Item:
+def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
+              origin: str = ORIGIN_PERSON) -> Item:
     """The status of one decision against one locale file."""
     sid = StringId(ref.path, decision.key, decision.locale)
     current = entry.value
     held = protected.protection(sid)
+    # AI answers are machine values: commit_value refuses a machine write over any protected
+    # human value, so the plan says conflict now instead of a write that fails. The one quiet
+    # case is a protected value the file and the answer already share: nothing to do.
+    if origin == ORIGIN_AI and held is not None and not (current == decision.value == held.value):
+        return Item(decision, CONFLICT, ref, f"protected value: {held.value!r}")
     # A human value that differs is for the owner to settle (plan 7.5). A manual value the
     # row names as its starting point is the one exception: it is the same decision, revised.
     # A reviewed value ranks above manual and is never replaced by an import.
@@ -225,6 +307,10 @@ def _classify(project, res, ref, entry, decision, protected, known_bad, levels) 
         return Item(decision, CONFLICT, ref, f"level: {level}")
     if current == decision.value and held is not None and held.value == current:
         return Item(decision, DONE, ref)
+    # An AI answer equal to the file's text changes nothing, and recording it would stamp an AI
+    # origin onto a text someone else wrote; a person's equal answer is still recorded and protected.
+    if origin == ORIGIN_AI and current == decision.value:
+        return Item(decision, DONE, ref)
     try:
         # The same check commit_value runs, so a dry run and a real run agree
         # and an already-present damaged value is not blessed as manual.
@@ -239,18 +325,38 @@ def manual_provenance() -> prov.Provenance:
     return prov.Provenance("manual", None, None, None, None, VALIDATOR_VERSION, "owner")
 
 
-def apply(project: commit.ProjectRef, items: list[Item], run_id: str) -> tuple[list[Item], list[str]]:
+def ai_provenance() -> prov.Provenance:
+    """Provenance of an imported AI answer: a machine value (tier ``llm_api``, actor ``agent``).
+
+    R-P10: AI answers must not be recorded as the owner's own text. The
+    actor ``agent`` is a machine actor, so commit_value applies its machine
+    guards and never protects the value; the engine name tells these records
+    apart from values an agent wrote through the MCP server.
+    """
+    return prov.Provenance("llm_api", AI_ENGINE, None, None, None, VALIDATOR_VERSION, "agent")
+
+
+def provenance_for(origin: str) -> prov.Provenance:
+    """The provenance an import with *origin* writes."""
+    _check_origin(origin)
+    return ai_provenance() if origin == ORIGIN_AI else manual_provenance()
+
+
+def apply(project: commit.ProjectRef, items: list[Item], run_id: str,
+          origin: str = ORIGIN_PERSON) -> tuple[list[Item], list[str]]:
     """Carry out ``apply`` and ``record`` items; returns (final items, lines restored at run end).
 
-    Raises ``ImportInterrupted`` when an item fails with an error, after the
-    run was ended, so the caller can still report what was done.
+    *origin* must be the one the items were planned with. Raises
+    ``ImportInterrupted`` when an item fails with an error, after the run
+    was ended, so the caller can still report what was done.
     """
+    who = provenance_for(origin)
     english = _english_hashes(project, items)
     done: list[Item] = []
     failure: Exception | None = None
     try:
         for item in items:
-            done.append(_apply_one(project, item, run_id, english))
+            done.append(_apply_one(project, item, run_id, english, who))
     except Exception as exc:  # noqa: BLE001 - re-raised below with the partial result
         # Fix: the error used to propagate bare, dropping the completed items and restore lines.
         failure = exc
@@ -264,12 +370,13 @@ def apply(project: commit.ProjectRef, items: list[Item], run_id: str) -> tuple[l
 
 
 def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
-               english: Mapping[tuple[str, str], str]) -> Item:
-    """Carry out one item; other statuses pass through unchanged."""
+               english: Mapping[tuple[str, str], str], who: prov.Provenance | None = None) -> Item:
+    """Carry out one item with provenance *who* (default: the owner's); other statuses pass through."""
     d = item.decision
+    who = who or manual_provenance()
     if item.status == APPLY:
         try:
-            commit.commit_value(project, item.ref, d.key, d.locale, d.value, manual_provenance(),
+            commit.commit_value(project, item.ref, d.key, d.locale, d.value, who,
                                 run_id=run_id, reason=d.reason)
         except commit.RefusedWrite as exc:
             # The file changed between planning and writing, or cannot be rendered.
@@ -280,10 +387,14 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
         if commit.is_read_only(project.root):
             return replace(item, status=REFUSED,
                            detail=f"{project.name} is read only (protected); nothing is written into it")
+        # Only the owner's answers are recorded (the plan marks an AI answer equal to the file as done);
+        # a machine record here would protect a machine value, so it is refused, never written.
+        if who.actor != "owner":
+            return replace(item, status=REFUSED, detail="only a person's answer is recorded on an unchanged text")
         # No byte changes, so commit_value would record nothing: record the
         # provenance and the protection directly.
         sid = StringId(item.ref.path, d.key, d.locale)
-        prov.record(project.root, sid, manual_provenance(), d.value, d.value, run_id,
+        prov.record(project.root, sid, who, d.value, d.value, run_id,
                     source_hash=english[(item.ref.path, d.key)])
         ProtectedStore.for_project(project.root).protect(sid, d.value, "manual", "owner")
     return item
