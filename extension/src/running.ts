@@ -185,7 +185,8 @@ function toolPurpose(args: string[], t: Translate): { label: string; model: bool
     case "repair": return flag("--preview") ? { label: t("Looking for safe repairs (changes nothing)"), model: false }
       : { label: t("Repairing texts"), model: false };
     case "coverage_report": return { label: t("Reading the coverage report (changes nothing)"), model: false };
-    case "levels": return { label: t("Reading text levels (changes nothing)"), model: false };
+    // The command is named "levels", a word banned on screens (style guide 3.3): say "review states".
+    case "levels": return { label: t("Reading review states (changes nothing)"), model: false };
     // No "changes nothing" here: one of its options rewrites the saved baseline.
     case "catalog_check": return { label: t("Checking the text list"), model: false };
     case "mcp": return { label: t("Assistant connection"), model: false };
