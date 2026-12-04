@@ -169,14 +169,21 @@
     const counts = el("span", { class: "translate-counts" });
     const model = el("span", { class: "kit-muted translate-row-model" });
     const badge = kit.status({});
+    // A holder, so fillRow can redraw the flag once the language's name is known.
+    const flag = el("span", {});
     const node = el("li", { class: "translate-row", dataset: { locale: locale } }, [
-      el("label", { class: "translate-label" }, [box, kit.flag(locale), name]), counts, model, badge.node]);
-    return { node: node, box: box, name: name, counts: counts, model: model, badge: badge };
+      el("label", { class: "translate-label" }, [box, flag, name]), counts, model, badge.node]);
+    return { node: node, box: box, flag: flag, name: name, counts: counts, model: model, badge: badge, locale: locale };
   }
 
   /** Fill one row from its data and the run under way. */
   function fillRow(row, data) {
     row.name.textContent = data.name;
+    // The flag follows the shown name (a "pt" may be named Brazilian), known only here; redrawn on change.
+    if (row.flagName !== data.name) {
+      row.flagName = data.name;
+      row.flag.replaceChildren(kit.flag(row.locale, { name: data.name }));
+    }
     row.box.checked = data.ticked;
     row.box.disabled = data.total === 0 || busy() || !state.translation;
     row.box.setAttribute("aria-label", t("translate.lang.select", { language: data.name }));
@@ -570,7 +577,7 @@
       const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0, disabled: busy(),
         "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
       box.addEventListener("change", function () { ctx.op("regionalTick", { locale: l, on: box.checked }); });
-      return el("li", {}, el("label", { class: "translate-label" }, [box, kit.flag(l), el("span", { text: regionalNames([l]) })]));
+      return el("li", {}, el("label", { class: "translate-label" }, [box, kit.flag(l, { name: regionalNames([l]) }), el("span", { text: regionalNames([l]) })]));
     })) : null;
     const changes = r.changes.map(function (c) {
       return el("li", { class: "translate-preview-row" }, [
@@ -640,13 +647,13 @@
         tag.notes.forEach(function (n) {
           // A version's own note names the version first, so two versions' notes are told apart.
           const node = noteNode(n, lang, tag);
-          node.insertBefore(el("span", { class: "translate-preview-lang" }, [kit.flag(tag.tag), el("span", { text: tag.name })]), node.firstChild);
+          node.insertBefore(el("span", { class: "translate-preview-lang" }, [kit.flag(tag.tag, { name: tag.name }), el("span", { text: tag.name })]), node.firstChild);
           items.push(node);
         });
       });
       if (!items.length) { return null; }
       return el("div", { class: "translate-variety", role: "group", "aria-label": lang.name }, [
-        el("p", { class: "set-label" }, [kit.flag(lang.locale), el("span", { text: lang.baseName
+        el("p", { class: "set-label" }, [kit.flag(lang.locale, { name: lang.name }), el("span", { text: lang.baseName
           ? t("translate.variety.language", { language: lang.name, base: lang.baseName }) : lang.name })]),
         el("ul", { class: "translate-checks" }, items)]);
     }).filter(Boolean);
@@ -887,7 +894,7 @@
       args[valueKey || "value"] = select.value;
       ctx.op("projectSetting", args);
     });
-    return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(locale), el("span", { text: name })]), select]);
+    return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(locale, { name: name }), el("span", { text: name })]), select]);
   }
 
   /** Two to four buttons, one pressed (the plan's "segments"); a click on another saves it. */

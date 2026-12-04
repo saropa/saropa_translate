@@ -45,6 +45,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 ### Fixed
 
 - The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
+- A language shown as Brazilian Portuguese (or another named variety) now draws that variety's flag, even when the project's code is plain pt.
 
 ### Updated
 

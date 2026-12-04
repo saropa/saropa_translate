@@ -21,6 +21,7 @@ import unittest  # noqa: E402
 
 from hub.locale_tags import TARGET_LOCALES  # noqa: E402
 from hub.project_config.schema import LANGUAGE_NAMES  # noqa: E402
+from hub.prompts.languages import ENGLISH_NAMES  # noqa: E402
 
 _REPO = _SHARED.parents[1]
 _TS = _REPO / "extension" / "src" / "screens" / "tabs" / "settings.ts"
@@ -62,6 +63,15 @@ class LocaleListSync(unittest.TestCase):
         # Digits allowed: es-419 is a UN M.49 region code.
         keys = set(re.findall(r'"([A-Za-z0-9-]+)":', body))
         self.assertEqual(keys - _FLAG_EXTRA, set(TARGET_LOCALES))
+
+    def test_flag_variety_names_equal_the_name_tables(self):
+        """flags.js NAMES: every variety name the tool can show, mapped to the tag its table gives it."""
+        body = re.search(r"const NAMES = \{(.*?)\};", _text(_FLAGS), re.DOTALL).group(1)
+        got = dict(re.findall(r'"([^"]+)": "([^"]+)"', body))
+        # Region and script rows name a variety; so does the bare "zh" prompt name (Simplified Chinese).
+        expected = {name: tag for tag, name in ENGLISH_NAMES.items() if "-" in tag or tag == "zh"}
+        expected.update({name: tag for tag, name in LANGUAGE_NAMES.items() if "-" in tag})
+        self.assertEqual(got, expected)
 
     def test_flag_files_exist_for_every_shipped_country(self):
         """A non-null flag row needs its SVG, or the picker shows a broken image."""

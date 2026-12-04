@@ -1259,10 +1259,12 @@
   /**
    * A language's flag, or a neutral badge with the language code when there is no flag. spec:
    * {label}: the accessible name; without it the flag is decoration beside the language's name.
+   * {name}: the language name shown with the flag, where the tool sends one; a name that names a
+   * variety ("Brazilian Portuguese" for pt) decides the country.
    */
   function flag(locale, spec) {
     const label = (spec || {}).label || null;
-    const code = root.SaropaFlags ? root.SaropaFlags.country(locale, flagOverrides) : null;
+    const code = root.SaropaFlags ? root.SaropaFlags.country(locale, flagOverrides, (spec || {}).name) : null;
     const badge = function () {
       return el("span", { class: "kit-flag is-fallback", role: label ? "img" : null, "aria-label": label,
         "aria-hidden": label ? null : "true", text: String(locale || "?").split(/[-_]/)[0].toUpperCase() });

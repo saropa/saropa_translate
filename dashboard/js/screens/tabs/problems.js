@@ -914,7 +914,7 @@
         // Grouped by language, the group title already names the language, so the row shows only the text ID;
         // grouped by kind the language name stays (no code: the flag and name say it once).
         : el("div", { class: "pr-row-head" }, [
-          view.groupBy === "language" ? null : kit.flag(row.locale, { label: lang }),
+          view.groupBy === "language" ? null : kit.flag(row.locale, { label: lang, name: lang }),
           view.groupBy === "language" ? null : el("span", { class: "pr-lang", text: lang }),
           el("code", { class: "pr-id kit-muted", text: row.key }),
           row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null]);
@@ -1097,7 +1097,7 @@
       toggle.setAttribute("aria-controls", id);
       const item = el("li", { class: "pr-miss-lang", dataset: { locale: lang.locale } }, [
         el("div", { class: "pr-miss-head" }, [
-          kit.flag(lang.locale, null),
+          kit.flag(lang.locale, { name: lang.name }),
           el("span", { class: "pr-miss-count", text: tp("problems.missing.language", lang.count, { language: lang.name, count: kit.number(lang.count) }) }),
           kit.status({ level: kit.level("missing"), compact: true }).node,
           translate, toggle]),
