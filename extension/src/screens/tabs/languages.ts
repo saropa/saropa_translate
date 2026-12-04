@@ -303,7 +303,7 @@ export const controller: TabController = {
         await overview.handle("addLanguage", args, ctx);
         return;
       case "removeLanguage":
-        // Overview's row menu item asks first (inline, on the row) and removes only after the click.
+        // Overview's row menu item: removes from the tool's copy on this click, with Undo on the row (plan 9.8).
         await overview.handle("menu", { locale, item: "remove_language" }, ctx);
         return;
       case "addToList":

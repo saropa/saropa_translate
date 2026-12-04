@@ -69,8 +69,9 @@ class _Case(unittest.TestCase):
     def cli(self, *argv: str, folder: Path | None = None) -> tuple[int, dict | None, str]:
         """``(exit code, document, stderr)`` of one projconf command line."""
         out, err = io.StringIO(), io.StringIO()
-        # A save keeps its backup in the temp folder (plan 9.8), never under the real LOCALAPPDATA.
-        if argv[:1] == ("save",) and "--apply" in argv:
+        # A save or an undoable change keeps its backup in the temp folder (plan 9.8), never under the real
+        # LOCALAPPDATA.
+        if argv[:1] in (("save",), ("change",)) and "--json" in argv and "--backup-root" not in argv:
             argv = (*argv, "--backup-root", str(self.hub.parent / "backups"))
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(folder or self.project), *argv]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -453,6 +454,23 @@ class SaveTests(_Case):
             code, doc = self.save()
         self.assertEqual((code, doc["written"], doc["refused"][0]["reason_key"]), (1, None, "projconf.refused.no_backup"))
         self.assertEqual(_snapshot(self.project), before)
+
+    def test_remove_language_undo_brings_the_copy_back(self):
+        """Plan 9.8: Remove Language names its backup run; its Undo puts the tool's copy back, unapproved too."""
+        self.change("add-dnt", "Saropa")
+        before = self.copy_file().read_bytes()
+        code, doc = self.change("remove-locale", "de")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        self.assertTrue(doc["backup_run"].startswith("projconf-change-"))
+        self.assertNotIn("de", self.show()["config"]["locales"])
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "my_app", "--run",
+                             doc["backup_run"], "--apply", "--json", "--backup-root", str(self.hub.parent / "backups")])
+        # The project was never approved: the Undo writes only the tool's copy, so the write gate does not apply.
+        self.assertEqual((code, json.loads(out.getvalue())["refused_reason"]), (0, None), err.getvalue())
+        self.assertEqual(self.copy_file().read_bytes(), before)
+        self.assertIn("de", self.show()["config"]["locales"])
 
     def test_nothing_to_write(self):
         """No change and no file but an empty folder: an empty document, exit 0."""

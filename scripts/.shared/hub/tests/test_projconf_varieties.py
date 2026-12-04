@@ -71,8 +71,9 @@ class VarietyOpsTests(unittest.TestCase):
     def cli(self, *argv: str) -> tuple[int, dict | None]:
         """``(exit code, document)`` of one projconf command line."""
         out, err = io.StringIO(), io.StringIO()
-        # A save keeps its backup in the temp folder (plan 9.8), never under the real LOCALAPPDATA.
-        if argv[:1] == ("save",) and "--apply" in argv:
+        # A save or an undoable change keeps its backup in the temp folder (plan 9.8), never under the real
+        # LOCALAPPDATA.
+        if argv[:1] in (("save",), ("change",)) and "--json" in argv and "--backup-root" not in argv:
             argv = (*argv, "--backup-root", str(self.hub.parent / "backups"))
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(self.project), *argv]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

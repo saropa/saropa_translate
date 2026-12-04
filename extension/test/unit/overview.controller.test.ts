@@ -623,10 +623,12 @@ describe("overview actions", () => {
     assert.equal(rec.runs[0].log, "always");
   });
 
-  it("add a language only from the tool's list; remove asks first; both recheck the settings", async () => {
+  // Plan 6b and 9.8: Remove Language changes only the tool's copy, which is backed up, so it runs on its click.
+  it("add a language only from the tool's list; remove runs on its click with Undo; both recheck the settings", async () => {
     const checks = results();
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    const removed = { ...fixture<Record<string, unknown>>("project-config-change.ok.json"), backup_run: "projconf-change-20261204T000000Z-abcd1234" };
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("project-config-change.ok.json") }, { json: removed }] });
     const c = controllerWith(rec);
     await c.handle("addLanguage", { locale: "zz-not-a-language" }, ctx);
     assert.equal(rec.runs.length, 0, "a language outside the list is refused");
@@ -634,9 +636,15 @@ describe("overview actions", () => {
     assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-locale", "--value", "nl", "--json"]);
     assert.ok(rec.requested.includes("projconf"));
     await c.handle("menu", { locale: "de", item: "remove_language" }, ctx);
-    assert.equal(rec.confirms[0].text, "Remove German from the project's languages? Its translation file stays on disk.");
-    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    assert.equal(rec.confirms.length, 0, "no question first");
     assert.deepEqual(rec.runs[1].args.slice(3, 7), ["--op", "remove-locale", "--value", "de"]);
+    const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
+    assert.equal(line.undo!.text, "The language list before this change is kept as a backup.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:lang:de"],
+      outcomes: [{ json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" } }] });
+    await controllerWith(rec).confirm!("tok:undo:lang:de", undo.ctx);
+    assert.deepEqual(rec.runs[2].args, ["restore", "my_app", "--run", "projconf-change-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    assert.equal(overviewState(ctx).languages.find((l) => l.locale === "de")!.result!.undo!.text, "Undone: German is back in the project's languages.");
   });
 
   it("a manifest left out of the settings is listed and Add to Settings changes only the tool's copy", async () => {

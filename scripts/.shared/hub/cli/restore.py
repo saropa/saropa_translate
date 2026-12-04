@@ -118,7 +118,9 @@ def _file_run(args, target: _common.Target, hub: Path, backup_root: Path) -> int
     The string filters (--key, --locale, --resource) do not apply: the run replaced whole files, so only the
     whole run can be undone. The same write gate as every other write comes first.
     """
-    refusal = repair_engine.write_refusal(target, hub)
+    # A run that changed only the tool's own settings copy writes nothing into the project, so its Undo needs no
+    # approval, as the change itself did not (Overview's Remove Language works on an unapproved project too).
+    refusal = repair_engine.write_refusal(target, hub)         if file_undo.touches_project(backup_root, target.name, args.run_id) else None
     refused_text = None
     if refusal:
         key = "protected_folder" if refusal == repair_engine.REFUSED_PROTECTED else "not_approved"
