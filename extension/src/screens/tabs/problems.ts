@@ -76,7 +76,7 @@ import { fileItems, nextStep, plan, stepped, stoppedIn } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
-  buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
+  buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
@@ -230,7 +230,17 @@ type Undo =
    */
   | { kind: "fix"; run: string; ids: string[]; locales: string[];
     /** Set when the run wrote a person's own texts (Write Text, a person's import): Undo includes protected texts. */
-    includeProtected?: true }
+    includeProtected?: true;
+    /**
+     * Every run of an action that wrote one run per row (Remove), oldest first; absent for one run (`run`).
+     * Undo restores them newest first, and what it did not reach stays the Undo.
+     */
+    runs?: string[] }
+  /**
+   * A whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back, or refuses when
+   * one changed since. `what` picks the sentence; `locales` are the languages the files hold (none for the list).
+   */
+  | { kind: "files"; run: string; what: "plurals" | "known"; locales: string[] | "all" }
   /**
    * Remove Bad Translations: the purge's journal id (bad-translations.v1 `undo_id`). Undo puts the removed saved
    * translations back, except any saved again since.
@@ -456,16 +466,19 @@ async function doPlurals(ctx: TabContext): Promise<void> {
     setNotice(ctx, "bad", result?.refused || refusal(ctx, outcome));
     return;
   }
+  // Plan 9.8 (undo, not confirm): the files written are one whole-file run, so the line offers Undo. No run (an
+  // older tool, or nothing written) offers none.
+  const undo: Undo | null = result.backupRun ? { kind: "files", run: result.backupRun, what: "plurals", locales: writesLocales } : null;
   // A file that was not written keeps its texts; the line names it and what to press.
   if (result.failed.length) {
-    setNotice(ctx, "warn", ctx.t("Plural texts fixed: {count}. Not written: {file} ({reason}). Close or save that file, then press the fix button again.",
-      { count: result.texts, file: result.failed.map((f) => f.resource).join(", "), reason: result.failed[0].reason }));
+    setResult(ctx, "warn", ctx.t("Plural texts fixed: {count}. Not written: {file} ({reason}). Close or save that file, then press the fix button again.",
+      { count: result.texts, file: result.failed.map((f) => f.resource).join(", "), reason: result.failed[0].reason }), result.texts ? undo : null);
   } else {
     memoryOf(ctx).pluralsDoneAt = at;
-    setNotice(ctx, "ok", result.backup
+    setResult(ctx, "ok", result.backup
       ? ctx.t("Plural texts fixed: {count}. Files changed: {files}. Backup: {name}",
         { count: result.texts, files: result.files, name: path.basename(result.backup) })
-      : ctx.t("No plural text needed a change."));
+      : ctx.t("No plural text needed a change."), result.backup ? undo : null);
   }
   if (result.texts) {
     await shrinkKnown(ctx);
@@ -1262,20 +1275,32 @@ function newerWriteStands(ctx: TabContext, entry: UndoEntry, ids: readonly strin
  */
 async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
   const mem = memoryOf(ctx);
-  // Fix: an import whose languages were not known recorded an empty list, which declares "no translation file" and
-  // left every language unmarked while the restore wrote them. Unknown languages are "all", as the import itself ran.
-  const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), undo.run, !!undo.includeProtected),
-    writesProject: true, writesLocales: undo.locales.length ? undo.locales : "all", log: "always" });
-  // Stopped: the run bar says so; what was not undone can still be undone from the same line.
-  if (outcome.reason === "cancel") {
-    keepUndo(ctx, entry, "neutral", ctx.t("The rest can still be undone."));
-    return;
-  }
-  const result = restoreResult(outcome.json);
-  // No answer from the tool: its own line says why, and the Undo stays offered for another try.
-  if (!result) {
-    keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
-    return;
+  const runs = undo.runs?.length ? undo.runs : [undo.run];
+  const result = { restored: 0, skipped: 0 };
+  // Newest first: a later run of the same action may have written over an earlier one's file.
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    // Fix: an import whose languages were not known recorded an empty list, which declares "no translation file" and
+    // left every language unmarked while the restore wrote them. Unknown languages are "all", as the import itself ran.
+    const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), runs[i], !!undo.includeProtected),
+      writesProject: true, writesLocales: undo.locales.length ? undo.locales : "all", log: "always" });
+    // The runs not reached stay the Undo, so the next click takes back only those.
+    const left = runs.slice(0, i + 1);
+    const rest: Undo = { ...undo, run: left[left.length - 1], ...(left.length > 1 ? { runs: left } : { runs: undefined }) };
+    // Stopped: the run bar says so; what was not undone can still be undone from the same line.
+    if (outcome.reason === "cancel") {
+      entry.undo = rest;
+      keepUndo(ctx, entry, "neutral", ctx.t("The rest can still be undone."));
+      return;
+    }
+    const one = restoreResult(outcome.json);
+    // No answer from the tool: its own line says why, and the Undo stays offered for another try.
+    if (!one) {
+      entry.undo = rest;
+      keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
+      return;
+    }
+    result.restored += one.restored;
+    result.skipped += one.skipped;
   }
   // Nothing came back because a later change of the same text is on top: this Undo works once that one is
   // undone, so it stays and says so.
@@ -1291,6 +1316,40 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
     ? ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.",
       { count: result.restored, skipped: result.skipped })
     : ctx.t("Fixes undone: {count}.", { count: result.restored }));
+}
+
+/**
+ * Undo a whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back as they were, and
+ * refuses when one changed since, so a later save or tidy is never overwritten.
+ */
+async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "files" }>): Promise<void> {
+  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: fileUndoArgs(projectArg(ctx), undo.run),
+    writesProject: true, writesLocales: undo.locales, log: "onFailure" });
+  // Stopped: nothing was put back yet, so the same Undo stays offered.
+  if (outcome.reason === "cancel") {
+    keepUndo(ctx, entry, "neutral", ctx.t("Not undone yet. Press Undo again."));
+    return;
+  }
+  const doc = record(outcome.json);
+  const reason = typeof doc.refused_reason === "string" ? doc.refused_reason : null;
+  const said = typeof doc.summary === "string" && doc.summary ? doc.summary : refusal(ctx, outcome);
+  // A refusal is final: the button would only refuse again. A changed file is a warning whose sentence says what
+  // to do (run the action again or edit the file); already undone or an unreadable backup leaves the project as it
+  // is and nothing can clear it, so that line is neutral information (UI style guide 7.11).
+  if (reason) {
+    endUndo(ctx, entry, reason === "changed" ? "warn" : "neutral", said);
+    return;
+  }
+  // No answer from the tool: its own line says why, and the Undo stays offered for another try.
+  if (!outcome.ok) {
+    keepUndo(ctx, entry, "bad", said, outcome.log);
+    return;
+  }
+  ctx.requestCheck("repairs", "undo");
+  ctx.requestCheck("project", "undo");
+  endUndo(ctx, entry, "ok", undo.what === "plurals"
+    ? ctx.t("Undone: the plural texts are back as they were.")
+    : ctx.t("Undone: the known-problems list is gone, so every problem shows again."));
 }
 
 /**
@@ -1675,6 +1734,10 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
     await undoBad(ctx, entry, undo.id);
     return;
   }
+  if (undo.kind === "files") {
+    await undoFiles(ctx, entry, undo);
+    return;
+  }
   if (undo.kind === "keep") {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
       args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
@@ -1766,16 +1829,28 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     }
     case "remove": {
+      // The backup run of each row's write (set.v1 backup_run), in order: Undo restores them (plan 9.8).
+      const runs: string[] = [];
       const written = await eachRow(ctx, data.rows,
         (i) => ctx.t("Removing {done} of {total}", { done: i + 1, total: data.rows.length }),
-        (row) => removeArgs(projectArg(ctx), row, REMOVE_REASON), "always");
+        (row) => removeArgs(projectArg(ctx), row, REMOVE_REASON), "always",
+        (_row, outcome) => {
+          const run = outcome.ok ? backupRunOf(outcome.json) : null;
+          if (run) {
+            runs.push(run);
+          }
+        });
       // After Stop the tidy's run is skipped by the stepped context.
       if (written.length) {
         await shrinkKnown(ctx);
+        const rows = data.rows.filter((r) => written.includes(r.id));
         // Fix (item 21): the rows left the list with no line saying what happened; one plain result line now says
-        // how many translations were removed and that a backup is kept.
-        setNotice(ctx, "ok", written.length === 1 ? ctx.t("1 translation removed. A backup is kept.")
-          : ctx.t("{count} translations removed. A backup is kept.", { count: written.length }));
+        // how many translations were removed and that a backup is kept. Plan 9.8: the line offers Undo (no
+        // backup run, from an older tool, offers none).
+        setResult(ctx, "ok", written.length === 1 ? ctx.t("1 translation removed. A backup is kept.")
+          : ctx.t("{count} translations removed. A backup is kept.", { count: written.length }),
+        runs.length ? { kind: "fix", run: runs[runs.length - 1], ids: rows.map((r) => r.id), locales: localesOf(rows),
+          ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
       }
       return;
     }
@@ -1831,9 +1906,12 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         args: hideKnownArgs(projectArg(ctx)), log: "always",
         // Only the known-problems list is written.
         writesProject: true, writesLocales: [] });
-      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok
+      // The first list is a whole-file run (catalog-check.v1 action.backup_run): the line offers Undo (plan 9.8).
+      const action = record(record(outcome.json).action);
+      const run = typeof action.backup_run === "string" && action.backup_run ? action.backup_run : null;
+      setResult(ctx, outcome.ok ? "ok" : "bad", outcome.ok
         ? ctx.t("Today's problems are now known. Only new ones show here and in the check before each commit.")
-        : outcome.summary);
+        : outcome.summary, outcome.ok && run ? { kind: "files", run, what: "known", locales: [] } : null);
       return;
     }
     case "plurals":
@@ -1995,10 +2073,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("None of these has a translation to remove."));
         return;
       }
-      ask(ctx, rows.length === 1
-        ? t("Remove the {language} text for {id}? The app shows English for it. A backup is kept.", { language: languageList(ctx, rows), id: rows[0].key })
-        : t("Remove {count} translations? The app shows English for them. A backup is kept.", { count: rows.length }),
-      rows.length === 1 ? t("Remove Translation") : t("Remove {count} Translations", { count: rows.length }), { kind: "remove", rows });
+      // Fix (plan 9.8, undo not confirm): it asked first, although each removal keeps a backup run; it removes on
+      // this click and the result line offers Undo.
+      await confirmed(ctx, { kind: "remove", rows });
       return;
     }
     case "removeUnused": {
@@ -2033,18 +2110,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "ok", t("No short label warning is left to dismiss."));
         return;
       }
-      ask(ctx, t("Mark every suspicious short label as fine ({count}, in all languages)? Each one stays hidden until its translation changes.", { count }),
-        count === 1 ? t("Dismiss 1 Warning") : t("Dismiss {count} Warnings", { count }), { kind: "dismissLabels" });
+      // Fix (plan 9.8, undo not confirm): it asked first, although its result line already offered Undo (the
+      // dismissals are records the tool can take back). It dismisses on this click.
+      await confirmed(ctx, { kind: "dismissLabels" });
       return;
     }
     case "hideKnown": {
       if (writeBlocked(ctx)) {
         return;
       }
-      const state = problemsState(ctx);
-      const count = state.rows.filter((r) => r.severity === "broken" || r.kind === LABEL_KIND).length;
-      ask(ctx, t("Remember today's wrong translations and short label warnings as known ({count})? Only new problems will show here and before each commit.", { count }),
-        count === 1 ? t("Hide 1 Known Problem") : t("Hide {count} Known Problems", { count }), { kind: "hideKnown", count });
+      // Fix (plan 9.8, undo not confirm): it asked first because nothing could take the list back; the first
+      // list is now a whole-file run, so it is written on this click and the result line offers Undo.
+      const count = problemsState(ctx).rows.filter((r) => r.severity === "broken" || r.kind === LABEL_KIND).length;
+      await confirmed(ctx, { kind: "hideKnown", count });
       return;
     }
     case "fixPlurals": {
@@ -2059,10 +2137,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("No plural text needed a change."));
         return;
       }
-      // The card above the question lists the files and each change, so the question does not repeat them.
-      // Which form goes now depends on the language (the =N form or its keyword), so the question names neither.
-      ask(ctx, t("Make the changes listed here? Each text loses its extra plural form; nothing else changes. A backup is kept."),
-        found.texts === 1 ? t("Fix 1 Plural Text") : t("Fix {count} Plural Texts", { count: found.texts }), { kind: "plurals" });
+      // Fix (plan 9.8, undo not confirm): it asked first because restore refused the run; the apply is now a
+      // whole-file run, so the card's listed changes are written on this click and the result line offers Undo.
+      await confirmed(ctx, { kind: "plurals" });
       return;
     }
     case "forgetBad": {
