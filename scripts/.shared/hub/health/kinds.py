@@ -48,6 +48,11 @@ _BY_CHECK: dict[str, str] = {
     "length.ratio": GARBAGE, "label.infinitive": GARBAGE,
     "dnt.count": BRAND,
     "script.variant": SCRIPT, "script.foreign_letters": SCRIPT, "script.wrong": SCRIPT,
+    # Garble checks ported from the contacts value gate (validate/garble.py): damage is "garbage",
+    # English kept in the value is "english_left", so the Problems tab groups them with their kin.
+    "encoding.mojibake": GARBAGE, "leak.commentary": GARBAGE, "leak.code": GARBAGE, "loop.doubled": GARBAGE,
+    "label.sentence": GARBAGE, "label.alternatives": GARBAGE,
+    "english.bracketed": ENGLISH, "english.word_kept": ENGLISH,
 }
 PARITY_COUNT = "parity.count"
 # Span kinds whose lost or extra copies are markup rather than placeholders

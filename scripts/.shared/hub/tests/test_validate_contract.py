@@ -36,10 +36,14 @@ PLAN_HARD = (
     "icu.selector_overlap",
     # Added after the plan: an ARB "=N" text Flutter also shows for other counts of the language.
     "icu.exact_form_shared",
+    # Added after the plan: garble checks ported from the contacts value gate (validate/garble.py).
+    "encoding.mojibake", "leak.commentary", "leak.code",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.
-             "icu.categories_extra")
+             "icu.categories_extra",
+             # Added after the plan: garble checks ported from the contacts value gate.
+             "loop.doubled", "label.sentence", "label.alternatives", "english.bracketed", "english.word_kept")
 
 
 class CheckIdTests(unittest.TestCase):

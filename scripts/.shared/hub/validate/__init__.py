@@ -11,7 +11,10 @@ labels), ``parity`` (span multiset per level), ``icu`` with
 ``cldr_plurals``, ``residue``, ``leaks``, ``brands`` (do-not-translate
 count), ``script`` (script share, Simplified characters in Traditional
 Chinese, foreign letters in Urdu, leftover English), ``invented`` (known
-invented phrases) and ``loops``.
+invented phrases), ``loops`` and ``garble`` (machine-translation garble
+ported from the contacts value gate: broken encoding, chat replies, code,
+doubled words, labels turned into sentences or lists, English kept beside
+non-Latin text).
 ``levels`` maps findings onto the C12 quality levels as data.
 
 Rulings that bind every check here: validators never repair (plan 3.9: no
@@ -24,10 +27,11 @@ from __future__ import annotations
 import functools
 from collections.abc import Sequence
 
-from hub.spans import Parsed, SpanParseError, parse
+from hub.spans import IcuBlock, Parsed, SpanParseError, parse
 from hub.spans.profiles import FLUTTER_PROFILES as _FLUTTER_PROFILES
 
 from . import format as _format
+from . import garble as _garble
 from . import icu as _icu
 from . import invented as _invented
 from . import leaks as _leaks
@@ -131,6 +135,10 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     hard += _script.urdu_foreign_letters(english, value, ctx.locale)
     # Whole value on purpose: some invented phrases are broken placeholder text.
     hard += _invented.check(english, value, ctx.locale)
+    # Raw value on purpose: broken characters, chat text and code are damage wherever they sit.
+    hard += _garble.mojibake(english, value)
+    hard += _garble.commentary(english, value)
+    hard += _garble.code(english, value)
     # Soft findings raised inside the structural walk (unused plural forms) are
     # split off here: _order knows hard ids only.
     soft: list[Finding] = [f for f in hard if f.severity == SOFT]
@@ -138,9 +146,27 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     soft += _format.length_ratio(english, value)
     soft += _script.wrong_script(tr_text, ctx.locale)
     soft += _script.english_leftover(en_text, tr_text, ctx.locale)
-    soft += _loops.check(english, value)
+    loops = _loops.check(english, value)
+    soft += loops
     soft += _format.label_infinitive(english, value, ctx.locale)
+    # Doubled-word and label shape checks read the text as one run: plural branches joined into it
+    # repeat their words ("файл файла файлов") and inflate word counts, so ICU values are left out.
+    if not _has_icu(en_parsed) and not _has_icu(tr_parsed):
+        # A three-times loop already says it; the doubled check is for the two-times case only.
+        if not loops:
+            soft += _garble.doubled(en_text, tr_text, ctx.locale)
+        soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
+        soft += _garble.label_alternatives(en_text, tr_text)
+    soft += _garble.bracketed(en_text, tr_text)
+    soft += _garble.word_kept(en_text, tr_text, ctx.locale, ctx.dnt_terms)
     return _order(hard) + soft
+
+
+def _has_icu(parsed: Parsed | None) -> bool:
+    """True when *parsed* holds a plural or select block; an unparsed value counts as one (not judged)."""
+    if parsed is None:
+        return True
+    return any(isinstance(item, IcuBlock) for item in parsed.items)
 
 
 def _profile_kinds(profile: str) -> frozenset[str]:
