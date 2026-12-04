@@ -166,6 +166,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The browser dashboard has the same native look as the editor screens: each status is one colored mark before its word, with no colored edges, tinted boxes or framed badges.
 - Translate: Create Regional English / Create Regional Varieties, Remake with Rules and Replace With Rules run on their click with no question; the regional card offers Undo, which puts the texts back and removes language files the run created, unless they changed again since.
 - Save to Project (Overview and Setup > Languages) writes on its click with no question; it keeps a backup of the settings file and the unsaved changes, and its result line offers Undo, which puts both back unless the settings changed again since.
+- Remove Language (Overview and Setup > Languages) runs on its click with no question; the row offers Undo, which puts the language back in the list unless the settings changed again since.
 
 ### Internal
 
@@ -173,6 +174,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - `coverage_report --readme --project` keeps a whole-file backup before it writes (no backup, no write: `coverage.refused.no_backup`), names `backup_run` (coverage-readme.v1) and takes `--backup-root`.
 - `variants --json` on a real run prints `variants-run.v1` (text lines on stderr) naming `backup_run`; files it creates are recorded in that run's backup, and `restore --run --apply` removes a created file that holds no value afterwards (`created`, `removed_files`, `kept_files` in restore.v1).
 - `projconf save --apply` keeps a whole-file backup first (no backup, no write: `projconf.refused.no_backup`), names `backup_run` (project-config-save.v1) and takes `--backup-root`; `hub.write.file_undo` can back up and restore a file outside the project (the tool's settings copy).
+- `projconf change --op remove-locale` backs up the tool's settings copy and names `backup_run` (project-config-change.v1, `--backup-root`); `restore` skips the write gate for a run that wrote no project file.
 - `issues fix --apply` records a whole-file Undo of its backup and names `backup_run` (issues-fix.v1), so `restore --run ID --apply` undoes it file by file; its run id gains a random part, so two fixes in one second no longer share a backup folder.
 - `set --json` prints a `set.v1` document naming the backup run that `restore --run ID --apply` undoes (docs/contracts/set.v1.md); `restore --apply --json` adds `refused_reason: "changed"` when every text changed after the run, and the shared Undo can pass `--include-protected` for a person's own write.
 - The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), points its license link at the plain LICENSE file so Get License Text can fetch it, and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
