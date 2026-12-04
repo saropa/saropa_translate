@@ -234,7 +234,10 @@
       return all.filter(function (point) { return point.ms >= from; });
     }
 
-    /** Selected languages in slot order; the first MAX_SERIES are on until the reader chooses. */
+    /**
+     * Selected languages in slot order; until the reader chooses, options.initial (the host's pick, such as
+     * Overview's least complete languages, UI plan 4.6) when any of them has data, else the first MAX_SERIES.
+     */
     function selected() {
       const p = project();
       const locales = (p && p.locales) || [];
@@ -245,7 +248,10 @@
         }
       });
       if (!state.chosen) {
-        locales.slice(0, MAX_SERIES).forEach(function (loc, i) { state.slots[loc] = i; });
+        // Only languages the history knows can be drawn; a host pick with none of them falls back to the first ones.
+        const picked = (settings.initial || []).filter(function (loc) { return locales.indexOf(loc) >= 0; });
+        state.slots = {};
+        (picked.length ? picked : locales).slice(0, MAX_SERIES).forEach(function (loc, i) { state.slots[loc] = i; });
       }
       return locales.filter(function (loc) { return state.slots[loc] !== undefined; });
     }

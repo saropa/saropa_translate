@@ -1,5 +1,11 @@
 /*
- * Audit > Overview: the tool's dashboard (plan 7.4, 4.1, 4.2, 4A.3, 5.1, 5.6; WOW 1; owner rulings).
+ * Check > Overview: the tool's dashboard (plan 7.4, 4.1, 4.2, 4A.3, 5.1, 5.6; WOW 1; owner rulings).
+ *
+ * UI plan 4.6 (work item 10): plain translating of missing texts (a row's Translate, the menu item and the
+ * Few texts left card) hands over to Translate with that language as the run's scope and starts nothing
+ * here; fixes of existing texts (Repair, Retranslate) stay direct runs. The language list, the approval
+ * and the file choices are edited on Setup > Languages ("openLanguages"); their handlers stay here because
+ * that page runs them through this controller. Repair is refused while this window is outdated (item 28).
  *
  * What it shows, all filled by itself from the checks (no "Check" or "Show" button):
  *   - a not-available card when Python, the tool files or a folder are missing (plan 4.2);
@@ -37,6 +43,7 @@ import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { ollamaUpSince } from "../ollamaStart";
+import { outdatedSentence } from "../../outdated";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
@@ -61,8 +68,11 @@ const MODEL_ITEMS: readonly MenuItem[] = ["translate_missing", "retranslate_brok
 export const CARD_IDS = ["finish", "repairs", "cleanup"] as const;
 export type CardId = typeof CARD_IDS[number];
 
-/** Menu items that write the project's files: left out while writes are not allowed. */
-const WRITE_ITEMS: readonly MenuItem[] = ["translate_missing", "repair", "retranslate_broken"];
+/**
+ * Menu items that write the project's files: left out while writes are not allowed. Translate Missing
+ * Texts is not one any more (UI plan 4.6): it only opens Translate, which asks for the approval itself.
+ */
+const WRITE_ITEMS: readonly MenuItem[] = ["repair", "retranslate_broken"];
 
 /** The two sort orders of the language list. */
 export type SortOrder = "name" | "complete";
@@ -222,6 +232,12 @@ export interface OverviewState {
    * lists, languages in background runs), from the settings catalog; null until the tool sent it.
    */
   projectSettings: OverviewSettingsView | null;
+  /**
+   * Set while this window runs an older Saropa Translate than the installed one (item 28): Repair writes
+   * through repair --apply, which the host refuses then, so the screen draws it off with this sentence. The
+   * fix (Reload Window) is in the screen header, on every tab. Null when the window is current.
+   */
+  outdated: { text: string } | null;
 }
 
 // ---- the memory the controller keeps between calls -------------------------------------------------
@@ -444,8 +460,9 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
     id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
     off: model && !ctx.translation ? "translation_off" : null,
     busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
-    // Cleanup changes only the tool's saved copy, so it needs no approval.
-    blocked: id !== "cleanup" && approvalState(ctx) !== "ok_or_unknown",
+    // Only Repairs writes the project from here. Cleanup changes only the tool's saved copy, and Few texts
+    // left hands over to Translate (UI plan 4.6), so neither needs the approval on this screen.
+    blocked: id === "repairs" && approvalState(ctx) !== "ok_or_unknown",
   });
   const cards: SuggestionCard[] = [];
   // Few texts left: most texts are there, a few are missing; the fewest missing first.
@@ -577,6 +594,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
     projectSettings: overviewSettingsView(ctx),
+    outdated: outdatedView(ctx),
   };
   const prereq = pre?.ok ? pre.data : null;
   // A missing prerequisite wins: nothing else can run until it is fixed (plan 4A.2 step 1).
@@ -645,7 +663,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // The project choices (settings UI plan 4.5): languages in background runs, a registry-only write.
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
-  { fn: "run.real", label: "Translate Missing Texts", gate: "model" },
+  // The one model run left on this tab: Retranslate Wrong Translations (plain translating opens Translate).
+  { fn: "run.real", label: "Retranslate Wrong Translations", gate: "model" },
   { fn: "repair.preview", label: "Write Safe Fixes", gate: "read" },
   { fn: "repair.apply", label: "Write Safe Fixes", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
@@ -654,6 +673,27 @@ export const CONTROLS: ControlSpec[] = [
   // The Audit section's "..." menu entry, which opens the live report when the background helper runs.
   { fn: "daemon.open", label: "Open report in browser", gate: "read" },
 ];
+
+/** The outdated-window sentence for the screen, or null while this window is current (item 28). */
+function outdatedView(ctx: TabContext): OverviewState["outdated"] {
+  const old = ctx.outdated?.() ?? null;
+  return old ? { text: outdatedSentence(ctx.t, old) } : null;
+}
+
+/**
+ * True (with the reason beside the target) while this window is outdated. Repair writes through
+ * repair --apply, which the host refuses in an outdated window; the screen draws the button off, and this
+ * catches a click drawn before the window went out of date, so it never looks dead.
+ */
+function outdatedRefused(ctx: TabContext, target: string): boolean {
+  const old = ctx.outdated?.() ?? null;
+  if (!old) {
+    return false;
+  }
+  setResult(ctx, target, { level: "attention", line: ctx.t("{sentence} Use Reload Window at the top of this screen, then repair again.",
+    { sentence: outdatedSentence(ctx.t, old) }) });
+  return true;
+}
 
 /** Store a result line for a target and redraw. */
 function setResult(ctx: TabContext, target: string, result: StoredResult): void {
@@ -851,14 +891,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     switch (item) {
       case "translate_missing":
-        ask(ctx, { kind: "run", target, label: ctx.t("Translating {language}", { language: row.name }),
-          args: ["run", project, "--locale", row.locale, "--level", "missing"], model: true, writes: true,
-          done: ctx.t("{language}: the missing texts were translated and checked.", { language: row.name }) },
-        plural(ctx, row.missing, "Translate {count} missing text in {language} with the engine? Each new text is checked before it is written.",
-          "Translate {count} missing texts in {language} with the engine? Each new text is checked before it is written.", { language: row.name }),
-        ctx.t("Translate {count} Texts", { count: row.missing }));
+        // Plain translating hands over to Translate with this language as the run's scope (UI plan 4.6).
+        handOver(ctx, [row.locale]);
         return;
       case "repair":
+        // Write Safe Fixes ends in repair --apply, which an outdated window may not run.
+        if (outdatedRefused(ctx, target)) {
+          return;
+        }
         await previewRepairs(ctx, target, [row.locale], false);
         return;
       case "retranslate_broken":
@@ -960,8 +1000,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const target = "card:" + shown.id;
-    // The cleanup card writes only the tool's saved copy; the other two write the project.
-    if (shown.id !== "cleanup" && refused(ctx, target)) {
+    // Only the repairs card writes the project from here (cleanup writes the tool's copy; finish hands over).
+    if (shown.id === "repairs" && (refused(ctx, target) || outdatedRefused(ctx, target))) {
       return;
     }
     if (shown.off) {
@@ -970,15 +1010,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const locales = shown.languages.map((l) => l.locale);
-    const project = projectArg(checkOf(ctx), ctx);
     if (shown.id === "finish") {
-      ask(ctx, { kind: "run", target, label: ctx.t("Finishing {count} languages", { count: locales.length }),
-        args: ["run", project, "--level", "missing", ...locales.flatMap((l) => ["--locale", l])], model: true, writes: true,
-        done: ctx.t("The missing texts were translated and checked.") },
-      plural(ctx, shown.total, "Translate {count} missing text in {languages} with the engine? Each new text is checked before it is written.",
-        "Translate {count} missing texts in {languages} with the engine? Each new text is checked before it is written.",
-        { languages: nameList(ctx, locales) }),
-      ctx.t("Translate {count} Texts", { count: shown.total }));
+      // Plain translating hands over to Translate (UI plan 4.6); nothing runs from this card.
+      handOver(ctx, locales);
     } else if (shown.id === "repairs") {
       await previewRepairs(ctx, target, locales, true);
     } else {
@@ -1205,11 +1239,41 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ctx.open(link[0], link[1] ?? undefined);
   }
 
+  /**
+   * Hand plain translating over to Translate (UI plan 4.6): one language arrives as that run's only
+   * language (Translate's focus); several (the Few texts left card) open Translate as it is, since its
+   * hand-over takes one language. Nothing starts here, so the go-ahead and the approval stay with Translate.
+   */
+  function handOver(ctx: TabContext, locales: string[]): void {
+    if (!ctx.open) {
+      // A host without tab switching: the redraw ends the busy look, so the click is not left hanging.
+      ctx.refresh();
+      return;
+    }
+    ctx.open("translate", locales.length === 1 ? { locale: locales[0] } : undefined);
+  }
+
+  /** A language row's Translate {n} Texts: opens Translate with only that language (UI plan 4.6). */
+  function translateLanguage(ctx: TabContext, args: unknown): void {
+    const row = rowOf(ctx, (args as { locale?: unknown } | null)?.locale);
+    // A stale click (the texts were translated since, or the row is gone) only redraws.
+    if (!row || !row.missing || !row.menu.includes("translate_missing")) {
+      ctx.refresh();
+      return;
+    }
+    if (row.off.translate_missing) {
+      // Nothing on this screen can turn translation runs on, so this is a neutral fact, not a warning.
+      setResult(ctx, "lang:" + row.locale, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
+      return;
+    }
+    handOver(ctx, [row.locale]);
+  }
+
   /** The "Repair N Texts" button of a language row: safe fixes first, then the engine for the rest. */
   async function repairLanguage(ctx: TabContext, args: unknown): Promise<void> {
     const row = rowOf(ctx, (args as { locale?: unknown } | null)?.locale);
-    // A click drawn before the approval changed says why nothing starts.
-    if (row && refused(ctx, "lang:" + row.locale)) {
+    // A click drawn before the approval changed, or before this window went out of date, says why nothing starts.
+    if (row && (refused(ctx, "lang:" + row.locale) || outdatedRefused(ctx, "lang:" + row.locale))) {
       return;
     }
     // A stale click (nothing left to repair, or a run already under way) only redraws.
@@ -1408,6 +1472,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       switch (op) {
         case "menu":
         case "repairLanguage":
+        case "translateLanguage":
           return typeof a.locale === "string" ? "lang:" + a.locale : null;
         case "card":
           return typeof a.id === "string" ? "card:" + a.id : null;
@@ -1453,6 +1518,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return;
         case "repairLanguage":
           await repairLanguage(ctx, args);
+          return;
+        case "translateLanguage":
+          translateLanguage(ctx, args);
+          return;
+        case "openLanguages":
+          // The language list, the approval and the file choices live on Setup > Languages (UI plan 4.3a).
+          if (ctx.open) {
+            ctx.open("languages");
+          } else {
+            ctx.refresh();
+          }
           return;
         case "menu":
           await menu(ctx, args);

@@ -80,6 +80,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Updated
 
+- Check > Overview: languages are collapsed rows, each with one fix button (Repair or Translate) on the closed row and its causes as plain links when opened; Translate opens the Translate screen with that language instead of running here; the headline names where its button goes, states broken texts first and links the language count to Setup > Languages, where adding and removing languages, the approval, the translation files and the project choices now live; the progress chart sits closed below the list and starts on the three least complete languages; Repair is off, with the reason, in a window older than the installed version.
 - Projects now start left out of background and idle runs: registering a project (including the silent registration on its first check) no longer includes it, so a project joins unattended runs only when the owner turns it on.
 - Idle jobs are queued in the owner's project priority order (new `projects move NAME up|down`), sit behind runs the owner starts so those never wait for PC idle time, and waiting idle jobs move when the order changes.
 - The screen header and the status bar (while no screen is on view) now say what is running, how far it is and the time spent; a failed check ends there with its name, the time and its fix.

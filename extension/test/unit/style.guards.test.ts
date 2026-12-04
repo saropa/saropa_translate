@@ -594,8 +594,12 @@ describe("button looks (style guide 5.2)", () => {
 
   /** Label keys of the choices that decline, close or go back: always the grey secondary, never blue or a link. */
   const DECLINE_KEY = /(?:^|[._\s])(?:cancel|dismiss|back|skip|not_now|keep)(?:$|[._\s])/;
-  /** Label keys that may be a text-only link: an inline show/hide, more/fewer or "learn more" style toggle. */
-  const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review)/;
+  /**
+   * Label keys that may be a text-only link: an inline show/hide, more/fewer or "learn more" style toggle, or
+   * an inline count that opens the place it names (style guide 5.2, UI plan 4.6: Overview's cause counts and
+   * its headline's language count).
+   */
+  const LINK_KEY = /(?:show|hide|more|fewer|learn|details|open_review|overview\.row\.cause|overview\.headline\.lang_link)/;
 
   const screenScripts = () => [path.join(DASHBOARD, "js", "screens", "kit.js"),
     ...filesUnder(path.join(DASHBOARD, "js", "screens", "tabs"), [".js"])];
