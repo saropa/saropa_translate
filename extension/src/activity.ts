@@ -1,0 +1,112 @@
+/*
+ * The one activity line (reorganization plan 5.6): what is running now, shared by the screen header and
+ * the status bar. It names the check, shows done of total when the work counts, and the time already
+ * spent. Never an estimate of what is left.
+ *
+ * Pure (state in, text out), so both users and the tests read the same rules. No vscode import.
+ */
+import { CheckKind } from "./checks/types";
+import { ProgressEvent } from "./progressLine";
+import { TabId } from "./screens/protocol";
+import { Translate } from "./types";
+
+/** The plain name of each check, used when it reports no step of its own and in failure lines. */
+export function checkName(kind: CheckKind, t: Translate): string {
+  const names: Record<CheckKind, string> = {
+    prereq: t("Python and tool files"),
+    project: t("Project texts"),
+    history: t("Progress over time"),
+    repairs: t("Safe repairs"),
+    projconf: t("Project settings"),
+    engines: t("Engines"),
+    keys: t("Online service access"),
+    pc: t("This PC"),
+    settings: t("Tool settings"),
+    review: t("Texts to review"),
+    flutter: t("Flutter text list"),
+    reports: t("Reports"),
+    bench: t("Model comparisons"),
+    review_all: t("Texts to review in all projects"),
+    issues: t("Reported issues"),
+  };
+  return names[kind];
+}
+
+/** The tab whose screen shows a check's result and its failure card: where a click on a failure goes. */
+export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
+  prereq: "overview", project: "overview", history: "overview", repairs: "problems", projconf: "overview",
+  engines: "engines", keys: "engines", pc: "settings", settings: "settings", review: "review",
+  flutter: "translate", reports: "reports", bench: "benchmark", review_all: "review", issues: "issues",
+};
+
+/** What the scheduler is asked about running checks. */
+export interface RunningChecks {
+  isRunning(kind: CheckKind): boolean;
+  /** ISO time the kind's current run began, or null. */
+  runningSince?(kind: CheckKind): string | null;
+}
+
+/**
+ * The check the activity line speaks for, among `kinds`: the one running longest, so the line does not
+ * jump to every short check started after it. The prerequisite check is named only when nothing else
+ * runs: it is the quick first step of everything.
+ */
+export function leadingCheck(kinds: readonly CheckKind[], checks: RunningChecks): CheckKind | undefined {
+  const running = kinds.filter((k) => checks.isRunning(k));
+  const real = running.filter((k) => k !== "prereq");
+  // A kind with no known start sorts last; the sort is stable, so ties keep the caller's order.
+  const since = (k: CheckKind) => checks.runningSince?.(k) || "\uffff";
+  return (real.length ? real : running).sort((a, b) => (since(a) < since(b) ? -1 : since(a) > since(b) ? 1 : 0))[0];
+}
+
+/** The activity of one running check. */
+export interface Activity {
+  /** The step the check reports, else the check's name. */
+  label: string;
+  done?: number;
+  total?: number;
+  /** ISO time the work began; absent when unknown, and then no elapsed time is shown. */
+  since?: string;
+}
+
+/** The activity of a running check, from its newest progress line. */
+export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, since: string | null, t: Translate): Activity {
+  const counted = progress && progress.total !== undefined;
+  return {
+    label: progress?.label || checkName(kind, t),
+    // Counts only with a total: "3 of unknown" says nothing.
+    ...(counted ? { done: progress.done ?? 0, total: progress.total } : {}),
+    ...(since ? { since } : {}),
+  };
+}
+
+/** Time already spent as m:ss or h:mm:ss (the same form as dashboard/js/screens/kit.js duration). */
+export function spent(ms: number): string {
+  const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const two = (n: number) => (n < 10 ? "0" : "") + n;
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
+
+/** Milliseconds from an ISO time to now, or null when the time cannot be read. */
+export function since(iso: string | undefined, nowMs: number): number | null {
+  const from = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(from) ? null : nowMs - from;
+}
+
+/**
+ * The line itself, from whole sentences so each stays translatable: "Checking: Looking for unused text
+ * (3 of 7) · 2:14". A run's line has no "Checking": its label already names the act.
+ */
+export function activityLine(activity: { label: string; done?: number; total?: number }, workMs: number | null,
+  checking: boolean, t: Translate, number: (value: number) => string): string {
+  const { label, done, total } = activity;
+  const counted = done !== undefined && total !== undefined;
+  const params = { step: label, done: counted ? number(done) : "", total: counted ? number(total) : "" };
+  const what = checking
+    ? (counted ? t("Checking: {step} ({done} of {total})", params) : t("Checking: {step}", params))
+    : (counted ? t("{step} ({done} of {total})", params) : label);
+  return workMs === null ? what : t("{activity} · {time}", { activity: what, time: spent(workMs) });
+}

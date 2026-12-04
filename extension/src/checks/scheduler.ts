@@ -149,6 +149,8 @@ export class Scheduler {
   /** Kinds asked for before the prerequisite check passed; they run when it does. */
   private readonly waiting = new Set<CheckKind>();
   private readonly current = new Map<CheckKind, ProgressEvent>();
+  /** When each running kind began (ISO), for the activity line's elapsed time. */
+  private readonly began = new Map<CheckKind, string>();
   private readonly progressCbs = new Set<ProgressCallback>();
   private readonly resultCbs = new Set<ResultCallback>();
   /** Repeating timers of kinds with everyMs, while a screen shows them. */
@@ -203,6 +205,11 @@ export class Scheduler {
   /** The newest progress of a running kind, or null. */
   progress(kind: CheckKind): ProgressEvent | null {
     return this.current.get(kind) || null;
+  }
+
+  /** ISO time the kind's current run began, or null when it is not running. */
+  runningSince(kind: CheckKind): string | null {
+    return this.running.has(kind) ? this.began.get(kind) || null : null;
   }
 
   /** Listen for progress; null means the kind stopped running. */
@@ -333,6 +340,7 @@ export class Scheduler {
     this.waiting.clear();
     this.current.clear();
     this.running.clear();
+    this.began.clear();
     this.changedAt.clear();
     this.watch.reset();
     // The prerequisite check covers the open folder, so it runs again for the new one.
@@ -422,6 +430,8 @@ export class Scheduler {
     const generation = this.generation;
     this.running.add(kind);
     const startedAt = this.deps.now().toISOString();
+    // Kept while it runs: the activity line counts the time spent from here.
+    this.began.set(kind, startedAt);
     const previous = this.get(kind);
     let result: CheckResult | null = null;
     // Why the last failing command of this run failed, kept for the failure card.

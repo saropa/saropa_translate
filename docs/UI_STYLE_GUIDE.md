@@ -165,12 +165,12 @@ Every tab designs all seven states. Each has a fixed look:
 | State | Look | Must show |
 |---|---|---|
 | Not checked yet | Skeleton rows in the result's shape, gray and gently pulsing (static under reduce motion) | "Checking for the first time..." with what is being read |
-| Rechecking | The last result at full strength; a small spinner and "Checking again: <step> (<done> of <total>)" in the header | The last result's time |
+| Rechecking | The last result at full strength; a small spinner and the activity line in the header: "Checking: <step> (<done> of <total>) · <time spent>". The status bar says the same line while no screen is on view | The last result's time; never a time estimate |
 | Running (a user action) | The run bar under the header: spinner, step, done of total, bar, percent, **Stop** (a translation run also **Pause**, words a minute and the expected end) | No speed or end until measured ("Measuring speed...") |
 | Paused (a translation run) | Its own bar in the same card: pause icon, attention border, "Paused: <run>", done of total, working time, **Resume**, **Stop** | That the texts already written are kept; a refused Resume says why there |
 | Success | Green check icon, a one-line summary, the time; numbers that changed animate to their new value | The next action as the primary button, or "Nothing to do" |
 | Needs attention | Warning icon and color on the headline; the primary button names the fix | Counts and where they are |
-| Failed | Red error icon, one plain line, the log path, **Open Log**; the last good result stays visible below, marked "Last good check" | The fix if one is known |
+| Failed | Red error icon, one plain line, the log path, **Open Log**; the last good result stays visible below, marked "Last good check". The header line ends "Check failed: <check>" with the time and its fix | The fix if one is known; else **Try Again** |
 | Not available | A card: title, one line why, one button to fix it | Never a disabled screen with no reason |
 
 Empty lists say why they are empty and offer the way out ("No problems match. Clear Filters").

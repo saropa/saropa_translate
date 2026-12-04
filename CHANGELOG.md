@@ -54,6 +54,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Updated
 
+- The screen header and the status bar (while no screen is on view) now say what is running, how far it is and the time spent; a failed check ends there with its name, the time and its fix.
+
 ---
 
 ## [0.4.3] - 2026-12-03

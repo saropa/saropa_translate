@@ -38,7 +38,9 @@ import { JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotic
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
-import { barItem, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
+import { causeText } from "./causes";
+import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
+import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
@@ -153,6 +155,8 @@ class Extension {
   private readonly translated = new Map<string, boolean>();
   /** A redraw of the sidebar and status bar waiting for this turn to end. */
   private viewQueued: NodeJS.Immediate | null = null;
+  /** Moves the status bar's elapsed time while something runs; null when nothing does. */
+  private activityTick: ReturnType<typeof setInterval> | null = null;
 
   /** The settings folder variable as VS Code was started with it, restored when the setting is cleared. */
   private readonly startSettingsEnv = process.env[SETTINGS_ENV];
@@ -431,8 +435,14 @@ class Extension {
         panel.onDidDispose(() => {
           this.panels.delete(section);
           events.disposed();
+          // With no screen left the status bar takes over the activity line.
+          this.queueView();
         });
-        panel.onDidChangeViewState((e) => events.visibility(e.webviewPanel.visible));
+        panel.onDidChangeViewState((e) => {
+          events.visibility(e.webviewPanel.visible);
+          // The bar says the activity only while no screen is on view.
+          this.queueView();
+        });
         return {
           post: (message) => void panel.webview.postMessage(message),
           reveal: () => panel.reveal(),
@@ -557,7 +567,7 @@ class Extension {
     const change = this.trend.observe(this.projectFolder(), checked, totals ? broken + warnings : null, countWarnings);
     // Read after observe so the latest check is the chart's last bar.
     const history = this.trend.history(this.projectFolder());
-    const item = barItem({
+    const input: BarInput = {
       folder, toolFound: this.repo() !== null, run,
       // The bar needs only the counts and the tab whose screen holds the paused bar with Resume.
       paused: paused ? { tab: paused.tab, done: paused.done ?? 0, total: paused.total ?? paused.done ?? 0 } : null,
@@ -567,7 +577,61 @@ class Extension {
       blocked: prereqReason(this.scheduler.get("prereq"), t), failed: folder && !!project && !project.ok,
       broken, warnings, change, history,
       checked: checked ? time(checked) : "", number,
-    }, t);
+      screenOpen: this.screenVisible(), failure: folder ? this.otherFailure() : null,
+      failedHelp: this.failureHelp("project"),
+    };
+    // The line is worked out at each paint, so its elapsed time is current.
+    const paint = () => this.paintStatusItem({ ...input, activity: this.activityNow(run, number) }, paused);
+    paint();
+    // The elapsed time moves each second, only while something runs; otherwise no timer is left going.
+    this.stopActivityTick();
+    if (input.checking || run) {
+      this.activityTick = setInterval(paint, 1000);
+    }
+  }
+
+  /** The activity line as the status bar says it now: a run the user started first, else a running check. */
+  private activityNow(run: RunState | null, number: (value: number) => string): string | null {
+    const now = Date.now();
+    if (run) {
+      const part = since(run.startedAt, now);
+      // A resumed run counts its earlier parts, as the run bar does.
+      return activityLine({ label: run.step || run.label, done: run.done, total: run.total },
+        part === null ? null : (run.priorMs || 0) + part, false, t, number);
+    }
+    // The prerequisite check reruns on every window focus; naming it would flicker.
+    const kind = leadingCheck(CHECK_KINDS.filter((k) => k !== "prereq"), this.scheduler);
+    if (!kind) {
+      return null;
+    }
+    const activity = checkActivity(kind, this.scheduler.progress(kind), this.scheduler.runningSince(kind), t);
+    return activityLine(activity, since(activity.since, now), true, t, number);
+  }
+
+  /** What clears a failed check, in one sentence, when the tool named its cause; else "". */
+  private failureHelp(kind: CheckKind): string {
+    const result = this.scheduler.get(kind);
+    const cause = result && !result.ok ? result.error?.cause : undefined;
+    return cause && cause.code !== "unknown" ? causeText(t, cause, CHECK_TAB[kind]).fix || "" : "";
+  }
+
+  /** The first failed check besides the project check (which has its own item), or null. */
+  private otherFailure(): BarInput["failure"] {
+    const kind = CHECK_KINDS.find((k) => k !== "prereq" && k !== "project" && this.scheduler.get(k)?.ok === false);
+    return kind ? { name: checkName(kind, t), tab: CHECK_TAB[kind], help: this.failureHelp(kind) } : null;
+  }
+
+  /** Stop the status bar's elapsed-time tick. */
+  private stopActivityTick(): void {
+    if (this.activityTick) {
+      clearInterval(this.activityTick);
+      this.activityTick = null;
+    }
+  }
+
+  /** Put one bar input onto the VS Code item, with what its click does. */
+  private paintStatusItem(input: BarInput, paused: RunState | null): void {
+    const item = barItem(input, t);
     // Kept for the status menu, which opens later (also from the Command Palette).
     this.barHeading = menuHeading(item);
     if (!item) {
@@ -580,6 +644,8 @@ class Extension {
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
         : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [paused.tab] }
+          // A failed check's click opens the tab that shows it, with its failure card.
+          : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
           : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
     this.bar.show();
   }
@@ -1232,6 +1298,7 @@ class Extension {
     const progress = this.scheduler.onProgress(() => this.queueView());
     this.context.subscriptions.push(results, progress,
       { dispose: () => { if (this.viewQueued) { clearImmediate(this.viewQueued); } } },
+      { dispose: () => this.stopActivityTick() },
       // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
       ...hoverProviders(),

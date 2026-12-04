@@ -57,7 +57,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     const l = load(busy(1));
     assert.ok(l.spinner(), "spinner drawn");
     assert.ok(l.time(), "last check time drawn");
-    assert.equal(l.fresh().textContent, "Checking again: Reading German (1 of 8)Checked 2 min ago");
+    assert.equal(l.fresh().textContent, "Checking: Reading German (1 of 8)Checked 2 min ago");
   });
 
   it("the same state again keeps both nodes (same identity, spinner not restarted)", () => {
@@ -76,7 +76,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     const spinner = l.spinner();
     const time = l.time();
     l.send({ type: "frame", frame: busy(5) });
-    assert.equal(l.fresh().textContent, "Checking again: Reading German (5 of 8)Checked 2 min ago");
+    assert.equal(l.fresh().textContent, "Checking: Reading German (5 of 8)Checked 2 min ago");
     assert.equal(l.spinner(), spinner);
     assert.equal(l.time(), time);
   });
@@ -100,7 +100,7 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
     const l = load(idle());
     l.send({ type: "frame", frame: busy(2) });
     assert.ok(l.spinner());
-    assert.equal(l.fresh().textContent, "Checking again: Reading German (2 of 8)Checked 2 min ago");
+    assert.equal(l.fresh().textContent, "Checking: Reading German (2 of 8)Checked 2 min ago");
   });
 
   it("a missing frame or an empty one does not throw and says not checked", () => {

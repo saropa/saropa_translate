@@ -225,6 +225,14 @@ export interface BarInput {
   daemon: BarModel | null;
   /** True while any check runs. */
   checking: boolean;
+  /** The activity line of what runs now (activity.ts, the header's line too), or null. */
+  activity?: string | null;
+  /** True while a Saropa screen is on view: its header says the activity, so the bar stays an icon. */
+  screenOpen?: boolean;
+  /** What clears the failed project check, as one sentence, or "". */
+  failedHelp?: string;
+  /** A failed check other than the project check: its name, the tab that shows it and what clears it. */
+  failure?: { name: string; tab: string; help: string } | null;
   /** Why nothing can be checked (sidebarModel.prereqReason), or null. */
   blocked: string | null;
   /** True when the last project check failed. */
@@ -401,7 +409,7 @@ export interface BarItem {
   /** The status menu's heading when this item's first tooltip line would not do (helper items). */
   heading?: string;
   /** What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, or the tool folder picker. */
-  click: "overview" | "paused" | "statusMenu" | "locateTool";
+  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure";
 }
 
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
@@ -435,13 +443,20 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
    */
   const withWait = (shown: BarItem): BarItem => (daemon?.quiet
     ? { ...shown, tooltip: `${shown.tooltip}\n${helperWords(daemon)}\n${startsLine(t)}` } : shown);
+  /**
+   * A working item with the activity line: it heads the tooltip, and with no screen on view it stands on
+   * the bar itself (plan 5.6). The bar keeps its normal colors while working, so the words stay readable.
+   */
+  const withActivity = (shown: BarItem): BarItem => (input.activity
+    ? { ...shown, text: input.screenOpen ? shown.text : `${shown.text} ${input.activity}`,
+      tooltip: `${input.activity}\n${shown.tooltip}` } : shown);
   // Something the user started comes first; a run on another screen does not hide a paused one either.
   if (input.run) {
     const { label, done, total } = input.run;
     const text = done !== undefined && total !== undefined
       ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
       : t("Saropa: {label}", { label });
-    return withWait(withPaused(item("checking", text, t("Click to open Overview."))));
+    return withWait(withPaused(withActivity(item("checking", text, t("Click to open Overview.")))));
   }
   if (!input.toolFound) {
     // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.
@@ -454,12 +469,18 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   }
   // With nothing paused the order is as before: a running check shows over the last check's counts.
   if (input.checking && !input.paused) {
-    return withWait(item("checking", t("Saropa: checking"), t("Click to open Overview.")));
+    return withWait(withActivity(item("checking", t("Saropa: checking"), t("Click to open Overview."))));
   }
   // Setup needed, a failed check and problem counts: worked out once, so the paused run can rank below them.
   const project = input.folder ? projectItem(input, t, item) : null;
   if (project) {
     return withWait(withPaused(project));
+  }
+  // A spinner ends in a result or a failure: a check other than the project's that failed says so here,
+  // with what to do. Not while a check runs, so the line does not flip back and forth.
+  if (input.folder && input.failure && !input.checking) {
+    return withWait(withPaused(item("problem", t("Saropa: check failed: {name}", { name: input.failure.name }),
+      [input.failure.help, t("Click to open the failed check.")].filter(Boolean).join("\n"), "failure")));
   }
   // Nothing more urgent: the paused run gets the item itself. It ranks above "checking" so the bar does not
   // flip between the two every time a check runs. Paused is the owner's own choice, not a fault, so the bar
@@ -539,7 +560,8 @@ function projectItem(input: BarInput, t: Translate,
     return item("attention", t("Saropa: setup needed"), `${input.blocked}\n${t("Click to open Overview.")}`);
   }
   if (input.failed) {
-    return item("problem", t("Saropa: check failed"), t("Click to open Overview."));
+    // The fix is named when the tool named the cause (7.11); the click opens the failure card.
+    return item("problem", t("Saropa: check failed"), [input.failedHelp, t("Click to open Overview.")].filter(Boolean).join("\n"));
   }
   if (input.broken > 0 && input.warnings === 0) {
     return item("problem", t("Saropa: {count} translated wrongly", { count: input.number(input.broken) }), t("Click to open Overview."));

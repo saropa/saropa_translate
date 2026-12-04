@@ -118,6 +118,15 @@ a:hover { color: var(--screen-link-active); }
   animation: kit-fade-in 200ms ease-out;
 }
 .screen-checking .codicon { color: var(--state-info); }
+/* The activity line's failed end: one red icon carries the status, the words stay readable. */
+.screen-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--screen-fg);
+  overflow-wrap: anywhere;
+}
+.screen-failed-help { color: var(--screen-fg); overflow-wrap: anywhere; }
 
 /* Tabs: VS Code's panel tabs. A narrow window scrolls the row inside its own box, never the page. */
 .screen-tabs {
