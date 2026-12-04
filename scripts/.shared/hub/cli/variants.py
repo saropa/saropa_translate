@@ -143,6 +143,8 @@ def _locale_row(vplan, tag: str, config) -> dict:
             # Split by cause (Design 8): each cause has its own fix, never one count under one button.
             "waiting_for_base": dict(sorted(counts.get("waiting", {}).items())),
             "outdated": counts.get("outdated", 0),
+            # Task 12: the outdated total split by who made the text, since each kind has its own fix.
+            "outdated_adapted": counts.get("outdated_adapted", 0), "outdated_human": counts.get("outdated_human", 0),
             "adapt_candidates": sum(1 for c in vplan.adapt_candidates if c.locale == tag),
             "engine_values": counts.get("engine_values", 0), "unknown_origin": counts.get("unknown_origin", 0),
             "adapted_kept": counts.get("adapted_kept", 0), "human_kept": counts.get("human_kept", 0),

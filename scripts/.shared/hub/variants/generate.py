@@ -324,6 +324,9 @@ WAIT_VARIETY_UNKNOWN = "variety_unknown"          # a restored base text of unkn
 WAIT_BASE_PROTECTED_OLD = "base_protected_old"    # a human base value in another variety
 WAIT_BASE_OLD_VARIETY = "base_old_variety"        # a machine base value in another variety
 
+# Waiting causes whose fix acts on the named base texts (task 12): Translate Again (redo) for the
+# first two, Review for a person's text in the old base.
+_NAMED_WAITS = frozenset({WAIT_VARIETY_UNKNOWN, WAIT_BASE_OLD_VARIETY, WAIT_BASE_PROTECTED_OLD})
 # Levels a base value must hold to be a source (Design 3).
 _CURRENT_BASE_LEVELS = frozenset({"translated", "blind_approved", "native_approved"})
 # Levels at which a machine variety value may be rewritten, pruned or revalidated (Design 6).
@@ -354,6 +357,7 @@ class VarietyItem:
         prompt_version: the rule file plus glossary hash recorded with the write.
         provenance: the record to write with instead of a rule provenance (script-variety
             post-edits keep the engine's tier, engine and model, Design 5).
+        english: the English source text (task 13: the preview shows it beside base and result).
     """
 
     ref: adapter_base.ResourceRef
@@ -369,6 +373,7 @@ class VarietyItem:
     engine: str = ""
     prompt_version: str = ""
     provenance: Provenance | None = None
+    english: str | None = None
 
 
 @dataclass(frozen=True)
@@ -444,6 +449,11 @@ class VarietyPlan:
             per-locale rows (task 11); items, candidates and ``rules_changed`` are counted
             from their own lists.
         resources: ``(resource name, region tag, fallback)`` of every planned region tag.
+        fix_keys: task 12. The texts behind each count whose fix acts on named texts:
+            ``variety_unknown``, ``base_old_variety`` and ``base_protected_old`` list the
+            *base* texts (``(path, key, bare tag)``; Translate Again or Review fixes the base,
+            not the region value), ``outdated_human`` and ``outdated_adapted`` the region
+            texts. Each base text is listed once, however many region tags wait on it.
     """
 
     locales: tuple[str, ...] = ()
@@ -466,6 +476,7 @@ class VarietyPlan:
     adapt_candidates: list[AdaptCandidate] = field(default_factory=list)
     per_locale: dict[str, dict] = field(default_factory=dict)
     resources: list[tuple[str, str, str]] = field(default_factory=list)
+    fix_keys: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)
 
     def count(self, action: str) -> int:
         """How many planned items do *action*."""
@@ -479,6 +490,13 @@ class VarietyPlan:
             row[name][cause] = row[name].get(cause, 0) + 1
         else:
             row[name] = row.get(name, 0) + 1
+
+    def note_fix(self, name: str, path: str, key: str, locale: str) -> None:
+        """List one text under fix list *name* (see ``fix_keys``), once."""
+        rows = self.fix_keys.setdefault(name, [])
+        # A base text shared by several region tags is one text to fix.
+        if (path, key, locale) not in rows:
+            rows.append((path, key, locale))
 
 
 @dataclass
@@ -775,6 +793,10 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
         # The variety value is left exactly as it is until the base is current again.
         plan.waiting[waiting] = plan.waiting.get(waiting, 0) + 1
         plan.tally(ref.locale, "waiting", waiting)
+        # Task 12: these causes are fixed on the base text itself (Translate Again or Review), so the
+        # screen needs the base texts by name; a missing base has no text to name (Translate makes it).
+        if waiting in _NAMED_WAITS and found is not None:
+            plan.note_fix(waiting, found[1], entry.key, ctx.bare)
         return
     base_text = found[0]
     base_hash = value_hash(base_text)
@@ -821,7 +843,8 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
             plan.tally(ref.locale, "same_as_base")
         else:
             plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REMOVE, current, None, base_text,
-                                          engine=ENGINE_VARIETY_RULES, prompt_version=version))
+                                          engine=ENGINE_VARIETY_RULES, prompt_version=version,
+                                          english=entry.english))
         return
     rows = () if copy else fired
     set_hash = rule_set.rule_set_hash if (by_rules and not copy) else None
@@ -834,11 +857,11 @@ def _plan_key(ctx: _Ctx, plan: VarietyPlan, ref, entry, found, rule_set, pairs, 
             plan.tally(ref.locale, "unchanged")
             return
         plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_REVALIDATE, current, current, base_text,
-                                      rows, set_hash, engine=engine, prompt_version=version))
+                                      rows, set_hash, engine=engine, prompt_version=version, english=entry.english))
         return
     action = ACTION_COPY if copy else ACTION_WRITE
     plan.items.append(VarietyItem(ref, entry.key, ref.locale, action, current, derived, base_text, rows, set_hash,
-                                  engine=engine, prompt_version=version))
+                                  engine=engine, prompt_version=version, english=entry.english))
 
 
 def _adapt_on(ctx: _Ctx, key: str) -> bool:
@@ -915,16 +938,28 @@ def _plan_kept(ctx: _Ctx, plan: VarietyPlan, ref, entry, origin: str, level: str
     # No base hash: no evidence (written before WS27), never called outdated by this rule.
     if stored and stored != base_hash and level in _OUTDATABLE_LEVELS:
         plan.items.append(VarietyItem(ref, entry.key, ref.locale, ACTION_OUTDATE, entry.value, None, base_text,
-                                      base_hash_before=stored))
-        plan.tally(ref.locale, "outdated")
+                                      base_hash_before=stored, english=entry.english))
+        _tally_outdated(plan, ref, entry.key, origin)
     elif level == "outdated":
         # Already outdated (by the English, the base or the variety): still waiting for its fix (Design 9).
-        plan.tally(ref.locale, "outdated")
+        _tally_outdated(plan, ref, entry.key, origin)
     settings = ctx.project.config.varieties.get(ctx.code)
     same = entry.value == base_text or (settings is not None and settings.keeps_base(entry.key))
     # Human values equal to the base are reported (WS24 rule 7), "only differences" files only.
     if origin == "human" and same and varieties.variety_fallback(ctx.res) == varieties.FALLBACK_BASE:
         plan.stale.append((ref.path, entry.key, ref.locale))
+
+
+def _tally_outdated(plan: VarietyPlan, ref, key: str, origin: str) -> None:
+    """Count one kept outdated value, split by who made it (task 12: each kind has its own fix).
+
+    ``outdated`` stays the total; ``outdated_adapted`` (fix: Adapt with the Model or Remake with
+    Rules) and ``outdated_human`` (fix: Review) split it, with the texts named for their fixes.
+    """
+    plan.tally(ref.locale, "outdated")
+    kind = "outdated_adapted" if origin == "adapted" else "outdated_human"
+    plan.tally(ref.locale, kind)
+    plan.note_fix(kind, ref.path, key, ref.locale)
 
 
 def _plan_script(project: ProjectRef, res, tag: str, plan: VarietyPlan, store: LevelStore,
@@ -1034,7 +1069,7 @@ def _script_item(project: ProjectRef, res, ref, entry, rule_set, current_ids: fr
                             validator_version=VALIDATOR_VERSION, actor="engine")
     action = ACTION_POST_EDIT if text != value else ACTION_REVALIDATE
     return VarietyItem(ref, entry.key, ref.locale, action, value, text, None, tuple(sorted(stored | set(fired))),
-                       rule_set.rule_set_hash, provenance=provenance)
+                       rule_set.rule_set_hash, provenance=provenance, english=entry.english)
 
 
 def apply_varieties(project: ProjectRef, plan: VarietyPlan, run_id: str, *,
