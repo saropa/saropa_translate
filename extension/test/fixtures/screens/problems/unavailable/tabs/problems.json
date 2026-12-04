@@ -19,6 +19,7 @@
   "busy": [],
   "errors": {},
   "notice": null,
+  "undos": [],
   "bad": {
     "found": 2,
     "checked": 4200

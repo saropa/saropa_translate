@@ -60,6 +60,7 @@
   "busy": [],
   "errors": {},
   "notice": null,
+  "undos": [],
   "bad": null,
   "focus": null,
   "dev": false,

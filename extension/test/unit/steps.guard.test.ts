@@ -246,7 +246,7 @@ describe("multi-step guard", () => {
 
   it("finds the known multi-step actions (the guard is not silently empty)", () => {
     const { chained } = analyze(screenSources());
-    for (const name of ["tabs/problems.ts:eachRow", "tabs/problems.ts:doFix", "tabs/problems.ts:doPlurals", "tabs/problems.ts:doUndo",
+    for (const name of ["tabs/problems.ts:eachRow", "tabs/problems.ts:doFix", "tabs/problems.ts:doPlurals", "tabs/problems.ts:runEntry",
       "tabs/review.ts:performEvery", "tabs/reports.ts:exportReport"]) {
       assert.ok(chained.includes(name), `${name} should be seen as a multi-step action; seen: ${chained.join(", ")}`);
     }
