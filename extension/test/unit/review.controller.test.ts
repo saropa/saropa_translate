@@ -47,6 +47,8 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
   const confirms: ConfirmRequest[] = [];
   const requested: CheckKind[] = [];
   const memory: Record<string, unknown> = {};
+  // The summaries a stopped action put on its run bar (TabContext.stopNote, steps.ts).
+  const notes: Array<[string, string]> = [];
   let refreshes = 0;
   const checks: Partial<Record<CheckKind, CheckResult>> = { prereq: PREREQ, engines: ENGINES, review: ok("review", reviewData()),
     ...(opts.checks || {}) };
@@ -69,12 +71,13 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
     clicked,
     ref: (file) => `ref:${file}`,
     refresh: () => { refreshes += 1; },
+    stopNote: (id, note) => { notes.push([id, note]); },
     memory,
   });
   const oneClicks: Record<string, unknown> = {};
   const staleKeys = new Set<string>();
   return {
-    runs, confirms, requested, checks, ctx: make(false, null), staleKeys,
+    runs, confirms, requested, checks, ctx: make(false, null), staleKeys, notes,
     refreshes: () => refreshes,
     view: () => controller.state(make(false, null)) as ReviewView,
     /** The click on the newest confirmation bar. */
@@ -146,7 +149,7 @@ describe("review check kind", () => {
     const data = await reviewKind.run(ctx);
     assert.equal(data.attention.items.length, 5);
     assert.equal(data.levels!.strings.length, 6);
-    assert.deepEqual(data.approval, { approved: false, name: "my_app" });
+    assert.deepEqual(data.approval, { approved: false, name: "my_app", folders: { my_app: "D:\\src\\my_app" } });
     // No tool folder: the project cannot be shown to be safe to write, so exports go to the tool's data.
     assert.equal(data.exportFolder, "D:\\data");
     assert.deepEqual(calls.map((c) => c.slice(0, 2).join(" ")), ["redo attention", "levels list", "projects list", "levels preview", `restore ${FOLDER}`, "redo check"]);
@@ -325,6 +328,13 @@ describe("review tab: other actions", () => {
     assert.deepEqual(r.runs.map((x) => x.args.slice(0, 2)), [["redo", "keep"], ["redo", "dismiss"]]);
     assert.ok(r.runs[0].args.includes("4"));
     assert.ok(!r.runs.some((x) => x.writesProject));
+  });
+
+  // Review: Stop on Keep's first run must not start its second.
+  it("Stop during Keep's first run ends Keep", async () => {
+    const r = rig({ answer: () => ({ ok: false, reason: "cancel", summary: "Stopped." }) });
+    await controller.handle("keep", { chip: null, ids: [idOf("labelHome", "ja"), idOf("labelOk", "es")] }, r.ctx);
+    assert.deepEqual(r.runs.map((x) => x.args.slice(0, 2)), [["redo", "keep"]]);
   });
 
   it("Approve and Lock run at once, or ask first with the Run gear option on", async () => {
@@ -587,6 +597,38 @@ describe("review tab: every project and restore", () => {
     assert.equal(r.runs.length, 1);
   });
 
+  // Hardening: every-project writes were declared by language code alone, so the open project's rows of the
+  // same language were marked whichever project the run wrote. Each project's folder now carries its own.
+  it("Use English over every project declares each project's languages by folder, and only marks do not write", async () => {
+    const review = ok("review", { ...reviewData(), approval: { approved: true, name: "my_app", folders: { a: "D:\\src\\a" } } });
+    const r = rig({ checks: { review_all: EVERY, review } });
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    await controller.handle("useEnglish", { chip: "locked", ids: r.view().rows.map((x) => x.id) }, r.ctx);
+    await r.click();
+    const byProject = Object.fromEntries(r.runs.map((x) => [x.args[2], x]));
+    // writesIn sits on the writing half of the request union, which Started's Omit flattens away.
+    const writesIn = (x: Started) => (x as { writesIn?: unknown }).writesIn;
+    assert.deepEqual(writesIn(byProject.a), [{ folder: "D:\\src\\a", locales: ["de"] }]);
+    // Project b's folder is not in the tool's list: left out rather than guessed.
+    assert.deepEqual(writesIn(byProject.b), []);
+    // Unlock only marks: nothing is declared as written in any project.
+    await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
+    await r.click();
+    assert.deepEqual([r.runs.at(-1)!.writesLocales, writesIn(r.runs.at(-1)!)], [[], []]);
+  });
+
+  // Adversarial review: Stop on one project's run let the next project's start.
+  it("Stop during a level change over several projects ends it there", async () => {
+    const r = rig({ checks: { review_all: EVERY }, answer: () => ({ ok: false, reason: "cancel", summary: "Stopped." }) });
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    await controller.handle("unlock", { chip: "locked", ids: r.view().rows.map((x) => x.id) }, r.ctx);
+    await r.click();
+    assert.equal(r.runs.length, 1, "project b is not started after Stop on project a");
+    // steps.ts: the rows of the project never started end without an error; only the stopped run's rows say so.
+    assert.ok(Object.values(r.view().errors).every((e) => e === "Stopped."), JSON.stringify(r.view().errors));
+    assert.deepEqual(r.view().busy, []);
+  });
+
   it("earlier redos are read by themselves with the run and decision filters, and write nothing", async () => {
     const entries = (run: string, decision: string) => ({ schema: "redo-review.v1", entries: [{ number: 1, decision, run_id: run,
       resource: "lib/l10n/app_de.arb", key: "a", locale: "de", english: "A", old_value: "x", new_value: "y" }] });
@@ -623,6 +665,49 @@ describe("review tab: every project and restore", () => {
     assert.ok(!r.runs[1].args.includes("--include-protected"));
     // The preview, and its re-read after the restore, are the screen's own runs; the write is the user's.
     assert.deepEqual(r.runs.map((x) => !!x.auto), [true, false, true]);
+  });
+
+  // steps.ts: no run of the action starts after Stop, the backup's re-read included; the old preview goes and
+  // the line says how to read it again (the section's Try Again).
+  it("Stop during a restore starts no re-read and says the backup must be read again", async () => {
+    const data = { ...reviewData(), backups: [{ run: "r1", savedAt: AT, files: ["lib/l10n/app_de.arb"] }] };
+    const preview = { schema: "restore.v1", run: "r1", refused: null, items: [{ resource: "lib/l10n/app_de.arb", key: "a",
+      locale: "de", status: "ready", current: "x", before: "y" }] };
+    const r = rig({ checks: { review: ok("review", data) },
+      answer: (run) => (run.args.includes("--apply") ? { ok: false, reason: "cancel", summary: "Stopped." } : { json: preview }) });
+    await controller.handle("restoreOpen", {}, r.ctx);
+    await controller.handle("restoreBackup", { ids: [], includeProtected: false }, r.ctx);
+    await r.click();
+    assert.equal(r.runs.length, 2, "the preview and the stopped restore only");
+    const restore = r.view().restore!;
+    assert.equal(restore.loading, false);
+    assert.equal(restore.items, null);
+    assert.match(restore.error!, /This list is from before the restore\. Press Read Backup Again/);
+  });
+
+  // Review: a restore split into one call per file (and per part of a long file) counted calls of one file as one
+  // item, and the bar's "press the same button again" contradicted the section's Read Backup Again.
+  it("Stop between restore calls names each call; the bar gives counts only, the section says what to do", async () => {
+    const item = (key: string, locale: string, resource: string) => ({ resource, key, locale, status: "ready", current: "x", before: "y" });
+    const items = [item("a", "de", "lib/l10n/app_de.arb"), item("b", "de", "lib/l10n/app_de.arb"), item("c", "fr", "lib/l10n/app_fr.arb")];
+    const data = { ...reviewData(), backups: [{ run: "r1", savedAt: AT, files: ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"] }] };
+    let applied = 0;
+    const r = rig({ checks: { review: ok("review", data) }, answer: (run) => {
+      if (!run.args.includes("--apply")) {
+        return { json: { schema: "restore.v1", run: "r1", refused: null, items } };
+      }
+      applied += 1;
+      return applied === 1 ? { runId: "run-1" } : { ok: false, reason: "cancel", summary: "Stopped.", runId: "run-2" };
+    } });
+    await controller.handle("restoreOpen", {}, r.ctx);
+    // Two of three texts: one call per file (de, fr).
+    await controller.handle("restoreBackup", { ids: [m.itemId(items[0]), m.itemId(items[2])], includeProtected: false }, r.ctx);
+    await r.click();
+    assert.equal(applied, 2);
+    const [id, note] = r.notes.at(-1)!;
+    assert.equal(id, "run-2");
+    assert.match(note, /^Stopped\. Done: 1 of 2\. Not done: app_fr\.arb \(.+\)\.$/);
+    assert.match(r.view().restore!.error!, /Press Read Backup Again/);
   });
 });
 

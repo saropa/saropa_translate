@@ -83,6 +83,8 @@
     const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind" };
     let selection = [];
     let lastFocusSeq = 0;
+    // A cause asked for from Overview ({locale, kind, severity}) whose known problems may arrive later, or null.
+    let causeFocus = null;
     // The language and check whose own list was last asked for, so a redraw does not ask again.
     let askedLanguage = "";
     let focusNote = null;
@@ -270,6 +272,8 @@
       ctx = tabCtx || ctx;
       state = next || {};
       applyFocus();
+      // A newer state can carry the asked-for language's own rows: check its known problems again.
+      applyCauseFocus();
       draw();
     }
 
@@ -297,10 +301,10 @@
       });
       // A known problem asked for by name is shown, not left hidden by the known filter.
       if (rows.some(function (r) { return r.known; })) { view.showKnown = true; }
-      // The same for one language's cause (a count on Overview): that count includes known problems.
-      if (focus.locale && focus.kind && (state.rows || []).some(function (r) {
-        return r.known && r.locale === focus.locale && r.kind === focus.kind && (!focus.severity || r.severity === focus.severity);
-      })) { view.showKnown = true; }
+      // The same for one language's cause (a count on Overview): that count includes known problems. Kept
+      // until that language's own rows are here (applyCauseFocus), since a cut list may not hold them yet.
+      causeFocus = focus.locale && focus.kind ? { locale: focus.locale, kind: focus.kind, severity: focus.severity || null } : null;
+      applyCauseFocus();
       if ((focus.problemId || focus.key) && !rows.length) {
         focusNote = t("problems.focus.gone");
       }
@@ -308,6 +312,28 @@
       const missingRow = rows.filter(isMissing)[0];
       missingFocus = missingRow ? missingRow.id : null;
       pendingSelect = rows.filter(function (r) { return !isMissing(r); }).map(function (r) { return r.id; });
+    }
+
+    /**
+     * Show known problems when the asked-for cause has them. Fix (review): with the shared list cut short, the
+     * first check of the cause focus saw none of that language's rows, so a cause made only of known problems
+     * read "No problems match"; the check now runs again when the language's own rows arrive (loadLanguage).
+     */
+    function applyCauseFocus() {
+      if (!causeFocus) { return; }
+      // The person moved on to another language (or cleared the filter): the old request no longer applies.
+      if (view.locale !== causeFocus.locale) { causeFocus = null; return; }
+      const f = causeFocus;
+      if ((state.rows || []).some(function (r) {
+        return r.known && r.locale === f.locale && r.kind === f.kind && (!f.severity || r.severity === f.severity);
+      })) { view.showKnown = true; }
+      // The rows are complete for this language (an uncut list, or its own list arrived): nothing more to wait for.
+      // Fix (review): rowsLocale is set while the language's list is still being read, which ended the wait
+      // before the rows came; only a finished read (rowsCut known) counts now. A failed read ends the wait too:
+      // no rows are coming, and the failure shows inline with Try Again (drawLines).
+      const arrived = state.rowsLocale === f.locale && typeof state.rowsCut === "boolean";
+      const failed = Boolean(state.rowsFailed && state.rowsFailed.locale === f.locale);
+      if (!state.truncated || arrived || failed) { causeFocus = null; }
     }
 
     /** Draw everything from state and the view choices. */
@@ -606,6 +632,22 @@
       // A language whose own list was read answers for itself: the group counts cover every language.
       const own = view.locale && view.locale === state.rowsLocale && typeof state.rowsCut === "boolean";
       if (own ? state.rowsCut : state.truncated && cutKinds()) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
+      // The shown language's own list could not be read: the warning sits where its rows would be, with its
+      // fix in the same line (style guide 7.11): Try Again reads it once more; Open Log when a log was written.
+      const failed = state.rowsFailed;
+      if (failed && view.locale === failed.locale) {
+        parts.lines.appendChild(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+          kit.status({ level: "attention", compact: true }).node,
+          // A read refused before it started adds the refusal's own sentence (what to do), after the fact.
+          el("span", { class: "pr-notice-text", text: failed.reason
+            ? t("problems.line.language_failed", { language: failed.name }) + " " + failed.reason
+            : t("problems.line.language_failed", { language: failed.name }) }),
+          kit.button({ label: t("problems.line.try_again"), kind: "action", icon: "refresh",
+            onClick: function () { ctx.op("loadLanguage", { locale: failed.locale, retry: true }); } }),
+          failed.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.openRef(failed.logRef); } }) : null
+        ]), "attention"));
+      }
       if (state.unusedPending) {
         parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.unused_pending") })]));
       }

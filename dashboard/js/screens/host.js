@@ -30,7 +30,7 @@
   const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only).
-  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
   // Messages that name a tab must name an allowed one.
   const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
 
@@ -293,8 +293,11 @@
       },
       onRefresh: function () { send({ type: "refresh" }); },
       onStop: function (runId) { send({ type: "stop", runId: runId }); },
-      // A translation run's Pause and a paused run's Resume (the run service checks the run is one).
-      onPause: function (runId) { send({ type: "pause", runId: runId }); },
+      // A translation run's Pause and a paused run's Resume (the run service checks the run is one). `at`
+      // "language" is Pause After This Language; the plain Pause sends no `at`.
+      onPause: function (runId, at) { send(at === "language" ? { type: "pause", runId: runId, at: at } : { type: "pause", runId: runId }); },
+      // Keep Going: take back the run's pending Pause After This Language.
+      onKeepGoing: function (runId) { send({ type: "keepGoing", runId: runId }); },
       onResume: function (runId) { send({ type: "resume", runId: runId }); },
       onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); },
       // A failed run's fix button: a file token, a Saropa tab or an allowed command (extension causes.ts).

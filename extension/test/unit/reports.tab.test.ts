@@ -452,6 +452,16 @@ describe("reports: what goes in the report (report --levels, --profile, --setup,
     assert.equal(r.cleaned(), 1);
   });
 
+  // Adversarial review: Stop on a page's run ends the export quietly (not as a failed page).
+  it("Stop on a page's run ends the export without a failure note", async () => {
+    const r = rig({}, [{ ok: false, code: null, reason: "cancel", json: null }]);
+    await r.op("include", { part: "profile", on: true });
+    await r.op("export", { format: "html" });
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["pc_profile"]);
+    assert.equal(r.view().export.note, null);
+    assert.equal(r.cleaned(), 1);
+  });
+
   it("stops and names the page when one cannot be read, and writes no report", async () => {
     const r = rig({}, [{ ok: false, code: 2, json: null }]);
     await r.op("include", { part: "profile", on: true });

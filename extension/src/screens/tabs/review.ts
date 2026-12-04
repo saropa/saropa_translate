@@ -39,6 +39,8 @@ import { stamp } from "../../logFile";
 import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from "../tab";
+import { nextStep, plan, skipped, stepped } from "../steps";
+import { ProjectWrites, RunOutcome, StepItem, WritesLocales, localesOf } from "../runService";
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
@@ -506,9 +508,11 @@ function approvedNameOf(ctx: TabContext): string | null {
 /**
  * One run for a set of rows: they show busy until it ends; a failed run marks them with its line; the
  * list is read again after any write. The selection file (when the args need one) is removed after.
+ * `writes` makes it a write into the project and says which languages' translation files it touches
+ * (RunRequest.writesLocales); absent, the run only reads.
  */
 async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args: string[],
-                      opts: { writesProject?: boolean; ownerGo?: boolean; temp?: string } = {}): Promise<boolean> {
+                      opts: { writes?: WritesLocales; writesIn?: ProjectWrites[]; ownerGo?: boolean; temp?: string; item?: StepItem } = {}): Promise<RunOutcome> {
   const m = mem(ctx);
   const ids = rows.map((r) => r.id);
   m.busy = [...new Set([...m.busy, ...ids])];
@@ -516,17 +520,24 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
   m.notice = null;
   ctx.refresh();
   try {
-    const outcome = await ctx.run({ label, script: "translate", args, writesProject: opts.writesProject,
+    // Fix (review): a write is declared with its languages, so the Overview rows it touches say a run is on.
+    const writes = opts.writes !== undefined
+      ? { writesProject: true as const, writesLocales: opts.writes, ...(opts.writesIn ? { writesIn: opts.writesIn } : {}) } : {};
+    // `item` names this step in the summary after Stop of a multi-step action (steps.ts).
+    const outcome = await ctx.run({ label, script: "translate", args, ...writes, log: "always",
       // Only the redo loads a model, and it is the one run of its click.
-      ownerGo: !!opts.ownerGo, repeat: opts.ownerGo ? "confirm" : "never", log: "always" });
+      ownerGo: !!opts.ownerGo, repeat: opts.ownerGo ? "confirm" : "never",
+      ...(opts.item ? { item: opts.item } : {}) });
     // A start that was refused never reached the run bar, so the tab says why.
     if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
       m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
-    } else if (!outcome.ok && !ollamaBlocked(outcome)) {
+    } else if (!outcome.ok && outcome.reason !== "cancel" && !ollamaBlocked(outcome)) {
+      // Stopped, or skipped after Stop (steps.ts): the rows leave the busy state without an error. The run bar
+      // says Stop (with what was done and what not, past one step); "Stopped." on every row repeated it.
       // A stopped Ollama is said once, on the run bar, whose words follow it (ollamaBlocked).
       ids.forEach((id) => { m.errors[id] = outcome.summary; });
     }
-    return outcome.ok;
+    return outcome;
   } finally {
     if (opts.temp) {
       reviewHooks.removeTemp(opts.temp);
@@ -562,18 +573,21 @@ type Action =
   // `before` holds each chosen text as it was when asked (rowStamp), so Run Again can leave out the done ones.
   | { op: "redo"; ids: string[]; model: string | null; narrow: RedoNarrow; count: number; before: Record<string, string> }
   | { op: "queue"; ids: string[] }
-  | { op: "import"; file: string; count: number }
+  | { op: "import"; file: string; count: number; locales?: string[] }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { op: "approveProject"; name: string; allow: boolean }
   | { op: "every"; what: EveryWhat; chip: ChipId; ids: string[] }
   | { op: "everyDetect" }
-  | { op: "restoreBackup"; calls: string[][]; count: number };
+  | { op: "restoreBackup"; calls: string[][]; count: number; locales?: string[] };
 
 /** The level changes the every-project view offers. */
 type EveryWhat = "approve" | "block" | "unblock" | "clear" | "queue";
 
 /** Run one change. Rows are looked up again: one may have left the list while the bar was open. */
 async function perform(ctx: TabContext, a: Action): Promise<void> {
+  // A confirmed change is one action: the restore's parts and the backup read after them, or one run per
+  // project, share one Stop (steps.ts).
+  ctx = stepped(ctx);
   const t = ctx.t;
   const folder = folderOf(ctx);
   if (!folder) {
@@ -605,7 +619,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
         clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })) };
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
-      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp), { writesProject: true, temp });
+      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp), { writes: levelWrites(a.what, chosen), temp });
       return;
     }
     case "edit": {
@@ -614,7 +628,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
         return;
       }
-      await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writesProject: true });
+      await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writes: [row.locale] });
       return;
     }
     case "keepAsIs": {
@@ -624,17 +638,19 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
         return;
       }
-      await runFor(ctx, [row], t("Keeping the text as it is"), keepAsIsArgs(name!, row, row.value), { writesProject: true });
+      await runFor(ctx, [row], t("Keeping the text as it is"), keepAsIsArgs(name!, row, row.value), { writes: [row.locale] });
       return;
     }
     case "detect":
-      await runFor(ctx, [], t("Marking texts whose English changed"), detectArgs(name!), { writesProject: true });
+      await runFor(ctx, [], t("Marking texts whose English changed"), detectArgs(name!),
+        // Only the review marks change: no translation file is written.
+        { writes: [] });
       return;
     case "restore": {
       const chosen = byIds(a.ids).filter((r) => r.entry !== null);
       await runFor(ctx, chosen, pl(chosen.length, t("Putting back 1 old text"), t("Putting back {count} old texts", { count: chosen.length })),
         restoreArgs(name!, chosen),
-        { writesProject: true });
+        { writes: localesOf(chosen) });
       return;
     }
     case "redo": {
@@ -643,7 +659,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       // The one run that loads a model: the owner go-ahead goes to this child only, from this click.
       await runFor(ctx, chosen, pl(a.count, t("Redoing 1 text"), t("Redoing {count} texts", { count: a.count })),
         redoRunArgs(name!, temp, a.model, a.narrow),
-        { writesProject: true, ownerGo: true, temp });
+        { writes: localesOf(chosen), ownerGo: true, temp });
       return;
     }
     case "queue": {
@@ -651,13 +667,15 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       await runFor(ctx, chosen, pl(chosen.length, t("Marking 1 text for the next run"),
         t("Marking {count} texts for the next run", { count: chosen.length })), queueArgs(name!, temp),
-        { writesProject: true, temp });
+        { writes: levelWrites("queue", chosen), temp });
       return;
     }
     case "import":
       await runFor(ctx, [], pl(a.count, t("Importing 1 correction"), t("Importing {count} corrections", { count: a.count })),
         importArgs(name!, a.file, false),
-        { writesProject: true, temp: a.file });
+        // Hardening: every language was marked. The corrections name their languages; an action from an
+        // older confirm (no list) still marks every language.
+        { writes: a.locales?.length ? a.locales : "all", temp: a.file });
       return;
     case "approveProject": {
       // Fix: a refused approval said nothing on this tab (no row to mark), only the run bar's
@@ -679,21 +697,88 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       await performEvery(ctx, a);
       return;
     case "everyDetect":
-      await runFor(ctx, [], t("Marking texts whose English changed in every project"), detectAllArgs(), { writesProject: true });
+      await runFor(ctx, [], t("Marking texts whose English changed in every project"), detectAllArgs(),
+        // Review marks only, in every project: no translation file is written.
+        { writes: [] });
       return;
     case "restoreBackup": {
       const label = pl(a.count, t("Putting back 1 text from the backup"), t("Putting back {count} texts from the backup", { count: a.count }));
-      for (const args of a.calls) {
+      // Each call is one item of the summary after Stop, named before the first run (steps.ts). Fix (review): a
+      // file split into several calls counted as one item, so "done" could hide a part not put back.
+      const items = restoreItems(ctx, a.calls);
+      plan(ctx, items);
+      // The restore section's own line says what to do after a Stop (read the backup again, beside that button),
+      // so the run bar gives the counts only: one instruction, once.
+      nextStep(ctx, "");
+      for (const [index, args] of a.calls.entries()) {
         // A failed part stops the rest: the run bar and the log say what happened.
-        if (!await runFor(ctx, [], label, args, { writesProject: true })) {
+        // Hardening: every language was marked. The preview's chosen texts name their languages; only those
+        // are marked (an action without the list still marks every language).
+        if (!(await runFor(ctx, [], label, args, { writes: a.locales?.length ? a.locales : "all", item: items[index] })).ok) {
           break;
         }
       }
-      // The texts changed, so the preview is read again for the same backup.
+      // The texts changed, so the preview is read again for the same backup (after Stop the read is not
+      // started; loadRestore then says so, with the button that reads it again).
       await loadRestore(ctx, mem(ctx).restore.run);
       return;
     }
   }
+}
+
+/**
+ * Each restore call as one item of the summary after Stop, by its place in the list (two calls can name the same
+ * file). Shown by its file and language; a file split into several calls (many texts) also says which part.
+ */
+function restoreItems(ctx: TabContext, calls: readonly string[][]): StepItem[] {
+  const value = (args: readonly string[], flag: string) => args.find((a) => a.startsWith(flag))?.slice(flag.length) ?? "";
+  // The file and language of each call; the whole backup in one call has neither.
+  const where = calls.map((args) => {
+    const resource = value(args, "--resource=");
+    return resource ? `${path.basename(resource)} (${reviewHooks.languageName(value(args, "--locale="))})` : ctx.t("The whole backup");
+  });
+  const parts = new Map<string, number>();
+  where.forEach((w) => parts.set(w, (parts.get(w) || 0) + 1));
+  const seen = new Map<string, number>();
+  return where.map((w, index) => {
+    const part = (seen.get(w) || 0) + 1;
+    seen.set(w, part);
+    const total = parts.get(w) || 1;
+    return { id: String(index), name: total > 1 ? ctx.t("{file}, part {part} of {parts}", { file: w, part, parts: total }) : w };
+  });
+}
+
+/**
+ * The languages whose translation files a level change writes. Review fix: every level change declared its
+ * rows' languages, so marking texts showed their language rows as being written. Only "Use English" (clear)
+ * removes values through the catalog writer; approve, lock, unlock and queue append review marks to the
+ * project's levels.jsonl and leave the translation files alone (hub/audit/levels.py apply).
+ */
+export function levelWrites(what: EveryWhat, rows: readonly { locale: string }[]): WritesLocales {
+  return what === "clear" ? localesOf(rows) : [];
+}
+
+/**
+ * Where an every-project level change writes translation files: per project folder, the languages of its
+ * rows (levelWrites: none unless Use English). Hardening: the declaration was by language code alone, so
+ * the open project's rows of the same languages were marked even when the run wrote other projects, and
+ * a folder change during the run marked the wrong project. Rows of a project whose folder the tool's list
+ * does not give are left out: they cannot be placed, and guessing would mark the wrong rows.
+ */
+function writesIn(ctx: TabContext, what: EveryWhat, rows: readonly Row[]): ProjectWrites[] {
+  const folders = rowsNow(ctx).data?.approval.folders ?? {};
+  const byProject = new Map<string, Row[]>();
+  rows.forEach((r) => r.project && byProject.set(r.project, [...(byProject.get(r.project) ?? []), r]));
+  const out: ProjectWrites[] = [];
+  for (const [project, part] of byProject) {
+    const folder = folders[project];
+    const locales = levelWrites(what, part);
+    // levelWrites gives a list here (never "all"); an empty list writes nothing in that project.
+    if (folder && Array.isArray(locales) && locales.length) {
+      out.push({ folder, locales });
+    }
+  }
+  return out;
 }
 
 /** The run bar label of a level change that spans projects. */
@@ -714,6 +799,8 @@ function everyLabel(ctx: TabContext, what: EveryWhat, n: number): string {
  * since a selection names no project (the command refuses it with --all-projects).
  */
 async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>): Promise<void> {
+  // One run per project: Stop on one project's run starts no further project's (steps.ts).
+  ctx = stepped(ctx);
   const chosen = pick(rowsNow(ctx).rows, a.chip, a.ids);
   if (!chosen.length) {
     notify(ctx, { tone: "neutral", text: ctx.t("Those texts are no longer in the list. Nothing was changed.") });
@@ -721,16 +808,21 @@ async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>
   }
   const whole = a.ids.length ? null : everyLevelArgs(a.what, a.chip);
   if (whole) {
-    await runFor(ctx, chosen, everyLabel(ctx, a.what, chosen.length), whole, { writesProject: true });
+    await runFor(ctx, chosen, everyLabel(ctx, a.what, chosen.length), whole,
+      { writes: levelWrites(a.what, chosen), writesIn: writesIn(ctx, a.what, chosen) });
     return;
   }
-  for (const project of [...new Set(chosen.map((r) => r.project!))]) {
+  const projects = [...new Set(chosen.map((r) => r.project!))];
+  // Each project is one item of the summary after Stop, named before the first run (steps.ts).
+  plan(ctx, projects.map((project) => ({ id: project, name: project })));
+  for (const project of projects) {
     const part = chosen.filter((r) => r.project === project);
     const temp = reviewHooks.writeTemp("select.json", selectionJson(part));
     // The registered name, not a folder: only a name may be written to (D30).
     const args = a.what === "queue" ? queueArgs(project, temp) : levelArgs(a.what, project, temp);
     // One project refused (not allowed yet) does not stop the others; its rows show why.
-    await runFor(ctx, part, everyLabel(ctx, a.what, part.length), args, { writesProject: true, temp });
+    await runFor(ctx, part, everyLabel(ctx, a.what, part.length), args,
+      { writes: levelWrites(a.what, part), writesIn: writesIn(ctx, a.what, part), temp, item: { id: project, name: project } });
   }
 }
 
@@ -782,6 +874,16 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   // use of the tool. Fix: it was counted toward the rating request like a run the user asked for.
   const outcome = await ctx.run({ label: ctx.t("Reading the backup"), script: "translate",
     args: restorePreviewArgs(folder, run), log: "onFailure", auto: true });
+  // The read was not started because the restore before it was stopped (steps.ts): the old preview no longer
+  // matches the files, so it is dropped and the line names the fix (the section's Read Backup Again button reads it again).
+  if (skipped(outcome)) {
+    m.restore = { run, preview: null, loading: false,
+      // The Stop itself is said on the run bar (with what was put back and what not); this line says only why
+      // the list is gone and what brings it back.
+      error: ctx.t("This list is from before the restore. Press Read Backup Again to see what is left.") };
+    ctx.refresh();
+    return;
+  }
   const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
   m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary };
   ctx.refresh();
@@ -835,7 +937,7 @@ function askRestore(ctx: TabContext, args: unknown): void {
     notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Overview once, then try again.") });
     return;
   }
-  const { count, calls } = restoreCalls(name, preview, picked(args).ids, includeProtected);
+  const { count, calls, locales } = restoreCalls(name, preview, picked(args).ids, includeProtected);
   if (!count) {
     const personal = !includeProtected && preview.items.some((i) => restorable(i, true));
     notify(ctx, { tone: personal ? "attention" : "neutral", text: personal
@@ -845,7 +947,7 @@ function askRestore(ctx: TabContext, args: unknown): void {
   }
   ctx.askConfirm({ text: pl(count, t("Put back 1 text as it was before that run? A backup of the current text is kept."),
     t("Put back {count} texts as they were before that run? A backup of the current texts is kept.", { count })),
-  action: pl(count, t("Restore 1 Text"), t("Restore {count} Texts", { count })), data: { op: "restoreBackup", calls, count } as Action });
+  action: pl(count, t("Restore 1 Text"), t("Restore {count} Texts", { count })), data: { op: "restoreBackup", calls, count, locales } as Action });
 }
 
 /** The language names of rows, for a confirmation ("German and French", or "5 languages"). */
@@ -1075,7 +1177,9 @@ async function importCorrections(ctx: TabContext): Promise<void> {
     ask += " " + pl(facts.problems, t("1 row is left out: its text changed since the export or the language is not in the project."),
       t("{count} rows are left out: their text changed since the export or the language is not in the project.", { count: facts.problems }));
   }
-  ctx.askConfirm({ text: ask, action: pl(facts.apply, t("Import 1 Correction"), t("Import {count} Corrections", { count: facts.apply })), data: { op: "import", file: temp, count: facts.apply } });
+  ctx.askConfirm({ text: ask, action: pl(facts.apply, t("Import 1 Correction"), t("Import {count} Corrections", { count: facts.apply })), data: { op: "import", file: temp, count: facts.apply,
+    // The languages the corrections name: only those language rows are marked while the import writes.
+    locales: [...new Set(overrides.map((o) => o.locale).filter((l) => l))] } });
 }
 
 /** Export for a Translator: the chip's rows (or the chosen ones) as a spreadsheet in reports\. */
@@ -1163,6 +1267,40 @@ async function addToGlossary(ctx: TabContext, a: Record<string, unknown>): Promi
   }
 }
 
+/**
+ * Keep: redone rows keep their new text; the others stay as they are and leave the list. Journal only: the
+ * redo journal lives in the tool's data folder, not in the project, so the folder path is fine here and no
+ * approval is needed (the tool resolves the folder to its registered name for the journal).
+ */
+async function keep(ctx: TabContext, args: unknown, folder: string): Promise<void> {
+  // Two runs (the redone rows, then the plain ones): Stop on the first starts no second (steps.ts).
+  ctx = stepped(ctx);
+  const t = ctx.t;
+  if (!folderOf(ctx)) {
+    return;
+  }
+  const { chip, ids } = picked(args);
+  const chosen = pick(rowsNow(ctx).rows, chip, ids);
+  const redone = chosen.filter((r) => r.entry !== null);
+  const plain = chosen.filter((r) => r.entry === null);
+  // The two parts are the items of the summary after Stop (steps.ts).
+  const redoneItem = { id: "redone", name: t("New texts") };
+  const plainItem = { id: "plain", name: t("Texts kept as they are") };
+  plan(ctx, [...(redone.length ? [redoneItem] : []), ...(plain.length ? [plainItem] : [])]);
+  if (redone.length) {
+    await runFor(ctx, redone, pl(redone.length, t("Keeping 1 new text"), t("Keeping {count} new texts", { count: redone.length })),
+      keepNewArgs(folder, redone), { item: redoneItem });
+  }
+  if (plain.length) {
+    const temp = reviewHooks.writeTemp("select.json", selectionJson(plain));
+    await runFor(ctx, plain, pl(plain.length, t("Keeping 1 text as it is"), t("Keeping {count} texts as they are", { count: plain.length })),
+      dismissArgs(folder, temp), { temp, item: plainItem });
+  }
+  if (!chosen.length) {
+    notify(ctx, { tone: "neutral", text: t("Nothing to keep: no texts are listed here.") });
+  }
+}
+
 /** The ops the screen sends (each named in `controls` or a row action). */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
@@ -1226,31 +1364,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return loadPast(ctx, args);
     case "redo":
       return redo(ctx, args);
-    case "keep": {
-      // Keep: redone rows keep their new text; the others stay as they are and leave the list. Journal only:
-      // the redo journal lives in the tool's data folder, not in the project, so the folder path is fine
-      // here and no approval is needed (the tool resolves the folder to its registered name for the journal).
-      if (!folderOf(ctx)) {
-        return;
-      }
-      const { chip, ids } = picked(args);
-      const chosen = pick(rowsNow(ctx).rows, chip, ids);
-      const redone = chosen.filter((r) => r.entry !== null);
-      const plain = chosen.filter((r) => r.entry === null);
-      if (redone.length) {
-        await runFor(ctx, redone, pl(redone.length, t("Keeping 1 new text"), t("Keeping {count} new texts", { count: redone.length })),
-          keepNewArgs(folder, redone));
-      }
-      if (plain.length) {
-        const temp = reviewHooks.writeTemp("select.json", selectionJson(plain));
-        await runFor(ctx, plain, pl(plain.length, t("Keeping 1 text as it is"), t("Keeping {count} texts as they are", { count: plain.length })),
-          dismissArgs(folder, temp), { temp });
-      }
-      if (!chosen.length) {
-        notify(ctx, { tone: "neutral", text: t("Nothing to keep: no texts are listed here.") });
-      }
+    case "keep":
+      await keep(ctx, args, folder);
       return;
-    }
     case "approve":
     case "lock":
     case "unlock":

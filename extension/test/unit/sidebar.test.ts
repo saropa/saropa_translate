@@ -406,6 +406,11 @@ describe("what the sidebar shows (UX plan 6)", () => {
     const clean = sidebarState(input({ project: totals(0, 0, 0) }), t).entries;
     assert.deepEqual([clean.overview.level, clean.problems.level, clean.translate.level], ["ok", "ok", "ok"]);
     assert.equal(clean.overview.color, STATUS_ICONS.ok.color);
+    // Review fix: the "missing" wording is gone here too; untranslated texts read "not translated yet".
+    assert.match(broken.translate.tooltip, /Texts not translated yet: 4/);
+    assert.match(clean.translate.tooltip, /Every text is translated\./);
+    const onlyMissing = sidebarState(input({ project: totals(0, 0, 4) }), t).entries;
+    assert.match(onlyMissing.overview.tooltip, /Texts not translated yet: 4/);
   });
 
   it("a failed check keeps the last good numbers and turns Overview red; no files is never green", () => {

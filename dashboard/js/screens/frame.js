@@ -14,7 +14,7 @@
  *   (pause) Paused: Translating Urdu  [=======---] 82%  Elapsed 3:14:12      [Resume] [Stop]
  *
  *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
- *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId), onResume(runId), onOpenLog(runId), onFix(fix),
+ *     onSwitch(tab), onRefresh(), onStop(runId), onPause(runId, at), onKeepGoing(runId), onResume(runId), onOpenLog(runId), onFix(fix),
  *     onFixToken(tab, token)});
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
@@ -87,13 +87,47 @@
     // The run id whose Pause was clicked: "Pausing..." shows at once and stays until the run's own state
     // says so (a progress frame sent before the click arrived must not flip the button back).
     let pauseClicked = null;
+    // The run's refusal count when each Pause button was clicked: a higher count later means the host
+    // refused that click, so the click-time "Pausing..." is dropped (fix: it stayed until the run ended).
+    let pauseClickedRefused = 0;
+    let languageClickedRefused = 0;
     const runPause = kit.button({ label: t("kit.run.pause"), icon: "debug-pause", busyOnClick: false, onClick: function () {
       if (!current || !current.run) { return; }
       pauseClicked = current.run.id;
+      pauseClickedRefused = current.run.pauseRefused || 0;
       paintPause(current.run);
       paintPace();
       if (o.onPause) { o.onPause(current.run.id); }
     } });
+    // Pause After This Language (a run over several languages): the run finishes the language under way, then
+    // pauses before the next; the paused bar and Resume are those of Pause. Pause itself stays, to stop sooner.
+    let languageClicked = null;
+    const runPauseLanguage = kit.button({ label: t("kit.run.pause_language"), icon: "debug-step-over", busyOnClick: false,
+      onClick: function () {
+        if (!current || !current.run) { return; }
+        languageClicked = current.run.id;
+        languageClickedRefused = current.run.pauseRefused || 0;
+        // Asked again after Keep Going: the earlier take-back no longer stands.
+        keepClicked = null;
+        paintPause(current.run);
+        paintPace();
+        if (o.onPause) { o.onPause(current.run.id, "language"); }
+      } });
+    // Keep Going, beside "Pausing After This Language...": takes the request back, so the run goes on past
+    // the language under way. Shown at once (the clicked run id) until the run's own state agrees or the host
+    // refuses; if the run had already paused, the paused bar with Resume is drawn instead.
+    let keepClicked = null;
+    let keepClickedRefused = 0;
+    const runKeepGoing = kit.button({ label: t("kit.run.keep_going"), icon: "debug-continue", busyOnClick: false,
+      onClick: function () {
+        if (!current || !current.run) { return; }
+        keepClicked = current.run.id;
+        keepClickedRefused = current.run.pauseRefused || 0;
+        languageClicked = null;
+        paintPause(current.run);
+        paintPace();
+        if (o.onKeepGoing) { o.onKeepGoing(current.run.id); }
+      } });
     const runStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
       if (!current || !current.run) { return; }
       // "Stopping..." shows at once; the run's end turns the bar into its summary.
@@ -117,7 +151,7 @@
       el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
       el("div", { class: "run-progress" }, [runBar.node, runElapsed, runPace]),
       runLog,
-      el("div", { class: "run-actions" }, [runPause, runStop, runFix, runOpenLog, runDismiss])
+      el("div", { class: "run-actions" }, [runPause, runPauseLanguage, runKeepGoing, runStop, runFix, runOpenLog, runDismiss])
     ]);
 
     // ------------------------------------------------------------ paused bar
@@ -424,13 +458,48 @@
       hideTwin(run);
     }
 
-    /** The Pause button of a running translation run: shown only for one, "Pausing..." once asked. */
+    /**
+     * The Pause buttons of a running translation run: shown only for one, "Pausing..." once asked. Pause After
+     * This Language shows only while another language follows (run.languages above 1), or once asked; it
+     * steps aside when Pause was pressed, since that stops sooner (one signal: "Pausing...").
+     */
     function paintPause(run) {
       const running = Boolean(run) && run.phase === "running";
       runPause.hidden = !(running && run.pausable);
       const pausing = running && (run.pausing || pauseClicked === run.id);
       runPause.disabled = pausing;
       runPause.querySelectorAll(".btn-label")[0].textContent = pausing ? t("kit.run.pausing") : t("kit.run.pause");
+      const afterLanguage = running && !pausing && waitingLanguage(run);
+      runPauseLanguage.hidden = !(running && run.pausable && !pausing && (afterLanguage || run.languages > 1));
+      runPauseLanguage.disabled = afterLanguage;
+      runPauseLanguage.querySelectorAll(".btn-label")[0].textContent = afterLanguage ? t("kit.run.pausing_language") : t("kit.run.pause_language");
+      // Keep Going only beside "Pausing After This Language..." (its one way back).
+      runKeepGoing.hidden = !afterLanguage;
+    }
+
+    /**
+     * True while the run waits to pause after its language: the run says so and Keep Going was not just
+     * clicked for it, or Pause After This Language was just clicked and the run has not answered yet.
+     */
+    function waitingLanguage(run) {
+      return (Boolean(run.pauseAfterLanguage) && keepClicked !== run.id) || languageClicked === run.id;
+    }
+
+    /**
+     * Clear the clicked flags of *run* whose click the host has since refused (pauseRefused rose): the
+     * click is no longer pending, so the buttons, the speed and the end follow the run's own state again.
+     */
+    function forgetRefusedClicks(run) {
+      if (!run) { return; }
+      const refused = run.pauseRefused || 0;
+      // Only this run's clicks: a flag for another run id is cleared by the phase change instead.
+      if (pauseClicked === run.id && refused > pauseClickedRefused) { pauseClicked = null; }
+      if (languageClicked === run.id && refused > languageClickedRefused) { languageClicked = null; }
+      // Fix (review): once the run itself says it waits, the click is confirmed and no longer needed. Kept, it
+      // held "Pausing After This Language..." after Keep Going from the command or menu (no bar click).
+      if (languageClicked === run.id && run.pauseAfterLanguage) { languageClicked = null; }
+      // Keep Going ends when refused (the request stands) or once the run no longer says it waits (taken back).
+      if (keepClicked === run.id && (refused > keepClickedRefused || !run.pauseAfterLanguage)) { keepClicked = null; }
     }
 
     /**
@@ -440,7 +509,9 @@
     function paintPace() {
       const run = current && current.run;
       let words = "";
-      if (run && run.phase === "running" && run.pausable && !run.pausing && pauseClicked !== run.id) {
+      // Pause After This Language counts as pausing too (owner brief: the speed and end behave as for Pause).
+      if (run && run.phase === "running" && run.pausable && !run.pausing && pauseClicked !== run.id
+        && !waitingLanguage(run)) {
         const pace = kit.runPace(run, kit.now());
         if (!pace) {
           words = t("kit.run.measuring");
@@ -511,8 +582,10 @@
         // A new run resets the Stop button the last run may have left as "Stopping...".
         runStop.disabled = false;
         runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stop");
-        // And the Pause click of an earlier part (a resumed run keeps its id, so this matters).
+        // And the Pause clicks of an earlier part (a resumed run keeps its id, so this matters).
         pauseClicked = null;
+        languageClicked = null;
+        keepClicked = null;
         lastPhase = run.id + ":" + run.phase;
       }
       // A clean finish with no summary of its own would only say "Finished: <action>", which repeats the
@@ -595,6 +668,8 @@
       if (before && before.rechecking && current && !current.rechecking && current.checkedAt) {
         live.textContent = t("kit.header.check_done");
       }
+      // Before any painting: a click the host refused since must not hide the speed or keep "Pausing...".
+      forgetRefusedClicks(current && current.run);
       paintRun(current && current.run);
       paintPaused(current && current.paused);
       placeRun();

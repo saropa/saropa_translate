@@ -576,7 +576,8 @@ class _Request:
 def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             on_item: Callable[[WorkItem, str, str | None], None] | None = None,
             batch_size: int = 1, create_missing: bool = False,
-            should_pause: Callable[[], bool] | None = None) -> RunReport:
+            should_pause: Callable[[], bool] | None = None,
+            pause_at_language: Callable[[], bool] | None = None) -> RunReport:
     """Translate, commit through C6 and park, in plan order; stops at the first transient failure.
 
     *create_missing* lets a passing value create its locale file when the
@@ -587,6 +588,11 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     rest are reported ``not_sent`` and ``report.stopped`` is ``PAUSED``. A later
     run with the same choices plans only what is still left, so nothing done
     is lost and nothing is sent twice.
+
+    *pause_at_language* ("pause after this language") is asked only where the
+    next text is of another language than the answered one, and pauses the
+    same way there. The caller keeps each language's texts together
+    (``cli.run.language_order``), so the language under way is finished whole.
     """
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
@@ -603,6 +609,11 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             # Asked after the answer arrived and before the next request goes out, so a pause never
             # throws away an answer the model already gave and never leaves a request running.
             pausing = should_pause is not None and after < len(plan.items) and should_pause()
+            # A language ends here (the next text is another language's): a pause after it stops now.
+            # Fix: the condition had lost its line break and ran past the line limit on one line.
+            if (not pausing and pause_at_language is not None and after < len(plan.items)
+                    and plan.items[after].locale != group[-1].locale):
+                pausing = pause_at_language()
             # Fix: the model sat idle while each answer was checked and saved. The next request starts
             # now; never after a transient answer, because the run stops there and sends nothing more.
             # Never after a pause request either: nothing more is sent once the owner asked to pause.

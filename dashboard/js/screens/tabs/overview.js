@@ -535,33 +535,43 @@
         causeButtons(row, "warning", ctx), show("warning", tp("overview.row.review", row.warnings, { count: kit.number(row.warnings) }), "checklist")));
     }
     const offered = row.menu.indexOf("translate_missing") >= 0 && !row.off.translate_missing;
+    // Fix (review): with translation runs off in this build, untranslated texts have no write that could
+    // fill them, so the approval and a running action do not matter to them. Their line says translation
+    // is off, and they do not count as a write (no Allow Changes, read-only or "buttons return" line).
+    const translationOff = state.translation === false || Boolean(row.off.translate_missing);
     if (row.missing > 0) {
-      lines.push(countLine("missing", tp("overview.row.missing", row.missing, { count: kit.number(row.missing) }), [],
-        offered ? act("overview.row.translate", row.missing, "globe",
-          function () { ctx.op("menu", { locale: row.locale, item: "translate_missing" }); }) : null));
+      // Fix (review): the line had no way to the texts it counts; Show Texts opens them on Problems, as the
+      // wrong and doubtful lines do. Reading is never held back by a run or the approval.
+      const action = translationOff
+        ? el("span", { class: "kit-muted", text: t("overview.off.translation_off") })
+        : offered ? act("overview.row.translate", row.missing, "globe",
+          function () { ctx.op("menu", { locale: row.locale, item: "translate_missing" }); }) : null;
+      lines.push(countLine("missing", tp("overview.row.missing", row.missing, { count: kit.number(row.missing) }),
+        [show("missing", t("overview.row.show_texts"), "checklist")], action));
     }
-    // A language only found on disk has no counts; its fix is to list it.
-    if (row.listed === "disk_only" && row.menu.indexOf("add_to_list") >= 0 && !row.running && !state.busy) {
+    // Fix (review): Add to Project Languages only changes the tool's own copy of the settings (projconf
+    // change); the project file is written later by Save, which has its own approval. So the approval does
+    // not hold Add back, and the row shows exactly one control: Add, or the "returns when the run ends" line.
+    const diskOnly = row.listed === "disk_only" && row.menu.indexOf("add_to_list") >= 0;
+    if (diskOnly && !row.running && !state.busy) {
       lines.push(el("li", { class: "ov-row-line" }, kit.button({ label: t("overview.menu.add_to_list"), icon: "add",
         onClick: function () { ctx.op("menu", { locale: row.locale, item: "add_to_list" }); } })));
     }
     const note = function (text) { lines.push(el("li", { class: "ov-row-line kit-muted", text: text })); };
     if (overlaps) { note(t("overview.row.overlap")); }
-    // Writes to the translation files; the approval holds these back.
-    const needsWrite = row.broken > 0 || row.missing > 0;
+    // Writes to the translation files; the approval holds these back. Untranslated texts count only while
+    // translation runs can fill them.
+    const needsWrite = row.broken > 0 || (row.missing > 0 && !translationOff);
     if (row.running) {
       // The counts come from the last check, so they are named as such while the run changes the files.
       note(t("overview.row.running"));
-    } else if ((needsWrite || row.listed === "disk_only") && state.busy) {
+    } else if ((needsWrite || diskOnly) && state.busy) {
       // A language only on disk loses its Add button during a run too, so it also says when it returns.
       note(t("overview.row.waiting"));
-    } else if ((needsWrite || row.listed === "disk_only") && held) {
-      // Merge fix: a disk-only language whose Add button is held back by the approval gets the same
-      // Allow Changes (or read-only sentence) as a write, so its "Not in project" status keeps its fix.
+    } else if (needsWrite && held) {
+      // Only a real write is held by the approval: Allow Changes, or the read-only sentence, once per row.
       const allow = allowButton(state, ctx);
       if (allow) { lines.push(el("li", { class: "ov-row-line" }, allow)); } else { note(t("overview.row.read_only")); }
-    } else if (row.missing > 0 && row.off.translate_missing) {
-      note(t("overview.off." + row.off.translate_missing));
     }
     return lines;
   }

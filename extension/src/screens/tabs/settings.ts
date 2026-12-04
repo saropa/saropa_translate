@@ -32,6 +32,7 @@ import { helperClick } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { stepped } from "../steps";
 
 /**
  * Languages offered for "all projects" besides those already chosen. A synced literal of
@@ -1407,6 +1408,8 @@ async function toggle(ctx: TabContext, data: SettingsData, id: unknown, on: unkn
  * hours kept in two places) writes every member, so the two can never differ.
  */
 async function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: unknown): Promise<void> {
+  // A joint list saves each member in turn: Stop on one save starts no further one (steps.ts).
+  ctx = stepped(ctx);
   const rows = data.view.catalog?.rows || [];
   const row = rows.find((r) => r.id === id);
   const pick = row ? pickOf(ctx, data, row) : null;
@@ -2014,6 +2017,10 @@ async function applyFix(ctx: TabContext, id: string): Promise<void> {
  * or a run that cannot start at all, does, and every folder still gets a line.
  */
 async function applyFolders(ctx: TabContext, folders: { id: string; changes: string }[]): Promise<void> {
+  // One run per folder: Stop on one folder's run starts no further one (steps.ts). The loop's own `stopped`
+  // stays for the screen: it gives each folder not reached its "Not run." line, and also ends the batch on a
+  // refused start (busy, runs off, no tool), which is not a Stop.
+  ctx = stepped(ctx);
   const memory = memoryOf(ctx);
   memory.confirmItem = null;
   // A confirmation opened before another fix started must not take over its progress.

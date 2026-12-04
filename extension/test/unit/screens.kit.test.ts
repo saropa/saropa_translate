@@ -364,6 +364,117 @@ describe("run bar", () => {
     assert.equal(pause.textContent, "Pausing...");
   });
 
+  // Review fix: a refused or failed Pause left the button on "Pausing..." with the speed and end hidden.
+  it("a refused Pause or Pause After This Language gives the buttons, speed and end back", () => {
+    const l = audit();
+    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
+    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
+    const bar = one(l.screen, "run-bar");
+    const pause = buttonsNamed(bar, "Pause")[0];
+    const after = buttonsNamed(bar, "Pause After This Language")[0];
+    for (const [button, label, refused] of [[pause, "Pause", 1], [after, "Pause After This Language", 2]] as const) {
+      button.click();
+      assert.ok(button.disabled, label);
+      assert.ok(one(bar, "run-pace").hidden, label);
+      // The host refused the click: its state comes back with a higher refusal count and no pause.
+      l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseRefused: refused } } });
+      assert.equal(button.textContent, label);
+      assert.ok(!button.disabled, label);
+      assert.ok(!one(bar, "run-pace").hidden, `${label}: the speed and end come back`);
+    }
+  });
+
+  // Owner feature: Keep Going beside "Pausing After This Language..." takes the request back.
+  // Review fix: after the bar's Pause After This Language, Keep Going from the command left the bar waiting.
+  it("Keep Going from the command or menu gives the bar back after a bar click", () => {
+    const l = audit();
+    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
+    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
+    const bar = one(l.screen, "run-bar");
+    const after = buttonsNamed(bar, "Pause After This Language")[0];
+    after.click();
+    // The host confirms, then the command takes it back: the state alone says so (no bar click).
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
+    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
+    assert.equal(after.textContent, "Pause After This Language");
+    assert.ok(!after.disabled);
+    assert.ok(!visible(buttonsNamed(bar, "Keep Going")[0]));
+    assert.ok(!one(bar, "run-pace").hidden);
+  });
+
+  it("Keep Going shows only while the run waits for its language's end, and gives Pause After This Language back", () => {
+    const l = audit();
+    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN }, languages: 3 };
+    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
+    const bar = one(l.screen, "run-bar");
+    const keep = buttonsNamed(bar, "Keep Going")[0];
+    assert.ok(!visible(keep), "nothing to take back");
+    const after = buttonsNamed(bar, "Pause After This Language")[0];
+    after.click();
+    assert.ok(visible(keep), "shown at once beside the pressed button");
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
+    keep.click();
+    assert.deepEqual(l.posted.at(-1), { type: "keepGoing", runId: "t1" });
+    assert.ok(!visible(keep));
+    assert.equal(after.textContent, "Pause After This Language");
+    assert.ok(!after.disabled);
+    assert.ok(!one(bar, "run-pace").hidden, "the speed and end come back");
+    // A frame sent before the host took it back must not flip the bar back to waiting.
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
+    assert.ok(!visible(keep));
+    // The host's answer (no longer waiting), then a refused Keep Going on a later request: waiting again.
+    l.send({ type: "frame", frame: { ...FRAME, run: measured } });
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true } } });
+    assert.ok(visible(keep));
+    keep.click();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, pauseAfterLanguage: true, pauseRefused: 1 } } });
+    assert.ok(visible(keep), "refused: the request stands, so Keep Going stays");
+    assert.equal(after.textContent, "Pausing After This Language...");
+    // The tool had already paused: the paused bar with Resume replaces the run bar.
+    const paused = { ...measured, phase: "paused", startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString() };
+    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
+    assert.ok(visible(buttonsNamed(one(l.screen, "run-paused"), "Resume")[0]));
+  });
+
+  // Owner feature: a run over several languages can pause once the language under way is finished.
+  it("Pause After This Language shows only while another language follows, and behaves as Pause once pressed", () => {
+    const l = audit();
+    const measured = { ...TRANSLATE, speed: { texts: 60, words: 360, ms: 6 * MIN } };
+    // One language (or no count from the tool yet): hidden, Pause alone.
+    for (const languages of [undefined, 1]) {
+      l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages } } });
+      assert.ok(!visible(buttonsNamed(one(l.screen, "run-bar"), "Pause After This Language")[0]), String(languages));
+    }
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages: 3 } } });
+    const bar = one(l.screen, "run-bar");
+    const after = buttonsNamed(bar, "Pause After This Language")[0];
+    assert.ok(visible(after));
+    assert.ok(!one(bar, "run-pace").hidden, "the speed shows until a pause is asked");
+    after.click();
+    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1", at: "language" });
+    assert.equal(after.textContent, "Pausing After This Language...");
+    assert.ok(after.disabled);
+    // As for Pause: no speed or end while it is on its way to the paused bar.
+    assert.ok(one(bar, "run-pace").hidden);
+    // The run's own state says so too, and a later frame keeps the label (the last language under way).
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...measured, languages: 1, pauseAfterLanguage: true } } });
+    assert.ok(visible(after));
+    assert.equal(after.textContent, "Pausing After This Language...");
+    // Pause still stops sooner; once pressed it is the one signal ("Pausing..."), the language button goes.
+    const pause = buttonsNamed(bar, "Pause")[0];
+    assert.ok(!pause.disabled);
+    pause.click();
+    assert.deepEqual(l.posted.at(-1), { type: "pause", runId: "t1" });
+    assert.ok(!visible(after));
+    // Paused after the language: the same paused bar as Pause (Resume, Stop, the kept note).
+    const paused = { ...measured, phase: "paused", startedAt: new Date(NOW).toISOString(), endedAt: new Date(NOW).toISOString() };
+    l.send({ type: "frame", frame: { ...FRAME, run: paused, paused } });
+    const box = one(l.screen, "run-paused");
+    assert.ok(!box.hidden);
+    assert.ok(visible(buttonsNamed(box, "Resume")[0]));
+    assert.ok(!/words a minute|ends about/i.test(box.textContent));
+  });
+
   it("a paused run gets its own bar with Resume and Stop; the run bar does not repeat it", () => {
     const l = audit();
     const paused = { ...TRANSLATE, phase: "paused", done: 300, percent: 75, priorMs: 10 * MIN,

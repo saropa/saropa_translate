@@ -106,6 +106,11 @@ export interface Approval {
   /** null when the project is not in the tool's list or the list could not be read. */
   approved: boolean | null;
   name: string | null;
+  /**
+   * Every registered project's folder by name, from the same list. Every-project runs name projects by
+   * name; their write declaration needs folders (RunRequest.writesIn). Absent when the list was unreadable.
+   */
+  folders?: Record<string, string>;
 }
 
 /** What the review check gives (checks/kinds/review.ts). */
@@ -230,12 +235,20 @@ export function parseApproval(output: unknown, folder: string): Approval {
   if (!raw || raw.schema !== "projects-list.v1" || !Array.isArray(raw.projects)) {
     return { approved: null, name: null };
   }
-  const entry = raw.projects.map(record).find((p) => p && typeof p.path === "string" && samePath(p.path, folder));
+  const projects = raw.projects.map(record);
+  // Name to folder for every listed project; entries without both are skipped (they cannot be placed).
+  const folders: Record<string, string> = {};
+  for (const p of projects) {
+    if (p && typeof p.name === "string" && p.name && typeof p.path === "string" && p.path) {
+      folders[p.name] = p.path;
+    }
+  }
+  const entry = projects.find((p) => p && typeof p.path === "string" && samePath(p.path, folder));
   // A folder the tool does not list yet: the write command itself says why it refuses.
   if (!entry) {
-    return { approved: null, name: null };
+    return { approved: null, name: null, folders };
   }
-  return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null };
+  return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null, folders };
 }
 
 /** One stored translation a newer check fails (`levels preview --format json` rows[]). */
@@ -851,17 +864,19 @@ const KEYS_PER_CALL = 100;
  * are grouped by file and language, because --key and --locale together mean every combination.
  */
 export function restoreCalls(project: string, preview: RestorePreview, ids: readonly string[], includeProtected: boolean):
-{ count: number; calls: string[][] } {
+{ count: number; calls: string[][]; locales: string[] } {
   const wanted = new Set(ids);
   const chosen = preview.items.filter((i) => restorable(i, includeProtected) && (!wanted.size || wanted.has(itemId(i))));
   const base = ["restore", project, `--run=${preview.run}`, "--apply", "--reason", SCREEN_REASON,
     ...(includeProtected ? ["--include-protected"] : []), "--json"];
+  // The languages of the texts put back: the run bar marks only those language rows as being written.
+  const locales = [...new Set(chosen.map((i) => i.locale))];
   if (!chosen.length) {
-    return { count: 0, calls: [] };
+    return { count: 0, calls: [], locales };
   }
   // Everything the run wrote is wanted and restorable: one call with no narrowing.
   if (chosen.length === preview.items.length) {
-    return { count: chosen.length, calls: [base] };
+    return { count: chosen.length, calls: [base], locales };
   }
   const groups = new Map<string, RestoreItem[]>();
   for (const i of chosen) {
@@ -875,7 +890,7 @@ export function restoreCalls(project: string, preview: RestorePreview, ids: read
       calls.push([...base, `--resource=${items[0].resource}`, `--locale=${items[0].locale}`, ...keys]);
     }
   }
-  return { count: chosen.length, calls };
+  return { count: chosen.length, calls, locales };
 }
 
 /** Whether the project's old generator would undo the tool's texts (read only). */

@@ -19,6 +19,13 @@ resume: the plan only holds what is still missing, failed or outdated, so the
 finished texts are kept and never sent twice. The editor screens create the
 file from their Pause button; on a console, create the file by hand.
 
+Pause after this language: when the file's first line is ``after-language``
+(``PAUSE_AFTER_LANGUAGE``), the run finishes the language it is on and pauses
+before the next one starts; the resumed run goes on with the languages left.
+Each language's texts run together (``language_order``), so "the language it is
+on" is finished in one stretch. Any other content, or an empty file, pauses at
+once as above. On a console: ``echo after-language > PATH``.
+
 Order of work:
 
 1. Plan (``hub.translate.runner.plan_run``): the strings at the asked levels
@@ -68,6 +75,10 @@ NAME = "run"
 HELP = "engine.run.help"
 EXIT_OK, EXIT_STOPPED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
 LEVEL_CHOICES = ("missing", "failed", "outdated")
+# The pause file's first line that asks for a pause once the current language is finished (module doc).
+PAUSE_AFTER_LANGUAGE = "after-language"
+# What a pause file asks for: stop after the request under way, or after the language under way.
+PAUSE_NOW, PAUSE_LANGUAGE = "now", "language"
 
 
 def configure(parser) -> None:
@@ -317,7 +328,8 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
                             stall_seconds=float(settings.stall_seconds),
                             sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
-    return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file))
+    return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file),
+                      pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE))
 
 
 def plan_progress() -> None:
@@ -325,23 +337,82 @@ def plan_progress() -> None:
     _common.progress(t("engine.run.progress.plan"), step="plan")
 
 
-def pause_requested(pause_file: Path | None):
-    """The pause check of one run: true once *pause_file* exists; None when no file was named.
+def pause_text(raw: bytes) -> str:
+    """The pause file's bytes as text, whichever encoding the writer used.
+
+    Fix: ``echo after-language > file`` in Windows PowerShell 5.1 writes UTF-16
+    LE with a byte-order mark; read as UTF-8 the word never matched, so the
+    run paused at once instead of after the language. A UTF-16 mark (either
+    byte order) decodes as UTF-16, a UTF-8 mark is dropped (utf-8-sig), and
+    stray NUL characters (UTF-16 without a mark) are removed.
+    """
+    # The two UTF-16 byte-order marks: Python's utf-16 codec reads the mark and picks the order.
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    else:
+        # utf-8-sig drops a UTF-8 byte-order mark when present and reads plain UTF-8 otherwise.
+        text = raw.decode("utf-8-sig", errors="replace")
+    # UTF-16 without a mark reads as letters split by NULs; dropping them leaves the word.
+    return text.replace("\x00", "")
+
+
+def pause_mode(pause_file: Path) -> str | None:
+    """What the pause file asks for now: ``PAUSE_NOW``, ``PAUSE_LANGUAGE`` or None (no file).
 
     A file that cannot be checked (a vanished drive) counts as no pause, so a
-    broken path never stops a run the owner did not ask to stop.
+    broken path never stops a run the owner did not ask to stop. A file that
+    exists but cannot be read counts as a pause at once: its being there is
+    the request, and "at once" is what a pause file meant before the
+    after-language choice existed.
+    """
+    try:
+        if not pause_file.exists():
+            return None
+    except OSError:
+        return None
+    try:
+        first = pause_text(pause_file.read_bytes()).strip().splitlines()[:1]
+    except FileNotFoundError:
+        # Fix (review): Keep Going removes the file; gone between exists() and the read is no request,
+        # not an unreadable one, so it must not pause at once.
+        return None
+    except OSError:
+        return PAUSE_NOW
+    # Only the exact word asks to wait for the language's end; anything else is the plain pause.
+    return PAUSE_LANGUAGE if first and first[0].strip().lower() == PAUSE_AFTER_LANGUAGE else PAUSE_NOW
+
+
+def pause_requested(pause_file: Path | None, at: str = PAUSE_NOW):
+    """The pause check of one run; None when no file was named.
+
+    With *at* ``PAUSE_NOW`` (the check after each answered request) it is true
+    only for a plain pause. With ``PAUSE_LANGUAGE`` (the check where one
+    language ends and the next begins) it is true for either request: a plain
+    pause that arrives right at a language's end stops there too.
     """
     if pause_file is None:
         return None
 
     def check() -> bool:
-        """True when the pause file exists now."""
-        try:
-            return pause_file.exists()
-        except OSError:
-            return False
+        """True when the pause file asks to stop at this point now."""
+        mode = pause_mode(pause_file)
+        return mode is not None and (at == PAUSE_LANGUAGE or mode == PAUSE_NOW)
 
     return check
+
+
+def language_order(items: list) -> list:
+    """*items* with each language's texts together, languages in the order they first appear.
+
+    The plan lists texts file by file, so with several translation files a
+    language's texts were spread over the run. Pause after this language needs
+    each language in one stretch, and batches (one language per request) fill
+    better too. Within a language the plan's own order is kept (a stable sort).
+    """
+    first: dict[str, int] = {}
+    for item in items:
+        first.setdefault(item.locale, len(first))
+    return sorted(items, key=lambda item: first[item.locale])
 
 
 def word_count(text: str) -> int:
@@ -349,20 +420,37 @@ def word_count(text: str) -> int:
     return len(str(text or "").split())
 
 
-def _item_reporter(total: int):
+def _item_reporter(total: int, per_language: dict[str, int] | None = None):
     """The per-string callback of one run: prints the line and reports done of *total*.
 
     One reporter covers every model of the run, so the count does not restart
     when the next model loads. It also sends the English words finished so far
-    (progress field ``words``), so a screen can show words per minute.
+    (progress field ``words``), so a screen can show words per minute, and the
+    number of languages not finished yet, the one under way included
+    (``languages``, from *per_language*: texts per language), so a screen offers
+    "Pause after this language" only while another language follows.
     """
     done = 0
     words = 0
+    # Texts still to do per language; a language at 0 is finished and no longer counted.
+    left = dict(per_language or {})
 
-    def grow(count: int) -> None:
-        """Add *count* texts to the total: held texts a run sends after all (runner.release_held)."""
+    def grow(count: int, locales=()) -> None:
+        """Add *count* texts to the total: held texts a run sends after all (runner.release_held).
+
+        *locales* (one entry per released text) also go into the languages
+        count, so a language whose only texts to do were held still counts as
+        a language under way once they are sent.
+        """
         nonlocal total
         total += count
+        for locale in locales:
+            left[locale] = left.get(locale, 0) + 1
+        # Fix (merge with held texts): the new total and languages count went out only with the next
+        # finished text, so a run whose every text was held showed 0 languages (no Pause After This
+        # Language) until then. Said at once; report(None) repeats the done count unchanged.
+        if count:
+            report(None)
 
     def report(item: runner.WorkItem | None, outcome: str = "", detail: str | None = None) -> None:
         """With an item: print it and count it. Without: just show the starting count."""
@@ -374,24 +462,50 @@ def _item_reporter(total: int):
             # Every finished text counts, parked or refused too: the model read and answered it.
             words += word_count(item.request.english)
             locale = item.locale
+            if item.locale in left:
+                left[item.locale] -= 1
+        # Left out when the caller gave no counts (a command that is not a translation run over languages).
+        # Fix (merge with held texts): an empty dict is still a count, since a run whose every text was held
+        # starts with no planned texts and gains languages only as held texts are released (grow).
+        languages = sum(1 for n in left.values() if n > 0) if per_language is not None else None
         _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate",
-                         words=words)
+                         words=words, languages=languages)
 
-    # Reached as reporter.grow, so the one callback object carries both.
+    def drop(locales) -> None:
+        """Take languages that will not be translated in this run out of the count, and say the new count.
+
+        Fix: a model that failed to load left its languages counted as still to
+        do, so a screen offered "Pause after this language" with none to follow.
+        """
+        for locale in locales:
+            left.pop(locale, None)
+        # Only a changed count is worth a line; report(None) repeats the done count unchanged.
+        report(None)
+
+    # Function attributes (reporter.grow, reporter.drop), so callers that only report keep calling report()
+    # as before and the one callback object carries all three.
     report.grow = grow  # type: ignore[attr-defined]
+    report.drop = drop  # type: ignore[attr-defined]
     return report
 
 
 def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str,
-               should_pause=None) -> int:
+               should_pause=None, pause_at_language=None) -> int:
     """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend.
 
     *should_pause* (``pause_requested``) ends the run cleanly between requests;
     the next model is then not loaded at all, and the run reports ``run_paused``.
+    *pause_at_language* (``pause_requested(..., PAUSE_LANGUAGE)``) is asked only
+    where one language ends and another begins: inside a model's texts, and
+    before the next model loads (a language always belongs to one model).
     """
     project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
-    reporter = _item_reporter(len(plan.items))
+    # Texts per language of this run (or this resumed part): the screens' Pause choices go by what is left.
+    per_language: dict[str, int] = {}
+    for item in plan.items:
+        per_language[item.locale] = per_language.get(item.locale, 0) + 1
+    reporter = _item_reporter(len(plan.items), per_language)
     # Outcome counts over every model, for the cause of a run that wrote nothing.
     totals: dict[str, int] = {}
     refused_why = ""
@@ -406,13 +520,17 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     never_reached = 0
     # Held texts released so far, counted against the run's limit (runner.release_held).
     released_total = 0
+    # Started: a language boundary before the first model is no boundary (nothing finished yet).
+    started = False
     # Fix (review): a model whose every text was held was never in plan.models, so it was never visited and
     # an updated build under the same tag never got its held texts back. Such a model is visited too, but
     # loaded only when its digest shows it changed (read from the model list, without loading it).
     planned = set(plan.models.values())
     for model in sorted(planned | {work.request.model for work, _digest in plan.held_work}):
-        # Paused (now or during an earlier model): no further model is loaded; its texts stay to do.
-        if paused or (should_pause is not None and should_pause()):
+        # Paused (now or during an earlier model): no further model is loaded; its texts stay to do. Each
+        # model starts a new language, so a pause after the language under way also stops here.
+        if paused or (should_pause is not None and should_pause()) or (
+                started and pause_at_language is not None and pause_at_language()):
             paused = True
             never_reached += sum(1 for i in plan.items if i.request.model == model)
             continue
@@ -421,9 +539,14 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             early = runner.release_held(plan, model, model, _loaded_digest(backend, model),
                                         _room(plan, released_total))
             # Same build as the one that parked them, or unknown: nothing to send, so the model is not loaded.
+            # Nothing was tried either, so this model closes no language (started stays as it was).
             if not early:
                 continue
             released_total += len(early)
+        # Fix: set only after a load that succeeded, so when the first model failed the check
+        # before the second was skipped and "pause after this language" ran on into it. A model
+        # that was tried (loaded or failed) closes its languages, so the next model starts a new one.
+        started = True
         try:
             loaded = loading.prepare(backend, model, settings)
         except loading.NoModelLoaded as exc:
@@ -435,6 +558,8 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             _common.err(t("engine.run.load_refused", error=str(exc)))
             code = EXIT_STOPPED
             failed_stop = True
+            # This model's languages are not translated in this run: out of the languages count.
+            reporter.drop({i.locale for i in plan.items if i.request.model == model})
             continue
         except _server_errors() as exc:
             # Fix: a server that was stopped or stuck raised out of the run as a traceback, so the
@@ -459,11 +584,14 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         for item in released:
             _say(t("engine.run.held_released", resource=item.ref.path, string=item.key, locale=item.locale,
                    model=loaded.model))
-        # The progress total grows by them, so done never passes total.
+        # The progress total and the languages count grow by them, so done never passes total and a released
+        # text's language counts as still to do (Pause After This Language waits for it too).
         if released:
-            reporter.grow(len(released))
-        items = [loading.retarget(i, loaded, settings, project_modes)
-                 for i in [*(i for i in plan.items if i.request.model == model), *released]]
+            reporter.grow(len(released), [i.locale for i in released])
+        # Each language's texts in one stretch, so a pause after the language under way finishes it whole.
+        # Released held texts join their own language's stretch (language_order keeps the first appearance).
+        items = language_order([loading.retarget(i, loaded, settings, project_modes)
+                                for i in [*(i for i in plan.items if i.request.model == model), *released]])
         sub = runner.RunPlan(plan.project, items, {}, {i.locale: loaded.model for i in items})
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
@@ -474,7 +602,7 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # above were already passed, and protected projects are refused inside commit_value.
             report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
                                     batch_size=int(settings.batch_size), create_missing=True,
-                                    should_pause=should_pause)
+                                    should_pause=should_pause, pause_at_language=pause_at_language)
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE
@@ -503,6 +631,11 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # the screen showed "Paused" instead of the restored values and their fix.
             if report.stopped or report.restored:
                 failed_stop = True
+            # Fix (review): a model that stopped early (server down, timeout) left its languages counted as
+            # still to do, so a screen offered Pause After This Language with none to follow. Its texts are
+            # not translated in this run; the run goes on with the next model.
+            if report.stopped:
+                reporter.drop({i.locale for i in items})
         for name, count in report.counts().items():
             totals[name] = totals.get(name, 0) + count
         refused_why = refused_why or next((str(detail or "") for _item, outcome, detail in report.outcomes

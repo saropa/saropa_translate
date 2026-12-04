@@ -259,15 +259,59 @@ describe("overview screen", () => {
     assert.match(one(row(), "ov-row-counts").textContent, /3 texts are translated wrongly/);
     assert.match(one(row(), "ov-row-counts").textContent, /counted under both/);
     assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "Repair 3 Texts", "English left untranslated: 2",
-      "Review 2 Texts", "Translate 4 Texts"]);
+      "Review 2 Texts", "Show Texts", "Translate 4 Texts"]);
     const click = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0].click();
     click("Damaged text: 2");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
     click("Repair 3 Texts");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "repairLanguage", args: { locale: "de" } });
     l.tab({ ...base, approval: "ok_or_unknown", busy: true, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2", "Review 2 Texts"]);
+    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2", "Review 2 Texts", "Show Texts"]);
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
+  });
+
+  // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
+  it("the not-translated-yet line opens its texts on Problems", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 0, missing: 4, running: false,
+      menu: ["translate_missing", "show_problems"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
+    const line = byClass(l.panel, "ov-row-line").find((li) => li.getAttribute("data-line") === "missing")!;
+    line.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show Texts")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "missing" } });
+  });
+
+  // Review fix: with translation runs off, untranslated texts have no write; the line says translation is off,
+  // never Allow Changes, the read-only sentence or "buttons return", whatever the approval or a run.
+  it("with translation off, a row with only untranslated texts says so and nothing else", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 0, missing: 4, running: false,
+      level: "neutral" as const, menu: ["show_problems"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    for (const extra of [{ approval: "needed", busy: false }, { approval: "read_only", busy: false }, { approval: "ok_or_unknown", busy: true }]) {
+      l.tab({ ...base, ...extra, translation: false, languages: [german] } as OverviewState);
+      const text = one(byClass(l.panel, "ov-row")[0], "ov-row-counts").textContent;
+      assert.match(text, /Translation runs are off in this build/);
+      assert.doesNotMatch(text, /Allow Changes|edit the translation file by hand|return when the current run ends/, JSON.stringify(extra));
+    }
+  });
+
+  // Review fix: Add to Project Languages changes only the tool's copy (Save writes the project and has its
+  // own approval), so a disk-only row shows exactly one control: Add, whatever the approval.
+  it("a disk-only language shows Add to Project Languages alone, also while changes are not allowed", () => {
+    const l = load();
+    const base = state();
+    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, cleanPct: null,
+      reasons: [], level: "attention" as const, listed: "disk_only" as const, review: null, bad: 0,
+      menu: ["add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, busy: false, running: false, result: null };
+    for (const approval of ["needed", "read_only", "ok_or_unknown"]) {
+      l.tab({ ...base, approval, busy: false, languages: [diskOnly] } as OverviewState);
+      const counts = one(byClass(l.panel, "ov-row")[0], "ov-row-counts");
+      const buttons = counts.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+      assert.deepEqual(buttons, ["Add to Project Languages"], approval);
+      assert.doesNotMatch(counts.textContent, /edit the translation file by hand/, approval);
+    }
   });
 
   it("drops the headline translate button when the finish card starts the same run, and bans Almost", () => {

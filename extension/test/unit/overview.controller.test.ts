@@ -146,21 +146,46 @@ describe("overview language row: reasons and repair", () => {
     assert.deepEqual([level(false), level(true)], ["neutral", "attention"]);
   });
 
-  it("marks every language of a confirmed run as running until it ends", async () => {
+  // Review fix: the running state comes from the run service's live runs (TabContext.writing), so a run from
+  // the Translate tab or a resumed run shows, and only runs that write translation files count.
+  it("marks the languages the live runs write as running, from any screen", () => {
+    const checks = withReasons();
+    const running = (writing: { all: boolean; locales: string[] } | null) => {
+      const { ctx } = fakeCtx(checks);
+      if (writing) {
+        ctx.writing = () => writing;
+      }
+      return overviewState(ctx).languages.filter((l) => l.running).map((l) => l.locale);
+    };
+    assert.deepEqual(running(null), [], "no run service: no run");
+    assert.deepEqual(running({ all: false, locales: ["de"] }), ["de"]);
+    assert.equal(running({ all: true, locales: [] }).length, overviewState(fakeCtx(checks).ctx).languages.length,
+      "a run without --locale writes every language");
+  });
+
+  it("an action that writes no translation file (Export) does not mark its row as running", async () => {
     const memory: Record<string, unknown> = {};
     const rec: Rec = { runs: [], confirms: [], opened: [], requested: [], refreshes: 0, temps: [] };
     const during: boolean[] = [];
-    const checks = withReasons();
-    const { ctx } = fakeCtx(checks, { rec, memory, clicked: true,
-      confirmData: { kind: "run", target: "card:finish", label: "x", args: ["run", "my_app", "--locale", "de"], model: true, writes: true, done: "" } });
-    // The fake run looks at the state while it is under way; no process or model starts.
+    const { ctx } = fakeCtx(withReasons(), { rec, memory });
+    // The run service knows of no write while the export runs; the row's own busy mark is not "running".
+    ctx.writing = () => ({ all: false, locales: [] });
     ctx.run = async () => {
       during.push(overviewState(ctx).languages.find((l) => l.locale === "de")!.running);
       return { ok: true, code: 0, reason: "exit", json: null, log: "L.log", summary: "" } as RunOutcome;
     };
+    await controllerWith(rec).handle("menu", { locale: "de", item: "export" }, ctx);
+    assert.deepEqual(during, [false]);
+  });
+
+  it("the safe-fix write names its languages for the running state", async () => {
+    const memory: Record<string, unknown> = {};
+    const rec: Rec = { runs: [], confirms: [], opened: [], requested: [], refreshes: 0, temps: [] };
+    const { ctx } = fakeCtx(withReasons(), { rec, memory, clicked: true,
+      confirmData: { kind: "repair", target: "lang:de", ids: ["p1"], locales: ["de"], then: null } });
     await controllerWith(rec).confirm!("c", ctx);
-    assert.deepEqual(during, [true]);
-    assert.equal(overviewState(ctx).languages.find((l) => l.locale === "de")!.running, false);
+    const write = rec.runs.find((r) => r.args.includes("--apply"))!;
+    assert.deepEqual(write.writesLocales, ["de"]);
   });
 });
 
@@ -492,6 +517,12 @@ describe("overview actions", () => {
     assert.equal(card.result?.level, "problem");
     // One written fix reads in the singular (it used to say "1 safe fixes written").
     assert.equal(card.result?.line, "1 safe fix written, 1 refused: The text changed since the preview.");
+    // Adversarial review: Stop during the fixes never goes on to the model run.
+    const memory3 = {};
+    const third = fakeCtx(checks, { memory: memory3, outcomes: [{ json: fixture("repair.ok.json") }] });
+    await controllerWith(third.rec).handle("card", { id: "repairs" }, third.ctx);
+    await clickConfirm(checks, third.rec, memory3, { outcomes: [{ ok: false, reason: "cancel", json: fixture("repair-apply.ok.json") }, {}] });
+    assert.equal(third.rec.runs.length, 2, "no retranslation after Stop");
   });
 
   // Run Again after "fix and retranslate" must repeat only the retranslation: the fixes are already written.
@@ -862,6 +893,27 @@ describe("overview and the project's write approval", () => {
     await controller.handle("menu", { locale: "de", item: "translate_missing" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
     assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Press Allow Changes at the top of this tab first/);
+  });
+
+  // Hardening (review): Add to Project Languages is offered without the approval because `projconf change`
+  // writes only the tool's own copy; the project file changes only through Save, which has its own gate.
+  // If Add ever became a project write (an --apply, a save, or a request marked as writing the project),
+  // this test fails, and the row would need Allow Changes again. The Python side is pinned by
+  // test_projconf.py (ChangeTests: the project folder stays byte for byte the same).
+  it("not approved: Add to Project Languages still runs, as a change to the tool's copy only", async () => {
+    const checks = notApproved();
+    const ar = stateOf(checks).languages.find((l) => l.locale === "ar")!;
+    assert.equal(ar.listed, "disk_only");
+    assert.deepEqual(ar.menu, ["add_to_list"], "the approval holds Add back nowhere");
+    const { ctx, rec } = fakeCtx(checks, { outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    await controllerWith(rec).handle("menu", { locale: "ar", item: "add_to_list" }, ctx);
+    assert.equal(rec.confirms.length, 0, "no question: nothing in the project is written");
+    assert.equal(rec.runs.length, 1);
+    const run = rec.runs[0];
+    assert.deepEqual(run.args, ["projconf", FOLDER, "change", "--op", "add-locale", "--value", "ar", "--json"]);
+    assert.ok(!run.args.some((a) => a === "--apply" || a === "save"), "a change, never a save");
+    assert.notEqual(run.writesProject, true, "the request does not write the project");
+    assert.equal(run.writesLocales, undefined);
   });
 
   it("Allow Changes is one click: no confirm bar, the approval is recorded and checked again", async () => {

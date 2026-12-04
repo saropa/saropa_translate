@@ -2101,6 +2101,7 @@
   "plurals": null,
   "rowsLocale": "",
   "rowsCut": null,
+  "rowsFailed": null,
   "error": {
     "line": "The check did not finish: a translation file cannot be read.",
     "fix": "Save the translation file again, or use Refresh, to check again.",

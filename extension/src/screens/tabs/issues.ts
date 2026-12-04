@@ -42,6 +42,7 @@ import { CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChan
 import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { plan, stepped, stopLine } from "../steps";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
@@ -677,7 +678,10 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   mem.fixPreview = null;
   startBusy(ctx, mem, "detail");
   const out = await ctx.run({ label: ctx.t("Writing the fix"), script: "translate", args: fixArgs(data.project, data.number, data.choice, true, data.digest),
-    writesProject: true, log: "always", resultInTab: true });
+    // Hardening: this marked every language as written. The fixes the tool makes (hub/issues/setting_fixes.py)
+    // write ignore files, requirements.txt and a "pt" label in source or config files, never a target
+    // language's translation file; test_setting_fixes pins that list, so a new fix must revisit this.
+    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
   endBusy(mem, "detail");
   const doc = isFix(out.json) ? out.json : null;
   // A fix that left a step by hand is never reported as done.
@@ -755,7 +759,8 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   mem.allPreview = null;
   startBusy(ctx, mem, "all");
   const out = await ctx.run({ label: ctx.t("Writing the fixes"), script: "translate", args: fixAllArgs(data.project, true, data.choices, data.digest),
-    writesProject: true, log: "always", resultInTab: true });
+    // The same fixes as one issue's Fix (see applyFix): no target language's translation file is written.
+    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
   endBusy(mem, "all");
   const doc = isFixAll(out.json) ? out.json : null;
   if (doc?.ok) {
@@ -786,6 +791,9 @@ function askManifest(ctx: TabContext, args: unknown): void {
 
 /** The confirmed Add to Settings: one change per file, stopping at the first the tool refuses. */
 async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "manifest" }>): Promise<void> {
+  // One run per file: Stop on one file's run starts no further file's (steps.ts). The loop's own stop at a
+  // refused file stays: a failure is not a Stop, and the card names the file that failed.
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   mem.pending = null;
   if (!ctx.project) {
@@ -795,9 +803,17 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
   startBusy(ctx, mem, "detail");
   mem.detailNote = { code: "fixed", number: data.number };
   let needsSave = false;
+  // Each file is one item of the summary after Stop, named before the first run (steps.ts).
+  plan(ctx, data.files.map((file) => ({ id: file, name: file })));
   for (const file of data.files) {
     const out = await ctx.run({ label: ctx.t("Adding {file} to the settings", { file }), script: "translate",
-      args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true });
+      args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true, item: { id: file, name: file } });
+    // Stopped with two or more files: the summary on the run bar (shown in this card) replaces the card's own
+    // "Stopped." line. With one file the card keeps that line, since the bar of an in-card result hides.
+    if (out.reason === "cancel" && stopLine(ctx)) {
+      mem.detailNote = needsSave ? { code: "unsaved", number: data.number } : null;
+      break;
+    }
     if (!out.ok) {
       mem.detailNote = { code: "failed", text: out.summary, number: data.number };
       break;
@@ -808,7 +824,7 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
   endBusy(mem, "detail");
   // A project with its own settings file is checked from that file: the change counts only after
   // Save to Project, so the card says so instead of reporting the issue as fixed.
-  if (mem.detailNote.code === "fixed" && needsSave) {
+  if (mem.detailNote?.code === "fixed" && needsSave) {
     mem.detailNote = { code: "unsaved", number: data.number };
   }
   ctx.requestCheck("projconf", "project setting changed");
@@ -851,12 +867,16 @@ async function translate(ctx: TabContext, data: Extract<Pending, { kind: "transl
   startBusy(ctx, mem, "detail");
   const out = await ctx.run({ label: ctx.t("Translating one language"), script: "translate",
     // Missing texts only: without a level the run also redoes failed and outdated ones the question never counted.
-    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, repeat: "confirm", writesProject: true, log: "always" });
+    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, repeat: "confirm",
+    // A translation run: its --locale names the one language it writes.
+    writesProject: true, writesLocales: "args", log: "always" });
   endBusy(mem, "detail");
   // A paused run is shown by the screen's paused bar with Resume; a "failed" note here would call the
   // owner's own pause a failure, so the card gets no note for it.
+  // Stopped: the run bar in this card says how far the translation got and what to do; a "failed" note would
+  // repeat it and call the owner's own Stop a failure.
   // A stopped Ollama is said on the run bar alone (ollamaBlocked).
-  mem.detailNote = out.reason === "paused" ? null : out.ok ? { code: "translated", number: data.number }
+  mem.detailNote = out.reason === "paused" || out.reason === "cancel" ? null : out.ok ? { code: "translated", number: data.number }
     : ollamaBlocked(out) ? null : { code: "failed", text: out.message || out.summary, number: data.number };
   ctx.refresh();
 }

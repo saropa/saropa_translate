@@ -146,6 +146,16 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.pauseRunAfterLanguage",
+        "title": "%command.pauseRunAfterLanguage%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "saropaTranslate.keepRunGoing",
+        "title": "%command.keepRunGoing%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.resumeRun",
         "title": "%command.resumeRun%",
         "category": "%command.category%"
@@ -575,19 +585,29 @@
           "group": "1_actions@3"
         },
         {
+          "command": "saropaTranslate.pauseRunAfterLanguage",
+          "when": "view == saropaTranslate.run && saropaTranslate.multiLanguageRun",
+          "group": "1_actions@4"
+        },
+        {
+          "command": "saropaTranslate.keepRunGoing",
+          "when": "view == saropaTranslate.run && saropaTranslate.pauseAfterLanguagePending",
+          "group": "1_actions@5"
+        },
+        {
           "command": "saropaTranslate.resumeRun",
           "when": "view == saropaTranslate.run",
-          "group": "1_actions@4"
+          "group": "1_actions@6"
         },
         {
           "command": "saropaTranslate.openLastLog",
           "when": "view == saropaTranslate.run",
-          "group": "1_actions@5"
+          "group": "1_actions@7"
         },
         {
           "command": "saropaTranslate.getStarted",
           "when": "view == saropaTranslate.run",
-          "group": "1_actions@6"
+          "group": "1_actions@8"
         }
       ]
     },

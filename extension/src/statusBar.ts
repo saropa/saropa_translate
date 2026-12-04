@@ -253,23 +253,23 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
         input.checked ? t("Checked {time}", { time: input.checked }) : ""].filter(Boolean).join("\n"),
     };
   };
-  // Something the user started comes first.
+  // Fix (review): the paused run used to return before the helper's error, a failed check, setup needed and
+  // the problem counts, so a paused run hid a red state. Now every one of those wins the icon, color and
+  // click, and the paused run rides along: its pause icon sits after the urgent item's own icon (visible
+  // without hover) and its tooltip lines say how to resume it. Each status keeps exactly one signal: the
+  // urgent state its colored icon, the paused run its plain pause icon. Without the tool Resume cannot run,
+  // so "tool needed" below shows alone (its fix, Locate Tool, comes first).
+  const pausedLine = input.toolFound ? pausedTooltip(input, t) : "";
+  /** An item that outranks the paused run, with the paused run's icon and lines added. */
+  const withPaused = (shown: BarItem): BarItem => (pausedLine
+    ? { ...shown, text: `${shown.text} ${PAUSED_ICON}`, tooltip: `${shown.tooltip}\n${pausedLine}` } : shown);
+  // Something the user started comes first; a run on another screen does not hide a paused one either.
   if (input.run) {
     const { label, done, total } = input.run;
     const text = done !== undefined && total !== undefined
       ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
       : t("Saropa: {label}", { label });
-    return item("checking", text, t("Click to open Overview."));
-  }
-  // A paused run waits for the owner: shown before checks and counts, which would hide it. Paused is the
-  // owner's own choice, not a fault, so the bar keeps its normal colors (no warning without its fix); the
-  // tooltip says where Resume is and a click opens that screen. Without the tool, Resume cannot run, so
-  // "tool needed" below comes first.
-  if (input.paused && input.toolFound) {
-    const { done, total } = input.paused;
-    return { level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: "$(debug-pause)",
-      tooltip: [t("Saropa: translation paused, {done} of {total} texts done", { done: input.number(done), total: input.number(total) }),
-        t("Click to open the paused run, then press Resume.")].join("\n") };
+    return withPaused(item("checking", text, t("Click to open Overview.")));
   }
   if (!input.toolFound) {
     return item("attention", t("Saropa: tool needed"),
@@ -283,16 +283,55 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     // matched, not split on a space: a line without one would otherwise put its first word on the bar.
     const lead = /^\$\([^)]+\)/.exec(daemon.text)?.[0];
     const words = daemon.text.slice(lead?.length || 0).trim();
-    return { level, click: "statusMenu", color: barColor(level), background: barBackground(level),
-      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}` };
+    return withPaused({ level, click: "statusMenu", color: barColor(level), background: barBackground(level),
+      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}` });
   }
-  if (input.checking) {
+  // With nothing paused the order is as before: a running check shows over the last check's counts.
+  if (input.checking && !input.paused) {
     return item("checking", t("Saropa: checking"), t("Click to open Overview."));
   }
-  // Without a folder there is no project to report on.
-  if (!input.folder) {
-    return null;
+  // Setup needed, a failed check and problem counts: worked out once, so the paused run can rank below them.
+  const project = input.folder ? projectItem(input, t, item) : null;
+  if (project) {
+    return withPaused(project);
   }
+  // Nothing more urgent: the paused run gets the item itself. It ranks above "checking" so the bar does not
+  // flip between the two every time a check runs. Paused is the owner's own choice, not a fault, so the bar
+  // keeps its normal colors (no warning without its fix); a click opens the screen that holds Resume.
+  if (input.paused) {
+    return { level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: PAUSED_ICON,
+      tooltip: [pausedHead(input, t), t("Click to open the paused run, then press Resume.")].join("\n") };
+  }
+  // All clean, or no folder to report on: the item disappears (plan 4A.7).
+  return null;
+}
+
+/** The paused run's icon: alone when nothing is more urgent, after the urgent item's icon otherwise. */
+export const PAUSED_ICON = "$(debug-pause)";
+
+/** The paused run's first line ("translation paused, 40 of 120 texts done"). */
+function pausedHead(input: BarInput, t: Translate): string {
+  const { done, total } = input.paused!;
+  return t("Saropa: translation paused, {done} of {total} texts done", { done: input.number(done), total: input.number(total) });
+}
+
+/**
+ * The paused run's tooltip line under a more urgent item, or "" when nothing is paused. The click of that
+ * item opens something else, so the line names the command that resumes it (7.11: the fix is named).
+ */
+function pausedTooltip(input: BarInput, t: Translate): string {
+  if (!input.paused) {
+    return "";
+  }
+  return [pausedHead(input, t), t("To resume it, run \"Resume the paused translation run\" from the Command Palette.")].join("\n");
+}
+
+/**
+ * The project's own item: setup needed, a failed check, or problem counts; null when the project is clean.
+ * Only called with a folder open: without one there is no project to report on.
+ */
+function projectItem(input: BarInput, t: Translate,
+  item: (level: StatusLevel, label: string, detail: string) => BarItem): BarItem | null {
   if (input.blocked) {
     return item("attention", t("Saropa: setup needed"), input.blocked);
   }
@@ -307,7 +346,6 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     return item(input.broken > 0 ? "problem" : "attention",
       t("Saropa: {count} problems", { count: input.number(input.broken + input.warnings) }), t("Click to open Overview."));
   }
-  // All clean: the item disappears (plan 4A.7).
   return null;
 }
 

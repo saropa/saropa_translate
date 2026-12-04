@@ -80,6 +80,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
+  // The screens opened, in order, so a test sees which screen a command brought up.
+  const created: string[] = [];
   let send: (raw: unknown) => void = () => undefined;
   let n = 0;
   // Every check gets its own time, as two real checks never share one.
@@ -105,7 +107,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     writeLog: (root) => path.join(root, "reports", "x.log"),
   });
   const factory: PanelFactory = {
-    create: (_section, _title, events) => {
+    create: (section, _title, events) => {
+      created.push(section);
       send = (raw) => events.message(raw);
       return { post: (m) => { posted.push(JSON.parse(JSON.stringify(m))); }, reveal: () => undefined, visible: true, dispose: () => undefined };
     },
@@ -128,7 +131,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   };
   const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
   const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
-  return { host, spawn, posted, message, state, op, confirm, current, scheduler, runs };
+  return { host, spawn, posted, message, state, op, confirm, current, scheduler, runs, created };
 }
 
 describe("translate and the project's write approval", () => {
@@ -718,22 +721,200 @@ describe("translate tab runs", () => {
   });
 
   // Fix: Pause and Resume were only on the run bar while Stop is also a command; the commands now reach
-  // the same run. Pause asks the running translation to pause (its pause file appears); with nothing
-  // paused, Resume says it did nothing (the command then shows "Nothing is paused.").
+  // the same run. Review fix: each Pause answer has its own word (nothing to pause, asked, already pausing).
   it("the Pause and Resume commands reach the translation run, as Stop does", async () => {
     const r = await rig();
-    assert.equal(r.host.pauseRun("run"), false);
+    assert.equal(r.host.pauseRun("run"), "none");
     await r.op("translate");
     await r.confirm();
     const args = r.spawn.last.args;
     const file = args[args.indexOf("--pause-file") + 1];
-    assert.equal(r.host.resumeRun("run"), false);
-    assert.equal(r.host.pauseRun("run"), true);
+    assert.equal(await r.host.resumeRun("run"), "none");
+    assert.equal(r.host.pauseRun("run"), "asked");
     const fs = await import("node:fs");
     assert.ok(fs.existsSync(file));
+    assert.equal(r.host.pauseRun("run"), "already", "a second Pause is not 'nothing to pause'");
     r.host.stopRun("run");
     await flush(80);
     fs.rmSync(file, { force: true });
+  });
+
+  // Owner feature: Pause After This Language from the command and from the run bar's message.
+  it("Pause After This Language reaches the run from the command and the run bar, only with another language to go", async () => {
+    const r = await rig();
+    assert.equal(r.host.pauseRun("run", "language"), "none");
+    await r.op("translate");
+    await r.confirm();
+    const args = r.spawn.last.args;
+    const file = args[args.indexOf("--pause-file") + 1];
+    const fs = await import("node:fs");
+    const line = (languages: number) => `saropa-progress: {"v":1,"step":"translate","label":"Translating","done":1,"total":4,"item":"de","languages":${languages}}\n`;
+    try {
+      // The last language under way: no language end to wait for, and the answer says to use Pause.
+      r.spawn.last.child.err(line(1));
+      assert.equal(r.host.pauseRun("run", "language"), "last");
+      assert.ok(!fs.existsSync(file));
+      r.spawn.last.child.err(line(2));
+      // The run bar's button: the screen's message carries `at`, and the run service gets it.
+      await r.message({ type: "pause", runId: r.runs.state("run")!.id, at: "language" });
+      assert.equal(fs.readFileSync(file, "utf8"), "after-language\n");
+      assert.equal(r.runs.state("run")?.pauseAfterLanguage, true);
+      assert.equal(r.host.pauseRun("run", "language"), "already");
+      // Keep Going, from the command and from the run bar's message: the request is taken back each time.
+      assert.equal(r.host.keepGoingRun("run"), "kept");
+      assert.ok(!fs.existsSync(file));
+      assert.equal(r.host.keepGoingRun("run"), "none", "nothing left to take back");
+      await r.message({ type: "pause", runId: r.runs.state("run")!.id, at: "language" });
+      await r.message({ type: "keepGoing", runId: r.runs.state("run")!.id });
+      assert.ok(!fs.existsSync(file));
+      assert.equal(r.runs.state("run")?.pauseAfterLanguage, undefined);
+      await r.message({ type: "pause", runId: r.runs.state("run")!.id, at: "language" });
+      // Pause still stops sooner from the command.
+      assert.equal(r.host.pauseRun("run"), "asked");
+      assert.equal(fs.readFileSync(file, "utf8"), "pause\n");
+      // Review fix: Keep Going after a plain Pause says the run pauses now, not "after this language".
+      assert.equal(r.host.keepGoingRun("run"), "pausing");
+    } finally {
+      r.host.stopRun("run");
+      await flush(80);
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  // Review fix: a pause request that could not be written read "Nothing to pause"; it now has its own answer.
+  it("Pause says when the pause request could not be written", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    const args = r.spawn.last.args;
+    const file = args[args.indexOf("--pause-file") + 1];
+    const fs = await import("node:fs");
+    // A folder in the file's place makes the write fail, as a full or locked temp folder would.
+    fs.mkdirSync(file, { recursive: true });
+    try {
+      assert.equal(r.host.pauseRun("run"), "failed");
+      assert.equal(r.runs.state("run")?.phase, "running", "the run goes on");
+    } finally {
+      fs.rmSync(file, { recursive: true, force: true });
+    }
+    r.host.stopRun("run");
+    await flush(80);
+  });
+
+  // Review fix: Resume used to start every paused run at once and drop the outcome. It now resumes one: the
+  // only one, or the one picked when several wait (a dismissed pick resumes none), and opens its screen.
+  it("Resume resumes one paused run, picked when several wait, and opens its screen", async () => {
+    const r = await rig();
+    const fs = await import("node:fs");
+    const PAUSED = 'saropa-cause: {"v":1,"code":"run_paused","written":1,"left":2}\n';
+    /** Start a translation run on a tab, pause it, and let the tool end it as paused. */
+    const pausedRun = async (tab: "translate" | "overview", locale: string) => {
+      const ended = r.runs.start({ tab, label: `Translating ${locale}`, script: "translate", args: ["run", "proj", "--locale", locale], log: "always" });
+      const call = r.spawn.last;
+      r.runs.pause(r.runs.state(tab === "translate" ? "run" : "audit")!.id);
+      fs.rmSync(call.args[call.args.indexOf("--pause-file") + 1], { force: true });
+      call.child.err(PAUSED).close(1);
+      await ended;
+    };
+    await pausedRun("translate", "de");
+    await pausedRun("overview", "fr");
+    assert.equal(r.host.pausedRuns().length, 2);
+    const offered: string[][] = [];
+    // A dismissed pick resumes nothing.
+    assert.equal(await r.host.resumeRun(undefined, async (runs) => { offered.push(runs.map((x) => x.label)); return undefined; }), "cancelled");
+    assert.deepEqual(offered.map((labels) => [...labels].sort()), [["Translating de", "Translating fr"]], "both are offered");
+    assert.equal(r.host.pausedRuns().length, 2);
+    const spawned = r.spawn.calls.length;
+    assert.equal(await r.host.resumeRun(undefined, async (runs) => runs.find((x) => x.tab === "overview")), "resumed");
+    assert.equal(r.spawn.calls.length, spawned + 1, "exactly one run started");
+    assert.ok(r.spawn.last.args.includes("fr"));
+    assert.deepEqual(r.host.pausedRuns().map((x) => x.label), ["Translating de"], "the other stays paused");
+    assert.ok(r.created.includes("audit"), "the resumed run's screen opened");
+    // One waiting: no pick is asked for.
+    r.spawn.last.child.close(0);
+    await flush(80);
+    let asked = false;
+    assert.equal(await r.host.resumeRun(undefined, async (runs) => { asked = true; return runs[0]; }), "resumed");
+    assert.equal(asked, false);
+    r.host.stopRun();
+    await flush(80);
+  });
+
+  // Review fix (Problems): a read refused as busy waits for the screen to be idle; the host answers that wait.
+  it("a tab's wait for an idle screen is answered on the next turn when idle, else once the blocking run ends", async () => {
+    const r = await rig();
+    // The host's context of a tab (private): only its whenIdle is used here.
+    const ctxOf = (tab: string) => (r.host as unknown as { ctx(tab: string, clicked: boolean, data: unknown): { whenIdle(cb: () => void): void } })
+      .ctx(tab, false, null);
+    let calls = 0;
+    ctxOf("translate").whenIdle(() => { calls += 1; });
+    // Deferred (adversarial review): never answered inside the run service's own change call.
+    assert.equal(calls, 0);
+    await flush(10);
+    assert.equal(calls, 1, "nothing running: on the next turn");
+    await r.op("translate");
+    await r.confirm();
+    ctxOf("translate").whenIdle(() => { calls += 1; });
+    await flush(10);
+    assert.equal(calls, 1, "a run is under way: it waits");
+    r.spawn.last.child.close(0);
+    await flush(80);
+    assert.equal(calls, 2, "answered once the run ended");
+    r.spawn.last.child.close(0);
+    await flush(20);
+    assert.equal(calls, 2, "and only once");
+    // An approval change on another screen also refuses as busy: the wait lasts until it ends too.
+    const approval = r.runs.start({ tab: "overview", label: "Allow", script: "translate", args: ["projects", "approve", "proj"], log: "always" });
+    const approvalChild = r.spawn.last.child;
+    ctxOf("translate").whenIdle(() => { calls += 1; });
+    await flush(10);
+    assert.equal(calls, 2, "this screen is idle, but the approval change goes on elsewhere");
+    approvalChild.close(0);
+    await approval;
+    await flush(20);
+    assert.equal(calls, 3);
+    // Review: a wait made for the old project, or before the panel closed, never fires.
+    await r.op("translate");
+    await r.confirm();
+    ctxOf("translate").whenIdle(() => { calls += 1; });
+    r.host.projectChanged();
+    r.spawn.last.child.close(0);
+    await flush(80);
+    assert.equal(calls, 3, "another folder was opened: the old project's wait is dropped");
+    await r.op("translate");
+    await r.confirm();
+    ctxOf("translate").whenIdle(() => { calls += 1; });
+    r.host.dispose();
+    r.spawn.last.child.close(0);
+    await flush(80);
+    assert.equal(calls, 3, "the panel closed: its wait is dropped");
+  });
+
+  // Review fix: a run resumed (or dropped) while the pick list was open was still resumed a second time.
+  it("Resume answers none when the picked run stopped waiting while the list was open", async () => {
+    const r = await rig();
+    const fs = await import("node:fs");
+    const PAUSED = 'saropa-cause: {"v":1,"code":"run_paused","written":1,"left":2}\n';
+    // Two paused runs, so the pick list is asked for.
+    for (const [tab, locale] of [["translate", "de"], ["overview", "fr"]] as const) {
+      const ended = r.runs.start({ tab, label: `Translating ${locale}`, script: "translate", args: ["run", "proj", "--locale", locale], log: "always" });
+      const call = r.spawn.last;
+      r.runs.pause(r.runs.state(tab === "translate" ? "run" : "audit")!.id);
+      fs.rmSync(call.args[call.args.indexOf("--pause-file") + 1], { force: true });
+      call.child.err(PAUSED).close(1);
+      await ended;
+    }
+    const spawned = r.spawn.calls.length;
+    // While the list is open, the picked run is resumed from its own bar.
+    const answer = await r.host.resumeRun(undefined, async (runs) => {
+      const pick = runs.find((x) => x.tab === "overview")!;
+      void r.runs.resume(pick.id);
+      return pick;
+    });
+    assert.equal(answer, "none");
+    assert.equal(r.spawn.calls.length, spawned + 1, "only the bar's resume started a run");
+    r.host.stopRun();
+    await flush(80);
   });
 
   it("regional English and the text list run without the go-ahead", async () => {
@@ -780,6 +961,24 @@ describe("regional English: the ticked languages only (variants --locale)", () =
     await r.confirm();
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+  });
+
+  // Hardening (review): regional English writes translation files, but declared no languages, so the
+  // Overview rows of those languages never said a run was on them. It now declares the ticked ones; with
+  // every one ticked (no --locale on the command line) it still names each, never "every language".
+  it("the run says which regional languages it writes while it goes", async () => {
+    const r = await rig({ facts: two });
+    await r.op("regional");
+    await r.confirm();
+    assert.deepEqual(r.runs.writing(), { all: false, locales: ["en-AU", "en-GB"] });
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.deepEqual(r.runs.writing(), { all: false, locales: [] });
+    const one = await rig({ facts: two });
+    await one.op("regionalTick", { locale: "en-AU", on: false });
+    await one.op("regional");
+    await one.confirm();
+    assert.deepEqual(one.runs.writing(), { all: false, locales: ["en-GB"] });
   });
 
   it("re-ticking restores the plain command, and none ticked asks nothing and runs nothing", async () => {

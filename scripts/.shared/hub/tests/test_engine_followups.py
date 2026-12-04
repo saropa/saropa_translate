@@ -634,6 +634,46 @@ class RunPauseTests(_ProjectCase):
         flag.touch()
         self.assertTrue(check())
 
+    def test_pause_file_content_picks_the_pause(self):
+        """pause_mode: no file, a plain pause (empty, "pause", anything else) or after-language (the exact word)."""
+        flag = self.tmp / "mode.flag"
+        self.assertIsNone(run_cli.pause_mode(flag))
+        now = run_cli.pause_requested(flag)
+        at_language = run_cli.pause_requested(flag, run_cli.PAUSE_LANGUAGE)
+        for content, mode in (("", run_cli.PAUSE_NOW), ("pause\n", run_cli.PAUSE_NOW), ("later\n", run_cli.PAUSE_NOW),
+                              ("after-language\n", run_cli.PAUSE_LANGUAGE), ("  After-Language  \n", run_cli.PAUSE_LANGUAGE)):
+            with self.subTest(content=content):
+                flag.write_text(content, encoding="utf-8")
+                self.assertEqual(run_cli.pause_mode(flag), mode)
+                # The check after each answer stops only for the plain pause; a language's end stops for both.
+                self.assertEqual(now(), mode == run_cli.PAUSE_NOW)
+                self.assertTrue(at_language())
+
+    def test_pause_file_in_any_windows_encoding(self):
+        """Fix: PowerShell 5.1 echo writes UTF-16 with a byte-order mark; the word must still read as after-language."""
+        flag = self.tmp / "encoded.flag"
+        word = "after-language\r\n"
+        for label, raw in (("utf-16-le bom", b"\xff\xfe" + word.encode("utf-16-le")),
+                           ("utf-16-be bom", b"\xfe\xff" + word.encode("utf-16-be")),
+                           ("utf-8 bom", b"\xef\xbb\xbf" + word.encode("utf-8")),
+                           ("utf-16-le no bom", word.encode("utf-16-le"))):
+            with self.subTest(encoding=label):
+                flag.write_bytes(raw)
+                self.assertEqual(run_cli.pause_mode(flag), run_cli.PAUSE_LANGUAGE)
+        # The plain pause in UTF-16 stays the plain pause.
+        flag.write_bytes(b"\xff\xfe" + "pause\r\n".encode("utf-16-le"))
+        self.assertEqual(run_cli.pause_mode(flag), run_cli.PAUSE_NOW)
+
+    def test_pause_file_gone_before_the_read_is_no_pause(self):
+        """Fix: Keep Going removing the file between exists() and the read paused the run at once."""
+        flag = self.tmp / "gone.flag"
+        flag.write_text("after-language\n", encoding="utf-8")
+        with mock.patch.object(Path, "read_bytes", side_effect=FileNotFoundError(flag)):
+            self.assertIsNone(run_cli.pause_mode(flag))
+        # Any other read error is still the plain pause: the file is there, so the request is.
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError(flag)):
+            self.assertEqual(run_cli.pause_mode(flag), run_cli.PAUSE_NOW)
+
     def test_progress_lines_carry_the_english_words(self):
         """Each progress line counts the English words finished so far, for words per minute."""
         err = io.StringIO()
@@ -663,6 +703,158 @@ def mock_env(name: str, value: str):
             os.environ.pop(name, None)
         else:
             os.environ[name] = before
+
+
+class RunPauseAfterLanguageTests(_ProjectCase):
+    """Pause After This Language: the language under way is finished, the next one is not started."""
+
+    def setUp(self):
+        """A second project with German and French, registered with the same temp hub."""
+        super().setUp()
+        self.multi = wp.make_project(self.tmp, ENGLISH, {"de": {"b": "Speichern"}, "fr": {}}, name="multi")
+        register.add(self.hub, self.multi.root, self.multi.name)
+
+    def plan(self, models=None):
+        """Every de and fr string; *models* maps a language to its model (default: one model for both)."""
+        return runner.plan_run(self.multi, locales=["de", "fr"], settings=es.resolve({}),
+                               model_for=lambda loc: (models or {}).get(loc, MODEL))
+
+    def left(self, models=None) -> dict[str, int]:
+        """Texts still planned per language."""
+        out: dict[str, int] = {}
+        for item in self.plan(models).items:
+            out[item.locale] = out.get(item.locale, 0) + 1
+        return out
+
+    def run_paused(self, plan, backend, run_id, pause_at_language, should_pause=None):
+        """run_models with screens' output on (progress and causes); returns (code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(plan, es.resolve({}), backend, run_id, should_pause,
+                                      pause_at_language=pause_at_language)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_finishes_the_language_under_way_then_pauses(self):
+        """Asked after the first answer: every German text is done, no French text is sent, run_paused."""
+        before = self.left()
+        self.assertEqual(sorted(before), ["de", "fr"])
+        plan = self.plan()
+        first = plan.items[0].locale
+        backend = LoadingBackend()
+        # The request arrives once the first text is in, as the run bar's button would.
+        code, _out, err = self.run_paused(plan, backend, "run-lang-1", lambda: len(backend.calls) >= 1)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertIn('"code":"run_paused"', err.replace(" ", ""))
+        self.assertEqual(len(backend.calls), before[first], "only the language under way was sent")
+        # Resume plans the other language only; the finished one has nothing left.
+        self.assertEqual(self.left(), {loc: n for loc, n in before.items() if loc != first})
+        self.assertEqual(backend.finished, 1)
+
+    def test_a_pause_before_the_next_model_loads_none(self):
+        """Two languages on two models: the second model is never loaded once the first language is done."""
+        models = {"de": MODEL, "fr": SMALL}
+        before = self.left(models)
+        backend = LoadingBackend()
+        code, _out, err = self.run_paused(self.plan(models), backend, "run-lang-2", lambda: True)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        # Models go in sorted order; asked from the start, the first model's language still runs whole.
+        first_model = sorted(set(models.values()))[0]
+        done = [loc for loc, model in models.items() if model == first_model]
+        self.assertEqual(backend.prepared, [first_model])
+        self.assertEqual(self.left(models), {loc: n for loc, n in before.items() if loc not in done})
+        self.assertIn(f'"left":{sum(n for loc, n in before.items() if loc not in done)}', err.replace(" ", ""))
+
+    def test_on_the_last_language_the_run_simply_finishes(self):
+        """With no next language there is no language end to stop at: the run ends as finished."""
+        plan = runner.plan_run(self.multi, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: MODEL)
+        code, _out, err = self.run_paused(plan, LoadingBackend(), "run-lang-3", lambda: True)
+        self.assertEqual(code, run_cli.EXIT_OK)
+        self.assertNotIn("run_paused", err)
+        self.assertEqual(self.left().get("fr", 0), 0)
+
+    def test_a_plain_pause_still_stops_inside_a_language(self):
+        """Pause pressed after Pause After This Language stops at once, mid-language."""
+        backend = LoadingBackend()
+        code, _out, _err = self.run_paused(self.plan(), backend, "run-lang-4", lambda: False,
+                                    should_pause=lambda: len(backend.calls) >= 1)
+        self.assertEqual((code, len(backend.calls)), (run_cli.EXIT_STOPPED, 1))
+
+    def test_progress_says_how_many_languages_are_left(self):
+        """The languages field counts the languages not finished, the one under way included."""
+        _code, _out, err = self.run_paused(self.plan(), LoadingBackend(), "run-lang-5", None)
+        counts = [json.loads(line.split(": ", 1)[1]).get("languages") for line in err.splitlines()
+                  if line.startswith("saropa-progress: ") and '"step":"translate"' in line.replace(" ", "")]
+        self.assertEqual(counts[0], 2)
+        self.assertIn(1, counts)
+        self.assertEqual(counts[-1], 0)
+
+    def languages_counts(self, err: str) -> list:
+        """The languages field of each translate progress line, in order."""
+        return [json.loads(line.split(": ", 1)[1]).get("languages") for line in err.splitlines()
+                if line.startswith("saropa-progress: ") and '"step":"translate"' in line.replace(" ", "")]
+
+    def test_a_model_that_fails_to_load_leaves_the_languages_count(self):
+        """Fix: the failed model's language stayed counted; the count drops to the languages still to translate."""
+        # Models load in sorted order, so SMALL (German) is tried first and refused.
+        models = {"de": SMALL, "fr": MODEL}
+        _code, _out, err = self.run_paused(self.plan(models), LoadingBackend(refuse=[SMALL]), "run-lang-6", None)
+        counts = self.languages_counts(err)
+        self.assertEqual(counts[:2], [2, 1], "the refused model's language leaves the count at once")
+        self.assertTrue(all(n <= 1 for n in counts[1:]))
+        self.assertEqual(counts[-1], 0)
+
+    def test_after_a_failed_first_model_the_pause_stops_before_the_next(self):
+        """Fix: with the first model refused, the language-end check before the second model was skipped.
+
+        The run still stops before the second model; it ends as the refused load (a failure of its own,
+        failed_stop), not as run_paused, because a failure is reported over a pause.
+        """
+        models = {"de": SMALL, "fr": MODEL}
+        backend = LoadingBackend(refuse=[SMALL])
+        code, _out, err = self.run_paused(self.plan(models), backend, "run-lang-7", lambda: True)
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        # The load failure is the reported reason; the pause it met never hides it.
+        self.assertIn('"code":"load_failed"', err.replace(" ", ""))
+        self.assertNotIn('"code":"run_paused"', err.replace(" ", ""))
+        self.assertNotIn(MODEL, backend.prepared, "the second model is never loaded")
+        self.assertEqual(backend.calls, [])
+
+    def test_a_model_that_stops_early_leaves_the_languages_count(self):
+        """Fix: a model stopped by a transient reason left its languages counted; the count ends at 0."""
+        models = {"de": SMALL, "fr": MODEL}
+        # The first request (German, SMALL loads first) meets a server that is down; French then works.
+        _code, _out, err = self.run_paused(self.plan(models), LoadingBackend(script=("down", "ok")), "run-lang-8", None)
+        counts = self.languages_counts(err)
+        self.assertEqual(counts[0], 2)
+        self.assertEqual(counts[-1], 0, "the stopped model's language left the count")
+
+    def test_released_held_texts_join_the_languages_count(self):
+        """Merge with held texts: a run with no planned texts counts the languages of released held texts at once."""
+        err = io.StringIO()
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            # A run whose every text was held: no planned texts, so no languages yet (but still a count).
+            report = run_cli._item_reporter(0, {})
+            report(None)
+            # Two German texts and one French text released after the model loaded.
+            report.grow(3, ["de", "de", "fr"])
+        counts = self.languages_counts(err.getvalue())
+        self.assertEqual(counts[0], 0, "an empty plan still sends a languages count")
+        self.assertEqual(counts[-1], 2, "the released texts' languages count at once, before any text ends")
+        self.assertIn('"total":3', err.getvalue().replace(" ", ""))
+
+    def test_language_order_keeps_each_language_together(self):
+        """Texts spread over files come out one language at a time, in first-seen order, plan order kept within."""
+
+        class Item:
+            """A work item stand-in: only the language and a label."""
+
+            def __init__(self, locale, label):
+                self.locale, self.label = locale, label
+
+        items = [Item("de", 1), Item("fr", 2), Item("de", 3), Item("ar", 4), Item("fr", 5)]
+        self.assertEqual([i.label for i in run_cli.language_order(items)], [1, 3, 2, 5, 4])
 
 
 class DaemonJobTests(_ProjectCase):

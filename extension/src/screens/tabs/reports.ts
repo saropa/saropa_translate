@@ -31,6 +31,7 @@ import { CheckResult, CoverageReadme, GateOptions, GateResult, GuardStatus, Proj
 import { DEFAULT_GATE, gateOptionsOf, setGateOptions } from "./gateOptions";
 import { INCLUDE_FLAGS, INCLUDES, Include, IncludeFiles, includeArgs, includeDocument, includesOf, realFiles } from "./reportsInclude";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { stepped, stoppedIn } from "../steps";
 import { ApprovalSwitch, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 
@@ -308,7 +309,12 @@ export function reportsView(ctx: TabContext): ReportsView {
  * The note of a run that did not succeed. A start the run service refused has no run bar, so its
  * sentence must be shown here, or the click would have no visible outcome.
  */
-function unsuccessful(out: RunOutcome, ctx: TabContext): Note {
+function unsuccessful(out: RunOutcome, ctx: TabContext): Note | null {
+  // Stopped: the run bar in the card says so; a "failed" note beside it repeated the fact and called the
+  // owner's own Stop a failure.
+  if (out.reason === "cancel") {
+    return null;
+  }
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   if (refused?.length) {
     return { code: "refused", text: refused.map((r) => r.reason).join(" ") };
@@ -321,6 +327,8 @@ function unsuccessful(out: RunOutcome, ctx: TabContext): Note {
 
 /** Export the open project's report into its reports folder. */
 async function exportReport(ctx: TabContext, format: Format, files: IncludeFiles): Promise<void> {
+  // The ticked pages, then the report: one action, so Stop on any page's run starts no later run (steps.ts).
+  ctx = stepped(ctx);
   const data = projectData(ctx.check<ProjectCheck>("project"));
   if (!ctx.project || !data?.audit_file) {
     ctx.refresh();
@@ -335,6 +343,12 @@ async function exportReport(ctx: TabContext, format: Format, files: IncludeFiles
     for (const kind of INCLUDES.filter((k) => includesOf(ctx.memory.include)[k])) {
       const made = await ctx.run({ label: partLabel(ctx, kind), script: "translate",
         args: includeArgs(kind, ctx.project.folder), log: "onFailure", auto: true });
+      // Stop on a page's run ends the export quietly: the person stopped it, nothing failed. The later runs
+      // could not start anyway (stepped); this return keeps the stop from reading as a page that failed.
+      if (stoppedIn(ctx)) {
+        ctx.refresh();
+        return;
+      }
       const doc = made.ok ? includeDocument(kind, made.json, data.project.name, new Date()) : null;
       if (doc === null) {
         // A page that cannot be read stops the export: a report without a page the user asked for would
@@ -380,6 +394,8 @@ async function finishExport(ctx: TabContext, auditFile: string, projectName: str
 
 /** Developer: check every project, then write one report about all of them into the tool's folder. */
 async function exportAll(ctx: TabContext, format: Format): Promise<void> {
+  // Check every project, then write the report: Stop on the check starts no report run (steps.ts).
+  ctx = stepped(ctx);
   const folder = reportsData(ctx)?.toolReports;
   // The button exists only for developers; a message sent without it does nothing.
   if (!ctx.dev || !folder) {
@@ -466,12 +482,13 @@ async function write(ctx: TabContext, kind: string): Promise<void> {
   const out = await ctx.run({
     label: readme ? ctx.t("Writing the README progress table")
       : action === "install" ? ctx.t("Adding the commit check") : ctx.t("Removing the commit check"),
-    script: "translate", writesProject: true, log: "always",
+    // The README table and the commit check touch no translation file.
+    script: "translate", writesProject: true, writesLocales: [], log: "always",
     args: readme ? ["coverage_report", "--readme", "--project", folder, "--json"] : ["guard", folder, action, "--json"],
   });
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
-  const done: Note = out.ok && !refused?.length
+  const done: Note | null = out.ok && !refused?.length
     ? { code: readme ? "written" : action === "install" ? "installed" : "removed" }
     : unsuccessful(out, ctx);
   ctx.memory[readme ? "readmeNote" : "guardNote"] = done;

@@ -47,7 +47,7 @@
   "translate.model.not_installed": "not downloaded",
 
   "translate.lang.title": "Languages",
-  "translate.lang.missing": "{count} missing",
+  "translate.lang.missing": "{count} not translated yet",
   "translate.lang.changed": "{count} English changed",
   "translate.lang.broken": "{count} translated wrongly",
   "translate.lang.model": "model: {model}",

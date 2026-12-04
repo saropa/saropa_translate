@@ -25,7 +25,7 @@ import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
-import { Frame, FromScreen, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
+import { Frame, FromScreen, PauseAt, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService } from "./runService";
 import { StatusLevel } from "./status";
@@ -119,6 +119,26 @@ export interface FoldStore {
   set(id: string, open: boolean): void;
 }
 
+/**
+ * What a Pause command did: "asked" a run to pause, found it "already" pausing, "failed" to write the pause
+ * request, found "none" that can pause, or (Pause After This Language) found only runs on their "last"
+ * language, which have no next language to pause before. Each has its own message in extension.ts.
+ */
+export type PauseAnswer = "asked" | "already" | "failed" | "none" | "last";
+
+/** How telling each Pause answer is when several screens answer (ScreenHost.pauseRun keeps the highest). */
+const PAUSE_RANK: Record<PauseAnswer, number> = { none: 0, last: 1, already: 2, failed: 2, asked: 3 };
+
+/**
+ * What the Keep Going command did: "kept" a run going (its Pause After This Language taken back), "failed"
+ * to take it back (the pause file could not be removed), found the run "pausing" now (a plain Pause, which
+ * cannot be taken back), or found "none" waiting to pause after a language.
+ */
+export type KeepGoingAnswer = "kept" | "failed" | "pausing" | "none";
+
+/** What the Resume command did: "resumed" one run, the pick was "cancelled", or "none" was paused. */
+export type ResumeAnswer = "resumed" | "cancelled" | "none";
+
 /** One screen's panel and the tab it shows. */
 interface Screen {
   section: SectionId;
@@ -154,6 +174,10 @@ export class ScreenHost {
   /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
   private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
   private focusSeq = 0;
+  /** The JSON of the languages the live runs were last seen writing (runChanged), so tabs redraw only on a change. */
+  private lastWriting = "null";
+  /** Callbacks waiting for a screen to have no run under way (TabContext.whenIdle), by screen. */
+  private readonly idleWaits = new Map<SectionId, Array<() => void>>();
   readonly confirms: ConfirmStore;
   /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
   readonly oneClicks: OneClickStore;
@@ -237,39 +261,148 @@ export class ScreenHost {
   }
 
   /**
-   * Pause the running translation run of a screen (the command); no section asks every screen. True when
-   * a pause was asked. Fix: Pause existed only on the run bar, while Stop is also a command (palette and
-   * the Run menu), so a run started from a hidden screen could be stopped but not paused.
+   * Pause the running translation run of a screen (the command); no section asks every screen. Fix: Pause
+   * existed only on the run bar, while Stop is also a command (palette and the Run menu), so a run started
+   * from a hidden screen could be stopped but not paused. `at` "language" is Pause After This Language.
    */
-  pauseRun(section?: SectionId): boolean {
-    let asked = false;
+  pauseRun(section?: SectionId, at: PauseAt = "now"): PauseAnswer {
+    // Fix (review): one "false" stood for "nothing to pause", "already pausing" and "the pause file could not
+    // be written", so the command said "Nothing to pause" for all three. Each now has its own answer.
+    let answer: PauseAnswer = "none";
+    /** Keep the most telling answer over several screens: asked, then already or failed, then last, then none. */
+    const note = (next: PauseAnswer) => {
+      answer = PAUSE_RANK[next] > PAUSE_RANK[answer] ? next : answer;
+    };
     for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
       const run = this.deps.runs.state(s);
       // Only a pausable run that is going can pause; the run service refuses the rest anyway.
-      if (run?.phase === "running" && run.pausable) {
-        asked = this.deps.runs.pause(run.id) || asked;
+      if (run?.phase !== "running" || !run.pausable) {
+        continue;
       }
+      // Pause was already pressed (or, for Pause After This Language, either kind was): nothing more to ask.
+      if (run.pausing || (at === "language" && run.pauseAfterLanguage)) {
+        note("already");
+        continue;
+      }
+      // Pause After This Language on a run with no further language: there is no language end to wait for.
+      if (at === "language" && !((run.languages ?? 0) > 1)) {
+        note("last");
+        continue;
+      }
+      // A running, not yet pausing run the service still refused: the pause request file was not written.
+      note(this.deps.runs.pause(run.id, at) ? "asked" : "failed");
     }
-    return asked;
+    return answer;
   }
 
   /**
-   * Resume the paused translation run of a screen (the command); no section resumes every waiting one.
-   * True when one was resumed. The command is the owner's own click, as Resume on the paused bar is.
+   * Keep Going (the command): take back Pause After This Language on the running runs that wait for their
+   * language's end; no section asks every screen. A run that already paused shows its paused bar instead.
    */
-  resumeRun(section?: SectionId): boolean {
-    let resumed = false;
+  keepGoingRun(section?: SectionId): KeepGoingAnswer {
+    let answer: KeepGoingAnswer = "none";
+    // Keep the most telling answer over several screens: kept, then failed or pausing, then none.
+    const rank: Record<KeepGoingAnswer, number> = { none: 0, pausing: 1, failed: 2, kept: 3 };
+    const note = (next: KeepGoingAnswer) => {
+      answer = rank[next] > rank[answer] ? next : answer;
+    };
+    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+      const run = this.deps.runs.state(s);
+      if (run?.phase !== "running") {
+        continue;
+      }
+      // Fix (review): a plain Pause pressed at the same moment made the answer "could not be taken back, so
+      // the run pauses after this language", which was wrong: it pauses now. Its own answer says so.
+      if (run.pausing) {
+        note("pausing");
+        continue;
+      }
+      // Only a run with Pause After This Language pending has anything to take back.
+      if (!run.pauseAfterLanguage) {
+        continue;
+      }
+      // Refused: the state is read again, since a plain Pause may have replaced the request meanwhile.
+      note(this.deps.runs.keepGoing(run.id) ? "kept" : this.deps.runs.state(s)?.pausing ? "pausing" : "failed");
+    }
+    return answer;
+  }
+
+  /** The paused translation runs waiting for Resume, of one screen or of every screen. */
+  pausedRuns(section?: SectionId): RunState[] {
+    const out: RunState[] = [];
     for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
       // pausedState is optional on the test doubles of the run service; no paused run means nothing to do.
       const paused = this.deps.runs.pausedState?.(s);
       if (paused) {
-        // Not awaited, as on the paused bar: the resumed run reports through its run bar; a refusal is
-        // said on the paused bar beside its Resume button.
-        void this.deps.runs.resume(paused.id);
-        resumed = true;
+        out.push(paused);
       }
     }
-    return resumed;
+    return out;
+  }
+
+  /**
+   * Resume one paused translation run (the command); the command is the owner's own click, as Resume on the
+   * paused bar is. Fix (review): the command used to resume every paused run at once and threw the outcome
+   * away, so a refusal showed only on a paused bar nobody could see. Now exactly one run resumes: the only
+   * one, or the one `choose` returns (extension.ts: a quick pick, not a modal) when several wait. Its screen
+   * opens first, so the resumed run's bar, or the refusal on its paused bar, is in view.
+   */
+  async resumeRun(section?: SectionId, choose?: (runs: RunState[]) => Promise<RunState | undefined>): Promise<ResumeAnswer> {
+    const waiting = this.pausedRuns(section);
+    if (!waiting.length) {
+      return "none";
+    }
+    // Several waiting and a chooser: the owner picks; without one (tests, older hosts) the first is taken.
+    const run = waiting.length > 1 && choose ? await choose(waiting) : waiting[0];
+    // The pick was dismissed: closing the list is the outcome, nothing resumes.
+    if (!run) {
+      return "cancelled";
+    }
+    // Fix: the list stays open while runs move on; a run resumed from its bar or dropped by a new run
+    // meanwhile was still opened and resumed. Only a run still waiting is resumed; else there is none.
+    if (!this.pausedRuns(section).some((r) => r.id === run.id)) {
+      return "none";
+    }
+    this.open(run.tab);
+    // Not awaited: the promise settles only when the resumed run ends. Its outcome shows on the screen just
+    // opened (run bar, or the refusal beside Resume on the paused bar).
+    void this.deps.runs.resume(run.id);
+    return "resumed";
+  }
+
+  /**
+   * True when a run on `section` would not be refused as busy: no run under way on that screen, and no
+   * approval change under way on any screen (the two causes of a "busy" refusal in RunService.start).
+   * Hardening: only the screen itself was checked, so a refusal caused by another screen's run was retried
+   * while that run still went on (and stayed refused).
+   */
+  private idle(section: SectionId): boolean {
+    return this.deps.runs.state(section)?.phase !== "running" && !this.deps.runs.approvalUnderWay?.();
+  }
+
+  /**
+   * Answer the waits of every screen that is idle now. Deferred to the next turn (fix, adversarial review):
+   * answered inside the run service's change call, a callback that starts a run re-entered RunService while
+   * the ending run was still being finished. Each wait is answered once; a failing callback stops no other.
+   */
+  private answerIdle(): void {
+    setImmediate(() => {
+      for (const section of [...this.idleWaits.keys()]) {
+        // Still busy (or busy again by the time this runs): the waits stay for the next run's end.
+        if (!this.idle(section)) {
+          continue;
+        }
+        const waits = this.idleWaits.get(section) ?? [];
+        this.idleWaits.delete(section);
+        for (const callback of waits) {
+          try {
+            callback();
+          } catch {
+            // A tab's callback that throws is its own failure; the screen goes on.
+          }
+        }
+      }
+    });
   }
 
   /** The run service changed a screen's run bar; the frame carries it. */
@@ -278,6 +411,8 @@ export class ScreenHost {
       // A new run is a new event: an "out of date" line from an earlier click no longer says anything.
       this.dropStaleNotes();
       this.sendFrame(section);
+      // A run that starts is the one that begins writing languages: the other tabs must hear of it here too.
+      this.liveRunsChanged();
       return;
     }
     this.sendFrame(section);
@@ -288,11 +423,32 @@ export class ScreenHost {
         this.sendTab(tab);
       }
     }
+    this.liveRunsChanged();
+  }
+
+  /** What follows from a change of the live runs, whether or not the changed screen is still busy. */
+  private liveRunsChanged(): void {
+    // A run on any screen changed: waits of screens now idle are answered (a run elsewhere can be the cause).
+    if (this.idleWaits.size) {
+      this.answerIdle();
+    }
+    // Fix (review): a language row says a run works on it from the run service's live runs (TabContext.writing),
+    // which a run on another screen or a resumed run also changes. When the languages being written change,
+    // the open tabs get their state again (an identical state is dropped, so this costs no repaint).
+    const writing = JSON.stringify(this.deps.runs.writing?.() ?? null);
+    if (writing !== this.lastWriting) {
+      this.lastWriting = writing;
+      for (const screen of this.screens.values()) {
+        this.sendTab(screen.active, true);
+      }
+    }
   }
 
   /** Another folder is the project: drop questions, tokens and memory of the old one, redraw. */
   projectChanged(): void {
     this.confirms.clear();
+    // Fix (review): a re-read waiting for an idle screen belongs to the old project; it must never run.
+    this.idleWaits.clear();
     // A one-click token names the old project's approval; it must not act on the new one.
     this.oneClicks.clear();
     this.refs.clear();
@@ -325,6 +481,8 @@ export class ScreenHost {
   }
 
   dispose(): void {
+    // Fix (review): no waiting re-read may start a run for a closed panel.
+    this.idleWaits.clear();
     this.subscriptions.forEach((s) => s.dispose());
     for (const screen of [...this.screens.values()]) {
       screen.handle.dispose();
@@ -380,8 +538,13 @@ export class ScreenHost {
         this.deps.runs.stop(m.runId);
         return;
       case "pause":
-        // The bar shows "Pausing..." from the run's own state; a stale click changes nothing.
-        this.deps.runs.pause(m.runId);
+        // The bar shows "Pausing..." from the run's own state; a stale click changes nothing. `at` "language"
+        // is the bar's Pause After This Language.
+        this.deps.runs.pause(m.runId, m.at ?? "now");
+        return;
+      case "keepGoing":
+        // The bar's Keep Going; a refusal sends the state back (pauseRefused), so the bar never sticks.
+        this.deps.runs.keepGoing(m.runId);
         return;
       case "resume":
         // Not awaited: the resumed run reports through the run bar for as long as it goes.
@@ -828,6 +991,17 @@ export class ScreenHost {
       },
       runAgain: (card) => this.runAgain(tab, card),
       refuseFix: (key) => this.refuse(tab, key),
+      // The languages every live run writes, whichever screen started it (optional on run service test doubles).
+      writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },
+      whenIdle: (callback) => {
+        const section = sectionOf(tab);
+        const waits = this.idleWaits.get(section) ?? [];
+        this.idleWaits.set(section, [...waits, callback]);
+        // Idle already: answered on the next turn (answerIdle checks again then).
+        this.answerIdle();
+      },
+      // A stopped action's summary replaces its run bar's "Stopped." (optional on run service test doubles).
+      stopNote: (runId, note) => { this.deps.runs.stopNote?.(runId, note); },
       askConfirm: (request) => {
         const id = this.confirms.issue(tab, { ...request, anchor: request.anchor ?? anchor ?? undefined });
         this.sendTab(tab);

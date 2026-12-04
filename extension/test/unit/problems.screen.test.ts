@@ -123,6 +123,64 @@ describe("Problems screen: the list", () => {
     assert.deepEqual(asked.map((m) => m.args), [{ locale: "de" }]);
   });
 
+  // Review fix: a cause asked for from Overview whose rows are all known problems read "No problems match"
+  // when the shared list was cut short and did not hold them yet; the known rows now show once the
+  // language's own list arrives.
+  it("shows a cause's known problems once the language's own rows arrive after a cut list", () => {
+    const s = screen();
+    const m = model();
+    const known = m.rows.find((r) => r.id === "p-2de8a0a9b0ded8bb")!;
+    assert.ok(known.known);
+    const focus = { seq: 1, locale: known.locale, kind: known.kind, severity: known.severity };
+    // The cut shared list: this language's known row is not in it yet.
+    s.show({ ...m, truncated: true, rows: m.rows.filter((r) => r.id !== known.id), focus });
+    // Hardening: the read under way already names the language (rowsLocale, rowsCut still null) with no rows
+    // yet; that must not end the wait, or the rows that follow would come with the known ones hidden.
+    s.show({ ...m, truncated: true, rows: m.rows.filter((r) => r.id !== known.id), rowsLocale: known.locale, rowsCut: null, focus });
+    // The language's own list arrives (same focus sequence, so no new focus request).
+    s.show({ ...m, truncated: true, rowsLocale: known.locale, rowsCut: false, focus });
+    openGroups(s.panel());
+    assert.ok(rowIds(s.panel()).includes(known.id), "the known problem behind the count is shown");
+    assert.ok(!s.panel().textContent.includes("No problems match"));
+  });
+
+  // Hardening (review): when the language's own list could not be read, the clicked cause waited for rows
+  // that never came, and the only word was a notice saying to use Refresh. The wait now ends and the error
+  // shows where the rows would be, with Try Again (and Open Log) in the same line (style guide 7.11).
+  it("a failed read of the language's list ends the wait and shows the error inline with Try Again", () => {
+    const s = screen();
+    const m = model();
+    const known = m.rows.find((r) => r.id === "p-2de8a0a9b0ded8bb")!;
+    const focus = { seq: 1, locale: known.locale, kind: known.kind, severity: known.severity };
+    const cut = m.rows.filter((r) => r.id !== known.id);
+    s.show({ ...m, truncated: true, rows: cut, focus });
+    s.show({ ...m, truncated: true, rows: cut, rowsLocale: known.locale, rowsCut: null, focus,
+      rowsFailed: { locale: known.locale, name: "German", logRef: "LOG1" } });
+    const text = s.panel().textContent;
+    assert.ok(text.includes("The German texts could not be listed."));
+    const retry = buttons(s.panel(), "Try Again");
+    assert.equal(retry.length, 1);
+    retry[0].click();
+    const asked = s.ops().filter((op) => op.op === "loadLanguage").map((op) => op.args);
+    assert.deepEqual(asked[asked.length - 1], { locale: known.locale, retry: true });
+    buttons(s.panel(), "Open Log")[0].click();
+    assert.ok(s.posted.some((msg) => JSON.stringify(msg).includes("LOG1")));
+    // A read refused before it started: the refusal's own sentence (what to do) follows, Try Again stays.
+    const busy = "Another run is under way on this screen. Stop it or wait for it to end.";
+    s.show({ ...m, truncated: true, rows: cut, rowsLocale: known.locale, rowsCut: null, focus,
+      rowsFailed: { locale: known.locale, name: "German", logRef: null, reason: busy } });
+    assert.ok(s.panel().textContent.includes(`The German texts could not be listed. ${busy}`));
+    assert.equal(buttons(s.panel(), "Try Again").length, 1);
+    assert.equal(buttons(s.panel(), "Open Log").length, 0);
+    // The wait ended with the failure: rows of a later state do not flip the known filter by themselves.
+    s.show({ ...m, truncated: true, rowsLocale: known.locale, rowsCut: false, focus });
+    openGroups(s.panel());
+    assert.ok(!rowIds(s.panel()).includes(known.id));
+    // Another language shown: its line is not this one's failure.
+    s.show({ ...m, truncated: true, rows: cut, focus: { seq: 2, locale: "zz" }, rowsFailed: { locale: known.locale, name: "German", logRef: null } });
+    assert.ok(!s.panel().textContent.includes("could not be listed"));
+  });
+
   it("shows skeleton rows before the first check, then the grouped list worst first", () => {
     const s = screen();
     s.show({ status: "not_checked" });
@@ -459,10 +517,10 @@ describe("Problems screen: the Missing view", () => {
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "refresh" });
   });
 
-  it("the Missing chip shows the Missing view alone, never \"No problems match\" above it", () => {
+  it("the Not translated yet chip shows the Missing view alone, never \"No problems match\" above it", () => {
     const s = screen();
     s.show(model());
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Missing"))[0].click();
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Not translated yet"))[0].click();
     assert.ok(!shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
     assert.ok(!s.panel().textContent.includes("No problems match") || !shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
     assert.ok(shown(s.panel().findAll((el) => el.classList.contains("pr-missing"))[0]));
@@ -489,7 +547,7 @@ describe("Problems screen: the Missing view", () => {
     const one = opened[0];
     assert.ok(one.textContent.includes(first.key) && one.textContent.includes(first.english));
     assert.equal(buttons(one, "Edit").length, 1);
-    assert.ok(!one.textContent.includes("Missing"));
+    assert.ok(!one.textContent.includes("Not translated yet"));
     buttons(missingLine(s.panel(), locale), "Show 50 More")[0].click();
     assert.equal(missingRows(missingLine(s.panel(), locale)).filter(shown).length, 100);
     // Edit opens the inline field in that row.

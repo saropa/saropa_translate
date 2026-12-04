@@ -165,6 +165,16 @@ class RemoveCliTests(CliCase):
         self.assertIn('-  "unusedKey": "Never shown",', out)
         self.assertEqual(self.snapshot(), self.before)
 
+    def test_preview_json_names_each_file_language(self):
+        """--preview --json: the change as data, each file with its language, so a screen marks only those."""
+        code, out, _ = self.remove("unusedKey", extra=["--preview", "--json"])
+        self.assertEqual(code, 0)
+        doc = json.loads(out)
+        self.assertEqual(doc["keys"], ["unusedKey"])
+        self.assertTrue(doc["files"])
+        self.assertTrue(all(f["path"] and f["locale"] for f in doc["files"]))
+        self.assertEqual(self.snapshot(), self.before)
+
     def test_piped_input_refused(self):
         """A "yes" on piped stdin is not a confirmation."""
         code, _, err = self.remove("unusedKey", stdin=Stdin("yes\n", False))

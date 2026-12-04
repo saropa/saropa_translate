@@ -506,5 +506,19 @@ class FixAllManifestTests(_Base):
         self.assertEqual([i["status"] for i in line("--preview")["items"]], ["skipped"])
 
 
+class FixedRulesPinTests(unittest.TestCase):
+    """The rules the tool fixes itself, pinned for the screens' write declaration."""
+
+    def test_only_the_three_known_rules_are_fixed(self):
+        """The Issues tab declares no translation file for a fix (extension screens/tabs/issues.ts).
+
+        These fixes write ignore files, requirements.txt and the "pt" label in source or config
+        files; none writes a target language's translation file. A new fixable rule must say which
+        translation files it writes there before this list grows.
+        """
+        self.assertEqual(set(setting_fixes.CHOICES),
+                         {setting_fixes.TMP_IGNORED, setting_fixes.UNDECLARED, setting_fixes.PT_VARIANT})
+
+
 if __name__ == "__main__":
     unittest.main()
