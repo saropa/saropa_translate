@@ -23,8 +23,11 @@ export const TRANSLATION_FILES: readonly string[] = [
   "package.nls*.json",
   "l10n.yaml",
   ".saropa-translate/**",
-  // Saropa Lints' envelope (WS26): its hardcoded strings show beside the check's own problems.
-  ".saropa/diagnostics/lints.json",
+  // Fix: Saropa Lints' envelope (.saropa/diagnostics/lints.json) is no longer a trigger. Lints rewrites
+  // it on every settled VS Code diagnostics change, with a new time stamp each write, so on a project
+  // with Lints installed it changed during nearly every 7-minute project check; each change queued one
+  // more run and the sidebar spinners never stopped. runProject still reads the file on every run, so
+  // its hardcoded strings appear at the next check that runs for any other reason.
 ];
 
 /** The states project-check.v1 names; anything else is not this contract. */
@@ -87,7 +90,8 @@ function readOrNull(file: string): string | null {
 /**
  * The check itself, plus the texts Saropa Lints found written in code (WS26 design 5), read from its
  * envelope in the project. The field is the extension's own, beside the contract's; a missing or
- * unreadable lints.json leaves it empty.
+ * unreadable lints.json leaves it empty. lints.json is read here on each run rather than watched (see
+ * TRANSLATION_FILES), so a Lints rewrite never starts a check by itself.
  */
 export async function runProject(ctx: CheckContext, read: (file: string) => string | null = readOrNull): Promise<ProjectCheck> {
   // needsFolder keeps the scheduler from calling this without a project; the guard is for direct callers.

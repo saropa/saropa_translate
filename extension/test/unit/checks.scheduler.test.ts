@@ -10,9 +10,10 @@ import { describe, it } from "node:test";
 import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
-import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, runCheckChild } from "../../src/checks/scheduler";
+import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
-import { globToRegExp, isIgnored, relativeTo } from "../../src/checks/watch";
+import { globToRegExp, isIgnored, matchesAny, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 
 const FOLDER = path.resolve("proj");
@@ -159,6 +160,52 @@ describe("check scheduler (contract C-C)", () => {
     await flush();
     assert.equal(project.runs, 2);
     assert.ok(!s.isRunning("project"));
+  });
+
+  // Regression: a sibling's envelope rewritten during every long check queued the next check, so the
+  // sidebar spinners never stopped. Such a change now marks the result stale and runs nothing more.
+  it("a .saropa/ change during a run marks the kind stale instead of queueing a rerun", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb", ".saropa/diagnostics/*.json"] });
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.request("project", "start");
+    await flush();
+    timers.advance(1000);
+    s.watch.changed(path.join(FOLDER, ".saropa", "diagnostics", "lints.json"));
+    timers.advance(2000);
+    await flush();
+    project.resolve();
+    await flush();
+    assert.equal(project.runs, 1, "no run queued by the suite file");
+    assert.ok(!s.isRunning("project"));
+    // The change came after the run started, so the result may not hold it: the next open reruns.
+    assert.ok(s.isStale("project"));
+  });
+
+  it("a project file changed during a run still queues one more run", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb", ".saropa/diagnostics/*.json"] });
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.request("project", "start");
+    await flush();
+    // A suite file and a translation file in one batch: the translation file wins.
+    s.watch.changed(path.join(FOLDER, ".saropa", "diagnostics", "lints.json"));
+    s.watch.changed(path.join(FOLDER, "lib", "app_de.arb"));
+    timers.advance(2000);
+    await flush();
+    project.resolve();
+    await flush();
+    assert.equal(project.runs, 2);
+  });
+
+  it("the project check does not watch Saropa Lints' envelope, nor this tool's own", () => {
+    for (const file of [".saropa/diagnostics/lints.json", ".saropa/diagnostics/translate.json"]) {
+      assert.ok(!matchesAny(file, TRANSLATION_FILES), file);
+    }
+    assert.ok(isSuiteFile(".SAROPA/diagnostics/lints.json"));
+    assert.ok(!isSuiteFile(".saropa-translate/config.yaml"));
   });
 
   it("nothing runs before the prerequisite check passed; waiting kinds run when it does", async () => {
