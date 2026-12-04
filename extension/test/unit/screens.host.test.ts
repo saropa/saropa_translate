@@ -74,7 +74,8 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
 }
 
 /** A full host over fakes. */
-function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[]; log?: (line: string) => void } = {}) {
+function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[]; log?: (line: string) => void;
+  outdated?: () => { running: string; installed: string } | null } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const panels = new FakePanels();
@@ -109,7 +110,7 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
     options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
     openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
-    newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined),
+    newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined), outdated: opts.outdated,
     controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
   });
   return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
@@ -119,6 +120,34 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
 function of<T extends ToScreen["type"]>(posted: ToScreen[], type: T): Extract<ToScreen, { type: T }>[] {
   return posted.filter((m) => m.type === type) as Extract<ToScreen, { type: T }>[];
 }
+
+describe("out-of-date window (R-P16)", () => {
+  it("the frame carries the sentence with Reload Window, and only while it holds", () => {
+    let old: { running: string; installed: string } | null = null;
+    const r = rig({ outdated: () => old });
+    assert.equal(r.host.frame("audit").outdated, undefined);
+    old = { running: "0.4.2", installed: "0.4.3" };
+    assert.deepEqual(r.host.frame("audit").outdated, { text: "This window runs Saropa Translate 0.4.2; 0.4.3 is installed.",
+      fix: { label: "Reload Window", command: "workbench.action.reloadWindow" } });
+    // The screen may run that command, with no arguments.
+    assert.deepEqual(parseFromScreen({ type: "command", command: "workbench.action.reloadWindow" }),
+      { type: "command", command: "workbench.action.reloadWindow", args: [] });
+  });
+
+  it("a repair write never starts, and the outcome names the fix", async () => {
+    const r = rig({ outdated: () => ({ running: "0.4.2", installed: "0.4.3" }) });
+    r.host.open("problems");
+    const panel = r.panels.of("audit");
+    await panel.send({ type: "ready" });
+    await panel.send({ type: "op", tab: "problems", op: "write", args: null });
+    const confirm = (of(panel.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await panel.send({ type: "confirm", tab: "problems", confirmId: confirm.id });
+    await flush();
+    assert.equal(r.spawn.calls.length, 0, "nothing ran");
+    assert.equal(r.outcomes[0].reason, "disabled");
+    assert.match(r.outcomes[0].summary, /Nothing was written\. Press Reload Window/);
+  });
+});
 
 describe("protocol (contract C-B)", () => {
   it("accepts the listed messages and refuses malformed ones", () => {

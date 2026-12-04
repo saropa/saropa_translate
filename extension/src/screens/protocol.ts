@@ -165,6 +165,12 @@ export interface Frame {
    * opens the failure log. Without a fix the line offers Try Again. Absent or null when nothing failed.
    */
   failed?: null | { name: string; at: string; help?: string; fix?: RunFix; log?: RunFix };
+  /**
+   * Additive: this window runs an older Saropa Translate than the installed one (outdated.ts). The header
+   * draws the sentence with its fix (Reload Window), and repair writes are refused until then. Absent when
+   * the window is current.
+   */
+  outdated?: { text: string; fix: RunFix };
   run: RunState | null;
   /**
    * Additive: the screen's paused translation run (phase "paused"), drawn as its own bar with Resume and
@@ -277,6 +283,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "workbench.action.openSettings",
   "saropaTranslate.openScreen",
   "saropaTranslate.refreshScreen",
+  // The fix of an out-of-date window (outdated.ts RELOAD_COMMAND): it restarts the window, writes nothing.
+  "workbench.action.reloadWindow",
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

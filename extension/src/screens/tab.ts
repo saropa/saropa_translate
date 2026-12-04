@@ -6,6 +6,7 @@
  *
  * No vscode import: controllers are tested without VS Code.
  */
+import { OutdatedWindow } from "../outdated";
 import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
@@ -80,6 +81,12 @@ export interface TabContext {
   option(key: string): boolean;
   /** The newest result of a check kind, or null. */
   check<T = unknown>(kind: CheckKind): CheckResult<T> | null;
+  /**
+   * Set while this window runs an older Saropa Translate than the installed one (outdated.ts): a tab then
+   * disables its repair write controls with that reason (the host refuses the run anyway). Optional so test
+   * contexts and older hosts may leave it out; null when the window is current.
+   */
+  outdated?(): OutdatedWindow | null;
   /** Ask for a check to run again (after a write the controller knows changed its data). */
   requestCheck(kind: CheckKind, reason: string): void;
   /**

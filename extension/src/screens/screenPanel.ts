@@ -21,6 +21,7 @@ import { checkActivity, checkName, leadingCheck } from "../activity";
 import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
+import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite } from "../outdated";
 import { Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
@@ -62,6 +63,12 @@ export interface ScreenHostDeps {
   /** Developer functions shown (C-F setup.developerFunctions, or the open folder is the tool). */
   dev(): boolean;
   translation: boolean;
+  /**
+   * Whether this window runs an older version than the installed one (extension.ts: outdated.ts). `fresh`
+   * reads the extensions folder again (before a write); otherwise the last answer is given. Absent in tests
+   * and older hosts: the window then counts as current.
+   */
+  outdated?(fresh: boolean): OutdatedWindow | null;
   /** The C-F gear options by key. */
   options(): Record<string, boolean>;
   /** The user's language-to-country choices for flags (setting saropaTranslate.flags). */
@@ -645,6 +652,14 @@ export class ScreenHost {
     }
   }
 
+  /** The installed version changed under this window: every open screen takes its header and tab again. */
+  outdatedChanged(): void {
+    for (const screen of this.screens.values()) {
+      this.sendFrame(screen.section);
+      this.sendTab(screen.active);
+    }
+  }
+
   // ---- sending ---------------------------------------------------------------------
 
   private title(section: SectionId): string {
@@ -674,8 +689,19 @@ export class ScreenHost {
       paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: SECTION_TABS[section].map((id) => this.tabCount(id)),
     };
+    const old = this.deps.outdated?.(false);
+    // Added only while it holds, so the frame of a current window stays exactly as before.
+    if (old) {
+      frame.outdated = { text: this.outdatedText(old), fix: { label: this.deps.t("Reload Window"), command: RELOAD_COMMAND } };
+    }
     // Fixture mode lays its own frame over the live one, for screenshots of any state.
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
+  }
+
+  /** The one sentence for an out-of-date window; the header and a refused repair say the same. */
+  private outdatedText(old: OutdatedWindow): string {
+    return this.deps.t("This window runs Saropa Translate {old}; {new} is installed.",
+      { old: old.running, new: old.installed });
   }
 
   /**
@@ -1013,9 +1039,20 @@ export class ScreenHost {
       translation: this.deps.translation,
       option: (key) => !!options[key],
       check: (kind) => this.deps.scheduler.get(kind),
+      outdated: () => this.deps.outdated?.(false) ?? null,
       requestCheck: (kind, reason) => this.deps.scheduler.request(kind, reason),
       // The host fills in tab and click; a controller cannot claim a click it did not get.
       run: async ({ repeat, keepOffer, ...request }) => {
+        // An old window's repair rules can write wrong texts (R-P16), so its repair writes never start. Read
+        // fresh: the update may have landed since the last look. Every tab's button comes through here.
+        const old = isRepairWrite(request.script, request.args) ? this.deps.outdated?.(true) : null;
+        if (old) {
+          // The header carries the Reload Window button; the refused card says so and names it.
+          this.sendFrame(sectionOf(tab));
+          return { ok: false, code: null, reason: "disabled", json: null, log: null,
+            summary: this.deps.t("{reason} Nothing was written. Press Reload Window at the top, then fix again.",
+              { reason: this.outdatedText(old) }) };
+        }
         const at = request.anchor ?? anchor ?? undefined;
         const source = this.repeatSource(tab, repeat, redeemed, started === 0, at);
         started += 1;

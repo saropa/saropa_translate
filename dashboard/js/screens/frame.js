@@ -58,6 +58,9 @@
     let freshWords = null;
     let freshWordsNode = null;
     const project = el("span", { class: "screen-project" });
+    // The out-of-date window warning (frame.outdated) with its fix; filled only while it holds.
+    const outdatedBox = el("div", { class: "screen-outdated", role: "alert", hidden: true });
+    let outdatedShape = "";
     const refresh = kit.iconButton("refresh", t("kit.header.refresh"), function () {
       // The icon turns at once (the click is seen) and stops when the next frame says the check began or ended.
       refreshing = true;
@@ -78,7 +81,7 @@
     ]);
     const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings]);
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
-    const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), tablist]);
+    const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, tablist]);
 
     // ------------------------------------------------------------ run bar
     const runIcon = el("span", { class: "run-icon" });
@@ -403,6 +406,24 @@
       }
     }
 
+    /**
+     * This window runs an older version than the installed one: the sentence with its blue Reload Window
+     * button (style guide 7.11). Rebuilt only when it changes, so a progress tick does not repeat the alert.
+     */
+    function paintOutdated(f) {
+      const old = f && f.outdated ? f.outdated : null;
+      const shape = old ? JSON.stringify(old) : "";
+      if (shape === outdatedShape) { return; }
+      outdatedShape = shape;
+      outdatedBox.hidden = !old;
+      outdatedBox.replaceChildren();
+      if (!old) { return; }
+      outdatedBox.appendChild(kit.icon("warning", { tone: "warn" }));
+      outdatedBox.appendChild(el("span", { class: "screen-outdated-text", text: old.text }));
+      outdatedBox.appendChild(kit.button({ label: old.fix.label, icon: "refresh", kind: "action",
+        onClick: function () { if (o.onFix) { o.onFix(old.fix); } } }));
+    }
+
     /** The project's folder name, with the full folder as its tooltip; "No folder open" when none. */
     function paintProject(f) {
       const p = f && f.project;
@@ -716,6 +737,7 @@
       current = f || null;
       paintProject(current);
       paintFreshness(current);
+      paintOutdated(current);
       ((current && current.tabs) || []).forEach(function (c) {
         if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level); }
       });
