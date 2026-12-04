@@ -233,6 +233,8 @@ class CatalogTests(unittest.TestCase):
             "models.status.": ("measured", "vendor_only", "not_tested"),
             "metric.": (*report.quality.RATE_METRICS, *report.quality.COUNT_METRICS, "median_s_per_string"),
             "keyscan.kind.": report.c5_views.KEY_SCAN_KINDS, "keyscan.kind_name.": report.c5_views.KEY_SCAN_KINDS,
+            # The R-P12 lists of the Findings page, named by t("other.list." + name).
+            "other.list.": report.c5_views.OTHER_LISTS,
             "settings.result.": ("applied", "unchanged", "invalid", "refused", "change_set", "failed"),
             "pc.section.": __import__("hub.pc_profile.schema", fromlist=["SECTIONS"]).SECTIONS,
             "setting.": ("glossary", "do_not_translate", "schedule", "limits", "storage", "locales",

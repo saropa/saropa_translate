@@ -289,6 +289,64 @@
     return Array.from(new Set((meta.projects || []).concat(rows))).sort();
   }
 
+  // Columns each list of the "Also on the Problems screen" part shows; the same as hub.report.text_out
+  // OTHER_COLUMNS, so the HTML, Markdown and CSV reports list the same fields.
+  const OTHER_COLUMNS = {
+    more_warnings: ["project", "locale", "resource", "key", "kind", "found_by", "english", "value", "detail"],
+    missing_texts: ["project", "locale", "resource", "key", "english"],
+    unused_texts: ["project", "resource", "key"],
+    not_in_catalog: ["project", "resource", "key", "detail"]
+  };
+
+  /**
+   * One list the Problems screen counts beyond the findings (R-P12): its rows as a table, or "None.", then a
+   * neutral line for each project whose check did not record the list, so "not recorded" never reads as none.
+   */
+  function otherList(name, rows, gaps, projects) {
+    const columns = OTHER_COLUMNS[name].map(function (key) { return { key: key, label: t("col." + key) }; });
+    let body = null;
+    if (rows.length) {
+      body = ui.table(columns, rows.map(function (r) {
+        const row = Object.assign({}, r);
+        // Texts are shown verbatim, in their own element so long text wraps inside the cell.
+        row.english = el("span", { class: "text-value", text: r.english });
+        row.value = el("span", { class: "text-value", text: r.value });
+        return row;
+      }), t("other.list." + name));
+    } else if (gaps.length < projects) {
+      // "None." only when a shown project recorded the list; when none did, the lines below say so.
+      body = ui.message("ok", t("none.other"));
+    }
+    const notes = gaps.map(function (gap) { return ui.message("empty", t("other.not_listed", { project: gap.project })); });
+    return ui.section(t("other.list." + name), el("div", null, (body ? [body] : []).concat(notes)));
+  }
+
+  /**
+   * The "Also on the Problems screen" part of the Findings page for the chosen project and language.
+   * Fix (R-P12): the report listed only the validator findings, so it held fewer warnings than the Problems
+   * screen and never said so. Rows without a language (unused texts) stay under any language filter.
+   */
+  function otherPart(other, chosen) {
+    // An older bundle has no "other" view; nothing can be listed or named then.
+    if (!other) {
+      return null;
+    }
+    const sections = other.lists.map(function (name) {
+      const rows = other.rows.filter(function (r) {
+        return r.list === name && (!chosen.project || r.project === chosen.project)
+          && (!chosen.locale || !r.locale || r.locale === chosen.locale);
+      });
+      const gaps = other.not_listed.filter(function (g) {
+        return g.list === name && (!chosen.project || g.project === chosen.project);
+      });
+      // How many projects are shown: one when a project is chosen, else all of them.
+      const shown = chosen.project ? 1 : other.projects.length;
+      return otherList(name, rows, gaps, shown);
+    });
+    return ui.section(t("section.other"), el("div", null,
+      [el("p", { class: "muted", text: t("other.intro") })].concat(sections)));
+  }
+
   /** Findings page: the full list with filters by project, locale, severity and check. */
   function findings(layer, params, meta) {
     return layer.view("findings").then(function (view) {
@@ -301,6 +359,8 @@
       const chosen = { project: currentProject(names), locale: "", severity: "", check_id: "" };
       const holder = el("div");
       const count = el("p", { class: "muted", role: "status" });
+      // The other problems follow the project and language filters (severity and check are findings-only).
+      const otherHolder = el("div");
 
       /** Re-render the table for the current filters. */
       function redraw() {
@@ -309,6 +369,8 @@
         });
         count.textContent = t("findings.count", { count: rows.length, all: view.findings.length });
         holder.replaceChildren(rows.length ? findingsTable(rows, true) : ui.message("ok", t("none.findings")));
+        const other = otherPart(view.other, chosen);
+        otherHolder.replaceChildren.apply(otherHolder, other ? [other] : []);
       }
 
       const filters = el("div", { class: "filters" }, Object.keys(chosen).map(function (k) {
@@ -323,7 +385,7 @@
       const tiles = parts.tiles([["hard", "bad"], ["soft", "warn"]].map(function (pair) {
         return countTile(pair[0], view.findings.filter(function (r) { return r.severity === pair[0]; }).length, pair[1]);
       }));
-      return el("div", null, page.concat([tiles, filters, count, holder]));
+      return el("div", null, page.concat([tiles, filters, count, holder, otherHolder]));
     });
   }
 

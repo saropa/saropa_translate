@@ -72,3 +72,40 @@ No configuration check findings.
 | web_two | web/i18n/de.json | nav.home | de | residue.qmark | hard | Home \| Start | Start ⁇ </script><b>x</b>\nzwei | '⁇': English 0, value 1 |
 
 4 finding(s).
+
+## Also on the Problems screen
+
+Problems the checks found that are not in the list above. The Problems screen in Saropa Translate counts them too.
+
+### Warnings from the older checks
+
+Not listed for app_one: the check this report was made from did not record them. See the Problems screen in Saropa Translate.
+
+Not listed for web_two: the check this report was made from did not record them. See the Problems screen in Saropa Translate.
+
+### Texts not translated yet
+
+Not listed for app_one: the check this report was made from did not record them. See the Problems screen in Saropa Translate.
+
+Not listed for web_two: the check this report was made from did not record them. See the Problems screen in Saropa Translate.
+
+### Texts the code does not use
+
+| Project | Resource | Key |
+|---|---|---|
+| web_two | web/i18n/en.json | nav.legacy |
+| web_two | web/i18n/en.json | nav.old |
+
+2 row(s).
+
+Not listed for app_one: the check this report was made from did not record them. See the Problems screen in Saropa Translate.
+
+### Texts the code uses that the English file lacks
+
+| Project | Resource | Key | Detail |
+|---|---|---|---|
+| web_two |  | nav.about | web/index.html:12 |
+
+1 row(s).
+
+Not listed for app_one: the check this report was made from did not record them. See the Problems screen in Saropa Translate.

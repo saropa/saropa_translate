@@ -65,5 +65,16 @@
   "report.cli.opt.profile": "A PC profile (profile.json, C14) for the PC profile page.",
   "report.cli.opt.setup": "The output of setup check --json for the setup page.",
   "report.cli.opt.jobs": "A jobs.v1 status file for the jobs page.",
-  "report.cli.progress.build": "Building the report"
+  "report.cli.progress.build": "Building the report",
+  "report.page.other": "Also on the Problems screen",
+  "report.md.other_intro": "Problems the checks found that are not in the list above. The Problems screen in Saropa Translate counts them too.",
+  "report.md.other_count": "{count} row(s).",
+  "report.other.more_warnings": "Warnings from the older checks",
+  "report.other.missing_texts": "Texts not translated yet",
+  "report.other.unused_texts": "Texts the code does not use",
+  "report.other.not_in_catalog": "Texts the code uses that the English file lacks",
+  "report.other.not_listed": "Not listed for {project}: the check this report was made from did not record them. See the Problems screen in Saropa Translate.",
+  "report.none.other": "None.",
+  "report.col.kind": "Kind",
+  "report.col.found_by": "Found by"
 }

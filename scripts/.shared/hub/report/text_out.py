@@ -7,7 +7,12 @@ when given) and the findings list. Headings and column names come from the
 
 CSV (machine formats, English column ids, never translated):
 ``report_locales.csv`` has one row per project and locale,
-``report_findings.csv`` one row per finding (plan 10.2).
+``report_findings.csv`` one row per finding (plan 10.2),
+``report_other_problems.csv`` one row per problem the Problems screen
+counts beyond the findings (R-P12).
+
+Markdown ends with the same other problems, so no format has fewer
+problems than the Problems screen without naming what it lacks.
 
 Every number comes from ``c5_views`` and ``numbers``, the same values the
 HTML pages show.
@@ -27,6 +32,16 @@ from . import c5_views, levels
 LOCALE_COLUMNS = ("project", "locale", "total", "present", "missing", "identical_allowed", "hard", "soft",
                   "flagged", "clean", "clean_pct", "is_clean")
 FINDING_COLUMNS = ("project", *c5.FINDING_FIELDS)
+# Columns of the other-problems CSV (R-P12): the shared row fields, then whether the audit recorded the list.
+OTHER_CSV_COLUMNS = (*c5_views.OTHER_FIELDS, "listed")
+# Columns each other-problems list shows in Markdown (catalog keys report.col.<id>); a list shows only
+# the fields it has, so no table is half empty.
+OTHER_COLUMNS = {
+    c5_views.MORE_WARNINGS: ("project", "locale", "resource", "key", "kind", "found_by", "english", "value", "detail"),
+    c5_views.MISSING_TEXTS: ("project", "locale", "resource", "key", "english"),
+    c5_views.UNUSED_TEXTS: ("project", "resource", "key"),
+    c5_views.NOT_IN_CATALOG: ("project", "resource", "key", "detail"),
+}
 # Columns of the Markdown locale tables (catalog keys report.col.<id>).
 _TABLE_COLUMNS = ("total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed")
 
@@ -127,6 +142,32 @@ def _findings(rows: list[dict]) -> list[str]:
     return [*out, *_table(head, body), "", t("report.md.finding_count", count=len(rows)), ""]
 
 
+def _other(view: Mapping) -> list[str]:
+    """The lists the Problems screen counts beyond the findings, each named when the audit lacks it (R-P12).
+
+    Fix: the Markdown report showed only the validator findings, so it held
+    fewer warnings than the Problems screen and never said so. Each list is
+    now a table, "None." when empty, and a sentence per project whose audit
+    does not record it, so nothing is left out without being named.
+    """
+    out = [f"## {t('report.page.other')}", "", t("report.md.other_intro"), ""]
+    for name in view["lists"]:
+        out += [f"### {t('report.other.' + name)}", ""]
+        rows = [r for r in view["rows"] if r["list"] == name]
+        gaps = [g for g in view["not_listed"] if g["list"] == name]
+        columns = OTHER_COLUMNS[name]
+        if rows:
+            body = [[r[c] for c in columns] for r in rows]
+            out += [*_table([t(f"report.col.{c}") for c in columns], body), "",
+                    t("report.md.other_count", count=len(rows)), ""]
+        elif len(gaps) < len(view["projects"]):
+            # "None." only when some project recorded the list; when none did, the sentences below say so.
+            out += [t("report.none.other"), ""]
+        # One sentence per project that did not record this list: "not recorded" is never "none".
+        out += [line for gap in gaps for line in (t("report.other.not_listed", project=gap["project"]), "")]
+    return out
+
+
 def markdown(doc: Mapping | None, *, levels_doc: Mapping | None = None, error: str | None = None) -> str:
     """The whole Markdown report for a checked C5 document, or its error state when *doc* is None."""
     out = [f"# {t('report.title')}", ""]
@@ -144,6 +185,7 @@ def markdown(doc: Mapping | None, *, levels_doc: Mapping | None = None, error: s
     for name in sorted(p["name"] for p in doc["projects"]):
         out += _project(c5_views.project_view(doc, name), levels_doc, columns)
     out += _findings(c5_views.all_findings(doc))
+    out += _other(c5_views.other_problems(doc))
     return "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -173,3 +215,18 @@ def locales_csv(doc: Mapping) -> str:
 def findings_csv(doc: Mapping) -> str:
     """One row per finding."""
     return _csv(FINDING_COLUMNS, c5_views.all_findings(doc))
+
+
+def other_csv(doc: Mapping) -> str:
+    """One row per problem the Problems screen counts beyond the findings (R-P12).
+
+    A list the audit does not record for a project is one row with
+    ``listed`` false and only ``project`` and ``list`` filled, so a script
+    reading the file can tell "not recorded" from "none" (a CSV has no room
+    for a sentence).
+    """
+    view = c5_views.other_problems(doc)
+    rows = [{**r, "listed": True} for r in view["rows"]]
+    blank = {name: "" for name in OTHER_CSV_COLUMNS}
+    rows += [{**blank, "project": gap["project"], "list": gap["list"], "listed": False} for gap in view["not_listed"]]
+    return _csv(OTHER_CSV_COLUMNS, rows)

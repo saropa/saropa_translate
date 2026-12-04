@@ -328,28 +328,24 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     # The count stays exact; only the listed keys are cut.
     doc["extra_keys"] = {"count": len(extra), "items": extra[:ROW_LIMIT]}
     doc["release"] = _release(rows, unused_count)
-    doc["report_left_out"] = report_left_out(catalogs)
+    doc["report_left_out"] = report_left_out()
     # Without --incremental nothing was reused, by definition.
     doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}
     return rows, unused_count
 
 
-def report_left_out(catalogs: Catalogs) -> list[dict]:
+def report_left_out() -> list[dict]:
     """``report_left_out``: what Reports > Export Report does not show, by kind, with the texts counted.
 
-    The report pages list only the validator findings of the audit file, so
-    a warning that only the old checks found (``verify_locales``, the garbage
-    scan, short labels) is a warning on the Problems screen and nowhere in the
-    report. The count is of those texts, the unit of the Warnings chip, so the
-    screen can say how far the report and the chip differ and why
-    (R-P12). Empty when the report leaves nothing out.
+    Fix (R-P12, work item 27 finished): the report pages listed only the
+    validator findings, so this named the warning texts only the old checks
+    found. Every report format now lists the audit block's ``old_findings``,
+    ``missing_texts`` and key scan lists (``hub.report.c5_views.other_problems``),
+    so a report made from this check leaves nothing out and the list is
+    empty. The field stays in the contract so the Reports screen can still
+    name a gap if a future kind is not reported.
     """
-    left = 0
-    for pair in catalogs.pairs:
-        r = pair.result
-        # A text with any validator finding is shown in the report already; English left in place is not a warning.
-        left += len({f["key"] for f in r["old_findings"]} - {f["key"] for f in r["findings"]} - set(r["fallback"]))
-    return [{"kind": "old_check_warnings", "texts": left}] if left else []
+    return []
 
 
 def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:

@@ -26,6 +26,8 @@ export const HEAD_BYTES = 2048;
 /** The files `translate.py report` writes (hub/report/render.py FILES). Other files are not ours to list. */
 const REPORT_TYPES: Readonly<Record<string, ReportFile["type"]>> = {
   "report.html": "web", "report_locales.csv": "table", "report_findings.csv": "table", "report.md": "doc", "report.json": "data",
+  // What the Problems screen counts beyond the findings (R-P12), written with the other two CSV files.
+  "report_other_problems.csv": "table",
 };
 /** The log name of logFile.writeLog and of the Python tool. */
 const LOG_NAME = /_saropa_translate\.log$/;

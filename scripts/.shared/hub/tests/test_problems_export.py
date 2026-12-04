@@ -274,10 +274,27 @@ class ReportMatchesScreenTests(unittest.TestCase):
                "validator_version": "1", "projects": [block]}
         self.assertEqual(c5.check(doc), [])
 
-    def test_left_out_names_the_old_only_warnings(self):
-        """A report shows validator findings only, so the old-check-only text is named as left out."""
-        self.assertEqual(document.report_left_out(self.judged()), [{"kind": "old_check_warnings", "texts": 1}])
+    def test_every_report_format_carries_what_the_chips_count(self):
+        """Work item 27 finished: the report files list the old-check-only warning and the missing text,
+        so the check names nothing as left out (the screen counts 2 warning texts: "a" and "b")."""
         self.assertEqual(document.text_counts(self.judged())[kinds.WARNING], 2)
+        self.assertEqual(document.report_left_out(), [])
+        doc = {"schema": "audit.v1", "generated_at": "2026-12-04T10:00:00Z", "hub_version": "x",
+               "validator_version": "1", "projects": [document.c5_block("my_app", self.judged(), ["de"])]}
+        # Imported here: only this test renders reports.
+        from hub import l10n, report
+        l10n.configure(locale="en")
+        markdown = report.text_out.markdown(doc)
+        other = report.text_out.other_csv(doc)
+        bundle = report.bundle.build(doc)["views"]["findings"]["other"]
+        # "a" is a validator finding (in the findings list); "b" only the old checks found; "gone" is missing.
+        for text in (markdown, other):
+            self.assertIn("garbage_scan", text)
+            self.assertIn("gone", text)
+        self.assertEqual(bundle["counts"]["more_warnings"], 1)
+        self.assertEqual(bundle["counts"]["missing_texts"], 1)
+        # No key scan in this block: the unused lists are named as not recorded, never shown as none.
+        self.assertEqual([g["list"] for g in bundle["not_listed"]], ["unused_texts", "not_in_catalog"])
 
     def test_check_document_has_the_field(self):
         """Every check document carries report_left_out, empty when nothing is left out."""

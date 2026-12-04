@@ -4,8 +4,10 @@
 returns the files written, in a fixed order:
 
 * ``md``: ``report.md``
-* ``csv``: ``report_locales.csv`` (one row per project and locale) and
-  ``report_findings.csv`` (one row per finding)
+* ``csv``: ``report_locales.csv`` (one row per project and locale),
+  ``report_findings.csv`` (one row per finding) and
+  ``report_other_problems.csv`` (what the Problems screen counts beyond the
+  findings, R-P12)
 * ``json``: ``report.json`` (the ``report-data.v1`` bundle)
 * ``html``: ``report.html`` (the dashboard page with the bundle inlined)
 
@@ -28,8 +30,8 @@ from . import html_out, text_out
 
 FORMATS = ("html", "md", "csv", "json")
 Format = Literal["html", "md", "csv", "json"]
-FILES = {"md": ("report.md",), "csv": ("report_locales.csv", "report_findings.csv"), "json": ("report.json",),
-         "html": ("report.html",)}
+FILES = {"md": ("report.md",), "csv": ("report_locales.csv", "report_findings.csv", "report_other_problems.csv"),
+         "json": ("report.json",), "html": ("report.html",)}
 
 
 class RenderError(ValueError):
@@ -74,7 +76,8 @@ def render(audit: Mapping | None, fmt: Format, out: Path, *, extras: _bundle.Ext
     if fmt == "md":
         texts = [text_out.markdown(audit, levels_doc=more.levels, error=audit_error)]
     elif fmt == "csv":
-        texts = [text_out.locales_csv(audit), text_out.findings_csv(audit)]
+        # The third file carries what the Problems screen counts beyond the findings (R-P12).
+        texts = [text_out.locales_csv(audit), text_out.findings_csv(audit), text_out.other_csv(audit)]
     else:
         data = _bundle.build(audit, mode=mode, extras=more, audit_error=audit_error)
         if fmt == "json":
