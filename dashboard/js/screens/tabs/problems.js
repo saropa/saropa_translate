@@ -35,7 +35,11 @@
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
   // Translate Again is a button: with Edit it is one of the two fixes of a held text, so neither hides in a menu.
   // Write by Hand sits next to Edit on a held row with a kept answer: the same field, started from that answer.
-  const ROW_BUTTONS = ["fix", "edit", "handEdit", "fine", "allowDiff", "removeUnused", "retry"];
+  // A suggestion flagged for review (plan 4.7a R-P14) shows Accept, Edit and Reject in place of Fix: it is read on
+  // its row and written only from its own Accept, never with a fix by rule.
+  const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "fine", "allowDiff", "removeUnused", "retry"];
+  // The reason key the extension gives a row whose suggestion was turned down (problemsModel.ts REJECTED).
+  const REJECTED = "rejected";
   // How long the "problem is gone" line stays: it asks for nothing, so it clears itself.
   const FOCUS_NOTE_MS = 6000;
   // Kind of an uncertain text from the unused scan (problemsModel.ts MAYBE_USED): never offered for removal.
@@ -80,7 +84,9 @@
     let state = null;
     let holder = null;
     // Per-tab view choices; groupBy and showKnown are remembered across reloads (ctx.ui).
-    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind" };
+    // fix: null, or "none" (broken texts without a safe fix, from the "Show N Without a Fix" link, plan 4.7a R-P15)
+    // or "check" (plural suggestions to read, flagged for review, R-P14).
+    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", fix: null };
     let selection = [];
     let lastFocusSeq = 0;
     // A cause asked for from Overview ({locale, kind, severity}) whose known problems may arrive later, or null.
@@ -127,6 +133,9 @@
       if (view.locale && row.locale !== view.locale && row.severity !== "unused") { return false; }
       if (view.kind && row.kind !== view.kind) { return false; }
       if (!view.showKnown && row.known) { return false; }
+      // The fix filters: broken texts with no safe fix, or the suggestions that wait for a person's check.
+      if (view.fix === "none" && !(row.severity === "broken" && !row.repair)) { return false; }
+      if (view.fix === "check" && !needsCheck(row)) { return false; }
       if (view.search) {
         const q = view.search.toLowerCase();
         const hay = [row.key, row.english, row.value || ""].join("\n").toLowerCase();
@@ -137,7 +146,27 @@
 
     /** True when any filter is in force (counts then come from the rows shown, not the check). */
     function filtered() {
-      return Boolean(view.severity || view.locale || view.kind || view.search);
+      return Boolean(view.severity || view.locale || view.kind || view.search || view.fix);
+    }
+
+    /** True for a row whose suggested fix a person must read first (a plural suggestion, R-P14). */
+    function needsCheck(row) {
+      return Boolean(row.repair && row.repair.needsReview);
+    }
+
+    /** True for a row whose fix needs no checking: Fix by rule writes it at once (R-P11). */
+    function byRule(row) {
+      return Boolean(row.repair && !row.repair.needsReview);
+    }
+
+    /**
+     * How many texts some rows are: one text in one language file and language counts once, even with two problems
+     * (two rows). Button labels say "Texts", so they count texts, not rows (plan 4.7b: numbers in their own unit).
+     */
+    function textCount(rows) {
+      const seen = {};
+      rows.forEach(function (r) { seen[[r.resource, r.key, r.locale].join("\u001f")] = true; });
+      return Object.keys(seen).length;
     }
 
     /** The rows shown now. */
@@ -252,6 +281,7 @@
       if (id === "severity") { view.severity = null; }
       if (id === "search") { view.search = ""; parts.search.value = ""; }
       if (id === "known") { view.showKnown = !view.showKnown; remember(); }
+      if (id === "fix") { view.fix = null; }
       draw();
     }
 
@@ -260,6 +290,7 @@
       view.severity = null;
       view.locale = null;
       view.kind = null;
+      view.fix = null;
       view.search = "";
       parts.search.value = "";
       draw();
@@ -292,6 +323,8 @@
       view.locale = focus.locale || null;
       view.kind = focus.kind || null;
       view.severity = focus.severity || null;
+      // A row asked for by name must not stay hidden behind a fix filter set earlier.
+      view.fix = null;
       view.search = "";
       parts.search.value = "";
       focusNote = null;
@@ -605,6 +638,8 @@
       if (view.locale) { items.push({ id: "locale", label: languageName(view.locale) }); }
       if (view.kind) { items.push({ id: "kind", label: t("problems.kind." + view.kind) }); }
       if (view.search) { items.push({ id: "search", label: t("problems.filter.search", { text: view.search }) }); }
+      // The fix filter set from the action bar's link or button, removable like every other filter.
+      if (view.fix) { items.push({ id: "fix", label: t(view.fix === "none" ? "problems.filter.no_fix" : "problems.filter.check") }); }
       if (state.known) {
         items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
       }
@@ -738,6 +773,25 @@
         count: count, action: action, rows: mine.map(toRow) };
     }
 
+    /**
+     * True when a row shows the button of an action. A suggestion to check (R-P14) swaps Fix for Accept and Reject:
+     * one click never writes a suggestion a person has not read, and the row's own Accept is that reading.
+     */
+    function rowOffers(row, action) {
+      if (action === "accept" || action === "reject") { return needsCheck(row); }
+      if (action === "fix") { return byRule(row) && row.actions.indexOf("fix") >= 0; }
+      return row.actions.indexOf(action) >= 0;
+    }
+
+    /**
+     * Why a row has no safe fix, in plain words: the repair tool's own sentence, else the screen's words for a
+     * suggestion turned down here, else a general line that still names the next step.
+     */
+    function whyText(row) {
+      if (row.skip.reasonKey === REJECTED) { return t("problems.why.rejected"); }
+      return row.skip.reason || t("problems.why.none");
+    }
+
     /** The row's name for its checkbox ("German: appTitleCount"). */
     function rowLabel(row) {
       return row.severity === "unused" ? row.key : t("problems.row.label", { language: languageName(row.locale), id: row.key });
@@ -856,6 +910,9 @@
     /** Run one row action (a button or a menu entry). */
     function rowAction(row, action) {
       if (action === "fix") { ctx.op("fix", { ids: [row.id] }); return; }
+      // Accept writes the suggestion the person just read; Reject sets it aside (nothing is written).
+      if (action === "accept") { ctx.op("accept", { ids: [row.id] }); return; }
+      if (action === "reject") { ctx.op("reject", { id: row.id }); return; }
       if (action === "remove") { ctx.op("remove", { ids: [row.id] }); return; }
       if (action === "removeUnused") { ctx.op("removeUnused", { ids: [row.id] }); return; }
       if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
@@ -936,8 +993,18 @@
         if (row.repair) {
           const fix = marked(row.repair.after, row.repair.highlight.after);
           fix.setAttribute("lang", row.locale);
-          lines.push(el("div", { class: "pr-line pr-fix" }, [el("span", { class: "pr-label", text: t("problems.row.fix") }), fix,
-            row.repair.needsReview ? el("span", { class: "pr-tag", text: t("problems.row.needs_review") }) : null]));
+          lines.push(el("div", { class: "pr-line pr-fix" }, [el("span", { class: "pr-label", text: t("problems.row.fix") }), fix]));
+          // Fix (owner feedback, plan 4.7b): the tag "Read before writing" gave no instruction and no action. A
+          // suggestion to check now says what to check, and its row offers Accept, Edit and Reject (R-P14).
+          if (needsCheck(row)) {
+            lines.push(el("p", { class: "pr-check-line", text: t("problems.row.check_plural") }));
+          }
+        }
+        // A broken row with no safe fix says why, with its next step as the row's buttons (Edit; Translate Again for
+        // a plural form that needs new words, D8). R-P15: the reason used to be a count in the action bar only.
+        if (row.skip) {
+          lines.push(el("div", { class: "pr-line pr-why" }, [el("span", { class: "pr-label", text: t("problems.row.why") }),
+            el("span", { class: "pr-text", text: whyText(row) })]));
         }
       } else if (row.dynamic) {
         // Fix: every row repeated the same instruction and a "Why" disclosure. The group header now says what to do
@@ -969,9 +1036,13 @@
       const named = function (action) {
         return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
       };
-      const buttons = ROW_BUTTONS.filter(function (a) { return row.actions.indexOf(a) >= 0; }).map(function (action) {
-        return mark(kit.button({ label: t("problems.button." + action), ariaLabel: named(action),
-          busyOnClick: action === "fix" || action === "removeUnused", onClick: function () { rowAction(row, action); } }), action);
+      const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); }).map(function (action) {
+        // Fix says what it is before the click (R-P11): by fixed rules, no new translation, a backup and Undo.
+        const fixTip = action === "fix" ? t("problems.button.fix_tip") : null;
+        return mark(kit.button({ label: t("problems.button." + action), title: fixTip,
+          ariaLabel: fixTip ? t("problems.button.aria", { action: fixTip, row: rowLabel(row) }) : named(action),
+          // Writes show their busy look at once; Reject only redraws the row.
+          busyOnClick: action === "fix" || action === "accept" || action === "removeUnused", onClick: function () { rowAction(row, action); } }), action);
       });
       // The first place of use is a link on the row; further places are in the menu.
       if (row.actions.indexOf("where") >= 0) {
@@ -1397,27 +1468,35 @@
         drawBulk(chosen);
         return;
       }
-      const fixable = shownRows().filter(function (r) { return r.repair; });
+      // Plan 4.7a R-P11 and R-P14: the primary writes only the fixes that need no checking; suggestions to check
+      // get their own button, and a fix by rule never carries one along.
+      const fixable = shownRows().filter(byRule);
+      const toCheck = shownRows().filter(needsCheck);
       const unused = shownRows().filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
       const items = [];
-      if (fixable.length) {
-        const broken = function (r) { return r.severity === "broken"; };
-        const fixedBroken = fixable.filter(broken).length;
-        // The button says "Broken" only when every text it fixes is a broken one.
-        const base = fixedBroken === fixable.length ? "problems.primary.fix_broken" : "problems.primary.fix";
-        items.push(kit.primary(tp(base, fixable.length), function () {
-          ctx.op("fix", { ids: fixable.map(function (r) { return r.id; }) });
-        // While rows are being written the button is off: the run bar above says why and offers Stop.
-        }, { icon: "wrench", disabled: Boolean((state.busy || []).length) }));
-        // Fix: "9 broken texts" over a button for 2 did not say what happens to the other 7. Unfiltered,
-        // the check's own count is used (less hidden known ones), since the list may be cut short.
-        const hiddenKnown = view.showKnown ? 0 : rows.filter(function (r) { return r.known && broken(r); }).length;
-        const total = !filtered() && state.totals ? state.totals.broken - hiddenKnown : shownRows().filter(broken).length;
-        const rest = total - fixedBroken;
-        // Button, "more" and "hidden" add up to the headline's number, so none of them is unexplained.
-        const words = [];
-        if (rest > 0) { words.push(tp("problems.primary.rest", rest)); }
-        words.forEach(function (text) { items.push(el("p", { class: "kit-muted pr-rest", text: text })); });
+      if (fixable.length || toCheck.length) {
+        if (fixable.length) {
+          // No confirm (6b): the line under the button says what Fix does, and its result line offers Undo.
+          items.push(kit.primary(tp("problems.primary.fix_rule", textCount(fixable)), function () {
+            ctx.op("fix", { ids: fixable.map(function (r) { return r.id; }) });
+          // While rows are being written the button is off: the run bar above says why and offers Stop.
+          }, { icon: "wrench", disabled: Boolean((state.busy || []).length) }));
+        } else if (view.fix !== "check") {
+          // Only suggestions to check are left: the next step is to read them, so the list shows just those.
+          items.push(kit.primary(tp("problems.primary.check_plurals", textCount(toCheck)), function () {
+            view.fix = "check";
+            draw();
+          }, { icon: "eye", busyOnClick: false }));
+        }
+        // What Fix is, before the click (R-P11): fixed rules, no new translation, a backup and Undo here.
+        if (fixable.length) { items.push(el("p", { class: "kit-muted pr-explain", text: t("problems.primary.explain") })); }
+        // R-P15: the texts without a safe fix used to be a count with no way to them. The link shows exactly those
+        // rows, each with its Why line and next step.
+        const noFix = shownRows().filter(function (r) { return r.severity === "broken" && !r.repair; }).length;
+        if (noFix > 0 && view.fix !== "none") {
+          items.push(kit.button({ label: tp("problems.primary.show_no_fix", noFix), kind: "link", busyOnClick: false,
+            onClick: function () { view.fix = "none"; draw(); } }));
+        }
       // Fix: with only unused texts left the headline asked attention but the bar said "No safe fixes here";
       // the Remove button now shows whenever every listed text is an unused one, not only under the Unused chip.
       } else if ((view.severity === "unused" || listRows().every(function (r) { return r.severity === "unused"; })) && unused.length) {
@@ -1441,11 +1520,15 @@
       const ids = function (list) { return list.map(function (r) { return r.id; }); };
       const has = function (action) { return chosen.filter(function (r) { return r.actions.indexOf(action) >= 0; }); };
       const specs = [];
-      const fix = has("fix");
+      // A fix by rule and an accepted suggestion are separate buttons (R-P14): the ticked suggestions are on screen
+      // with their before and after, so accepting the ticked ones is a reading, never a blind write.
+      const fix = has("fix").filter(byRule);
+      const accept = chosen.filter(needsCheck);
       const fine = has("fine");
       const remove = has("remove");
       const unused = has("removeUnused");
       if (fix.length) { specs.push([tp("problems.bulk.fix", fix.length), "wrench", function () { ctx.op("fix", { ids: ids(fix) }); }]); }
+      if (accept.length) { specs.push([tp("problems.bulk.accept", accept.length), "check", function () { ctx.op("accept", { ids: ids(accept) }); }]); }
       if (fine.length) { specs.push([tp("problems.bulk.fine", fine.length), "check", function () { ctx.op("fine", { ids: ids(fine), reason: FINE_REASONS[0] }); }]); }
       if (remove.length) { specs.push([tp("problems.bulk.remove", remove.length), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
       if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { ctx.op("removeUnused", { ids: ids(unused) }); }]); }

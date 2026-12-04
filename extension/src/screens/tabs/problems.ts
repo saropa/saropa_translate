@@ -6,7 +6,12 @@
  * its issue in the tool's issue record (`issues`, Audit > Issues), and turns each click into a run of
  * the tool:
  *
- *   Fix / Fix All          repair --apply --select FILE            (inline confirm, backup)
+ *   Fix / Fix by Rule      repair --apply --select FILE            (fixes that need no checking; no confirm: a backup
+ *                                                                    and Undo instead, plan 4.7a R-P11 and 6b)
+ *   Accept                 repair --apply --select FILE            (a plural suggestion the person read on its row)
+ *   Reject                 nothing runs                             (the suggestion is set aside; the row joins the
+ *                                                                    texts to write by hand)
+ *   Undo (after a Fix)     restore --run ID --apply                 (puts back only what that Fix wrote, R-P13)
  *   Edit                   set <value>                              (inline confirm, backup)
  *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
@@ -25,7 +30,8 @@
  *   Allow This Difference  projconf change --op add-parity-exception (reason required) | add-identical-allowed
  *                                                                   (inline bar in the row; settings UI plan 4.5)
  *   Add to Glossary        projconf change --op add-glossary        (inline bar with term and translation; O-S2)
- *   Translate Again        run <project> --locale L --key=K         (a held text once more; model run, inline confirm)
+ *   Translate Again        run <project> --locale L --key=K         (a held text, or a broken plural form that needs new
+ *                                                                    words (D8), once more; model run, inline confirm)
  *   Write by Hand          set <value>                              (Edit started from the held answer minus its
  *                                                                    fixed number; Edit's own Save and inline confirm)
  *
@@ -39,8 +45,9 @@
  * Every write into the project's files names it by its registered name and needs changes allowed
  * (hub.write.approval); the tab checks that first so a refused write never looks like a broken row.
  *
- * Rules kept: nothing is written before an inline confirm except the two undoable choices (It's
- * Fine and Keep in English, which change no translation); a model run gets the owner go-ahead only
+ * Rules kept: nothing is written before an inline confirm except the undoable choices (It's Fine and Keep in
+ * English, which change no translation, and Fix by rule and Accept, which keep a backup and offer Undo: owner
+ * ruling 6b, reversible actions run on their click); a model run gets the owner go-ahead only
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
@@ -65,13 +72,19 @@ import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
-  repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
+  repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
 } from "./problemsModel";
 import { issueOfRow } from "./issuesModel";
+import { modelLabel } from "./reviewModel";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 const CONTROLS: ControlSpec[] = [
-  { fn: "repair.apply", label: "Fix All With a Safe Fix", gate: "write" },
+  // Plan 4.7a R-P11: the primary names what Fix is ("by Rule"); it writes only fixes that need no checking.
+  { fn: "repair.apply", label: "Fix Texts by Rule", gate: "write" },
+  // R-P14: a plural suggestion is written only from its own Accept, after the person read it on the row.
+  { fn: "repair.apply", label: "Accept", gate: "write" },
+  // R-P13: Undo on the Fix result line puts back exactly what that Fix wrote (restore of its run).
+  { fn: "restore", label: "Undo", gate: "write" },
   { fn: "set.value", label: "Edit", gate: "write" },
   { fn: "set.accept_finding", label: "It's Fine", gate: "write" },
   { fn: "set.unaccept_finding", label: "Undo", gate: "write" },
@@ -150,16 +163,25 @@ interface Memory {
   language: { locale: string; at: string; data: ProjectCheck | null; failed?: { log: string | null; reason?: string } } | null;
   /** The check time of the preview a successful plural fix came from: its count is out of date until a newer one. */
   pluralsDoneAt: string | null;
+  /**
+   * Repair ids of the plural suggestions the person turned down (Reject, plan 4.7a R-P14). Kept across checks: the
+   * same suggestion for the same text keeps its id, so it is not offered again; a new suggestion has a new id.
+   */
+  rejected: string[];
 }
 
 /** How the last undoable action is undone. */
 type Undo =
   | { kind: "fine"; rows: { row: RowView; check: string }[]; labels?: LabelItem[] }
-  | { kind: "keep"; op: "remove-english-only" | "remove-dnt"; value: string };
+  | { kind: "keep"; op: "remove-english-only" | "remove-dnt"; value: string }
+  /**
+   * A Fix run (R-P13): its run id (the backup folder's name), the rows it wrote (shown again at once when undone)
+   * and their languages (the only language rows the run bar marks as being written).
+   */
+  | { kind: "fix"; run: string; ids: string[]; locales: string[] };
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
 type Pending =
-  | { kind: "fix"; rows: RowView[] }
   | { kind: "edit"; row: RowView; value: string }
   | { kind: "remove"; rows: RowView[] }
   | { kind: "removeUnused"; rows: RowView[] }
@@ -189,6 +211,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.notes ??= {};
   m.language ??= null;
   m.pluralsDoneAt ??= null;
+  m.rejected ??= [];
   return m as Memory;
 }
 
@@ -441,8 +464,9 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   // A held text is also a missing (or broken) text of the project check. One text is one row: the held row says why
   // and carries both fixes, so the check's row of the same file, ID and language steps aside, like a written one.
   const heldTexts = new Set(held.map((r) => textOf(r)));
-  const checkRows = buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
-    .map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
+  // Turned-down suggestions leave their rows as texts to write by hand (R-P14); model runs decide Translate Again (D8).
+  const checkRows = withoutRejected(buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev, ctx.translation),
+    new Set(mem.rejected)).map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
   checkRows.filter((r) => heldTexts.has(textOf(r))).forEach((r) => gone.add(r.id));
   const all = [...checkRows, ...held];
   const rows = all.filter((r) => !gone.has(r.id));
@@ -638,18 +662,51 @@ async function loadLanguage(ctx: TabContext, locale: unknown, retry = false, aut
   ctx.refresh();
 }
 
-/** Fix: the selected rows that have a safe fix, behind one confirmation. */
-function askFix(ctx: TabContext, rows: RowView[]): void {
-  const fixable = rows.filter((r) => r.repair);
-  if (!fixable.length) {
-    setNotice(ctx, "warn", ctx.t("None of these texts has a safe fix. Edit them or mark them as fine."));
+/**
+ * Fix by rule: the chosen rows whose fix needs no checking, written at once (plan 4.7a R-P11, 6b). Fix used to ask
+ * "Write N fixes?" first and also wrote suggestions flagged for review; a fix by rule changes the text by fixed
+ * rules only, keeps a backup and offers Undo, so it runs on its click, and a flagged suggestion is never in it
+ * (R-P14: those are written only from their own Accept).
+ */
+async function fixByRule(ctx: TabContext, rows: RowView[]): Promise<void> {
+  const { byRule, review } = splitFixes(rows);
+  if (!byRule.length) {
+    // Only suggestions to check were chosen: the line names their fix, the Accept on each row.
+    setNotice(ctx, "warn", review.length
+      ? ctx.t("These suggestions need a check first. Read each one, then use Accept on its row.")
+      : ctx.t("None of these texts has a safe fix. Edit them or mark them as fine."));
     return;
   }
-  const n = fixable.length;
-  ask(ctx, n === 1
-    ? ctx.t("Write 1 fix to {languages}? A backup is kept.", { languages: languageList(ctx, fixable) })
-    : ctx.t("Write {count} fixes to {languages}? A backup is kept.", { count: n, languages: languageList(ctx, fixable) }),
-  n === 1 ? ctx.t("Write 1 Fix") : ctx.t("Write {count} Fixes", { count: n }), { kind: "fix", rows: fixable });
+  await doFix(ctx, byRule);
+}
+
+/**
+ * Accept: plural suggestions the person read on their rows (R-P14), written with a backup and Undo like a fix by
+ * rule. Only rows whose suggestion is flagged for review are taken; others have their own Fix.
+ */
+async function acceptSuggestions(ctx: TabContext, rows: RowView[]): Promise<void> {
+  const { review } = splitFixes(rows);
+  if (!review.length) {
+    // Nothing to accept (the row is gone, or its suggestion was turned down): a plain fact.
+    setNotice(ctx, "neutral", ctx.t("That text is no longer on the list."));
+    return;
+  }
+  await doFix(ctx, review);
+}
+
+/**
+ * Reject: the suggestion is set aside and nothing is written (R-P14). The row stays and says why it has no fix, with
+ * Edit beside it, so it joins the texts to write by hand. The row's own change is the visible outcome.
+ */
+function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
+  const mem = memoryOf(ctx);
+  // Only a flagged suggestion can be turned down; anything else is a stale click.
+  if (!row?.repair?.needsReview) {
+    setNotice(ctx, "neutral", ctx.t("That text is no longer on the list."));
+    return;
+  }
+  mem.rejected = [...new Set([...mem.rejected, row.repair.id])];
+  ctx.refresh();
 }
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
@@ -719,18 +776,24 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   if (written.length) {
     await shrinkKnown(ctx);
   }
-  reportFix(ctx, written.length, Object.keys(refused).length, outcome.json);
+  reportFix(ctx, rows.filter((r) => written.includes(r.id)), Object.keys(refused).length, outcome.json);
 }
 
 /**
  * Say what a fix run did, in the tab itself: the run bar only says finished or not, and a refused row
- * may be below the fold. The backup is named by its folder name, never by a full path.
+ * may be below the fold. The backup is named by its folder name, never by a full path. A run that wrote
+ * something and kept a backup offers Undo on the same line (R-P13), refused rows or not.
  */
-function reportFix(ctx: TabContext, written: number, refused: number, json: unknown): void {
+function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, json: unknown): void {
+  const written = writtenRows.length;
+  const backup = record(json).backup;
+  // The backup folder's name is the run id restore needs; without one nothing can be undone, so no Undo is offered.
+  const undo: Undo | null = written && typeof backup === "string" && backup
+    ? { kind: "fix", run: path.basename(backup), ids: writtenRows.map((r) => r.id), locales: localesOf(writtenRows) } : null;
   if (refused) {
     // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
     setNotice(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.",
-      { written, refused }));
+      { written, refused }), undo);
     return;
   }
   // A run that wrote nothing and refused nothing has no result to name; the redraw is enough.
@@ -738,10 +801,39 @@ function reportFix(ctx: TabContext, written: number, refused: number, json: unkn
     ctx.refresh();
     return;
   }
-  const backup = record(json).backup;
-  setNotice(ctx, "ok", typeof backup === "string" && backup
-    ? ctx.t("Fixes written: {count}. Backup: {name}", { count: written, name: path.basename(backup) })
-    : ctx.t("Fixes written: {count}.", { count: written }));
+  setNotice(ctx, "ok", undo
+    ? ctx.t("Fixes written: {count}. Backup: {name}", { count: written, name: undo.run })
+    : ctx.t("Fixes written: {count}.", { count: written }), undo);
+}
+
+/**
+ * Undo a Fix run (R-P13): restore puts back only the texts that run wrote, and leaves any text changed since then
+ * alone, so this is safe after later checks too. The undone rows show again at once (they were hidden as written);
+ * the next check, which the run service starts after the write, is the truth.
+ */
+async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), undo.run),
+    writesProject: true, writesLocales: undo.locales, log: "always" });
+  // Stopped: the run bar says so; what was not undone can still be undone from the same line.
+  if (outcome.reason === "cancel") {
+    setNotice(ctx, "neutral", ctx.t("The rest can still be undone."), undo);
+    return;
+  }
+  const result = restoreResult(outcome.json);
+  // No answer from the tool: its own line says why, and the Undo stays offered for another try.
+  if (!result) {
+    setNotice(ctx, "bad", refusal(ctx, outcome), undo);
+    return;
+  }
+  // The rows put back are problems again: they leave the hidden list at once.
+  mem.gone = mem.gone.filter((id) => !undo.ids.includes(id));
+  ctx.requestCheck("repairs", "fix undone");
+  // Texts changed since the Fix stay as they are now; the line says so and what to do with them.
+  setNotice(ctx, result.skipped ? "warn" : "ok", result.skipped
+    ? ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.",
+      { count: result.restored, skipped: result.skipped })
+    : ctx.t("Fixes undone: {count}.", { count: result.restored }));
 }
 
 /** One `set`-style write per row, in turn; each row leaves or turns red on its own. */
@@ -854,6 +946,21 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
   }
   ctx.refresh();
   return dismissedItems(outcome.json);
+}
+
+/**
+ * The model Translate Again would run for a row, by name and size: a held row names the model whose answer is held;
+ * any other row takes its language's model from the run plan (the "flutter" check). Null when neither is known, and
+ * the question then says "the model" rather than guessing one.
+ */
+function retryModel(ctx: TabContext, row: RowView): string | null {
+  if (row.model) {
+    return row.model;
+  }
+  const result = ctx.check<TranslateFacts>("flutter");
+  const data = result?.ok ? result.data : result?.lastGood?.data || null;
+  const tag = data?.languages?.find((l) => l.locale === row.locale)?.model || null;
+  return tag ? modelLabel(tag) : null;
 }
 
 /** The one check id of a row (from the project check; rows offer "fine" only with exactly one). */
@@ -1028,6 +1135,11 @@ async function doUndo(ctx: TabContext): Promise<void> {
   }
   mem.undo = null;
   mem.notice = null;
+  // A Fix run is undone by one restore of that run (R-P13).
+  if (undo.kind === "fix") {
+    await undoFix(ctx, undo);
+    return;
+  }
   // Every part is named first, so the summary after Stop lists the parts never reached (steps.ts).
   const names = undo.kind === "fine" ? rowItems(ctx, undo.rows.map(({ row }) => row)) : new Map<string, StepItem>();
   if (undo.kind === "fine") {
@@ -1088,9 +1200,6 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   switch (data.kind) {
-    case "fix":
-      await doFix(ctx, data.rows);
-      return;
     case "edit": {
       const written = await eachRow(ctx, [data.row], () => ctx.t("Writing the new text"),
         (row) => setValueArgs(projectArg(ctx), row, data.value), "always");
@@ -1209,7 +1318,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (writeBlocked(ctx)) {
         return;
       }
-      askFix(ctx, rowsOf(ctx, args));
+      // No confirm (R-P11, 6b): the screen says what Fix does before the click, and the result line offers Undo.
+      await fixByRule(ctx, rowsOf(ctx, args));
+      return;
+    case "accept":
+      // The same write gate as Fix: Accept writes the suggestion into the project's files.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      await acceptSuggestions(ctx, rowsOf(ctx, args));
+      return;
+    case "reject":
+      // Nothing is written, so no approval is needed.
+      rejectSuggestion(ctx, rowOf(ctx, args));
       return;
     case "edit": {
       if (writeBlocked(ctx)) {
@@ -1385,14 +1506,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       const row = rowOf(ctx, args);
-      // Only a held row offers it, and only with model runs allowed (the row then shows Edit alone).
+      // Only a held row or a plural form that needs new words offers it, and only with model runs allowed.
       if (!row || !row.actions.includes("retry")) {
         // Nothing to fix (the row is gone or never offered it): neutral info, not a warning.
         setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
-      ask(ctx, t("Send {id} in {language} to the model once more? Files in this project change. A backup is kept.",
-        { id: row.key, language: languageList(ctx, [row]) }), t("Translate Again"), { kind: "retry", row });
+      // D8: the question names the language and the model that will run, so the click is an informed go-ahead.
+      const model = retryModel(ctx, row);
+      ask(ctx, model
+        ? t("Send {id} in {language} to {model} once more? Files in this project change. A backup is kept.",
+          { id: row.key, language: languageList(ctx, [row]), model })
+        : t("Send {id} in {language} to the model once more? Files in this project change. A backup is kept.",
+          { id: row.key, language: languageList(ctx, [row]) }), t("Translate Again"), { kind: "retry", row });
       return;
     }
     case "openIssue": {
@@ -1489,6 +1615,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
     switch (op) {
       case "fix":
+      case "accept":
+      case "reject":
       case "edit":
       case "fine":
       case "keepText":

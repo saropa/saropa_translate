@@ -67,6 +67,9 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Each status is marked once: a plain icon and word with no pill outline, no colored names or titles, and tab counts in VS Code's plain badge (the headline carries the level).
 - The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow stays on Setup > Settings > This project as a gray button.
 - The fix button beside a warning (Allow Changes, a failure's fix) is blue.
+- Problems: the primary is now "Fix {n} Texts by Rule" and runs on its click with no question; a line under it says Fix edits by fixed rules, does not translate again and keeps a backup, and the result line offers Undo, which puts back exactly what that Fix wrote.
+- Problems: a plural suggestion is never written by Fix; its row says "Check that each plural form has the right word for its numbers." with Accept, Edit and Reject (the "Read before writing" tag is gone), and Reject leaves the text for a hand edit.
+- Problems: a broken text with no safe fix says why on its row, with Edit and, for a plural form that needs new words, a gray Translate Again whose question names the language and model; "Show {n} Without a Fix" filters to those texts.
 - The screen header's "Open Warnings" button is now "Expand All" and opens every closed section of the tab.
 - The sidebar follows the job: Setup, then Translate (Translate, Review), then Check (Overview, Problems, Issues, Reports); "Run" is renamed Translate and "Audit" is renamed Check, on the sidebar and the screen titles alike.
 - Benchmark is now Setup > Compare Models, an optional step between Engines and Settings, and its results offer "Use {model} as Default" for the best passing model on this PC (the same change as on Engines).

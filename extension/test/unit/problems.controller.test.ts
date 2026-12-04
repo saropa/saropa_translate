@@ -308,24 +308,23 @@ function r0Refs(ref: string): boolean {
 }
 
 describe("Problems actions", () => {
-  it("Fix asks first, then writes the selected fixes with a selection file and drops the written rows", async () => {
+  // Plan 4.7a R-P11, R-P14: Fix asked "Write N fixes?" and also wrote the plural suggestion flagged for review. It
+  // now runs on its click (backup and Undo instead of a confirm) and writes only the fixes that need no checking.
+  it("Fix by rule runs at once, writes only the fixes that need no checking and drops the written rows", async () => {
     const sel = captureSelect();
     try {
       const r = rig({ outcome: () => ({ json: fixture("repair-apply.partial.json"), ok: false, code: 1 }) });
       const fixable = r.state().rows.filter((x) => x.repair).map((x) => x.id);
       await controller.handle("fix", { ids: fixable }, r.ctx);
-      assert.equal(r.runs.length, 0, "nothing runs before the confirm click");
-      assert.equal(r.confirms[0].text, "Write 2 fixes to German? A backup is kept.");
-      assert.equal(r.confirms[0].action, "Write 2 Fixes");
-      await r.click();
-      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-cf02e30e93e799a2", "r-1eedd2bae29ffd39"]);
+      assert.equal(r.confirms.length, 0, "no confirm before a fix by rule");
+      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-cf02e30e93e799a2"], "the flagged plural suggestion is not written");
       assert.deepEqual(sel.removed, ["SELECT.json"]);
       const run = r.runs[0];
       assert.deepEqual(run.args, ["repair", "--apply", "--select", "SELECT.json", "--json", "--", "my_app"]);
       assert.equal(run.writesProject, true);
       assert.equal(run.ownerGo, undefined, "a fix runs no model");
       const s = r.state();
-      // Written: gone at once. Not written: stays, with its spinner ended. The busy list empties.
+      // Written: gone at once. The suggestion to check stays. The busy list empties.
       assert.ok(!s.rows.some((x) => x.id === "p-d68b22b2b420118f"));
       assert.ok(s.rows.some((x) => x.id === "p-7690cf30b2fb2895"));
       assert.deepEqual(s.busy, []);
@@ -333,9 +332,101 @@ describe("Problems actions", () => {
       assert.equal(group.count, 2);
       // The known list is shrunk after a write when the project keeps one.
       assert.deepEqual(r.runs[1].args.slice(0, 2), ["catalog_check", "--shrink-baseline"]);
+      // R-P13: the result line offers Undo even with refused rows, since one text was written with a backup.
+      assert.equal(s.notice!.undo, true);
     } finally {
       sel.restore();
     }
+  });
+
+  it("Fix on only suggestions to check writes nothing and names Accept as the way", async () => {
+    const r = rig();
+    await controller.handle("fix", { ids: ["p-7690cf30b2fb2895"] }, r.ctx);
+    assert.equal(r.runs.length + r.confirms.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.match(r.state().notice!.text, /use Accept on its row/);
+  });
+
+  // R-P14: a plural suggestion is written only from its own Accept; Reject writes nothing and moves the text to
+  // the ones written by hand, saying why on the row.
+  it("Accept writes the read suggestion; Reject sets it aside and the row says why with Edit", async () => {
+    const sel = captureSelect();
+    try {
+      const r = rig({ outcome: () => ({ json: { schema: "repair-apply.v1", written: ["r-1eedd2bae29ffd39"], refused: [], backup: "B\\repair-x" } }) });
+      await controller.handle("accept", { ids: ["p-7690cf30b2fb2895", "p-d68b22b2b420118f"] }, r.ctx);
+      assert.equal(r.confirms.length, 0);
+      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-1eedd2bae29ffd39"], "only the flagged suggestion is accepted");
+      assert.ok(!r.state().rows.some((x) => x.id === "p-7690cf30b2fb2895"));
+      assert.equal(r.state().notice!.undo, true);
+      // A second check brings the suggestion back; Reject turns it down without a run.
+      r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
+      const runs = r.runs.length;
+      await controller.handle("reject", { id: "p-7690cf30b2fb2895" }, r.ctx);
+      assert.equal(r.runs.length, runs, "Reject runs nothing");
+      const row = r.state().rows.find((x) => x.id === "p-7690cf30b2fb2895")!;
+      assert.equal(row.repair, null);
+      assert.deepEqual(row.skip, { reasonKey: "rejected", reason: null });
+      assert.ok(!row.actions.includes("fix") && row.actions.includes("edit"));
+    } finally {
+      sel.restore();
+    }
+  });
+
+  // R-P13: Undo on the Fix result line restores exactly that run, and the rows show again at once.
+  it("Undo after a Fix restores that run and says how many texts came back", async () => {
+    const sel = captureSelect();
+    try {
+      let undoing = false;
+      const r = rig({ outcome: () => (undoing
+        ? { json: { schema: "restore.v1", project: "my_app", restored: 1, skipped: 0 } }
+        : { json: fixture("repair-apply.ok.json") }) });
+      await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
+      assert.match(r.state().notice!.text, /Backup: repair-20261129T140311Z-1a2b3c4d/);
+      assert.ok(!r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"));
+      undoing = true;
+      await controller.handle("undo", {}, r.ctx);
+      const run = r.runs[r.runs.length - 1];
+      assert.deepEqual(run.args, ["restore", "my_app", "--run=repair-20261129T140311Z-1a2b3c4d", "--apply", "--reason",
+        "Fix undone on the Problems screen", "--json"]);
+      assert.deepEqual(run.writesLocales, ["de"]);
+      assert.equal(r.state().notice!.text, "Fixes undone: 1.");
+      assert.ok(r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"), "the undone row is a problem again");
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("Undo of a Fix whose texts changed since names them and what to do", async () => {
+    const sel = captureSelect();
+    try {
+      let undoing = false;
+      const r = rig({ outcome: () => (undoing
+        ? { ok: false, code: 1, json: { schema: "restore.v1", project: "my_app", restored: 0, skipped: 1 } }
+        : { json: fixture("repair-apply.ok.json") }) });
+      await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
+      undoing = true;
+      await controller.handle("undo", {}, r.ctx);
+      assert.equal(r.state().notice!.tone, "warn");
+      assert.match(r.state().notice!.text, /Not undone: 1, changed since the fix\. Edit those texts by hand\./);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  // D8: a plural form that needs new words offers a gray Translate Again; its question names language and model.
+  it("a broken plural form that needs new words offers Translate Again, asking with the language and model", async () => {
+    const skipped = [{ problem_id: "p-07a8a3536d3d47fe", reason_key: "repair.skip.plural_needs_words", reason: "Needs words." }];
+    const flutter = passed("flutter", { project: "my_app", languages: [{ locale: "de", missing: 0, changed: 0, broken: 1,
+      model: "qwen3.5:9b", preview: [] }], planError: null, regional: null, regionalError: null, flutter: true, manifest: null,
+      manifestError: null } as unknown);
+    const r = rig({ checks: { repairs: passed("repairs", repairsData({ skipped })), flutter } });
+    const row = r.state().rows.find((x) => x.id === "p-07a8a3536d3d47fe")!;
+    assert.deepEqual(row.actions.slice(0, 2), ["edit", "retry"]);
+    await controller.handle("retry", { id: row.id }, r.ctx);
+    assert.match(r.confirms[0].text, /^Send greetingName in German to Qwen .* once more\?/);
+    // Without model runs the row offers Edit alone.
+    const off = rig({ translation: false, checks: { repairs: passed("repairs", repairsData({ skipped })) } });
+    assert.ok(!off.state().rows.find((x) => x.id === "p-07a8a3536d3d47fe")!.actions.includes("retry"));
   });
 
   it("written rows come back only if a newer check still has them", async () => {
@@ -343,7 +434,6 @@ describe("Problems actions", () => {
     try {
       const r = rig({ outcome: () => ({ json: fixture("repair-apply.ok.json") }) });
       await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
-      await r.click();
       assert.ok(!r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"));
       r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
       assert.ok(r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"), "the newer check is the truth");

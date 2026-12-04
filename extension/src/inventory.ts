@@ -231,7 +231,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("import_overrides", "review"),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
   // texts go on as --key, --locale and --resource, so one text can be put back alone.
-  control("restore", "review", { flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
+  // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13).
+  control("restore", "review", { also: ["problems"], flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
     { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
 
   // ---- Setup > Compare Models (tab id benchmark) ----

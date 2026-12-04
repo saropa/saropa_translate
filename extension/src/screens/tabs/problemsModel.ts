@@ -71,6 +71,18 @@ export const ENGLISH_ONLY_DETAIL = "english_only";
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
   "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
 
+/**
+ * The repair tool's reason key for a plural form a copy cannot fill (every plural suggestion's sibling): the text
+ * needs new words, so its next steps are Edit and, with model runs allowed, Translate Again (owner decision D8).
+ */
+export const PLURAL_NEEDS_WORDS = "repair.skip.plural_needs_words";
+
+/**
+ * The reason key the tab gives a row whose suggested fix the person turned down (Reject): the row then has no fix
+ * and moves to "write by hand" (plan 4.7a R-P14). Not a repair tool key, so it never collides with one.
+ */
+export const REJECTED = "rejected";
+
 /** Kinds whose rows may be a word or text that should stay English (WOW 7). */
 const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
 
@@ -448,8 +460,12 @@ export function translationPlace(p: Problem, ref: RefMaker): { label: string; re
   return p.line ? { label: `${file}:${p.line}`, ref: ref(file, p.line) } : { label: file, ref: ref(file) };
 }
 
-/** The rows of a project check, with their fixes, in the check's own order (worst first). */
-export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref: RefMaker, dev: boolean): RowView[] {
+/**
+ * The rows of a project check, with their fixes, in the check's own order (worst first).
+ * `translation`: model runs are allowed, so a broken row whose plural form needs new words also offers Translate
+ * Again (D8); without it the row offers Edit alone, so it never shows a button that cannot run.
+ */
+export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref: RefMaker, dev: boolean, translation = false): RowView[] {
   const byProblem = new Map<string, Repair>();
   for (const r of repairs?.repairs || []) {
     byProblem.set(r.problem_id, r);
@@ -463,6 +479,12 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     const repair = byProblem.get(p.id) || null;
     // A row with a fix never carries a reason for having none.
     const skip = repair ? null : skipped.get(p.id) || null;
+    const actions = problemActions(p, repair, dev);
+    // D8: a plural form that needs new words can be sent to the model once more, as a gray next step beside Edit.
+    // Only with model runs allowed, and never twice (a held row has it already).
+    if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {
+      actions.splice(actions.indexOf("edit") + 1, 0, "retry");
+    }
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
@@ -475,7 +497,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       dynamic: false,
       words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
       allow: allowKindOf(p),
-      actions: problemActions(p, repair, dev),
+      actions,
       issue: null,
     };
   });
@@ -530,6 +552,20 @@ export function splitFixes<T extends Pick<RowView, "repair">>(rows: readonly T[]
     byRule: rows.filter((r) => r.repair && !r.repair.needsReview),
     review: rows.filter((r) => r.repair?.needsReview),
   };
+}
+
+/**
+ * The rows with the turned-down suggestions taken off (Reject, plan 4.7a R-P14): such a row keeps its text, loses
+ * its fix and its Fix action, and says why it has none (REJECTED), so it joins the texts to write by hand. Keyed by
+ * the repair id, so a newer check with a different suggestion for the same text offers that one again.
+ */
+export function withoutRejected(rows: readonly RowView[], rejected: ReadonlySet<string>): RowView[] {
+  // Nothing turned down: the rows as they are (no copies made on every redraw).
+  if (!rejected.size) {
+    return rows.slice();
+  }
+  return rows.map((r) => (r.repair && rejected.has(r.repair.id)
+    ? { ...r, repair: null, actions: r.actions.filter((a) => a !== "fix"), skip: { reasonKey: REJECTED, reason: null } } : r));
 }
 
 /** Example text IDs kept on a "maybe still used" summary row. */
@@ -837,6 +873,31 @@ export function repairApplyResult(json: unknown): { written: string[]; refused: 
     })
     : [];
   return { written, refused };
+}
+
+/** The history reason recorded with an Undo of a Fix (stored by the tool, never shown on a screen). */
+export const FIX_UNDO_REASON = "Fix undone on the Problems screen";
+
+/**
+ * `restore <project> --run=ID --apply --reason R --json` (restore.v1): Undo of one Fix run (plan 4.7a R-P13). The tool
+ * puts back only the texts that run wrote and leaves any text changed since then alone, so the Undo stays safe after
+ * a later check or edit. "=" keeps a run folder name that starts with "-" from reading as an option.
+ */
+export function fixUndoArgs(project: string, run: string): string[] {
+  return ["restore", project, `--run=${run}`, "--apply", "--reason", FIX_UNDO_REASON, "--json"];
+}
+
+/**
+ * The counts of a restore.v1 apply answer: texts put back and texts left because they changed since; null for
+ * anything else (the run then says why itself).
+ */
+export function restoreResult(json: unknown): { restored: number; skipped: number } | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  // Only an apply answer carries "restored"; a preview or another document does not.
+  if (doc?.schema !== "restore.v1" || typeof doc.restored !== "number") {
+    return null;
+  }
+  return { restored: doc.restored, skipped: Number(doc.skipped) || 0 };
 }
 
 // ---- project list values (settings UI plan 4.5) -------------------------------------------------
