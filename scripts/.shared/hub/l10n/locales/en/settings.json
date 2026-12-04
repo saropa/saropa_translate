@@ -42,7 +42,7 @@
   "settings.group.project_problems.label": "Accepted differences",
   "settings.group.project_problems.about": "Texts that may differ from the usual checks in this project. Each one is added from the problem it answers.",
   "settings.group.project_run.label": "How this project is translated",
-  "settings.group.project_run.about": "Choices for translation runs of this project. They are shown on the Translate screen, beside the run they change.",
+  "settings.group.project_run.about": "Choices for translation runs of this project.",
 
   "settings.row.a1.label": "Translation tool folder",
   "settings.row.a1.about": "The folder of the translation tool that VS Code runs. Empty uses the copy bundled with the extension. Changing it makes every screen use the other copy.",

@@ -28,7 +28,7 @@ import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsD
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
-import { helperClick } from "./helperClick";
+import { helperClick, helperView } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -103,9 +103,11 @@ const controls: ControlSpec[] = [
   // Same wording as Review's approval button, so the user meets one name for one action.
   { fn: "projects.approve", label: "Allow Changes", gate: "dev" },
   { fn: "projects.revoke", label: "Stop Allowing Changes", gate: "dev" },
-  // The same two commands for the open project only, in the "This project" section, for everyone.
+  // Allow Changes for the open project, in the "This project" section, for everyone: only as the fix of the
+  // assistant picks it blocks. Taking it back is the switch on Setup > Languages (UI plan 4.3, item 6b).
   { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
-  { fn: "projects.revoke", label: "Stop Allowing Changes (this project)", gate: "write" },
+  // Background and idle runs (UI plan 4.3 section 2): Start and Stop the background helper, for everyone.
+  { fn: "daemon.serve", label: "Start Background Helper", gate: "write" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -575,6 +577,9 @@ const BESPOKE: Record<string, string> = { B2: "languages", B6: "words", B14: "fo
  */
 const AUTOMATIC_GROUP = "automatic";
 const PAUSED_SETTING = VSCODE_PREFIX + "corruption.pauseAutomaticActions";
+
+/** Catalog rows this tab does not draw (see groupRows for why): B2, until plan 9.5 makes it work. */
+const HIDDEN_ROWS: readonly string[] = ["B2"];
 
 /** The group that lists only the PC environment variables that are set (plan 4.2 group 10). */
 const SET_ON_PC = "this_pc";
@@ -1120,8 +1125,11 @@ function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): Ro
   const rows = data.view.catalog?.rows || [];
   // The open project's own rows (C8-C11) are drawn in the "This project" section (projectView), not in
   // the app-wide group they share a catalog group with (owner ruling: Settings focuses on the open project).
+  // B2 (the languages for all projects) is not drawn (UI plan 4.3, item 6b): nothing reads it when translating,
+  // so a list here read as the project's languages, which live on Setup > Languages now. It comes back as
+  // "Default languages for new projects" once a new project is started from it (plan 9.5).
   const mine = orderUnderMaster(rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer)
-    && !projectAssistantRow(r)));
+    && !projectAssistantRow(r) && !HIDDEN_ROWS.includes(r.id)));
   if (group.id !== SET_ON_PC) {
     return mine.map((r) => rowView(ctx, data, rows, r));
   }
@@ -1160,10 +1168,8 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (group.id === AUTOMATIC_GROUP) {
     add("paused", "attention");
   }
-  // A group for every project needs at least one language to translate into.
-  if (group.id === "languages" && !list(value("B2")).length) {
-    add("no_language", "attention");
-  }
+  // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, but B2 is no longer drawn here and
+  // nothing reads it when translating, so the warning had no fix on screen and no effect; it is gone.
   // Background runs wait on owner ruling O3; the group still saves (plan 4.2 group 2).
   // Fix: this was a permanent yellow warning with nothing on the screen that clears it (the ruling is the
   // owner's, not a setting), so it is information only.
@@ -1176,13 +1182,8 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   if (group.id === "assistants" && value("B59") === "unattended") {
     add("unattended", "attention");
   }
-  const pc = shown(ctx.check<PcData>("pc"));
-  // A stopped helper is information on the group header: the one warning marker is the state badge inside
-  // the group, beside its Start Background Helper button (one warning level, its fix in the same card).
-  // The group is drawn for tool developers only, the same gate as the button and its helperStart op.
-  if (group.id === "helper" && pc?.helper && !pc.helper.running) {
-    info("helper_stopped");
-  }
+  // The helper's Start and Stop moved to the "Background and idle runs" card at the top of this tab (UI plan
+  // 4.3, item 6b), so the developer helper group no longer says the helper is stopped: the card does, once.
   // Fix (owner ruling): "checked_projects" takes no warning for projects that do not allow changes. Locking
   // a project, often not the one being worked on, is a valid state; the open project's own approval is
   // flagged in the "This project" section (projectView).
@@ -1210,6 +1211,8 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
 
 /** The one-click key of the open project's own approval button ("approval"; the developer list uses "approval:<name>"). */
 const OPEN_APPROVAL_KEY = approvalKey();
+/** The section id of the "Background and idle runs" card (UI plan 4.3 section 2); the screen uses the same id. */
+export const BACKGROUND_SECTION = "background";
 /** The section id of the open project's settings (the confirm bar of a C9-C11 cap opens there). */
 export const PROJECT_SECTION = "project";
 
@@ -1229,13 +1232,15 @@ export interface ProjectApprovalView {
   note: string | null;
 }
 
-/** The "This project" section: the open project's approval, languages and own assistant rows. */
+/**
+ * The "This project" section: only what assistants may do in the open project (UI plan 4.3, item 6b). The
+ * project's languages and its Allowed / Not allowed switch moved to Setup > Languages; `approval` stays only
+ * as the inline Allow Changes fix of the assistant picks it blocks (UI guide 7.11), never as a switch.
+ */
 export interface ProjectView {
   /** The open folder's name (the section title), or null with no folder open. */
   name: string | null;
   approval: ProjectApprovalView | null;
-  /** The project's languages as the tool read them from its files; null before the tool knows the project. */
-  languages: string[] | null;
   rows: RowView[];
   level: StatusLevel | null;
   reasons: string[];
@@ -1247,7 +1252,7 @@ export interface ProjectView {
  */
 export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
   if (!ctx.project) {
-    return { name: null, approval: null, languages: null, rows: [], level: null, reasons: [] };
+    return { name: null, approval: null, rows: [], level: null, reasons: [] };
   }
   const folder = ctx.project.folder;
   // The section is titled with the folder's own name (UI guide 2.4), not the tool's registry name.
@@ -1265,9 +1270,11 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
     const isProtected = listed.protected === true;
     // A successful click shows at once; the next settings check confirms it (approvalOverride).
     const allowed = approvalOverride(ctx, listed.name) ?? listed.migration_approved === true;
-    // A protected project gets no button: the tool would refuse Allow Changes every time.
-    const pending: Pending = { op: allowed ? "revoke" : "approve", name: listed.name, open: true };
-    const token = !isProtected && ctx.oneClick ? ctx.oneClick(OPEN_APPROVAL_KEY, pending) : null;
+    // A protected project gets no button: the tool would refuse Allow Changes every time. An allowed project
+    // gets none either (UI plan 4.3, item 6b): taking the approval back is the switch on Setup > Languages, so
+    // this section only carries Allow Changes as the fix of the assistant picks it blocks.
+    const pending: Pending = { op: "approve", name: listed.name, open: true };
+    const token = !isProtected && !allowed && ctx.oneClick ? ctx.oneClick(OPEN_APPROVAL_KEY, pending) : null;
     const extras = oneClickExtras(ctx, OPEN_APPROVAL_KEY);
     const refusal = memory.openApproval?.refusal || null;
     // A click whose token was out of date changed nothing; the line names what the button says now.
@@ -1277,8 +1284,8 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
   } else {
     approval = { known: false, protected: false, allowed: false, token: null, busy: false, refusal: null, note: null };
   }
-  // The project's languages, read by the tool from its translation files; changed on the Overview tab.
-  const languages = open.entry ? list(open.entry.settings?.locales).map(String) : null;
+  // The project's languages are no longer listed here: they are shown and changed on Setup > Languages
+  // (UI plan 4.3, item 6b: Settings has no language row).
   // The section's status: red for a refusal, yellow for a state whose fix is in this section.
   const reasons: string[] = [];
   let level: StatusLevel = "ok";
@@ -1301,7 +1308,7 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
   if (unattendedHere(ctx, data)) {
     add("unattended", "attention");
   }
-  return { name, approval, languages, rows: own, level, reasons };
+  return { name, approval, rows: own, level, reasons };
 }
 
 /**
@@ -1837,6 +1844,9 @@ function state(ctx: TabContext) {
         notes: setup.filter((i) => i.state === "ok" && i.neutral).map((i) => setupRow(i, ctx)),
       } : null,
     },
+    // "Background and idle runs" (UI plan 4.3 section 2): the helper's state with Start or Stop, for everyone,
+    // moved from the Translate card. Its own section, above the app-wide fold.
+    background: helperView(ctx),
     dev: developer(ctx),
   };
 }
@@ -2441,8 +2451,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (ctx.dev) {
       memory.notice = approvalStaleLine(ctx);
     }
-  } else if ((op === "helperStart" || op === "helperStop") && ctx.dev) {
-    // The fix for the "helper not running" warning: same click as the Translate tab (shared module).
+  } else if (op === "helperStart" || op === "helperStop") {
+    // The Background and idle runs card's buttons, for everyone since item 6b (it was a developer group): the
+    // same click as the Translate tab (shared module), which starts no model by itself.
     await helperClick(ctx, op === "helperStart");
     return;
   } else if (op === "release" && ctx.dev) {
@@ -2632,9 +2643,11 @@ export const controller: TabController = {
         return "speed";
       case "build":
       case "release":
+        return "section:dev";
       case "helperStart":
       case "helperStop":
-        return "section:dev";
+        // The Background and idle runs card holds both buttons, so their run bar and notice open there.
+        return "section:" + BACKGROUND_SECTION;
       case "approve":
       case "revoke":
         // The open project's own button runs in the "This project" section's approval slot.

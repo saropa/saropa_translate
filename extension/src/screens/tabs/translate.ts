@@ -22,7 +22,6 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
-import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
@@ -30,7 +29,7 @@ import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } fr
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
-import { helperClick } from "./helperClick";
+import { HelperView, helperClick, helperView } from "./helperClick";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -195,20 +194,10 @@ export interface TranslateState {
 }
 
 /**
- * The background helper as the Translate screen shows it. `running` is null while the status is unknown
- * (not checked yet), so the card never claims "stopped" it has not seen.
+ * The background helper as the Translate screen shows it: the shared view of helperClick.ts (UI plan item 6b
+ * moved the builder there, so Settings > Background and idle runs draws the same facts).
  */
-export interface HelperView {
-  /** False in a host with no starter (tests, older hosts): the card then shows the state and no button. */
-  canStart: boolean;
-  running: boolean | null;
-  /** True when this window started it, so Stop can end it; a helper started elsewhere has to be stopped there. */
-  ownedHere: boolean;
-  /** The click is being acted on: the buttons wait. */
-  busy: boolean;
-  /** Plain line about the last click that did not work; "" otherwise. */
-  notice: string;
-}
+export type { HelperView } from "./helperClick";
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
 interface Ended {
@@ -637,16 +626,6 @@ function regionalTicked(ctx: TabContext): string[] {
 function manifestPlace(ctx: TabContext): { folder: string | null; template: string | null } {
   return { folder: (ctx.memory.manifestFolder as string | undefined) || null,
     template: (ctx.memory.manifestTemplate as string | undefined) || null };
-}
-
-/** The helper card's data: the last status check, and whether this window started the helper. */
-function helperView(ctx: TabContext): HelperView {
-  const pc = dataOf(ctx.check<PcData>("pc"));
-  const owned = !!ctx.helper?.owned();
-  // The window's own child counts as running at once; the status check catches up a moment later.
-  const known = pc ? !!pc.helper?.running : null;
-  return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
-    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
 }
 
 /**

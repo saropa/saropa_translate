@@ -187,10 +187,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("manifest.dry_run", "translate"),
   // The list's "Choose the files by hand" part sends manifest --arb-dir and --template.
   control("manifest.write", "translate"),
-  // Start and Stop on the Translate screen's helper card; the click builds `daemon serve --no-browser` only.
-  // The owner go-ahead is never set by it. The gear option "run in the background when idle" stays
-  // "Not available yet": it is the separate O3 ruling (when the helper may start itself).
-  control("daemon.serve", "translate"),
+  // Start and Stop on the Translate screen's helper card and on Setup > Settings > Background and idle runs
+  // (UI plan 4.3, item 6b); the click builds `daemon serve --no-browser` only. The owner go-ahead is never set
+  // by it. The gear option "run in the background when idle" stays "Not available yet" (plan 9.2, item 17).
+  control("daemon.serve", "translate", { also: ["settings"] }),
 
   // ---- Run > Review ----
   auto("levels.list", "review"),
