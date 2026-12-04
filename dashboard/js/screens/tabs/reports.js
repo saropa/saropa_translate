@@ -21,8 +21,6 @@
   // Kinds that mean work still to do rather than damaged text: yellow, not red.
   const SOFT_KINDS = ["missing", "unused"];
   const FORMATS = ["html", "csv", "md", "json"];
-  // "stopped" is neutral: the owner stopped that run, so nothing is left to fix (style guide 7.11).
-  const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "neutral", check_failed: "problem" };
   const NOTE_LEVELS = { saved: "ok", opened: "ok", installed: "ok", removed: "ok", written: "ok",
     failed: "problem", open_failed: "problem", refused: "attention", gone: "neutral", part_failed: "attention", allowed: "ok" };
   // The optional report pages (extension reportsInclude.ts INCLUDES) and the release-check rules (GATE_OPTIONS).
@@ -83,23 +81,38 @@
     ]);
   }
 
+  /** True when one of the refusals has this ending ("protected", "not_approved", "no_readme"). */
+  function refusedFor(list, ending) {
+    return (list || []).some(function (r) { return r.reason_key.endsWith("." + ending); });
+  }
+
   /**
    * The refusals the tool reported, each in its own words. When approval is missing the fix is inline:
    * the same Allow Changes line Review uses, so the warning clears in the card that shows it.
    */
   function refusals(list, state, ctx) {
     if (!list || !list.length) { return null; }
-    const approve = list.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
+    // A protected folder can never be written, so nothing clears it: one neutral line, with no warning and
+    // no Check Again that could only repeat the same answer (style guide 7.11). The other reasons are moot.
+    if (refusedFor(list, "protected")) {
+      return el("div", { class: "reports-refused" }, list.filter(function (r) { return r.reason_key.endsWith(".protected"); })
+        .map(function (r) { return el("p", { class: "kit-muted", text: r.reason }); }));
+    }
+    const line = refusedFor(list, "not_approved") ? kit.approvalLine({ state: "needed", text: t("reports.write.approve"), primary: false,
+      switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+      onAllow: function () { ctx.op("approveProject"); } }) : null;
+    // Fix: with the approval line drawn, the tool's own "not approved" reason was a second warning for one
+    // fact. It stays only when no line can be drawn (already allowed, the refusal not yet read again).
+    const others = list.filter(function (r) { return !(line && r.reason_key.endsWith(".not_approved")); });
     return el("div", { class: "reports-refused" }, [
-      list.map(function (r) {
+      others.map(function (r) {
         return el("p", { class: "reports-note" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: r.reason })]);
       }),
-      approve ? [kit.approvalLine({ state: "needed", text: t("reports.write.approve"), primary: false,
-        switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
-        onAllow: function () { ctx.op("approveProject"); } }),
-      note(state.approvalNote, { allowed: state.approvalNote && state.approvalNote.text, failed: state.approvalNote && state.approvalNote.text }, ctx)]
-        // Any other refusal names its cause; the fix is to clear it and check again, right here.
-        : [el("p", { class: "kit-muted", text: t("reports.refused.fix") }), recheckButton(ctx)]
+      // Any other refusal names its cause; the fix is to clear it and check again, right here.
+      others.length ? [el("p", { class: "kit-muted", text: t(refusedFor(others, "no_readme") ? "reports.refused.no_readme_fix" : "reports.refused.fix") }),
+        recheckButton(ctx)] : null,
+      line ? [line, note(state.approvalNote, { allowed: state.approvalNote && state.approvalNote.text,
+        failed: state.approvalNote && state.approvalNote.text }, ctx)] : null
     ]);
   }
 
@@ -116,8 +129,12 @@
     if (r.state === "blocked") {
       // Damaged text is red; only missing or unused texts is yellow.
       const hard = r.blockers.some(function (b) { return SOFT_KINDS.indexOf(b.kind) < 0; });
-      return kit.headline({ tone: hard ? "bad" : "warn", title: t("reports.release.blocked"), checkedAt: r.checkedAt,
-        detail: [t("reports.release.blocked_detail")].concat(extra).join(" ") });
+      // Fix: the headline gave no number, and with no rows it still said "Fix the items below". The count
+      // leads (plan 5.7); with nothing listed the detail says how to get the list.
+      const count = sum(r.blockers, function () { return true; });
+      return kit.headline({ tone: hard ? "bad" : "warn", checkedAt: r.checkedAt,
+        title: r.blockers.length ? tp("reports.release.blocked", count) : t("reports.release.blocked_unlisted"),
+        detail: [t(r.blockers.length ? "reports.release.blocked_detail" : "reports.release.unlisted_detail")].concat(extra).join(" ") });
     }
     return kit.headline({ tone: "warn", title: t("reports.release." + r.state), detail: t("reports.release." + r.state + "_detail"),
       checkedAt: r.checkedAt });
@@ -128,10 +145,13 @@
     ctx.send({ type: "switchTab", tab: tab });
   }
 
-  /** What blocks a release, each row with its count and its status word. */
+  /**
+   * What blocks a release, each row with its count and its status word. It sits open directly under the
+   * headline: it used to be a closed fold under the include options while the headline said "below".
+   */
   function blockers(r) {
     if (r.state !== "blocked" || !r.blockers.length) { return null; }
-    const list = el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
+    return el("ul", { class: "reports-list", "aria-label": t("reports.blockers.title") }, r.blockers.map(function (b) {
       const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
       return kit.statusFrame(el("li", { class: "reports-row" }, [
         el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
@@ -140,10 +160,6 @@
         kit.status({ level: level }).node
       ]), level);
     }));
-    // The headline already says the release is blocked; the reasons open on request.
-    const hard = r.blockers.some(function (b) { return SOFT_KINDS.indexOf(b.kind) < 0; });
-    return kit.fold({ id: "reports.blockers", title: t("reports.blockers.title"), count: r.blockers.length,
-      level: hard ? "problem" : "attention", children: list }).node;
   }
 
   /** Release readiness: skeleton, failure with the last good answer, or the headline. */
@@ -154,8 +170,9 @@
     if (r.state === "failed") {
       // Only the last good headline sits here; its rows go below the actions (see update).
       const good = r.lastGood ? { at: r.lastGood.checkedAt, node: readinessHeadline(r.lastGood) } : null;
+      // The fix names the log only when one was written (it used to send the reader to a log that did not exist).
       return kit.failure(Object.assign(kit.causeProps(r, ctx, { line: r.error || t("reports.release.failed"),
-        fix: t("reports.release.failed_fix") }), { log: r.log, lastGood: good,
+        fix: t(r.logRef ? "reports.release.failed_fix" : "reports.release.failed_fix_no_log") }), { log: r.log, lastGood: good,
         onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null }));
     }
     return readinessHeadline(r);
@@ -177,8 +194,12 @@
     if (r.state === "failed") {
       return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
     }
-    if (r.state === "no_files" || r.state === "only_english") {
+    if (r.state === "no_files") {
       return make(t("reports.release.go_overview"), function () { goTo(ctx, "overview"); });
+    }
+    // Languages are chosen only on Setup > Languages; this sent the reader to Overview.
+    if (r.state === "only_english") {
+      return make(t("reports.release.choose_languages"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
     }
     // Blocked with no rows to open: the only honest fix is a new check, never a headline with no action.
     if (r.state === "blocked" && !r.blockers.length) {
@@ -199,15 +220,14 @@
   }
 
   /** The next step, the format pick list, Export Report, Open Report in Browser and the developer report. */
-  function exportRow(x, r, where, asking, ctx) {
+  function exportRow(x, r, where, ctx) {
     const select = el("select", { class: "reports-select", "aria-label": t("reports.export.format") }, FORMATS.map(function (f) {
       return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
     }));
     select.value = x.format;
     select.addEventListener("change", function () { ctx.op("format", { format: select.value }); });
-    // While a confirmation is open its action is the one primary button.
-    const step = asking ? null : nextStep(r, ctx);
-    const primary = !asking && !step && r.state === "ready";
+    const step = nextStep(r, ctx);
+    const primary = !step && r.state === "ready";
     const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: primary ? "primary" : "secondary",
       disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
     const words = function (n, place) {
@@ -231,11 +251,15 @@
       ]),
       // Export progress, failure and result appear under the buttons that started them.
       kit.runSlot("export"),
-      x.ready ? null : el("p", { class: "kit-muted", text: t("reports.export.after_check") }),
+      // A finished check with no translation files is not "after a finished check": it says its own reason.
+      x.ready ? null : el("p", { class: "kit-muted", text: t(r.state === "no_files" ? "reports.export.no_files" : "reports.export.after_check") }),
+      // After a failed check the report is written from the last good one; say so beside the button.
+      x.ready && r.state === "failed" ? el("p", { class: "kit-muted", text: t("reports.export.last_good") }) : null,
       x.note ? note(x.note, words(x.note, where), ctx) : null,
       // The all-projects report always goes to the tool's own folder.
       x.dev && x.allNote ? [note(x.allNote, words(x.allNote, "tool"), ctx),
-        x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "secondary", busyOnClick: false,
+        // Its own label: two "Open Report in Browser" buttons opened different reports.
+        x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.dev.browse"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
     ];
   }
@@ -248,14 +272,27 @@
     return el("label", { class: "reports-tick" }, [box, el("span", { text: label })]);
   }
 
+  /** A language tag as its name in the screen's language ("de" -> "German"); the tag when unknown. */
+  function languageName(code) {
+    try {
+      const lang = root.document.documentElement.getAttribute("lang") || "en";
+      return new Intl.DisplayNames([lang], { type: "language" }).of(String(code).replace("_", "-")) || code;
+    } catch (_err) {
+      // A tag Intl does not know is shown as written.
+      return code;
+    }
+  }
+
   /** The optional pages and the language of the report, inside their own closed part. */
   function includePart(x, ctx) {
     const select = el("select", { class: "reports-select", "aria-label": t("reports.include.language") }, [
       el("option", { value: "", text: t("reports.include.language.default") })
-    ].concat(x.pageLanguages.map(function (tag) { return el("option", { value: tag, text: tag }); })));
+      // Names, not raw codes (style guide 3.1); the value sent back stays the tag.
+    ].concat(x.pageLanguages.map(function (tag) { return el("option", { value: tag, text: languageName(tag) }); })));
     select.value = x.pageLanguage || "";
     select.addEventListener("change", function () { ctx.op("pageLanguage", { language: select.value }); });
-    return part("include", t("reports.include.title"), "ok", undefined, [
+    // Options carry no status: nothing here was checked, so no green (style guide 5.4).
+    return part("include", t("reports.include.title"), null, undefined, [
       el("p", { class: "kit-muted", text: t("reports.include.body") }),
       el("div", { class: "reports-ticks" }, INCLUDES.map(function (id) {
         return tick(t("reports.include." + id), Boolean(x.include[id]), function (on) { ctx.op("include", { part: id, on: on }); });
@@ -268,14 +305,17 @@
   function gatePart(state, ctx) {
     const g = state.gate;
     const title = t("reports.gate.title");
-    if (g.state === "loading") { return part("gate", title, "checking", undefined, kit.skeleton("list", 1)); }
+    const loading = g.state === "loading";
     const c = g.result && g.result.counts;
-    const level = g.state === "ok" ? "ok" : "attention";
-    return part("gate", title, level, t("reports.gate." + g.state), [
+    // "Not checked" is neutral gray, not a warning (style guide 5.4); only "would block" asks for attention.
+    const level = loading ? "checking" : g.state === "ok" ? "ok" : g.state === "blocked" ? "attention" : "neutral";
+    return part("gate", title, level, loading ? undefined : t("reports.gate." + g.state), [
       el("p", { class: "kit-muted", text: t("reports.gate.body") }),
+      // The ticks stay while a check runs, so a just-made tick is seen and only the verdict waits.
       el("div", { class: "reports-ticks" }, GATE_RULES.map(function (rule) {
         return tick(t("reports.gate." + rule[0]), Boolean(g.options[rule[1]]), function (on) { ctx.op("gate", { option: rule[0], on: on }); });
       })),
+      loading ? kit.skeleton("list", 1) : null,
       c && g.state === "blocked" ? el("p", { text: t("reports.gate.counts", { failing: kit.number(c.failing), missing: kit.number(c.missing),
         orphans: kit.number(c.orphans), repeated: kit.number(c.repeated) }) }) : null,
       g.state === "unknown" ? [el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }), recheckButton(ctx)] : null,
@@ -286,21 +326,24 @@
     ]);
   }
 
-  /** One past report or log: what it is, when, how it ended and one way to open it. */
+  /**
+   * One past report or log: what it is, when, how it ended and one way to open it. A history, not a state
+   * (plan 6): how an old run ended is a gray word, never a status, since nothing on this row clears it.
+   */
   function fileRow(f, ctx) {
-    const title = f.outcome === "check_failed" ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
-    const level = f.outcome ? OUTCOME_LEVELS[f.outcome] : null;
+    const failedCheck = f.outcome === "check_failed";
+    const title = failedCheck ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
     const web = f.type === "web";
     const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "secondary",
       ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
       onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
-    const row = el("li", { class: "reports-row" }, [
+    return el("li", { class: "reports-row" }, [
       el("span", { class: "reports-row-main", title: f.name, text: title }),
       kit.relTime(f.at),
-      level ? kit.status({ level: level, word: t("reports.files.outcome." + f.outcome) }).node : null,
+      // A check's row already says in its title that it did not finish; "Failed" beside it said it twice.
+      f.outcome && !failedCheck ? el("span", { class: "kit-muted", text: t("reports.files.outcome." + f.outcome) }) : null,
       open
     ]);
-    return kit.statusFrame(row, level);
   }
 
   /** The past reports and logs; a failed listing keeps the last good list below its line. */
@@ -314,26 +357,16 @@
       : kit.empty(t("reports.files.empty"));
     // The failed listing names its fix (read the log, then check again) with the button in this card.
     const failure = f.state === "failed" ? [kit.failure(Object.assign(kit.causeProps(f, ctx, { line: f.error || t("reports.files.failed"),
-      fix: t("reports.files.failed_fix") }), { log: f.log,
+      fix: t(f.logRef ? "reports.files.failed_fix" : "reports.files.failed_fix_no_log") }), { log: f.log,
       onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })), recheckButton(ctx)] : null;
-    // A failed listing, or the worst outcome among the files, colors the closed header.
-    const outcomes = f.rows.map(function (row) { return row.outcome ? OUTCOME_LEVELS[row.outcome] : null; });
-    const level = f.state === "failed" || outcomes.indexOf("problem") >= 0 ? "problem"
-      : outcomes.indexOf("attention") >= 0 ? "attention" : "ok";
-    return card("files", t("reports.files.title"), level, f.total || f.rows.length,
+    // Only a failed listing marks the header; old runs that failed belong to their own run cards (plan 6).
+    return card("files", t("reports.files.title"), f.state === "failed" ? "problem" : null, f.total || f.rows.length,
       [failure, f.state === "failed" && !f.rows.length ? null : list]);
-  }
-
-  /** The inline confirmation bar, only inside the card whose change it asks about. */
-  function confirmFor(state, kinds, ctx) {
-    const c = state.confirm;
-    if (!c || kinds.indexOf(state.pending) < 0) { return null; }
-    return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
   }
 
   /**
    * One part of the shared card, closed until opened, with its status on the header. reveal: open it
-   * now (it holds a question or the answer to a click).
+   * now (it holds the answer to a click).
    */
   function part(id, title, level, word, children, reveal) {
     const made = kit.fold({ id: "reports." + id, title: title, titleClass: "reports-subtitle", level: level, word: word,
@@ -347,17 +380,20 @@
     const r = state.readme;
     const title = t("reports.readme.title");
     if (r.state === "loading") { return part("readme", title, "checking", undefined, kit.skeleton("list", 1)); }
-    const level = r.state === "current" ? "ok" : "attention";
-    const word = t("reports.readme." + (r.state === "refused" ? "blocked" : r.state));
-    const asking = Boolean(state.confirm) && state.pending === "readme";
-    const change = r.state === "outdated" && !asking ? kit.button({ label: t("reports.readme.button"), busyOnClick: false,
+    // A protected folder and an unread table are neutral: nothing is wrong that this card can clear.
+    const protectedFolder = r.state === "refused" && refusedFor(r.refused, "protected");
+    const level = r.state === "current" ? "ok" : r.state === "unknown" || protectedFolder ? "neutral" : "attention";
+    const word = t("reports.readme." + (protectedFolder ? "protected" : r.state === "refused" ? "blocked" : r.state));
+    const change = r.state === "outdated" ? kit.button({ label: t("reports.readme.button"), busyOnClick: true,
       onClick: function () { ctx.op("readme"); } }) : null;
     return part("readme", title, level, word, [
       el("p", { text: t(r.state === "unknown" ? "reports.readme.unknown_body" : "reports.readme.body") }),
       refusals(r.refused, state, ctx),
-      asking && r.after ? [el("p", { text: t("reports.readme.new_table", { file: r.file || "" }) }),
-        el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] : null,
-      confirmFor(state, ["readme"], ctx),
+      // The table the button would write, closed until asked for. It was drawn only inside a confirm bar
+      // that the one-click write (with Undo) no longer opens, so it could never be seen.
+      r.state === "outdated" && r.after ? kit.fold({ id: "reports.readme.table", title: t("reports.readme.new_table"),
+        children: [el("p", { class: "kit-muted", text: t("reports.readme.new_table_file", { file: r.file || "" }) }),
+          el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] }).node : null,
       change ? el("div", { class: "kit-actions" }, change) : null,
       // An unreadable README table is fixed by reading it again.
       r.state === "unknown" ? recheckButton(ctx) : null,
@@ -366,7 +402,7 @@
       note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx),
       // The shared Undo of the last write (plan 6b and 9.8): gray Undo, or how the Undo ended.
       kit.undoLine(r.undo || null, ctx)
-    ], asking || Boolean(r.note));
+    ], Boolean(r.note));
   }
 
   /** The card shown instead of everything when a prerequisite is missing. */
@@ -400,8 +436,9 @@
           list: slot("reports-slot"), files: slot("reports-slot"), readme: slot("reports-slot"),
           include: slot("reports-slot"), gate: slot("reports-slot") };
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
-          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node,
-            slots.include.node, slots.list.node]);
+          // The blocker list sits directly under the headline it explains, before the export controls.
+          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.list.node,
+            slots.export.node, slots.include.node]);
         slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
           [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.readme.node, slots.gate.node]);
         holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep);
@@ -413,10 +450,9 @@
         n.hidden = i === 0 ? !off : off;
       });
       if (off) { return; }
-      const asking = Boolean(state.confirm);
       slots.release.draw(state.release, function () { return release(state.release, ctx); });
-      slots.export.draw([state.export, state.release, state.files.where, asking], function () {
-        return exportRow(state.export, state.release, state.files.where, asking, ctx);
+      slots.export.draw([state.export, state.release, state.files.where], function () {
+        return exportRow(state.export, state.release, state.files.where, ctx);
       });
       slots.include.draw(state.export, function () { return includePart(state.export, ctx); });
       // After a failed check the rows are the last good ones, under their "Last good check" headline.
@@ -425,8 +461,7 @@
         return r ? blockers(r) : null;
       });
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
-      const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
-      slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote, bar(["readme"])], function () { return readme(state, ctx); });
+      slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote], function () { return readme(state, ctx); });
       slots.gate.draw(state.gate, function () { return gatePart(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
