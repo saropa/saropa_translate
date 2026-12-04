@@ -1,5 +1,5 @@
 /*
- * The optional Get Started walkthrough (plan choice C4): four steps in job order, one action each,
+ * The optional Get Started walkthrough (plan choice C4): five steps in job order, one action each,
  * reachable from the Setup menu (UI plan 4.1) and never opening by itself. Only repository files are read.
  */
 import * as assert from "node:assert/strict";
@@ -23,11 +23,11 @@ const WALKTHROUGHS = MANIFEST.contributes.walkthroughs;
 const STEPS: Step[] = WALKTHROUGHS[0].steps;
 
 describe("Get Started walkthrough", () => {
-  it("there is one, with four steps, hidden until the menu item sets its key", () => {
+  it("there is one, with five steps, hidden until the menu item sets its key", () => {
     assert.equal(WALKTHROUGHS.length, 1);
     assert.equal(WALKTHROUGHS[0].id, WALKTHROUGH_ID);
     assert.equal(WALKTHROUGHS[0].when, GET_STARTED_CONTEXT);
-    assert.equal(STEPS.length, 4);
+    assert.equal(STEPS.length, 5);
   });
 
   it("the Setup menu ends with it, no other menu has it, and nothing else opens it", () => {
@@ -40,9 +40,10 @@ describe("Get Started walkthrough", () => {
     assert.ok(source.includes('register("saropaTranslate.getStarted", () => this.getStarted())'));
   });
 
-  it("the steps follow the job: engine, languages, translate, review", () => {
+  it("the steps follow the job: engine, languages, compare models (optional), translate, review", () => {
     // Languages are chosen on Overview until Setup > Languages exists, so that step opens Overview.
-    assert.deepEqual(STEPS.map((s) => s.id), ["engines", "overview", "translate", "review"]);
+    assert.deepEqual(STEPS.map((s) => s.id), ["engines", "overview", "benchmark", "translate", "review"]);
+    assert.match(nls(MANIFEST.contributes.walkthroughs[0].steps[2].title), /\(optional\)$/);
   });
 
   it("each step has one button that opens a real tab and is ticked by opening that tab", () => {

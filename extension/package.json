@@ -279,6 +279,17 @@
             ]
           },
           {
+            "id": "benchmark",
+            "title": "%walkthrough.benchmark.title%",
+            "description": "%walkthrough.benchmark.description%",
+            "media": {
+              "markdown": "%walkthrough.benchmark.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.benchmark"
+            ]
+          },
+          {
             "id": "translate",
             "title": "%walkthrough.translate.title%",
             "description": "%walkthrough.translate.description%",
@@ -682,7 +693,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, settings, overview, problems, issues, reports, translate, review or benchmark. Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, benchmark (Compare Models), settings, translate, review, overview, problems, issues or reports. Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -696,14 +707,14 @@
               "type": "string",
               "enum": [
                 "engines",
+                "benchmark",
                 "settings",
+                "translate",
+                "review",
                 "overview",
                 "problems",
                 "issues",
-                "reports",
-                "translate",
-                "review",
-                "benchmark"
+                "reports"
               ]
             }
           },

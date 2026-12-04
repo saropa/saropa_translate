@@ -1,5 +1,5 @@
 /*
- * Run > Benchmark: the "bench" check kind and the tab controller. The point of most tests is the safety
+ * Setup > Compare Models (tab id benchmark): the "bench" check kind and the tab controller. The point of most tests is the safety
  * rule: the request count is always shown before a comparison can be confirmed, and only the confirm
  * click hands on the run flag and the owner go-ahead.
  *
@@ -69,7 +69,7 @@ function data(over: Partial<BenchData> = {}): BenchData {
 
 /** A controller context that records runs, questions and checks; `outcome` answers each run. */
 function harness(options: { total?: number | null; translation?: boolean; dev?: boolean; data?: BenchData; files?: Record<string, string>;
-  outcome?: Partial<RunOutcome> } = {}) {
+  outcome?: Partial<RunOutcome>; engines?: unknown } = {}) {
   const log = path.join(path.sep, "logs", "preview.log");
   const total = options.total === undefined ? 80 : options.total;
   const files = fakeFiles({ ...(total === null ? {} : { [log]: `--- output ---\n   total: ${total} requests\n` }), ...(options.files || {}) });
@@ -81,7 +81,9 @@ function harness(options: { total?: number | null; translation?: boolean; dev?: 
   const ctx: TabContext = {
     t, tab: "benchmark", project: null, dev: !!options.dev, translation: options.translation !== false,
     option: () => false,
-    check: <T>(kind: string) => (kind === "bench" ? (result as CheckResult<T>) : null),
+    // The engine check only when a test gives one: it says which models are installed and the default.
+    check: <T>(kind: string) => (kind === "bench" ? (result as CheckResult<T>)
+      : kind === "engines" && options.engines ? ({ kind, at: result.at, ok: true, data: options.engines, lastGood: null } as CheckResult<T>) : null),
     requestCheck: (kind) => { checks.push(kind); },
     run: (request) => {
       runs.push(request);
@@ -389,5 +391,51 @@ describe("benchmark: Run Again of a blocked model run", () => {
     h.controller.repeat!(question, h.ctx, { failedAt: "2026-11-30T14:00:00.000Z" });
     assert.equal(h.asked.length, 1);
     assert.equal(h.state().speed.note.key, "benchmark.speed.note.changed");
+  });
+});
+
+describe("Compare Models: Use {model} as Default (UI plan 4.8)", () => {
+  /** The fixture report with the first two models passing; index-translate has the better meaning score. */
+  const passing = () => data({ runs: [{ ...data().runs[0], report: { ...REPORT, models: REPORT.models.map((m: Record<string, unknown>, i: number) =>
+    (i < 2 ? { ...m, verdict: "pass" } : m)) } }] });
+  /** Engine check data: the installed tags and the default. */
+  const engines = (installed: string[], def: string) => ({ default: { model: def }, models: installed.map((tag) => ({ tag, installed: true })) });
+
+  it("sits in Setup", () => {
+    assert.equal(harness().controller.section, "setup");
+  });
+
+  it("offers the best passing model that is on this PC and not the default", () => {
+    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
+    assert.deepEqual(h.state().result.useDefault, { tag: "index-translate:9b", name: modelName("index-translate:9b") });
+    assert.equal(h.state().result.isDefault, null);
+  });
+
+  it("offers nothing when no model passed, or the best one is not installed; says so when it is the default", () => {
+    // The fixture as it is: no model passed the gate.
+    assert.equal(harness({ engines: engines(["index-translate:9b"], "qwen3.5:9b") }).state().result.useDefault, null);
+    // The best is not on this PC: a lesser model is not offered in its place.
+    assert.equal(harness({ data: passing(), engines: engines(["qwen3.5:9b"], "qwen3.5:9b") }).state().result.useDefault, null);
+    // Without an engine check nothing is known to be installed.
+    assert.equal(harness({ data: passing() }).state().result.useDefault, null);
+    const current = harness({ data: passing(), engines: engines(["index-translate:9b"], "INDEX-TRANSLATE:9b") }).state().result;
+    assert.deepEqual([current.useDefault, current.isDefault], [null, modelName("index-translate:9b")]);
+  });
+
+  it("the click runs the Engines make-default for that model only, with no go-ahead, then rechecks the engine", async () => {
+    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
+    await h.op("useDefault", { tag: "index-translate:9b" });
+    assert.deepEqual(h.runs.map((r) => r.args), [["engines", "make-default", "index-translate:9b", "--format", "json"]]);
+    assert.ok(!h.runs[0].ownerGo);
+    assert.ok(h.checks.includes("engines"));
+    assert.equal(h.state().note.key, "benchmark.note.default");
+    assert.equal(h.controller.anchor!("useDefault", null, h.ctx), "results");
+  });
+
+  it("a tag that is not the current suggestion starts nothing", async () => {
+    const h = harness({ data: passing(), engines: engines(["qwen3.5:9b", "index-translate:9b"], "qwen3.5:9b") });
+    await h.op("useDefault", { tag: "qwen3.5:9b" });
+    await h.op("useDefault", { tag: 3 });
+    assert.equal(h.runs.length, 0);
   });
 });

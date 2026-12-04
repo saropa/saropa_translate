@@ -15,11 +15,13 @@ import { GEAR_OPTIONS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { Translate } from "./types";
 
-/** One sidebar entry: the screen tab it opens, its icon (a codicon name) and its one-word label. */
+/** One sidebar entry: the screen tab it opens, its icon (a codicon name) and its label. */
 export interface Entry {
   tab: TabId;
   icon: string;
   label: string;
+  /** A tooltip line that says what the entry is for, when its name alone does not (Compare Models). */
+  hint?: string;
 }
 
 /** One section: its view id (package.json views) and its entries. */
@@ -39,12 +41,14 @@ export function sections(t: Translate): Section[] {
   return [
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engines") },
+      // Optional, so it never gets the next-step dot; the tooltip says so (plan 4.1).
+      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
+        hint: t("Optional: compare models on this PC before the first translation.") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
     ] },
     { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
-      { tab: "benchmark", icon: "pulse", label: t("Benchmark") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       { tab: "overview", icon: "dashboard", label: t("Overview") },
@@ -385,7 +389,7 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // The unit line names the number; it says what the reason would, so the reason goes when it shows
     // (one fact once per tooltip).
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
-      shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || "",
+      shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || entry.hint || "",
       dot ? t("Next step.") : "",
       checked ? t("Checked {time}", { time: input.time(checked) }) : ""];
     entries[tab] = {

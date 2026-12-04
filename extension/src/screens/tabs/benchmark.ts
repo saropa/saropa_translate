@@ -1,5 +1,7 @@
 /*
- * Run > Benchmark (plan 7.9): compare translation models on this PC.
+ * Setup > Compare Models (plan 7.9; was Run > Benchmark): compare translation models on this PC. It sits in
+ * Setup because it is an optional step after a model is installed and before the first translation (UI
+ * reorganization plan 4.1); the tab id stays "benchmark" so links and saved state keep working.
  *
  * On opening it shows the last results by itself (check kind "bench"). One primary action, Run
  * Comparison, in two steps so the request count is always seen first:
@@ -10,6 +12,10 @@
  *      --i-said-run-it and the owner go-ahead for that one process.
  *
  * When the total cannot be read, no bar appears and nothing can be started.
+ *
+ * The results offer one forward step, "Use {model} as Default" (plan 4.8): the best passing model that is on
+ * this PC and not already the default. It runs the same `engines make-default` as the Engines tab, so no new
+ * behavior exists here: no model is loaded, downloaded or run, and Engines keeps its Undo.
  *
  * Ordinary users choose size and models only; every other comparison option shows with the developer
  * functions. No vscode import.
@@ -181,10 +187,40 @@ function shownRun(ctx: TabContext, data: BenchData): BenchRun | null {
   return data.runs.find((r) => r.name === name) || data.runs.find((r) => r.report?.models.length) || data.runs[0] || null;
 }
 
+/** The best model of a results folder as the default to offer, and whether it is the default already. */
+export interface DefaultPick {
+  tag: string;
+  name: string;
+  /** True when the engine's default is this model already: then the screen says so instead of a button. */
+  current: boolean;
+}
+
+/**
+ * The model a results folder suggests as the default (plan 4.8), or null when it suggests none: the passing
+ * model with the best meaning score, then the fewest broken texts. Null when no model passed (a failed gate
+ * is no reason to switch), or when the best one is not on this PC: offering a lesser one would not be what
+ * the comparison found, and Engines is where a model is downloaded.
+ */
+export function defaultPick(ctx: TabContext, run: BenchRun): DefaultPick | null {
+  const passed = (run.report?.models || []).filter((m) => m.verdict === "pass" && m.tag);
+  if (!passed.length) {
+    return null;
+  }
+  // An unmeasured share sorts last: a model with no meaning score has not shown it is better.
+  const best = [...passed].sort((a, b) => (b.good_rate ?? -1) - (a.good_rate ?? -1) || (a.broken_rate ?? 1) - (b.broken_rate ?? 1))[0];
+  if (installedOf(ctx, best.tag).installed !== true) {
+    return null;
+  }
+  // Tags are compared without case, as the Engines tab does (Ollama treats them so).
+  const engine = ctx.check<{ default?: { model?: string } }>("engines")?.data?.default?.model || "";
+  return { tag: best.tag, name: modelName(best.tag), current: engine.toLowerCase() === best.tag.toLowerCase() };
+}
+
 /** The result of one folder as the chart draws it (no paths: file names only reach the screen as tokens). */
 function resultView(ctx: TabContext, run: BenchRun): object {
   const report = run.report;
   const judgments = path.join(sheetsFolder(run.folder), "judgments.csv");
+  const pick = defaultPick(ctx, run);
   return {
     name: run.name,
     started: run.started,
@@ -203,7 +239,34 @@ function resultView(ctx: TabContext, run: BenchRun): object {
     judged: (report?.models || []).reduce((sum, m) => sum + (m.judged || 0), 0),
     sheetRef: run.sheets ? ctx.ref(judgments) : null,
     reportRef: run.reportFile ? ctx.ref(run.reportFile) : null,
+    // The forward step to the one model setting; the tag goes to the screen only to come back with the click.
+    useDefault: pick && !pick.current ? { tag: pick.tag, name: pick.name } : null,
+    // Already the default: a plain line instead of a button that would change nothing.
+    isDefault: pick?.current ? pick.name : null,
   };
+}
+
+/**
+ * "Use {model} as Default": the Engines tab's one-click make-default (owner ruling there: no confirmation),
+ * for the model the shown results suggest. The screen's tag is untrusted, so only the current suggestion is
+ * accepted; anything else (results changed, model removed) just redraws.
+ */
+async function useDefault(ctx: TabContext, data: BenchData, a: Record<string, unknown>): Promise<void> {
+  const run = shownRun(ctx, data);
+  const pick = run ? defaultPick(ctx, run) : null;
+  if (!pick || pick.current || typeof a.tag !== "string" || a.tag.toLowerCase() !== pick.tag.toLowerCase()) {
+    say(ctx, null);
+    return;
+  }
+  // An earlier note must not stand while the default is saved.
+  memoryOf(ctx).note = null;
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: pick.name }), script: "translate",
+    args: ["engines", "make-default", pick.tag, "--format", "json"], log: "always" });
+  // Engines reads the new default (and offers Undo there); this card's button goes once it has.
+  ctx.requestCheck("engines", "makeDefault");
+  // A failure is already on the run bar beside the button, so only success adds a line.
+  say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.default", params: { model: pick.name } } : null);
 }
 
 /** The developer block, or null for ordinary users. */
@@ -402,7 +465,8 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: "sheets" | "report
 export function benchmarkController(files: BenchFiles, now: () => Date): TabController {
   return {
     id: "benchmark",
-    section: "run",
+    // Setup, not Translate: comparing models is an optional setup step before the first translation (plan 4.1).
+    section: "setup",
     // The engine check says which models are installed; its result never replaces the benchmark's.
     checks: ["prereq", "bench", "engines"],
     controls: [
@@ -415,6 +479,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Again", gate: "write" },
       { fn: "models.quality_import", label: "Send Results to Engines", gate: "write" },
+      // The same make-default as the Engines tab, offered on the results (plan 4.8).
+      { fn: "engines.make_default", label: "Use as Default", gate: "write" },
     ],
     state: view,
     count: () => null,
@@ -437,6 +503,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         case "report":
         case "rescore":
         case "send":
+        case "useDefault":
           return "results";
         default:
           return null;
@@ -455,6 +522,10 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       const memory = memoryOf(ctx);
       if (op.startsWith("speed")) {
         await speedHandle(op, args, ctx, data, files);
+        return;
+      }
+      if (op === "useDefault") {
+        await useDefault(ctx, data, a);
         return;
       }
       if (op === "show") {

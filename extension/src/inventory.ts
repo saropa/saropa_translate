@@ -234,7 +234,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("restore", "review", { flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
     { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
 
-  // ---- Run > Benchmark ----
+  // ---- Setup > Compare Models (tab id benchmark) ----
   control("bench_run.dry_run", "benchmark"),
   control("bench_run.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
   control("bench_blind_export", "benchmark"),
@@ -295,7 +295,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("engines.online", "engines"),
   control("engines.pull", "engines"),
   control("engines.trial", "engines"),
-  control("engines.make_default", "engines"),
+  // Also the forward step of Compare Models' results, "Use {model} as Default" (UI plan 4.8).
+  control("engines.make_default", "engines", { also: ["benchmark"] }),
   control("engines.go_back", "engines"),
   control("engines.remove", "engines"),
   // Scan for unused Ollama files and stores; delete, move, ignore and use-this-folder follow from its result.

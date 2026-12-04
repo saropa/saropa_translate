@@ -1,5 +1,5 @@
 /*
- * Run > Benchmark, the speed settings card: requests at once (Ollama's parallel slots) against texts per
+ * Setup > Compare Models, the speed settings card: requests at once (Ollama's parallel slots) against texts per
  * request (setting batch_size) on one model, through `translate.py bench_speed`.
  *
  * Same safety rule as the model comparison: a preview (`--dry-run`, contacts nothing) counts the
