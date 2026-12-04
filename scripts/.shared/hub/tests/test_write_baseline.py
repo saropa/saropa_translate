@@ -25,6 +25,7 @@ from hub.cli import catalog_check as check_cli  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.write import baseline as bl  # noqa: E402
+from hub.write import file_undo  # noqa: E402
 
 ENGLISH = {"a": "Open {0}", "b": "Save", "c": "Close {0}"}
 
@@ -72,6 +73,9 @@ class _Base(unittest.TestCase):
         # (hub.write.approval); the gate itself keeps reading the folder, as the commit hook calls it.
         if ("--init-baseline" in args or "--shrink-baseline" in args) and "--staged" not in args:
             project = wp.approve(hub, self.project)
+        # The first list is backed up for Undo: into the temp folder, never the real LOCALAPPDATA.
+        if "--init-baseline" in args and "--staged" not in args:
+            args = (*args, "--backup-root", str(Path(self._tmp.name) / "backups"))
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda root: git):
             code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(hub), project, *args])
         return code, out + err
@@ -153,6 +157,24 @@ class CheckCliTests(_Base):
         self.assertEqual(self.run_check()[0], check_cli.EXIT_OK)
         self.assertEqual(self.run_check("--fail-on", "any")[0], check_cli.EXIT_FINDINGS)
 
+    def test_first_list_can_be_undone_until_it_changes(self):
+        """Plan 9.8: Remember Known Problems is a whole-file run; Undo removes the list, refused after a change."""
+        code, out = self.run_check("--init-baseline", "--format", "json")
+        doc = json.loads(out)
+        run_id = doc["action"]["backup_run"]
+        self.assertTrue(run_id.startswith(check_cli.INIT_RUN_PREFIX + "-"), doc)
+        backups = Path(self._tmp.name) / "backups"
+        name = self.project.name
+        # A later tidy or edit owns the list: Undo would drop it, so it refuses and the list stays.
+        written = self.bpath.read_bytes()
+        self.bpath.write_bytes(written + b" ")
+        self.assertEqual(file_undo.undo(backups, name, self.root, run_id, apply=True).refused, file_undo.CHANGED)
+        self.assertTrue(self.bpath.exists())
+        # As the write left it: Undo removes the list it created.
+        self.bpath.write_bytes(written)
+        self.assertIsNone(file_undo.undo(backups, name, self.root, run_id, apply=True).refused)
+        self.assertFalse(self.bpath.exists())
+
     def test_staged_new_damage_blocks(self):
         """A staged damaged value fails although the old one is baselined; the working tree is ignored."""
         self.run_check("--init-baseline")
@@ -209,7 +231,9 @@ class CheckCliTests(_Base):
                                    "--fail-on-orphans",
                                    "--shrink-baseline", "--init-baseline",
                                    # Output form only; the verdict and exit code stay the same.
-                                   "--format"})
+                                   "--format",
+                                   # Where the first list's Undo backup goes; it changes no verdict.
+                                   "--backup-root"})
 
     def test_cannot_judge_is_an_error(self):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""
