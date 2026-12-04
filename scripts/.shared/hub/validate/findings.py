@@ -35,7 +35,9 @@ from typing import Literal
 #    lacks that is not ASCII markup (tag.invented) are hard;
 #    script.foreign_letters judges every language with a known script, not
 #    only Urdu
-VALIDATOR_VERSION: str = "8"
+# 9: a stray "**" beside a bold pair the English has is hard (leak.commentary);
+#    a joined brand name written spaced ("Duck Duck Go") is no loop.doubled
+VALIDATOR_VERSION: str = "9"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -79,7 +81,9 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     # Added in 6: stored values it fails show up in "levels preview" (default --since 5) for retranslation.
     "icu.exact_form_shared": "6",
     # Added in 7 (garble.py): stored values they fail show up in "levels preview" for retranslation.
-    "encoding.mojibake": "7", "leak.commentary": "7", "leak.code": "7",
+    "encoding.mojibake": "7", "leak.code": "7",
+    # Tightened in 9: a stray "**" is refused even when the English has bold of its own.
+    "leak.commentary": "9",
     # Added in 8: stored values with typed line breaks or invented tags show up for retranslation.
     "newline.escaped": "8", "tag.invented": "8",
 }
