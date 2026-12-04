@@ -13,12 +13,16 @@
  *
  * Warnings and their fixes (style guide 7.11):
  *   - the list could not be read: Try Again (a new settings check) and Open Log when one was written;
+ *   - Python or the tool files missing: Open Engine;
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
- *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open, where it is fixed.
+ *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
+ *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
+ *     Open Languages (this window's), where it is fixed.
  * Off, and idle runs being off, are neutral: nothing is wrong.
  *
  * No vscode import: the host hands in openProject (extension.ts) and the tests a fake.
  */
+import { CauseCard, causeCard } from "../../causes";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { projectKey } from "../runService";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -55,18 +59,28 @@ export interface ProjectsNote {
 
 /** The view model of the tab. */
 export interface ProjectsView {
-  /** loading: the first read runs; failed: the list could not be read and no earlier one is kept; ok: the list. */
-  status: "loading" | "failed" | "ok";
+  /**
+   * loading: the first read runs; unavailable: Python or the tool files are missing, so nothing can be read;
+   * failed: the list could not be read and no earlier one is kept; ok: the list.
+   */
+  status: "loading" | "unavailable" | "failed" | "ok";
+  /** The failed prerequisite ("no_python", "old_python", "no_tool") when unavailable. */
+  prereq: string | null;
+  /** When the shown list was read: the last good read's time while the newest read failed. */
   checkedAt: string | null;
-  error: { line: string; logRef: string | null } | null;
+  error: { line: string; logRef: string | null; cause?: CauseCard } | null;
   /** True while an earlier list is shown because the newest read failed. */
   lastGood: boolean;
+  /** True from a Try Again click until the new read answers, so the card shows it is trying. */
+  retrying: boolean;
   rows: ProjectRow[];
   /** The row being saved and how: its switch or arrows wait, nothing else on it can start. */
   busy: { name: string; what: "include" | "move" | "open" } | null;
   note: ProjectsNote | null;
   /** "Translate when the PC is idle" (A20): true, false, or null when this host cannot say. */
   idleOn: boolean | null;
+  /** Idle runs are on but cannot start (helper down or not started, no tool, old helper, refused, no answer). */
+  idleBlocked: boolean;
   /** False when this host cannot open a folder window: Open is then not drawn. */
   canOpen: boolean;
 }
@@ -74,6 +88,10 @@ export interface ProjectsView {
 /** Memory keys of this tab. */
 const BUSY = "projects.busy";
 const NOTE = "projects.note";
+/** Saved "Background runs" values the settings check has not read back yet, by project name. */
+const SAVED = "projects.saved";
+/** The settings result in place at a Try Again click; while it is still the newest, the retry is under way. */
+const RETRY = "projects.retry";
 /** The VS Code setting of idle runs (catalog row A20), without the "saropaTranslate." prefix. */
 const IDLE_SETTING = "run.backgroundWhenIdle";
 
@@ -85,18 +103,55 @@ function listOf(ctx: TabContext): { at: string | null; ok: boolean; projects: Li
   }
   // A failed recheck keeps the last good list (style guide 4: "Last good check").
   const data = result.data ?? result.lastGood?.data ?? null;
+  // Fix: the failed run's time was shown as when the list was checked; the list on screen is the older one.
+  const at = !result.data && result.lastGood ? result.lastGood.at : result.at;
   const error = result.ok ? null : { line: result.error?.line || ctx.t("The list of projects could not be read."),
-    logRef: result.error?.log ? ctx.ref(result.error.log) : null };
+    logRef: result.error?.log ? ctx.ref(result.error.log) : null, cause: causeCard(ctx, result.error?.cause, "cause:projects") };
   // The settings view can be read while the project list cannot (it is an extra of that check): a failure too.
   const listError = data && !data.projects ? { line: ctx.t("The list of projects could not be read."), logRef: null } : null;
-  return { at: result.at, ok: result.ok && !listError, projects: data?.projects ?? null, error: error ?? listError };
+  return { at, ok: result.ok && !listError, projects: data?.projects ?? null, error: error ?? listError };
+}
+
+/** A saved "Background runs" value, and the settings result that was the newest when it was saved. */
+interface SavedValue {
+  on: boolean;
+  basis: unknown;
+}
+
+/**
+ * Whether a project is in background runs, as the screen should show it now.
+ *
+ * Fix: the row stopped waiting as soon as the save ended, before the list was read again, so the switch
+ * flipped back and then forward. The saved value holds until a newer good settings result arrives (the same
+ * rule as approval.ts approvedNow); a failed reread carries only the old list, so it does not retire it.
+ */
+function activeOf(ctx: TabContext, project: ListedProject): boolean {
+  const saved = ctx.memory[SAVED] as Record<string, SavedValue> | undefined;
+  const mine = saved?.[project.name];
+  if (mine) {
+    const now = ctx.check<SettingsData>("settings");
+    if (now === mine.basis || !now?.ok) {
+      return mine.on;
+    }
+    delete saved![project.name];
+  }
+  return project.active === true;
+}
+
+/** True when idle runs are on and something stops all of them that no single project's row can say. */
+function idleBlockedNow(ctx: TabContext): boolean {
+  const view = ctx.idleRuns?.view();
+  // "no_projects" is the helper answering with a reason per project: the rows say it, each with its fix.
+  return !!view && view.on && view.phase === "blocked" && view.why !== "no_projects";
 }
 
 /** The idle state of one project from the helper's last answer (services/idleRuns.ts), while idle runs are on. */
 function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] {
   const view = ctx.idleRuns?.view();
-  // Off, or the helper has not answered (still starting, or past its limit): the row says nothing about idle runs.
-  if (!view || !view.on || view.phase === "off" || view.phase === "starting" || view.why === "no_answer" || !on) {
+  // Only a helper that answered says anything about a project. Fix: with the helper down, not started or
+  // refusing, the skip list is empty, so every project read "Waiting for idle time." although nothing waited.
+  const answered = view?.phase === "ready" || (view?.phase === "blocked" && view.why === "no_projects");
+  if (!view || !view.on || !answered || !on) {
     return null;
   }
   const skip = view.skipped.find((s) => s.project === name);
@@ -122,25 +177,34 @@ function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] 
 /** The view model. */
 function state(ctx: TabContext): ProjectsView {
   const idleSetting = ctx.setting ? ctx.setting(IDLE_SETTING) : undefined;
-  const base: ProjectsView = { status: "loading", checkedAt: null, error: null, lastGood: false, rows: [],
-    busy: (ctx.memory[BUSY] as ProjectsView["busy"]) ?? null, note: (ctx.memory[NOTE] as ProjectsNote | undefined) ?? null,
-    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, canOpen: !!ctx.openProject };
+  const base: ProjectsView = { status: "loading", prereq: null, checkedAt: null, error: null, lastGood: false, retrying: false,
+    rows: [], busy: (ctx.memory[BUSY] as ProjectsView["busy"]) ?? null, note: (ctx.memory[NOTE] as ProjectsNote | undefined) ?? null,
+    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, idleBlocked: idleBlockedNow(ctx), canOpen: !!ctx.openProject };
+  // Fix: without Python or the tool files the settings check never runs, so the screen stayed a skeleton.
+  // "no_folder" is not a reason here: this page is about every project, not the one open in the window.
+  const pre = ctx.check<{ state: string }>("prereq");
+  const prereq = pre?.ok && pre.data ? pre.data.state : null;
+  if (prereq && prereq !== "ok" && prereq !== "no_folder") {
+    return { ...base, status: "unavailable", prereq };
+  }
+  // A Try Again is under way while the result it was clicked on is still the newest.
+  const retrying = !!ctx.memory[RETRY] && ctx.memory[RETRY] === ctx.check<SettingsData>("settings");
   const list = listOf(ctx);
   if (!list.at) {
     return base;
   }
   if (!list.projects) {
-    return { ...base, status: "failed", checkedAt: list.at, error: list.error };
+    return { ...base, status: "failed", checkedAt: list.at, error: list.error, retrying };
   }
   const here = ctx.project ? projectKey(ctx.project.folder) : null;
   const n = list.projects.length;
   // The tool lists projects in priority order already; the rank it sends is kept, the position is the fallback.
-  const rows = list.projects.map((p, i): ProjectRow => ({
-    name: p.name, folder: p.path, rank: typeof p.rank === "number" ? p.rank : i + 1, on: p.active === true,
-    here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1,
-    idle: idleOf(ctx, p.name, p.active === true),
-  }));
-  return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, rows };
+  const rows = list.projects.map((p, i): ProjectRow => {
+    const on = activeOf(ctx, p);
+    return { name: p.name, folder: p.path, rank: typeof p.rank === "number" ? p.rank : i + 1, on,
+      here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle: idleOf(ctx, p.name, on) };
+  });
+  return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, retrying, rows };
 }
 
 /** The project the screen named, from the newest list only (the screen never sends a path). */
@@ -151,7 +215,7 @@ function projectNamed(ctx: TabContext, name: unknown): ListedProject | null {
 
 /** Run one `projects` registry change with the row busy, then read the list again. */
 async function save(ctx: TabContext, name: string, what: "include" | "move", args: string[],
-  retry: ProjectsNote["retry"]): Promise<void> {
+  retry: ProjectsNote["retry"], on?: boolean): Promise<void> {
   // One change at a time: two saves of the registry could race on its file.
   if (ctx.memory[BUSY]) {
     return;
@@ -159,10 +223,17 @@ async function save(ctx: TabContext, name: string, what: "include" | "move", arg
   ctx.memory[BUSY] = { name, what };
   ctx.memory[NOTE] = null;
   ctx.refresh();
+  let saved = false;
   try {
     const outcome = await ctx.run({ label: ctx.t("Saving the project list"), script: "translate", args: ["projects", ...args],
       log: "onFailure", resultInTab: true });
     // A saved change shows as the changed row (style guide 7.12): only a refusal gets a line.
+    saved = outcome.ok;
+    // The switch keeps the saved value until the list has been read again (activeOf).
+    if (saved && on !== undefined) {
+      ctx.memory[SAVED] = { ...(ctx.memory[SAVED] as Record<string, SavedValue> | undefined),
+        [name]: { on, basis: ctx.check<SettingsData>("settings") } };
+    }
     if (!outcome.ok) {
       ctx.memory[NOTE] = { name, code: "refused", text: outcome.message || outcome.summary,
         logRef: outcome.log ? ctx.ref(outcome.log) : null, retry } satisfies ProjectsNote;
@@ -176,6 +247,11 @@ async function save(ctx: TabContext, name: string, what: "include" | "move", arg
     ctx.requestCheck("settings", `projects ${what}`);
     ctx.refresh();
   }
+  // Fix: a project just turned on got no idle job until the next regular ask, up to 30 minutes later.
+  // retry() asks the helper again now; it does nothing while idle runs are off. Not awaited: the click is done.
+  if (saved && on === true) {
+    void ctx.idleRuns?.retry().catch((err) => ctx.log?.(`idle runs retry threw: ${String((err as Error)?.message || err)}`));
+  }
 }
 
 /** One click from the screen. Every op ends with a visible change (a waiting row, then the new list or a line). */
@@ -183,6 +259,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
   if (op === "recheck") {
     ctx.memory[NOTE] = null;
+    ctx.memory[RETRY] = ctx.check<SettingsData>("settings");
     ctx.requestCheck("settings", "projects try again");
     ctx.refresh();
     return;
@@ -191,18 +268,20 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   // A name not in the newest list (removed, or an old screen): say nothing changed instead of guessing.
   if (!project) {
     ctx.memory[NOTE] = { name: typeof a.name === "string" ? a.name : "", code: "stale" } satisfies ProjectsNote;
+    // Fix: the line said the list was read again, but no read was asked for.
+    ctx.requestCheck("settings", "projects stale name");
     ctx.refresh();
     return;
   }
   switch (op) {
     case "include": {
       // Only a real boolean from the switch; the value already in use saves nothing.
-      if (typeof a.on !== "boolean" || a.on === (project.active === true)) {
+      if (typeof a.on !== "boolean" || a.on === activeOf(ctx, project)) {
         ctx.refresh();
         return;
       }
       await save(ctx, project.name, "include", ["set-active", project.name, a.on ? "on" : "off"],
-        { op: "include", args: { name: project.name, on: a.on } });
+        { op: "include", args: { name: project.name, on: a.on } }, a.on);
       return;
     }
     case "move": {
