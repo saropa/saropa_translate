@@ -1168,7 +1168,7 @@ describe("Flutter text list: Undo instead of a confirm (plan 6b)", () => {
     const calls = r.spawn.calls.length;
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, calls);
-    assert.match(r.state().listUndo!.text, /use Allow Changes on this screen/);
+    assert.match(r.state().listUndo!.text, /Allow changes to this project first/);
     // The offer stays, so Undo works once changes are allowed again.
     assert.ok(r.state().listUndo!.token);
   });

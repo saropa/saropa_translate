@@ -143,12 +143,16 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     return;
   }
   const offer = h.offer;
-  // Undo writes, so the project's approval applies as to every write. Asked here first, so the line names
-  // where Allow Changes is (the tool's own refusal would not); the offer stays for after the approval.
+  // Undo writes, so the project's approval applies as to every write. Asked here first, so the line says
+  // what to do (the tool's own refusal would not); the offer stays for after the approval.
   const approval = approvalState(ctx);
   if (approval !== "ok_or_unknown") {
     // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
-    held(ctx)[data.card] = { offer, result: { tone: approval === "read_only" ? "neutral" : "bad", text: approvalRefusal(ctx, approval) } };
+    // Fix: the shared refusal said "Press Allow Changes at the top of this tab", a button many tabs that draw
+    // Undo do not have there. This sentence holds wherever the Undo line is.
+    const text = approval === "read_only" ? approvalRefusal(ctx, approval)
+      : ctx.t("Allow changes to this project first, then press Undo again.");
+    held(ctx)[data.card] = { offer, result: { tone: approval === "read_only" ? "neutral" : "bad", text } };
     ctx.refresh();
     return;
   }
