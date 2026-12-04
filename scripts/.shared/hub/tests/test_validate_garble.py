@@ -145,6 +145,61 @@ class WordKeptTests(unittest.TestCase):
         self.assertEqual(found("Activity", "نشاط (Activity)", "ar"), ["english.bracketed"])
 
 
+class FalsePositiveTests(unittest.TestCase):
+    """Real text the checks once flagged on committed catalogs; each stays clean, its garbled twin does not."""
+
+    def test_reduplication_and_idioms(self):
+        """Correct doubled words per language; a title-case pair is still a doubled label."""
+        self.assertEqual(found("Spare time leans toward music.", "Boş zamanlarda sık sık müzik dinler.", "tr"), [])
+        self.assertEqual(found("Invite them to play tennis with you", "Laden Sie sie zum Tennis ein"), [])
+        self.assertEqual(found("Open Walkthrough", "Apri la guida passo passo", "it"), [])
+        self.assertEqual(found("Where will you be five years from now?", "Bạn sẽ ở đâu trong năm năm nữa?", "vi"), [])
+        self.assertEqual(found("Holiday Notifications Time", "Bildirim Zaman Zaman", "tr"), ["loop.doubled"])
+
+    def test_neighbors_across_a_placeholder(self):
+        """Words on two sides of a placeholder are not neighbors."""
+        self.assertEqual(found("{name} was added to the list of {list} today",
+                               "Wurde zur Liste {name} Liste {list} heute hinzugefügt"), [])
+
+    def test_shared_article_and_grandparents(self):
+        """Two Arabic words that only share "and the", and Urdu grandfather beside grandmother."""
+        self.assertEqual(found("Local, national and international news", "الأخبار المحلية والوطنية والدولية", "ar"), [])
+        self.assertEqual(found("What did your grandparents tell you?", "آپ کے دادا دادی نے کیا کہا؟", "ur"), [])
+
+    def test_particles_and_english_lists(self):
+        """A two-letter particle recurs by right, and an English list is translated as a list."""
+        self.assertEqual(found("Google Privacy Policy", "Politique de confidentialité de Google", "fr",
+                               dnt_terms=("Google",)), [])
+        self.assertEqual(found("deals, open deals", "trattative, trattative aperte", "it"), [])
+        self.assertEqual(found("{who} is part of {group}", "{who} है {group} का भाग है", "hi"), [])
+
+    def test_commas_grammar_explains(self):
+        """An English list, a decimal comma, a form of address, a clause comma and a politeness opener."""
+        self.assertEqual(found("Degrees, radians", "角度、弧度", "zh"), [])
+        self.assertEqual(found("Version 2.5", "Version 2,5"), [])
+        self.assertEqual(found("Hi {name}", "Привет, {name}", "ru"), [])
+        self.assertEqual(found("Click to copy", "Нажмите, чтобы скопировать", "ru"), [])
+        self.assertEqual(found("Enter a name", "Por favor, introduzca un nombre", "es"), [])
+        self.assertEqual(found("Report", "Звіт, доповідь", "uk"), ["label.alternatives"])
+
+    def test_vowel_signs_and_sentence_ends(self):
+        """A vowel sign is part of the word, and a word on each side of a full stop is not doubled."""
+        self.assertEqual(found("No distance can change that for us", "कोई भी दूरी दूर नहीं कर सकती", "hi"), [])
+        self.assertEqual(found("There is none here. Ignored ones remain.", "Burada yok. Yok sayılanlar kalır.", "tr"), [])
+
+    def test_name_glossed_in_running_text(self):
+        """A person's name given in brackets inside a translated description; a short label is still flagged."""
+        english = "The day was created by Jeremy Burge, who founded the reference site."
+        self.assertEqual(found(english, "День создал Джереми Бердж (Jeremy Burge), основатель сайта", "uk"), [])
+        self.assertEqual(found("Package Dashboard", "Панель пакетов (Package Dashboard) сейчас", "uk"),
+                         ["english.bracketed"])
+
+    def test_abbreviations(self):
+        """An abbreviation in brackets, and a lower-case acronym spelled in capitals."""
+        self.assertEqual(found("Hong Kong Dollar", "ดอลลาร์ฮ่องกง (HKD)", "th"), [])
+        self.assertEqual(found("gps", "GPS การติดตั้ง", "th"), [])
+
+
 class KindTests(unittest.TestCase):
     """Each new check lands in the Problems kind of its kin."""
 

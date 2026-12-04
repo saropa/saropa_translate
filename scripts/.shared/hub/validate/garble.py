@@ -110,7 +110,6 @@ def code(english: str, value: str) -> list[Finding]:
 
 # --- shared helpers for the soft checks -------------------------------------
 _LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
-_EDGE_PUNCT = re.compile(r"^\W+|\W+$", re.UNICODE)
 # Languages written without spaces between words: word counts and neighbors mean nothing there.
 _NO_SPACE = frozenset({"ja", "zh", "th", "lo", "km", "my"})
 # Sentence-final marks: Latin, CJK ideographic, Devanagari danda, Urdu full stop, full-width.
@@ -129,9 +128,28 @@ def _top_script(text: str) -> str:
     return counts.most_common(1)[0][0] if counts else "LATIN"
 
 
+def _is_edge(ch: str) -> bool:
+    """True for a character that is not part of a word: not a letter, number, underscore or combining mark."""
+    return ch != "_" and unicodedata.category(ch)[0] not in "LNM"
+
+
+def _bare(word: str) -> str:
+    """*word* without leading or trailing punctuation and symbols.
+
+    Combining marks stay: stripping every non-word character cut the final vowel sign off
+    Indic words, so two different Hindi words ("दूरी दूर") read as one word said twice.
+    """
+    start, end = 0, len(word)
+    while start < end and _is_edge(word[start]):
+        start += 1
+    while end > start and _is_edge(word[end - 1]):
+        end -= 1
+    return word[start:end]
+
+
 def _tokens(text: str) -> list[str]:
     """Lower-case words without leading or trailing punctuation."""
-    raw = (_EDGE_PUNCT.sub("", t) for t in text.split())
+    raw = (_bare(t) for t in text.split())
     return [t.lower() for t in raw if t]
 
 
@@ -154,25 +172,87 @@ _SEP_PUNCT = ",;:/\u060c\u061b\u3001\uff0c|-\u2013\u2014&+"
 _SHORT_LABEL_WORDS = 3
 
 
-def _adjacent_dup(value_text: str) -> str | None:
+# Word pairs that are correct grammar when written twice, per language: reduplication
+# ("sik sik", "dheere dheere"), idioms ("passo passo") and a pronoun beside its article
+# ("Sie sie", "der der"). Each was a false positive on committed catalogs (measured on
+# 516,662 pairs of contacts, saropa_lints, drift advisor and log capture).
+_REAL_DOUBLES: dict[str, frozenset[str]] = {
+    "de": frozenset({"sie", "die", "der", "das"}),
+    "fr": frozenset({"vous", "nous"}),
+    "it": frozenset({"passo", "mano", "via", "piano"}),
+    "tr": frozenset({"sık", "ayrı", "bol", "zaman", "yavaş", "ara"}),
+    "vi": frozenset({"song", "mãi", "năm", "lỗi", "dần", "luôn", "đều", "từ"}),
+    "sw": frozenset({"huo", "hilo", "ile", "hizo", "pole"}),
+    "fa": frozenset({"تک", "کم"}),
+    "ur": frozenset({"میں", "بار", "چھوٹی", "چھوٹے", "الگ", "ایک", "ہوئے", "آہستہ", "ساتھ", "کبھی",
+                     "دھیرے", "اپنی", "اپنے"}),
+    "hi": frozenset({"धीरे", "अलग", "बार", "कभी", "एक", "छोटी", "छोटे", "साथ", "अपने", "कुछ"}),
+    "bn": frozenset({"কখনও", "কখনো", "ছোট", "ধীরে", "আলাদা"}),
+}
+# Different words that share a stem and stand together by right ("grandfather grandmother").
+_REAL_PAIRS: dict[str, frozenset[tuple[str, str]]] = {
+    "ur": frozenset({("دادا", "دادی"), ("نانا", "نانی")}),
+}
+# Arabic conjunction and article prefixes. Left on, any two words that both start "wal-"
+# ("national and international") pass the shared-stem test of the near-equal rule.
+_ARABIC_PREFIXES = ("وال", "بال", "كال", "فال", "ال", "لل")
+
+
+def _stem(word: str) -> str:
+    """*word* without a leading Arabic article, when enough of the word is left to compare."""
+    for prefix in _ARABIC_PREFIXES:
+        if word.startswith(prefix) and len(word) - len(prefix) >= _ADJ_MIN_LEN:
+            return word[len(prefix):]
+    return word
+
+
+def _real_double(word: str, second_raw: str, lang: str) -> bool:
+    """True when *word* written twice is correct grammar in *lang*."""
+    if word not in _REAL_DOUBLES.get(lang, frozenset()):
+        return False
+    # German capitalizes the formal "Sie"; elsewhere a capitalized second word is a
+    # title-case label said twice ("Zaman Zaman" for "... Time"), not reduplication.
+    return lang == "de" or not second_raw[:1].isupper()
+
+
+# Marks that end a sentence, so the words around them belong to different sentences.
+_SENTENCE_END = ".!?。؟।۔．！？…"
+
+
+def _adjacent_dup(value_text: str, lang: str) -> str | None:
     """The first pair of neighboring words, with no separator between, that are equal or near-equal."""
     near = _top_script(value_text) in _NEAR_SCRIPTS
     for line in value_text.splitlines():
         words = line.split()
         for a_raw, b_raw in zip(words, words[1:]):
-            # "A, A" is a list of two items, not a doubled word.
-            if a_raw[-1:] in _SEP_PUNCT:
+            # "A, A" is a list of two items, and "... A. A ..." two sentences, not a doubled word.
+            if a_raw[-1:] in _SEP_PUNCT or a_raw[-1:] in _SENTENCE_END:
                 continue
-            a, b = (_EDGE_PUNCT.sub("", t).lower() for t in (a_raw, b_raw))
+            a, b = (_bare(t).lower() for t in (a_raw, b_raw))
             if len(a) < _ADJ_MIN_LEN or len(b) < _ADJ_MIN_LEN:
                 continue
             if a == b:
+                # Reduplication is skipped, and the rest of the line is still searched.
+                if _real_double(a, b_raw, lang):
+                    continue
                 return a
             # Near-equal only where the script makes it evidence (see _NEAR_SCRIPTS).
-            if (near and a[:3] == b[:3] and abs(len(a) - len(b)) <= 1
+            if not near or (a, b) in _REAL_PAIRS.get(lang, frozenset()):
+                continue
+            # The words and their stems must both share a start: a common "wal-" alone is not alike.
+            x, y = _stem(a), _stem(b)
+            if (a[:3] == b[:3] and x[:3] == y[:3] and abs(len(a) - len(b)) <= 1
                     and difflib.SequenceMatcher(None, a, b).ratio() >= _ADJ_MIN_RATIO):
                 return a
     return None
+
+
+def _countable(word: str) -> bool:
+    """True when repeats of *word* say something: Latin particles of two letters ("de", "ya") recur by right."""
+    if len(word) < 2:
+        return False
+    # Two-letter words of other scripts are full words (Korean, Chinese), so only Latin is held to three.
+    return len(word) >= _ADJ_MIN_LEN or _top_script(word) != "LATIN"
 
 
 def doubled(en_text: str, value_text: str, locale: str) -> list[Finding]:
@@ -184,17 +264,24 @@ def doubled(en_text: str, value_text: str, locale: str) -> list[Finding]:
     # The whole value is one phrase said twice ("Groups Groups").
     if _is_repeat(toks):
         return [finding("loop.doubled", "the whole text is one phrase said twice")]
+    # English that repeats a word or lists items is translated with the same repeats.
+    en_repeats = len(set(en_toks)) != len(en_toks)
+    en_lists = any(c in en_text for c in _ALT_SEPARATORS)
+    # A text with a placeholder or tag inside (a line break here) is a sentence frame, not a
+    # label: its verb or particle recurs around the gap.
+    framed = "\n" in value_text
     # A short label where one word takes half the value ("Ajouter contact contact").
-    if len(en_toks) <= _SHORT_LABEL_WORDS:
-        counts = Counter(t for t in toks if len(t) >= 2 and en_toks.count(t) < 2)
+    if len(en_toks) <= _SHORT_LABEL_WORDS and not (en_repeats or en_lists or framed):
+        counts = Counter(t for t in toks if _countable(t))
         if counts:
             word, n = counts.most_common(1)[0]
             if n >= 2 and n * 2 >= len(toks):
                 return [finding("loop.doubled", f"the word {word!r} is said {n} times in a short label",
                                 actual=n)]
     # Neighboring doubled words, unless English itself repeats a word or the language has no spaces.
-    if language_of(locale) not in _NO_SPACE and len(set(en_toks)) == len(en_toks):
-        word = _adjacent_dup(value_text)
+    lang = language_of(locale)
+    if lang not in _NO_SPACE and not en_repeats:
+        word = _adjacent_dup(value_text, lang)
         if word:
             return [finding("loop.doubled", f"the word {word!r} is written twice in a row")]
     return []
@@ -232,13 +319,49 @@ _ALT_MAX_EN_WORDS = 4
 _ALT_SEPARATORS = (",", "\u060c", "\u3001", "\uff0c")
 
 
-def label_alternatives(en_text: str, value_text: str) -> list[Finding]:
+# A comma between digits is a decimal or thousands mark ("2.5" -> "2,5").
+_DIGIT_COMMA = re.compile(r"(?<=\d)[,\uff0c\u060c](?=\d)")
+# A comma beside a placeholder or tag: the caller writes each protected span as a newline
+# (script.split_text), so the comma of a form of address ("Privet, {name}") sits beside one.
+_SPAN_COMMA = re.compile(r"[,\u060c\u3001\uff0c][^\S\n]*\n|\n[^\S\n]*[,\u060c\u3001\uff0c]")
+# Words that take a comma before them by grammar (a subordinate or relative clause).
+_CLAUSE_WORDS: dict[str, str] = {
+    "ru": "что|чтобы|котор\\w+|если|когда|где|чем|а|но",
+    "uk": "що|щоб|як\\w*|коли|де|ніж|а|але",
+    "be": "што|каб|як\\w*|калі|дзе|а|але",
+    "pl": "że|żeby|aby|by|któr\\w+|jeśli|gdy|gdzie|niż|a|ale",
+    "cs": "že|aby|kter\\w+|pokud|když|kde|než|ale",
+    "sk": "že|aby|ktor\\w+|ak|keď|kde|než|ale",
+    "de": "um|die|der|das|den|dem|wenn|dass|damit|weil|wo|ob|aber",
+}
+# Politeness openers set off by a comma ("Por favor, ...").
+_POLITE = re.compile(r"(?:^|\s)(?:por favor|per favore|s['’]il vous pla[iî]t|пожалуйста|будь ласка)\s*,|"
+                     r",\s*(?:por favor|per favore|s['’]il vous pla[iî]t|пожалуйста|будь ласка)", re.IGNORECASE)
+
+
+def _joining_commas(value_text: str, lang: str) -> str:
+    """*value_text* without the commas that grammar or number format explains."""
+    text = _SPAN_COMMA.sub("\n", _DIGIT_COMMA.sub("", value_text))
+    text = _POLITE.sub(" ", text)
+    words = _CLAUSE_WORDS.get(lang)
+    # The comma before a clause word belongs to the sentence, not to a second answer.
+    if words:
+        text = re.sub(rf",(?=\s*(?:{words})\b)", "", text, flags=re.IGNORECASE)
+    return text
+
+
+def label_alternatives(en_text: str, value_text: str, locale: str = "") -> list[Finding]:
     """label.alternatives (soft): a comma the short English label lacks, so two answers were joined."""
     words = len(en_text.split())
     # A sentence's comma is grammar, and long English may have its own list.
     if not words or words > _ALT_MAX_EN_WORDS or en_text.rstrip().endswith((".", "!", "?")):
         return []
-    found = [c for c in _ALT_SEPARATORS if c in value_text and c not in en_text]
+    # English with its own comma is a list or an address: the translation writes it with the
+    # language's comma (ideographic, Arabic), which is not a second answer.
+    if any(c in en_text for c in _ALT_SEPARATORS):
+        return []
+    judged = _joining_commas(value_text, language_of(locale) if locale else "")
+    found = [c for c in _ALT_SEPARATORS if c in judged]
     if not found:
         return []
     return [finding("label.alternatives", f"two translations joined by {found[0]!r} for a short label")]
@@ -248,6 +371,10 @@ def label_alternatives(en_text: str, value_text: str) -> list[Finding]:
 # English (Latin) text in round, square or full-width brackets.
 _LATIN_BRACKET = re.compile(r"[(\[\uff08]\s*[A-Za-z][A-Za-z .'\-]*[A-Za-z][^()\[\]\uff08\uff09]*[)\]\uff09]")
 _BRACKET_MIN_LETTERS = 3
+# English of at least this many words is running text, where an editor may gloss a name.
+_GLOSS_MIN_EN_WORDS = 8
+# One word of capitals: an abbreviation.
+_ABBREVIATION = re.compile(r"[A-Z][A-Z.\-]{1,7}")
 # Scripts where a Latin gloss in brackets is common practice, not left English.
 _CJK_SCRIPTS = frozenset({"CJK", "HIRAGANA", "KATAKANA", "HANGUL"})
 # Short words a proper name may hold in lower case ("Bank of America", "Rio de Janeiro").
@@ -286,6 +413,16 @@ def _name_gloss(en_text: str, value_text: str) -> bool:
     return bool(scripts) and "LATIN" not in scripts
 
 
+def _name_in_text(en_text: str, inner: str) -> bool:
+    """True when *inner* is a name of two or more words quoted from running English text.
+
+    A translated description that gives a person's or event's original name in brackets
+    is ordinary editorial practice. A short label is still judged.
+    """
+    return (len(en_text.split()) >= _GLOSS_MIN_EN_WORDS and len(inner.split()) >= 2
+            and inner in en_text and _proper_name(inner))
+
+
 def bracketed(en_text: str, value_text: str) -> list[Finding]:
     """english.bracketed (soft): English in brackets inside a non-Latin value whose English has no brackets."""
     if any(c in en_text for c in "([\uff08") or _name_gloss(en_text, value_text):
@@ -293,6 +430,11 @@ def bracketed(en_text: str, value_text: str) -> list[Finding]:
     m = _LATIN_BRACKET.search(value_text)
     # "(ab)" is not English text.
     if not m or len(re.findall(r"[A-Za-z]", m.group(0))) < _BRACKET_MIN_LETTERS:
+        return []
+    # An abbreviation in capitals ("(SADC)", "(IFRS)") is the international short form, not left English.
+    if _ABBREVIATION.fullmatch(m.group(0)[1:-1].strip()):
+        return []
+    if _name_in_text(en_text, m.group(0)[1:-1].strip()):
         return []
     rest = _top_script(value_text.replace(m.group(0), " "))
     # Latin-script values are judged by english.leftover; CJK values often carry a Latin gloss.
@@ -320,7 +462,11 @@ def word_kept(en_text: str, value_text: str, locale: str, dnt_terms: tuple[str, 
         return []
     # Bracketed English is english.bracketed's finding.
     outside = _ANY_BRACKET.sub(" ", value_text)
-    if not re.search(r"(?<![A-Za-z])" + re.escape(src) + r"(?![A-Za-z])", outside, re.IGNORECASE):
+    kept = re.findall(r"(?<![A-Za-z])" + re.escape(src) + r"(?![A-Za-z])", outside, re.IGNORECASE)
+    if not kept:
+        return []
+    # A lower-case source written all in capitals ("gps" -> "GPS") is the acronym, spelled correctly.
+    if src.islower() and all(k.isupper() for k in kept):
         return []
     if not any(_LETTER.match(c) and _script(c) not in ("LATIN", "") for c in value_text):
         return []

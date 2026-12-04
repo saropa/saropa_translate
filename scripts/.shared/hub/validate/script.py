@@ -24,8 +24,8 @@ import re
 import unicodedata
 from functools import lru_cache
 
-from hub.locale_tags import is_traditional_chinese, language_of
-from hub.spans import IcuBlock, Parsed, Run
+from hub.locale_tags import fold, is_traditional_chinese, language_of
+from hub.spans import IcuBlock, Parsed, Run, Span
 
 from .findings import Finding, finding
 
@@ -58,6 +58,22 @@ def run_text(parsed: Parsed) -> str:
             # Branch bodies hold the translatable text of an ICU message.
             parts.extend(run_text(b.body) for b in item.branches)
     return " ".join(parts)
+
+
+def split_text(parsed: Parsed) -> str:
+    """The top-level runs of *parsed* with a newline where a protected span stands.
+
+    For checks about neighboring words and commas: ``run_text`` closes the gap a
+    placeholder, brand or tag leaves, which makes its two sides look adjacent.
+    Edge whitespace spans are plain spaces. ICU blocks are not read (callers skip ICU values).
+    """
+    parts: list[str] = []
+    for item in parsed.items:
+        if isinstance(item, Run):
+            parts.append(item.text)
+        elif isinstance(item, Span):
+            parts.append(" " if item.kind in ("lead_ws", "trail_ws") else "\n")
+    return "".join(parts)
 
 
 def _language(locale: str) -> str:
@@ -209,6 +225,39 @@ def _script_of(char: str) -> str | None:
     return head if head in _KNOWN_SCRIPTS else None
 
 
+# Script subtags a locale may name, with the scripts such a value uses.
+_SUBTAG_SCRIPTS: dict[str, tuple[str, ...]] = {
+    "arab": ("ARABIC",), "cyrl": ("CYRILLIC",), "latn": (), "deva": ("DEVANAGARI",), "beng": ("BENGALI",),
+    "guru": ("GURMUKHI",), "hebr": ("HEBREW",), "grek": ("GREEK",), "hans": ("CJK",), "hant": ("CJK",),
+}
+# Regions that write the language in another script than its default: Punjabi in Pakistan is Shahmukhi.
+_REGION_SCRIPTS: dict[tuple[str, str], tuple[str, ...]] = {("pa", "pk"): ("ARABIC",)}
+
+
+def _allowed_scripts(locale: str) -> tuple[str, ...] | None:
+    """The scripts of *locale* beside Latin, or None when it cannot be told.
+
+    A written script subtag decides (``az-Arab``, ``sr-Latn``): judging such a
+    value by the language's default script refused every correct string. An
+    unlisted subtag is not judged.
+    """
+    parts = fold(locale).split("-")
+    # BCP 47 shape: a script is the four-letter subtag.
+    subtag = next((p for p in parts[1:] if len(p) == 4 and p.isalpha()), None)
+    if subtag is not None:
+        return _SUBTAG_SCRIPTS.get(subtag)
+    for region in parts[1:]:
+        if (parts[0], region) in _REGION_SCRIPTS:
+            return _REGION_SCRIPTS[(parts[0], region)]
+    return _ALLOWED_SCRIPTS.get(_language(locale))
+
+
+def _is_symbol_greek(text: str, i: int) -> bool:
+    """True for a Greek letter standing alone among other scripts: a unit or math symbol ("\u03bcs", "\u0394")."""
+    neighbors = text[max(i - 1, 0):i] + text[i + 1:i + 2]
+    return not any(_script_of(c) == "GREEK" for c in neighbors)
+
+
 def foreign_script_letters(english: str, value_text: str, locale: str) -> list[Finding]:
     """script.foreign_letters (hard): letters of another known script inside the value's text runs.
 
@@ -219,14 +268,17 @@ def foreign_script_letters(english: str, value_text: str, locale: str) -> list[F
     allowed when it is in the language's own script, in Latin, or in a script
     English itself uses (a language picker's autonym).
     """
-    allowed = _ALLOWED_SCRIPTS.get(_language(locale))
+    allowed = _allowed_scripts(locale)
     # A language with no entry is not judged (see _ALLOWED_SCRIPTS).
     if allowed is None:
         return []
     ok = set(allowed) | set(_LATIN) | {s for c in english if (s := _script_of(c))}
     hits: dict[str, list[str]] = {}
-    for c in value_text:
+    for i, c in enumerate(value_text):
         script = _script_of(c)
+        # A lone Greek letter is a symbol in any language ("Time in \u03bcs"), not a mixed-in script.
+        if script == "GREEK" and script not in ok and _is_symbol_greek(value_text, i):
+            continue
         if script is not None and script not in ok:
             hits.setdefault(script, []).append(c)
     if not hits:
