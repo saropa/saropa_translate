@@ -21,12 +21,17 @@ import { ChildProcess, SpawnOptions } from "child_process";
 
 import { pickCause } from "../causes";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
+import { TailBuffer } from "../tailBuffer";
 import { CheckCache } from "./cache";
 import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 
-/** Output kept from one check child; a check prints a JSON document, rarely more than a few megabytes. */
-const MAX_CHECK_OUTPUT = 50_000_000;
+/**
+ * The most one check child may print; a check prints a JSON document, rarely more than a few megabytes.
+ * A command that prints more is stopped: a document without its start cannot be read, and parsing
+ * something this large would block the extension host anyway.
+ */
+export const MAX_CHECK_OUTPUT = 50_000_000;
 /**
  * How long a failed result stands before opening a tab tries the check again. Long enough that tab
  * switching does not repeat a failure (and its log); short enough that a passing cause clears itself.
@@ -56,9 +61,12 @@ export function checkCause(r: CliResult): Cause | undefined {
  * progress lines. The caller builds the environment (without the owner go-ahead). Never rejects.
  */
 export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOptions) => ChildProcess, file: string, args: string[],
-                              o: { cwd: string; env: Record<string, string>; timeoutMs: number; progress(event: ProgressEvent): void }): Promise<CliResult> {
+                              o: { cwd: string; env: Record<string, string>; timeoutMs: number; progress(event: ProgressEvent): void;
+                                   maxOutput?: number }): Promise<CliResult> {
   return new Promise((resolve) => {
-    let stdout = "";
+    const max = o.maxOutput ?? MAX_CHECK_OUTPUT;
+    // Chunks are only collected here and joined once at the end (see TailBuffer for the freeze this fixes).
+    const out = new TailBuffer(max);
     let settled = false;
     let timedOut = false;
     const stream = new ProgressStream(o.progress);
@@ -72,6 +80,8 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       clearTimeout(timer);
       stream.end();
       const stderr = stream.otherLines().concat(error ? [error] : []).join("\n");
+      // An over-long answer has lost its start, so none of it is handed on (nor written to a failure log).
+      const stdout = out.overflowed ? "" : out.text();
       let json: unknown = null;
       try {
         json = stdout.trim() ? JSON.parse(stdout) : null;
@@ -95,7 +105,18 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     }
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => { stdout = (stdout + chunk).slice(-MAX_CHECK_OUTPUT); });
+    child.stdout?.on("data", (chunk: string) => {
+      // Chunks still in the pipe after the command was stopped are not collected.
+      if (settled) {
+        return;
+      }
+      out.push(chunk);
+      // Past the cap the answer is unusable: stop the command now instead of reading the rest of it.
+      if (out.overflowed) {
+        child.kill();
+        finish(null, "exit", `The command printed more than ${max} characters and was stopped.`);
+      }
+    });
     child.stderr?.on("data", (chunk: string) => stream.push(String(chunk)));
     child.on("error", (err) => finish(null, "spawn", err.message));
     child.on("close", (code) => finish(typeof code === "number" ? code : null, timedOut ? "timeout" : "exit"));

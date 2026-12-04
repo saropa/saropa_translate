@@ -74,6 +74,10 @@ SCAN_ACTOR = "scan"
 # What the stricter rules would do to a string (preview), in report order.
 EFFECTS = ("gate", "baselined", "level", "kept", "protected")
 OUTDATE_SOURCES = ("translated", "blind_approved", "native_approved")
+# The levels the review screen lists or looks back at (``levels list --review-rows``): held back,
+# English changed, approved and locked. ``missing`` and plain ``translated`` strings are not rows there,
+# and in a large project they are nearly the whole list.
+REVIEW_LEVELS = ("failed", "outdated", "blind_approved", "native_approved", "blocked")
 
 
 @dataclass(frozen=True)
@@ -242,6 +246,12 @@ class Filter:
 def select(rows: Iterable[Row], flt: Filter) -> list[Row]:
     """Rows passing *flt*, in a fixed order (resource, key, locale)."""
     return sorted((r for r in rows if flt.passes(r)), key=lambda r: (r.resource, r.key, r.locale))
+
+
+def review_rows(rows: Iterable[Row]) -> list[Row]:
+    """The rows a review screen needs: a level in ``REVIEW_LEVELS``, or English changed since it was recorded."""
+    # A changed English counts whatever the level says: the screen offers to mark such texts.
+    return [r for r in rows if r.level in REVIEW_LEVELS or r.source_changed is True]
 
 
 def counts(rows: Iterable[Row]) -> dict[str, int]:
@@ -456,6 +466,7 @@ class PreviewRow:
         checks: previewed hard check ids the value fails (owner-accepted ones left out).
         details: one validator line per finding.
         effects: members of ``EFFECTS``, in that order.
+        english, value: the texts, so a reader can show the row without the whole level list.
     """
 
     resource: str
@@ -467,6 +478,8 @@ class PreviewRow:
     checks: tuple[str, ...]
     details: tuple[str, ...]
     effects: tuple[str, ...]
+    english: str = ""
+    value: str | None = None
 
 
 def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales: Iterable[str] = (),
@@ -555,7 +568,7 @@ def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales
                         ref.path, entry.key, ref.locale, row.level, row.recorded, tier,
                         tuple(dict.fromkeys(f.check_id for f in found)),
                         tuple(f"{f.check_id}: {f.detail}" for f in found),
-                        tuple(e for e in EFFECTS if e in effects)))
+                        tuple(e for e in EFFECTS if e in effects), entry.english, entry.value))
     return sorted(out, key=lambda r: (r.resource, r.key, r.locale)), read
 
 

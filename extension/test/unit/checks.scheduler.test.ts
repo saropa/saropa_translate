@@ -536,4 +536,29 @@ describe("check child", () => {
     assert.deepEqual(seen, ["Reading German"]);
     assert.deepEqual(fake.last.options.stdio, ["ignore", "pipe", "pipe"]);
   });
+
+  it("joins an answer that arrives in many pieces", async () => {
+    const fake = new FakeSpawn();
+    const done = runCheckChild(fake.spawn, "py", ["x"], { cwd: "C", env: {}, timeoutMs: 60_000, progress: () => undefined });
+    fake.last.child.out('{"rows":[');
+    for (let i = 0; i < 5000; i += 1) {
+      fake.last.child.out("1,");
+    }
+    fake.last.child.out("1]}").close(0);
+    const r = await done;
+    assert.equal((r.json as { rows: number[] }).rows.length, 5001);
+  });
+
+  it("stops a command that prints more than the cap and hands on none of its output", async () => {
+    const fake = new FakeSpawn();
+    const done = runCheckChild(fake.spawn, "py", ["x"], { cwd: "C", env: {}, timeoutMs: 60_000, progress: () => undefined, maxOutput: 10 });
+    fake.last.child.out("123456").out("789012").out("more");
+    const r = await done;
+    assert.equal(fake.last.child.killed, true);
+    assert.equal(r.reason, "exit");
+    assert.equal(r.code, null);
+    assert.equal(r.stdout, "");
+    assert.equal(r.json, null);
+    assert.match(r.stderr, /more than 10 characters/);
+  });
 });

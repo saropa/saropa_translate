@@ -38,6 +38,7 @@ import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
 import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
+import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { PauseAt, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
@@ -1134,8 +1135,9 @@ export class RunService {
         this.deps.onChange(section, { ...state });
       }
     });
-    let stdout = "";
-    let stderr = "";
+    // The newest MAX_KEEP characters of each stream, joined once when the run ends (see TailBuffer).
+    const outTail = new TailBuffer(MAX_KEEP);
+    const errTail = new TailBuffer(MAX_KEEP);
     return new Promise<RunOutcome>((resolve) => {
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
@@ -1164,6 +1166,8 @@ export class RunService {
         // before the pause took effect is reported as what it really was.
         const paused = !!live.pauseAsked && progress.causes().some((c) => c.code === "run_paused");
         const reason: RunReason = stopReason ?? (spawnError ? "spawn" : paused ? "paused" : "exit");
+        const stdout = outTail.text();
+        const stderr = errTail.text();
         const json = parseJson(stdout);
         const ok = reason === "exit" && code === 0;
         // The log holds everything the screen does not show; stdin is never in it.
@@ -1275,9 +1279,10 @@ export class RunService {
       live.cancel = () => halt("cancel");
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
-      child.stdout?.on("data", (chunk: string) => { stdout = (stdout + chunk).slice(-MAX_KEEP); });
+      // Only the tail is kept, collected without copying it on every chunk.
+      child.stdout?.on("data", (chunk: string) => outTail.push(chunk));
       child.stderr?.on("data", (chunk: string) => {
-        stderr = (stderr + chunk).slice(-MAX_KEEP);
+        errTail.push(String(chunk));
         progress.push(String(chunk));
       });
       child.on("error", (err) => finish(null, err.message));
