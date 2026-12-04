@@ -8,7 +8,8 @@ Every translation problem of a project in one UTF-8 JSON file for an AI: the row
 The Problems screen's "Export for AI" runs this command.
 
 Read only: it saves no check, registers nothing, writes no translation file and runs no model. The
-only file written is the export: `--out FILE`, or `<project>/reports/problems-for-ai-<stamp>.json`. A
+only file written is the export: `--out FILE`, or `<project>/reports/problems-for-ai-<stamp>.json`
+(`-2`, `-3`, ... is added when that name is taken, so no export is overwritten). A
 path inside a protected project goes to the tool's own reports folder (as the Reports tab does).
 
 Filters: `--severity` (`broken`, `warning`, `missing`, `unused`), `--kind` (the project-check kinds),
