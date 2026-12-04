@@ -737,8 +737,12 @@
         button.dataset.key = "trial-default";
         useDefault = el("div", { class: "kit-actions" }, [button]);
       }
+      // The two ways to try are sub-sections of the card, each in its own block, so benchmark.css can part them
+      // with one hairline (style guide 5.3); before, every line of both sat loose in the card's single column.
       return [title, el("p", { class: "kit-muted", text: t("benchmark.trial.intro") }),
-        el("div", { class: "bench-picks" }, [model]), sample, project, useDefault, note, undo,
+        el("div", { class: "bench-picks" }, [model]),
+        el("section", { class: "bench-trial-part" }, sample), el("section", { class: "bench-trial-part" }, project),
+        useDefault, note, undo,
         // The trial's question and run bar, and the accept's run bar, open here beside the buttons.
         kit.runSlot("trial")];
     });
