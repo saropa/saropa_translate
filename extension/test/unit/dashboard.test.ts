@@ -82,7 +82,7 @@ describe("the Saropa heading", () => {
   });
 });
 
-describe("statuses show color, edge, mark and word", () => {
+describe("statuses show a colored mark and a word", () => {
   const WORDS = ["ok", "warn", "bad", "muted"].map((tone) => S["status." + tone]);
 
   it("every completeness row and meter carries a status badge with its word", async () => {
@@ -97,13 +97,15 @@ describe("statuses show color, edge, mark and word", () => {
     }
   });
 
-  it("the stylesheet gives every badge, box, tile and log tone an edge and a mark", () => {
+  it("the stylesheet gives every badge, box, tile and log tone a mark, and no colored edge (style guide 5.4)", () => {
     const css = fs.readFileSync(path.join(DASHBOARD, "css", "status.css"), "utf8");
     for (const part of [".badge {", ".badge::before", ".badge-ok::before", ".badge-warn::before", ".badge-bad::before",
       ".message-ok p:first-child::before", ".message-error p:first-child::before", ".tile.tone-bad .tile-value::before",
       ".log-line.tone-warn::before", ".outcome-info::before"]) {
       assert.ok(css.includes(part), part);
     }
+    // Native look: the old sheet framed every status in its own color; one colored mark is the status now.
+    assert.ok(!/border[a-z-]*:[^;]*(currentColor|var\(--tone\)|var\(--color-(ok|warn|bad|info)\))/.test(css), "a colored edge is back");
     assert.ok(fs.readFileSync(path.join(DASHBOARD, "index.html"), "utf8").includes("css/status.css\" data-inline"));
   });
 });
