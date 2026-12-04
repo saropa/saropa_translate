@@ -144,7 +144,7 @@ describe("header", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, rechecking: { label: "Reading German", done: 3, total: 8 } } });
     const fresh = one(l.screen, "screen-fresh").textContent;
-    assert.equal(fresh, "Checking again: Reading German (3 of 8)Checked 2 min ago");
+    assert.equal(fresh, "Checking: Reading German (3 of 8)Checked 2 min ago");
   });
 
   it("says first time when nothing was checked yet", () => {

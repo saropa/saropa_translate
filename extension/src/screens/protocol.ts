@@ -147,8 +147,17 @@ export interface Frame {
   project: { name: string; folder: string } | null;
   /** When the active tab's data was last checked (ISO), or null before the first check. */
   checkedAt: string | null;
-  /** A recheck under way for this screen: "Checking again: <label> (<done> of <total>)". */
-  rechecking: null | { label: string; done?: number; total?: number };
+  /**
+   * A recheck under way for this screen: the activity line "Checking: <label> (<done> of <total>) · <time
+   * spent>" (activity.ts). since (ISO) is when the check began.
+   */
+  rechecking: null | { label: string; done?: number; total?: number; since?: string };
+  /**
+   * Additive: a check this tab shows ended in a failure and none runs: the activity line says which, when,
+   * and its fix. help is a plain sentence for a cause no button clears; fix is the cause's own button; log
+   * opens the failure log. Without a fix the line offers Try Again. Absent or null when nothing failed.
+   */
+  failed?: null | { name: string; at: string; help?: string; fix?: RunFix; log?: RunFix };
   run: RunState | null;
   /**
    * Additive: the screen's paused translation run (phase "paused"), drawn as its own bar with Resume and

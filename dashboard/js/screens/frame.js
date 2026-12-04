@@ -5,6 +5,7 @@
  *
  *   Saropa Translate · Audit                       my_app · Checked 2 min ago  (refresh)
  *   [ Overview ]  Problems 162   Reports
+ *   my_app · (spinner) Checking: Reading German (3 of 8) · 0:41      (the activity line, in the header)
  *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
  *
  * A translation run also shows its speed and expected end ("240 words a minute · ends about 4:12 PM",
@@ -46,6 +47,9 @@
     let lastPhase = null;
     let runTimer = null;
     let refreshing = false;
+    // The activity line's tick (time spent on the running check) and the frame it was last painted from.
+    let checkTimer = null;
+    let headFrame = null;
 
     // ------------------------------------------------------------ header
     const freshness = el("span", { class: "screen-fresh" });
@@ -307,15 +311,72 @@
 
     // ------------------------------------------------------------ freshness
 
-    /** The header's freshness words: checking (with step and counts), checked when, or not yet. */
+    /**
+     * The words of a running check: step, done of total when counted, and the time spent so far (never an
+     * estimate). The same line the status bar shows (extension/src/activity.ts).
+     */
+    function activityWords(f) {
+      const busy = f.rechecking;
+      const counted = busy.total !== undefined && busy.total !== null;
+      const key = (f.checkedAt ? "kit.header.checking_again" : "kit.header.checking_first") + (counted ? "_count" : "");
+      const words = t(key, { step: busy.label || "", done: kit.number(busy.done || 0), total: kit.number(busy.total) });
+      const time = busy.since ? kit.elapsed(busy.since) : null;
+      return time ? t("kit.header.activity_time", { activity: words, time: time }) : words;
+    }
+
+    /** Rewrite the running check's words in place; the spinner and time node stay. */
+    function tickActivity() {
+      if (!headFrame || !headFrame.rechecking || !freshWordsNode) { return; }
+      freshWords = activityWords(headFrame);
+      freshWordsNode.textContent = freshWords;
+    }
+
+    /** Tick only while a check with a known start runs, so an idle screen keeps no timer. */
+    function setCheckTimer(on) {
+      if (on && checkTimer === null && typeof root.setInterval === "function") {
+        checkTimer = root.setInterval(tickActivity, RUN_TICK_MS);
+      } else if (!on && checkTimer !== null) {
+        root.clearInterval(checkTimer);
+        checkTimer = null;
+      }
+    }
+
+    /** One button of the failure line: an in-place fix goes out as the shown tab's one-click token. */
+    function headFix(fix) {
+      if (fix.token) {
+        return kit.fixButton(fix, { confirm: function (token) { if (o.onFixToken) { o.onFixToken(active, token); } } });
+      }
+      return kit.button({ label: fix.label, busyOnClick: false, onClick: function () { if (o.onFix) { o.onFix(fix); } } });
+    }
+
+    /**
+     * The end of a check that failed: which one, when, and its fix in the same line (style guide 7.11): the
+     * cause's button, else its sentence and Try Again; Open Log whenever a log was written.
+     */
+    function failedNodes(failed) {
+      const line = el("span", { class: "screen-failed", role: "alert" }, [kit.icon("error", { tone: "bad" }),
+        el("span", { text: t("kit.header.failed", { name: failed.name || "" }) })]);
+      const nodes = [line, kit.relTime(failed.at, "kit.header.failed_at")];
+      if (failed.help) { nodes.push(el("span", { class: "screen-failed-help", text: failed.help })); }
+      nodes.push(failed.fix ? headFix(failed.fix)
+        : kit.button({ label: t("kit.header.try_again"), icon: "refresh", busyOnClick: false,
+          onClick: function () { if (o.onRefresh) { o.onRefresh(); } } }));
+      if (failed.log) { nodes.push(headFix(failed.log)); }
+      return nodes;
+    }
+
+    /** The header's activity line: checking (step, counts, time spent), failed with its fix, checked when, or not yet. */
     function paintFreshness(f) {
+      headFrame = f;
+      setCheckTimer(Boolean(f && f.rechecking && f.rechecking.since));
       const busy = f && f.rechecking;
       const first = !f || !f.checkedAt;
-      const key = (first ? "kit.header.checking_first" : "kit.header.checking_again") + (busy && busy.total !== undefined && busy.total !== null ? "_count" : "");
-      const words = busy ? t(key, { step: busy.label || "", done: kit.number(busy.done || 0), total: kit.number(busy.total) }) : "";
+      const failed = !busy && f && f.failed ? f.failed : null;
+      const words = busy ? activityWords(f) : "";
       // Fix: every progress tick rebuilt the header (spinner restarted, time node replaced), which flickered
       // the screen. The same shape of header now only has its changed text rewritten in place.
-      const shape = (busy ? "busy" : "idle") + "|" + (first ? "first" : "again") + "|" + (f && f.checkedAt || "");
+      const shape = (busy ? "busy" : "idle") + "|" + (first ? "first" : "again") + "|" + (f && f.checkedAt || "")
+        + "|" + (failed ? JSON.stringify(failed) : "");
       if (freshShape === shape && freshWords !== null) {
         if (busy && freshWords !== words) {
           freshWordsNode.textContent = words;
@@ -333,7 +394,10 @@
       } else {
         freshWords = "";
       }
-      if (!first) {
+      if (failed) {
+        // The failure takes the place of "Checked": the last good result's time is on its own card below.
+        failedNodes(failed).forEach(function (node) { freshness.appendChild(node); });
+      } else if (!first) {
         // While rechecking the last result's time still shows, so the reader knows what is on screen.
         freshness.appendChild(kit.relTime(f.checkedAt, "kit.header.checked"));
       } else if (!busy) {
@@ -665,7 +729,8 @@
         refresh.removeAttribute("aria-busy");
       }
       // A check that just finished is said once to a screen reader.
-      if (before && before.rechecking && current && !current.rechecking && current.checkedAt) {
+      // A failed end is announced by its own alert line, never as "Check finished".
+      if (before && before.rechecking && current && !current.rechecking && !current.failed && current.checkedAt) {
         live.textContent = t("kit.header.check_done");
       }
       // Before any painting: a click the host refused since must not hide the speed or keep "Pausing...".
@@ -697,6 +762,7 @@
       /** Stop the timers and empty the container (before a new init). */
       destroy: function () {
         stopRunTimer();
+        setCheckTimer(false);
         if (timeTimer !== null) { root.clearInterval(timeTimer); }
         container.replaceChildren();
       }

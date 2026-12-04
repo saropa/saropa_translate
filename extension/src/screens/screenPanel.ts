@@ -17,7 +17,8 @@
  * No vscode import: the panel itself is behind PanelFactory (extension.ts makes the real one), so
  * the tests drive the host with fake panels.
  */
-import { cleanDetail, ended, screenFix } from "../causes";
+import { checkActivity, checkName, leadingCheck } from "../activity";
+import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
@@ -658,16 +659,16 @@ export class ScreenHost {
     const main = checks.find((k) => k !== "prereq") || "prereq";
     const result = this.deps.scheduler.get(main);
     const checkedAt = result ? (result.ok ? result.at : result.lastGood?.at || null) : null;
-    const runningKind = this.shownKinds(active).find((k) => this.deps.scheduler.isRunning(k));
-    let rechecking: Frame["rechecking"] = null;
-    if (runningKind) {
-      const p = this.deps.scheduler.progress(runningKind);
-      rechecking = p ? { label: p.label, done: p.done, total: p.total } : { label: this.deps.t("Checking") };
-    }
+    // The activity line (plan 5.6): the same pick and words as the status bar (activity.ts).
+    const runningKind = leadingCheck(this.shownKinds(active), this.deps.scheduler);
+    const rechecking: Frame["rechecking"] = runningKind ? checkActivity(runningKind, this.deps.scheduler.progress(runningKind),
+      this.deps.scheduler.runningSince(runningKind), this.deps.t) : null;
     const frame: Frame = {
       project: this.deps.project(),
       checkedAt,
       rechecking,
+      // A spinner ends in "Checked {time}" or in this failure line; never in silence.
+      failed: rechecking ? null : this.failedCheck(active),
       run: this.screenRun(this.deps.runs.state(section)),
       // A paused run waits beside any other run of the screen (its own bar, with Resume and Stop).
       paused: this.deps.runs.pausedState?.(section) ?? null,
@@ -675,6 +676,28 @@ export class ScreenHost {
     };
     // Fixture mode lays its own frame over the live one, for screenshots of any state.
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
+  }
+
+  /**
+   * The first check the tab shows whose last run failed, as the activity line says it: its name, the time,
+   * and what clears it (the cause's button or sentence, and the log). Null when none failed.
+   */
+  private failedCheck(tab: TabId): Frame["failed"] {
+    const failed = this.shownKinds(tab).map((k) => this.deps.scheduler.get(k)).find((r) => !!r && !r.ok);
+    if (!failed) {
+      return null;
+    }
+    const cause = failed.error?.cause;
+    // An unknown cause has no words of its own: the line then offers Try Again and the log.
+    const text = cause && cause.code !== "unknown" ? causeText(this.deps.t, cause, tab) : null;
+    const where: FixWhere = { project: this.deps.project(), ref: (file, line) => this.refs.issue(file, line),
+      oneClick: (key, data) => this.oneClicks.standing(tab, key, data), check: (kind) => this.deps.scheduler.get(kind),
+      fixNote: (key) => this.fixNote(tab, key) };
+    const fix = screenFix(text?.action, where, null);
+    // The log path becomes a token here, as every file a screen can open does.
+    const log = failed.error?.log ? screenFix({ label: this.deps.t("Open Log"), file: failed.error.log }, where) : undefined;
+    return { name: checkName(failed.kind, this.deps.t), at: failed.at,
+      ...(text?.fix && !fix ? { help: text.fix } : {}), ...(fix ? { fix } : {}), ...(log ? { log } : {}) };
   }
 
   /** The run bar's model as the screen gets it: a file to open becomes a token, never a path. */
