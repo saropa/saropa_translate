@@ -17,7 +17,7 @@ import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/protocol";
-import { sectionLabel } from "../../src/screens/registry";
+import { sectionLabel, tabLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
 import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, badgeFor, clockTime, rowSelection,
   sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
@@ -86,17 +86,22 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Setup, Translate and Check in job order, with one-word entries", () => {
+  it("Setup, Translate and Check in job order; Compare Models is in Setup, between Engines and Settings", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engines", "Settings"],
-      ["Translate", "Review", "Benchmark"], ["Overview", "Problems", "Issues", "Reports"]]);
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engines", "Compare Models", "Settings"],
+      ["Translate", "Review"], ["Overview", "Problems", "Issues", "Reports"]]);
+    // The tab strip and editor show the same names as the sidebar.
+    for (const e of s.flatMap((x) => x.entries)) {
+      assert.equal(e.label, tabLabel(e.tab, t), e.tab);
+    }
     // Owner ruling: screen titles equal sidebar names, and the sections are the screens in their order.
     assert.deepEqual(s.map((x) => x.id), [...SECTION_IDS]);
     assert.deepEqual(s.map((x) => x.title), SECTION_IDS.map((id) => sectionLabel(id, t)));
-    // One word and an icon each, and the entries are exactly the screen tabs, in their order.
+    // One word and an icon each (Compare Models is the one owner-ruled two-word name), and the entries are
+    // exactly the screen tabs, in their order.
     for (const e of s.flatMap((x) => x.entries)) {
-      assert.match(e.label, /^[A-Z][a-z]+$/);
+      assert.match(e.label, e.tab === "benchmark" ? /^Compare Models$/ : /^[A-Z][a-z]+$/);
       assert.ok(e.icon);
     }
     assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)), [...TAB_IDS]);

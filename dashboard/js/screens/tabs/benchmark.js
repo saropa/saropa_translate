@@ -1,8 +1,9 @@
 /*
- * Run > Benchmark (plan 7.9): the screen side of extension/src/screens/tabs/benchmark.ts.
+ * Setup > Compare Models (plan 7.9; was Run > Benchmark): the screen side of extension/src/screens/tabs/benchmark.ts.
  *
  * Top to bottom: what to compare (size, the chosen models, the request count) with the one primary
- * button, the inline confirmation, then the last results as two bars per model with the gate verdict.
+ * button, the inline confirmation, then the last results as two bars per model with the gate verdict,
+ * and the results' forward step "Use {model} as Default" when the best passing model is not the default.
  * The full model list, the exact model tags and the tools that work on results are folded away, so the
  * last results are in view when the tab opens. Developer choices are one closed block.
  *
@@ -538,6 +539,24 @@
       controls.some(Boolean) ? el("div", { class: "kit-actions" }, controls) : null]);
   }
 
+  /**
+   * The results' forward step (UI plan 4.8): "Use {model} as Default", the Engines tab's own make-default
+   * for the best passing model on this PC. Blue "action" (no primary marker): the card's own next step, while
+   * Run Comparison stays the tab's one marked primary (style guide 5.1). When that model is the default
+   * already, one plain line says so instead, since the button would change nothing. Null for neither.
+   */
+  function defaultStep(result, ctx, locked) {
+    const t = ctx.t;
+    if (result.useDefault) {
+      const pick = result.useDefault;
+      const button = kit.button({ label: t("benchmark.action.use_default", { model: pick.name }), kind: "action", disabled: locked,
+        onClick: function () { ctx.op("useDefault", { tag: pick.tag }); } });
+      button.dataset.key = "use-default";
+      return el("div", { class: "kit-actions" }, [button]);
+    }
+    return result.isDefault ? el("p", { class: "kit-muted", text: t("benchmark.results.is_default", { model: result.isDefault }) }) : null;
+  }
+
   /** The last results: which folder, the headline, one block per model, the table and the tools. */
   function drawResults(state, ctx, locked) {
     const t = ctx.t;
@@ -583,6 +602,8 @@
         result.error ? kit.failure({ line: t("benchmark.results.unreadable"), fix: t("benchmark.results.unreadable_fix"),
           log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null,
         headline,
+        // Right under the headline: what the comparison found is what this button acts on.
+        defaultStep(result, ctx, locked),
         incomplete.length ? nextStep(result, incomplete, ctx, locked) : null,
         !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
         // The headline says how many passed; the bars per model and the table are detail, closed,

@@ -19,7 +19,7 @@ import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 
 /** Every tab controller, in TAB_IDS order. */
-export const TABS: readonly TabController[] = [engines, settings, translate, review, benchmark, overview, problems, issues, reports];
+export const TABS: readonly TabController[] = [engines, benchmark, settings, translate, review, overview, problems, issues, reports];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -27,20 +27,23 @@ export function controllerOf(tab: TabId): TabController {
   return TABS.find((c) => c.id === tab)!;
 }
 
-/** The one-word tab labels (style guide 3.1: tabs are one noun). */
+/**
+ * The tab labels (style guide 3.1: tabs are one noun). "Compare Models" is the one two-word label, by owner
+ * ruling (UI plan 4.1): "Benchmark" named the tool, not what the tab does. The sidebar uses the same words.
+ */
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
-    engines: t("Engines"), settings: t("Settings"),
+    engines: t("Engines"), benchmark: t("Compare Models"), settings: t("Settings"),
+    translate: t("Translate"), review: t("Review"),
     overview: t("Overview"), problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
-    translate: t("Translate"), review: t("Review"), benchmark: t("Benchmark"),
   };
   return labels[tab];
 }
 
 /**
  * The screen titles ("Saropa Translate: Check" is the editor tab; the header adds the project). They are
- * the sidebar section names word for word (owner ruling: screen titles equal sidebar names), so the
- * sidebar takes its titles from here too. "Check" replaces "Audit", a word the style guide bans (3.3);
+ * the sidebar section names word for word (owner ruling: screen titles equal sidebar names); the sidebar
+ * keeps its own copy, without the controllers, and sidebar.test.ts holds the two equal. "Check" replaces "Audit", a word the style guide bans (3.3);
  * "Translate" replaces "Run", which named no stage of the job.
  */
 export function sectionLabel(section: SectionId, t: Translate): string {

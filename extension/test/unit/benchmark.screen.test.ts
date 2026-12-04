@@ -1,5 +1,5 @@
 /*
- * Run > Benchmark screen (dashboard/js/screens/tabs/benchmark.js) in the fake DOM, drawn from the
+ * Setup > Compare Models screen (dashboard/js/screens/tabs/benchmark.js) in the fake DOM, drawn from the
  * screenshot fixtures (test/fixtures/states/benchmark/<state>), so the fixtures stay valid too.
  *
  * Isolation (repo rule 2): only repository files are read; nothing is started.
@@ -17,7 +17,7 @@ const STATES = path.join(EXTENSION, "test", "fixtures", "states", "benchmark");
 /** One fixture state's view model. */
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(STATES, name, "tabs", "benchmark.json"), "utf8"));
 
-/** The screen booted on the Run section with the Benchmark tab active, then given one state. */
+/** The screen booted on the Setup section with the Compare Models tab active, then given one state. */
 function show(state: Record<string, unknown>) {
   const win = new FakeWindow();
   win.useFakeTimers();
@@ -35,7 +35,7 @@ function show(state: Record<string, unknown>) {
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   win.advance(0);
   const send = (msg: unknown) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: "run", tabs: [{ id: "benchmark", label: "Benchmark", count: null }], active: "benchmark",
+  send({ type: "init", section: "setup", tabs: [{ id: "benchmark", label: "Compare Models", count: null }], active: "benchmark",
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
   send({ type: "tab", tab: "benchmark", state, version: 1 });
   const buttons = (label: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === label);
@@ -152,6 +152,29 @@ describe("benchmark screen", () => {
     const note = s.screen.findAll((e) => e.classList.contains("bench-note"))[0];
     assert.equal(note.findAll((e) => e.classList.contains("kit-status")).length, 0);
     assert.ok(!note.classList.contains("level-attention"));
+  });
+});
+
+describe("benchmark screen, Use {model} as Default (UI plan 4.8)", () => {
+  it("draws one blue action under the results headline that sends the suggested tag; the tab keeps one primary", () => {
+    const state = fixture("success");
+    state.result.useDefault = { tag: "index-translate:9b", name: "Index-Translate, 9B" };
+    const s = show(state);
+    const use = s.buttons("Use Index-Translate, 9B as Default");
+    assert.equal(use.length, 1);
+    // Blue "action" kind: the card's forward step, never a second marked primary (style guide 5.1).
+    assert.ok(use[0].classList.contains("btn") && !use[0].classList.contains("btn-primary") && !use[0].classList.contains("btn-secondary"));
+    assert.ok(s.primaries().length <= 1);
+    use[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "useDefault", args: { tag: "index-translate:9b" } });
+  });
+
+  it("says the best model is the default already instead of a button that would change nothing", () => {
+    const state = fixture("success");
+    state.result.isDefault = "Index-Translate, 9B";
+    const s = show(state);
+    assert.match(s.screen.textContent, /Index-Translate, 9B did best and is already the default model\./);
+    assert.equal(s.screen.findAll((e) => e.dataset?.key === "use-default").length, 0);
   });
 });
 

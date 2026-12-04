@@ -15,7 +15,7 @@
 import { StatusLevel } from "./status";
 
 /** Every tab, in sidebar order (job order: set up, translate, then check; UI plan 4.1). */
-export const TAB_IDS = ["engines", "settings", "translate", "review", "benchmark", "overview", "problems", "issues", "reports"] as const;
+export const TAB_IDS = ["engines", "benchmark", "settings", "translate", "review", "overview", "problems", "issues", "reports"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -31,8 +31,10 @@ export type SectionId = typeof SECTION_IDS[number];
  * plans/history/2026.12/2026.12.01/issues_page_per_project.md).
  */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
-  setup: ["engines", "settings"],
-  run: ["translate", "review", "benchmark"],
+  // Compare Models (tab id "benchmark") is an optional setup step between the engine and the first run
+  // (UI plan 4.1); it was the last tab of Translate.
+  setup: ["engines", "benchmark", "settings"],
+  run: ["translate", "review"],
   audit: ["overview", "problems", "issues", "reports"],
 };
 

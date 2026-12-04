@@ -62,10 +62,11 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow stays on Setup > Settings > This project as a gray button.
 - The fix button beside a warning (Allow Changes, a failure's fix) is blue.
 - The screen header's "Open Warnings" button is now "Expand All" and opens every closed section of the tab.
-- The sidebar follows the job: Setup, then Translate (Translate, Review, Benchmark), then Check (Overview, Problems, Issues, Reports); "Run" is renamed Translate and "Audit" is renamed Check, on the sidebar and the screen titles alike.
+- The sidebar follows the job: Setup, then Translate (Translate, Review), then Check (Overview, Problems, Issues, Reports); "Run" is renamed Translate and "Audit" is renamed Check, on the sidebar and the screen titles alike.
+- Benchmark is now Setup > Compare Models, an optional step between Engines and Settings, and its results offer "Use {model} as Default" for the best passing model on this PC (the same change as on Engines).
 - Only Translate, Review, Problems and Issues show a number in the sidebar, and each tooltip names its unit ("499 texts to translate in 3 languages").
 - The blue dot in the sidebar marks the next step of the job: the engine while it is not ready, then texts to translate, texts waiting for review, the first project check, then wrong translations.
-- Get Started moved to the Setup menu, and its steps follow the job: engine, languages, translate, review.
+- Get Started moved to the Setup menu, and its steps follow the job: engine, languages, compare models (optional), translate, review.
 
 ### Internal
 
