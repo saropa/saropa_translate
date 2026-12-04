@@ -1014,7 +1014,7 @@ function withRow(id: string, change: Record<string, unknown>) {
 const groupOf = (state: Any, id: string): Any => state.settings.catalog.find((g: Any) => g.id === id);
 /** One row of the state's catalog view, from whichever group holds it, or from the open project's section. */
 const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g: Any) => g.rows)
-  .concat(state.settings.project ? state.settings.project.rows : []).find((r: Any) => r.id === id);
+  .concat(state.settings.project ? state.settings.project.rows : [], state.settings.idleSwitch?.rows ?? []).find((r: Any) => r.id === id);
 
 describe("settings catalog groups", () => {
   it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
@@ -1359,14 +1359,27 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   };
 
   it("off and starting are neutral, blocked is yellow with its reason, ready is green", () => {
-    const level = (view: Partial<IdleRunsView>) => groupOf(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view) }).state(), "schedule");
+    const level = (view: Partial<IdleRunsView>) => (rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view) }).state() as Any).settings.idleSwitch;
     assert.equal(level({ on: false, phase: "off" }).level, null);
     assert.equal(level({ phase: "starting" }).level, null);
     assert.deepEqual([level({ phase: "blocked", why: "helper_down" }).level, level({ phase: "blocked", why: "helper_down" }).reasons],
       ["attention", ["idle_blocked"]]);
     assert.equal(level({ phase: "ready" }).level, "ok");
     // An older host cannot say whether idle runs work: neutral, never green.
-    assert.equal(groupOf(rig({ vscode: vscodeDefaults() }).state(), "schedule").level, null);
+    assert.equal((rig({ vscode: vscodeDefaults() }).state() as Any).settings.idleSwitch.level, null);
+  });
+
+  it("the switch, its status and the helper stand on the Background and idle runs card, not in the group (plan 4.3)", () => {
+    const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "helper_down" }) }).state() as Any;
+    assert.ok(!groupOf(state, "schedule").rows.some((r: Any) => r.id === "A20"));
+    assert.ok(!groupOf(state, "schedule").reasons.includes("idle_blocked"));
+    const l = screen(state);
+    const card = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
+    assert.equal(card.findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
+    assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
+    assert.ok(card.textContent.includes("the background helper is not running"));
+    // One Start for one cause: the idle fix, not a second one in the helper part.
+    assert.equal(card.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper")).length, 1);
   });
 
   it("a blocked card shows the reason and Start Background Helper, whose click asks the service again", async () => {
@@ -2054,9 +2067,10 @@ describe("settings inventory (plan step 10)", () => {
     // A cut-down catalog would let the comparison below pass on nothing.
     assert.ok(owned.length > 100, String(owned.length));
     // An environment row's id is "<row id>:<variable>"; the catalog id is the part before the colon.
-    // The open project's own rows (C8-C11) are drawn in its section, the rest in the app-wide groups.
+    // The open project's own rows (C8-C11) are drawn in its section, the idle switch on the Background card,
+    // the rest in the app-wide groups.
     const state = r.state();
-    const drawn = new Set<string>(state.settings.catalog.flatMap((g: Any) => g.rows).concat(state.settings.project.rows)
+    const drawn = new Set<string>(state.settings.catalog.flatMap((g: Any) => g.rows).concat(state.settings.project.rows, state.settings.idleSwitch.rows)
       .map((x: Any) => String(x.id).split(":")[0]));
     assert.deepEqual(owned.map((x) => x.id).filter((id) => !drawn.has(id)), MISSING);
   });

@@ -1221,7 +1221,7 @@ function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): Ro
   });
 }
 
-/** The group's status and why: yellow for an override, paused actions or blocked idle runs; red for a refusal; null is neutral. */
+/** The group's status and why: yellow for an override or paused actions; red for a refusal. */
 function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, rows: RowView[]): { level: StatusLevel | null; reasons: string[] } {
   const reasons: string[] = [];
   let level: StatusLevel | null = "ok";
@@ -1254,18 +1254,7 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   }
   // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, with no fix on screen. B2 is now
   // the default languages for new projects (UI plan 9.5), and an empty default is a valid choice, so it
-  // raises no level at all; the empty list with Add a language beside it says enough.  // Idle runs (plan 9.2). Fix: the group read a green "OK" while idle translation could not run at all.
-  // Now: off or still starting is neutral (nothing to judge yet), blocked is yellow with its fix in the
-  // group's idle card (Check Again or a sentence naming where), and only a working setup is green.
-  if (group.id === "schedule") {
-    const idle = ctx.idleRuns?.view() ?? null;
-    if (!idle || idle.phase === "off" || idle.phase === "starting") {
-      // A host without idle runs (tests, older hosts) cannot say whether they work, so it is neutral too.
-      level = rows.some((r) => r.outcome?.phase === "refused" || r.override || r.env?.level === "attention") ? level : null;
-    } else if (idle.phase === "blocked") {
-      add("idle_blocked", "attention");
-    }
-  }
+  // raises no level at all; the empty list with Add a language beside it says enough.
   // Assistants acting on their own is the widest access, so the group says it is on. Only the level for
   // all projects (B59) counts here: its fix is in this group. The open project's own level (C8) is
   // flagged in the "This project" section, beside its own pick (projectView).
@@ -1294,11 +1283,58 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
       // Automatic actions: only while they are paused and this host can resume them (plan 4.2 group 9).
       && (g.id !== AUTOMATIC_GROUP || (vscodeValue(ctx, PAUSED_SETTING) === true && !!ctx.updateSetting)))
     .map((g) => {
-      const rows = groupRows(ctx, data, g);
+      // The idle switch is drawn on the "Background and idle runs" card (idleSwitchView), not in its group.
+      const rows = groupRows(ctx, data, g).filter((r) => !isIdleRow(r));
       return { id: g.id, label: g.label, about: g.about, developer: g.developer, rows, ...groupStatus(ctx, data, g, rows) };
     });
 }
 
+/** True for the idle switch's row, and for the line of a variable that overrides it ("A20:NAME"). */
+function isIdleRow(row: RowView): boolean {
+  return row.id.split(":")[0] === IDLE_ROW;
+}
+
+/** The "Translate when the PC is idle" switch as the "Background and idle runs" card draws it, with its status. */
+export interface IdleSwitchView {
+  rows: RowView[];
+  /** Null is neutral: off, still starting, or a host that cannot say. Never green while idle runs cannot happen. */
+  level: StatusLevel | null;
+  reasons: string[];
+}
+
+/**
+ * The idle switch and what the card says about it (UI plan 4.3 section 2 and 9.2). The row comes from the
+ * catalog (none from a tool that sent no catalog); the level from the idle service: blocked is yellow with its
+ * fix under the switch, ready is green, a refused write is red, and everything else is neutral.
+ */
+export function idleSwitchView(ctx: TabContext, data: SettingsData | null): IdleSwitchView {
+  const group = data?.view.catalog?.rows.find((r) => r.id === IDLE_ROW)?.group;
+  const found = data && group ? data.view.catalog?.groups.find((g) => g.id === group) : undefined;
+  const rows = data && found ? groupRows(ctx, data, found).filter(isIdleRow) : [];
+  const reasons: string[] = [];
+  let level: StatusLevel | null = null;
+  const idle = ctx.idleRuns?.view() ?? null;
+  // Only a setup the idle service calls working is green.
+  if (idle?.phase === "ready") {
+    level = "ok";
+  } else if (idle?.phase === "blocked") {
+    reasons.push("idle_blocked");
+    level = "attention";
+  }
+  if (rows.some((r) => r.override || r.env?.level === "attention")) {
+    reasons.push("override");
+    level = "attention";
+  }
+  // Red outranks the rest, and its reason comes first so the header names it.
+  if (rows.some((r) => r.outcome?.phase === "refused")) {
+    reasons.unshift("refused");
+    level = "problem";
+  }
+  return { rows, level, reasons };
+}
+
+/** The catalog row of "Translate when the PC is idle", drawn on the "Background and idle runs" card. */
+const IDLE_ROW = "A20";
 /** The one-click key of the open project's own approval button ("approval"). */
 const OPEN_APPROVAL_KEY = approvalKey();
 /** The section id of the "Background and idle runs" card (UI plan 4.3 section 2); the screen uses the same id. */
@@ -1933,6 +1969,8 @@ function state(ctx: TabContext) {
       catalog: data ? catalogView(ctx, data) : null,
       // "Translate when the PC is idle": what runs, what stops it and its fix (plan 9.2); null without a host service.
       idle: ctx.idleRuns ? ctx.idleRuns.view() : null,
+      // The switch itself, on the same card as that status (UI plan 4.3 section 2).
+      idleSwitch: idleSwitchView(ctx, data ?? null),
       // The open project's own settings, drawn first; everything in `catalog` is app-wide (owner ruling).
       project: data ? projectView(ctx, data) : null,
       history: data ? history(data.history) : null,
@@ -2736,7 +2774,7 @@ export const controller: TabController = {
         return "speed";
       case "idleRetry":
         // Beside the switch it fixes, so its run bar and outcome show in that row.
-        return "row:A20";
+        return "row:" + IDLE_ROW;
       case "build":
       case "release":
         return "section:dev";
