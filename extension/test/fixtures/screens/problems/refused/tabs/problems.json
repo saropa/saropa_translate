@@ -2215,5 +2215,6 @@
       }
     ],
     "unlisted": 0
-  }
+  },
+  "removeUnusedClick": "tok:removeUnused"
 }

@@ -80,5 +80,6 @@
   "snapshotFailed": null,
   "rowsCut": null,
   "rowsFailed": null,
-  "path": null
+  "path": null,
+  "removeUnusedClick": null
 }

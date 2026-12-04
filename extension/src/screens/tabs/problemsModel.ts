@@ -263,6 +263,11 @@ export interface ProblemsState {
   /** "Hide Known Problems" can run: nothing is on the known list yet. */
   canHideKnown: boolean;
   /**
+   * The one-click token of every Remove Unused Text button (plan 9.8: one click, backup, Undo). The screen sends
+   * `removeUnusedAt` with the button's rows, then this token. Absent or null: the buttons send the op, which asks.
+   */
+  removeUnusedClick?: string | null;
+  /**
    * The card for Flutter plural forms that replace each other: how many texts in which language files the
    * fix changes, each change before and after, and how many it leaves for a hand edit. `readOnly`: the
    * tool never writes this project, so the card offers no button. null: none.
@@ -1046,9 +1051,12 @@ export function removalLocales(json: unknown): string[] | null {
   return [...new Set(locales)];
 }
 
-/** `keyscan remove <project> <keys...> --resource R`: remove unused texts from every language file. */
+/**
+ * `keyscan remove <project> <keys...> --resource R --json`: remove unused texts from every language file. `--json`
+ * makes the tool answer with the removal's whole-file backup run (`backup_run`), which Undo restores byte for byte.
+ */
 export function removeUnusedArgs(project: string, resource: string, keys: string[]): string[] {
-  return ["keyscan", "remove", "--resource", resource, "--", project, ...keys];
+  return ["keyscan", "remove", "--resource", resource, "--json", "--", project, ...keys];
 }
 
 /** The projconf change ops the Problems and Review tabs send (project-config-change.v1). */

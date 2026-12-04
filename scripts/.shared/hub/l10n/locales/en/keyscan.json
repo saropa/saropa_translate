@@ -7,7 +7,7 @@
   "keyscan.opt.keys": "Catalog keys to remove",
   "keyscan.opt.resource": "Resource name from the project config",
   "keyscan.opt.preview": "Show the change and stop; nothing is written",
-  "keyscan.opt.json": "With --preview: print the change as JSON (resource, keys, files with path, locale and diff)",
+  "keyscan.opt.json": "Print JSON: with --preview the change (resource, keys, files with path, locale and diff); without it the removal's result with its backup run for Undo",
   "keyscan.kind.missing_from_catalog": "Used in source, missing from the catalog",
   "keyscan.kind.unused_in_source": "In the catalog, not used in source",
   "keyscan.kind.possibly_used": "Possibly used (uncertain, never offered for removal)",
