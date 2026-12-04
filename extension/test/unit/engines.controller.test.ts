@@ -500,10 +500,9 @@ describe("engines actions", () => {
     assert.equal(c.refreshed(), 1);
   });
 
-  it("download, trial, go back and remove run their engines actions", async () => {
+  it("download, go back and remove run their engines actions", async () => {
     const cases: [string, unknown, string[], boolean][] = [
       ["download", { kind: "download", tag: "qwen3.5:9b", update: false }, ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"], true],
-      ["outdated", { kind: "trial", tag: "qwen3.5:9b" }, ["engines", "trial", "--new", "qwen3.5:9b", "--size", "20", "--format", "json"], true],
       ["changed", { kind: "goBack" }, ["engines", "go-back", "--format", "json"], false],
       ["changed", { kind: "remove", tag: "qwen3:8b" }, ["engines", "remove", "qwen3:8b", "--format", "json"], true],
     ];
@@ -699,20 +698,26 @@ describe("engines controller: run bars, failures and confirmations belong to the
     assert.ok(/^Download [\d.]+ GB to this PC\?$/.test(c.asked[0].text), c.asked[0].text);
   });
 
-  it("a trial that fails with the default model missing offers that model's download", async () => {
-    const c = context("not-installed", { clicked: true, data: { kind: "trial", tag: "qwen3.5:9b" }, outcome: { ok: false, reason: "exit", code: 1, summary: "Trial stopped" } });
-    await controller.confirm!("c1", c.ctx);
-    const view = controller.state(c.ctx) as EnginesView;
-    assert.ok(view.baseline, "the comparison model is offered");
-    assert.equal(view.baseline!.download.op, "download");
-    assert.ok(view.baseline!.command.startsWith("ollama pull "), view.baseline!.command);
-    assert.equal(controller.anchor!("download", { tag: view.baseline!.tag }, c.ctx) !== null, true);
+  // UI plan 4.8 (work item 16): the trial moved to Setup > Compare Models. The upgrade card's step only opens it.
+  it("Try in Compare Models opens that tab with the model chosen, asking and running nothing", async () => {
+    const c = context("outdated");
+    const opened: [string, unknown][] = [];
+    c.ctx.open = (tab, focus) => { opened.push([tab, focus]); };
+    await controller.handle("trial", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.deepEqual(opened, [["benchmark", { trial: "qwen3.5:9b" }]]);
+    assert.deepEqual(c.asked, []);
+    assert.deepEqual(c.runs, []);
+    assert.equal(c.refreshed(), 1);
+    // A tag the status does not list opens nothing; the redraw is still the click's outcome.
+    await controller.handle("trial", { tag: "nope:1b" }, c.ctx);
+    assert.equal(opened.length, 1);
+    assert.equal(c.refreshed(), 2);
   });
 
-  it("a trial that passes leaves no offer", async () => {
-    const c = context("trial", { clicked: true, data: { kind: "trial", tag: "qwen3.5:9b" } });
+  it("an old trial confirmation token runs nothing on Engine", async () => {
+    const c = context("outdated", { clicked: true, data: { kind: "trial", tag: "qwen3.5:9b" } });
     await controller.confirm!("c1", c.ctx);
-    assert.equal((controller.state(c.ctx) as EnginesView).baseline, null);
+    assert.deepEqual(c.runs, []);
   });
 });
 
@@ -851,11 +856,10 @@ describe("engines per-step check time", () => {
   });
 });
 
-// Run Again of an engine download, trial or removal blocked by a stopped Ollama.
+// Run Again of an engine download or removal blocked by a stopped Ollama (the trial moved to Compare Models).
 describe("engines: Run Again of a blocked model action", () => {
   const cases: [string, string, unknown][] = [
     ["download", "download", { kind: "download", tag: "qwen3.5:9b", update: false }],
-    ["trial", "outdated", { kind: "trial", tag: "qwen3.5:9b" }],
     ["removal", "changed", { kind: "remove", tag: "qwen3:8b" }],
   ];
   for (const [name, state, data] of cases) {

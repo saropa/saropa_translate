@@ -174,8 +174,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Translate's run card narrows one run by the ticked texts of the preview (--key). The small batch and the
   // model for one run left Translate (UI plan 4.8): the run uses the one model setting of Setup > Engine.
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
-  control("run.real", "translate", { also: ["overview", "problems"], note: "a real run: only the user's click gives the go-ahead",
+  // Compare Models' "Try on This Project's Texts" (UI plan 4.8, owner ruling: preview only) runs --preview on the first
+  // --limit texts with the chosen --model, then --accept-preview writes them with a backup for the shared Undo.
+  control("run.real", "translate", { also: ["overview", "problems", "benchmark"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
+      { flag: "--preview", by: "screens/tabs/benchmarkTrial.ts" },
+      { flag: "--accept-preview", by: "screens/tabs/benchmarkTrial.ts" },
+      { flag: "--limit", by: "screens/tabs/benchmarkTrial.ts" },
+      { flag: "--model", by: "screens/tabs/benchmarkTrial.ts" },
       // Translate Again names the held text's language file, so the same ID in another file stays out of the run.
       { flag: "--resource", by: "screens/tabs/problemsModel.ts" },
       // The run bar's Pause and Pause After This Language buttons (every screen that starts a translation run,
@@ -244,8 +250,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("problems_export", "problems"),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
   // texts go on as --key, --locale and --resource, so one text can be put back alone.
-  // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13).
-  control("restore", "review", { also: ["problems"], flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
+  // Problems' Undo on a Fix result line restores that Fix run (plan 4.7a R-P13). Compare Models' Undo restores an
+  // accepted project preview (UI plan 4.8, work item 16).
+  control("restore", "review", { also: ["problems", "benchmark"], flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
     { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
 
   // ---- Setup > Compare Models (tab id benchmark) ----
@@ -314,7 +321,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Goes to the network for version numbers only: by itself at most once a day (setup.onlineModelCheck).
   auto("engines.online", "engines"),
   control("engines.pull", "engines"),
-  control("engines.trial", "engines"),
+  // UI plan 4.8 (work item 16): the trial moved to Setup > Compare Models; Engine's upgrade card opens it there.
+  control("engines.trial", "benchmark"),
   // Also the forward step of Compare Models' results, "Use {model} as Default" (UI plan 4.8).
   control("engines.make_default", "engines", { also: ["benchmark"] }),
   control("engines.go_back", "engines"),

@@ -278,8 +278,9 @@ describe("flags a screen passes (inventory flags)", () => {
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {
     const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
-    // --limit and --model left Translate with the per-run model pick and the small batch (UI plan 4.8, item 16).
-    assert.deepEqual(pinned("run.real"), ["--key", "--pause-file", "--resource"]);
+    // --limit and --model left Translate with the per-run model pick and the small batch (UI plan 4.8, item 16); they
+    // come back only with Compare Models' preview, which writes nothing until --accept-preview.
+    assert.deepEqual(pinned("run.real"), ["--accept-preview", "--key", "--limit", "--model", "--pause-file", "--preview", "--resource"]);
     // Review's redo uses the one model setting (UI plan 4.8, item 16): no --model from the screen.
     assert.deepEqual(pinned("redo.preview"), ["--old-model", "--source"]);
     assert.deepEqual(pinned("redo.run"), ["--old-model", "--source"]);

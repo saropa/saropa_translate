@@ -456,17 +456,6 @@ describe("engines screen: the confirmation and the comparison-model offer render
     assert.ok(!top.hidden && top.findAll((el) => el.classList.contains("kit-confirm")).length === 1);
   });
 
-  it("the comparison-model offer names the model, shows the command and posts the download", () => {
-    const baseline = { tag: "qwen3:8b", version: "Qwen 3, 8B", sizeText: "5.2 GB", command: "ollama pull qwen3:8b",
-      download: { op: "download", args: { tag: "qwen3:8b" }, label: "engines.action.download", gate: "download" }, anchor: "table" };
-    const l = showing("not-installed", { baseline });
-    const block = byClass(l.screen, "engines-baseline")[0];
-    assert.ok(block.textContent.includes("Qwen 3, 8B is not on this PC"), block.textContent);
-    assert.ok(block.textContent.includes("ollama pull qwen3:8b"));
-    block.findAll((el) => el.tagName === "button" && el.textContent === "Download")[0].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "download", args: { tag: "qwen3:8b" } });
-  });
-
   it("the Qwen4 row on an 8 GB card is listed as too big, with its estimate, no Download and Get License Text", () => {
     // The row as the status builder makes it for qwen4:35b-a3b (registry entry of 2026-12-04) on the fixture's 8 GB card.
     const addQwen4 = (checks: Map<CheckKind, CheckResult>) => {
