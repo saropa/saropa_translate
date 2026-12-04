@@ -23,80 +23,25 @@ saw (``commit_value(check_previous=True)``). Otherwise it is skipped as
 """
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
 from hub.memory._common import value_hash
-from hub.write.backup import BackupError, safe_name
+# Kept importable from here (listed in __all__): callers catch preview.BackupError for a failed accept backup.
+from hub.write.backup import BackupError  # noqa: F401
 from hub.write.commit import CHANGED_SINCE_PLAN, ProjectRef, RefusedWrite, commit_value, end_run
 
 from . import runner
+# The preview file itself is kept by preview_store, which never imports the adapters (hub source scan, plan
+# 3.9: a module that knows catalog formats must not write files). Re-exported so callers keep using preview.X.
+from .preview_store import FOLDER, VERSION, PreviewError, discard, load, path_for, save  # noqa: F401
 
-# Under the tool's data folder (hub_root): one file per project, never inside the project.
-FOLDER = "previews"
-# Bumped when the saved shape changes, so an older build never misreads a newer file.
-VERSION = 1
 # The JSON schema names of the preview document and of the accept result (docs/contracts/run-preview.v1.md).
 PREVIEW_SCHEMA = "run-preview.v1"
 ACCEPT_SCHEMA = "run-accept.v1"
 # Outcome of a kept answer whose English or text on disk changed since the preview.
 STALE = "stale"
-
-
-class PreviewError(RuntimeError):
-    """No preview to accept (none kept, another id, or a damaged file); the message says which."""
-
-
-def path_for(hub_root: Path, project: str) -> Path:
-    """``<hub_root>/previews/<project>.json``; the name is checked so it cannot leave the folder."""
-    return Path(hub_root) / FOLDER / f"{safe_name(project, 'project name')}.json"
-
-
-def save(hub_root: Path, document: dict) -> Path:
-    """Keep *document* (one preview of one project), replacing an older one; returns the file.
-
-    Written through a temp file and a rename, so a crash never leaves half a preview that accept could
-    misread.
-    """
-    path = path_for(hub_root, document["project"])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"version": VERSION, **document}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-    return path
-
-
-def load(hub_root: Path, project: str, preview_id: str) -> dict:
-    """The kept preview *preview_id* of *project*; PreviewError when there is none of that id.
-
-    The id must match: a screen that shows an older preview must never accept a newer one it has not shown.
-    """
-    try:
-        path = path_for(hub_root, project)
-    except BackupError as exc:
-        # A project name that is not a safe file name can have no kept preview; said as such, not a crash.
-        raise PreviewError(str(exc)) from exc
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise PreviewError(f"no preview is kept for {project}; preview the texts again") from exc
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise PreviewError(f"the kept preview of {project} cannot be read: {exc}") from exc
-    # A file of another shape (damaged, or from a newer build) is never guessed at.
-    if not isinstance(data, dict) or data.get("version") != VERSION or not isinstance(data.get("items"), list):
-        raise PreviewError(f"the kept preview of {project} is not one this version can read")
-    if data.get("preview") != preview_id:
-        raise PreviewError(f"the kept preview of {project} is {data.get('preview')}, not {preview_id}; "
-                           "preview the texts again")
-    return data
-
-
-def discard(hub_root: Path, project: str) -> None:
-    """Forget the kept preview of *project* (after it was accepted); nothing when there is none."""
-    path_for(hub_root, project).unlink(missing_ok=True)
 
 
 def document(project: str, preview_id: str, kept: list[dict], stopped: str | None) -> dict:

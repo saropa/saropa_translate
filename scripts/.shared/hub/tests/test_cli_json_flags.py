@@ -226,8 +226,13 @@ class CatalogCheckTests(_Temp):
         project = self.project({"a": "Öffnen", "b": "Speichern"})
         # Writing the known-problems list needs an approved project named by its name (hub.write.approval).
         name = wp.approve(self.hub, project)
-        code, out, _ = self.cli(catalog_check, name, "--format", "json", "--init-baseline")
+        # The init backup goes to the temp folder, never the real %LOCALAPPDATA% backup root.
+        code, out, _ = self.cli(catalog_check, name, "--format", "json", "--init-baseline",
+                                "--backup-root", str(self.tmp / "bk"))
         doc = json.loads(out)
+        # init names its Undo run (plan 9.8, catalog-check.v1 contract); the id is generated, so only its form.
+        run_id = doc["action"].pop("backup_run")
+        self.assertTrue(isinstance(run_id, str) and run_id.startswith("known-problems-"), run_id)
         self.assertEqual((code, doc["ok"], doc["action"]), (0, True, {"type": "init", "count": 1}))
         self.assertEqual(doc["baseline"], {"exists": True, "entries": 1})
         doc = json.loads(self.cli(catalog_check, name, "--format", "json", "--shrink-baseline")[1])

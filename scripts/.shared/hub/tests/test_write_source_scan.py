@@ -65,6 +65,14 @@ NON_CATALOG_WRITERS: dict[str, str] = {
                                "Startup shortcut (with backup); never a catalog",
     "pc_profile/legacy_settings.py": "the old Ollama app's settings.json (model folder only, backup first), from the "
                                      "setup fix; never a catalog",
+    # Fix: the after-run tools and the run preview arrived without their rows, so this scan failed the release.
+    "after_run/python.py": "the per-script Python choice record under <data>/after_run; never a catalog",
+    "after_run/steps.py": "the enabled-steps and last-results records under <data>/after_run; never a catalog",
+    "after_run/runner.py": "the per-folder run lock under <data>/after_run/locks and step logs (the project's "
+                           "reports/after_run only when approved); never a catalog",
+    # The preview file is split from translate/preview.py, which imports the adapters and so must not write.
+    "translate/preview_store.py": "kept preview answers under <data>/previews (accept writes through "
+                                  "commit_value); never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {
