@@ -318,7 +318,9 @@ export function pausedKey(section: SectionId, project: string | null | undefined
 /**
  * One spelling of a project folder, so a paused run is never missed because the folder was written another
  * way (owner-approved hardening). The host, a kept record from an older version and a run's own record may
- * each spell it differently: "D:/src/app", "d:\src\app\", "D:\src\x\..\app", "\\?\D:\src\app".
+ * each spell it differently: with either separator, a trailing separator, ".." segments, another letter
+ * case, or the long-path prefix. No full drive path is written in these comments: they ship in the
+ * compiled file, and the package check refuses any file that holds one.
  * - Separators, "." and ".." segments and trailing separators are normalized (the root keeps its own).
  * - Windows: the long-path prefix "\\?\" is dropped and the whole path lowercased, since Windows folder
  *   names ignore case.
@@ -335,7 +337,8 @@ export function projectKey(project: string | null | undefined, platform: NodeJS.
   }
   const win = platform === "win32";
   const p = win ? path.win32 : path.posix;
-  // "\\?\D:\x" and "\\?\UNC\server\share" are the same folders as "D:\x" and "\\server\share".
+  // The long-path forms, "\\?\<drive>:\x" and "\\?\UNC\server\share", are the same folders as
+  // "<drive>:\x" and "\\server\share".
   const plain = win ? raw.replace(/^[\\/]{2}\?[\\/]UNC[\\/]/i, "\\\\").replace(/^[\\/]{2}\?[\\/]/, "") : raw;
   // resolve() normalizes separators and dot segments and drops a trailing separator (but not the root's).
   const folder = p.resolve(plain);
