@@ -592,7 +592,7 @@ Button changes:
 
 ### 4.7 Check > Problems, Issues, Reports
 
-- **Problems:** lists collapse by group (rule 5.3). Cause chips become filter chips (`.pick`), not buttons. The primary is always named (4.7a): "Fix {n} Texts by Rule", "Review {n} Plural Fixes" when every fix must be read, or "Nothing to Fix". The full Problems design, including export for an AI, is 4.7a.
+- **Problems:** lists collapse by group (rule 5.3). Cause chips become filter chips (`.pick`), not buttons. The primary is always the current step of the guided path (4.7b): "Fix {n} Texts by Rule", "Check {n} Plural Suggestions", "Edit the First of {n}", or "Nothing to Fix". The full Problems design is 4.7a (export for an AI, Fix, Undo) and 4.7b (totals, guided path, thousands of rows, critical state).
 - **Issues:** "Translate {n} Texts" is handled like Overview's (D5). Of the seven blue "action" buttons per issue card, only the issue's fix stays blue; the rest become gray.
 - **Reports:** "Check Before Every Commit" moves to Translate > Finish (section 9.1). It is a commit step. "Export Report" gives the same counts as the Problems screen, or names what it leaves out (4.7a, R-P12).
 
@@ -626,14 +626,174 @@ Owner's words: "there are known issues with my translations. i want to give it t
 | R-P8 | UTF-8 output | `_common.print_json` forces UTF-8 on stdout (as `health` does), so `repair --json` and every JSON command are UTF-8 from any console | 22 |
 | R-P9 | Answers come back in | The exported file, once `overrides` is filled, is accepted by Import Corrections as it is (extra top-level fields ignored) | 23 |
 | R-P10 | Import from Problems, with origin and full refusals | **"Import Corrections…"** on the Problems result line, the same control and handler as Review's (no trip to Review). It reads the file and checks it at once (read-only `--dry-run`, auto-check), lists in its card what will change, and lists refused, drifted and conflicting rows **by ID with the reason**. A picker **"Answers written by: AI / A person"** (default AI) sets the provenance; AI answers get their own origin, not `manual`/owner. **"Write {n} Corrections"** writes with a backup and shows **Undo** (6b). Optional `resource` per override row | 23, 26 |
-| R-P11 | Say what Fix is, before the click | One line under the primary: "Fix edits the text by fixed rules. It does not translate again. A backup is kept, and Undo appears here." The row button's tooltip and accessible name say the same in short. The primary is renamed **"Fix {n} Texts by Rule"** | 25 |
+| R-P11 | Say what Fix is, before the click | One line under the primary: "Fix edits the text by fixed rules. It does not translate again. A backup is kept, and Undo appears here." The row button's tooltip and accessible name say the same in short. The primary is renamed **"Fix {n} Texts by Rule"**; it is step 1 of the guided path (4.7b) | 25, 30 |
 | R-P12 | Reports export matches the screen | Reports > Export Report counts equal the Problems chips: the audit block gains the old checks' warnings, missing text IDs and unused texts. Where any kind is still left out, the report and the result line name it and its count | 27 |
 | R-P13 | Undo after Fix | **Undo** on the Fix result line, beside the backup name. It restores exactly that run (`restore <project> --run <id> --apply`, limited to the texts written) and keeps working after the next check, until the next change to the same texts. No confirm before Fix (6b: reversible, backup + Undo) | 25 |
-| R-P14 | "Read before writing" is never written blind | The primary writes only fixes with `needs_review` false. Flagged fixes get their own button, **"Review {n} Plural Fixes"** (gray; blue only when every fix is flagged). It opens, in the action bar card, the list of each before and after with a tick per row (all ticked), then **"Write {n} Ticked Fixes"**, which writes with a backup and Undo. This is reading the content, not a confirm | 24, 25 |
+| R-P14 | A suggestion that must be checked is never written blind | The primary writes only fixes with `needs_review` false. Flagged fixes are step 2 of the guided path, **"Check {n} Plural Suggestions"** (blue only when it is the current step). The tag "Read before writing" is removed (owner feedback, 4.7b): each such row says "Check that each plural form has the right word for its numbers." and has **Accept**, **Edit** and **Reject**. Step 2 walks through them one at a time, or as a ticked list ("Show as List", then **"Accept {n} Ticked"**). Accept writes with a backup and Undo; Reject leaves the text and moves it to step 3. This is reading the content, not a confirm | 24, 25, 30 |
 | R-P15 | Rows with no safe fix say why and what next | `skipped[]` carries `reason_key` and its sentence into the row, shown as "Why: {sentence}" with the next step as a button: **Edit**, and for `plural_needs_words` also a gray **Translate Again** button, with an inline confirm that names the language and model (D8). The line "{n} more wrong translations have no safe fix" becomes a link, **"Show {n} Without a Fix"**, that filters to those rows | 24, 25 |
-| R-P16 | Old window protection | When the running extension is older than the installed one, the Problems action bar card shows "This window runs Saropa Translate {old}; {new} is installed." with a blue **"Reload Window"** (the warning's fix, 5.1). Every control with `fn: repair.apply` (Problems Fix, bulk Fix, Review Plural Fixes, and Overview's Repair where it calls the same command) is disabled with that reason until reload | 28 |
+| R-P16 | Old window protection | When the running extension is older than the installed one, the Problems critical block shows "This window runs Saropa Translate {old}; {new} is installed." with a blue **"Reload Window"** (the warning's fix, 5.1; while shown it takes the place of the step button as the one blue button). Every control with `fn: repair.apply` (Problems Fix, bulk Fix, Accept in the plural check, and Overview's Repair where it calls the same command) is disabled with that reason until reload | 28 |
 
 **Acceptance (from the report, kept whole):** one click writes the export and the result line shows scope, counts, file name and Open File; text counts equal the four chips (no filter) or what the screen shows (filter or selection); more than 500 rows of one severity all export; every row has the fields of R-P5, with a skip reason for each broken row without a suggestion; the file is UTF-8 for every script, holds instructions, glossary and register and no absolute path; the filled file imports through Import Corrections with preview, backup, refused rows by reason and the chosen origin; the command writes a byte-identical list for the same filters, no translation file and no model; Problems says Fix does not translate again before the click; Fix results offer Undo; no single click writes a flagged fix unseen; every broken row without a fix shows why and what to do; every new string is in the string bundle in plain words and passes the banned-word test; every warning on the tab is listed with its fix; the control inventory test covers the new controls; tests import `_isolation` and use fixtures, focused files only.
+
+
+### 4.7b Check > Problems: totals, guided path, thousands of rows, critical state (owner feedback, screenshots 7 and 8)
+
+Owner's words: "It is entirely unclear how I should move forward and how to fix: do we have 110 issues, 110+465+21+3? And why show a list of some issues - what if there are thousands? And what is 'read before writing' - what should I do with that information? The failure state is CRITICAL and so we need to treat it better."
+
+**Verified in code (read-only, at `9dff93b0`):**
+- **The four chips do not overlap, except Unused.** Per language, every text is counted in exactly one of broken, warnings, missing and English kept on purpose: `hard` excludes English kept on purpose, and `soft` excludes `hard` (`scripts/.shared/hub/health/document.py:140-153`). So 110 + 465 + 21 = 596 (text, language) pairs, each counted once, under its worst problem. **Unused (3) counts English text IDs, not pairs** (`totals.unused`, `document.py:262-266`): a different unit, and an unused text can also be broken or doubtful in some language. No sum that includes Unused is meaningful.
+- **The group counts are a different unit from the chips.** Groups count rows (one per text, language and kind), so a text with two problems is in two groups. The report measured 119 broken findings on 110 texts, and 485 warning rows against 465 warning texts. The warning side also has groups that are not in `totals.warnings`: texts not in the Flutter text list and held texts (`extension/src/screens/tabs/problemsModel.ts:605-613`). Whether those are inside the 465: unverified. Today nothing on screen explains either gap.
+- **The headline ignores the chosen chip (screenshot 7).** `drawHead` picks the worst of `state.totals` and never reads `view.severity` (`dashboard/js/screens/tabs/problems.js:401-429`). With Warnings chosen, it still says the broken verdict, while the action bar line under it ("No safe fixes here. Edit each text, mark it as fine or remove it.") speaks about the warnings view. Two parts of one card describe two different lists.
+- **The headline has no count.** HEAD strings are "Some texts are translated wrongly" / "Some texts may be wrong" (`dashboard/strings/problems.en.json:26-29`). The installed 0.4.2 shows "Broken texts need fixing". Either way, the counts live only on the chips.
+- **Tab badges.** Problems 110 = `totals.broken`, plus warnings only when the option `audit.warningsAsProblems` is on (`extension/src/screens/tabs/problems.ts:484-490`). **Issues 8 = open broken issues** (`issues.ts:309-312`, `summary.broken`), where one issue is one kind of problem in one language (`issuesModel.ts:477-484`). Both badges are drawn with the same red error icon, so 110 texts and 8 issues read as two counts of one thing.
+- **Lists today.**
+  - The check lists at most 500 rows per severity (`document.py:30`). When it was cut, one line says "Not every text is listed. Fix the listed ones, then check again to see more." (`problems.en.json:59`, `problems.js:634`). The group counter shows the full count while fewer rows are listed, with no "X of N". This is the partial list the owner saw.
+  - Every listed row is built as a full card, with English, translation, suggestion and up to six buttons, all at once. There is no paging in the grouped list (`kit.groupedList`, `dashboard/js/screens/kit.js:843-891`).
+  - Only the Missing view pages: 50 rows per language with Show More, and the line "{listed} of {count} are listed here." (`problems.js:54, 1126-1145`; `problems.en.json:195`).
+- **"Read before writing"** is the row tag `problems.row.needs_review` (`problems.en.json:101`), set on every plural suggestion (`fixes.py:583`). It gives no instruction and no action of its own.
+- **Red, repeated (screenshot 8).** One fact (broken texts exist) is drawn as: the red tab badge icon, the Issues badge icon, the red headline title, the headline "Problem" pill, the headline's red edge, the red chip icon, each group's red title, red edge and "Problem" pill, and each row's "Broken" word. That is ten markers for one fact.
+
+**Design rules for this tab (and 5.7 for every tab):**
+
+1. **The top block states the whole project, always.** It never changes with the chips. The list header states the chosen filter in its own words.
+2. **Numbers reconcile.** Every number is in the unit its label names. Any two numbers that might be added are either disjoint or come with one line saying why they are not.
+3. **Broken is a guided path, not a headline plus a list.** The path has ordered steps whose counts add up to the broken total, with one blue button (the current step), progress as done of total, and what is left after the current step.
+4. **Lists page, never cut silently.** Groups start closed and show a text count. An open group shows 50 compact rows with "Showing 1–50 of N". Bulk actions name the number they apply to.
+
+**Totals (requirement 1).** Under the critical block, or as the headline when nothing is broken, one line per kind, each in its own words:
+
+| Line | Unit | Shown as |
+|---|---|---|
+| Must fix | (text, language) pairs, broken | "110 broken texts must be fixed: the app shows them wrongly or cannot build them" |
+| May be wrong | pairs, warnings | "465 texts may be wrong; not required, check them after the broken ones" |
+| Not translated | pairs, missing | "21 texts are not translated · Translate These" |
+| Unused | English text IDs | "3 English texts are used nowhere in the code · Remove" |
+
+- A muted note under the lines: "Each text in each language is counted once, under its worst problem. Unused counts English texts."
+- No grand total is shown.
+- The chips use the same four names, so a chip label equals its line: Must Fix, May Be Wrong, Not Translated, Unused.
+- Group headers count **texts**. When a kind's groups add up to more than its chip, the list header says so: "Some texts have more than one problem, so the groups add up to more than 465."
+- The warning groups for texts not in the text list and for held texts either count inside the chip, or are listed under the chips as their own kind with their own count (work item 29 settles it from the code).
+- **Tab badges** show the count with no color (5.4), with a tooltip that names the unit: Problems "110 broken texts"; Issues "8 open issues: one per kind of problem in one language". The Issues badge counts issues, not texts, and the tooltip says so. When the option `audit.warningsAsProblems` is on, the Problems tooltip reads "110 broken + 465 may be wrong".
+
+**Guided path when anything is broken (requirement 2).** Each broken text in each language belongs to exactly one step: the first step that can finish it. So the step counts add up to the Must Fix count.
+
+| Step | Contains | Current-step button (the tab's one blue button) | Other steps |
+|---|---|---|---|
+| 1 Fix by rule | Texts whose every broken row has a rule fix that needs no checking (`needs_review` false) | **"Fix {n} Texts by Rule"**: writes at once, with a backup and Undo (R-P11, R-P13) | Gray "Start" when it is not current |
+| 2 Check suggested plural words | Texts with a plural suggestion (`needs_review` true) and no row without a fix | **"Check {n} Plural Suggestions"**: opens the walk-through in the block | Same |
+| 3 Write the rest by hand | Texts with any broken row that has no safe fix, plus suggestions rejected in step 2 | **"Edit the First of {n}"**: opens the walk-through with Why, then **Edit** and **It's Fine**, and gray **Translate Again** for `plural_needs_words` (D8) | Same |
+
+- **Progress:** "{done} of {total} fixed · {left} left". The total is the broken count when the path first appeared; it is kept in the tab's memory until broken reaches 0 (new behavior).
+- **What is left after the current step**, in one line: "After step 1: 90 left (57 to check, 33 by hand)".
+- A step with 0 shows a plain check icon and "Done". The path ends with "Nothing broken" and the block turns into the warnings path or the clean headline.
+- **Walk-through** (steps 2 and 3): one text at a time inside the block, "3 of 57", with language, ID, issue link, English, current and suggested text, and the changed part marked.
+  - Step 2: the instruction "Check that each plural form has the right word for its numbers." with **Accept** (blue inside the walk-through; the step button gives way to it), **Edit** and **Reject**, then Previous and Next.
+  - Step 3: Why, then **Edit** (blue), **It's Fine**, and gray **Translate Again** for `plural_needs_words` (D8).
+  - Accept and Edit write with a backup and an Undo line in the block. Reject sends the text to step 3.
+  - "Show as List" turns the step into a ticked list (all ticked) with **"Accept {n} Ticked"**. This is the bulk route for thousands, and it still shows every suggestion.
+- **"Read before writing" is removed** (requirement 4). The row line and actions above replace it, in the walk-through and on the row in the list.
+- **A chip chosen while broken texts exist (screenshot 7).** The block stays and shrinks to one line, keeping its blue button: "(x) 110 broken texts must be fixed · step 1 of 3 · 0 of 110 fixed [Fix 20 Texts by Rule]". The list header says what is shown: "Showing: May be wrong · 465 texts. Not required; check them after the broken ones." Lines about a filtered view (for example "no safe fix") sit in the list header, never in the top block.
+- **Nothing broken, warnings left.** The same block in the warning level (yellow icon, one marker). The steps are the warning groups by size, each with its own first action: "English left untranslated: Keep in English or Translate Again" and "Check {n} Texts". The walk-through offers **It's Fine**, **Edit**, **Allow This Difference** and gray **Translate Again**. Progress reads "{done} of {total} checked".
+- **Only missing or unused left.** The block has one step: "Translate {n} Texts" (goes to Translate; the plan's hand-over) or "Remove {n} Unused Texts" (backup and Undo).
+
+**Lists for thousands of rows (requirement 3).**
+- The list reads the uncut snapshot of work item 22 (the same rows as the export), not the check's 500-row list. The 500 cap stays only for the sidebar's light check. The line "Not every text is listed…" goes away, because every row can be reached.
+- Groups start closed (rule 5.3). Each header shows name, text count and languages ("Plural forms broken · 4,812 texts in 12 languages"), plus one gray group action that names its number ("Check 4,700 Suggestions", "Mark 228 as Fine…").
+- An open group shows 50 **compact rows**, one line each: tick, flag, language, ID, a short problem, and the row's first action. A click opens the row's full card (English, current, suggestion, Why, all buttons, "…").
+- Under the rows: "Showing 1–50 of 4,812" with **Show 50 More** and page Previous and Next. The Missing view's paging is reused, so both lists work the same way.
+- **Selection across pages:** "Select All 4,812 in This Group" (or "in This View" for a filter). Bulk buttons then name the full number: "Fix 4,100 by Rule", "Mark 4,812 as Fine…", "Export 4,812 Selected for AI". A bulk write keeps its backup and Undo (6b).
+- Search, language, kind and group-by filters apply before paging. The counts in the list header are counts after filtering.
+
+**Critical state (requirement 5).** The broken state is the most important thing on the tab: the block is first, under the tab strip, with its action beside its title. There is **one marker**: the block's left edge plus one `error` codicon in `--vscode-errorForeground`. The title is in the normal foreground color, as in VS Code's own error notices and problem views. The following are removed: the "Problem" pills (headline and groups), red titles, red group edges, the chip's red icon, the row's "Broken" word, and badge colors. Rows and groups use plain icons (5.4). The same pattern applies on every tab (5.7).
+
+**Layouts (ASCII; counts are examples that add up).**
+
+Broken (default view):
+
+```
+Saropa Translate · Check                              jupiter-tablet · Checked 3 min ago  [refresh]
+ Overview   Problems 110   Issues 8   Reports
++------------------------------------------------------------------------------------------------+
+|(x) 110 broken texts must be fixed                                    [ Fix 20 Texts by Rule ]  |
+|    The app shows them wrongly or cannot build them.   0 of 110 fixed                          |
+|    1  Fix by rule (no checking needed) ........... 20   <- now                                 |
+|    2  Check suggested plural words ............... 57   Accept, Edit or Reject each   [Start]  |
+|    3  Write the rest by hand ..................... 33   Each says why there is no fix [Start]  |
+|    After step 1: 90 left (57 to check, 33 by hand).                                            |
+|    Fix edits the text by fixed rules. It does not translate again. A backup is kept;           |
+|    Undo appears here.                                                                          |
++------------------------------------------------------------------------------------------------+
+ Also found (not required): 465 may be wrong · 21 not translated · 3 English texts unused
+ Each text in each language is counted once, under its worst problem.
+ [Must Fix 110] [May Be Wrong 465] [Not Translated 21] [Unused 3]   [Search texts]   Group: Kind v
+ Showing: Must fix · 110 texts. Some texts have more than one problem, so the groups add up to more.
+ > Plural forms broken · 105 texts in 4 languages                     [Check 57 Suggestions]
+ > Formatting broken · 4 texts in 2 languages                         [Edit First Text]
+ > Placeholder changed · 1 text in 1 language                         [Fix 1 by Rule]
+                                                      [Export for AI]   [Hide Known Problems]
+```
+
+Broken, step 2 walk-through open:
+
+```
++------------------------------------------------------------------------------------------------+
+|(x) 110 broken texts must be fixed  ·  step 2 of 3  ·  20 of 110 fixed                           |
+|    Check suggested plural words: 3 of 57                                                       |
+|    French · filesCount                                                        Issue 43         |
+|    English    {count, plural, one{1 file} other{{count} files}}                                |
+|    Now        {count, plural, other{{count} fichiers}}                                         |
+|    Suggested  {count, plural, one{{count} fichier} other{{count} fichiers}}                    |
+|    Check that each plural form has the right word for its numbers.                             |
+|    [ Accept ]  [Edit]  [Reject]                 < Previous   Next >          [Show as List]     |
+|    Accept writes it, with a backup and Undo. Reject leaves it and moves it to step 3.          |
++------------------------------------------------------------------------------------------------+
+```
+
+Warnings chip chosen while broken texts exist (the screenshot 7 case):
+
+```
++------------------------------------------------------------------------------------------------+
+|(x) 110 broken texts must be fixed · step 1 of 3 · 0 of 110 fixed     [ Fix 20 Texts by Rule ] |
++------------------------------------------------------------------------------------------------+
+ [Must Fix 110] [May Be Wrong 465]* [Not Translated 21] [Unused 3]  [Search texts]  Group: Kind v
+ Showing: May be wrong · 465 texts. Not required; check them after the broken ones.
+ Some texts have more than one doubt, so the groups add up to more than 465.
+ > English left untranslated · 228 texts in 9 languages              [Keep 228 in English...]
+ > ...
+```
+
+Warnings only (nothing broken):
+
+```
++------------------------------------------------------------------------------------------------+
+|(!) Nothing is broken. 465 texts may be wrong                    [ Check 228 English Texts ]    |
+|    Not required for the app to work.   0 of 465 checked                                        |
+|    1  English left untranslated ............... 228   <- now                                   |
+|    2  Different from the glossary ............. 140   [Start]                                  |
+|    3  Other doubts ............................  97   [Start]                                  |
+|    After step 1: 237 left.                                                                     |
++------------------------------------------------------------------------------------------------+
+ Also found: 21 not translated · 3 English texts unused
+ [Must Fix 0] [May Be Wrong 465] [Not Translated 21] [Unused 3]  [Search texts]  Group: Kind v
+ > English left untranslated · 228 texts in 9 languages              [Mark 228 as Fine...]
+ > ...
+```
+
+Thousands of rows (one group open):
+
+```
+ Showing: May be wrong · 18,406 texts
+ > Plural forms doubtful · 4,812 texts in 12 languages               [Check 4,700 Suggestions]
+ v English left untranslated · 12,340 texts in 23 languages          [Mark 12,340 as Fine...]
+     [ ] Select All 12,340 in This Group
+     [ ] DE  German   avatarArtAstronaut   "Astronaut" is the same as English       [It's Fine]
+     [ ] DE  German   avatarArtAvocado     "Avocado" is the same as English         [It's Fine]
+     ... 48 more one-line rows (a click opens a row's full card)
+     Showing 1-50 of 12,340      [Show 50 More]      < Previous  Page 1 of 247  Next >
+ > Different from the glossary · 1,254 texts in 18 languages          [Check 1,254 Texts]
+ With 12,340 selected:  [Mark 12,340 as Fine...]  [Keep 12,340 in English...]  [Export 12,340 Selected for AI]  [Clear]
+```
 
 ---
 
@@ -689,6 +849,30 @@ The blue button is the next step of the job on that tab, labeled verb + count + 
 - A sidebar row spins only for its own kind.
 - Every spinner ends in "Checked {time}" or a failure line with its fix.
 
+### 5.7 Critical state: first, one marker, action beside it (owner feedback)
+
+When a tab has something broken or failed, that state is the most important thing on the tab:
+- It is one block, first, under the tab strip. Its title states the fact with its number and unit ("110 broken texts must be fixed"). One sentence says what it costs the user. Its one action (the tab's blue button) sits beside the title.
+- When more than one action is needed, the block lists ordered steps whose counts add up, with done of total and what is left after the current step (the guided path, 4.7b).
+- There is **one marker**: the block's left edge plus one `error` codicon (`--vscode-errorForeground`). The title uses the normal foreground, as VS Code's own error notices do. There is no pill, no red title, no red chip, group or row, and no badge color.
+- Chips, filters and lists below never change the block. A filtered list states its filter in its own header.
+- A failed check (`kit.failure` / `kit.stateView`, used on all nine tabs) is the same block: what failed, "Check Again" or the named fix, and "Open Log".
+
+Where the pattern applies (each tab's own work item builds it with the kit block of item 4):
+
+| Tab | Critical or failure state | Block and its action |
+|---|---|---|
+| Problems | Broken texts | Guided path, 3 steps (4.7b) |
+| Overview | Languages with broken texts; red repeated five times today (section 1, step 4) | "{n} broken texts in {k} languages" · "Fix {n} in Problems" (goes to the Problems path) |
+| Review | Held-back texts; red stamped seven times today (section 1, step 7) | "{n} texts were held back" · "Redo {n} Texts"; steps by group when groups differ in their fix |
+| Translate | Last run failed or stopped on an error; engine blocks the run; writes blocked | "The last run failed: {reason}" · "Resume" / "Try Again" / "Open Log"; the engine block's fix ("Start Ollama"); "Allow Changes" |
+| Setup > Engine | Ollama missing, model missing, Ollama not running | "Setup is not finished" with steps 1-3 counted done of 3 and the next step's button |
+| Setup > Settings | Setup check items of level problem | "{n} settings need a fix" · the first item's named fix; steps when more than one |
+| Issues | Open broken issues | "{n} open issues of broken texts" · the first issue's fix; the badge has no color |
+| Reports | Release blockers; a failed report | "{n} things block a release" · the first blocker's next step; a failed report run is a block with "Make Report Again" and "Open Log" |
+| Compare Models | Results unreadable; run failed | "These results could not be read" · "Read Again" |
+| Every tab | The tab's check failed | "The check of {project} failed: {reason}" · "Check Again" · "Open Log" |
+
 ---
 
 ## 6. Warning inventory per screen (style guide 7.11)
@@ -716,7 +900,11 @@ The blue button is the next step of the job on that tab, labeled verb + count + 
 | Overview | Approval needed | "Allow Changes" | Unchanged where blocked |
 | Problems | Broken rows with no safe fix | Per-row buttons, sentence in action bar (count only, no reason) | Each row shows "Why: {sentence}" with Edit (and a gray Translate Again with an inline confirm for `plural_needs_words`, D8); the action bar sentence becomes the link "Show {n} Without a Fix"; the group row gets "Edit First Text" (R-P15) |
 | Problems | "Not translated yet" section | "Translate These" | Unchanged |
-| Problems | Fix tag "Read before writing" on a row | none (bulk button writes it anyway) | Flagged fixes leave the bulk Fix; "Review {n} Plural Fixes" shows each with a tick, then "Write {n} Ticked Fixes" (R-P14) |
+| Problems | Fix tag "Read before writing" on a row | none (bulk button writes it anyway) | Tag removed; row says "Check that each plural form has the right word for its numbers." with Accept, Edit, Reject; step 2 of the guided path walks through them (R-P14, 4.7b) |
+| Problems | Headline verdict ("Some texts are translated wrongly"), no count, ignores the chosen chip | Primary or none, plus a line about the filtered view | Critical block: count, unit, guided path, one blue step button; stays when another chip is chosen, shrunk to one line; filter lines move to the list header (4.7b) |
+| Problems | Red title, "Problem" pill, red edge, red chip icon, red group titles, edges and pills, row "Broken" word | Same as above | One marker: the block's edge and one error icon (5.7) |
+| Problems | Group counts larger than the chip; listed rows fewer than the group count, with "Not every text is listed…" | none | Groups count texts, with a line when groups overlap; uncut rows paged 50 at a time with "Showing X of N" (4.7b) |
+| Problems, Issues | Tab badges 110 and 8 with the same red icon, different units | none | No color; tooltips name the unit ("110 broken texts", "8 open issues: one per kind of problem in one language") (4.7b) |
 | Problems | Fix result "Refused: {n}" | Each refused row says why, with Edit and It's Fine | Unchanged; the written part gains Undo (R-P13) |
 | Problems | (new) Running window older than the installed tool | n/a | Blue "Reload Window" in the action bar card; Fix buttons disabled with the reason until then (R-P16) |
 | Problems | (new) Export or import refused rows (drifted, conflict, refused value) | n/a | Listed by ID with the reason in the import card, each row with Edit; "Write {n} Corrections" writes the rest (R-P10) |
@@ -781,7 +969,7 @@ Grouped by what they do:
 | Push, after-run steps that upload (9.1, 9.6) | They leave the PC |
 | Commit | Stays a click on its own button (no extra confirm). Undo = "Undo Commit" while not pushed |
 
-Problems' Fix and Write Safe Fixes lose their confirm (`problems.ts:641-653`): what the confirm said (fixed rules, no new translation, backup) moves to the line under the primary before the click, and the result line gains Undo (4.7a, R-P11, R-P13). Fixes marked "Read before writing" are not confirmed but shown for reading, with ticks (R-P14). Import Corrections checks the file first (read-only) and lists what will change and what is refused; its write then gets Undo (R-P10).
+Problems' Fix and Write Safe Fixes lose their confirm (`problems.ts:641-653`): what the confirm said (fixed rules, no new translation, backup) moves to the line under the primary before the click, and the result line gains Undo (4.7a, R-P11, R-P13). Suggestions that must be checked are not confirmed but walked through with Accept, Edit and Reject, or ticked in a list (R-P14, 4.7b). Import Corrections checks the file first (read-only) and lists what will change and what is refused; its write then gets Undo (R-P10).
 
 Undo is partly in place today: Problems shows "Undo" after It's Fine and Keep in English only (not after a fix, `problems.ts:729-745, 1017-1083`), and Review has "Restore From Backup". A shared Undo for every action in the first table is **new behavior** (9.8).
 
@@ -846,7 +1034,12 @@ The controls each tab declares (`controls` in each controller, checked against `
 | Problems | All | Unchanged; groups collapsed; cause chips as filter chips |
 | Problems | Primary "Fix {n} Wrong Translations" / "Fix {n} Texts" (`repair.apply`) | Renamed "Fix {n} Texts by Rule"; writes only fixes not marked for reading; no confirm, Undo on the result line; line under it says what Fix is (4.7a) |
 | Problems | Row "Fix" | Unchanged; tooltip says "Edits by fixed rules; does not translate again" |
-| Problems | Row tag "Read before writing" | Unchanged; such rows are written through "Review {n} Plural Fixes" (new, 4.7a) |
+| Problems | Row tag "Read before writing" | Removed; replaced by the row instruction with Accept, Edit, Reject and the step 2 walk-through (4.7b) |
+| Problems | Headline | Critical block with totals and the guided path (4.7b, 5.7) |
+| Problems | Chips Broken, Warnings, Missing, Unused | Same filters, renamed Must Fix, May Be Wrong, Not Translated, Unused; no colored icons |
+| Problems | Action bar primary and its "no safe fix" line | The guided path's step buttons; filtered-view lines go to the list header |
+| Problems | Grouped list of full cards | Closed groups with text counts; 50 compact rows a page with "Showing X of N", Show 50 More and paging; full card on click; Select All {n} (4.7b) |
+| Problems, Issues | Tab badge colors | Count only, unit in the tooltip |
 | Problems | Action bar line "{n} more … have no safe fix" | Becomes the filter link "Show {n} Without a Fix"; each such row gains "Why" (4.7a) |
 | Problems | Hide Known Problems, selection actions, row "…" menu, Translate These, Translate Again, Write by Hand | Unchanged |
 | (new) | Export for AI, scope segment, Open File, Import Corrections… (same control as Review's), "Answers written by" picker, Reload Window | Problems action bar card (4.7a) |
@@ -897,8 +1090,8 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 1 | **Bug: endless check reruns.** Drop `lints.json` from the project triggers (read it at the next check); a `.saropa/**` change during a run marks stale, not rerun; one kind per sidebar row in `ENTRY_CHECKS` | `extension/src/checks/kinds/project.ts`, `extension/src/checks/scheduler.ts`, `extension/src/sidebarModel.ts`, their tests | First, alone |
 | 2 | **Bug: Settings always yellow.** `level` returns null with no open items | `extension/src/screens/tabs/settings.ts`, sidebar test | Parallel with 1 |
 | 3 | Sidebar order, section rename (Check, Translate), counts and tooltips, clear selection after click, Get Started move, dot on first unfinished stage | `extension/src/sidebarModel.ts`, `extension/src/sidebar.ts`, `extension/package.json`, `extension/package.nls*.json`, `extension/src/screens/protocol.ts` (SECTION_TABS), `extension/src/screens/registry.ts`, walkthrough md | After 1 |
-| 4 | Style rules in the kit: toolbar-look icon buttons; one-marker status (drop nested pills and colored names); approval line removed from headers, "Allow Changes" inline only when blocked; "Open Warnings" renamed "Expand All" | `dashboard/js/screens/kit.js`, `dashboard/js/screens/frame.js`, `dashboard/css/buttons.css`, `dashboard/css/screens.css`, `dashboard/css/status.css`, `dashboard/strings/kit.en.json`, `docs/UI_STYLE_GUIDE.md` 5.2, 5.4 and the `style.guards` test | Parallel with 3 |
-| 5 | Collapsed-row list component (summary row with name, count, status, one fix button; remembered state) in the kit | `dashboard/js/screens/kit.js`, `dashboard/css/components.css` | After 4 |
+| 4 | Style rules in the kit: toolbar-look icon buttons; one-marker status (drop nested pills and colored names); approval line removed from headers, "Allow Changes" inline only when blocked; "Open Warnings" renamed "Expand All"; the critical-state block of 5.7 (`kit.headline` / `kit.failure` with one marker, steps, done of total) and colorless tab badges with unit tooltips | `dashboard/js/screens/kit.js`, `dashboard/js/screens/frame.js`, `dashboard/css/buttons.css`, `dashboard/css/screens.css`, `dashboard/css/status.css`, `dashboard/strings/kit.en.json`, `docs/UI_STYLE_GUIDE.md` 5.2, 5.4 and the `style.guards` test | Parallel with 3 |
+| 5 | Collapsed-row list component (summary row with name, count, status, one fix button; remembered state) in the kit; paging inside a group (50 a page, "Showing X of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and "Select All {n}" across pages (4.7b) | `dashboard/js/screens/kit.js` (`groupedList`), `dashboard/css/components.css`, `dashboard/strings/kit.en.json` | After 4 |
 | 6a | **Setup > Languages page** from existing controls: language list (add-locale and remove), approval switch, translation files, regional choices, project translation choices. A new tab id and controller that reuses the moved handlers from overview.ts, translate.ts and projectSettings.ts | new `extension/src/screens/tabs/languages.ts`, new `dashboard/js/screens/tabs/languages.js`, its strings and CSS; `extension/src/screens/protocol.ts`, `registry.ts`, `extension/src/inventory.ts` (controls move) | After 4 |
 | 6b | Settings: tool-wide only; Background and idle runs card; remove B2 from the screen and the "Not changed" notes | `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/tabs/settings.js`, `dashboard/strings/settings.en.json`, `scripts/.shared/hub/l10n/locales/en/settings.json` | Parallel with 6a |
 | 6c | Bug: Brazilian Portuguese draws the Portugal flag | `dashboard/js/screens/flags.js` | Any time |
@@ -907,7 +1100,7 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 8 | Translate: languages fixed and open, helper and project-file cards removed (moved in 6) | `extension/src/screens/tabs/translate.ts`, `dashboard/js/screens/tabs/translate.js`, `dashboard/css/tabs/translate.css`, `dashboard/strings/translate.en.json` | After 6 |
 | 9 | Review: chips with counts only, group rows with fixes, Redo in headline, remove "Maker not recorded" and group pills | `extension/src/screens/tabs/review.ts`, `dashboard/js/screens/tabs/review.js`, `dashboard/css/tabs/review.css`, `dashboard/strings/review.en.json` | After 5; parallel with 7 and 8 |
 | 10 | Overview: collapsed language rows, cause counts as text links, chart below and closed, labels with destinations, row Translate hands over to Translate, language controls moved | `extension/src/screens/tabs/overview.ts`, `dashboard/js/screens/tabs/overview.js`, `dashboard/css/tabs/overview.css`, `dashboard/strings/overview.en.json` | After 5 and 6; parallel with 9 |
-| 11 | Problems and Issues: collapsed groups, filter chips, one blue per issue card. Wraps the rows, "Why" lines and action bar from 25, 26 and 28 into the collapsed-row component; drops none of them | `problems.ts`, `problems.js`, `issues.ts`, `issues.js`, their strings and CSS | After 5, 25, 26 and 28; parallel with 9 and 10 |
+| 11 | Problems and Issues: collapsed groups, filter chips, one blue per issue card. Wraps the rows, "Why" lines and action bar from 25, 26, 28, 29 and 30 into the collapsed-row component; drops none of them; applies the 5.7 block on Issues | `problems.ts`, `problems.js`, `issues.ts`, `issues.js`, their strings and CSS | After 5, 25, 26, 28, 29 and 30; parallel with 9 and 10 |
 | 12 | Benchmark becomes Setup > Compare Models (third in Setup); results gain "Use {model} as Default" (the existing Engines default action) | `extension/src/screens/tabs/benchmark.ts`, `benchmarkSpeed.ts`, `dashboard/js/screens/tabs/benchmark.js`, `extension/src/screens/protocol.ts`, `registry.ts`, `extension/src/sidebarModel.ts` | With 3 |
 | 13 | Header activity line (check name, X of N, elapsed) shared with the status bar | `dashboard/js/screens/frame.js`, `extension/src/statusBar.ts`, `extension/src/extension.ts` | After 1; parallel with 3 onward |
 | 14 | Finish tab and Git setup card: list, diff, commit by path, auto-commit after review (opt-in), push (new, 9.1); CLAUDE.md rule wording | new controller + renderer under `extension/src/screens/tabs/` and `dashboard/js/screens/tabs/`, `extension/src/screens/registry.ts`, `protocol.ts`, `CLAUDE.md` | After 6a; needs D7 |
@@ -920,15 +1113,18 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 22 | **Hub: `problems_export` command** (R-P4 to R-P8): one snapshot joining the uncapped health rows (every severity, no `ROW_LIMIT`) with the repair plan and skip reasons; writes the JSON of R-P5 with instructions, glossary and register; saves no check, writes no translation file, runs no model; `print_json` forces UTF-8 | `scripts/translate.py` (one `Command(...)` registration line, no new file in `scripts/`), new `scripts/.shared/hub/cli/problems_export.py`, a builder module under `scripts/.shared/hub/` beside `health/` and `repair/`, `scripts/.shared/hub/health/document.py` (an uncapped row path), `scripts/.shared/hub/cli/_common.py`, new `scripts/.shared/hub/l10n/locales/en/problems_export.json`, focused tests with `_isolation` | Any time; hub only, parallel with everything. Before 5 and 11 |
 | 23 | **Hub: Import Corrections for AI answers** (R-P9, R-P10): accepts the export file as is; origin option (AI or person) with its own provenance (AI not recorded as `manual`/owner); optional `resource` per override; refused, drifted and conflicting rows listed by ID with reason in `--json` | `scripts/.shared/hub/write/import_overrides.py`, `scripts/.shared/hub/cli/import_overrides.py`, the provenance module it uses, `scripts/.shared/hub/l10n/locales/en/` strings, focused tests | Any time; parallel with 22. Before 5 and 11 |
 | 24 | **Repair data reaches the row** (R-P14, R-P15): `skipped[]` gains `key`, `locale` and the reason sentence; `buildRows` carries the skip reason and splits fixes by `needs_review` (counts for the two buttons) | `scripts/.shared/hub/repair/engine.py`, `extension/src/screens/tabs/problemsModel.ts`, their focused tests | Any time; parallel with 22 and 23. Before 5 and 11 |
-| 25 | **Problems: what Fix does, Undo, reading flagged fixes, why no fix** (R-P11, R-P13, R-P14, R-P15): explanation line; primary "Fix {n} Texts by Rule" for unflagged fixes only, no confirm; "Review {n} Plural Fixes" with before/after and ticks, then "Write {n} Ticked Fixes"; Undo on the Fix result line from the run id (local `Undo` kind "fix", folded into the shared Undo by 19); "Why" line and next-step buttons (Edit; gray "Translate Again" with inline confirm for `plural_needs_words`, D8); "Show {n} Without a Fix" link | `extension/src/screens/tabs/problems.ts`, `dashboard/js/screens/tabs/problems.js`, `dashboard/strings/problems.en.json`, `dashboard/css/tabs/problems.css`, `extension/src/inventory.ts`, `scripts/.shared/hub/cli/restore.py` (only if the run restore needs limiting to the written texts), focused tests | After 24. Before 5 and 11. Not at the same time as 26 or 28 (same files) |
+| 25 | **Problems: what Fix does, Undo, reading flagged fixes, why no fix** (R-P11, R-P13, R-P14, R-P15): explanation line; primary "Fix {n} Texts by Rule" for unflagged fixes only, no confirm; the "Read before writing" tag replaced by the row instruction with Accept, Edit and Reject (Reject moves the text to step 3); Undo on the Fix result line from the run id (local `Undo` kind "fix", folded into the shared Undo by 19); "Why" line and next-step buttons (Edit; gray "Translate Again" with inline confirm for `plural_needs_words`, D8); "Show {n} Without a Fix" link | `extension/src/screens/tabs/problems.ts`, `dashboard/js/screens/tabs/problems.js`, `dashboard/strings/problems.en.json`, `dashboard/css/tabs/problems.css`, `extension/src/inventory.ts`, `scripts/.shared/hub/cli/restore.py` (only if the run restore needs limiting to the written texts), focused tests | After 24. Before 5 and 11. Not at the same time as 26, 28, 29 or 30 (same files) |
+| 29 | **Problems: totals that reconcile** (4.7b requirement 1): the four total lines in their units, chips renamed, group counts in texts with the overlap line, the not-in-text-list and held groups counted inside the chip or shown as their own kind, badge tooltips with units (Problems and Issues) | `scripts/.shared/hub/health/document.py` (distinct text count per group), `extension/src/screens/tabs/problemsModel.ts`, `problems.ts`, `problems.js`, `dashboard/strings/problems.en.json`, `extension/src/screens/tabs/issues.ts` (badge tooltip), focused tests | After 25. Before 5 and 11. Not at the same time as 22 or 27 inside `document.py` |
+| 30 | **Problems: guided path and critical block** (4.7b requirements 2, 4, 5): step assignment (each broken text in one step), progress kept in tab memory, "after this step" line, walk-through with Accept/Edit/Reject (step 2) and Why/Edit/It's Fine/Translate Again (step 3), Show as List with "Accept {n} Ticked", the one-line block when another chip is chosen, filter lines moved to the list header, the warnings path, one marker; uses the kit block of item 4 when present, else a local block that item 4 then replaces | `extension/src/screens/tabs/problemsModel.ts` (steps), `problems.ts`, `problems.js`, `dashboard/strings/problems.en.json`, `dashboard/css/tabs/problems.css`, `extension/src/inventory.ts`, focused tests | After 24, 25 and 29. Before 5 and 11 |
+| 31 | **Problems: lists for thousands** (4.7b requirement 3): the list reads the uncut snapshot of item 22, paged with item 5's component; compact rows; Select All {n} with bulk labels that name the full number; the "Not every text is listed" line removed | `extension/src/screens/tabs/problems.ts`, `problemsModel.ts`, `problems.js`, `dashboard/strings/problems.en.json`, focused tests | After 5 and 22; with or after 11 (same files) |
 | 26 | **Problems: Export for AI and Import Corrections** (R-P1 to R-P3, R-P10 UI): gray "Export for AI" / "Export {n} Selected for AI", scope segment with default, result line with Open File and Import Corrections…, origin picker, import card with refused rows and Undo; shares Review's import handler | `problems.ts`, `problems.js`, `problemsModel.ts` (filters to command arguments), `dashboard/strings/problems.en.json`, `extension/src/inventory.ts`, `extension/src/screens/tabs/review.ts` (handler made shared, no change on Review's screen), focused tests | After 22 and 23, and after 25 (same files). Before 5 and 11 |
 | 27 | **Reports export matches the screen** (R-P12): audit block carries old-check warnings, missing text IDs and unused texts; any kind still left out is named with its count in the report and the result line | `scripts/.shared/hub/health/document.py`, `scripts/.shared/hub/audit/c5.py`, `extension/src/screens/tabs/reports.ts`, `dashboard/strings/reports.en.json`, focused tests | Any time; parallel with 22 to 26 (coordinate `document.py` with 22: one after the other). Before 5 and 11 |
 | 28 | **Old window protection** (R-P16): compare the running extension's version with the installed one (`tool.json`); Problems card with blue "Reload Window" (`workbench.action.reloadWindow`); every `repair.apply` control disabled with the reason | `extension/src/extension.ts` or `extension/src/project.ts` (version compare), `problems.ts`, `problems.js`, `dashboard/strings/problems.en.json`, `overview.ts` only if its Repair calls `repair --apply`, focused tests | The version compare any time; the Problems part after 25 and 26 (same files). Before 5 and 11 |
 | 15 | Real screenshots of every changed tab against the score sheet, before the owner sees them | `docs/SCREEN_SCORE_SHEET.md` | After each tab |
 
-**Count:** 31 work items (1 to 5, 6a to 6d, 7 to 28). Items 22 to 28 come from the Problems bug report (4.7a).
+**Count:** 34 work items (1 to 5, 6a to 6d, 7 to 31). Items 22 to 28 come from the Problems bug report (4.7a); items 29 to 31 from the owner's Problems feedback (4.7b). Items 4, 5, 11 and 25 were extended for 4.7b; the 5.7 block is applied by each tab's own item (6b, 7, 8, 9, 10, 11, 12).
 
-**Buildable before items 5 and 11:** all of 22 to 28. Order among them: 22, 23, 24 and 27 in parallel (22 and 27 one after the other inside `document.py`); then 25 (needs 24); then 26 (needs 22, 23, 25); then the Problems part of 28 (the version compare can start at once; its Overview part waits for 10 if 10 has started). Item 11 then restyles the result and keeps every element.
+**Buildable before items 5 and 11:** 22 to 30 (31 needs item 5's paging). Order among them: 22, 23, 24 and 27 in parallel (22, 27 and 29 one after the other inside `document.py`); then 25 (needs 24); then 29; then 30; then 26 (needs 22, 23, 25); then the Problems part of 28 (the version compare can start at once; its Overview part waits for 10 if 10 has started). 25, 26, 28, 29 and 30 share `problems.ts` and `problems.js`, so they run one after another. Item 11, then 31, restyle and page the result and keep every element.
 
 ---
 
@@ -1052,6 +1248,7 @@ Glossary list editor, overnight time and day pickers, the pause threshold preset
 
 From `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`; design in 4.7a, work items 22 to 28.
 
+- New (4.7b): step assignment and progress kept across checks; the walk-through; group text counts; the screen reading the uncut snapshot with paging; selection across pages.
 - New: the `problems_export` command and its file; the AI origin in Import Corrections; skip reasons and the `needs_review` split on rows; Undo of a Fix run; the reading step for flagged fixes; the old-window check.
 - Existing and reused: the repair engine and its skip reasons, `restore --run`, Import Corrections (`import_overrides`) with its preview and backup, the health rows.
 - Safety: the export changes no project translation file and runs no model. Fix stays model-free; nothing on the tab is renamed to imply a new translation.
