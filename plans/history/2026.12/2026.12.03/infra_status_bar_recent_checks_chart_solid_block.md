@@ -124,16 +124,16 @@ In `extension/src/statusBar.ts`:
   range of max(highest - lowest, 10% of highest); any lower count drops at least one step.
 - Full and half block removed from the bars; thin space (U+2009) between bars.
 - `barItem` tooltips (style guide 7.11): tool needed, setup needed, and a waiting or failed helper
-  now say what the click does.
+  now name the next step.
 
-Also: two new strings in `extension/l10n/bundle.l10n.json` (generated), two CHANGELOG bullets.
+Also: new strings in `extension/l10n/bundle.l10n.json` (generated), two CHANGELOG bullets.
 
 ---
 
 ## Tests Added
 
 `extension/test/unit/statusBar.test.ts`: flat series draws nothing, near-maximum and tiny changes,
-flat-history tooltip, every warning tooltip names its click. These are TypeScript tests; the Python
+flat-history tooltip, every warning tooltip names its next step. These are TypeScript tests; the Python
 isolation import does not apply.
 
 ---
@@ -155,29 +155,154 @@ isolation import does not apply.
 
 ## Finish Report (2026-12-03)
 
-Tests run (after `npx tsc -p .` in `extension/`): `out/test/unit/statusBar.test.js`,
-`out/test/unit/contract.test.js`, `out/test/unit/style.guards.test.js`: 65 passed, 0 failed.
+Defect: the "Recent checks" tooltip chart scaled from zero over eight block characters with no
+separator, so equal or near-maximum counts drew as one solid block. The chart fix is described under
+Changes Made. Review and hardening extended the work to the status bar's helper states, and the
+background helper now states what ends a wait.
 
-Rendering: sample tooltip lines screenshotted in headless Edge (Segoe UI 13 px, dark background);
-bars are separate and differences are visible. Rendering inside the VS Code tooltip: unverified.
+### `daemon.wait`
 
-Status bar warnings and their fix text:
+`scripts/.shared/daemon/waits.py` writes `daemon.wait` (`ends`, `reason`, `job_id`) into the status
+document. `reason` is the failing rule that decides `ends`; the rule needing the most from the user
+wins. `extension/src/statusBar.ts` words the field and infers nothing from reason codes or parameters.
 
-| Warning | Fix shown in the tooltip |
-|---|---|
-| tool needed | Click to set the translation tool location. |
-| setup needed | Click to open Overview. (new) |
-| check failed | Click to open Overview. |
-| problem counts | Click to open Overview. |
-| helper waiting or error | Click to open the status menu, then Open dashboard. (new) |
-| helper paused | Resume it from the status menu. |
+| `ends` | Reached when | Status bar |
+|---|---|---|
+| self, self_or_run_now | the condition clears by itself; the second when Run now skips every failing rule | information |
+| cancel_job | expired, or no valid owner record | warning |
+| agent_access | the same refusal on an agent's job | warning |
+| set_up_engine | the helper has no engine | warning |
+| fix_reading | no signals, or one reading fails for 60 s (idle time, battery, processor load, GPU process list or load, free memory, fullscreen state, process list) | warning |
+| memory_never | the machine's total memory is below the need | warning |
+| memory_long | free memory stays short for an hour | warning |
+| git_lock | a git `index.lock` stays for 10 minutes | warning |
 
-The two new strings have no French entry and show in English.
+Compatibility: an older helper writes no `wait`; the extension then shows the reason, a warning that
+the helper is older, and the restart line. An older extension ignores the new key. `check_status`
+accepts an absent or null field.
 
-Device check:
+### Cancel This Job
 
-1. Install the new build and reload the window.
+While `daemon.wait.ends` is `cancel_job`, `agent_access` or `memory_never` and the named job is open,
+the status menu's first entry is Cancel This Job (`extension/src/services/cancelStuck.ts`; the menu is
+`services/statusMenu.ts`). It shows the same quick pick as Cancel a job, holding that one job; leaving
+it changes nothing. After the pick the status is read again, and `jobs.cancel_stuck` is sent with the
+offered id only if the helper still says that job cannot start. Every path shows one notification:
+canceled, pick left, job ended, no longer stuck, no answer, helper not running, status unreadable,
+older helper, or refused. The tooltip points at the entry; for `agent_access` as the alternative to
+restoring access. The menu heading states the problem. A wait naming an ended job is treated as over;
+with other jobs queued the bar says it waits for the next check.
+
+`jobs.cancel_stuck` is carried out by `Service.cancel_stuck`: under the queue lock the job must be
+queued or paused and `waits.cannot_start` must still find a reason, from the job record, the agent
+access level read at that moment, the settings read at that moment and the latest signal snapshot.
+Otherwise it is refused and nothing changes. It does not take the poll lock. A helper without the
+action refuses the kind; the extension then cancels nothing and points at Cancel a job. No plain
+cancel is sent as a fallback.
+
+Every job control words a failure through `failureOutcome`, which never prints an empty "Refused:".
+
+### Daemon fixes found in review
+
+- `Service.status()` no longer takes the poll lock, which is held for a whole run; status requests
+  are now answered during a run. The translating block names its job in `current`.
+- `run_now`, `set_priority` and `reorder` check and record under the queue lock.
+- A job moved by the server thread while the poll thread moves it no longer raises out of the poll.
+
+### Other status bar behavior
+
+- Information waits use the normal colors and rank below a screen run, project warnings and a paused
+  run; the item that outranks one names it in its tooltip.
+- The status menu is headed by one short line (`menuHeading`).
+- `sparkline` and `Trend` reject values that are not whole numbers of 0 or more.
+
+### Documented limits
+
+- The chart shows shape, not size: `[100, 90]` and `[100, 0]` look alike, and close lower counts
+  share a bar.
+- The wait timers restart with the helper and after a gap of more than 30 s between polls.
+- "Never met" for memory needs the total; the total graphics memory comes from NVML or `nvidia-smi`.
+- The service passes no repository state to admission, so `repo_state` and `git_lock` do not occur
+  in a running helper.
+- The conditional cancel judges memory from the latest snapshot and the run parts of the last poll; a
+  model change inside one poll interval is not seen. A missing memory reading refuses the cancel.
+- `current.locale` holds all of the job's languages and `current.key` is empty.
+- Block glyph width in the tooltip font cannot be tested.
+
+### Observations in the daemon, not changed
+
+- Nothing in `scripts/.shared/daemon/` sets the daemon state to `error` or `paused`.
+- `queue.next_job` keeps returning a queued job that has expired or has no valid owner record, so it
+  blocks the jobs behind it until canceled.
+
+### Tests
+
+- After `npm run l10n` and `npx tsc -p .` in `extension/`: `node --test` on the compiled
+  `statusMenu`, `cancelStuck`, `statusBar`, `contract`, `style.guards`, `strings.keys`, `inventory`,
+  `engines.blobs`, `ratePrompt`, `sidebar`, `walkthrough`, `bridge` and `daemonClient` test files:
+  289 passed, 0 failed.
+- In `scripts/.shared/daemon/tests/`, each file run by path: waits 28, admission 24, windows 34 (1
+  skipped), scheduler 14, server 29, settings 27 (1 skipped), rotation 5, queue 22, agents 14, live
+  actions 13, schema 22: 232 run, 0 failed.
+- In `scripts/.shared/hub/tests/`: cli_json_flags 24, engine_followups 59, engine_ollama 37,
+  engine_run 26, engines_upgrade 55, settings_catalog 17, variants_adapt 20, variants_script 12: 250
+  run, 0 failed.
+- `scripts/build.py check`: passed.
+
+### Rendering
+
+Sample chart lines were screenshotted in headless Edge (Segoe UI 13 px, dark background); bars are
+separate and differences are visible. Rendering inside VS Code, and a running helper writing
+`daemon.wait`: unverified.
+
+### Localization
+
+`extension/l10n/bundle.l10n.fr.json`, the only non-English bundle, has no entry for these strings,
+which show in English:
+
+- "A reading keeps failing for this check: {reason}"
+- "Also blocking: {reason}"
+- "Cancel This Job"
+- "Canceled the job {job}."
+- "Click to set the translation tool location."
+- "Git lock left over. If git is not running, delete .git/index.lock."
+- "If that does not help, use Cancel a job in the status menu."
+- "Memory short for over an hour. Close other apps."
+- "Or use Cancel This Job in the status menu."
+- "Refused with no reason given."
+- "Saropa: waiting for the next check"
+- "Set up an engine on Setup > Engines, then restart the helper."
+- "Starts by itself. Waiting: {reason}"
+- "Stop the helper where it started. Then start it on Run > Translate."
+- "That job has already ended. Nothing changed."
+- "The background helper did not answer. Nothing changed."
+- "The background helper did not answer. Refresh status to see whether the job changed."
+- "The background helper is not running. Nothing changed."
+- "The background helper's status could not be read. Nothing changed."
+- "The helper looks at the queue again at its next check."
+- "The helper no longer says that job cannot start. Nothing changed."
+- "The job starts by itself when this clears."
+- "This PC lacks the memory this job needs."
+- "This helper is older and cannot cancel safely. Nothing changed. Use Cancel a job."
+- "This helper is older and does not say what ends the wait."
+- "This job cannot start."
+- "This job needs agent access. Restore it on Setup > Settings."
+- "To skip this wait, use Run a job now in the status menu."
+- "Unknown wait. Update Saropa Translate, or use Cancel a job."
+- "Use Cancel This Job in the status menu."
+- "Use Cancel a job in the status menu."
+- "Waiting job: {job}"
+
+No machine translation was run.
+
+### Device check
+
+1. Run the build under test and reload the window.
 2. Hover the Saropa status bar icon after a check. With equal recent counts there is no
    "Recent checks" line.
 3. After the problem count changes and a new check runs, the line shows separate bars of
    different heights, with no solid white box.
+4. A running background helper writes `daemon.wait` only after it is restarted.
+5. A helper started before this change refuses Cancel This Job's action; restart it first.
+6. With a queued job the helper reports as unable to start, the status menu's first entry is Cancel
+   This Job; Escape on its pick changes nothing.

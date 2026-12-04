@@ -17,6 +17,12 @@ export interface DaemonBlock {
   state: DaemonState;
   reason: string | null;
   reason_params: Record<string, string | number>;
+  /**
+   * What ends a wait (daemon/waits.py): ends is a status.py WAIT_ENDS code, reason the rule that decides
+   * it, job_id the waiting job. Absent from an older helper, null when nothing waits. ends is a plain
+   * string because a newer helper may send a code this build does not know.
+   */
+  wait?: { ends: string; reason: string; job_id: string } | null;
   current: { job_id: string; project: string; locale: string; key?: string } | null;
   model: string | null;
   vram_bytes: number | null;
@@ -36,6 +42,8 @@ export interface JobRow {
   parked?: number;
   total: number;
   updated_at?: string;
+  /** The agent client that queued the job, or null for an owner job (daemon/queue.py agent_label). */
+  agent?: string | null;
 }
 
 /** One alert row of jobs.v1. */

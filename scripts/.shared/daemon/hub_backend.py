@@ -46,7 +46,8 @@ class HubBackend:
     """The real backend. *root* is the per-machine hub folder (``hub.settings.paths.hub_root``)."""
 
     def __init__(self, root: Path, queue: q.JobQueue, status: Callable[[], Mapping], *,
-                 clock: _clock.Clock, key_store=None, agent_env: Callable[[], list[str]] = _agent_env):
+                 clock: _clock.Clock, key_store=None, agent_env: Callable[[], list[str]] = _agent_env,
+                 cancel_stuck: Callable[[str], q.JobEntry] | None = None):
         """Bind the hub folder, the job queue and the status builder."""
         self.root = Path(root)
         self.queue = queue
@@ -54,6 +55,8 @@ class HubBackend:
         self.clock = clock
         self.key_store = key_store
         self.agent_env = agent_env
+        # The service's conditional cancel; it alone holds the readings the condition needs.
+        self.cancel_stuck = cancel_stuck
 
     # ---- pages ---------------------------------------------------------
 
@@ -374,7 +377,12 @@ class HubBackend:
             return {"job_id": self.queue.add(job).job_id}
         controls = {"jobs.run_now": self.queue.run_now, "jobs.pause": self.queue.pause,
                     "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel}
-        if kind in controls:
+        if kind == "jobs.cancel_stuck":
+            # Never falls back to a plain cancel: without the condition nothing is canceled.
+            if self.cancel_stuck is None:
+                raise ActionError(api.ERR_UNAVAILABLE, ["this helper cannot judge whether the job can start"])
+            entry = self.cancel_stuck(action["job_id"])
+        elif kind in controls:
             entry = controls[kind](action["job_id"])
         elif kind == "jobs.priority":
             entry = self.queue.set_priority(action["job_id"], action["priority"])

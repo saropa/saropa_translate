@@ -44,6 +44,7 @@ from . import server as srv
 from . import settings as cfg
 from . import signals as sg
 from . import status as st
+from . import waits
 
 POLL_SECONDS = 2.0   # plan 6.5: signals are polled every 2 s while running
 FOLDER = "daemon"
@@ -123,6 +124,8 @@ class Service:
         self.settings = self.load_settings()
         self.history = sg.SignalHistory()
         self.backoff = adm.YieldBackoff()
+        # Since when each blocking condition has held, for daemon.wait.
+        self.waits = waits.WaitTracker()
         self.alerter = al.Alerter(self.settings.alerts)
         self.log = logs.DaemonLog(self.hub_root, self.clock, self.settings.logs)
         self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
@@ -141,9 +144,13 @@ class Service:
     # ---- status --------------------------------------------------------
 
     def status(self) -> dict:
-        """The current ``jobs.v1`` document."""
-        with self._lock:
-            return st.build(self.clock.now(), self.daemon_state, self.queue.status_rows(), self.alerts[-50:])
+        """The current ``jobs.v1`` document.
+
+        Fix: this took the poll lock, which ``tick`` holds for a whole run, so no status request was
+        answered while a job translated and readers took the helper for stopped. No lock is needed: the
+        daemon block is replaced whole, the slice copies the alerts and the queue locks its own rows.
+        """
+        return st.build(self.clock.now(), self.daemon_state, self.queue.status_rows(), self.alerts[-50:])
 
     def write_status(self) -> Path:
         """Rewrite ``status.json`` (plan 6.8)."""
@@ -159,7 +166,8 @@ class Service:
         self.log.log("warning" if record["severity"] != "info" else "info", "alert",
                      code=record["code"], params=record["params"], toast=record["toast"])
 
-    def _set(self, state: str, reason: str | None = None, params: Mapping | None = None) -> dict:
+    def _set(self, state: str, reason: str | None = None, params: Mapping | None = None,
+             wait: Mapping | None = None, current: Mapping | None = None) -> dict:
         """Set the daemon block with the reason's text from the catalog.
 
         Fix: *params* is one mapping, not keyword arguments. The fullscreen and
@@ -168,7 +176,7 @@ class Service:
         """
         from hub.l10n import t  # noqa: PLC0415
         params = dict(params or {})
-        block = st.daemon_block(state, reason=reason, reason_params=params)
+        block = st.daemon_block(state, reason=reason, reason_params=params, wait=wait, current=current)
         # The page shows this text as is; the code stays for the extension.
         block["reason_text"] = t(f"daemon.reason.{reason}") if reason else None
         # A CPU block also says how much of the load is Ollama's.
@@ -227,20 +235,47 @@ class Service:
             snap = self._read()
             entry = self.queue.next_job()
             if entry is None:
+                self.waits.clear()
                 self.awake.update(False)
                 block = self._set(st.IDLE)
             elif self.parts is None:
-                block = self._set(st.WAITING, "engine")
+                block = self._set(st.WAITING, "engine", wait=waits.wait(st.ENDS_ENGINE, "engine", entry.job_id))
             elif snap is None:
-                block = self._set(st.WAITING, "signals")
+                self.waits.clear()
+                block = self._set(st.WAITING, "signals",
+                                  wait=waits.wait(st.ENDS_READING, "signals", entry.job_id))
             else:
-                decision = adm.decide(snap, self.history, self._context(entry, False), self.settings.thresholds)
+                ctx = self._context(entry, False)
+                decision = adm.decide(snap, self.history, ctx, self.settings.thresholds)
                 if not decision.admitted:
-                    block = self._set(st.WAITING, decision.reason, decision.params.get(decision.reason))
+                    block = self._set(st.WAITING, decision.reason, decision.params.get(decision.reason),
+                                      self._judge(entry, decision, snap, ctx))
                 else:
+                    # Admitted: nothing blocks, so the timers start again.
+                    self.waits.clear()
                     block = self._run(entry)
         self.write_status()
         return block
+
+    def _judge(self, entry: q.JobEntry, decision: adm.Decision, snap: sg.Snapshot, ctx: adm.Context) -> dict:
+        """What ends the wait of *entry*, refused by *decision* (``daemon.wait``)."""
+        return self.waits.judge(entry.job_id, decision, snap, ctx, self.settings.thresholds,
+                                agent=schema.is_agent(entry.job.get("owner")))
+
+    def cancel_stuck(self, job_id: str) -> q.JobEntry:
+        """Cancel *job_id* only if it still cannot start now (the ``jobs.cancel_stuck`` action).
+
+        Called on the server thread. It takes no lock the poll holds during a run, so it never waits for
+        one: settings and the access level are read anew, the memory totals come from the latest reading.
+        """
+        thresholds = self.load_settings().thresholds
+        snap = self.history.last()
+
+        def stuck(entry: q.JobEntry) -> bool:
+            agent = schema.is_agent(entry.job.get("owner"))
+            return waits.cannot_start(snap, self._context(entry, False), thresholds, agent) is not None
+
+        return self.queue.cancel_if(job_id, stuck)
 
     def _agent_requests(self) -> None:
         """Queue the job requests agents left in the inbox (WS25, D36); a failure never stops the daemon."""
@@ -261,20 +296,28 @@ class Service:
     def _run(self, entry: q.JobEntry) -> dict:
         """Run one admitted job to its end, a yield or a limit."""
         if not self.gpu.acquire(0):
-            return self._set(st.WAITING, "gpu_lock")
+            return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
         job = entry.job
         try:
             items = self.parts.items(job)
         except Exception as exc:  # noqa: BLE001 - an unreadable project fails its job, never the daemon
             self.gpu.release()
             # A queued job reaches failed through running (the queue's allowed moves).
-            self.queue.set_state(entry.job_id, st.RUNNING)
-            self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+            try:
+                self.queue.set_state(entry.job_id, st.RUNNING)
+                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+            except q.QueueError:
+                # Fix: a cancel or pause from the server thread got there first, and the refused move
+                # ended the daemon. The person's change stands.
+                pass
             self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
             return self._set(st.IDLE)
         if self.settings.keep_awake == "while_running":
             self.awake.update(True)
-        self._set(st.TRANSLATING)
+        # The job is named: a pause, cancel or yield leaves no running row while the block still says
+        # translating, and readers then counted "0 of 0". No single string is named, so key is empty.
+        self._set(st.TRANSLATING, current={"job_id": entry.job_id, "project": job["scope"]["project"],
+                                           "locale": ", ".join(job["scope"]["locales"]), "key": ""})
         self._alert(self.alerter.started(job, self.clock.now()))
         self.log.log("info", "job_start", job_id=entry.job_id, project=job["scope"]["project"], strings=len(items))
         if self.gpu.last == "abandoned":
@@ -283,11 +326,18 @@ class Service:
         # Readings behind the last yield reason, for the log and the status.
         why: dict[str, dict] = {}
 
+        # The refusal behind the last yield, to say what ends the wait that follows.
+        refused: list[tuple] = []
+
         def should_yield() -> str | None:
             snap = self._read()
+            refused.clear()
             if snap is None:
                 return "signals"
-            decision = adm.decide(snap, self.history, self._context(entry, True), self.settings.thresholds)
+            ctx = self._context(entry, True)
+            decision = adm.decide(snap, self.history, ctx, self.settings.thresholds)
+            if not decision.admitted:
+                refused.append((decision, snap, ctx))
             why.clear()
             if decision.reason:
                 why[decision.reason] = decision.params.get(decision.reason, {})
@@ -307,7 +357,11 @@ class Service:
                                     should_yield, limits_source=limits, on_string=on_string)
         except Exception as exc:  # noqa: BLE001 - a failed run is reported, never a dead daemon (plan 6.7)
             if entry.state == st.RUNNING:
-                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+                try:
+                    self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+                except q.QueueError:
+                    # A pause or cancel landed after the check; it stands.
+                    pass
             self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
             result = worker.RunResult(entry.state, type(exc).__name__)
         finally:
@@ -323,8 +377,12 @@ class Service:
             self.backoff.record_yield(self.clock.now())
         self._alert(self.alerter.ended(job, result.state, result.reason, entry.count(q.OK),
                                        max(entry.total, len(entry.finished)), self.clock.now()))
-        return self._set(st.WAITING, result.reason, params) if result.state == st.QUEUED and result.reason \
-            in st.REASONS else self._set(st.IDLE)
+        if result.state != st.QUEUED or result.reason not in st.REASONS:
+            return self._set(st.IDLE)
+        # A yield on a failed rule is judged like a refused start; one on missing signals has no decision.
+        wait = (self._judge(entry, *refused[0]) if refused
+                else waits.wait(st.ENDS_READING, result.reason, entry.job_id))
+        return self._set(st.WAITING, result.reason, params, wait)
 
     def _end_parts(self, job_id: str) -> None:
         """Tell the run parts the job stopped (model unload); a failure there is logged, never raised."""
@@ -370,7 +428,8 @@ class Service:
         if self._make_backend is not None:
             return self._make_backend(self)
         from .hub_backend import HubBackend  # noqa: PLC0415 - pulls in the hub report stack
-        return HubBackend(self.hub_root, self.queue, self.status, clock=self.clock)
+        return HubBackend(self.hub_root, self.queue, self.status, clock=self.clock,
+                          cancel_stuck=self.cancel_stuck)
 
     def start(self) -> str:
         """Take the instance lock, serve on loopback, write the session file; returns a browser link."""
