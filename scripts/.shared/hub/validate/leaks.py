@@ -4,10 +4,15 @@ A leak is wording from a translation prompt, or a known back-translation of
 it, that the model copied into its answer. Matching is case-insensitive
 and only counts phrases English lacks, so a UI string that really says
 "Strict rules" is not flagged.
+
+Also here: ``tag.invented`` (a tag English lacks that is not ASCII markup),
+added in validator version 8. Chat-style "**" commentary is
+``garble.commentary``'s finding (``leak.commentary``).
 """
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from .findings import Finding, finding
 
@@ -29,6 +34,35 @@ _LOWER = tuple(p.lower() for p in LEAK_PHRASES)
 # Think blocks and chat-template control tokens (plan 3.10 hard list),
 # plus "/no_think" and [INST] markers seen in older pipelines.
 _CONTROL = re.compile(r"</?think>|<\|[A-Za-z_]+\|>|\[/?INST\]|/no_think")
+
+
+# Any angle-bracket tag: an optional "/", a name with no space, "/", "|" or
+# bracket, optional attributes, an optional self-closing "/". "<|...|>"
+# tokens are leak.think_token's, so a name never starts with "|".
+_ANY_TAG = re.compile(r"</?[^\s<>/|][^\s<>/]*(?:\s[^<>]*)?/?>")
+# The ASCII markup shape the span parser reads as html (hub/spans/parser.py,
+# "html"); parity.count already counts those, so they are not repeated here.
+_ASCII_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>")
+
+
+def invented_tags(english: str, value: str) -> list[Finding]:
+    """tag.invented (hard): a tag English lacks that the markup parity check cannot see.
+
+    Fix for a consumer report: an engine wrote a tag of its own into an ARB
+    value. Tags in the ASCII markup shape are spans, so parity.count already
+    refuses a new one; a tag with a translated or non-ASCII name ("<ब>") or a
+    model byte token ("<0x0A>") is plain text to the parser and passed. Only
+    copies beyond English's own count are reported.
+    """
+    def tags(text: str) -> Counter:
+        """Tags of *text* outside the ASCII markup shape, counted."""
+        return Counter(m for m in _ANY_TAG.findall(text) if not _ASCII_HTML.fullmatch(m))
+
+    extra = tags(value) - tags(english)
+    if not extra:
+        return []
+    return [finding("tag.invented", "tags English lacks: " + ", ".join(sorted(extra)),
+                    actual=sum(extra.values()))]
 
 
 def check(english: str, value: str) -> list[Finding]:

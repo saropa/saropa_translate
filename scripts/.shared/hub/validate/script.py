@@ -4,7 +4,9 @@ Two hard checks name single characters that can never be right:
 
 * ``script.variant``: a Simplified Chinese character in a Traditional
   Chinese locale (zh-TW, zh-HK, zh-MO, zh-Hant);
-* ``script.foreign_letters``: a Sindhi or Arabic letter in Urdu.
+* ``script.foreign_letters``: a Sindhi or Arabic letter in Urdu, and (since
+  validator version 8) in any language with a known script, a letter of a
+  script that is neither its own, Latin, nor one English uses.
 
 The two soft checks read only the translatable text runs of the parsed value, so
 brands, URLs, code spans and placeholders, which stay in Latin letters by
@@ -164,6 +166,77 @@ def urdu_foreign_letters(english: str, value: str, locale: str) -> list[Finding]
             out.append(finding("script.foreign_letters", f"{label} letters in Urdu: {shown}",
                                expected=0, actual=len(hits)))
     return out
+
+
+# Scripts a value may use per language, by the first word of the Unicode
+# character name. Latin is allowed everywhere (brands, codes, abbreviations
+# stay in Latin letters). A language not listed is not judged: guessing its
+# script would refuse good values.
+_LATIN = ("LATIN",)
+_ALLOWED_SCRIPTS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("ar", "fa", "ur", "ps", "sd", "ug"), ("ARABIC",)),
+    **dict.fromkeys(("he", "yi"), ("HEBREW",)),
+    **dict.fromkeys(("hi", "mr", "ne", "sa"), ("DEVANAGARI",)),
+    **dict.fromkeys(("bn", "as"), ("BENGALI",)),
+    "pa": ("GURMUKHI",), "gu": ("GUJARATI",), "or": ("ORIYA",), "ta": ("TAMIL",),
+    "te": ("TELUGU",), "kn": ("KANNADA",), "ml": ("MALAYALAM",), "si": ("SINHALA",),
+    "th": ("THAI",), "lo": ("LAO",), "km": ("KHMER",), "my": ("MYANMAR",),
+    "ka": ("GEORGIAN",), "hy": ("ARMENIAN",), **dict.fromkeys(("am", "ti"), ("ETHIOPIC",)),
+    "el": ("GREEK",),
+    **dict.fromkeys(("ru", "uk", "be", "bg", "mk", "sr", "kk", "ky", "mn", "tg"), ("CYRILLIC",)),
+    "ja": ("CJK", "HIRAGANA", "KATAKANA"), "zh": ("CJK",), "ko": ("HANGUL", "CJK"),
+    **dict.fromkeys((
+        "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "no", "nn", "fi", "is", "pl",
+        "cs", "sk", "sl", "hr", "bs", "ro", "hu", "et", "lv", "lt", "tr", "az", "id", "ms", "vi",
+        "tl", "fil", "sw", "af", "ca", "eu", "gl", "ga", "cy", "sq", "mt", "lb", "ha", "yo", "ig",
+        "zu", "xh", "so", "mi", "eo", "jv", "su", "ceb", "ht",
+    ), ()),
+}
+# Every script name this check can recognize. A letter whose name starts
+# with another word (FULLWIDTH, MODIFIER, IDEOGRAPHIC, BOPOMOFO, COMBINING)
+# is never evidence either way.
+_KNOWN_SCRIPTS = frozenset(
+    s for scripts in _ALLOWED_SCRIPTS.values() for s in scripts
+) | frozenset(_LATIN)
+
+
+def _script_of(char: str) -> str | None:
+    """The known script of a letter or combining mark, else None (digits, punctuation, unknown names)."""
+    # Vowel signs and viramas are marks, not letters, yet they belong to a script ("BENGALI VOWEL SIGN AA").
+    if not (char.isalpha() or unicodedata.category(char) in ("Mn", "Mc")):
+        return None
+    head = unicodedata.name(char, "").split(" ", 1)[0]
+    return head if head in _KNOWN_SCRIPTS else None
+
+
+def foreign_script_letters(english: str, value_text: str, locale: str) -> list[Finding]:
+    """script.foreign_letters (hard): letters of another known script inside the value's text runs.
+
+    Fix for a consumer report (about 211 findings, most in Hindi and Urdu):
+    an engine mixed letters of a neighboring script into a value (Bengali or
+    Gurmukhi signs in Hindi, Devanagari in Urdu). ``script.wrong`` judges
+    only the share of native letters, so a few stray ones passed. A letter is
+    allowed when it is in the language's own script, in Latin, or in a script
+    English itself uses (a language picker's autonym).
+    """
+    allowed = _ALLOWED_SCRIPTS.get(_language(locale))
+    # A language with no entry is not judged (see _ALLOWED_SCRIPTS).
+    if allowed is None:
+        return []
+    ok = set(allowed) | set(_LATIN) | {s for c in english if (s := _script_of(c))}
+    hits: dict[str, list[str]] = {}
+    for c in value_text:
+        script = _script_of(c)
+        if script is not None and script not in ok:
+            hits.setdefault(script, []).append(c)
+    if not hits:
+        return []
+    shown = "; ".join(
+        f"{script} " + " ".join(f"{c} U+{ord(c):04X}" for c in list(dict.fromkeys(chars))[:6])
+        for script, chars in sorted(hits.items()))
+    count = sum(len(chars) for chars in hits.values())
+    return [finding("script.foreign_letters", f"letters of another script in {locale}: {shown}",
+                    expected=0, actual=count)]
 
 
 def wrong_script(value_text: str, locale: str) -> list[Finding]:

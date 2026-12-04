@@ -42,6 +42,10 @@ _BY_CHECK: dict[str, str] = {
     "icu.keyword_translated": PLURAL, "icu.categories_extra": PLURAL, "icu.selector_overlap": PLURAL,
     "icu.exact_form_shared": PLURAL,
     "parity.pair_order": MARKUP, "parity.whitespace_edge": MARKUP, "parity.newline_count": MARKUP,
+    # A typed backslash-n is a broken line break, so it sits with the other line-break check.
+    "newline.escaped": MARKUP,
+    # A tag the engine made up is damaged output, like a leaked prompt.
+    "tag.invented": GARBAGE,
     "english.leftover": ENGLISH,
     "empty": GARBAGE, "residue.mask": GARBAGE, "residue.qmark": GARBAGE, "leak.prompt": GARBAGE,
     "leak.think_token": GARBAGE, "invented.phrase": GARBAGE, "known_bad": GARBAGE, "loop.repeat": GARBAGE,

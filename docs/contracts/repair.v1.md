@@ -25,7 +25,7 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 |---|---|---|
 | `id` | string | `"r-"` + first 16 hex of SHA-256 over `problem_id`, `kind`, `after` joined with U+001F. A changed text gives a new id |
 | `problem_id` | string | The project-check problem it fixes |
-| `kind` | string | `restore_placeholder_name`, `restore_lost_placeholder`, `add_plural_form` |
+| `kind` | string | `restore_placeholder_name`, `restore_lost_placeholder`, `add_plural_form`, `restore_line_break` (a line break typed as backslash-n made real, only when the typed ones stand one for one for the English breaks) |
 | `resource`, `key`, `locale` | string | |
 | `before`, `after` | string | The whole value now and after |
 | `highlight` | object | `before`: list of `[start, end]`; `after`: the same. Half-open ranges to mark. Offsets are **UTF-16 code units** (JavaScript string positions). Either list may be `[]` |

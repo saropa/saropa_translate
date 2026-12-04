@@ -38,6 +38,8 @@ PLAN_HARD = (
     "icu.exact_form_shared",
     # Added after the plan: garble checks ported from the contacts value gate (validate/garble.py).
     "encoding.mojibake", "leak.commentary", "leak.code",
+    # Added after the plan: engine output a consumer's ARB checks refused (validator version 8).
+    "newline.escaped", "tag.invented",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

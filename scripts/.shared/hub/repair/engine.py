@@ -223,6 +223,8 @@ _PLACEHOLDER_CHECKS = frozenset({"parity.count"})
 _PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", "icu.exact_form_shared"})
 # The plural checks plural_fix acts on; a row with only icu.categories_extra has nothing it adds or swaps.
 _PLURAL_FIXED = frozenset({"icu.categories", "icu.exact_form_shared"})
+# The markup check line_break_fix acts on: a typed backslash-n where English has a real break.
+_LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
 
 
 def candidate(row: Row) -> fixes.Fix:
@@ -232,6 +234,9 @@ def candidate(row: Row) -> fixes.Fix:
         fix = fixes.placeholder_fix(english, value, row.ctx)
     elif row.kind == kinds.PLURAL and row.checks & _PLURAL_FIXED and row.checks <= _PLURAL_CHECKS:
         fix = fixes.plural_fix(english, value, row.ctx)
+    # Only the typed line break wrong in this row's markup: anything else there needs a person.
+    elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
+        fix = fixes.line_break_fix(english, value)
     else:
         raise fixes.NoFix(fixes.NO_SAFE_FIX)
     if not revalidate(row, fix.after):

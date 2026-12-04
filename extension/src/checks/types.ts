@@ -235,7 +235,7 @@ export interface ProjectCheck {
 
 /** repair.v1 (`translate.py repair <project> --preview --json`). */
 export interface RepairPreview {
-  repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form";
+  repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form" | "restore_line_break";
     resource: string; key: string; locale: string; before: string; after: string;
     highlight: { before: [number, number][]; after: [number, number][] }; needs_review: boolean; revalidated: boolean }[];
   /** Rows with no safe fix. `reason`, `key` and `locale` are absent from an older tool; the last two also for an id that matched nothing. */

@@ -31,7 +31,11 @@ from typing import Literal
 # 7: broken encoding (encoding.mojibake), chat replies (leak.commentary) and
 #    invented code (leak.code) are hard; five soft garble checks ported from
 #    the contacts value gate (garble.py)
-VALIDATOR_VERSION: str = "7"
+# 8: a line break typed as backslash and "n" (newline.escaped) and a tag English
+#    lacks that is not ASCII markup (tag.invented) are hard;
+#    script.foreign_letters judges every language with a known script, not
+#    only Urdu
+VALIDATOR_VERSION: str = "8"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -51,6 +55,8 @@ HARD_IDS: tuple[str, ...] = (
     "icu.selector_overlap", "icu.exact_form_shared",
     # Ported from the contacts value gate (garble.py); appended for the same reason.
     "encoding.mojibake", "leak.commentary", "leak.code",
+    # Engine output a consumer's ARB checks refused (typed "\n", invented tags).
+    "newline.escaped", "tag.invented",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -66,12 +72,16 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     ), "1"),
     # A shared do-not-translate term was added while the version was 3.
     "dnt.count": "3",
-    "script.variant": "3", "script.foreign_letters": "3", "invented.phrase": "3",
+    "script.variant": "3", "invented.phrase": "3",
+    # Tightened in 8: letters of any other known script, in every language with a known script.
+    "script.foreign_letters": "8",
     "icu.selector_overlap": "5",
     # Added in 6: stored values it fails show up in "levels preview" (default --since 5) for retranslation.
     "icu.exact_form_shared": "6",
     # Added in 7 (garble.py): stored values they fail show up in "levels preview" for retranslation.
     "encoding.mojibake": "7", "leak.commentary": "7", "leak.code": "7",
+    # Added in 8: stored values with typed line breaks or invented tags show up for retranslation.
+    "newline.escaped": "8", "tag.invented": "8",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

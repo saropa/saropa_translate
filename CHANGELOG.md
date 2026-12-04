@@ -82,6 +82,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The settings history now records a model folder picked on the Engine screen as "chosen on Setup > Engine", the screen's current name.
 - A click that arrives outdated on a project that already allows changes now says changes are allowed, as plain information, instead of naming a "Disallow Changes" button no screen draws.
 - Problems: Undo of an import of a person's answers put nothing back, because the import protects the texts it writes; it now takes back exactly the texts that import wrote.
+- Translations no longer write a line break as the two characters backslash and n, letters of another alphabet (Bengali in Hindi, Devanagari in Urdu, Gurmukhi in Arabic) or made-up tags: a typed line break that matches the English is made a real one, the rest are refused and translated again, the project check reports texts already written this way, and Repair turns their typed line breaks into real ones.
 
 ### Updated
 
