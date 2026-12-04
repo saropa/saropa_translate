@@ -55,6 +55,15 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 ### Updated
 
 - The screen header and the status bar (while no screen is on view) now say what is running, how far it is and the time spent; a failed check ends there with its name, the time and its fix.
+- Icon-only buttons ("…", (i), ×, Refresh) use VS Code's quiet toolbar look instead of a filled blue square, so they no longer read as alerts.
+- Each status is marked once: a plain icon and word with no pill outline, no colored names or titles, and tab counts in VS Code's plain badge (the headline carries the level).
+- The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow stays on Setup > Settings > This project as a gray button.
+- The fix button beside a warning (Allow Changes, a failure's fix) is blue.
+- The screen header's "Open Warnings" button is now "Expand All" and opens every closed section of the tab.
+
+### Internal
+
+- The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 
 ---
 

@@ -1003,24 +1003,36 @@ describe("approval line (one click each way)", () => {
     assert.deepEqual(sent, ["t1"]);
   });
 
-  it("allowed shows a green line with Disallow Changes, which sends its token", () => {
+  // Plan 5.1 (item 4): no screen header shows the allow/disallow line; Disallow lives on Settings only.
+  it("allowed draws no line and no Disallow Changes button", () => {
     const { kit } = load();
-    const sent: string[] = [];
-    const line = kit.approvalLine({ state: "ok_or_unknown", switch: { allowed: true, token: "t2" }, onSwitch: (tk: string) => sent.push(tk) });
-    assert.match(line.textContent, /are allowed/);
-    assert.equal(buttonOf(line).textContent, "Disallow Changes");
-    buttonOf(line).fire("click");
-    assert.deepEqual(sent, ["t2"]);
+    // Even with the state still saying "needed" (a redraw racing the click), an allowed switch hides it.
+    for (const state of ["ok_or_unknown", "needed"]) {
+      assert.equal(kit.approvalLine({ state, switch: { allowed: true, token: "t2" }, onSwitch: () => undefined }), null, state);
+      assert.equal(kit.allowButton({ state, switch: { allowed: true, token: "t2" } }), null, state);
+    }
     // Allowed without a switch (not known, or no token) shows nothing, as before.
     assert.equal(kit.approvalLine({ state: "ok_or_unknown" }), null);
   });
 
-  it("while the extension acts on the click (switch.busy) either button waits, so a second click sends nothing", () => {
+  it("allowButton is the blue Allow Changes alone, for a card whose write is blocked", () => {
     const { kit } = load();
-    for (const allowed of [false, true]) {
-      const line = kit.approvalLine({ state: "needed", switch: { allowed, token: "t3", busy: true }, onSwitch: () => undefined });
-      assert.equal(buttonOf(line).disabled, true, String(allowed));
-    }
+    const sent: string[] = [];
+    const button = kit.allowButton({ state: "needed", primary: false, switch: { allowed: false, token: "c1" }, onSwitch: (tk: string) => sent.push(tk) });
+    assert.equal(button.textContent, "Allow Changes");
+    // The blue .btn without the per-tab primary marker (owner ruling: the safe fix is blue).
+    assert.ok(button.classList.contains("btn") && !button.classList.contains("btn-secondary") && !button.classList.contains("btn-primary"));
+    button.fire("click");
+    assert.deepEqual(sent, ["c1"]);
+    // Read-only or unknown: nothing can be allowed, so no button.
+    assert.equal(kit.allowButton({ state: "read_only" }), null);
+    assert.equal(kit.allowButton({ state: "ok_or_unknown" }), null);
+  });
+
+  it("while the extension acts on the click (switch.busy) the button waits, so a second click sends nothing", () => {
+    const { kit } = load();
+    const line = kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t3", busy: true }, onSwitch: () => undefined });
+    assert.equal(buttonOf(line).disabled, true);
     // Not busy: the button is free.
     assert.equal(buttonOf(kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t4" } })).disabled, false);
   });
@@ -1036,10 +1048,8 @@ describe("approval line (one click each way)", () => {
 
   it("the approval rows draw a plain icon, never a bordered status pill", () => {
     const { kit } = load();
-    for (const sw of [{ allowed: true, token: "a" }, { allowed: false, token: "b" }]) {
-      const line = kit.approvalLine({ state: "needed", switch: sw, onSwitch: () => undefined });
-      assert.equal(line.querySelectorAll(".kit-status").length, 0);
-    }
+    const line = kit.approvalLine({ state: "needed", switch: { allowed: false, token: "b" }, onSwitch: () => undefined });
+    assert.equal(line.querySelectorAll(".kit-status").length, 0);
   });
 
   it("without a token Allow Changes still answers: its op asks the extension to say why", () => {

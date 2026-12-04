@@ -478,11 +478,22 @@ describe("translate screen: every warning has its fix", () => {
     assert.match(l.panel.textContent, /Regional English is up to date/);
   });
 
-  it("while changes are not allowed, regional and list cards say where to allow them; read-only has no warning for them", () => {
+  // Plan 5.1 (item 4): Allow Changes inline where a write is blocked, not a sentence pointing elsewhere.
+  it("while changes are not allowed, regional and list cards carry their own Allow Changes; read-only has no warning for them", () => {
     const needed = show("not_approved");
-    assert.equal(needed.panel.textContent.split("Press Allow Changes at the top of this tab first.").length - 1, 2);
+    const cardsOf = (panel: FakeElement) => panel.querySelectorAll(".kit-card").filter((c) => /Regional English|Flutter text list/.test(c.textContent));
+    const allowIn = (c: FakeElement) => c.querySelectorAll("button").filter((b) => b.textContent === "Allow Changes");
+    const neededCards = cardsOf(needed.panel);
+    assert.ok(neededCards.length >= 2);
+    for (const c of neededCards) {
+      const buttons = allowIn(c);
+      assert.equal(buttons.length, 1);
+      // Blue (the safe fix), without the tab's one primary marker.
+      assert.ok(!buttons[0].classList.contains("btn-secondary") && !buttons[0].classList.contains("btn-primary"));
+    }
+    assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes at the top of this tab first\./);
     const ro = show("read_only");
-    assert.doesNotMatch(ro.panel.textContent, /Press Allow Changes at the top of this tab first\./);
+    assert.equal(cardsOf(ro.panel).reduce((n, c) => n + allowIn(c).length, 0), 0);
     // Read-only: nothing can clear Regional English or the list, so neither carries a warning level.
     const roCards = ro.panel.querySelectorAll(".kit-card").filter((c) => /Regional English|Flutter text list/.test(c.textContent));
     assert.ok(roCards.length >= 2);

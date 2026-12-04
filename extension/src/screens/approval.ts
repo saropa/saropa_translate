@@ -154,8 +154,9 @@ export function approvalStaleLine(ctx: TabContext, label?: string | null): strin
 
 /**
  * The approval button's label as the screen shows it, for the stale line. Kept in step by hand with
- * dashboard/strings kit.approval.button / kit.approval.disallow and settings.dev.approve / revoke:
- * the screen draws the button, the extension writes the line about it.
+ * dashboard/strings kit.approval.button and settings.dev.approve / revoke: the screen draws the button,
+ * the extension writes the line about it. Since plan 5.1 (item 4) the tab headers draw no Disallow
+ * Changes button; the allowed label here is only named by a stale click line.
  */
 export function approvalLabel(ctx: TabContext, allowed: boolean, developerList = false): string {
   // Not allowed: the button allows. Allowed: it takes the approval back (worded per screen).

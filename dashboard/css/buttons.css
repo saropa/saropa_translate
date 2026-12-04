@@ -7,8 +7,10 @@
  *                   .btn-primary is a marker class only (the screens host counts it per tab); it has no rules.
  *   .btn-secondary  grey: every other standalone choice (Cancel, Dismiss, Back, Skip, Keep, Open log).
  *   .btn-link       text only, no fill and no edge, the theme's link color: an inline Show details / Learn more.
+ *   .tool-btn       VS Code's toolbar icon look for icon-only buttons ("...", (i), x, Refresh): no fill, the
+ *                   icon color, the toolbar hover. A native look like .pick and .list-btn, not a fourth .btn.
  *
- * style.guards.test.ts fails on a fourth look, a second rule for one look, or a raw color.
+ * style.guards.test.ts fails on a fourth .btn look, a second rule for one look, or a raw color.
  */
 
 .btn {
@@ -49,3 +51,26 @@
 .btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
 /* High contrast gives every .btn an edge; a link stays text only. */
 body.vscode-high-contrast .btn.btn-link { border-color: transparent; }
+
+/* Toolbar icon look (plan 5.2): icon-only buttons were the filled blue .btn, so every (i) and x read as an
+   alert. Native VS Code draws its toolbar icons with no fill: --vscode-icon-foreground, and the toolbar hover
+   and active backgrounds (tokens.css). The edge is transparent, not removed, so high contrast can draw it. */
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--toolbar-icon-fg);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+}
+.tool-btn:hover:enabled { background: var(--toolbar-hover-bg); }
+.tool-btn:active:enabled { background: var(--toolbar-active-bg); }
+.tool-btn:disabled { opacity: 0.4; cursor: default; }

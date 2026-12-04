@@ -5,8 +5,11 @@
  *   - no time-estimate wording (6.2);
  *   - raw color values only in dashboard/css/tokens.css (5.1);
  *   - button looks: action buttons are the blue .btn (grey .btn-secondary for non-primary actions, text-only
- *     .btn-link for inline Show details), list-like controls are the native .pick / .list-btn, one shared rule
- *     per look, no raw hex (5.2); Cancel/Dismiss/Back-type buttons are secondary; one blue primary per card.
+ *     .btn-link for inline Show details), list-like controls are the native .pick / .list-btn, icon-only buttons
+ *     the native toolbar .tool-btn, one shared rule per look, no raw hex (5.2); Cancel/Dismiss/Back-type
+ *     buttons are secondary; one blue primary per card; the safe fix of a warning is blue;
+ *   - status (5.4): one marker per fact, so a status is a plain icon and word (no pill edge), the tab badge has
+ *     no status color, and no screen draws the allow/disallow line once changes are allowed.
  *
  * Source files older than the screens still use some banned words; they are listed in the allow-list
  * below, which only ever shrinks. Everything else is checked in full, colors in every file.
@@ -64,6 +67,24 @@ function code(file: string): string {
   const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true,
     file.endsWith(".js") ? ts.ScriptKind.JS : ts.ScriptKind.TS);
   return ts.createPrinter({ removeComments: true }).printFile(source);
+}
+
+/**
+ * The text of one named function in a script's code, from "function name(" to its closing brace, by
+ * counting braces; "" when there is none. Lets a guard look at one kit function and nothing else.
+ */
+function functionBody(text: string, name: string): string {
+  const start = text.indexOf(`function ${name}(`);
+  // No such function: the caller's assert names what is missing.
+  if (start < 0) { return ""; }
+  const open = text.indexOf("{", text.indexOf(")", start));
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    // Braces inside strings are not counted apart; the kit functions read here have none unbalanced.
+    if (text[i] === "{") { depth += 1; }
+    else if (text[i] === "}") { depth -= 1; if (depth === 0) { return text.slice(start, i + 1); } }
+  }
+  return "";
 }
 
 /** A stylesheet or page without its comments. */
@@ -265,7 +286,7 @@ describe("raw colors only in tokens.css (style guide 5.1)", () => {
 
 /**
  * ARIA widgets that are not buttons: a tab, a switch and a menu item announce themselves as such, so
- * they keep their own widget look. Every other <button> carries one of the three base classes below.
+ * they keep their own widget look. Every other <button> carries one of the four base classes below.
  */
 const WIDGET_ROLES = ["tab", "switch", "menuitem"];
 
@@ -277,10 +298,11 @@ const BANNED_VARIANTS = /\.(?:btn-(?!(?:primary|secondary|link)(?![\w-]))[\w-]+|
 
 /**
  * Layout classes and the ONE base class each must be built on: an action button is the blue .btn, a
- * toggle-like choice is the native .pick, a list item is the native .list-btn. Their own rules may place
- * the control (size, gap, alignment) but may not recolor it: no background, color or border declarations.
+ * toggle-like choice is the native .pick, a list item is the native .list-btn (an icon-only button is the
+ * native toolbar .tool-btn, plan 5.2). Their own rules may place the control (size, gap, alignment) but may
+ * not recolor it: no background, color or border declarations.
  */
-const BASE_OF: Record<string, "btn" | "pick" | "list-btn"> = {
+const BASE_OF: Record<string, "btn" | "pick" | "list-btn" | "tool-btn"> = {
   "kit-chip": "pick", "translate-segment": "pick", "progress-key": "pick",
   "is-row": "list-btn", "kit-group-toggle": "list-btn", "kit-filter-remove": "list-btn"
 };
@@ -297,6 +319,8 @@ const SECONDARY_FILL = /^var\(--(?:button2-bg|button2-hover)\b/;
 const LINK_COLOR = /^var\(--screen-link(?:-active)?\)/;
 /** The fills a native .pick or .list-btn may use: transparent or the list, option and hover tokens, never the button fill. */
 const NATIVE_FILL = /^(?:transparent|var\(--(?:screen-hover|toggle-on-bg|list-active-bg)\b)/;
+/** The fills the toolbar icon look may use: none, or VS Code's toolbar hover and active backgrounds (plan 5.2). */
+const TOOLBAR_FILL = /^(?:transparent|var\(--toolbar-(?:hover|active)-bg\))/;
 
 /** One CSS rule: selector list and declarations (comments already stripped; innermost blocks only). */
 type CssRule = { selectors: string[]; body: string };
@@ -367,6 +391,10 @@ function buttonCssProblems(file: string, rules: CssRule[]): string[] {
       if (/^\.(?:pick|list-btn)(?:\.[\w-]+|:[\w-]+(?:\([^)]*\))?)*$/.test(last) && fill && !NATIVE_FILL.test(fill)) {
         bad.push(`${where} fills a native control with ${fill}, not a list or option token`);
       }
+      // The toolbar icon look is unfilled; only the toolbar hover and press backgrounds may show (plan 5.2).
+      if (/^\.tool-btn(?:\.[\w-]+|:[\w-]+(?:\([^)]*\))?)*$/.test(last) && fill && !TOOLBAR_FILL.test(fill)) {
+        bad.push(`${where} fills a toolbar icon button with ${fill}, not the toolbar tokens`);
+      }
     }
   }
   return bad;
@@ -387,8 +415,8 @@ function buttonMarkupProblems(name: string, text: string): string[] {
       bad.push(`${name}: a <button> with role ${role[1]}, which is not a widget role`);
       continue;
     }
-    if (!/class\s*:\s*(?:(?:kit\.)?names\(\s*)?"(?:btn|pick|list-btn)[\s"]/.test(props)) {
-      bad.push(`${name}: a <button> without a shared base class (btn, pick or list-btn): ${props.slice(0, 70).trim()}`);
+    if (!/class\s*:\s*(?:(?:kit\.)?names\(\s*)?"(?:btn|pick|list-btn|tool-btn)[\s"]/.test(props)) {
+      bad.push(`${name}: a <button> without a shared base class (btn, pick, list-btn or tool-btn): ${props.slice(0, 70).trim()}`);
     }
     // A layout class must sit on its own base: a chip on .pick, a row on .list-btn.
     for (const [layout, base] of Object.entries(BASE_OF)) {
@@ -397,7 +425,7 @@ function buttonMarkupProblems(name: string, text: string): string[] {
       }
     }
     // Action and native looks never mix on one element.
-    if (hasToken(props, "btn") && (hasToken(props, "pick") || hasToken(props, "list-btn"))) {
+    if (hasToken(props, "btn") && (hasToken(props, "pick") || hasToken(props, "list-btn") || hasToken(props, "tool-btn"))) {
       bad.push(`${name}: a <button> mixes the blue .btn with a native look`);
     }
     if (/\bstyle\s*:/.test(props)) { bad.push(`${name}: an inline-styled <button>`); }
@@ -410,7 +438,7 @@ function buttonMarkupProblems(name: string, text: string): string[] {
   }
   // Markup strings, role=button, input buttons, toolkit elements and the old variant class names.
   for (const tag of text.matchAll(/<button\b([^>]*)>/g)) {
-    if (!/class\s*=\s*["'][^"']*\b(?:btn|pick|list-btn)\b/.test(tag[1]) && !WIDGET_ROLES.some((r) => tag[1].includes(`role="${r}"`))) {
+    if (!/class\s*=\s*["'][^"']*\b(?:btn|pick|list-btn|tool-btn)\b/.test(tag[1]) && !WIDGET_ROLES.some((r) => tag[1].includes(`role="${r}"`))) {
       bad.push(`${name}: a <button> in markup without a shared base class`);
     }
     if (/\bstyle\s*=/.test(tag[1])) { bad.push(`${name}: an inline-styled <button> in markup`); }
@@ -443,6 +471,10 @@ describe("button looks (style guide 5.2)", () => {
     assert.deepEqual(check(".btn-secondary { background: var(--button2-bg); } .btn-secondary:hover:enabled { background: var(--button2-hover); }"), []);
     assert.deepEqual(check(".pick { background: transparent; } .pick.is-on { background: var(--toggle-on-bg); } .list-btn.is-picked { background: var(--list-active-bg); }"), []);
     assert.deepEqual(check(".btn-primary { } :is(button, input):focus-visible { outline-offset: 2px; }"), []);
+    // The toolbar icon look: unfilled, with only the toolbar hover and press backgrounds (plan 5.2).
+    assert.deepEqual(check(".tool-btn { background: transparent; } .tool-btn:hover:enabled { background: var(--toolbar-hover-bg); } .tool-btn:active:enabled { background: var(--toolbar-active-bg); }"), []);
+    assert.ok(check(".tool-btn { background: var(--accent); }").length > 0);
+    assert.ok(check(".tool-btn:hover:enabled { background: var(--button2-bg); }").length > 0);
   });
 
   it("the markup matcher catches an unstyled or mixed button, and passes the shared ones", () => {
@@ -458,7 +490,9 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(buttonMarkupProblems("x", 'el(tag, { class: names("kit-ring", s.onClick && "btn"), type: "button" }, "button")').length > 0);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: "pick kit-chip", dataset: {} })'), []);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: kit.names("list-btn", "is-row") })'), []);
-    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("btn", "is-icon") })'), []);
+    assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("tool-btn", "is-icon") })'), []);
+    // An icon button is the toolbar look OR the blue button, never both.
+    assert.ok(buttonMarkupProblems("x", 'el("button", { type: "button", class: names("btn", "tool-btn") })').length > 0);
     assert.deepEqual(buttonMarkupProblems("x", 'el("button", { type: "button", role: "tab", class: "screen-tab" })'), []);
   });
 
@@ -472,7 +506,7 @@ describe("button looks (style guide 5.2)", () => {
   it("each secondary and native look has exactly one shared rule across all stylesheets", () => {
     const rules = filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
     // The base rule of a look: its class alone as a selector, declaring a fill or a border.
-    for (const cls of [".btn-secondary", ".btn-link", ".pick", ".list-btn"]) {
+    for (const cls of [".btn-secondary", ".btn-link", ".pick", ".list-btn", ".tool-btn"]) {
       const bases = rules.filter((r) => r.selectors.includes(cls) && /(?:^|;)\s*(?:background|border)\s*:/.test(r.body));
       assert.equal(bases.length, 1, `${cls} base rules`);
     }
@@ -496,6 +530,28 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(/kind === "secondary" && "btn-secondary"/.test(kit));
     // The link kind is the text-only look, never a blue button (it used to render as one by accident).
     assert.ok(/kind === "link" && "btn-link"/.test(kit));
+  });
+
+  // Plan 5.2 (item 4): "...", (i), x and Refresh read as alerts when they were the filled blue .btn.
+  it("kit.iconButton is the toolbar look: .tool-btn, never the blue .btn", () => {
+    const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
+    const body = functionBody(kit, "iconButton");
+    assert.ok(body, "kit.iconButton found");
+    assert.ok(/names\("tool-btn"/.test(body), "iconButton builds on .tool-btn");
+    assert.ok(!/names\("btn"/.test(body), "iconButton is not the blue .btn");
+    // The look reads the VS Code toolbar variables through tokens.css (no raw colors, no button fill).
+    const tokens = fs.readFileSync(path.join(DASHBOARD, "css", "tokens.css"), "utf8");
+    assert.ok(/--toolbar-icon-fg:\s*var\(--vscode-icon-foreground\b/.test(tokens));
+    assert.ok(/--toolbar-hover-bg:\s*var\(--vscode-toolbar-hoverBackground\b/.test(tokens));
+  });
+
+  // Owner ruling (plan 5.1): the safe button that clears a warning is blue (kind "action", no primary marker).
+  it("kit.fixButton, the fix beside a warning or failure, is the blue action kind", () => {
+    const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
+    const body = functionBody(kit, "fixButton");
+    assert.ok(body, "kit.fixButton found");
+    const kinds = [...body.matchAll(/\bbutton\(\{[^]*?kind:\s*"(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual(kinds, ["action", "action"]);
   });
 
   it("the link look is text only: transparent, link-colored, no fill anywhere", () => {
@@ -619,5 +675,38 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(files.length > 0, "sources found");
     const bad = files.flatMap((file) => buttonMarkupProblems(rel(file), file.endsWith(".html") ? markup(file) : code(file)));
     assert.deepEqual(bad, []);
+  });
+});
+
+// ---- status: one marker per fact (style guide 5.4) ----------------------------------
+
+describe("status: one marker per fact (style guide 5.4)", () => {
+  const rules = () => filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
+
+  it("a status badge is a plain icon and word: no pill edge", () => {
+    const base = rules().filter((r) => r.selectors.includes(".kit-status"));
+    assert.ok(base.length > 0, ".kit-status rule found");
+    // A border or a pill radius on the badge drew a second container inside a card that has its own edge.
+    assert.ok(!base.some((r) => /(?:^|;)\s*border(?:-radius)?\s*:\s*(?!0\b|none\b)/.test(r.body)), "no badge border");
+  });
+
+  it("no name or title takes the status color (the icon and the card edge say the level)", () => {
+    const colored = rules().filter((r) => r.selectors.some((x) => /(?:headline|group|fold)-title\b/.test(x))
+      && /(?:^|;)\s*color\s*:\s*var\(--(?:state|status)-/.test(r.body));
+    assert.deepEqual(colored.map((r) => r.selectors.join(", ")), []);
+  });
+
+  it("the tab badge is VS Code's plain count: frame.js gives it no status frame or icon", () => {
+    const frame = code(path.join(DASHBOARD, "js", "screens", "frame.js"));
+    const body = functionBody(frame, "setCount");
+    assert.ok(body, "setCount found");
+    assert.ok(!/statusFrame\([^,]+,\s*state\)/.test(body), "no status frame by level");
+    assert.ok(!/kit\.icon\(/.test(body), "no status icon");
+  });
+
+  // Plan 5.1 (item 4): Disallow is not a header button; it lives on Setup > Settings > This project only.
+  it("the kit's approval line never draws Disallow Changes", () => {
+    const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
+    assert.ok(!/"kit\.approval\.disallow"/.test(kit));
   });
 });

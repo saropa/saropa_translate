@@ -550,14 +550,18 @@
     }
 
     /**
-     * The approval line (plan 7.8): Allow Changes while writes to this project are not approved, and
-     * once they are, the green line with Disallow Changes. Each is one click (owner ruling).
+     * The approval line (plan 7.8): Allow Changes while writes to this project are not approved. Every
+     * Review action writes, so a not-approved project blocks the whole action bar and the line stays in
+     * the headline beside it. Once allowed there is no line (plan 5.1, item 4): Disallow Changes moved
+     * to Setup > Settings > This project. One click (owner ruling).
      */
     function drawApproval() {
       const sw = state.approvalSwitch || null;
       const allowed = Boolean(sw && sw.allowed);
-      // Over every project the command itself leaves unapproved projects alone and says so.
-      const show = state.status === "ready" && (state.approved === false || allowed) && !every();
+      // Over every project the command itself leaves unapproved projects alone and says so. An allowed
+      // project blocks nothing, so it shows nothing (fix: the green line with a blue Disallow Changes
+      // used to sit in the headline above every real action).
+      const show = state.status === "ready" && state.approved === false && !allowed && !every();
       p.approval.hidden = !show;
       if (!show) {
         return;
