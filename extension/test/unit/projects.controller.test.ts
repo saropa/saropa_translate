@@ -85,6 +85,8 @@ describe("projects tab", () => {
     await h.op("include", { name: "zzz", on: true });
     assert.deepEqual(h.runs, []);
     assert.equal(h.state().note?.code, "stale");
+    // The line says the list was read again, so it is asked for.
+    assert.deepEqual(h.requested, ["settings"]);
   });
 
   it("says why a save was refused in its row, with the same click as Try Again", async () => {
@@ -109,12 +111,47 @@ describe("projects tab", () => {
   });
 
   it("shows each included project's idle state from the helper's last answer while idle runs are on", () => {
-    const idle: IdleRunsView = { on: true, phase: "blocked", why: "", waiting: 1, problems: [], busy: false,
+    const idle: IdleRunsView = { on: true, phase: "ready", why: "", waiting: 1, problems: [], busy: false,
       skipped: [{ project: "c", why: "changes_not_allowed" }, { project: "a", why: "not_included" }] };
     const s = harness({ idle, idleSetting: true }).state();
     // b got its job (no reason); c cannot (fix: Open); a is off, so the row says nothing about idle runs.
     assert.deepEqual(s.rows.map((r) => [r.name, r.idle]), [["b", "waiting"], ["a", null], ["c", "blocked_changes"]]);
     assert.equal(s.idleOn, true);
+  });
+
+  it("claims no idle state while idle runs cannot start", () => {
+    const idle: IdleRunsView = { on: true, phase: "blocked", why: "helper_down", waiting: 0, problems: [], busy: false, skipped: [] };
+    const s = harness({ idle, idleSetting: true }).state();
+    assert.equal(s.idleBlocked, true);
+    assert.deepEqual(s.rows.map((r) => r.idle), [null, null, null]);
+  });
+
+  it("holds a saved switch until the list is read again, and asks the helper again after turning on", async () => {
+    let retried = 0;
+    const idle: IdleRunsView = { on: true, phase: "ready", why: "", waiting: 0, problems: [], busy: false, skipped: [] };
+    const h = harness({ idle, idleSetting: true });
+    (h.ctx as { idleRuns: unknown }).idleRuns = { view: () => idle, retry: async () => { retried++; } };
+    await h.op("include", { name: "a", on: true });
+    // The same settings result is still the newest: the saved value stands.
+    assert.equal(h.state().rows[1].on, true);
+    assert.equal(retried, 1);
+    await h.op("include", { name: "b", on: false });
+    assert.equal(retried, 1);
+    // A newer read is the truth again.
+    const newer = settings(LIST);
+    (h.ctx as { check: unknown }).check = (kind: CheckKind) => (kind === "settings" ? newer : null);
+    assert.deepEqual(h.state().rows.map((r) => r.on), [true, false, true]);
+  });
+
+  it("is unavailable without Python, shows Try Again as under way, and dates a kept list by its own read", async () => {
+    const h = harness();
+    const prereq = { kind: "prereq", at: "2026-12-04T10:00:00Z", ok: true, data: { state: "no_python" }, lastGood: null };
+    (h.ctx as { check: unknown }).check = (kind: CheckKind) => (kind === "prereq" ? prereq : null);
+    assert.equal(h.state().status, "unavailable");
+    const failed = harness({ list: settings(LIST, false) });
+    assert.equal(failed.state().checkedAt, "2026-12-04T09:00:00Z");
+    await failed.op("recheck");
+    assert.equal(failed.state().retrying, true);
   });
 
   it("fails with Try Again when the list cannot be read, and keeps the last good list on a failed recheck", async () => {
