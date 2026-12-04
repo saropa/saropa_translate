@@ -1,0 +1,220 @@
+"""Run one after-run step in the project folder: stream its output, write its log, word its result (UI plan 9.6).
+
+The caller decides whether the step may run (``hub.cli.after_run`` checks
+the owner's enabling and consent); this module only runs it, and refuses
+nothing except a second run in the same folder at the same time.
+
+How a command runs:
+
+* a list of arguments runs as is, without a shell (no quoting surprises);
+* one command line runs through the platform shell: PowerShell on Windows
+  (``pwsh`` when present, else Windows PowerShell), because the steps the
+  plan names are written for it (``& python.exe script.py``), and ``/bin/sh``
+  elsewhere.
+
+The child gets no console input (stdin is closed): a step that would ask a
+question cannot wait forever for an answer nobody sees. It does not inherit
+the owner go-ahead or the click signal, so a step can never start a
+translation or a confirmed action on the strength of this run.
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import datetime as _dt
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
+
+from hub.l10n import t
+from hub.project_config import AfterRunStep
+
+from . import steps as _steps
+
+# Lines of output a result document carries; the whole output is in the log.
+TAIL_LINES = 200
+# A lock older than this was left by a run that ended without removing it (a crash, a killed window).
+STALE_LOCK_SECONDS = 6 * 60 * 60
+# The project's own folder for logs (plan 9.6: "the log goes in the project's reports folder").
+PROJECT_LOG_FOLDER = ("reports", "after_run")
+# Variables a step must never inherit: the owner go-ahead and the confirm click of this run.
+_NOT_INHERITED = ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_CLICK")
+# Status words of a result document (stable ids; the screens word them).
+DONE, FAILED, NOT_STARTED = "done", "failed", "not_started"
+
+
+class Busy(RuntimeError):
+    """Another after-run step is running in this folder (two uploads must never run at once)."""
+
+
+def shell_argv(command: str | tuple[str, ...], *, os_name: str | None = None,
+               which: Callable[[str], str | None] = shutil.which) -> list[str]:
+    """The process arguments for *command* (see the module text for the shell choice)."""
+    # A list runs as written: no shell parses it.
+    if not isinstance(command, str):
+        return list(command)
+    if (os_name or os.name) == "nt":
+        # pwsh first (PowerShell 7), then the Windows PowerShell every Windows has.
+        exe = which("pwsh") or which("powershell") or "powershell"
+        # No profile: a person's profile script must not change what the step does.
+        return [exe, "-NoProfile", "-NonInteractive", "-Command", command]
+    return ["/bin/sh", "-c", command]
+
+
+def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The step's environment: this one, without the go-ahead and click signal, with UTF-8 output asked for."""
+    env = {k: v for k, v in (os.environ if environ is None else environ).items() if k not in _NOT_INHERITED}
+    # A Python step writes UTF-8, so its output reads back the same on every code page; the step's own
+    # choice wins when it already set one.
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+def _safe(text: str) -> str:
+    """A file-name part from a step or project name (other characters become ``_``)."""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", text).strip("._-")[:60] or "step"
+
+
+def log_folder(hub: Path, project: _steps.Project) -> Path:
+    """Where this project's step logs go.
+
+    The project's ``reports/after_run`` when the owner allows changes to the
+    project and it is not a protected folder; otherwise the tool's data folder,
+    because writing into a project the owner has not approved is refused
+    everywhere else in the tool too.
+    """
+    # Imported on use: the gate module is only needed when a log is placed.
+    from hub.engines.gate import _target_paths  # noqa: PLC0415
+
+    if project.approved and not _target_paths().is_protected(project.folder):
+        return project.folder.joinpath(*PROJECT_LOG_FOLDER)
+    return _steps.data_folder(hub) / "logs" / _safe(project.name)
+
+
+@contextlib.contextmanager
+def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
+    """Hold this folder's run lock for the block; raises ``Busy`` when another run holds it.
+
+    A file created exclusively: it works across processes (two windows, the
+    extension and a console). A lock older than ``STALE_LOCK_SECONDS`` is taken
+    over, so a crash cannot block the steps for good.
+    """
+    name = hashlib.sha256(_steps.folder_key(project.folder).encode("utf-8")).hexdigest()[:16]
+    path = _steps.data_folder(hub) / "locks" / f"{name}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Two tries: the second follows the removal of a stale lock.
+    for attempt in range(2):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                age = time.time() - path.stat().st_mtime
+            except OSError:
+                # Removed between the two calls: the other run just ended, so try again.
+                age = STALE_LOCK_SECONDS + 1
+            if attempt == 0 and age > STALE_LOCK_SECONDS:
+                path.unlink(missing_ok=True)
+                continue
+            raise Busy(str(path)) from None
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(f"{os.getpid()}\n")
+        break
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def _now() -> _dt.datetime:
+    """The local time with its offset, to the second."""
+    return _dt.datetime.now().astimezone().replace(microsecond=0)
+
+
+def result_words(step: AfterRunStep, code: int) -> str:
+    """The exit result in plain words: done, the step's own meaning of its code, or failed with the code."""
+    meaning = step.exit_codes.get(code)
+    # The step's own words come first, for 0 too (a step may say what "done" means for it).
+    if meaning:
+        return t("after_run.result.code", code=code, meaning=meaning)
+    if code == 0:
+        return t("after_run.result.ok")
+    return t("after_run.result.failed", code=code)
+
+
+def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Callable[[str], None],
+             environ: Mapping[str, str] | None = None) -> dict:
+    """Run *step* once and return its result document; every output line also goes to *sink*.
+
+    The result is kept as the step's last result on this PC. The caller holds
+    ``folder_lock``.
+    """
+    started = _now()
+    folder = log_folder(hub, project)
+    log = folder / f"{started.strftime('%Y%m%d-%H%M%S')}_{_safe(step.name)}.log"
+    tail: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
+    clock = time.monotonic()
+    status, code, words = FAILED, None, ""
+    folder.mkdir(parents=True, exist_ok=True)
+    with log.open("w", encoding="utf-8", newline="\n") as out:
+        # The header says what ran, where and when, so the log alone explains itself later.
+        out.write(f"# {step.name}\n# folder: {project.folder}\n# command: {_steps.command_text(step)}\n"
+                  f"# started: {started.isoformat()}\n")
+        out.flush()
+        try:
+            # CREATE_NO_WINDOW: when the extension starts this, no console window flashes up on Windows.
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            proc = subprocess.Popen(shell_argv(step.command), cwd=str(project.folder), stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=child_env(environ),
+                                    creationflags=flags)
+        except OSError as exc:
+            # The program is missing or cannot start: said as the result, never a stack trace.
+            status, words = NOT_STARTED, t("after_run.result.not_started", detail=exc.strerror or type(exc).__name__)
+            out.write(f"# {words}\n")
+        else:
+            try:
+                assert proc.stdout is not None  # stdout=PIPE above
+                for raw in proc.stdout:
+                    # Bytes, decoded here: a step's code page is unknown, and a bad byte must not stop the read.
+                    line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                    out.write(line + "\n")
+                    out.flush()
+                    tail.append(line)
+                    sink(line)
+                code = proc.wait()
+                status, words = (DONE if code == 0 else FAILED), result_words(step, code)
+            except KeyboardInterrupt:
+                # Ctrl+C at the console: the step is stopped too, and the result says so.
+                proc.kill()
+                code = proc.wait()
+                status, words = FAILED, t("after_run.result.interrupted")
+            out.write(f"# {words}\n")
+    finished = _now()
+    result = {"name": step.name, "status": status, "exit_code": code, "result": words,
+              "started": started.isoformat(), "finished": finished.isoformat(),
+              "seconds": round(time.monotonic() - clock, 1), "log": str(log)}
+    _steps.record_result(hub, project.folder, result)
+    return {**result, "tail": list(tail)}
+
+
+def console_sink(line: str) -> None:
+    """Print one output line to the console as the step writes it."""
+    # Replace what this console cannot show rather than stop the run on a UnicodeEncodeError.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    sys.stdout.write(line.encode(encoding, errors="replace").decode(encoding) + "\n")  # l10n-ignore: the step's own output
+    sys.stdout.flush()
+
+
+def stderr_sink(line: str) -> None:
+    """Send one output line to stderr, so stdout keeps only the result document (``--json``)."""
+    try:
+        sys.stderr.write(line + "\n")  # l10n-ignore: the step's own output
+        sys.stderr.flush()
+    except (OSError, ValueError, UnicodeEncodeError):
+        # The reader went away or cannot hold the text: the output is still in the log.
+        pass

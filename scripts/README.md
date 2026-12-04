@@ -208,6 +208,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 | `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect`; `--all-projects` in place of a project covers every active registered one. `levels preview` lists stored translations a stricter hard check fails (`--since VERSION`, `--check ID`; md, csv, json; exit 1 when any would fail) | dry run unless `--apply`; `--apply` needs an approved project; `preview`: none (read only) |
 | `projconf` | Translation settings of a project: `show`, `change` (the tool's copy), `save` (`--preview`, `--apply`) (stub: exits 2) | `save --apply` needs an approved project |
+| `after_run` | The project's own steps after a translation run (UI plan 9.6): `list`, `presets`, `enable`, `disable`, `auto STEP on\|off`, `run STEP`, `run-auto` | `enable`, `auto on` and `run`: the owner's click or typed yes, never an agent; only steps enabled on this PC run; a step marked irreversible also needs `--confirm-irreversible` |
 | `lookup` | One text in every language of a project, for hover in code (`--serve`) (stub: exits 2) | none (read only) |
 
 ### Translation and writes
@@ -255,7 +256,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `guard`, `mcp`, `issues`, `problems_export`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `guard`, `mcp`, `issues`, `problems_export`, `after_run`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

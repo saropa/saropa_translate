@@ -23,6 +23,8 @@ Changes the copy held in the tool's data folder. The project is not written.
 | `convert-language-name` | WS27 task 12 (Design 10). `LANG`: the old variety name on the bare tag becomes variety settings: the first named variety that may be a base becomes `base` (else the default), one name also becomes `written_in` when none is set, the other named varieties are added to `locales`, and the name is removed. Refused for a hand-written name. Needs Allow Changes |
 | `set-variety-written-in` | WS27. `LANG=TAG` (a variety of that language), or `LANG=` to go back to detection. Needs Allow Changes |
 | `set-variety-fallback` | WS27. `RESOURCE=full` or `RESOURCE=base` (a resource name of the settings); `RESOURCE=` removes it (the format's default) |
+| `add-after-step` | UI plan 9.6. A JSON step `{name, command, irreversible?, note?, exit_codes?}` (`command`: a list of arguments, or one command line). The same name (any case) replaces that step in place. Only lists the step: it runs after the owner enables it on this PC (`after_run`, contract `after-run.v1.md`) |
+| `remove-after-step` | UI plan 9.6. The step's name (any case); absent already is "already so" |
 | `add-keep-base`, `remove-keep-base`, `add-variety-phrase`, `remove-variety-phrase` | WS27. `LANG=TEXT`: a key pattern that never differs from the base, or a phrase the rules never touch |
 | `add-keep-base-many`, `add-variety-phrase-many` | WS27. `LANG=LIST` (one per line, else comma separated) or `LANG=-` to read the list from standard input; reports `counts` |
 

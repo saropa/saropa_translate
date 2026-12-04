@@ -151,6 +151,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("report.page_locale", "reports"),
   // The jobs file is written only by the background helper, which no screen can start yet.
   without("report.jobs", "reports", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
+  // UI plan 9.6 (work item 18): the project's own steps after a translation run. The hub command is built;
+  // its section goes on Setup > Languages, which does not exist yet.
+  without("after_run", null, "blocked", "waits on the Setup > Languages page (work item 6a)"),
   control("coverage_report.readme", "reports"),
   // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
   auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),

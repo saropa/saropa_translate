@@ -47,6 +47,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 43 GB of graphics card memory (an estimate over its 37 GB download), so an 8 GB card shows it as too big and does not offer it, a card with room is offered it as a download, its translation quality is unverified, and it is never chosen or downloaded automatically.
 - Import Corrections takes a filled Problems export as it is, records AI answers as machine text (`--origin ai`, never as your own and never over protected text), accepts an optional `resource` per answer, and its report lists each refused, drifted or conflicting row by text ID with a plain reason, what each write changes, and the backup run for Undo.
 - `translate.py problems_export <project>` writes every translation problem of a project into one UTF-8 file for an AI: every row with no 500-row limit, the rule-made fix or the reason there is none, instructions, the glossary, the register and an empty `overrides` list that Import Corrections reads back; it takes the Problems filters, saves no check and runs no model.
+- A project can list its own steps to run after translation finishes (`after_run` in its settings, `translate.py after_run`): each step runs only after you enable it on this PC, a changed command needs enabling again, running automatically is off until you turn it on, a step that uploads or cannot be undone asks first, a failed step stops the ones after it, and each run keeps its output, plain-word result, time and log; the Saropa Contacts upload is offered ready-made and says that it uploads without asking, deletes server files of removed languages and commits locally. The Setup > Languages section for it follows with that page.
 
 ### Fixed
 
@@ -86,6 +87,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
 - The screens' shared grouped list gained summary rows (name, count with its unit, one status, one fix button, optional start-closed), paging inside a group (50 a page, "Showing X–Y of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and Select All {n} across pages; no screen uses paging or compact rows yet.
 - The helper card's data builder (helperView) moved to helperClick.ts so Translate and Settings draw the same card; UI style guide 2.9 and 5.2 describe the tool-wide Settings page.
+- `projconf change` gains `add-after-step` and `remove-after-step`, and `docs/contracts/after-run.v1.md` documents the new command's documents and consent rules.
 
 ---
 

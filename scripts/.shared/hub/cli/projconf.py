@@ -28,6 +28,11 @@ base. ``show`` sends ``variety_settings`` (per language: base, default,
 choices, region tags, switches, written-in detection) and
 ``variety_fallback`` (per resource).
 
+UI plan 9.6 (work item 18) adds ``add-after-step`` (a JSON step: ``name``,
+``command``, ``irreversible``, ``note``, ``exit_codes``; the same name
+replaces that step in place) and ``remove-after-step`` (the step's name).
+They only list steps: ``after_run`` runs a step after the owner enables it.
+
 Documents: ``docs/contracts/project-config*.v1.md``. The output is always
 JSON; ``--json`` is accepted because the contract's command lines carry it.
 
@@ -60,7 +65,7 @@ from hub.locale_tags import fold, language_of
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 from hub.project_config import manifest_text
-from hub.project_config.schema import LANGUAGE_NAMES
+from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES
 from hub.prompts import languages
 from hub.settings import paths, register, registry
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
@@ -81,7 +86,9 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               "set-variety-fallback", "add-keep-base", "remove-keep-base", "add-keep-base-many",
               "add-variety-phrase", "remove-variety-phrase", "add-variety-phrase-many",
               # WS27 task 12 (Design 10): turn an old variety name on a bare tag into variety settings.
-              "convert-language-name")
+              "convert-language-name",
+              # UI plan 9.6 (work item 18): the project's own steps after a translation run.
+              "add-after-step", "remove-after-step")
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
 # write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
 # set-variety-enabled, because turning a language back on puts a base switched while it was off into
@@ -145,7 +152,9 @@ MANAGED = ("locales", "resources", "dnt_terms", "english_only",
            "parity_exceptions", "identical_allowed", "register", "language_names", "english_variants",
            "glossary",
            # WS27 task 11: the regional variety settings.
-           "varieties")
+           "varieties",
+           # UI plan 9.6: the project's own steps after a translation run.
+           "after_run")
 # Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
 _REMOVABLE = ("register",)
 
@@ -1009,8 +1018,48 @@ def _convert_language_name(data: dict, value: str, found: list[detect.Detected])
     data["language_names"] = names
 
 
+def _add_after_step(data: dict, value: str) -> None:
+    """``{"name", "command", "irreversible"?, "note"?, "exit_codes"?}``: add a step, or replace the one of that name.
+
+    Only listed here: a step never runs until the owner enables it on this PC
+    (``hub.after_run.steps``), and a replaced command needs enabling again.
+    The schema check in ``_change`` refuses anything it would not run.
+    """
+    entry = _json_object(value)
+    # A field the schema does not know is refused before it is stored (a typo would drop the inline confirm).
+    if any(name not in AFTER_RUN_KEYS for name in entry) or not isinstance(entry.get("name"), str):
+        raise _Invalid(value)
+    entry["name"] = entry["name"].strip()
+    rows = [dict(r) for r in data.get("after_run", []) if isinstance(r, Mapping)]
+    wanted = entry["name"].casefold()
+    at = next((i for i, r in enumerate(rows) if str(r.get("name", "")).strip().casefold() == wanted), None)
+    # The same name edits that step in place, so its position in the run order is kept.
+    if at is None:
+        rows.append(entry)
+    else:
+        rows[at] = entry
+    data["after_run"] = rows
+
+
+def _remove_after_step(data: dict, value: str) -> None:
+    """Remove the step called *value* (case does not matter); absent already is "already so"."""
+    wanted = value.strip().casefold()
+    rows = data.get("after_run", [])
+    kept = [r for r in rows if not (isinstance(r, Mapping) and str(r.get("name", "")).strip().casefold() == wanted)]
+    # Only written when something went, so an already-absent step leaves the settings equal.
+    if len(kept) != len(rows):
+        data["after_run"] = kept
+
+
 def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> dict | None:
     """Change *data* in place; an already-true change leaves it equal. Returns counts for a many-op, else None."""
+    # UI plan 9.6: the after-run steps.
+    if op == "add-after-step":
+        _add_after_step(data, value)
+        return None
+    if op == "remove-after-step":
+        _remove_after_step(data, value)
+        return None
     # WS27 task 11: the regional variety ops (Design 8).
     if op == "set-variety-base":
         _set_variety_base(data, value)
@@ -1210,6 +1259,9 @@ _CHOICE_DIFFS = (
     ("varieties", lambda d: _variety_lines(d)),
     ("variety_fallback", lambda d: [f"{r.get('name')}: {r['variety_fallback']}" for r in d.get("resources", [])
                                     if r.get("variety_fallback")]),
+    # UI plan 9.6: each after-run step as "name: command", so the save preview shows what would run.
+    ("after_run", lambda d: [f"{r.get('name')}: {r.get('command')}" for r in d.get("after_run", [])
+                             if isinstance(r, Mapping)]),
 )
 
 
