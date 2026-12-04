@@ -17,7 +17,7 @@
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
 export const INVENTORY_TABS = ["engines", "settings", "overview", "problems", "issues", "reports",
-  "translate", "review", "benchmark"] as const;
+  "translate", "review", "finish", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**

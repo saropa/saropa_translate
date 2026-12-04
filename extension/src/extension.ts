@@ -73,6 +73,19 @@ import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
+import { AutoCommit } from "./git/autoCommit";
+import { Change } from "./git/finishModel";
+import { gitRunner, setGitPath } from "./git/gitCli";
+import { KeptStore } from "./screens/tab";
+
+/**
+ * The part of VS Code's built-in Git extension API that Finish uses (vscode.git, API version 1): the git program
+ * it found and the URI of a file's committed version. Declared here so no copy of the whole API file is needed.
+ */
+interface GitApiLite {
+  git: { path: string };
+  toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
+}
 
 /** Longest a read-only check child may run before it is stopped (a hang must not block its kind forever). */
 const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
@@ -144,6 +157,8 @@ class Extension {
   private readonly helperService: HelperService;
   /** "Translate when the PC is idle" (plan 9.2): starts the helper and asks it for idle jobs while the switch is on. */
   private readonly idleRuns: IdleRuns;
+  /** Commits the translation files after review for a project that turned it on (UI plan 9.1). */
+  private readonly autoCommit: AutoCommit;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -243,6 +258,18 @@ class Extension {
       changed: () => this.screens.sendTab("settings", true),
       log: (l) => this.log.appendLine(l),
     });
+    // One store for the screens and the automatic commit, so Finish shows what the automatic commit did.
+    const screenKept: KeptStore = {
+      get: (key) => context.globalState.get<unknown>(`screenKept.${key}`),
+      set: (key, value) => void context.globalState.update(`screenKept.${key}`, value),
+    };
+    this.autoCommit = new AutoCommit({
+      t, kept: screenKept, git: () => gitRunner(), folder: () => this.projectFolder(),
+      check: (kind) => this.scheduler.get(kind) as never, requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
+      now: () => new Date(), log: (line) => this.log.appendLine(line),
+      // Finish redraws with the new commit or refusal, whichever screen is open.
+      changed: () => this.screens.sendTab("finish"),
+    });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       // Integrator fix: both services were made without their deps. RenderService then answered
@@ -269,10 +296,9 @@ class Extension {
       },
       // Values a tab keeps across reloads (the last unused-files scan): the same global state as the folds, under
       // one prefix so a tab's key can never collide with another stored value.
-      kept: {
-        get: (key) => context.globalState.get<unknown>(`screenKept.${key}`),
-        set: (key, value) => void context.globalState.update(`screenKept.${key}`, value),
-      },
+      kept: screenKept,
+      // Translate > Finish: the git program VS Code's Git extension uses, and its diff against HEAD.
+      git: { run: gitRunner(), openChange: (file, change) => this.openChange(file, change) },
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
@@ -377,6 +403,57 @@ class Extension {
       await vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(at, at), preview: false });
     } catch (err) {
       this.log.appendLine(`open ${file}: ${String((err as Error)?.message || err)}`);
+    }
+  }
+
+  /**
+   * VS Code's built-in Git extension API, activated on first use; null when it is off or missing. Each answer
+   * also hands its git program to gitCli, so Finish runs the same Git as the Source Control view.
+   */
+  private async gitApi(): Promise<GitApiLite | null> {
+    const ext = vscode.extensions.getExtension<{ getAPI(version: 1): GitApiLite }>("vscode.git");
+    // The Git extension can be disabled by the person; the screens then use "git" on the PATH.
+    if (!ext) {
+      return null;
+    }
+    try {
+      const api = (ext.isActive ? ext.exports : await ext.activate()).getAPI(1);
+      setGitPath(api.git.path);
+      return api;
+    } catch (err) {
+      // getAPI throws while Git is disabled in the settings ("git.enabled": false).
+      this.log.appendLine(`git extension: ${String((err as Error)?.message || err)}`);
+      return null;
+    }
+  }
+
+  /**
+   * Finish's Show Changes: VS Code's own diff of the file against HEAD (no diff screen of the tool's own). A new
+   * file has no committed version, so it opens as it is; a deleted one shows its committed text. Without the
+   * Git extension API the Git extension's own command is tried. False when nothing could be opened.
+   */
+  private async openChange(file: string, change: Change): Promise<boolean> {
+    const uri = vscode.Uri.file(file);
+    try {
+      if (change === "untracked" || change === "added") {
+        await vscode.window.showTextDocument(uri, { preview: true });
+        return true;
+      }
+      const api = await this.gitApi();
+      if (!api) {
+        await vscode.commands.executeCommand("git.openChange", uri);
+        return true;
+      }
+      const committed = api.toGitUri(uri, "HEAD");
+      if (change === "deleted") {
+        await vscode.commands.executeCommand("vscode.open", committed);
+        return true;
+      }
+      await vscode.commands.executeCommand("vscode.diff", committed, uri, t("{file}: changes since the last commit", { file: path.basename(file) }));
+      return true;
+    } catch (err) {
+      this.log.appendLine(`show changes ${file}: ${String((err as Error)?.message || err)}`);
+      return false;
     }
   }
 
@@ -744,6 +821,8 @@ class Extension {
     this.screens.runChanged(section);
     this.multiLanguageContext();
     this.suite.runChanged(run);
+    // A translation run that ended well may leave files to commit after review (only if the project asked).
+    this.autoCommit.runChanged(run);
     this.queueView();
     // Before the return below: a successful run counts whether or not its screen is visible. Not
     // awaited, and it never rejects, so it cannot delay or change what follows.
@@ -1354,8 +1433,12 @@ class Extension {
       this.recordTool(result);
       this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
+      // Review's newest list may be the go-ahead for the automatic commit after review.
+      this.autoCommit.checkDone(result);
       this.queueView();
     });
+    // The git program VS Code's own Git uses, found once its extension is up; until then "git" on the PATH.
+    void this.gitApi();
     const progress = this.scheduler.onProgress(() => this.queueView());
     this.context.subscriptions.push(results, progress,
       { dispose: () => { if (this.viewQueued) { clearImmediate(this.viewQueued); } } },

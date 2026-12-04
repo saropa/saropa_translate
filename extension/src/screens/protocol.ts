@@ -15,7 +15,7 @@
 import { StatusLevel } from "./status";
 
 /** Every tab, in sidebar order (job order: set up, translate, then check; UI plan 4.1). */
-export const TAB_IDS = ["engines", "benchmark", "settings", "translate", "review", "overview", "problems", "issues", "reports"] as const;
+export const TAB_IDS = ["engines", "benchmark", "settings", "translate", "review", "finish", "overview", "problems", "issues", "reports"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -34,7 +34,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Compare Models (tab id "benchmark") is an optional setup step between the engine and the first run
   // (UI plan 4.1); it was the last tab of Translate.
   setup: ["engines", "benchmark", "settings"],
-  run: ["translate", "review"],
+  // Finish (UI plan 9.1) closes the job: see, compare and commit the translation files a run changed.
+  run: ["translate", "review", "finish"],
   audit: ["overview", "problems", "issues", "reports"],
 };
 
@@ -286,6 +287,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "saropaTranslate.refreshScreen",
   // The fix of an out-of-date window (outdated.ts RELOAD_COMMAND): it restarts the window, writes nothing.
   "workbench.action.reloadWindow",
+  // Finish's "Open Source Control": VS Code's own Git view, for anything beyond the translation commit.
+  "workbench.view.scm",
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

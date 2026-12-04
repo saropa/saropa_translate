@@ -90,7 +90,7 @@ describe("sections (R36)", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Compare Models", "Settings"],
-      ["Translate", "Review"], ["Overview", "Problems", "Issues", "Reports"]]);
+      ["Translate", "Review", "Finish"], ["Overview", "Problems", "Issues", "Reports"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);

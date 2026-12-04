@@ -1,0 +1,179 @@
+/*
+ * Translate > Finish Git logic (src/git/finishModel.ts, src/checks/kinds/git.ts) against real, temporary Git
+ * repositories: what is listed, the commit by explicit path that leaves other staged work alone, Undo Commit
+ * and its refusals, and a push to a temporary bare remote.
+ *
+ * Isolation: every repository is made under the OS temp folder and removed after; each has its own user,
+ * no signing and an empty hooks folder, so neither the person's global Git settings nor any real project
+ * is touched. Nothing is ever pushed anywhere but the temporary bare remote.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { after, describe, it } from "node:test";
+
+import { runGit } from "../../src/checks/kinds/git";
+import { CheckContext } from "../../src/checks/types";
+import { classify, commitFiles, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
+  undoCommit } from "../../src/git/finishModel";
+import { GitRun } from "../../src/git/gitCli";
+import { RESOURCES, cleanRepos, git, run, tempDir, tempRepo, write } from "./finishRepo";
+
+after(cleanRepos);
+
+describe("finish: which files are listed", () => {
+  it("a pattern matches its language files and gives the tag", () => {
+    const m = patternMatcher("lib/l10n/app_{file_tag}.arb")!;
+    assert.equal(m("lib/l10n/app_pt_BR.arb"), "pt_BR");
+    assert.equal(m("lib/l10n/other_fr.arb"), null);
+    assert.equal(m("lib/l10n/sub/app_fr.arb"), null);
+    assert.equal(patternMatcher("lib/l10n/app_en.arb"), null);
+  });
+
+  it("history files are levels.jsonl and provenance/*.jsonl only", () => {
+    assert.ok(isHistoryFile(".saropa-translate/levels.jsonl"));
+    assert.ok(isHistoryFile(".saropa-translate/provenance/fr.jsonl"));
+    assert.ok(!isHistoryFile(".saropa-translate/config.yaml"));
+    assert.ok(!isHistoryFile(".saropa-translate/provenance/x/fr.jsonl"));
+  });
+
+  it("lists changed translation files and history files apart; never the source or other files", () => {
+    const f = classify([{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "lib/l10n/app_en.arb", change: "modified" },
+      { path: "lib/main.dart", change: "modified" }, { path: ".saropa-translate/levels.jsonl", change: "modified" },
+      { path: "lib/l10n/app_de.arb", change: "untracked" }], RESOURCES);
+    assert.deepEqual(f.translation.map((x) => [x.path, x.tag]), [["lib/l10n/app_de.arb", "de"], ["lib/l10n/app_fr.arb", "fr"]]);
+    assert.deepEqual(f.history.map((x) => x.path), [".saropa-translate/levels.jsonl"]);
+  });
+
+  it("reads porcelain v2: branch, upstream, ahead, changes and renames, inside the project folder only", () => {
+    const text = ["# branch.oid abc", "# branch.head main", "# branch.upstream my/remote/main", "# branch.ab +2 -0",
+      "1 .M N... 100644 100644 100644 a b app/lib/l10n/app_fr.arb", "1 .M N... 100644 100644 100644 a b other/x.txt",
+      "2 R. N... 100644 100644 100644 a b R100 app/new name.arb", "app/old.arb", "? app/lib/l10n/app_de.arb", ""].join("\0");
+    const s = parseStatus(text, "app/", ["my/remote"]);
+    assert.equal(s.branch, "main");
+    assert.equal(s.head, "abc");
+    assert.equal(s.ahead, 2);
+    assert.deepEqual(s.upstream, { remote: "my/remote", branch: "main" });
+    assert.deepEqual(s.entries, [{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "new name.arb", change: "renamed" },
+      { path: "lib/l10n/app_de.arb", change: "untracked" }]);
+    assert.deepEqual(splitUpstream("origin/feature/x", []), { remote: "origin", branch: "feature/x" });
+  });
+
+  it("a folder outside any repository is a state, not a failure", async () => {
+    const dir = tempDir("finish-norepo-");
+    // GIT_CEILING_DIRECTORIES keeps git from finding a repository above the temp folder.
+    const outside: GitRun = (args, cwd, o) => {
+      const before = process.env.GIT_CEILING_DIRECTORIES;
+      process.env.GIT_CEILING_DIRECTORIES = path.dirname(dir);
+      return run(args, cwd, o).finally(() => {
+        if (before === undefined) { delete process.env.GIT_CEILING_DIRECTORIES; } else { process.env.GIT_CEILING_DIRECTORIES = before; }
+      });
+    };
+    assert.equal((await readGitState(outside, dir)).state, "no_repo");
+  });
+
+  it("the check kind reads a real repository", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+    const ctx = { project: { name: "p", folder: dir }, progress: () => undefined } as unknown as CheckContext;
+    const data = await runGit(ctx, run);
+    assert.equal(data.state, "ok");
+    assert.equal(data.branch, "main");
+    assert.deepEqual(data.entries, [{ path: "lib/l10n/app_fr.arb", change: "modified" }]);
+  });
+});
+
+describe("finish: commit by explicit path", () => {
+  it("commits only the listed files, a new one included, and leaves other staged work staged", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+    write(dir, "lib/l10n/app_de.arb", "{\"hello\": \"Hallo\"}\n");
+    write(dir, "README.md", "changed and staged by the person\n");
+    await git(dir, "add", "README.md");
+    const state = await readGitState(run, dir);
+    const files = classify(state.entries, RESOURCES).translation;
+    const done = await commitFiles(run, dir, files, "Update translations: French, German");
+    assert.deepEqual(done.files.sort(), ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"]);
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French, German");
+    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n").sort(),
+      ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"]);
+    // The person's staged README is still staged, not committed.
+    assert.equal(await git(dir, "diff", "--cached", "--name-only"), "README.md");
+  });
+
+  it("a removed translation file is committed as removed", async () => {
+    const dir = await tempRepo();
+    fs.rmSync(path.join(dir, "lib/l10n/app_fr.arb"));
+    const files = classify((await readGitState(run, dir)).entries, RESOURCES).translation;
+    assert.deepEqual(files.map((f) => f.change), ["deleted"]);
+    await commitFiles(run, dir, files, "Remove French");
+    assert.equal(await git(dir, "status", "--porcelain"), "");
+  });
+
+  it("a hook's refusal comes back as git's words and leaves new files unstaged", async () => {
+    const dir = await tempRepo();
+    const hooks = await git(dir, "config", "core.hooksPath");
+    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'refused by the commit check' >&2\nexit 1\n", { mode: 0o755 });
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    const files = classify((await readGitState(run, dir)).entries, RESOURCES).translation;
+    await assert.rejects(commitFiles(run, dir, files, "x"), /refused by the commit check/);
+    assert.equal(await git(dir, "diff", "--cached", "--name-only"), "");
+  });
+
+  it("refuses an empty message and an unsafe path before running git", async () => {
+    const dir = await tempRepo();
+    await assert.rejects(commitFiles(run, dir, [{ path: "lib/l10n/app_fr.arb", change: "modified", tag: "fr" }], "  "), /empty/);
+    await assert.rejects(commitFiles(run, dir, [{ path: "../x.arb", change: "modified", tag: "x" }], "m"), /No files/);
+  });
+});
+
+describe("finish: undo and push", () => {
+  it("Undo Commit takes the commit back, keeps the new text on disk and unstages the files", async () => {
+    const dir = await tempRepo();
+    const start = await git(dir, "rev-parse", "HEAD");
+    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    const files = classify((await readGitState(run, dir)).entries, RESOURCES).translation;
+    const done = await commitFiles(run, dir, files, "m");
+    assert.equal(await undoCommit(run, dir, done.sha, done.files), null);
+    assert.equal(await git(dir, "rev-parse", "HEAD"), start);
+    assert.match(fs.readFileSync(path.join(dir, "lib/l10n/app_fr.arb"), "utf8"), /Salut/);
+    assert.equal(await git(dir, "diff", "--cached", "--name-only"), "");
+    // The new file is untracked again and the changed one modified, exactly as before the commit.
+    const status = (await readGitState(run, dir)).entries.slice().sort((a, b) => (a.path < b.path ? -1 : 1));
+    assert.deepEqual(status, [{ path: "lib/l10n/app_de.arb", change: "untracked" }, { path: "lib/l10n/app_fr.arb", change: "modified" }]);
+  });
+
+  it("refuses to undo a commit that moved on, or the first commit", async () => {
+    const dir = await tempRepo();
+    const first = await git(dir, "rev-parse", "HEAD");
+    assert.equal(await undoCommit(run, dir, first, []), "first");
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const done = await commitFiles(run, dir, classify((await readGitState(run, dir)).entries, RESOURCES).translation, "m");
+    write(dir, "README.md", "more\n");
+    await git(dir, "commit", "-q", "-am", "newer");
+    assert.equal(await undoCommit(run, dir, done.sha, done.files), "moved");
+  });
+
+  it("pushes to the remote, sets the upstream on a first push, and then refuses Undo", async () => {
+    const remote = await tempRepo({ bare: true });
+    const dir = await tempRepo();
+    await git(dir, "remote", "add", "origin", remote);
+    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+    const done = await commitFiles(run, dir, classify((await readGitState(run, dir)).entries, RESOURCES).translation, "m");
+    const before = await readGitState(run, dir);
+    const target = pushTarget(before)!;
+    assert.deepEqual(target, { remote: "origin", branch: "main", setUpstream: true });
+    await pushBranch(run, dir, before.branch!, target, target.setUpstream);
+    assert.equal(await git(remote, "rev-parse", "main"), done.sha);
+    const after = await readGitState(run, dir);
+    assert.deepEqual(after.upstream, { remote: "origin", branch: "main" });
+    assert.equal(after.ahead, 0);
+    assert.equal(await undoCommit(run, dir, done.sha, done.files), "pushed");
+  });
+
+  it("no remote means no push target", async () => {
+    const dir = await tempRepo();
+    assert.equal(pushTarget(await readGitState(run, dir)), null);
+  });
+});
