@@ -45,7 +45,8 @@ ENGLISH = {
 GERMAN = {
     "a": "{anzahl} Kontakte",
     "b": "Hallo, willkommen",
-    "c": "{count, plural, other{# Elemente}}",
+    # A wordless "other" is the only form the repair copies (a copy of words may need another ending).
+    "c": "{count, plural, other{#}}",
     "d": "Jetzt löschen",
     "e": "Speichern",
     # Two problems in one text: neither repair alone makes it pass.
@@ -127,7 +128,8 @@ class PreviewTests(_Case):
         skipped = {s["problem_id"]: s["reason_key"] for s in doc["skipped"]}
         self.assertEqual(skipped, {self.pid("d", kinds.PLACEHOLDER): fixes.AMBIGUOUS_POSITION,
                                    self.pid("f", kinds.PLACEHOLDER): fixes.STILL_BROKEN,
-                                   self.pid("f", kinds.PLURAL): fixes.STILL_BROKEN})
+                                   # A worded plural form is never copied: left for a person with its reason.
+                                   self.pid("f", kinds.PLURAL): fixes.PLURAL_NEEDS_WORDS})
         # Contract order: locale, resource, key.
         self.assertEqual([r["key"] for r in doc["repairs"]], ["a", "b", "c"])
         self.assertEqual(tree(self.project.root), before)
@@ -264,7 +266,7 @@ class ApplyTests(_Case):
         values = wp.locale_values(self.project, "de")
         self.assertEqual(values["a"], "{count} Kontakte")
         self.assertEqual(values["b"], "Hallo {name}, willkommen")
-        self.assertEqual(values["c"], "{count, plural, one{# Elemente} other{# Elemente}}")
+        self.assertEqual(values["c"], "{count, plural, one{#} other{#}}")
         # Untouched texts stay as they were.
         self.assertEqual((values["d"], values["f"]), (GERMAN["d"], GERMAN["f"]))
         self.assertEqual(self.preview()["repairs"], [])

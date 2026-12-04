@@ -19,6 +19,8 @@ from . import builder, encode, languages, modes, units
 # 4: ordinal branch hints name the written form.
 # 5: Chinese region tags read their own names (zh-TW "Traditional Chinese (Taiwan)", zh-HK,
 #    zh-CN), and the WS27 Spanish and French region varieties are named.
-PROMPT_VERSION: str = "5"
+# 6: ARB "=N" forms Flutter shows for other counts are asked for as their keyword, or (count written
+#    outside the block) told to hold no number; a retry line names that defect.
+PROMPT_VERSION: str = "6"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

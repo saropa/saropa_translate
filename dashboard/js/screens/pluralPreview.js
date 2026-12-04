@@ -45,6 +45,8 @@
     ["icu.hash_count", "pluralPreview.problem.number"],
     // Listed before the "icu." prefix, which would call this a layout difference.
     ["icu.selector_overlap", "pluralPreview.problem.same_form"],
+    // Also before "icu.": an "=N" text the app shows for other numbers too, with its own fix.
+    ["icu.exact_form_shared", "pluralPreview.problem.exact_shared"],
     ["icu.", "pluralPreview.problem.structure"],
     ["parity.", "pluralPreview.problem.placeholders"],
     ["brace.", "pluralPreview.problem.placeholders"],

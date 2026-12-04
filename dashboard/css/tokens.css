@@ -259,6 +259,9 @@ body.vscode-high-contrast {
   /* High contrast themes draw an edge around every control; in other themes it is transparent. */
   --screen-contrast: var(--vscode-contrastBorder, transparent);
   --screen-contrast-active: var(--vscode-contrastActiveBorder, transparent);
+  /* WS27 Regional differences: words the variety drops or adds, in VS Code's diff colors (struck or underlined too). */
+  --screen-diff-removed-bg: var(--vscode-diffEditor-removedTextBackground, transparent);
+  --screen-diff-added-bg: var(--vscode-diffEditor-insertedTextBackground, transparent);
 
   /* Tabs drawn as VS Code's panel tabs, with the count in VS Code's badge. */
   --tab-fg: var(--vscode-panelTitle-inactiveForeground, GrayText);

@@ -80,7 +80,46 @@
         "Simplified Chinese",
         "Traditional Chinese"
       ]
-    }
+    },
+    "variety_settings": {
+      "pt": {
+        "base": "pt-BR",
+        "explicit": false,
+        "default": "pt-BR",
+        "choices": [
+          "pt-BR",
+          "pt-PT"
+        ],
+        "varieties": [
+          "pt-BR",
+          "pt-PT"
+        ],
+        "listed": [
+          "pt-BR"
+        ],
+        "bare_listed": false,
+        "active": false,
+        "adapt": false,
+        "enabled": true,
+        "keep_base_keys": [],
+        "protected_phrases": [],
+        "written_in": {
+          "configured": null,
+          "value": null,
+          "result": null,
+          "source": null,
+          "name": null,
+          "evidence": {}
+        }
+      }
+    },
+    "variety_fallback": [
+      {
+        "resource": "app",
+        "value": null,
+        "default": "full"
+      }
+    ]
   },
   "names": {
     "de": "German",

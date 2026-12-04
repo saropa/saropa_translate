@@ -13,23 +13,31 @@ spans of the English and the value line up one way and no other.
   punctuation mark or span that sits beside it in English, when that mark
   appears exactly once on both sides (``restore_lost_placeholder``).
 * ``plural_fix``: a plural block that lacks a form the language needs gets
-  that form as a copy of its own ``other`` form (``add_plural_form``). The
-  copy is always marked for review: the words may need another ending.
+  that form as a copy of its own ``other`` form (``add_plural_form``), only
+  when ``other`` has no words (a copy of words may need another ending). In
+  ARB, an ``=N`` form Flutter also shows for other counts of the language
+  (``icu.exact_form_shared``) becomes its keyword form with its own words,
+  only when it writes ``N`` in digits once. Outside ARB, a missing ``one``
+  is built the same way from the block's ``=1`` text, where the language's
+  ``one`` holds 1. Anything else is left unchanged
+  (``repair.skip.plural_needs_words``). Always marked for review.
 
 The caller re-validates every result (``engine.revalidate``) before it is
 offered; these functions only build the candidate text.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from hub.spans import IcuBlock, Parsed, Run, Span, SpanParseError, parse
+from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
-from hub.spans.profiles import FLUTTER_PROFILES
+from hub.spans.profiles import FLUTTER_PROFILES, get_profile
 from hub.validate import ValidateContext, cldr_plurals
+from hub.validate.icu import exact_spread, own_number_at
 
 from .kinds import PLACEHOLDER_SPANS
 
@@ -43,6 +51,8 @@ NO_SAFE_FIX = "repair.skip.no_safe_fix"
 AMBIGUOUS_POSITION = "repair.skip.ambiguous_position"
 AMBIGUOUS_NAME = "repair.skip.ambiguous_name"
 STILL_BROKEN = "repair.skip.still_broken"
+# A plural form whose words would need another ending than any text the value already has (plural_fix).
+PLURAL_NEEDS_WORDS = "repair.skip.plural_needs_words"
 NOT_FOUND = "repair.skip.not_found"
 
 # Span kinds that never serve as an anchor: whole ICU blocks (their text is
@@ -373,6 +383,15 @@ def _blocks(parsed_items: Sequence[Run | Span]) -> Iterator[IcuBlock]:
                 yield from _blocks(branch.body.items)
 
 
+def _blocks_at(parsed_items: Sequence[Run | Span], path: tuple[str, ...]) -> Iterator[tuple[IcuBlock, tuple[str, ...]]]:
+    """Every ICU block at any depth with its branch path (the C2 form the findings carry), outermost first."""
+    for item in parsed_items:
+        if isinstance(item, IcuBlock):
+            yield item, path
+            for branch in item.branches:
+                yield from _blocks_at(branch.body.items, (*path, f"{item.argument}:{branch.selector}"))
+
+
 def _selector_start(value: str, block: IcuBlock, selector: str) -> int:
     """Offset where the branch *selector* is written (before any space and its ``{``)."""
     branch = next(b for b in block.branches if b.selector == selector)
@@ -383,19 +402,162 @@ def _selector_start(value: str, block: IcuBlock, selector: str) -> int:
     return i - len(selector)
 
 
-def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
-    """Add every plural form the language needs and the value lacks, copied from its ``other``.
+def _wordless(body: Parsed) -> bool:
+    """True when *body* has no letters in its own text at any depth ("#", "{n}", "{n} ×", "(#)").
 
-    Each added form goes just before ``other``, in CLDR order (zero, one,
-    two, few, many), followed by one space. Always marked for review.
+    Such a form reads the same for every count, so a copy of it is right in
+    any category. Any letter ("# Elemente", "{n} файлов") may need another
+    ending for the counts of another category ("1 Elemente", "21 файлов"),
+    which no language-free rule can supply.
+    """
+    for item in body.items:
+        # A nested block's branches are read too: their words are shown for the same counts.
+        if isinstance(item, IcuBlock):
+            if not all(_wordless(b.body) for b in item.branches):
+                return False
+        elif isinstance(item, Run) and any(ch.isalpha() for ch in item.text):
+            return False
+    return True
+
+
+def _keyword_from_exact(value: str, branch: IcuBranch, count: str) -> str | None:
+    """The keyword body for an ``=N`` branch: its own text with its one fixed number as *count*.
+
+    A ``=1`` text "1 fichier" becomes "{n} fichier" (or "# fichier"): the
+    language's ``one`` category is exactly the counts that take the same
+    words as 1 (French 0 and 1; Russian 1, 21, 31), so the words stay right
+    and only the number follows the count. *count* is the count placeholder
+    in the format's syntax ("{n}" or "#", ``_count_token``). None when the
+    text does not write ``N`` in digits exactly once, as a whole number on
+    its own ("Один файл", "1 of 1", "1.5 MB", "1st file", "1-й";
+    ``icu._standalone``): then no text is safe to write.
+    """
+    spans = own_number_at(branch.body, int(branch.selector[1:]), standalone=True)
+    # Zero or several "N": which one is the count is not known.
+    if len(spans) != 1:
+        return None
+    start, end = spans[0]
+    return value[branch.start:start] + count + value[end:branch.end]
+
+
+def _count_token(block: IcuBlock, other: IcuBranch | None, profile: str) -> str:
+    """The count placeholder in the value's own syntax: "#" or "{argument}".
+
+    Taken from the value's ``other`` text, so the added form writes the count
+    the way the rest of the block does (and the "#" count check agrees); an
+    ``other`` that writes neither gets "#" where the format has it (ICU
+    MessageFormat), else "{argument}".
+    """
+    head = re.compile(r"\{\s*" + re.escape(block.argument) + r"\s*\}")
+    if other is not None:
+        for item in other.body.items:
+            # The other text's own count, at its level: that is the syntax to follow.
+            if isinstance(item, Span) and item.kind == "icu_pound":
+                return "#"
+            if isinstance(item, Span) and not isinstance(item, IcuBlock) and head.fullmatch(item.text):
+                return item.text
+    return "#" if "icu_pound" in get_profile(profile).kinds else "{" + block.argument + "}"
+
+
+def _one_is_one(locale: str) -> bool:
+    """True when the language's ``one`` category holds the count 1, by every table the hub has.
+
+    The ``one`` form built from a ``=1`` text is right only then: ``one`` is
+    then exactly the counts written with the same words as 1. Unsure (a
+    language the tables lack, or tables that disagree, such as Vietnamese,
+    whose ``one`` intl leaves out) is refused.
+    """
+    cats = cldr_plurals.categories(locale)
+    # No "one" in the language, or a language the table does not know: nothing to build.
+    if not cats or "one" not in cats:
+        return False
+    cover = cldr_plurals.CARDINAL_COVER.get(locale) or cldr_plurals.CARDINAL_COVER.get(locale.replace("_", "-").split("-")[0])
+    # A cover table that lists "one" without 1 says the form is not 1's.
+    if cover and "one" in cover and 1 not in cover["one"]:
+        return False
+    return cldr_plurals.flutter_category(locale, 1) == "one"
+
+
+def _one_from_exact(value: str, block: IcuBlock, other: IcuBranch, missing: Sequence[str],
+                    ctx: ValidateContext) -> dict[str, str]:
+    """``{"one": body}`` built from the block's ``=1`` text for a non-ARB plural, or ``{}``.
+
+    Owner-approved feature: outside ARB, ``=1`` and ``one`` are separate
+    forms (ICU picks ``=1`` for 1 only), so a language whose ``one`` also
+    serves other counts (Russian 21, 31; French 0) needs ``one`` beside
+    ``=1``. Its text is the ``=1`` text with its one standalone digit 1 as
+    the count, in the format's syntax (``_count_token``). Built only when
+    every condition makes it right: a cardinal plural (never an ordinal),
+    ``one`` missing, the language's ``one`` holding 1 (``_one_is_one``),
+    and the ``=1`` text writing 1 once in digits on its own
+    (``_keyword_from_exact``). Otherwise ``{}``: the block is left as it is
+    and stays listed (``PLURAL_NEEDS_WORDS``), unless ``other`` has no words.
+    ARB never gets here: there ``=1`` already is the ``one`` argument.
+    """
+    # Only a cardinal plural that lacks "one" can take it.
+    if block.icu_type != "plural" or "one" not in missing or not _one_is_one(ctx.locale):
+        return {}
+    exact = next((b for b in block.branches if b.selector == "=1"), None)
+    # No "=1" text to build from.
+    if exact is None:
+        return {}
+    body = _keyword_from_exact(value, exact, _count_token(block, other, ctx.profile))
+    return {"one": body} if body is not None else {}
+
+
+def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
+    """Add the plural forms the language needs and the value lacks, only where the added text is safe.
+
+    Fix (owner-approved hardening): every missing form used to be a copy of
+    ``other`` and a spreading ``=N`` was replaced by ``other``'s text, marked
+    for review. That built wrong text ("1 Elemente ausgewählt", French "1
+    contacts" for 1) and took the row off Problems. Now only two texts are
+    written, each right by construction:
+
+    * a missing form copied from an ``other`` that has no words
+      (``_wordless``: "#", "{n}"), which reads the same for every count;
+    * in ARB, a spreading ``=N`` (``icu.exact_form_shared``) as its keyword
+      with its own words and the count in place of its one digit ``N``
+      (``_keyword_from_exact``);
+    * outside ARB, a missing ``one`` built the same way from the block's
+      ``=1`` text, where the language's ``one`` holds 1 (``_one_from_exact``).
+
+    Anything else raises ``NoFix(PLURAL_NEEDS_WORDS)``: the value is not
+    changed and stays listed on Problems, whose plural row says to write the
+    form with Edit or translate the text again. All or nothing on purpose: a
+    value with one safe edit and one unsafe one would still fail its checks
+    (``engine.revalidate`` refuses it as still broken), so the safe half
+    alone is never offered. Each added form goes just
+    before ``other``, in CLDR order (zero, one, two, few, many), followed by
+    one space. Always marked for review.
     """
     _, tr_parsed = _parse_pair(english, value, ctx)
     edits: list[Edit] = []
-    for block in _blocks(tr_parsed.items):
+    flutter = ctx.profile in FLUTTER_PROFILES
+    # ARB: the "=N" forms Flutter also shows for other counts (icu.exact_form_shared), by their full branch
+    # path from the check itself, so the repair replaces exactly what it reports. Fix (review): matching on
+    # the last step alone also swapped an unflagged block with the same argument and selector elsewhere in
+    # the text (a selectordinal "=1", say).
+    shared = {f.branch for f in exact_spread(tr_parsed, ctx.locale)} if flutter else set()
+    for block, path in _blocks_at(tr_parsed.items, ()):
         # Select blocks have keys, not plural forms.
         if block.icu_type == "select":
             continue
-        selectors = [b.selector for b in block.branches]
+        other = next((b for b in block.branches if b.selector == "other"), None)
+        # An "=N" form shown for other counts becomes its keyword. Only a cardinal plural: the check never
+        # flags a selectordinal.
+        swap = [b for b in block.branches if (*path, f"{block.argument}:{b.selector}") in shared] \
+            if other and block.icu_type == "plural" else []
+        for branch in swap:
+            body = _keyword_from_exact(value, branch, "{" + block.argument + "}")
+            # No digit "N" to turn into the count: copying "other" instead gave wrong words, so nothing is written.
+            if body is None:
+                raise NoFix(PLURAL_NEEDS_WORDS)
+            at = _selector_start(value, block, branch.selector)
+            name = cldr_plurals.FLUTTER_TWINS[branch.selector]
+            edits.append(Edit(at, branch.end + 1, f"{name}{{{body}}}"))
+        selectors = [b.selector for b in block.branches if b not in swap]
+        selectors += [cldr_plurals.FLUTTER_TWINS[b.selector] for b in swap]
         explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("="))
         # ARB: adding the keyword twin of an "=N" form would override that form.
         required = cldr_plurals.required(ctx.locale, explicit, ordinal=block.icu_type == "selectordinal",
@@ -406,10 +568,16 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
         missing = [c for c in cldr_plurals.ORDER if c in required and c not in selectors]
         if not missing:
             continue
-        other = next(b for b in block.branches if b.selector == "other")
+        # Fix (review): a block without "other" raised StopIteration out of the repair; it has nothing to copy.
+        if other is None:
+            raise NoFix(NO_SAFE_FIX)
+        built = _one_from_exact(value, block, other, missing, ctx) if not flutter else {}
+        # A copy of "other" is right for another category only when "other" has no words to inflect.
+        if any(c not in built for c in missing) and not _wordless(other.body):
+            raise NoFix(PLURAL_NEEDS_WORDS)
         body = value[other.start:other.end]
         at = _selector_start(value, block, "other")
-        edits.append(Edit(at, at, "".join(f"{c}{{{body}}} " for c in missing)))
+        edits.append(Edit(at, at, "".join(f"{c}{{{built.get(c, body)}}} " for c in missing)))
     if not edits:
         raise NoFix(NO_SAFE_FIX)
     return apply_edits(value, edits, PLURAL_FORM, needs_review=True)

@@ -34,6 +34,8 @@ PLAN_HARD = (
     "script.variant", "script.foreign_letters", "invented.phrase",
     # Added after the plan: Flutter "=N" and keyword overlap in ARB.
     "icu.selector_overlap",
+    # Added after the plan: an ARB "=N" text Flutter also shows for other counts of the language.
+    "icu.exact_form_shared",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
              # Added after the plan: the owner's "extra form is noted" ruling.

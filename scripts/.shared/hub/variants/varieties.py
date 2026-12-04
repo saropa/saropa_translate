@@ -63,6 +63,9 @@ class Language:
     code: str
     default_base: str
     varieties: tuple[str, ...]
+    # The variety names the old projconf picker offered for the bare tag (moved here from
+    # ``projconf.VARIETIES`` in task 12, so the table is the one place); empty for English.
+    offered_names: tuple[str, ...] = ()
 
     def canonical(self, tag: str) -> str | None:
         """The table's spelling of *tag* (``pt_pt`` -> ``pt-PT``) when it is a known variety, else None."""
@@ -101,7 +104,11 @@ def table() -> Mapping[str, Language]:
         base = row.get("default_base")
         if base not in varieties or any(language_of(v) != code for v in varieties):
             raise VarietiesDataError(f"{DATA_PATH.name}: languages.{code} has a bad default_base or variety")
-        out[code] = Language(code, base, varieties)
+        names = row.get("offered_names", [])
+        # Names are prompt text: a list of non-empty strings, or the row is refused (no silent default).
+        if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+            raise VarietiesDataError(f"{DATA_PATH.name}: languages.{code}.offered_names must list names")
+        out[code] = Language(code, base, varieties, tuple(names))
     return out
 
 
@@ -545,3 +552,22 @@ def variety_fallback(resource) -> str:
 
     # Every adapter carries the attribute (pinned by test_adapters_protocol); read it directly.
     return adapters.get(resource.adapter).variety_fallback_default
+
+
+def base_covers_missing(config, resource, tag: str) -> bool:
+    """True when a text missing from *tag*'s file in *resource* is not a gap (WS27 task 11; Design 11).
+
+    An "only differences" region file (``variety_fallback: base``) of an
+    active language holds only the texts that differ from the base; the
+    app shows the base for the rest. A missing text there is covered when
+    the base has a value, and a missing base value is counted once, on the
+    bare tag; so coverage and Issues never count it on the region tag. In a
+    full file a missing text stays missing.
+    """
+    code = language_of(tag)
+    # Same gate as every other WS27 behavior: nothing changes without an explicit base.
+    if not active(config, code):
+        return False
+    if classify(config, resource, tag) not in (VARIETY_MADE, SAME_AS_BASE):
+        return False
+    return variety_fallback(resource) == FALLBACK_BASE

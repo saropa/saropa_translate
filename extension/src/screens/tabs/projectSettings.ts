@@ -2,9 +2,12 @@
  * The project choices shown where they are used (settings UI plan section 4.5, step 8; no Project page).
  *
  * Audit > Overview, catalog group `project_overview`:
- *   - D9  Language varieties: per listed language with several varieties, tick boxes for the offered
- *         names (a project can ship both); nothing ticked = the tool's default. The ticked names are
- *         stored as one name joined with " and " (`projconf change --op set-language-name`);
+ *   - D9  Regional varieties (WS27 Design 9): per listed language with varieties, the base pick (radio,
+ *         default marked), region ticks (add-locale/remove-locale), Make regional varieties and Adapt with
+ *         the model switches, the written-in choice with its evidence, Convert or Remove Name for an old
+ *         name, the keep-base and phrase lists, and per translation file Full copies or Only differences
+ *         (`projconf change --op set-variety-*`, `convert-language-name`, `add-keep-base`...). An older
+ *         tool without `variety_settings` keeps the old name ticks (`set-language-name`);
  *   - D12 Make British, Australian and other English from rules: a switch (`english-variants enable|disable`);
  *   - D10 Texts that keep US spelling and D11 Phrases that keep US spelling: free words, added from a
  *         paste box (one per line or comma separated, or a file) and removed per item
@@ -32,7 +35,8 @@
  */
 import { thrownReason } from "../../causes";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
-import { CheckResult, ProjectCheck, ProjectConfig, ProjectConfigChange, SettingsProject } from "../../checks/types";
+import { CheckResult, ProjectCheck, ProjectConfig, ProjectConfigChange, SettingsProject, VarietySettings } from "../../checks/types";
+import { approvalRefusal, approvalState } from "../approval";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { TabContext } from "../tab";
@@ -112,6 +116,75 @@ export interface NamedLanguage {
   name: string;
 }
 
+/** A variety tag with its name, as the regional rows name it. */
+export interface NamedTag {
+  tag: string;
+  name: string;
+}
+
+/** A word list of one language's regional settings (keep-base text names or protected phrases). */
+export interface RegionalList extends RowBase {
+  /** "keep" lists text names that never differ from the base; "phrase" lists phrases the rules never touch. */
+  kind: "keep" | "phrase";
+  locale: string;
+  items: string[];
+  maxEntry: number;
+}
+
+/**
+ * One language with regional varieties on Overview (WS27 Design 9): its base pick, region ticks, switches,
+ * written-in choice and the old-name fix. Every warning the row can show carries its fix in the same row.
+ */
+export interface RegionalLanguageView extends NamedLanguage {
+  /** The base in force; `explicit` false means the tool's default is used and nothing is made yet. */
+  base: string;
+  explicit: boolean;
+  enabled: boolean;
+  adapt: boolean;
+  /** Allowed bases, the default one marked (radio, default pre-selected and labeled "Default"). */
+  bases: (NamedTag & { isDefault: boolean })[];
+  /** Region varieties the project can ship: a tick adds or removes the tag in the project's languages. */
+  regions: (NamedTag & { on: boolean })[];
+  /**
+   * What the existing texts were written in (Design 6b); null when the bare language is not listed (nothing
+   * to read). `warn` is set for `other` and `mixed` with no stored choice: the two `buttons` are its fix.
+   */
+  writtenIn: { value: string | null; configured: boolean; result: string | null; choices: NamedTag[];
+    evidence: (NamedTag & { count: number })[]; warn: boolean; buttons: NamedTag[] } | null;
+  /**
+   * An old name on the bare language (Design 10). `convert` names what Convert writes (single and joined);
+   * a hand-written name has no Convert and is removed instead (prompts ignore it now).
+   */
+  oldName: { text: string; kind: "single" | "joined" | "custom"; base: NamedTag | null; writtenIn: NamedTag | null;
+    adds: NamedTag[] } | null;
+  keepBase: RegionalList;
+  phrases: RegionalList;
+}
+
+/** The inline question of a base switch that marks texts outdated (Design 9): Switch Base or Keep. */
+export interface BaseSwitchConfirm {
+  locale: string;
+  language: string;
+  tag: string;
+  /** The variety the existing texts were written in, which the switch makes outdated. */
+  from: string;
+}
+
+/** The regional varieties row (D9) of Overview. */
+export interface RegionalView extends RowBase {
+  languages: RegionalLanguageView[];
+  /** Per translation file: "Full copies (Default)" or "Only differences" (Design 7). Empty without region tags. */
+  files: { resource: string; value: "full" | "base"; isDefault: boolean; defaultValue: "full" | "base" }[];
+  /**
+   * Why the base, written-in, on switch and Convert are drawn off: "needed" (Allow Changes is drawn in this
+   * section) or "read_only" (nothing can allow it: neutral info). Null when they work.
+   */
+  allow: "needed" | "read_only" | null;
+  /** The line saying where to allow changes, or that the project is never changed; "" when `allow` is null. */
+  allowLine: string;
+  confirm: BaseSwitchConfirm | null;
+}
+
 /** Audit > Overview's project choices; a null part is not drawn. */
 export interface OverviewSettingsView {
   /** The catalog group's name and (i) text. */
@@ -119,8 +192,13 @@ export interface OverviewSettingsView {
   about: string;
   /** True while the tool keeps the copy until changes are allowed (ruling O-S2): the screen says so. */
   copyHeld: boolean;
-  /** `chosen` is the ticked subset of `choices`; the list is only the languages with several varieties. */
+  /**
+   * `chosen` is the ticked subset of `choices`; the list is only the languages with several varieties.
+   * Only from an older tool without `variety_settings`; the WS27 `regional` row replaces it.
+   */
   varieties: (RowBase & { items: (NamedLanguage & { chosen: string[]; choices: string[]; custom: string | null })[] }) | null;
+  /** WS27: base, regions, switches, written-in, files; null when no listed language has varieties. */
+  regional: RegionalView | null;
   variants: (RowBase & { on: boolean }) | null;
   keepKeys: (RowBase & { items: string[]; maxEntry: number }) | null;
   phrases: (RowBase & { items: string[]; maxEntry: number }) | null;
@@ -216,10 +294,14 @@ function configOf(ctx: TabContext): ProjectConfig | null {
   return dataOf(ctx.check<ProjectConfig>("projconf"));
 }
 
-/** The language's name: the project check's, else the settings view's, else the tag. */
+/**
+ * The language's name: the project check's, else the settings view's, else the tool's list of languages it
+ * can add (a region variety not listed yet, pt-PT, has its name only there), else the tag.
+ */
 function languageName(ctx: TabContext, locale: string, config: ProjectConfig | null): string {
   const check = dataOf(ctx.check<ProjectCheck>("project"));
-  return check?.languages.find((l) => l.locale === locale)?.name || config?.names?.[locale] || locale;
+  return check?.languages.find((l) => l.locale === locale)?.name || config?.names?.[locale]
+    || (Array.isArray(config?.available) ? config!.available.find((a) => a.locale === locale)?.name : undefined) || locale;
 }
 
 /** The project's listed languages with names, A to Z by name (the rows' order). */
@@ -230,6 +312,92 @@ function listedLanguages(ctx: TabContext, config: ProjectConfig): NamedLanguage[
 
 /** A string list, whatever the document held. */
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+
+// ---- the regional varieties row (WS27 Design 9) --------------------------------------------------
+
+/** Memory key of the open base-switch question (one at a time: a second pick replaces it). */
+const BASE_CONFIRM = "projectSettings.baseConfirm";
+
+/** The sub-row id of one language's word list; its outcome is kept under this id. */
+export function regionalListId(kind: "keep" | "phrase", locale: string): string {
+  return `D9:${kind}:${locale}`;
+}
+
+/** The project's approval as the regional row needs it: null when writes go through. */
+function regionalAllow(ctx: TabContext): RegionalView["allow"] {
+  const state = approvalState(ctx);
+  return state === "ok_or_unknown" ? null : state;
+}
+
+/** One language's regional row from the tool's `variety_settings` entry. */
+function regionalLanguage(ctx: TabContext, config: ProjectConfig, code: string, s: VarietySettings, row: CatalogRow): RegionalLanguageView {
+  const named = (tag: string): NamedTag => ({ tag, name: languageName(ctx, tag, config) });
+  const listed = strings(s.listed);
+  const choices = strings(s.choices);
+  // The written-in choices are every variety of the language: texts may have been asked for in any of them.
+  const varieties = strings(s.varieties);
+  const w = s.written_in;
+  const result = typeof w?.result === "string" ? w.result : null;
+  // other:<tag> and mixed with nothing chosen leave the texts not current; the fix is to say which variety.
+  const warn = !!s.bare_listed && !w?.configured && (result === "mixed" || (result || "").startsWith("other:"));
+  // The two buttons name the base and the variety the evidence points at (other:<tag>), else the
+  // variety with the most evidence that is not the base (mixed).
+  const evidence = Object.entries(w?.evidence || {}).filter(([, n]) => typeof n === "number" && n > 0)
+    .sort((a, b) => b[1] - a[1]).map(([tag, count]) => ({ ...named(tag), count }));
+  const other = result?.startsWith("other:") ? result.slice("other:".length) : evidence.find((e) => e.tag !== s.base)?.tag
+    || varieties.find((v) => v !== s.base) || null;
+  const buttons = warn && other ? [named(s.base), named(other)] : [];
+  const name = s.name || null;
+  const outcomeOf = (id: string): OutcomeView | null => outcomes(ctx)[id] || null;
+  const list = (kind: "keep" | "phrase", items: string[]): RegionalList => ({ id: regionalListId(kind, code), label: row.label || row.id,
+    about: "", outcome: outcomeOf(regionalListId(kind, code)), kind, locale: code, items, maxEntry: MAX_ENTRY });
+  return {
+    locale: code, name: languageName(ctx, code, config), base: s.base, explicit: !!s.explicit,
+    enabled: s.enabled !== false, adapt: !!s.adapt,
+    bases: choices.map((tag) => ({ ...named(tag), isDefault: tag === s.default })),
+    // The bare tag is the language itself (listed on Overview's language list), not a region to tick.
+    regions: varieties.filter((tag) => tag !== code).map((tag) => ({ ...named(tag), on: listed.includes(tag) })),
+    writtenIn: s.bare_listed ? { value: w?.value ?? null, configured: !!w?.configured, result,
+      choices: varieties.map(named), evidence, warn, buttons } : null,
+    oldName: name ? { text: name.text, kind: name.kind,
+      base: name.convert ? named(name.convert.base) : null,
+      writtenIn: name.convert?.written_in ? named(name.convert.written_in) : null,
+      adds: strings(name.convert?.add_locales).map(named) } : null,
+    keepBase: list("keep", strings(s.keep_base_keys)),
+    phrases: list("phrase", strings(s.protected_phrases)),
+  };
+}
+
+/**
+ * The regional varieties row, or null when the tool sent no `variety_settings` (an older tool) or no
+ * listed language has varieties. The languages are in name order, like the other rows.
+ */
+function regionalView(ctx: TabContext, config: ProjectConfig, row: CatalogRow): RegionalView | null {
+  const settings = config.config.variety_settings;
+  if (!settings || typeof settings !== "object") {
+    return null;
+  }
+  const languages = Object.entries(settings).filter(([, s]) => s && typeof s === "object")
+    .map(([code, s]) => regionalLanguage(ctx, config, code, s, row)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!languages.length) {
+    return null;
+  }
+  // The files choice matters only once some region variety is shipped.
+  const anyRegion = languages.some((l) => l.regions.some((r) => r.on));
+  const files = anyRegion ? (config.config.variety_fallback || []).filter((f) => f && typeof f.resource === "string").map((f) => {
+    const fallback: "full" | "base" = f.default === "base" ? "base" : "full";
+    const value: "full" | "base" = f.value === "base" || f.value === "full" ? f.value : fallback;
+    return { resource: f.resource, value, isDefault: f.value === null || f.value === undefined, defaultValue: fallback };
+  }) : [];
+  const allow = regionalAllow(ctx);
+  const held = ctx.memory[BASE_CONFIRM] as BaseSwitchConfirm | undefined;
+  // A question about a language or base that is gone (settings changed meanwhile) is not drawn.
+  const confirm = held && languages.some((l) => l.locale === held.locale && l.bases.some((b) => b.tag === held.tag)) ? held : null;
+  return { ...base(ctx, row), languages, files, allow,
+    allowLine: allow === "read_only" ? approvalRefusal(ctx, "read_only")
+      : allow === "needed" ? ctx.t("Press Allow Changes in this section to change the base, the written-in variety, the on switch or an old name.") : "",
+    confirm };
+}
 
 // ---- the views -----------------------------------------------------------------------------------
 
@@ -256,12 +424,16 @@ export function overviewSettingsView(ctx: TabContext): OverviewSettingsView | nu
   const variants = c.english_variants;
   // Only the listed languages the tool says are ambiguous get a pick (pt, zh, es, fr).
   const ambiguous = listed.filter((l) => strings(c.varieties?.[l.locale]).length > 0);
+  // WS27: a tool that sends variety_settings gets the regional row; the old name ticks only otherwise, so the
+  // two never offer conflicting ways to say the same thing.
+  const regional = d9 && c.variety_settings ? regionalView(ctx, config, d9) : null;
   const view: OverviewSettingsView = {
     title: group.label,
     about: group.about,
     // The tool's own flag first; the projconf view's "held in the tool's folder" when the flag is absent.
     copyHeld: entry?.copy_editable ?? (config.saved.in_hub && !config.approved),
-    varieties: d9 && c.varieties && ambiguous.length ? { ...base(ctx, d9), items: ambiguous.map((l) => ({ ...l,
+    regional,
+    varieties: d9 && !c.variety_settings && c.varieties && ambiguous.length ? { ...base(ctx, d9), items: ambiguous.map((l) => ({ ...l,
       // The stored name (one string) shown as ticks; a name that is not one of the offered ones ticks nothing.
       chosen: ticked(c.language_names?.[l.locale] || "", strings(c.varieties?.[l.locale])),
       choices: strings(c.varieties?.[l.locale]),
@@ -405,10 +577,14 @@ function countsLine(ctx: TabContext, json: unknown): string | null {
  * not fit a command line, and one process beats thousands of spawns). The tool splits, deduplicates
  * and counts; the row shows its counts.
  */
-async function projconfAddMany(ctx: TabContext, id: string, kind: "keep" | "phrase", text: string): Promise<void> {
+async function projconfAddMany(ctx: TabContext, id: string, kind: "keep" | "phrase", text: string, locale?: string): Promise<void> {
   const folder = ctx.project?.folder || dataOf(ctx.check<ProjectCheck>("project"))?.project.folder || "";
+  // WS27: a regional language's list goes through its own op with "LANG=-" (the list on stdin); the English
+  // lists keep their english-variants form.
+  const opValue = locale ? [kind === "keep" ? "add-keep-base-many" : "add-variety-phrase-many", `${locale}=-`]
+    : ["english-variants", `add-${kind}-many:-`];
   await saveRow(ctx, id, { label: ctx.t("Changing the project's settings"), script: "translate",
-    args: ["projconf", folder, "change", "--op", "english-variants", "--value", `add-${kind}-many:-`, "--json"],
+    args: ["projconf", folder, "change", "--op", opValue[0], "--value", opValue[1], "--json"],
     stdin: text, log: "onFailure", resultInTab: true },
   ctx.t("Changed. Save to Project to keep it."), undefined, changeRefusal, (json) => countsLine(ctx, json));
   ctx.requestCheck("projconf", "project setting changed");
@@ -465,6 +641,176 @@ export function cleanWord(value: string | null): string | null {
 }
 
 /**
+ * A write the tool refuses while changes are not allowed (base, written-in, on switch, Convert): refused here
+ * first with the row's own line, which says where Allow Changes is, so the click still ends visibly.
+ */
+function allowFirst(ctx: TabContext, view: RegionalView): boolean {
+  if (!view.allow) {
+    return false;
+  }
+  // Attention either way: the line names the fix (Allow Changes in this section) or says nothing can change it.
+  setOutcome(ctx, "D9", { phase: "refused", level: "attention", logRef: null, line: view.allowLine });
+  ctx.refresh();
+  return true;
+}
+
+/**
+ * One click of the regional row (WS27 Design 9). `act` names the control; every value is checked against
+ * what the row offered, so a stale or forged click changes nothing. Returns false when nothing was done
+ * (the caller redraws).
+ */
+async function handleRegional(ctx: TabContext, view: RegionalView, id: string, locale: string | null,
+  args: unknown): Promise<boolean> {
+  // A word list of one language: "D9:keep:pt" or "D9:phrase:pt".
+  const listMatch = /^D9:(keep|phrase):(.+)$/.exec(id);
+  if (listMatch) {
+    const kind = listMatch[1] as "keep" | "phrase";
+    const lang = view.languages.find((l) => l.locale === listMatch[2]);
+    if (!lang) {
+      return false;
+    }
+    const items = kind === "keep" ? lang.keepBase.items : lang.phrases.items;
+    const add = cleanWord(str(args, "add"));
+    const remove = str(args, "remove");
+    const many = str(args, "addMany");
+    if (many !== null && many.trim()) {
+      // Same limit as the English lists: refused visibly in the row, never cut.
+      if (many.length > MAX_LIST_CHARS) {
+        setOutcome(ctx, id, { phase: "refused", level: "problem", logRef: null,
+          line: ctx.t("Not saved. The list is too long. Split it into smaller files and add them one at a time.") });
+        ctx.refresh();
+        return true;
+      }
+      await projconfAddMany(ctx, id, kind, many, lang.locale);
+      return true;
+    }
+    const op = kind === "keep" ? "keep-base" : "variety-phrase";
+    // Not added twice; only a listed one can be removed.
+    if (add && !items.includes(add)) {
+      await projconfChange(ctx, id, `add-${op}`, `${lang.locale}=${add}`);
+      return true;
+    }
+    if (remove !== null && items.includes(remove)) {
+      await projconfChange(ctx, id, `remove-${op}`, `${lang.locale}=${remove}`);
+      return true;
+    }
+    return false;
+  }
+  const act = str(args, "act");
+  // The files choice is per translation file, not per language.
+  if (act === "fallback") {
+    const resource = str(args, "resource");
+    const value = str(args, "value");
+    const file = view.files.find((f) => f.resource === resource);
+    // Only a change is sent; picking the format's default sends "" (back to the default, not a stored copy of it).
+    if (file && (value === "full" || value === "base") && value !== file.value) {
+      await projconfChange(ctx, "D9", "set-variety-fallback", `${file.resource}=${value === file.defaultValue ? "" : value}`);
+      return true;
+    }
+    return false;
+  }
+  const lang = view.languages.find((l) => l.locale === locale);
+  if (!lang) {
+    return false;
+  }
+  const tag = str(args, "tag");
+  const on = bool(args, "on");
+  switch (act) {
+    case "base": {
+      // A base the tool offers; picking the one in force (already chosen) changes nothing.
+      if (!tag || !lang.bases.some((b) => b.tag === tag) || (lang.explicit && tag === lang.base)) {
+        return false;
+      }
+      if (allowFirst(ctx, view)) {
+        return true;
+      }
+      // Texts written in another variety become outdated once this base is in force: ask in the row first.
+      const from = lang.writtenIn?.value;
+      if (from && from !== tag && lang.enabled) {
+        ctx.memory[BASE_CONFIRM] = { locale: lang.locale, language: lang.name, tag,
+          from: lang.writtenIn!.choices.find((c) => c.tag === from)?.name || from } satisfies BaseSwitchConfirm;
+        ctx.refresh();
+        return true;
+      }
+      await projconfChange(ctx, "D9", "set-variety-base", `${lang.locale}=${tag}`);
+      return true;
+    }
+    case "switchBase": {
+      // Only the open question's own answer switches; it is read again, not taken from the click.
+      const held = view.confirm;
+      delete ctx.memory[BASE_CONFIRM];
+      if (!held || held.locale !== lang.locale || allowFirst(ctx, view)) {
+        ctx.refresh();
+        return true;
+      }
+      await projconfChange(ctx, "D9", "set-variety-base", `${lang.locale}=${held.tag}`);
+      return true;
+    }
+    case "keepBase":
+      // Keep: the question closes and nothing changes.
+      delete ctx.memory[BASE_CONFIRM];
+      ctx.refresh();
+      return true;
+    case "region": {
+      // A region variety of this language: the tick adds or removes it in the project's languages.
+      const region = lang.regions.find((r) => r.tag === tag);
+      if (!region || on === null || on === region.on) {
+        return false;
+      }
+      await projconfChange(ctx, "D9", on ? "add-locale" : "remove-locale", region.tag);
+      return true;
+    }
+    case "enabled":
+      if (on === null || on === lang.enabled) {
+        return false;
+      }
+      // Turning a language back on can put a base switched while it was off into force: Allow Changes first.
+      if (allowFirst(ctx, view)) {
+        return true;
+      }
+      await projconfChange(ctx, "D9", "set-variety-enabled", `${lang.locale}=${on ? "on" : "off"}`, on);
+      return true;
+    case "adapt":
+      if (on === null || on === lang.adapt) {
+        return false;
+      }
+      await projconfChange(ctx, "D9", "set-variety-adapt", `${lang.locale}=${on ? "on" : "off"}`, on);
+      return true;
+    case "writtenIn": {
+      // A variety of the language, or "" to go back to what the tool detects.
+      const valid = tag === "" ? lang.writtenIn?.configured : lang.writtenIn?.choices.some((c) => c.tag === tag) && tag !== lang.writtenIn?.value;
+      if (tag === null || !lang.writtenIn || !valid) {
+        return false;
+      }
+      if (allowFirst(ctx, view)) {
+        return true;
+      }
+      await projconfChange(ctx, "D9", "set-variety-written-in", `${lang.locale}=${tag}`);
+      return true;
+    }
+    case "convert":
+      // Convert turns an old one-name or joined name into the base, written-in and region settings.
+      if (!lang.oldName || lang.oldName.kind === "custom") {
+        return false;
+      }
+      if (allowFirst(ctx, view)) {
+        return true;
+      }
+      await projconfChange(ctx, "D9", "convert-language-name", lang.locale);
+      return true;
+    case "removeName":
+      // A hand-written name is no longer read by prompts (the base names the variety): removing it clears the note.
+      if (!lang.oldName || lang.oldName.kind !== "custom") {
+        return false;
+      }
+      await projconfChange(ctx, "D9", "set-language-name", `${lang.locale}=`);
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * One click of Overview's project choices (op "projectSetting" with the row id). Every value is checked
  * against what the screen was offered: a name not offered, a language not listed or a word not in the
  * list changes nothing (the redraw puts the control back).
@@ -473,7 +819,12 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
   const view = overviewSettingsView(ctx);
   const id = str(args, "id");
   const locale = str(args, "locale");
-  if (view?.varieties && id === "D9") {
+  // WS27: the regional row and its per-language word lists.
+  if (view?.regional && id && (id === "D9" || id.startsWith("D9:"))) {
+    if (await handleRegional(ctx, view.regional, id, locale, args)) {
+      return;
+    }
+  } else if (view?.varieties && id === "D9") {
     const item = view.varieties.items.find((i) => i.locale === locale);
     const value = str(args, "value");
     const on = bool(args, "on");

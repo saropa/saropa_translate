@@ -13,6 +13,21 @@ shown where they are used: ``set-language-name``, ``set-register``,
 ``add-glossary``. Like every other op they change only the tool's copy;
 Save to Project writes them into an approved project.
 
+WS27 task 11 adds the regional variety ops (Design 8): ``set-variety-base``,
+``set-variety-adapt``, ``set-variety-enabled``, ``set-variety-written-in``
+(each ``LANG=VALUE``), ``set-variety-fallback`` (``RESOURCE=full|base``),
+``add-keep-base`` / ``remove-keep-base`` and ``add-variety-phrase`` /
+``remove-variety-phrase`` (``LANG=TEXT``, with ``-many`` forms taking a list
+or ``-`` for standard input). ``set-variety-base`` and
+``set-variety-written-in`` change which bare texts count as written in the
+base, so they are refused on a project that does not allow changes, and the
+step that puts them in force (Save to Project, or the change itself for a
+project whose settings live only in the tool) writes the ``outdate_variety``
+level rows for the bare texts they affect, so Translate rewrites them in the
+base. ``show`` sends ``variety_settings`` (per language: base, default,
+choices, region tags, switches, written-in detection) and
+``variety_fallback`` (per resource).
+
 Documents: ``docs/contracts/project-config*.v1.md``. The output is always
 JSON; ``--json`` is accepted because the contract's command lines carry it.
 
@@ -41,7 +56,7 @@ from pathlib import Path
 from hub import project_config
 from hub.engines.gate import _target_paths
 from hub.l10n import t
-from hub.locale_tags import fold
+from hub.locale_tags import fold, language_of
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 from hub.project_config import manifest_text
@@ -58,7 +73,28 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               "remove-english-only", "set-source", "add-resource",
               # Settings UI plan step 8: the project choices placed on Overview, Problems, Review and Translate.
               "set-language-name", "set-register", "english-variants", "add-parity-exception",
-              "add-identical-allowed", "add-glossary")
+              "add-identical-allowed", "add-glossary",
+              # WS27 task 11 (Design 8): regional varieties of every language.
+              "set-variety-base", "set-variety-adapt", "set-variety-enabled", "set-variety-written-in",
+              "set-variety-fallback", "add-keep-base", "remove-keep-base", "add-keep-base-many",
+              "add-variety-phrase", "remove-variety-phrase", "add-variety-phrase-many",
+              # WS27 task 12 (Design 10): turn an old variety name on a bare tag into variety settings.
+              "convert-language-name")
+# Variety ops that change which bare texts count as written in the base: they need Allow Changes and
+# write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
+# set-variety-enabled, because turning a language back on puts a base switched while it was off into
+# force (the rows are written then), and convert-language-name, which sets the base and written_in.
+VARIETY_SWITCH_OPS = ("set-variety-base", "set-variety-written-in", "set-variety-enabled", "convert-language-name")
+# Variety list ops -> (list name in the varieties block, add or remove, many).
+_VARIETY_LISTS = {
+    "add-keep-base": ("keep_base_keys", "add", False), "remove-keep-base": ("keep_base_keys", "remove", False),
+    "add-keep-base-many": ("keep_base_keys", "add", True),
+    "add-variety-phrase": ("protected_phrases", "add", False),
+    "remove-variety-phrase": ("protected_phrases", "remove", False),
+    "add-variety-phrase-many": ("protected_phrases", "add", True),
+}
+# The on and off words of the switch ops.
+_SWITCH = {"on": True, "off": False}
 # Tones a screen offers per language (plan 4.5 "Tone"); "" in a set-register value means "Not set".
 REGISTERS = ("formal", "informal")
 # The english-variants actions: switch the rules on or off, or add and remove one pattern or phrase.
@@ -70,14 +106,22 @@ VARIANT_ACTIONS = ("enable", "disable", "add-keep", "remove-keep", "add-phrase",
 STDIN_LIST = "-"
 # Longest single entry a many-action keeps; a longer line is skipped and counted, not stored.
 _MAX_ENTRY = 200
-# Languages whose bare tag does not say which variety the project means (plan 4.5 "Which Portuguese,
-# Chinese..."), each with the English names a screen offers. One place; projconf show sends them.
-VARIETIES = {
-    "pt": ("Brazilian Portuguese", "European Portuguese"),
-    "zh": ("Simplified Chinese", "Traditional Chinese"),
-    "es": ("European Spanish", "Latin American Spanish"),
-    "fr": ("European French", "Canadian French"),
-}
+
+
+def _offered_names() -> dict[str, tuple[str, ...]]:
+    """Languages whose bare tag does not say which variety, with the names the old picker offered.
+
+    Task 12 moved the table into ``hub/variants/varieties.json`` (``offered_names``), the one place
+    the variety data lives; ``projconf show`` still sends it as ``config.varieties`` and Convert
+    (Design 10) reads it to recognize an old name.
+    """
+    from hub.variants import varieties  # noqa: PLC0415 - the one table of varieties
+
+    return {code: row.offered_names for code, row in varieties.table().items() if row.offered_names}
+
+
+# Kept as a module name for readers of the old table; filled from varieties.json at import.
+VARIETIES = _offered_names()
 # Longest language name a screen or the CLI may store (it goes inside the prompt's first sentence).
 _MAX_NAME = 60
 
@@ -97,7 +141,9 @@ NO_DIGEST = "projconf.refused.no_digest"
 MANAGED = ("locales", "resources", "dnt_terms", "english_only",
            # Plan step 8: the project choices the new ops change (glossary is a reserved key, stored as is).
            "parity_exceptions", "identical_allowed", "register", "language_names", "english_variants",
-           "glossary")
+           "glossary",
+           # WS27 task 11: the regional variety settings.
+           "varieties")
 # Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
 _REMOVABLE = ("register",)
 
@@ -306,11 +352,66 @@ def _varieties(listed: list[str]) -> dict[str, list[str]]:
     return {tag: list(VARIETIES[fold(tag)]) for tag in listed if fold(tag) in VARIETIES}
 
 
+def _variety_settings_view(folder: Path, name: str, data: Mapping) -> dict:
+    """Per language with varieties that the project lists: base, default, choices, tags and written-in.
+
+    The written-in detection reads the bare catalog (read only, no model);
+    settings that do not parse send each language's stored choices only.
+    """
+    from hub.variants import varieties  # noqa: PLC0415
+
+    listed = list(data.get("locales", []))
+    project = _variety_project(folder, data, name)
+    blocks = data.get("varieties") if isinstance(data.get("varieties"), Mapping) else {}
+    out: dict = {}
+    for code, row in varieties.table().items():
+        tags = [tag for tag in listed if language_of(tag) == code]
+        # English follows english_variants, and a language the project does not list has nothing to choose.
+        if code == varieties.ENGLISH or not tags:
+            continue
+        block = blocks.get(code) if isinstance(blocks.get(code), Mapping) else {}
+        view = {"base": block.get("base") or (varieties.base_for(project.config, code) if project else row.default_base),
+                "explicit": bool(block.get("base")), "default": row.default_base,
+                "choices": list(row.allowed_bases()), "varieties": list(row.varieties),
+                "listed": tags, "bare_listed": any(fold(tag) == code for tag in tags),
+                "active": bool(project and varieties.active(project.config, code)),
+                "adapt": bool(block.get("adapt", False)), "enabled": block.get("enabled", True) is not False,
+                "keep_base_keys": list(block.get("keep_base_keys", [])),
+                "protected_phrases": list(block.get("protected_phrases", [])),
+                "written_in": {"configured": block.get("written_in"), "value": block.get("written_in"),
+                               "result": None, "source": None, "name": None, "evidence": {}},
+                # Task 12 (Design 10): an old variety name on the bare tag, with what Convert would write.
+                "name": name_conversion(data, code)}
+        # Detection needs parsed settings and a bare catalog; without them the evidence stays empty.
+        if project is not None and view["bare_listed"]:
+            found = varieties.detect_written_in(project, code)
+            view["written_in"].update(result=found.result, source=found.source, name=found.name,
+                                      evidence=dict(found.evidence),
+                                      value=varieties.written_in(project.config, code, found))
+        out[code] = view
+    return out
+
+
+def _variety_fallback_view(data: Mapping) -> list[dict]:
+    """Per resource: its ``variety_fallback`` (null when unset) and the adapter's default (Design 7)."""
+    from hub import adapters  # noqa: PLC0415
+
+    rows = []
+    for res in data.get("resources", []):
+        adapter = res.get("adapter")
+        # An unknown adapter is the schema's error to report; its default is simply unknown here.
+        default = adapters.get(adapter).variety_fallback_default if adapter in adapters.NAMES else None
+        rows.append({"resource": res.get("name"), "value": res.get("variety_fallback"), "default": default})
+    return rows
+
+
 def _empty_config() -> dict:
     """The ``config`` block with nothing in it (unreadable settings, or nothing found)."""
     return {"locales": [], "dnt_terms": [], "english_only": [], "language_names": {}, "register": {},
             "register_all": None, "english_variants": _variants_view({}), "parity_exceptions": [],
-            "identical_allowed": [], "glossary": [], "varieties": {}}
+            "identical_allowed": [], "glossary": [], "varieties": {},
+            # WS27 task 11: per-language variety settings and per-resource fallback (additive).
+            "variety_settings": {}, "variety_fallback": []}
 
 
 def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
@@ -390,7 +491,10 @@ def _view(state: _State) -> dict:
                                                              for i in data.get("parity_exceptions", []))),
                      "identical_allowed": list(dict.fromkeys(i.get("key", "")
                                                              for i in data.get("identical_allowed", []))),
-                     "glossary": _glossary_view(data), "varieties": _varieties(listed)}
+                     "glossary": _glossary_view(data), "varieties": _varieties(listed),
+                     # WS27 task 11 (Design 8): what the Overview row and the Translate card need.
+                     "variety_settings": _variety_settings_view(state.folder, state.name, data),
+                     "variety_fallback": _variety_fallback_view(data)}
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
@@ -721,8 +825,340 @@ def _add_glossary(data: dict, value: str) -> None:
     data["glossary"] = rows
 
 
+# ---- regional varieties (WS27 task 11; Design 1, 6, 6b, 7, 8) ---------------------------
+
+
+def _variety_language(code: str) -> str:
+    """The canonical language code of a varieties op; refused for English and languages without varieties."""
+    from hub.variants import varieties  # noqa: PLC0415 - the one table of varieties
+
+    row = varieties.language(code.strip())
+    # English varieties follow english_variants (WS24); an unknown language has nothing to pick.
+    if row is None or row.code == varieties.ENGLISH:
+        raise _Invalid(code)
+    return row.code
+
+
+def _variety_block(data: dict, code: str) -> dict:
+    """The ``varieties.<code>`` block of *data* as a fresh dict (created empty when absent)."""
+    current = data.get("varieties")
+    blocks = dict(current) if isinstance(current, Mapping) else {}
+    block = dict(blocks.get(code) or {}) if isinstance(blocks.get(code), Mapping) else {}
+    blocks[code] = block
+    data["varieties"] = blocks
+    return block
+
+
+def _canonical_variety(code: str, tag: str) -> str:
+    """The table's spelling of variety *tag* of language *code*; refused when it is not one."""
+    from hub.variants import varieties  # noqa: PLC0415
+
+    row = varieties.language(code)
+    found = row.canonical(tag.strip()) if row is not None else None
+    if found is None:
+        raise _Invalid(tag)
+    return found
+
+
+def _move_name_to_written_in(data: dict, code: str, block: dict) -> None:
+    """Drop a bare-tag ``language_names`` entry that names known varieties, keeping its evidence (Design 3).
+
+    The prompt ignores such a name once the base is set, and the name is the
+    only record of what the bare texts were asked for: one variety becomes
+    an absent ``written_in`` before the name goes. A joined name ("European
+    French and Canadian French") says the texts are mixed, so it sets
+    nothing; a hand-written name is left for the owner (Remove Name).
+    """
+    from hub.variants import varieties  # noqa: PLC0415
+
+    names = dict(data.get("language_names") or {})
+    tag = next((t for t in names if fold(t) == code), None)
+    # No name on the bare tag: nothing to move.
+    if tag is None:
+        return
+    row = varieties.language(code)
+    known = varieties._name_tags(row)
+    parts = [part.strip().lower() for part in str(names[tag]).split(" and ")]
+    # A hand-written name stays: removing it would lose the owner's own words.
+    if not all(part in known for part in parts):
+        return
+    if len(parts) == 1 and not block.get("written_in"):
+        block["written_in"] = known[parts[0]]
+    names.pop(tag)
+    data["language_names"] = names
+
+
+def _set_variety_base(data: dict, value: str) -> None:
+    """``LANG=TAG``: the variety the bare catalog is written in (an allowed base of that language)."""
+    from hub.variants import varieties  # noqa: PLC0415
+
+    lang, tag = _pair(value)
+    code = _variety_language(lang)
+    base = _canonical_variety(code, tag)
+    # A base in another script would fail the script check on every bare text (Design 1).
+    if base not in varieties.language(code).allowed_bases():
+        raise _Invalid(value)
+    block = _variety_block(data, code)
+    _move_name_to_written_in(data, code, block)
+    block["base"] = base
+
+
+def _set_variety_switch(data: dict, value: str, name: str) -> None:
+    """``LANG=on|off`` for ``adapt`` or ``enabled``; stored even at its default, as the person chose it."""
+    lang, word = _pair(value)
+    code = _variety_language(lang)
+    if word.lower() not in _SWITCH:
+        raise _Invalid(value)
+    _variety_block(data, code)[name] = _SWITCH[word.lower()]
+
+
+def _set_variety_written_in(data: dict, value: str) -> None:
+    """``LANG=TAG`` (the variety the unstamped bare texts are written in) or ``LANG=`` (detected again)."""
+    lang, tag = _pair(value)
+    code = _variety_language(lang)
+    block = _variety_block(data, code)
+    # Empty: back to detection (Design 6b), so the key goes rather than holding an empty value.
+    if not tag:
+        block.pop("written_in", None)
+        return
+    block["written_in"] = _canonical_variety(code, tag)
+
+
+def _set_variety_fallback(data: dict, value: str) -> None:
+    """``RESOURCE=full|base``, or ``RESOURCE=`` for the format's default (Design 7)."""
+    from hub.variants import varieties  # noqa: PLC0415
+
+    name, word = _pair(value)
+    resource = next((r for r in data.get("resources", []) if r.get("name") == name), None)
+    # A resource the settings do not hold would never apply and would hide a typo.
+    if resource is None or (word and word not in varieties.FALLBACKS):
+        raise _Invalid(value)
+    if word:
+        resource["variety_fallback"] = word
+    else:
+        resource.pop("variety_fallback", None)
+
+
+def _variety_list(data: dict, op: str, value: str) -> dict | None:
+    """``LANG=TEXT`` add or remove one keep-base pattern or protected phrase; ``-many`` takes a list."""
+    name, how, many = _VARIETY_LISTS[op]
+    lang, _sep, text = value.partition("=")
+    # Without "=" there is no way to tell the language from the text.
+    if not _sep or not lang.strip():
+        raise _Invalid(value)
+    block = _variety_block(data, _variety_language(lang))
+    if many:
+        # The english-variants list helper, reused on this block's list (one rule for pasted lists).
+        holder = {"keep_us_keys" if name == "keep_base_keys" else "protected_phrases": list(block.get(name, []))}
+        counts = _add_many(holder, "add-keep-many" if name == "keep_base_keys" else "add-phrase-many", text)
+        block[name] = next(iter(holder.values()))
+        return counts
+    item = _word(text)
+    items = list(block.get(name, []))
+    if how == "add" and item not in items:
+        items.append(item)
+    elif how == "remove":
+        items = [x for x in items if x != item]
+    block[name] = items
+    return None
+
+
+def name_conversion(data: Mapping, code: str) -> dict | None:
+    """What an old variety name on language *code*'s bare tag means (Design 10), or None without a name.
+
+    ``{tag, text, kind, convert}``: *kind* is ``single`` (one variety name the old picker offered),
+    ``joined`` (several joined with " and ") or ``custom`` (hand-written; prompts ignore it once the
+    base is set, Design 3, so its fix is Remove Name). *convert* (single and joined only) is what
+    Convert writes: ``{base, written_in, add_locales}``. A name whose variety cannot be the base
+    (Traditional Chinese on ``zh``, Design 1) keeps the default base and adds that variety's tag, so
+    the bare texts are marked outdated and rewritten in the base.
+    """
+    from hub.variants import varieties  # noqa: PLC0415
+
+    row = varieties.language(code)
+    names = data.get("language_names") or {}
+    tag = next((t for t in names if fold(t) == code), None) if isinstance(names, Mapping) else None
+    # No row (English, no varieties) or no name on the bare tag: nothing to convert.
+    if row is None or row.code == varieties.ENGLISH or tag is None:
+        return None
+    text = str(names[tag])
+    known = varieties._name_tags(row)
+    parts = [part.strip().lower() for part in text.split(" and ")]
+    # A hand-written name is not ours to rewrite: the screen offers Remove Name instead.
+    if not parts or not all(part in known for part in parts):
+        return {"tag": tag, "text": text, "kind": "custom", "convert": None}
+    tags = list(dict.fromkeys(known[part] for part in parts))
+    allowed = row.allowed_bases()
+    # The first named variety that may be a base wins; none (Traditional only) keeps the default.
+    base = next((t for t in tags if t in allowed), row.default_base)
+    listed = {fold(x) for x in data.get("locales", [])}
+    add = [t for t in tags if t != base and fold(t) not in listed]
+    # One name says what the bare texts were asked for; a joined name says they are mixed, so
+    # detection and the person decide (as set-variety-base does with such a name).
+    written = tags[0] if len(tags) == 1 else None
+    return {"tag": tag, "text": text, "kind": "single" if len(parts) == 1 else "joined",
+            "convert": {"base": base, "written_in": written, "add_locales": add}}
+
+
+def _convert_language_name(data: dict, value: str, found: list[detect.Detected]) -> None:
+    """``LANG``: write the variety settings an old name on the bare tag stood for, then drop the name."""
+    code = _variety_language(value)
+    plan = name_conversion(data, code)
+    # No name, or a hand-written one: nothing Convert may do (Remove Name is set-language-name TAG=).
+    if plan is None or plan["convert"] is None:
+        raise _Invalid(value)
+    convert = plan["convert"]
+    for tag in convert["add_locales"]:
+        # The same path as Add Language, so the region file gets the project's own file naming.
+        _add_locale(data, tag, found)
+    block = _variety_block(data, code)
+    block["base"] = convert["base"]
+    # A written_in the person already chose is theirs; Convert only fills an absent one.
+    if convert["written_in"] and not block.get("written_in"):
+        block["written_in"] = convert["written_in"]
+    names = {k: v for k, v in (data.get("language_names") or {}).items() if k != plan["tag"]}
+    data["language_names"] = names
+
+
+def _variety_project(folder: Path, data: Mapping | None, name: str):
+    """A read-only ``(root, config)`` view of *data* for the varieties module, or None when it does not parse."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    if data is None:
+        return None
+    try:
+        return SimpleNamespace(root=folder, config=project_config.parse(data, name, label=NAME))
+    except project_config.ConfigError:
+        # Settings that do not parse decide nothing; the change itself is refused elsewhere.
+        return None
+
+
+def _bare_values(project, code: str):
+    """``(StringId, value, newest record)`` of every bare-catalog value of language *code*."""
+    from hub import adapters  # noqa: PLC0415
+    from hub.adapters import base as adapter_base  # noqa: PLC0415
+    from hub.memory import provenance as prov  # noqa: PLC0415
+    from hub.memory._common import StringId  # noqa: PLC0415
+    from hub.variants import varieties  # noqa: PLC0415
+
+    newest: dict[str, dict] = {}
+    for res in project.config.resources:
+        bare = varieties.bare_tag(res, code)
+        # A resource without the bare tag has no bare catalog of this language.
+        if bare is None:
+            continue
+        newest.setdefault(bare, prov.latest_by_key(project.root, bare))
+        adapter = adapters.get(res.adapter)
+        refs = adapter.discover(project.root, res.cfg)
+        sources = [r for r in refs if r.is_source]
+        for ref in refs:
+            if ref.is_source or ref.locale != bare:
+                continue
+            for source in sources:
+                try:
+                    entries = adapter.read(project.root, ref, source)
+                except adapter_base.AdapterError:
+                    # A missing or unreadable bare file holds no text to mark.
+                    continue
+                for entry in entries:
+                    if entry.value is not None:
+                        yield StringId(ref.path, entry.key, bare), entry.value, newest[bare].get((ref.path, entry.key))
+
+
+def _stamp(value: str, rec: dict | None) -> str | None:
+    """The ``variety`` stamp that speaks for *value* (the newest record of exactly this text), else None."""
+    from hub.memory._common import value_hash  # noqa: PLC0415
+
+    return rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
+
+
+def outdate_variety_rows(folder: Path, name: str, before: Mapping | None, after: Mapping | None) -> int:
+    """Write the ``outdate_variety`` rows a settings change puts in force (Design 6, 6b); returns the count.
+
+    Per language active in *after* (explicit base, enabled):
+
+    * the base changed while the language was already active: every bare
+      text not stamped with the new base is marked outdated (it was
+      written for the old base), so Translate rewrites it;
+    * ``written_in`` now names a variety other than the base: every
+      unstamped bare text is marked outdated.
+
+    Nothing is deleted or rewritten. A text whose level the row does not
+    take (missing, failed, outdated, blocked) is skipped: it is already
+    waiting for Translate or the owner.
+    """
+    from hub.memory.levels import OUTDATE_VARIETY, LevelStore, TransitionRefused  # noqa: PLC0415
+    from hub.variants import varieties  # noqa: PLC0415
+
+    old, new = _variety_project(folder, before, name), _variety_project(folder, after, name)
+    # Without settings in force afterwards, no language is active and nothing changes.
+    if new is None:
+        return 0
+    store = LevelStore.for_project(folder)
+    count = 0
+    for code in new.config.varieties:
+        if not varieties.active(new.config, code):
+            continue
+        new_base = varieties.base_for(new.config, code)
+        was_active = old is not None and varieties.active(old.config, code)
+        old_base = varieties.base_for(old.config, code) if was_active else None
+        old_settings = old.config.varieties.get(code) if old is not None else None
+        old_written = old_settings.written_in if old_settings is not None else None
+        new_written = new.config.varieties[code].written_in
+        base_switched = was_active and old_base != new_base
+        # Fix (task 12): a base switched while the language was off (enabled: false) wrote no rows, since
+        # only an active language is judged, and turning it back on wrote none either, because it was not
+        # active before. Texts stamped with another variety then stayed "translated" and Translate never
+        # picked them. Becoming active now marks every text stamped with a variety other than the base;
+        # a first activation has no stamps (only active languages are stamped), so it marks nothing here.
+        reactivated = not was_active
+        written_moved = bool(new_written) and new_written != old_written and new_written != new_base
+        # None of the three changes: the bare texts keep their standing.
+        if not (base_switched or written_moved or reactivated):
+            continue
+        for sid, value, rec in list(_bare_values(new, code)):
+            stamp = _stamp(value, rec)
+            if base_switched and stamp != new_base:
+                before_tag = stamp or old_written or old_base or "unknown"
+            elif reactivated and stamp is not None and stamp != new_base:
+                # A text written for the base in force before the language was turned off.
+                before_tag = stamp
+            elif written_moved and stamp is None:
+                before_tag = new_written
+            else:
+                continue
+            try:
+                store.transition(sid, OUTDATE_VARIETY, "owner", "projconf",
+                                 reason=t("projconf.variety.outdate_reason", before=before_tag, after=new_base),
+                                 value_before=value, value_after=value, initial="translated",
+                                 variety_before=before_tag, variety_after=new_base)
+            except TransitionRefused:
+                # Missing, failed, outdated or blocked: already waiting; the row does not apply.
+                continue
+            count += 1
+    return count
+
+
 def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> dict | None:
     """Change *data* in place; an already-true change leaves it equal. Returns counts for a many-op, else None."""
+    # WS27 task 11: the regional variety ops (Design 8).
+    if op == "set-variety-base":
+        _set_variety_base(data, value)
+        return None
+    if op in ("set-variety-adapt", "set-variety-enabled"):
+        _set_variety_switch(data, value, "adapt" if op == "set-variety-adapt" else "enabled")
+        return None
+    if op == "set-variety-written-in":
+        _set_variety_written_in(data, value)
+        return None
+    if op == "set-variety-fallback":
+        _set_variety_fallback(data, value)
+        return None
+    if op in _VARIETY_LISTS:
+        return _variety_list(data, op, value)
+    if op == "convert-language-name":
+        _convert_language_name(data, value, found)
+        return None
     # Settings UI plan step 8: the project choices placed where they are used.
     if op == "set-language-name":
         _set_language_name(data, value)
@@ -799,9 +1235,13 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
     *shown* is the value the document echoes when *value* was read from standard input (a list of
     thousands is not echoed back).
     """
-    applied, refused, counts = False, [], None
+    applied, refused, counts, outdated = False, [], None, None
     if state.unreadable:
         refused.append(_reason(UNREADABLE))
+    elif op in VARIETY_SWITCH_OPS and not _approved(state):
+        # WS27 Design 8: a base or written-in change marks bare texts outdated, which is a change to the
+        # project's own records, so it needs Allow Changes like a save (the view's "approved" says so).
+        refused.append(_reason(NOT_APPROVED))
     else:
         found = _detected(state.folder)
         before = _working(state, found)
@@ -820,6 +1260,10 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
                     write_json_atomic(held, data)
                     state.held = data
                 applied = True
+                # Without a settings file of its own the project runs on this copy, so the change is in
+                # force now: its outdate_variety rows are written in the same step (Design 6, 6b).
+                if op in VARIETY_SWITCH_OPS and state.saved is None:
+                    outdated = outdate_variety_rows(state.folder, state.name, before, data)
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
     doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": shown if shown is not None else value,
@@ -829,6 +1273,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
     # Only a list op reports counts (added, already there, skipped); other documents are unchanged.
     if counts is not None:
         doc["counts"] = counts
+    # Only a variety switch that took effect now reports how many bare texts it marked outdated.
+    if outdated is not None:
+        doc["outdated"] = outdated
     return doc, _common.FAILED if refused else _common.OK
 
 
@@ -874,6 +1321,13 @@ def _variant_lines(data: Mapping) -> list[str]:
             + [f"phrase: {x}" for x in view["protected_phrases"]])
 
 
+def _variety_lines(data: Mapping) -> list[str]:
+    """The ``varieties`` choices as ``lang.setting: value`` lines, for the save preview."""
+    blocks = data.get("varieties") if isinstance(data.get("varieties"), Mapping) else {}
+    return [f"{code}.{key}: {value}" for code, block in sorted(blocks.items()) if isinstance(block, Mapping)
+            for key, value in sorted(block.items())]
+
+
 # Plan step 8: the save preview lists the new project choices too, each as plain lines.
 _CHOICE_DIFFS = (
     ("language_names", lambda d: [f"{k}: {v}" for k, v in (d.get("language_names") or {}).items()]),
@@ -882,6 +1336,10 @@ _CHOICE_DIFFS = (
     ("parity_exceptions", lambda d: [i.get("key", "") for i in d.get("parity_exceptions", [])]),
     ("identical_allowed", lambda d: [i.get("key", "") for i in d.get("identical_allowed", [])]),
     ("glossary", lambda d: [r.get("term", "") for r in _glossary_view(d)]),
+    # WS27 task 11: the regional variety choices, one line per setting.
+    ("varieties", lambda d: _variety_lines(d)),
+    ("variety_fallback", lambda d: [f"{r.get('name')}: {r['variety_fallback']}" for r in d.get("resources", [])
+                                    if r.get("variety_fallback")]),
 )
 
 
@@ -911,6 +1369,7 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
     refused: list[dict] = []
     diff: list[dict] = []
     written = None
+    outdated = 0
     if state.unreadable:
         refused.append(_reason(UNREADABLE))
     else:
@@ -935,10 +1394,18 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
                 else:
                     write_json_atomic(target, after)
                     written = relative
+                    # WS27: a base or written-in change takes effect with this write, so its
+                    # outdate_variety rows are written in the same step (Design 6, 6b). Without a
+                    # file before, the copy was already in force and its change wrote them.
+                    outdated = outdate_variety_rows(state.folder, state.name,
+                                                    state.saved if state.saved is not None else after, after)
         # Saved (or already equal): the copy has nothing the file lacks.
         if apply and not refused and state.held is not None and state.entry is not None:
             paths.hub_config_file(state.hub, state.entry.name).unlink(missing_ok=True)
     doc = {"schema": SAVE_SCHEMA, "diff": diff, "written": written, "refused": refused}
+    # Additive (WS27): only a save that marked bare texts outdated says how many.
+    if outdated:
+        doc["outdated"] = outdated
     # A preview succeeds even when applying would be refused (contract).
     return doc, _common.FAILED if apply and refused else _common.OK
 
@@ -990,6 +1457,11 @@ def run(args) -> int:
                 shown = value
                 # UTF-8 with or without a BOM, whatever the console's code page is.
                 value = f"{action}:" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+            # WS27: the variety list ops take LANG=- the same way (LANG=LIST otherwise).
+            lang, eq, listed = value.partition("=")
+            if args.op.endswith("-many") and args.op in _VARIETY_LISTS and eq and listed == STDIN_LIST:
+                shown = value
+                value = f"{lang}=" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
             doc, code = _change(state, args.op, value, shown)
         elif args.action == "manifest-text":
             doc, code = _manifest_text(state, args.apply, args.expect)

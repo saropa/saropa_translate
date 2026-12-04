@@ -9,7 +9,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { languagePlans, runTranslateFacts, TranslateFacts } from "../../src/checks/kinds/flutter";
+import { FIX_LIST_MAX, languagePlans, runTranslateFacts, TranslateFacts, VarietyTagFacts, varietyPreviewFacts } from "../../src/checks/kinds/flutter";
 import { Scheduler } from "../../src/checks/scheduler";
 import { CheckContext, CheckDefinition, CheckKind, CliResult, EnginesStatus, PrereqData, ProjectCheck } from "../../src/checks/types";
 import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
@@ -301,6 +301,26 @@ describe("translate check kind", () => {
     assert.equal(data.regional!.writes, 1);
     assert.equal(calls.length, 2);
     assert.equal(data.manifest, null);
+  });
+
+  // WS27 task 13: the Regional differences part is read only when the project has regional versions, with
+  // the cached page size, and its failure keeps its own line beside the other parts.
+  it("reads variety_preview only for a project with regional versions; its failure stays apart", async () => {
+    const fs = await import("node:fs");
+    const dryDoc = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "test", "fixtures", "screens", "variants-dry.ok.json"), "utf8"));
+    const calls: string[][] = [];
+    const data = await runTranslateFacts(context({ run: { json: dry([["de", "missing", 1]]) }, variants: { json: dryDoc },
+      variety_preview: { code: 2, stderr: "settings broken" } }, false, calls), () => null);
+    assert.deepEqual(calls.find((c) => c[0] === "variety_preview"), ["variety_preview", FOLDER, "--json", "--limit", "20"]);
+    assert.equal(data.varietyPreview, null);
+    assert.equal(data.varietyPreviewError, "settings broken");
+    assert.ok(data.regional!.varieties);
+    assert.ok(data.languages);
+    // English only: the command is not run at all.
+    const plain: string[][] = [];
+    await runTranslateFacts(context({ run: { json: dry([["de", "missing", 1]]) },
+      variants: { json: { schema: "variants-dry.v1", locales: ["en-GB"], writes: 0, would_create: [], changes: [], errors: [] } } }, false, plain), () => null);
+    assert.ok(!plain.some((c) => c[0] === "variety_preview"));
   });
 });
 
@@ -909,5 +929,204 @@ describe("translate tab: a language handed over from Problems", () => {
     await r.op("tick", { locale: "de", on: true });
     assert.equal(r.state().focus, null);
     assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale).sort(), ["de", "ja"]);
+  });
+});
+
+/** One region tag of variants-dry.v1 `varieties.locales` with every count zero unless given. */
+function tagFacts(over: Partial<VarietyTagFacts> & { locale: string; language: string }): VarietyTagFacts {
+  return { base: "pt-BR", adapt: false, writes: 0, copies: 0, removals: 0, revalidations: 0, outdate_base: 0, same_as_base: 0,
+    waiting_for_base: {}, outdated: 0, outdated_adapted: 0, outdated_human: 0, adapt_candidates: 0, engine_values: 0,
+    unknown_origin: 0, stale: 0, ...over };
+}
+
+/**
+ * WS27 tasks 12 and 13: the regional versions of other languages on the Translate tab. Portuguese with
+ * pt-PT made from pt-BR, Chinese with zh-TW post-edited; the preview has one row of pt-PT and 25 in all.
+ */
+function withVarieties(tag: Partial<VarietyTagFacts> = {}, adapt = false): TranslateFacts {
+  return facts([["de", "missing", 1], ["pt", "missing", 2]], {
+    regional: { locales: ["en-GB"], writes: 1, create: [], changes: [], errors: 0, varieties: {
+      tags: [tagFacts({ locale: "pt-PT", language: "pt", adapt, writes: 3, ...tag })],
+      scripts: [{ locale: "zh-TW", post_edits: 2, revalidations: 0, rules_changed: 1 }],
+      languages: { pt: { base: "pt-BR", adapt, written_in: { value: "pt-BR", result: "match" } },
+        zh: { base: "zh-CN", adapt: false, written_in: { value: "zh-CN", result: "match" } } },
+      create: ["pt-PT"], errors: 0 } },
+    varietyPreview: { tags: [{ locale: "pt-PT", base: "pt-BR", kind: "region", adaptNotPreviewed: adapt, total: 25,
+      rows: [{ key: "bus", english: "Bus", base_text: "ônibus", current: null, result: "autocarro", action: "write", made_by_now: null,
+        refusal: null, diff: [{ text: "ônibus", change: "removed" }, { text: "autocarro", change: "added" }] }] }],
+    fixLists: { variety_unknown: [{ resource: "app", key: "old", locale: "pt" }], rules_changed: [{ resource: "app", key: "k2", locale: "zh-TW" }] },
+    fixTotals: { variety_unknown: { pt: 1 }, rules_changed: { zh: 1 } } },
+  });
+}
+
+describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
+  it("Create Regional Varieties writes English and the regional versions; ticks narrow it with --locale", async () => {
+    const r = await rig({ facts: () => withVarieties() });
+    const regional = r.state().regional!;
+    // English, the region version and the script variety with post-edits waiting.
+    assert.deepEqual(regional.locales, ["en-GB", "pt-PT", "zh-TW"]);
+    assert.equal(regional.writes, 1 + 3 + 2);
+    assert.deepEqual(regional.create, ["pt-PT"]);
+    assert.equal(regional.otherLanguages, true);
+    // The region version is made by rules, so it is not a row of the translation list; zh-TW is not listed here.
+    assert.ok(!r.state().languages.some((l) => l.locale === "pt-PT"));
+    await r.op("regional");
+    assert.equal(r.state().confirm!.action, "Create Regional Varieties");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    const narrow = await rig({ facts: () => withVarieties() });
+    await narrow.op("regionalTick", { locale: "en-GB", on: false });
+    await narrow.op("regional");
+    await narrow.confirm();
+    assert.deepEqual(narrow.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--locale", "zh-TW"]);
+    assert.equal((narrow.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+  });
+
+  it("each warning carries its own fix; texts waiting for their base are shown per cause", async () => {
+    const r = await rig({ facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4, variety_unknown: 1, base_protected_old: 2 },
+      outdated_adapted: 5, outdated_human: 6, stale: 7, engine_values: 8, unknown_origin: 9, same_as_base: 10 }) });
+    const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
+    const fixesOf = (notes: { id: string; fixes: { fix: string }[] }[]) => Object.fromEntries(notes.map((n) => [n.id, n.fixes.map((f) => f.fix)]));
+    assert.deepEqual(fixesOf(pt.notes), { base_not_translated: ["translateLanguage"], base_redo: ["translateAgain"], base_protected_old: ["review"] });
+    const tag = pt.tags.find((t) => t.tag === "pt-PT")!;
+    assert.deepEqual(fixesOf(tag.notes), { outdated_adapted: ["remake"], outdated_human: ["review"], stale: [], engine_values: ["keepEngine"],
+      unknown_origin: ["replaceRules"], same_as_base: [] });
+    // Same as base is neutral information; every other note here is a warning with its fix or sentence.
+    assert.equal(tag.notes.find((n) => n.id === "same_as_base")!.level, "neutral");
+    // Chinese: the changed vocabulary rule of zh-TW has Translate Again.
+    assert.deepEqual(fixesOf(r.state().varieties!.languages.find((l) => l.locale === "zh")!.notes), { rules_changed: ["translateAgain"] });
+  });
+
+  it("Remake with Rules and Replace With Rules ask first and run variants for one version, without the go-ahead", async () => {
+    const r = await rig({ facts: () => withVarieties({ outdated_adapted: 2, unknown_origin: 3 }) });
+    await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
+    assert.match(r.state().confirm!.text, /every model-adapted text[^]*2 are outdated/);
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--remake-adapted"]);
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    await r.op("varietyFix", { fix: "replaceRules", locale: "pt", tag: "pt-PT" });
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--adopt-unknown"]);
+    // A fix the card did not offer for that version runs nothing.
+    const calls = r.spawn.calls.length;
+    r.spawn.last.child.close(0);
+    await flush(60);
+    await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-XX" });
+    assert.equal(r.spawn.calls.length, calls);
+  });
+
+  it("Adapt with the Model is offered only with adapt on, and only its confirm click carries the go-ahead", async () => {
+    const off = await rig({ facts: () => withVarieties() });
+    assert.equal(off.state().varieties!.adapt, null);
+    const r = await rig({ facts: () => withVarieties({ outdated_adapted: 1, adapt_candidates: 4 }, true) });
+    assert.deepEqual(r.state().varieties!.adapt, { locales: ["pt"], candidates: 5 });
+    // With adapt on, outdated adapted texts are made again by the model.
+    assert.deepEqual(r.state().varieties!.languages.find((l) => l.locale === "pt")!.tags[0].notes.map((n) => n.fixes.map((f) => f.fix)), [["adapt"]]);
+    await r.op("adapt");
+    assert.equal(r.spawn.calls.length, 0);
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--adapt", "--language", "pt"]);
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+  });
+
+  it("Translate Again runs redo of the named texts from a temporary list, with the go-ahead of its click", async () => {
+    const r = await rig({ facts: () => withVarieties({ waiting_for_base: { variety_unknown: 1 } }) });
+    await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
+    assert.equal(r.state().confirm!.action, "Translate Again");
+    await r.confirm();
+    const args = r.spawn.last.args.slice(1);
+    assert.deepEqual(args.slice(0, 3), ["redo", "run", "proj"]);
+    // redo run requires --engine (review fix): every engine is named, then the temporary list.
+    assert.ok(args.includes("--engine") && args.includes("--select"));
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+    r.spawn.last.child.close(0);
+    await flush(60);
+  });
+
+  it("Translate Again takes one language's share and says how many stay for the next run", async () => {
+    const many = Array.from({ length: FIX_LIST_MAX + 3 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
+    const base = withVarieties({ waiting_for_base: { base_old_variety: FIX_LIST_MAX + 3 } });
+    const r = await rig({ facts: () => ({ ...base, varietyPreview: { ...base.varietyPreview!, fixLists: { base_old_variety: many },
+      fixTotals: { base_old_variety: { pt: FIX_LIST_MAX + 3 } } } }) });
+    await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
+    const confirm = r.state().confirm!;
+    // The bar names this run's share, the total and the rest the note keeps with its button.
+    assert.match(confirm.text, /Translate 500 of 503 texts of .* again\? The other 3 stay listed for the next Translate Again\./);
+    assert.match(confirm.action, /Translate Again/);
+  });
+
+  it("while changes are not allowed, a fix that writes is not offered and the note says where to allow", async () => {
+    const r = await rig({ review: () => reviewOf(false), facts: () => withVarieties({ outdated_adapted: 2, outdated_human: 1 }) });
+    const notes = r.state().varieties!.languages.find((l) => l.locale === "pt")!.tags[0].notes;
+    const remake = notes.find((n) => n.id === "outdated_adapted")!;
+    assert.deepEqual([remake.fixes, remake.allowFirst], [[], true]);
+    // Review opens another screen and writes nothing, so it stays.
+    assert.deepEqual(notes.find((n) => n.id === "outdated_human")!.fixes.map((f) => f.fix), ["review"]);
+    await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
+    assert.ok(!r.state().confirm);
+  });
+
+  it("a read-only project shows every note as neutral information with no button", async () => {
+    const r = await rig({ review: () => reviewOf(false, "D:/elsewhere/reports"), facts: () => withVarieties({ outdated_adapted: 2,
+      waiting_for_base: { base_not_translated: 1 } }) });
+    assert.equal(r.state().approval, "read_only");
+    const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
+    for (const n of [...pt.notes, ...pt.tags[0].notes]) {
+      assert.deepEqual([n.level, n.fixes, n.allowFirst], ["neutral", [], false], n.id);
+    }
+  });
+
+  it("Regional differences fills itself from the check; Show more reads the next rows read-only", async () => {
+    const r = await rig({ facts: () => withVarieties() });
+    const preview = r.state().varieties!.preview!;
+    assert.equal(preview.status, "ready");
+    assert.equal(preview.picked, "pt-PT");
+    assert.deepEqual(preview.tags[0].rows.map((x) => [x.key, x.base, x.result]), [["bus", "ônibus", "autocarro"]]);
+    assert.equal(preview.tags[0].more, true);
+    await r.op("varietyMore", { tag: "pt-PT" });
+    const call = r.spawn.last;
+    assert.deepEqual(call.args.slice(1), ["variety_preview", "proj", "--json", "--locale", "pt-PT", "--limit", "20", "--offset", "1"]);
+    assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+    call.child.out(JSON.stringify({ schema: "variety-preview.v1", locales: [{ locale: "pt-PT", base: "pt-BR", kind: "region", total_rows: 25,
+      rows: [{ key: "train", english: "Train", base_text: "trem", current: "trem", result: "comboio", action: "write", made_by_now: "local_model",
+        refusal: null, diff: null }] }] })).close(0);
+    await flush(60);
+    const rows = r.state().varieties!.preview!.tags[0].rows;
+    assert.deepEqual(rows.map((x) => x.key), ["bus", "train"]);
+    assert.equal(rows[1].madeBy, "local_model");
+  });
+
+  it("a failed preview keeps its own line and log; the other parts still show", async () => {
+    const r = await rig({ facts: () => ({ ...withVarieties(), varietyPreview: null, varietyPreviewError: "boom" }) });
+    assert.equal(r.state().varieties!.preview!.status, "failed");
+    assert.ok(r.state().regional);
+    assert.ok(r.state().languages.length);
+  });
+});
+
+describe("variety-preview.v1 fixtures (WS27 task 13)", () => {
+  it("the check reads the ok fixture into rows and fix lists, and the empty one into nothing", async () => {
+    const fs = await import("node:fs");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "test", "fixtures", "screens", name), "utf8"));
+    const ok = varietyPreviewFacts(read("variety-preview.ok.json"));
+    assert.deepEqual(ok.tags.map((x) => [x.locale, x.kind, x.total, x.rows.length]), [["pt-PT", "region", 13, 3], ["zh-TW", "script", 2, 1]]);
+    assert.equal(ok.tags[0].rows[2].action, "remove");
+    assert.deepEqual(ok.fixLists.rules_changed, [{ resource: "app", key: "labelVideo", locale: "zh-TW" }]);
+    assert.deepEqual(ok.fixTotals, { rules_changed: { zh: 1 } });
+    assert.deepEqual(varietyPreviewFacts(read("variety-preview.empty.json")), { tags: [], fixLists: {}, fixTotals: {} });
+  });
+
+  it("caps each fix list per language, so a language listed late keeps its own texts", () => {
+    const many = Array.from({ length: FIX_LIST_MAX + 2 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
+    const facts = varietyPreviewFacts({ fix_lists: { base_old_variety: [...many, { resource: "app", key: "k0", locale: "es" }] },
+      fix_list_totals: { base_old_variety: { pt: FIX_LIST_MAX + 2, es: 1 } } });
+    const named = facts.fixLists.base_old_variety;
+    assert.equal(named.filter((x) => x.locale === "pt").length, FIX_LIST_MAX);
+    assert.deepEqual(named.filter((x) => x.locale === "es").map((x) => x.key), ["k0"]);
+    assert.deepEqual(facts.fixTotals.base_old_variety, { pt: FIX_LIST_MAX + 2, es: 1 });
   });
 });

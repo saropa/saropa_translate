@@ -6,6 +6,14 @@ Commands (``scripts/translate.py set ...``)::
     set <project> <key> <locale> "<value>" --accept-finding <finding-id> --reason "<text>"
     set <project> <key> <locale> --remove --reason "<text>"
     set <project> <key> <locale> --unaccept-finding <finding-id> [--reason "<text>"]
+    set <project> <key> <locale> "<current value>" --keep-as-is [--reason "<text>"]
+
+``--keep-as-is`` (WS27 task 12, Review's Keep As Is, Design 9 and 5): the
+owner confirms the text the file holds now, unchanged. ``commit_value``
+re-judges it (``revalidate``): an outdated or failed text returns to
+translated with the current English and base stamps, no bytes are written,
+and the text is protected like any owner value. The value given must equal
+the file's text, so a text changed since the screen showed it is refused.
 
 ``<project>`` is a registered project name or a folder holding
 ``.saropa-translate/`` (WS07 ``resolve_project``). A damaged manual value is
@@ -70,6 +78,7 @@ def configure(parser) -> None:
     parser.add_argument("--unaccept-finding", dest="unaccept_finding", metavar="ID", default=None,
                         help=t("write.set.opt.unaccept_finding"))
     parser.add_argument("--reason", default=None, help=t("write.set.opt.reason"))
+    parser.add_argument("--keep-as-is", dest="keep_as_is", action="store_true", help=t("write.set.opt.keep_as_is"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
 
@@ -186,6 +195,10 @@ def run(args) -> int:
         if args.value is not None or args.remove or args.accept_finding:
             _common.err(t("write.set.unaccept_alone"))
             return EXIT_USAGE
+    # Keep As Is confirms the current text: it needs that text and takes no other write option.
+    elif args.keep_as_is and (args.value is None or args.remove or args.accept_finding):
+        _common.err(t("write.set.keep_alone"))
+        return EXIT_USAGE
     # A value and --remove contradict each other; one of them is required.
     elif (args.value is None) == (not args.remove):
         _common.err(t("write.set.value_and_remove"))
@@ -232,10 +245,21 @@ def run(args) -> int:
         _say(t("write.set.read_only", project=project.name))
         return EXIT_REFUSED
     accept = (args.accept_finding, args.reason) if args.accept_finding else None
+    # Keep As Is is about the text the screen showed: a text changed since then was never looked at.
+    if args.keep_as_is:
+        try:
+            current = _current_value(project, ref, args.key)
+        except (OSError, ValueError, RuntimeError) as exc:
+            _common.err(t("write.config.error", error=str(exc)))
+            return EXIT_USAGE
+        if current != args.value:
+            _say(t("write.set.keep_changed", string=args.key, locale=args.locale))
+            return EXIT_REFUSED
     run_id = new_run_id()
     try:
         result = commit_value(project, ref, args.key, args.locale, None if args.remove else args.value,
-                              owner_provenance(), run_id=run_id, accept_finding=accept, reason=args.reason)
+                              owner_provenance(), run_id=run_id, accept_finding=accept, reason=args.reason,
+                              revalidate=args.keep_as_is)
     except RefusedWrite as exc:
         _say(t("write.set.refused", reason=str(exc)))
         for f in exc.findings:
@@ -255,7 +279,10 @@ def run(args) -> int:
         return EXIT_REFUSED
     if accept:
         _say(t("write.set.accepted", finding=args.accept_finding, string=args.key, locale=args.locale))
-    if not result.changed:
+    if args.keep_as_is:
+        # No bytes change by design; the level line says whether the text is current again.
+        _say(t("write.set.kept", string=args.key, locale=args.locale, level=result.level_to))
+    elif not result.changed:
         # An override on the current value changes no bytes; say so only without one.
         if not accept:
             _say(t("write.set.unchanged", string=args.key, locale=args.locale))

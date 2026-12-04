@@ -149,7 +149,11 @@ class JobRunner:
         backend = self.backend_factory(job, settings, **self._gate_options(job))
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
-        state = _JobState(project, settings, {(i.locale, i.key): i for i in plan.items}, backend, engine)
+        work = {(i.locale, i.key): i for i in plan.items}
+        # Fix (owner-approved hardening): the daemon recorded each park's model digest but never released a held
+        # text, so a job reported it "not planned" even after the model was updated under the same tag.
+        work.update({(i.locale, i.key): i for i in _released(plan, backend)})
+        state = _JobState(project, settings, work, backend, engine)
         self._jobs[job_id] = state
         return state
 
@@ -231,7 +235,11 @@ class JobRunner:
         ParkingLot.for_project(state.project.root).park(
             StringId(work.ref.path, work.key, work.locale), work.request.english, result.reason or "parked",
             result.findings, attempts=result.attempts, model=sent.request.model,
-            prompt_version=result.meta.get("prompt_version", ""), run_id=job["job_id"])
+            prompt_version=result.meta.get("prompt_version", ""), run_id=job["job_id"],
+            # The digest the ladder already read for provenance, so a held text knows which build parked it.
+            model_digest=result.meta.get("model_digest"),
+            # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
+            answer=result.meta.get("answer"))
         return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}")
 
     def commit(self, job: Mapping, locale: str, values: Mapping[str, str]) -> dict[str, str]:
@@ -282,6 +290,30 @@ class JobRunner:
         problem = progress.record_audit(self.hub_root, project.root, project.name, progress.RUN)
         if problem:
             _log.warning("progress history not recorded for job %s: %s", job_id, problem)
+
+
+def _released(plan: runner.RunPlan, backend) -> list[runner.WorkItem]:
+    """The held texts of *plan* whose model now has another digest than the one that parked them.
+
+    The job was queued by the owner (or an allowed agent) and its backend
+    already carries that go-ahead; reading a digest only reads the local
+    model list, loads nothing and starts no run. No room cap is needed: the
+    worker walks the job's own item list (held texts are already in it, from
+    the level rows) and applies ``limits.max_strings`` to it. An unknown
+    digest on either side keeps the hold (``runner.held_reason``).
+    """
+    out: list[runner.WorkItem] = []
+    for model in sorted({work.request.model for work, _digest in plan.held_work}):
+        out += runner.release_held(plan, model, model, _known_digest(backend, model))
+    return out
+
+
+def _known_digest(backend, model: str) -> str | None:
+    """The backend's digest for *model*, or None when it has none or cannot say (never raises)."""
+    try:
+        return _digest(backend, model) or None
+    except Exception:  # noqa: BLE001 - a server that does not answer reads as unknown: the text stays held
+        return None
 
 
 def _digest(backend, model: str) -> str | None:

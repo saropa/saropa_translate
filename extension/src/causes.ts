@@ -63,7 +63,14 @@ export interface ScreenFix {
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
-export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused"]);
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held"]);
+
+/**
+ * Notices that say something about a run that ended well and nothing about why a run failed. Fix (owner-approved
+ * hardening): a failed run with no cause of its own (a crash, a killed child) showed "texts were not sent again"
+ * as the reason it failed, because that notice was the last cause the tool had sent. A failure never picks these.
+ */
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held"]);
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -137,6 +144,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const engines = () => open("engines", t("Open Engines"));
   const settings = () => open("settings", t("Open Settings"));
   const review = () => open("review", t("Open Review"));
+  const problems = () => open("problems", t("Open Problems"));
   const openFile = (): Fix | undefined => (file ? { label: t("Open File"), file,
     ...(typeof f.line === "number" ? { line: f.line } : {}) } : undefined);
   const made = (line: string, fix: string, action?: Fix): CauseText => ({
@@ -275,6 +283,15 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Clear the reason given.")), review());
     case "all_held":
       return made(t("Every new text was held back by checks."), t("Review them under Run > Review."), review());
+    case "plural_number_held":
+      // Texts the tool no longer sends (hub runner.held_reason): the same request already wrote a fixed number
+      // into a plural form shown for other numbers too. Only a person, a new English or a new model changes that.
+      // Fix (review): one held text read "1 texts"; the sentence follows the count.
+      return made(f.count === 1
+        ? t("1 text was not sent again: the model put a fixed number in a plural form shown for other numbers too.")
+        : t("{count} texts were not sent again: the model put a fixed number in a plural form shown for other numbers too.", { count: typeof f.count === "number" ? f.count : 0 }),
+        // The Problems tab lists each held text with Edit and Translate Again, so the fix points there.
+        t("Each one is listed under Problems: edit it by hand, or translate it again."), problems());
     case "canceled":
       return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
     case "run_paused":

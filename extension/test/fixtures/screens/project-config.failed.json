@@ -30,7 +30,9 @@
     "parity_exceptions": [],
     "identical_allowed": [],
     "glossary": [],
-    "varieties": {}
+    "varieties": {},
+    "variety_settings": {},
+    "variety_fallback": []
   },
   "names": {},
   "available": [

@@ -20,6 +20,7 @@ from hub import adapters
 from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import ValidateContext, validate
+from hub.variants import varieties
 
 from . import kinds as K
 from . import oldchecks, store
@@ -93,7 +94,9 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
 
     Fields: ``texts`` (English texts), ``missing`` (``[key, english]`` of each
     text without a value), ``english_only`` (absent on purpose),
-    ``fallback`` (keys recorded as English left in place), ``identical``
+    ``fallback`` (keys recorded as English left in place), ``base_covered``
+    (WS27: texts an "only differences" region file leaves to its base, not
+    missing), ``identical``
     (equal to English and allowed), ``findings`` (validator results) and
     ``file_missing``, plus ``old_findings`` (what ``verify_locales`` and the
     garbage scan add to the validators, judged by *old*) and ``extra`` (keys
@@ -106,13 +109,19 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     memo = {} if memo is None else memo
     out: dict = {"texts": len(entries), "missing": [], "english_only": 0, "fallback": [], "identical": 0,
                  "findings": [], "file_missing": file_missing,
-                 "old_findings": [], "extra": []}
+                 "old_findings": [], "extra": [], "base_covered": 0}
+    # WS27 (Design 11): read once per file, since the answer is the same for every text in it.
+    covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
     for entry in entries:
         value = None if file_missing else entry.value
         if value is None:
             # Kept in English on purpose: not a gap (project-check.v1 release rule).
             if config.english_only_ok(resource.name, entry.key, ref.locale):
                 out["english_only"] += 1
+            elif covered_by_base:
+                # "Only differences": the app shows the base text, and a missing base is counted on
+                # the bare tag, so the region file has no gap here.
+                out["base_covered"] += 1
             else:
                 out["missing"].append([entry.key, entry.english])
             continue

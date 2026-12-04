@@ -540,6 +540,25 @@ class VarietyTests(unittest.TestCase):
         self.assertEqual(plan.waiting.get(generate.WAIT_BASE_OLD_VARIETY), 2)
         self.assertEqual((Path(project.root) / wp.ref("pt-PT").path).read_bytes(), before)
 
+    def test_person_base_outdated_by_switch_goes_to_review(self):
+        """Base switched: a person's outdated bare text waits for Review (named), not Translate, and is kept."""
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir já", wp.owner(), run_id="own")
+        commit_value(self.project, wp.ref("pt"), "a", "pt", PT["text"] + ".", wp.engine(), run_id="own")
+        end_run("own")
+        project = _configure(self.project, base="pt-PT")
+        store = LevelStore.for_project(project.root)
+        # The rows projconf writes on a base switch (outdate_variety), for both bare texts.
+        for key, text in (("a", PT["text"] + "."), ("b", "Abrir já")):
+            store.transition(self.sid(key, "pt"), "outdate_variety", "owner", "projconf", reason="switch",
+                             value_before=text, value_after=text, initial="translated",
+                             variety_before="pt-BR", variety_after="pt-PT")
+        plan, _ = self.run_once(project)
+        # The machine text still goes to Translate; only the person's text goes to Review.
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_PROTECTED_OLD), 1)
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_NOT_TRANSLATED), 3)
+        self.assertEqual(plan.fix_keys.get(generate.WAIT_BASE_PROTECTED_OLD), [(wp.ref("pt").path, "b", "pt")])
+        self.assertEqual(wp.locale_values(project, "pt")["b"], "Abrir já")
+
     def test_written_in_other_waits(self):
         """Unstamped bare values that read as European Portuguese wait until the user says."""
         raw = wp.make_project(self.tmp / "o", PT_ENGLISH, {"pt": {"a": PT["expected"], "b": "Abrir"}, "pt-PT": {}})
@@ -609,6 +628,30 @@ class VarietyTests(unittest.TestCase):
         """A resource with pt-PT and no pt keeps engine translation for it."""
         raw = wp.make_project(self.tmp / "r", PT_ENGLISH, {"pt-PT": {}})
         self.assertEqual(generate.plan_varieties(_configure(raw)).locales, ())
+
+    def test_coverage_counts_only_differences_as_covered(self):
+        """Task 11 (Design 11): a text missing from an only-differences region file is not missing there."""
+        from hub.adapters import get as get_adapter  # noqa: PLC0415
+        from hub.audit.run import audit_project  # noqa: PLC0415
+        from hub.health.catalogs import evaluate  # noqa: PLC0415
+
+        def counts(project):
+            """(pt-PT missing per the audit, pt missing, base_covered per the project check)."""
+            rows = {r["locale"]: r for r in audit_project(project.root, project.config)["locales"]}
+            res = project.config.resources[0]
+            adapter = get_adapter(res.adapter)
+            refs = adapter.discover(project.root, res.cfg)
+            source = next(r for r in refs if r.is_source)
+            region = next(r for r in refs if r.locale == "pt-PT")
+            judged = evaluate(project.config, res, region, adapter.read(project.root, region, source))
+            return rows["pt-PT"]["missing"], rows["pt"]["missing"], judged["base_covered"], len(judged["missing"])
+
+        # Full file (default): every text the region file lacks is missing.
+        self.assertEqual(counts(self.project), (4, 2, 0, 4))
+        # Only differences: none missing on pt-PT; the bare tag keeps its own two gaps.
+        self.assertEqual(counts(_configure(self.project, fallback="base")), (0, 2, 4, 0))
+        # Inactive (no explicit base): today's counts, whatever the fallback says.
+        self.assertEqual(counts(_configure(self.project, base=None, fallback="base")), (4, 2, 0, 4))
 
     def test_cli_writes_varieties(self):
         """``variants`` on an approved project derives pt-PT and reports the variety counts."""
