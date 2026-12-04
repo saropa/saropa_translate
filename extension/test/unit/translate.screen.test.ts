@@ -282,8 +282,9 @@ describe("translate screen states", () => {
     const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
     const l = show("ready", { regional: { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 } });
     assert.doesNotMatch(l.panel.textContent, /Overview tab/);
-    button(l.panel, "Open Overview").click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen" });
+    // UI plan 4.4c: the fix opens Setup > Languages, never a Check page.
+    button(l.panel, "Open Languages").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 });
 

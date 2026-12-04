@@ -16,7 +16,7 @@
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
-export const INVENTORY_TABS = ["engines", "settings", "overview", "problems", "issues", "reports",
+export const INVENTORY_TABS = ["engines", "languages", "settings", "overview", "problems", "issues", "reports",
   "translate", "review", "finish", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -254,20 +254,23 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("projconf.show", "overview"),
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
   // Translate sets the tone per language with it (settings UI plan 4.5, D8).
-  control("projconf.change", "overview", { also: ["problems", "review", "translate"] }),
-  control("projconf.save", "overview"),
+  // Setup > Languages adds and removes languages and saves the list with them (UI plan 4.3a).
+  control("projconf.change", "overview", { also: ["problems", "review", "translate", "languages"] }),
+  control("projconf.save", "overview", { also: ["languages"] }),
   // The Overview note card for literal package.json text: preview the %key% fix, then write it.
   control("projconf.manifest_text", "overview"),
   // The project's registry entry, where it is used (settings UI plan 4.5): E3 on Overview, E1 on Translate.
+  // Setup > Languages shows both read-only (owner ruling: set on the tool-wide Projects page).
   control("projects.set_locales", "overview"),
   control("projects.set_active", "translate"),
 
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
-  // Overview, Translate, Problems and Review show an Allow Changes button, so all are listed;
-  // the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "settings", { also: ["overview", "translate", "problems", "review", "reports"], dev: true }),
-  control("projects.revoke", "settings", { dev: true }),
+  // Setup > Languages holds the switch both ways (UI plan 4.3a); Settings keeps the developer list of every
+  // project. Overview, Translate, Problems, Review and Reports show an Allow Changes button where a write is
+  // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
+  control("projects.approve", "languages", { also: ["settings", "overview", "translate", "problems", "review", "reports"] }),
+  control("projects.revoke", "languages", { also: ["settings"] }),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),
@@ -333,7 +336,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("settings.show", "settings"),
   // Engines saves the settings beside the models with it too (settings UI plan 4.4); Translate saves the
   // project's online services and reuse choices with it (settings UI plan 4.5, C5-C7).
-  control("settings.set", "settings", { also: ["engines", "translate"] }),
+  // Setup > Languages saves the same project run choices as Translate (UI plan 4.3a).
+  control("settings.set", "settings", { also: ["engines", "translate", "languages"] }),
   auto("settings.history", "settings"),
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),

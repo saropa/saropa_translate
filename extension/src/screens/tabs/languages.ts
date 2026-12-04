@@ -1,0 +1,312 @@
+/*
+ * Setup > Languages (UI plan 4.3a, work item 6a): the one page for the project's own setup. It holds the
+ * project's language list, whether the tool may change the project's files, where the translation files
+ * are, the regional English choices and how the project is translated. Each part used to sit on Overview,
+ * Translate or Settings; the page gathers them so a new user sets the project up in one place, in the
+ * setup flow, before the first run.
+ *
+ * Nothing here is a second copy of an action. The page composes what the other tabs already do:
+ *   - the language list, the file choice, Save to Project and the approval switch are Overview's actions
+ *     (createOverview's handle and confirm), run with this tab's own context, so their memory, result
+ *     lines and one-click tokens are this tab's;
+ *   - the regional choices are Overview's project choices (handleOverviewSetting);
+ *   - "How this project is translated" is Translate's project choices (handleTranslateSetting);
+ *   - the Flutter text list's place is the shared store of manifestPlace.ts, which Translate's Update
+ *     Flutter Text List reads.
+ * Item 8 removes these parts from Translate and item 10 from Overview; until then both places work.
+ *
+ * No vscode import.
+ */
+import { ProjectConfig } from "../../checks/types";
+import { TAB_IDS } from "../protocol";
+import { StatusLevel } from "../status";
+import { ControlSpec, TabContext, TabController } from "../tab";
+import { OverviewState, controller as overview, overviewState, translatedShare } from "./overview";
+import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
+import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
+  translateSettingsView } from "./projectSettings";
+
+/** The tab id, used for its own anchors and by tests. */
+export const LANGUAGES_TAB = "languages";
+
+/**
+ * The catalog rows of the project's background runs: E1 (included or not) and E3 (its languages). Owner
+ * ruling: options that span projects are set only on the tool-wide Projects page, so this page shows them
+ * read-only and never sends a change for them (one project's screen never changes another's options).
+ */
+const BACKGROUND_ROWS: readonly string[] = ["E1", "E3"];
+
+/**
+ * The tool-wide Projects page (Setup, after Settings) where background runs are set. Its link is drawn
+ * only once that tab exists in this build; before, the line says where to set them instead of a dead link.
+ */
+const PROJECTS_TAB = "projects";
+const PROJECTS_PAGE = (TAB_IDS as readonly string[]).includes(PROJECTS_TAB);
+
+/** One row of the language list, as the screen draws it. */
+export interface LanguageListRow {
+  locale: string;
+  name: string;
+  /** The translated share, 0 to 100, rounded down so 99.6 never reads as done; null with nothing to count. */
+  complete: number | null;
+  /** "both": listed and on disk; "disk_only": a file the project's list leaves out; "list_only": listed, no file yet. */
+  listed: "both" | "disk_only" | "list_only";
+  /** True while an action on this row runs (a removal). */
+  busy: boolean;
+  /** The outcome of the row's last action, shown on the row. */
+  result: OverviewState["result"];
+}
+
+/** The text list's place: chosen by hand, or what the tool found (shown with "(found automatically)"). */
+export interface PlaceView {
+  chosen: ManifestPlace;
+  found: ManifestPlace;
+  /** True when this window can open VS Code's picker (the Change… buttons). */
+  canPick: boolean;
+  /** True for a Flutter project: only it has a text list, so the rows are drawn only then. */
+  flutter: boolean;
+}
+
+/** The whole state of the tab. */
+export interface LanguagesState {
+  /** Overview's view: first_check, unavailable, no_files, only_english, failed or result. */
+  view: OverviewState["view"];
+  checkedAt: string | null;
+  prereq: OverviewState["prereq"];
+  error: OverviewState["error"];
+  project: OverviewState["project"];
+  /** Texts still to translate over every language (the headline's Translate {n} Texts). */
+  missing: number;
+  languages: LanguageListRow[];
+  /** The add pick list, the file candidates, the left-out files and the Save to Project bar. */
+  config: OverviewState["config"];
+  /** Which part the open question belongs to ("lang:de", "save"). */
+  confirmFor: string | null;
+  /** The last result that belongs to no row, and where it is drawn ("list" or "files"). */
+  result: OverviewState["result"];
+  resultAt: "list" | "files";
+  saveResult: OverviewState["saveResult"];
+  approval: OverviewState["approval"];
+  approvalResult: OverviewState["approvalResult"];
+  approvalSwitch: OverviewState["approvalSwitch"];
+  busy: boolean;
+  /** Overview's project choices (the regional ones, and E3 shown under "How this project is translated"). */
+  projectSettings: OverviewState["projectSettings"];
+  /** Translate's project choices (tone, online services, reuse, background runs). */
+  runSettings: TranslateSettingsView | null;
+  place: PlaceView;
+  /**
+   * Background runs of this project, read-only (owner ruling: set on the tool-wide Projects page). null
+   * while the tool has not said; `languages` empty means every language.
+   */
+  background: { included: boolean; languages: string[]; projectsPage: boolean } | null;
+  /** The result of a text list place change (Change…, Find Them Automatically). */
+  placeNote: string;
+}
+
+/** Every control this tab offers, by inventory id (owner rule R34). */
+export const CONTROLS: ControlSpec[] = [
+  { fn: "projconf.change", label: "Add a Language", gate: "write" },
+  { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  { fn: "projects.approve", label: "Changes to this project's files: Allowed", gate: "write" },
+  { fn: "projects.revoke", label: "Changes to this project's files: Not allowed", gate: "write" },
+  // The project choices: regional English (the project's settings), tone, online services and reuse (the
+  // tool's per-project settings), background runs and their languages (the registry).
+  // Background runs (E1, E3) are shown read-only: they are set on the tool-wide Projects page (owner ruling).
+  { fn: "settings.set", label: "How this project is translated", gate: "write" },
+];
+
+/** Where the last no-row result is drawn: by the language list, or in the translation files part. */
+function resultAt(ctx: TabContext): "list" | "files" {
+  return ctx.memory.resultAt === "files" ? "files" : "list";
+}
+
+/** The project settings check's data, or null (the last good one beside a failure counts). */
+function configOf(ctx: TabContext): ProjectConfig | null {
+  const result = ctx.check<ProjectConfig>("projconf");
+  return result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+}
+
+/** The whole view model. Overview's state is built with this tab's context, so its results are this tab's. */
+export function languagesState(ctx: TabContext): LanguagesState {
+  const o = overviewState(ctx);
+  const config = configOf(ctx);
+  // Overview's rows carry the counts; the page needs only the name, the share and the list state.
+  const languages: LanguageListRow[] = o.languages.map((r) => ({ locale: r.locale, name: r.name,
+    complete: r.total > 0 ? Math.floor(translatedShare(r)) : null, listed: r.listed, busy: r.busy, result: r.result }));
+  // A project kind of "flutter" has the text list; an older check without the kind falls back to an ARB file found.
+  const found = foundManifestPlace(config);
+  const flutter = o.project?.kind === "flutter" || !!found.template;
+  const run = translateSettingsView(ctx);
+  const ps = o.projectSettings;
+  // Read off the two background rows before they are taken out of the editable choices below.
+  const background = run?.active ? { included: run.active.on,
+    languages: (ps?.runLocales?.items || []).filter((i) => i.on).map((i) => i.name), projectsPage: PROJECTS_PAGE } : null;
+  return {
+    view: o.view, checkedAt: o.checkedAt, prereq: o.prereq, error: o.error, project: o.project,
+    missing: o.languages.reduce((n, r) => n + r.missing, 0),
+    languages: [...languages].sort((a, b) => a.name.localeCompare(b.name)),
+    config: o.config, confirmFor: o.confirmFor, result: o.result, resultAt: resultAt(ctx), saveResult: o.saveResult,
+    approval: o.approval, approvalResult: o.approvalResult, approvalSwitch: o.approvalSwitch, busy: o.busy,
+    // The editable choices without E1 and E3, so no control for another page's option is drawn here.
+    projectSettings: ps ? { ...ps, runLocales: null } : null, runSettings: run ? { ...run, active: null } : null,
+    background,
+    place: { chosen: manifestPlace(ctx), found, canPick: !!ctx.pickFile, flutter },
+    placeNote: (ctx.memory.placeNote as string | undefined) || "",
+  };
+}
+
+/**
+ * The sidebar level: attention while the project has no language to translate into (the page's Add a
+ * Language clears it). Nothing else on the page is a warning the sidebar must carry.
+ */
+function level(ctx: TabContext): StatusLevel | null {
+  const o = overviewState(ctx);
+  return o.view === "only_english" ? "attention" : null;
+}
+
+export const controller: TabController = {
+  id: "languages",
+  section: "setup",
+  // The project check for the rows and their share; projconf for the list, the files and the save bar;
+  // settings for the catalog text and the project choices; prereq first, as on every tab.
+  checks: ["prereq", "project", "projconf", "settings"],
+  controls: CONTROLS,
+  state: (ctx) => languagesState(ctx),
+  // The sidebar shows numbers only for Translate, Review, Problems and Issues (UI plan 4.1).
+  count: () => null,
+  level,
+  /**
+   * The part that owns each control, so its run bar, failure and question open beside the clicked button.
+   * Overview's own targets ("lang:de", "save", "approval") are kept; the list and the files have their own.
+   */
+  anchor(op, args) {
+    const a = (args || {}) as { locale?: unknown; id?: unknown };
+    switch (op) {
+      case "removeLanguage":
+      case "addToList":
+        return typeof a.locale === "string" ? "lang:" + a.locale : null;
+      case "addLanguage":
+        return "list";
+      case "pickSource":
+      case "useSource":
+      case "addResource":
+      case "manifestFolder":
+      case "manifestTemplate":
+      case "manifestReset":
+        return "files";
+      case "save":
+        return "save";
+      case "approveProject":
+        return "approval";
+      case "projectSetting":
+        // Every Overview choice left on this page is a regional one (E3 is read-only here).
+        return "regional";
+      case "runSetting":
+        return "settings";
+      case "oneClick":
+        // `args` is the one-click key; the approval switch's key starts with "approval".
+        return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+      default:
+        return null;
+    }
+  },
+  async handle(op, args, ctx) {
+    const locale = (args as { locale?: unknown } | null)?.locale;
+    switch (op) {
+      case "addLanguage":
+        // Overview's add (the result target "general"), drawn by the language list.
+        ctx.memory.resultAt = "list";
+        await overview.handle("addLanguage", args, ctx);
+        return;
+      case "removeLanguage":
+        // Overview's row menu item asks first (inline, on the row) and removes only after the click.
+        await overview.handle("menu", { locale, item: "remove_language" }, ctx);
+        return;
+      case "addToList":
+        // A language file on disk that the list leaves out: Overview's "Add to Project Languages".
+        await overview.handle("menu", { locale, item: "add_to_list" }, ctx);
+        return;
+      case "pickSource":
+      case "useSource":
+      case "addResource":
+        // The file choice shares Overview's "general" result; it is drawn in the translation files part.
+        ctx.memory.resultAt = "files";
+        await overview.handle(op, args, ctx);
+        return;
+      case "projectSetting":
+      case "runSetting": {
+        const id = (args as { id?: unknown } | null)?.id;
+        // Owner ruling: background runs are set on the Projects page only. The screen draws no control for
+        // them, so an op naming one is not from this screen: nothing is saved, and the redraw ends the click.
+        if (typeof id === "string" && BACKGROUND_ROWS.includes(id)) {
+          ctx.refresh();
+          return;
+        }
+        if (op === "runSetting") {
+          // Translate's project choices, sent under their own op so they never reach Overview's handler.
+          await handleTranslateSetting(args, ctx);
+        } else {
+          await overview.handle(op, args, ctx);
+        }
+        return;
+      }
+      case "save":
+      case "approveProject":
+      case "dismiss":
+        await overview.handle(op, args, ctx);
+        return;
+      case "manifestFolder":
+      case "manifestTemplate": {
+        const chosen = await pickManifestPlace(ctx, op === "manifestFolder");
+        // A cancelled picker still ends in a visible line, so the click is never silent.
+        ctx.memory.placeNote = chosen ? ctx.t("Saved. Translate's Update Flutter Text List uses it.")
+          : ctx.t("Nothing chosen, so nothing changed.");
+        ctx.refresh();
+        return;
+      }
+      case "manifestReset":
+        resetManifestPlace(ctx);
+        ctx.memory.placeNote = ctx.t("The tool finds the folder and the English file itself again.");
+        ctx.refresh();
+        return;
+      case "openProjects":
+        // The background runs line's link: only when the Projects page exists (else no link is drawn).
+        if (PROJECTS_PAGE) {
+          ctx.open?.(PROJECTS_TAB as never);
+        }
+        ctx.refresh();
+        return;
+      case "openTranslate":
+        // The headline's Translate {n} Texts: the run itself starts on Translate, from its own question.
+        ctx.open?.("translate");
+        ctx.refresh();
+        return;
+      default:
+        // An unknown op is not from this tab's screen; the redraw ends any busy button.
+        ctx.refresh();
+    }
+  },
+  /** Overview's Run Again (a failed save or removal) asks again in its own part. */
+  repeat(request, ctx, blocked) {
+    return overview.repeat ? overview.repeat(request, ctx, blocked) : undefined;
+  },
+  async confirm(id, ctx) {
+    const data = ctx.confirmData() as { kind?: unknown } | null;
+    if (data && data.kind === "projectSetting") {
+      // Online services (C5): saved from this click only; the tool still checks the approval and the click.
+      forgetSettingConfirm(ctx);
+      if (ctx.clicked) {
+        await confirmTranslateSetting(data as ProjectSettingPending, ctx);
+      }
+      ctx.refresh();
+      return;
+    }
+    // Any other answer ends a project choice's question too, so its bar is not left open in its row.
+    forgetSettingConfirm(ctx);
+    // Everything else on the page is Overview's: the removal, Save to Project and the approval switch.
+    if (overview.confirm) {
+      await overview.confirm(id, ctx);
+    }
+  },
+};

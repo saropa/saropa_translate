@@ -1,0 +1,246 @@
+/*
+ * Setup > Languages (src/screens/tabs/languages.ts and dashboard/js/screens/tabs/languages.js, UI plan 4.3a):
+ * the state it builds from the check fixtures, the clicks it hands to Overview's and Translate's actions,
+ * the read-only background runs (owner ruling: set on the Projects page), the shared text list place, and
+ * what the screen draws. Every run goes to a fake ctx.run, so no process starts, no model runs and nothing
+ * is written (repo rules: test with fakes; never the owner go-ahead outside a confirm click).
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig } from "../../src/checks/types";
+import { GEAR_OPTIONS, SECTION_TABS, TabId } from "../../src/screens/protocol";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
+import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
+import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+const FOLDER = "D:\\src\\my_app";
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** One fixture file of contract C-D. */
+function fixture<T = unknown>(name: string): T {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8")) as T;
+}
+
+/** A passed check result made at a fixed time. */
+function passed<T>(kind: CheckKind, data: T): CheckResult<T> {
+  return { kind, at: "2026-11-29T14:03:11Z", ok: true, data, lastGood: null };
+}
+
+/** The usual results: prerequisite, the project check (eight languages) and the project settings. */
+function results(): Partial<Record<CheckKind, CheckResult>> {
+  return {
+    prereq: passed("prereq", PRE),
+    project: passed("project", fixture<ProjectCheck>("project-check.ok.json")),
+    projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.ok.json"), save_preview: null }),
+  };
+}
+
+/** What a fake context recorded. */
+interface Rec {
+  runs: Omit<RunRequest, "tab" | "click">[];
+  confirms: ConfirmRequest[];
+  opened: TabId[];
+  refreshes: number;
+}
+
+/** A kept store over a plain object, as VS Code's global state would hold it. */
+function keptStore(): KeptStore {
+  const all: Record<string, unknown> = {};
+  return { get: (key) => all[key], set: (key, value) => { if (value === undefined) { delete all[key]; } else { all[key] = value; } } };
+}
+
+/** A fake tab context over check results; runs succeed. */
+function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
+  memory?: Record<string, unknown>; rec?: Rec; clicked?: boolean; confirmData?: unknown; picked?: string | null; kept?: KeptStore;
+  tab?: TabId;
+} = {}): { ctx: TabContext; rec: Rec } {
+  const rec: Rec = opts.rec || { runs: [], confirms: [], opened: [], refreshes: 0 };
+  const ctx: TabContext = {
+    t, tab: opts.tab || "languages", project: { name: "my_app", folder: FOLDER }, dev: false, translation: true,
+    option: (key) => !!(GEAR_OPTIONS as Record<string, boolean>)[key],
+    check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T>) || null,
+    requestCheck: () => undefined,
+    run: async (request) => {
+      rec.runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: "L.log", summary: "Finished." } as RunOutcome;
+    },
+    askConfirm: (request) => { rec.confirms.push(request); return "c" + rec.confirms.length; },
+    confirmData: () => (opts.clicked ? opts.confirmData : null),
+    oneClick: (key) => "tok:" + key,
+    clicked: !!opts.clicked,
+    ref: (file) => "ref:" + file,
+    refresh: () => { rec.refreshes += 1; },
+    memory: opts.memory || {},
+    open: (tab) => { rec.opened.push(tab); },
+    focus: () => null,
+    pickFile: async () => (opts.picked === undefined ? null : opts.picked),
+    kept: opts.kept,
+  };
+  return { ctx, rec };
+}
+
+describe("languages controller", () => {
+  it("is second in Setup, after Engines and before Compare Models", () => {
+    assert.deepEqual(SECTION_TABS.setup.slice(0, 3), ["engines", "languages", "benchmark"]);
+  });
+
+  it("lists the languages by name with their share, the texts still to do and the text list place found", () => {
+    const s: LanguagesState = languagesState(fakeCtx(results()).ctx);
+    assert.equal(s.view, "result");
+    assert.equal(s.languages.length, 8);
+    assert.deepEqual(s.languages.map((r) => r.name), [...s.languages.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
+    // 6 of 1380 missing: 99.56% is shown as 99, never rounded up to look done.
+    assert.equal(s.languages[0].complete, 99);
+    assert.equal(s.missing, 48);
+    assert.deepEqual(s.place.found, { folder: "lib/l10n", template: "lib/l10n/app_en.arb" });
+    assert.deepEqual(s.place.chosen, { folder: null, template: null });
+    assert.equal(s.place.flutter, true);
+  });
+
+  it("adds a language from the tool's list through Overview's change, and refuses one it does not offer", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controller.handle("addLanguage", { locale: "ar" }, ctx);
+    assert.equal(rec.runs.length, 1);
+    assert.ok(rec.runs[0].args.includes("add-locale") && rec.runs[0].args.includes("ar"), rec.runs[0].args.join(" "));
+    await controller.handle("addLanguage", { locale: "xx-made-up" }, ctx);
+    assert.equal(rec.runs.length, 1, "nothing runs for a language the tool does not offer");
+  });
+
+  it("asks on the row before removing, and removes only on the confirm click", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(results(), { memory });
+    await controller.handle("removeLanguage", { locale: "de" }, ctx);
+    assert.equal(rec.runs.length, 0, "nothing is removed before the click");
+    assert.equal(rec.confirms.length, 1);
+    assert.match(rec.confirms[0].text, /Remove German/);
+    assert.equal(languagesState(ctx).confirmFor, "lang:de");
+    assert.equal(controller.anchor!("removeLanguage", { locale: "de" }, ctx), "lang:de");
+    const click = fakeCtx(results(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data }).ctx;
+    await controller.confirm!("c1", click);
+    assert.equal(rec.runs.length, 1);
+    assert.ok(rec.runs[0].args.includes("remove-locale") && rec.runs[0].args.includes("de"), rec.runs[0].args.join(" "));
+  });
+
+  it("shows background runs read-only: no E1 or E3 control, and an op naming them saves nothing", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    const s = languagesState(ctx);
+    assert.equal(s.runSettings?.active ?? null, null);
+    assert.equal(s.projectSettings?.runLocales ?? null, null);
+    for (const [op, id] of [["runSetting", "E1"], ["projectSetting", "E3"]]) {
+      const before = rec.refreshes;
+      await controller.handle(op, { id, on: true, locale: "de" }, ctx);
+      assert.equal(rec.runs.length, 0, op + " " + id);
+      assert.equal(rec.refreshes, before + 1, "the click still ends in a redraw");
+    }
+    // Owner ruling: one project's screen never changes the options the Projects page holds.
+    assert.ok(!controller.controls.some((c) => c.fn === "projects.set_active" || c.fn === "projects.set_locales"));
+  });
+
+  it("a text list place chosen here is the one Translate's Update Flutter Text List reads", async () => {
+    const kept = keptStore();
+    const { ctx } = fakeCtx(results(), { kept, picked: "D:\\src\\my_app\\lib\\i18n" });
+    await controller.handle("manifestFolder", null, ctx);
+    assert.equal(languagesState(ctx).place.chosen.folder, "D:\\src\\my_app\\lib\\i18n");
+    assert.match(languagesState(ctx).placeNote, /Saved/);
+    // Translate has its own tab memory, but the same kept store.
+    const translateCtx = fakeCtx(results(), { kept, tab: "translate" }).ctx;
+    assert.equal(manifestPlace(translateCtx).folder, "D:\\src\\my_app\\lib\\i18n");
+    await controller.handle("manifestReset", null, ctx);
+    assert.equal(manifestPlace(translateCtx).folder, null);
+  });
+
+  it("a cancelled picker changes nothing and says so", async () => {
+    const { ctx } = fakeCtx(results(), { kept: keptStore(), picked: null });
+    await controller.handle("manifestTemplate", null, ctx);
+    assert.deepEqual(languagesState(ctx).place.chosen, { folder: null, template: null });
+    assert.match(languagesState(ctx).placeNote, /Nothing chosen/);
+  });
+
+  it("Translate {n} Texts opens Translate and starts nothing", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controller.handle("openTranslate", null, ctx);
+    assert.deepEqual(rec.opened, ["translate"]);
+    assert.equal(rec.runs.length, 0);
+  });
+});
+
+/** Draw the Languages screen for a state in a fake window. */
+function screen(state: unknown) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const root = doc.createElement("div");
+  root.setAttribute("id", "screen");
+  doc.body.appendChild(root);
+  const posted: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
+    setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  win.advance(0);
+  const strings = Object.assign({}, ...["kit", "languages", "overview", "translate"].map((a) =>
+    JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
+  const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
+  send({ type: "init", section: "setup", active: "languages", strings, features: {}, dev: false, folds: {},
+    tabs: [{ id: "engines", label: "Engines", count: null }, { id: "languages", label: "Languages", count: null }],
+    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  send({ type: "tab", tab: "languages", version: 1, state });
+  const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
+  const primaries = (): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.classList.contains("btn-primary"));
+  // The host's warnings (a failed update, two primaries) land in the fake window's console.
+  return { root, posted, buttons, primaries, errors: win.warnings };
+}
+
+describe("languages screen", () => {
+  const stateFor = (over: Partial<LanguagesState> = {}) => ({ ...languagesState(fakeCtx(results()).ctx), ...over, confirm: null });
+
+  it("draws the headline, the rows and the found text list place, with Translate as the one primary", () => {
+    const s = screen(stateFor());
+    assert.deepEqual(s.errors, []);
+    const text = s.root.textContent;
+    assert.ok(text.includes("my_app: translated into 8 languages"), text.slice(0, 200));
+    assert.ok(text.includes("German") && text.includes("99% translated"));
+    assert.ok(text.includes("lib/l10n") && text.includes("(found automatically)"));
+    assert.ok(text.includes("Every change keeps a backup."));
+    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Translate 48 Texts"]);
+    s.primaries()[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "openTranslate", args: null });
+  });
+
+  it("the row's remove button sends removeLanguage; the switch sends its one-click token", () => {
+    const s = screen(stateFor({ approvalSwitch: { allowed: true, token: "tok:approval" } }));
+    const remove = s.root.findAll((e) => e.tagName === "button" && e.getAttribute("aria-label") === "Remove German")[0];
+    remove.click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "removeLanguage", args: { locale: "de" } });
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Changes to this project's files")[0];
+    assert.equal(sw.getAttribute("aria-checked"), "true");
+    assert.ok(s.root.textContent.includes("Allowed"));
+    sw.click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:approval" });
+  });
+
+  it("with no language yet, Add is the one primary and the list says what to do", () => {
+    const s = screen(stateFor({ languages: [], missing: 0 }));
+    assert.ok(s.root.textContent.includes("No language is chosen yet."));
+    assert.equal(s.primaries().length, 1);
+    assert.match(s.primaries()[0].textContent, /^Add /);
+  });
+
+  it("background runs are a read-only line: no switch, and no link until the Projects page exists", () => {
+    const s = screen(stateFor({ background: { included: true, languages: [], projectsPage: false }, runSettings: null }));
+    assert.ok(s.root.textContent.includes("Background runs: included, every language."));
+    assert.ok(s.root.textContent.includes("Set on the tool-wide Projects page."));
+    assert.equal(s.buttons("Open Projects").length, 0);
+    const linked = screen(stateFor({ background: { included: false, languages: [], projectsPage: true }, runSettings: null }));
+    linked.buttons("Open Projects")[0].click();
+    assert.deepEqual(linked.posted[linked.posted.length - 1], { type: "op", tab: "languages", op: "openProjects", args: null });
+  });
+});
