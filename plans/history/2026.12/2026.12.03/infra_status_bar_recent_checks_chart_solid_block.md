@@ -1,6 +1,6 @@
 # BUG: Status bar "Recent checks" chart renders as a solid white block
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -113,19 +113,34 @@ not its drawing.
 
 ## Changes Made
 
-None.
+Root cause confirmed in the code as reported: zero-based scaling over eight levels, no separator,
+no skip for a flat series.
+
+In `extension/src/statusBar.ts`:
+
+- `sparkline` returns "" for fewer than two counts or all-equal counts; `chartLine` then leaves
+  the line out.
+- Unequal counts: the highest is the tallest bar; others drop by their distance below it, over a
+  range of max(highest - lowest, 10% of highest); any lower count drops at least one step.
+- Full and half block removed from the bars; thin space (U+2009) between bars.
+- `barItem` tooltips (style guide 7.11): tool needed, setup needed, and a waiting or failed helper
+  now say what the click does.
+
+Also: two new strings in `extension/l10n/bundle.l10n.json` (generated), two CHANGELOG bullets.
 
 ---
 
 ## Tests Added
 
-None.
+`extension/test/unit/statusBar.test.ts`: flat series draws nothing, near-maximum and tiny changes,
+flat-history tooltip, every warning tooltip names its click. These are TypeScript tests; the Python
+isolation import does not apply.
 
 ---
 
 ## Commits
 
-None.
+- `aa8347b2` fix: status bar recent-checks chart no longer draws as a solid block
 
 ---
 
@@ -135,3 +150,34 @@ None.
 - Python version: not involved (TypeScript extension code)
 - Ollama version / model tag (if relevant): not involved
 - Consumer project and target path (if relevant): unverified
+
+---
+
+## Finish Report (2026-12-03)
+
+Tests run (after `npx tsc -p .` in `extension/`): `out/test/unit/statusBar.test.js`,
+`out/test/unit/contract.test.js`, `out/test/unit/style.guards.test.js`: 65 passed, 0 failed.
+
+Rendering: sample tooltip lines screenshotted in headless Edge (Segoe UI 13 px, dark background);
+bars are separate and differences are visible. Rendering inside the VS Code tooltip: unverified.
+
+Status bar warnings and their fix text:
+
+| Warning | Fix shown in the tooltip |
+|---|---|
+| tool needed | Click to set the translation tool location. |
+| setup needed | Click to open Overview. (new) |
+| check failed | Click to open Overview. |
+| problem counts | Click to open Overview. |
+| helper waiting or error | Click to open the status menu, then Open dashboard. (new) |
+| helper paused | Resume it from the status menu. |
+
+The two new strings have no French entry and show in English.
+
+Device check:
+
+1. Install the new build and reload the window.
+2. Hover the Saropa status bar icon after a check. With equal recent counts there is no
+   "Recent checks" line.
+3. After the problem count changes and a new check runs, the line shows separate bars of
+   different heights, with no solid white box.
