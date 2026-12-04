@@ -147,6 +147,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
 - A translation with a stray `**` is now refused as broken also when the English has bold of its own (`**Bold** text` answered `**Fetter** Text **`).
 - A brand name the English writes joined and the translation writes spaced (`DuckDuckGo`, `Duck Duck Go`) is no longer flagged as a doubled word.
+- Review keeps the keyboard focus: a step's Show link keeps it when the headline is redrawn, a closed question gives it back to the button that asked, and opening the page a second time no longer draws two blue buttons.
 
 ### Updated
 
@@ -249,6 +250,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
 - Packaging the install file works again: the after-translation presets no longer carry one PC's paths, which the package leak check refuses.
 - Backup folder names refuse a trailing line break, and the project view lists only real, non-empty file-name spellings.
+- The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
 
 ---
 
