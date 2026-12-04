@@ -51,6 +51,8 @@ class Snapshot:
             (name -> bytes), the daemon's own and Ollama's excluded; empty
             means no other user, ``None`` means the list could not be read.
         free_ram_bytes: available physical memory.
+        total_vram_bytes, total_ram_bytes: the card's and the machine's whole memory; only
+            ``waits.py`` reads them, to tell a need that can never be met.
         other_cpu_pct: total CPU use minus the daemon's own, in percent.
         ollama_cpu_pct: the part of that used by Ollama processes, same interval
             and scale; reported only, no rule reads it.
@@ -70,6 +72,9 @@ class Snapshot:
     on_ac: bool | None = True
     busy_processes: tuple | None = ()
     ollama_cpu_pct: float | None = 0.0
+    # Unknown by default: no admission rule reads the totals.
+    total_vram_bytes: int | None = None
+    total_ram_bytes: int | None = None
 
 
 class Signals(Protocol):

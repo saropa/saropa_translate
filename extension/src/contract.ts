@@ -24,6 +24,8 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "jobs.pause": ["job_id"],
   "jobs.resume": ["job_id"],
   "jobs.cancel": ["job_id"],
+  // Canceled only while the helper still finds the job cannot start; an older helper refuses the kind.
+  "jobs.cancel_stuck": ["job_id"],
   "jobs.priority": ["job_id", "priority"],
   "jobs.reorder": ["job_id", "position"],
   // WS25: agent proposals (access level "ask"), decided by a click.

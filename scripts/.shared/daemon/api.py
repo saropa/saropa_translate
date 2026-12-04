@@ -60,6 +60,9 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "jobs.pause": ("job_id",),
     "jobs.resume": ("job_id",),
     "jobs.cancel": ("job_id",),
+    # Cancel only while the helper still finds that the job cannot start (waits.cannot_start). Its own
+    # kind, so an older helper refuses it as unknown instead of canceling without the condition.
+    "jobs.cancel_stuck": ("job_id",),
     "jobs.priority": ("job_id", "priority"),
     "jobs.reorder": ("job_id", "position"),
     # Agent proposals (WS25, level "ask" of D36): listed, then approved or

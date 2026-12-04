@@ -273,23 +273,26 @@ class WindowsSignals:
         except Exception:  # noqa: BLE001 - one failed reader must not stop the others
             return None
 
-    def _free_ram(self) -> int | None:
-        """Free RAM from the WS18 live reader."""
-        if self.resources is None:
-            return None
-        reading = self.resources.free_ram()
-        return reading.free
-
-    def _vram(self) -> tuple[int | None, float | None]:
-        """(free VRAM, utilization): NVML first; VRAM from WS18's nvidia-smi query otherwise."""
-        nvml = self._try(self.native.nvml)
-        if nvml is not None:
-            return nvml
+    def _ram(self) -> tuple[int | None, int | None]:
+        """(free RAM, total RAM) from the WS18 live reader."""
         if self.resources is None:
             return None, None
+        reading = self.resources.free_ram()
+        return reading.free, getattr(reading, "total", None)
+
+    def _vram(self) -> tuple[int | None, float | None, int | None]:
+        """(free VRAM, utilization, total VRAM): NVML first; VRAM from WS18's nvidia-smi query otherwise."""
+        nvml = self._try(self.native.nvml)
+        if nvml is not None:
+            # The total NVML read with the free figure; a native layer without it leaves it unknown.
+            return (*nvml, self._try(lambda: self.native.nvml_total()))
+        if self.resources is None:
+            return None, None, None
         readings = self._try(self.resources.free_vram) or []
         free = [r.free for r in readings if r.free is not None]
-        return (max(free) if free else None), None
+        totals = [t for t in (getattr(r, "total", None) for r in readings) if t is not None]
+        # The largest card of each: a need is impossible only when no card could ever hold it.
+        return (max(free) if free else None), None, (max(totals) if totals else None)
 
     def _ollama_sample(self) -> dict[int, float] | None:
         """{pid: CPU seconds used} of every Ollama process now; None when any cannot be read."""
@@ -345,7 +348,8 @@ class WindowsSignals:
         # Windows always has processes, so an empty list is a failed listing, not a quiet PC.
         procs = self._try(self.native.processes) or None
         idle = self._try(self.native.idle_ticks)
-        free_vram, util = self._vram()
+        free_vram, util, total_vram = self._vram()
+        free_ram, total_ram = self._try(self._ram) or (None, None)
         gpu = self._try(self.native.gpu_process_memory)
         # Unknown stays None so admission blocks. Without the process list our own
         # and Ollama's GPU memory cannot be told from others', so that is unknown too.
@@ -357,7 +361,9 @@ class WindowsSignals:
             free_vram_bytes=free_vram,
             gpu_util_pct=util,
             other_gpu_process_bytes=other_gpu,
-            free_ram_bytes=self._try(self._free_ram),
+            free_ram_bytes=free_ram,
+            total_vram_bytes=total_vram,
+            total_ram_bytes=total_ram,
             other_cpu_pct=cpu,
             ollama_cpu_pct=self._ollama_pct,
             on_ac=self._try(self.native.on_ac),
@@ -410,6 +416,8 @@ class Win32Native:
         self.shell32 = ctypes.windll.shell32
         self._nvml = None
         self._nvml_tried = False
+        # GPU 0's whole memory, from the same NVML call as the free figure; None until read.
+        self._nvml_total: int | None = None
         self._pdh = None
 
     def idle_ticks(self) -> tuple[int, int]:
@@ -472,9 +480,14 @@ class Win32Native:
         mem, util = Memory(), Utilization()
         if self._nvml.nvmlDeviceGetMemoryInfo(handle, ct.byref(mem)) != 0:
             return None
+        self._nvml_total = int(mem.total)
         if self._nvml.nvmlDeviceGetUtilizationRates(handle, ct.byref(util)) != 0:
             return int(mem.free), None
         return int(mem.free), float(util.gpu)
+
+    def nvml_total(self) -> int | None:
+        """GPU 0's total memory as of the last ``nvml`` read; None before one succeeded."""
+        return self._nvml_total
 
     def _pdh_query(self):
         """Open the PDH query once with the CPU and GPU-process counters (English names)."""

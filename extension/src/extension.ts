@@ -38,7 +38,7 @@ import { JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotic
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
-import { barItem, catalogReasons, paintBar, statusModel, Trend } from "./statusBar";
+import { barItem, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
@@ -62,7 +62,9 @@ import { RunService, killTree } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
+import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
 import { HelperService } from "./services/helper";
+import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
 import { SaropaTranslateApi } from "./suiteApi";
@@ -82,8 +84,6 @@ const SNOOZE_MS = 24 * 60 * 60 * 1000;
 const FLUSH_MS = 60_000;
 /** Largest output read from a hub command (a setup check is a few kilobytes). */
 const MAX_OUTPUT = 8 * 1024 * 1024;
-/** Job states that never change again (daemon/status.py FINAL_STATES). */
-const FINAL = new Set(["done", "failed", "stopped"]);
 /** The context key package.json's Run menu reads to show Pause After This Language (multiLanguageContext). */
 const MULTI_LANGUAGE_RUN_CONTEXT = "saropaTranslate.multiLanguageRun";
 /** The context key the Run menu reads to show Keep Going: a run waits to pause after its language. */
@@ -130,6 +130,8 @@ class Extension {
   private multiLanguage = false;
   /** The last value given to PAUSE_AFTER_LANGUAGE_CONTEXT, set only when it changes. */
   private pauseAfterLanguage = false;
+  /** The status menu's one-line heading, from the status bar's last item. */
+  private barHeading = "";
   /** Starts and stops the background helper (Translate tab, daemon.serve). */
   private readonly helperService: HelperService;
   /** The three screens (Setup, Audit, Run). */
@@ -566,6 +568,8 @@ class Extension {
       broken, warnings, change, history,
       checked: checked ? time(checked) : "", number,
     }, t);
+    // Kept for the status menu, which opens later (also from the Command Palette).
+    this.barHeading = menuHeading(item);
     if (!item) {
       this.bar.hide();
       return;
@@ -1522,42 +1526,31 @@ class Extension {
 
   // ---- job controls (task 4, plan 6.9) ----------------------------------------
 
-  private async statusMenu(): Promise<void> {
-    const items: { label: string; command: string }[] = [
-      { label: t("Open dashboard"), command: "saropaTranslate.openDashboard" },
-      { label: TRANSLATION_FEATURES ? t("Refresh status") : t("Refresh report"), command: "saropaTranslate.refresh" },
-    ];
-    // A tool that comes inside the extension is not located by hand.
-    if (!this.toolBundled()) {
-      items.push({ label: t("Set the translation tool location"), command: "saropaTranslate.chooseRepoFolder" });
-    }
-    // The setup check prepares translation runs, so the report build does not list it.
-    if (TRANSLATION_FEATURES) {
-      items.push({ label: t("Check translation setup"), command: "saropaTranslate.checkSetup" });
-    }
-    if (this.lastStatus) {
-      items.push({ label: t("Run a job now"), command: "saropaTranslate.runJobNow" },
-        { label: t("Pause a job"), command: "saropaTranslate.pauseJob" },
-        { label: t("Resume a job"), command: "saropaTranslate.resumeJob" },
-        { label: t("Cancel a job"), command: "saropaTranslate.cancelJob" },
-        { label: t("Set a job's priority"), command: "saropaTranslate.setJobPriority" },
-        { label: t("Move a job in the queue"), command: "saropaTranslate.moveJob" },
-        { label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
-    }
-    // Notifications come from the daemon poll, so there is nothing to snooze without it.
-    if (TRANSLATION_FEATURES) {
-      items.push({ label: t("Snooze notifications for 24 hours"), command: "saropaTranslate.snoozeToasts" });
-    }
-    const pick = await vscode.window.showQuickPick(items, { placeHolder: this.bar.tooltip as string });
-    if (pick) {
-      await vscode.commands.executeCommand(pick.command);
-    }
+  /** The status menu (services/statusMenu.ts holds its entries and flow; this only connects VS Code). */
+  private statusMenu(): Promise<void> {
+    return openStatusMenu({
+      t, translation: TRANSLATION_FEATURES, toolBundled: () => this.toolBundled(),
+      lastStatus: () => this.lastStatus ?? null, barHeading: () => this.barHeading,
+      stuckHeading: (doc) => statusModel(doc, null, t, this.reasons()).heading,
+      quickPick: async (items, placeHolder) => vscode.window.showQuickPick(items, { placeHolder }),
+      run: async (command) => vscode.commands.executeCommand(command),
+      readStatus: () => this.client.status(),
+      remember: (doc) => { this.lastStatus ??= doc; },
+      // The bridge is asked for at send time; none means the helper has gone.
+      act: async (request) => (await this.bridge()?.handle({ type: "act", id: 0, request })) ?? null,
+      notify: (severity, text) => {
+        const show = severity === "error" ? vscode.window.showErrorMessage
+          : severity === "warning" ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+        void show(text);
+      },
+      refresh: () => { void this.refresh(false); },
+    });
   }
 
   /** Jobs one control applies to (a paused job resumes; a final job takes no control). */
   private jobsFor(kind: string): JobRow[] {
     const jobs = this.lastStatus?.jobs || [];
-    const open = jobs.filter((j) => !FINAL.has(j.state));
+    const open = jobs.filter((j) => !FINAL_JOB_STATES.has(j.state));
     if (kind === "jobs.resume") {
       return open.filter((j) => j.state === "paused");
     }
@@ -1581,9 +1574,7 @@ class Extension {
       void vscode.window.showInformationMessage(t("No job can take this action right now."));
       return;
     }
-    const pick = await vscode.window.showQuickPick(jobs.map((j) => ({
-      label: `${j.project} (${(j.locales || []).join(", ")})`, description: t("{state}, {done} of {total}", { state: j.state, done: j.done, total: j.total }),
-      job: j })), { placeHolder: t("Choose a job") });
+    const pick = await vscode.window.showQuickPick(jobs.map((j) => jobPickItem(j, t)), { placeHolder: t("Choose a job") });
     if (!pick) {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
@@ -1613,7 +1604,11 @@ class Extension {
       void vscode.window.showInformationMessage(t("Done: {action} for {job}.", { action: kind, job: pick.label }));
       void this.refresh(false);
     } else {
-      void vscode.window.showErrorMessage(t("Refused: {problems}", { problems: (answer?.error?.problems || [answer?.error?.code || ""]).join("; ") }));
+      const failed = failureOutcome(answer, t);
+      const show = failed.severity === "error" ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
+      void show(failed.text);
+      // A lost answer may hide a change, so the status is read again either way.
+      void this.refresh(false);
     }
   }
 

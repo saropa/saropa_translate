@@ -11,6 +11,7 @@ Shape::
     {"schema": "jobs.v1", "generated_at": "<stamp>",
      "daemon": {"state": "idle" | "waiting" | "translating" | "paused" | "error",
                 "reason": null | "<reason code>", "reason_params": {},
+                "wait": null | {"ends": "<WAIT_ENDS code>", "reason": "<reason code>", "job_id"},
                 "current": null | {"job_id", "project", "locale", "key"},
                 "model": null | "<tag>", "vram_bytes": null | int,
                 "last_error": null | "<code>"},
@@ -20,7 +21,9 @@ Shape::
 
 ``reason`` is a code from ``REASONS`` (the blocking signal, plan 6.5 order);
 the page shows ``t("daemon.reason.<code>", **reason_params)`` so the status
-file holds no language. ``state`` values follow the WS13 status bar states.
+file holds no language. ``wait`` says what ends a wait (``waits.py``); a
+helper from before it writes no such key, so readers must allow its absence,
+and an older reader ignores it. ``state`` values follow the WS13 status bar states.
 """
 from __future__ import annotations
 
@@ -62,6 +65,18 @@ REASONS = (
     "backoff",            # waiting after repeated yields (plan 6.5)
     "expired",            # the job's owner record expired
 )
+# What ends a wait (``daemon.wait.ends``, judged in ``waits.py``).
+ENDS_SELF = "self"                  # the job starts once the condition is gone
+ENDS_RUN_NOW = "self_or_run_now"    # the same, and Run now skips it
+ENDS_CANCEL = "cancel_job"          # the job can never start (no valid owner record, or expired)
+ENDS_AGENT_ACCESS = "agent_access"  # an agent job refused under the access level in force now
+ENDS_ENGINE = "set_up_engine"       # the helper was built without an engine
+ENDS_READING = "fix_reading"        # a reading of this PC keeps failing
+ENDS_MEMORY_NEVER = "memory_never"  # the PC has less memory than the job needs
+ENDS_MEMORY_LONG = "memory_long"    # free memory has stayed short for a long time
+ENDS_GIT_LOCK = "git_lock"          # a git index.lock has stayed for a long time
+WAIT_ENDS = (ENDS_SELF, ENDS_RUN_NOW, ENDS_CANCEL, ENDS_AGENT_ACCESS, ENDS_ENGINE, ENDS_READING,
+             ENDS_MEMORY_NEVER, ENDS_MEMORY_LONG, ENDS_GIT_LOCK)
 # Job states, confirmed from WS08's proposal: one place for both workstreams.
 QUEUED, RUNNING, JOB_PAUSED, DONE, FAILED, STOPPED = JOB_STATES
 # States a job never leaves.
@@ -75,9 +90,11 @@ def _count(value: object) -> bool:
 
 def daemon_block(state: str = IDLE, *, reason: str | None = None, reason_params: Mapping | None = None,
                  current: Mapping | None = None, model: str | None = None,
-                 vram_bytes: int | None = None, last_error: str | None = None) -> dict:
+                 vram_bytes: int | None = None, last_error: str | None = None,
+                 wait: Mapping | None = None) -> dict:
     """The ``daemon`` block; values are checked by ``check_status``."""
     return {"state": state, "reason": reason, "reason_params": dict(reason_params or {}),
+            "wait": dict(wait) if wait else None,
             "current": dict(current) if current else None, "model": model,
             "vram_bytes": vram_bytes, "last_error": last_error}
 
@@ -105,6 +122,11 @@ def check_status(doc: object) -> list[str]:
     # Waiting without a reason is the status bar's "waiting: ?" case the plan rules out.
     if block.get("state") == WAITING and reason is None:
         problems.append("daemon.reason: required while waiting (plan 6.8 names the blocking signal)")
+    # Absent or null is allowed (an older helper, or nothing waiting); a present one must be readable.
+    wait = block.get("wait")
+    if wait is not None and not (isinstance(wait, Mapping) and wait.get("ends") in WAIT_ENDS
+                                 and wait.get("reason") in REASONS and isinstance(wait.get("job_id"), str)):
+        problems.append("daemon.wait: must be null or {ends, reason, job_id}")
     current = block.get("current")
     if current is not None and not (isinstance(current, Mapping)
                                     and all(isinstance(current.get(k), str)

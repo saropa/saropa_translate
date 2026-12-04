@@ -24,7 +24,7 @@ worker parks a string after that many consecutive validation failures).
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -274,10 +274,12 @@ class JobQueue:
 
     def set_state(self, job_id: str, state: str, reason: str | None = None, **extra: object) -> JobEntry:
         """Move a job to *state* when the move is allowed (``_MOVES``)."""
-        entry = self.get(job_id)
-        if state not in _MOVES.get(entry.state, frozenset()):
-            raise QueueError("refused", f"job {job_id} is {entry.state}; it cannot become {state}")
-        self.record(jn.JOB_STATE, job_id=job_id, state=state, reason=reason, **extra)
+        # Checked and recorded under one lock: the server thread and the poll thread both move jobs.
+        with self._lock:
+            entry = self.get(job_id)
+            if state not in _MOVES.get(entry.state, frozenset()):
+                raise QueueError("refused", f"job {job_id} is {entry.state}; it cannot become {state}")
+            self.record(jn.JOB_STATE, job_id=job_id, state=state, reason=reason, **extra)
         return entry
 
     def pause(self, job_id: str) -> JobEntry:
@@ -292,36 +294,55 @@ class JobQueue:
         """End a job; finished strings stay finished."""
         return self.set_state(job_id, st.STOPPED, CANCELED)
 
+    def cancel_if(self, job_id: str, cannot_start: Callable[[JobEntry], bool]) -> JobEntry:
+        """Cancel a waiting job only while *cannot_start* still holds for it.
+
+        The check and the cancel share the queue lock, so no other change to the job comes between.
+        """
+        with self._lock:
+            entry = self.get(job_id)
+            if entry.state not in (st.QUEUED, st.JOB_PAUSED):
+                raise QueueError("refused", f"job {job_id} is {entry.state}; it was not canceled")
+            if not cannot_start(entry):
+                raise QueueError("refused", f"job {job_id} was not canceled: it is no longer found unable to start")
+            return self.cancel(job_id)
+
     def run_now(self, job_id: str) -> JobEntry:
         """Move a queued or paused job to the front and mark it Run now."""
-        entry = self.get(job_id)
-        if entry.state not in (st.QUEUED, st.JOB_PAUSED):
-            raise QueueError("refused", f"job {job_id} is {entry.state}; Run now needs a queued or paused job")
-        self.reorder(job_id, 0)
-        # A paused job is resumed by Run now; a queued one only gains the flag.
-        self.record(jn.JOB_STATE, job_id=job_id, state=st.QUEUED, reason="run_now", run_now=True)
+        # Check and records under one lock, so a cancel cannot land between them and be undone.
+        with self._lock:
+            entry = self.get(job_id)
+            if entry.state not in (st.QUEUED, st.JOB_PAUSED):
+                raise QueueError("refused", f"job {job_id} is {entry.state}; Run now needs a queued or paused job")
+            self.reorder(job_id, 0)
+            # A paused job is resumed by Run now; a queued one only gains the flag.
+            self.record(jn.JOB_STATE, job_id=job_id, state=st.QUEUED, reason="run_now", run_now=True)
         return entry
 
     def set_priority(self, job_id: str, priority: int) -> JobEntry:
         """Change a job's priority and place it again by the priority rule."""
-        entry = self.get(job_id)
-        if not (schema.whole(priority) and priority >= 0):
-            raise QueueError("invalid", "priority must be a whole number of 0 or more")
-        if entry.state in st.FINAL_STATES:
-            raise QueueError("refused", f"job {job_id} has ended")
-        self.record(jn.JOB_PRIORITY, job_id=job_id, priority=priority)
+        # Locked: a job ended between the check and the record would damage the journal.
+        with self._lock:
+            entry = self.get(job_id)
+            if not (schema.whole(priority) and priority >= 0):
+                raise QueueError("invalid", "priority must be a whole number of 0 or more")
+            if entry.state in st.FINAL_STATES:
+                raise QueueError("refused", f"job {job_id} has ended")
+            self.record(jn.JOB_PRIORITY, job_id=job_id, priority=priority)
         return entry
 
     def reorder(self, job_id: str, position: int) -> JobEntry:
         """Move a job to *position* in the run order (0 is next; past the end is last)."""
-        entry = self.get(job_id)
-        if job_id not in self.order:
-            raise QueueError("refused", f"job {job_id} has ended")
-        if not (schema.whole(position) and position >= 0):
-            raise QueueError("invalid", "position must be a whole number of 0 or more")
-        order = [j for j in self.order if j != job_id]
-        order.insert(min(position, len(order)), job_id)
-        self.record(jn.JOB_ORDER, order=order)
+        # Locked: the new order is built from the one in force when it is recorded.
+        with self._lock:
+            entry = self.get(job_id)
+            if job_id not in self.order:
+                raise QueueError("refused", f"job {job_id} has ended")
+            if not (schema.whole(position) and position >= 0):
+                raise QueueError("invalid", "position must be a whole number of 0 or more")
+            order = [j for j in self.order if j != job_id]
+            order.insert(min(position, len(order)), job_id)
+            self.record(jn.JOB_ORDER, order=order)
         return entry
 
     # ---- worker hooks --------------------------------------------------

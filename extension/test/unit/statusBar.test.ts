@@ -1,10 +1,12 @@
 /* Status bar states (WS13 task 1, plan 6.8): one test per state against a mocked daemon document. */
 import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { BarInput, barItem, catalogReasons, paintBar, progress, sparkline, statusModel, Trend } from "../../src/statusBar";
+import { BarInput, barItem, catalogReasons, paintBar, progress, menuHeading, sparkline, statusModel, Trend } from "../../src/statusBar";
 import { DaemonBlock, HubError, StatusDoc } from "../../src/types";
-import { t } from "./helpers";
+import { REPO, t } from "./helpers";
 
 const REASONS = catalogReasons([{ "daemon.reason.gpu_busy": "GPU busy ({program} {size})" }, { "daemon.reason.ram": "not enough free memory" }]);
 
@@ -199,6 +201,142 @@ describe("status bar painting", () => {
   });
 });
 
+// The restart advice must also hold for a helper this window did not start.
+const RESTART = /Stop the helper where it started\. Then start it on Run > Translate\./;
+
+describe("status bar helper waits", () => {
+  // The helper's own source, so a new way for a wait to end fails here instead of reaching a user as unknown.
+  const status = fs.readFileSync(path.join(REPO, "scripts", ".shared", "daemon", "status.py"), "utf8");
+  const ENDS = [...status.matchAll(/^ENDS_[A-Z_]+ = "([a-z_]+)"/gm)].map((m) => m[1]);
+  const QUIET = ["self", "self_or_run_now"];
+
+  /** The status model of a helper waiting on job j2, as a helper that says what ends the wait writes it. */
+  const model = (ends: string | null, reason = "power", blocking = reason) => {
+    const wait = ends === null ? undefined : { ends, reason: blocking, job_id: "j2" };
+    return statusModel(doc({ state: "waiting", reason, wait }), null, t, REASONS);
+  };
+  /** The bar for that helper. */
+  const waiting = (ends: string | null, over: Partial<BarInput> = {}) => barItem(quiet({ daemon: model(ends), ...over }), t)!;
+
+  it("words every way a wait ends that the helper can send", () => {
+    assert.equal(ENDS.length, 9);
+    for (const ends of ENDS) {
+      const item = waiting(ends);
+      assert.doesNotMatch(item.tooltip, /Unknown wait|older/, ends);
+      assert.equal(item.level, QUIET.includes(ends) ? "ok" : "attention", ends);
+      assert.equal(/starts by itself/.test(item.tooltip), QUIET.includes(ends), ends);
+    }
+  });
+
+  it("a wait that ends by itself keeps the bar's normal colors", () => {
+    for (const ends of QUIET) {
+      const item = waiting(ends);
+      assert.equal(item.background, null);
+      assert.equal(item.color, "statusBar.foreground");
+      assert.equal(item.text, "$(watch)");
+      assert.equal(/Run a job now/.test(item.tooltip), ends === "self_or_run_now");
+    }
+  });
+
+  it("a wait that needs someone says what to do", () => {
+    const cases: [string, RegExp][] = [
+      ["cancel_job", /Waiting job: web_two \(fr\)\nThis job cannot start\.\nUse Cancel This Job in the status menu\./],
+      ["agent_access", /Restore it on Setup > Settings\.\nOr use Cancel This Job in the status menu\./],
+      ["set_up_engine", /Set up an engine on Setup > Engines, then restart the helper\.\nStop the helper/],
+      ["fix_reading", /A reading keeps failing for this check: power\nWaiting job: web_two \(fr\)\nStop the helper[^\n]*\nIf that does not help/],
+      ["memory_never", /This PC lacks the memory this job needs\.\nUse Cancel This Job in the status menu\./],
+      ["memory_long", /Memory short for over an hour\. Close other apps\.\nIf that does not help, use Cancel a job/],
+      ["git_lock", /Waiting job: web_two \(fr\)\nGit lock left over\. If git is not running, delete \.git\/index\.lock\./],
+      ["something_newer", /Unknown wait\. Update Saropa Translate, or use Cancel a job\./],
+    ];
+    for (const [ends, advice] of cases) {
+      const item = waiting(ends);
+      assert.equal(item.level, "attention", ends);
+      assert.equal(item.background, "statusBarItem.warningBackground", ends);
+      assert.match(item.tooltip, advice, ends);
+    }
+  });
+
+  // The heading says what is wrong and the entry under it does the act, so the heading never repeats it.
+  it("points at Cancel This Job when the menu offers it, and does not repeat it in the heading", () => {
+    for (const ends of ["cancel_job", "agent_access", "memory_never"]) {
+      const status = doc({ state: "waiting", reason: "expired", wait: { ends, reason: "expired", job_id: "j2" } });
+      status.jobs[1] = { ...status.jobs[1], state: "queued" };
+      const daemon = statusModel(status, null, t, REASONS);
+      // Where access can be restored, canceling is worded as the other way.
+      assert.match(daemon.tooltip, ends === "agent_access" ? /\nOr use Cancel This Job in the status menu\./
+        : /\nUse Cancel This Job in the status menu\./, ends);
+      assert.doesNotMatch(daemon.heading!, /Cancel/, ends);
+      // Without the job in the list there is no entry to point at.
+      status.jobs = [];
+      assert.match(statusModel(status, null, t, REASONS).tooltip, /Use Cancel a job in the status menu\./, ends);
+    }
+  });
+
+  // A helper still running from before daemon.wait: its reason is shown, and nothing is promised.
+  it("an older helper's wait is a warning with the restart, whatever its reason", () => {
+    for (const reason of ["power", "vram", "expired"]) {
+      for (const wait of [undefined, null]) {
+        const item = barItem(quiet({ daemon: statusModel(doc({ state: "waiting", reason, wait }), null, t, REASONS) }), t)!;
+        assert.equal(item.level, "attention", reason);
+        assert.match(item.tooltip, /This helper is older and does not say what ends the wait\./, reason);
+        assert.match(item.tooltip, RESTART, reason);
+        assert.doesNotMatch(item.tooltip, /starts by itself/, reason);
+      }
+    }
+  });
+
+  it("names the rule that needs someone when the wait is named after another", () => {
+    assert.match(model("memory_long", "user_input", "ram").tooltip, /Also blocking: not enough free memory/);
+    assert.doesNotMatch(model("memory_long", "ram").tooltip, /Also blocking/);
+    // A failing reading names its own check, so it needs no second line.
+    assert.match(model("fix_reading", "user_input", "ram").tooltip, /for this check: not enough free memory/);
+  });
+
+  // The status menu draws its heading on one line: one short sentence or two, and never "click".
+  it("every helper heading fits one line", () => {
+    const models = [...ENDS, "something_newer", null].map((ends) => model(ends));
+    for (const state of ["error", "paused", "translating"] as const) {
+      models.push(statusModel(doc({ state }), null, t, REASONS));
+    }
+    for (const daemon of models) {
+      const heading = menuHeading(barItem(quiet({ daemon }), t));
+      assert.ok(heading.length > 0 && heading.length <= 70 && !heading.includes("\n"), heading);
+      assert.doesNotMatch(heading, /click/i);
+      assert.doesNotMatch(daemon.tooltip, /click/i);
+    }
+    // A quiet heading names what is waited for, promise first; with the helper's real reason words the
+    // whole stays within 90 characters.
+    const catalog = JSON.parse(fs.readFileSync(path.join(REPO, "scripts", ".shared", "hub", "l10n", "locales", "en", "daemon.json"), "utf8"));
+    for (const code of Object.keys(catalog).filter((k) => k.startsWith("daemon.reason."))) {
+      const reason = code.slice("daemon.reason.".length);
+      // These two never end by themselves, so they never head a quiet wait.
+      if (reason === "owner_record" || reason === "engine") {
+        continue;
+      }
+      const daemon = statusModel(doc({ state: "waiting", reason, wait: { ends: "self", reason, job_id: "j2" } }),
+        null, t, catalogReasons([catalog]));
+      assert.match(daemon.heading!, /^Starts by itself\. Waiting: /, reason);
+      assert.ok(daemon.heading!.length <= 90, daemon.heading);
+    }
+    // Other items head the menu with their first line only; a hidden bar with nothing.
+    assert.equal(menuHeading(barItem(quiet({ broken: 3 }), t)), "Saropa: 3 translated wrongly");
+    assert.equal(menuHeading(null), "");
+  });
+
+  it("a self-clearing wait ranks below project warnings and a paused run; a stuck one stays above", () => {
+    assert.equal(waiting("self", { broken: 3 }).click, "overview");
+    assert.equal(waiting("self", { blocked: "Python is needed." }).level, "attention");
+    assert.equal(waiting("self", { checking: true }).level, "checking");
+    assert.equal(waiting("self", { paused: { tab: "translate", done: 1, total: 2 } }).click, "paused");
+    assert.equal(waiting("cancel_job", { broken: 3 }).click, "statusMenu");
+    // The outranked wait stays named under the item that won.
+    for (const over of [{ broken: 3 }, { checking: true }, { run: { label: "Checking" } }, { paused: { tab: "translate", done: 1, total: 2 } }]) {
+      assert.match(waiting("self", over).tooltip, /Saropa: waiting \(power\)\nThe job starts by itself/, JSON.stringify(over));
+    }
+  });
+});
+
 describe("status bar trend", () => {
   // The chart without the thin spaces between bars, so the expected shapes stay readable.
   const drawn = (counts: number[]) => sparkline(counts).replace(/\u2009/g, "");
@@ -259,6 +397,41 @@ describe("status bar trend", () => {
     assert.ok(!sparkline([0, 50, 100]).includes("█"));
   });
 
+  it("draws no chart for values that are not counts", () => {
+    for (const bad of [NaN, Infinity, -Infinity, -1, 1.5, "7", null, undefined]) {
+      assert.equal(sparkline([1, bad as number, 3]), "", String(bad));
+    }
+  });
+
+  it("drops damaged stored values and ignores a count that is not one", () => {
+    const map = new Map<string, unknown>([["trend:a", { at: "1", count: NaN, change: null, warnings: false,
+      history: [4, NaN, -2, "x", 6] }], ["trend:b", { at: "1", count: 3, change: null, warnings: false, history: "123" }]]);
+    const trend = new Trend(store(map));
+    assert.deepEqual(trend.history("a"), [4, 6]);
+    assert.deepEqual(trend.history("b"), []);
+    assert.equal(trend.observe("a", "2", 5, false), null);
+    assert.deepEqual(trend.history("a"), [4, 6, 5]);
+    for (const bad of [NaN, -1, 2.5]) {
+      assert.equal(trend.observe("a", "3", bad, false), null);
+    }
+    assert.deepEqual(trend.history("a"), [4, 6, 5]);
+  });
+
+  it("never repeats a damaged stored change", () => {
+    const map = new Map<string, unknown>([["trend:a", { at: "1", count: 3, change: NaN, warnings: false, history: [3] }]]);
+    assert.equal(new Trend(store(map)).observe("a", "1", 3, false), null);
+  });
+
+  // Realistic series: a long clean-up, one new problem after a clean project, a spike, a large project.
+  it("draws realistic series", () => {
+    assert.equal(drawn([408, 390, 300, 210, 150, 90, 20, 0]), "▇▆▆▅▃▂▁▁");
+    assert.equal(drawn([0, 0, 0, 1]), "▁▁▁▇");
+    assert.equal(drawn([3, 3, 40, 3]), "▁▁▇▁");
+    assert.equal(drawn([25000, 24999, 25000]), "▇▆▇");
+    // Only block elements and the thin space may appear: other characters change width in the tooltip.
+    assert.match(sparkline([0, 1, 2, 3, 4, 5, 6, 7]), /^[\u2581-\u2583\u2585-\u2587](\u2009[\u2581-\u2583\u2585-\u2587]){7}$/);
+  });
+
   it("leaves the chart line out of the tooltip for a flat history", () => {
     const flat = barItem(quiet({ broken: 5, change: 0, history: [5, 5, 5, 5, 5, 5, 5, 5], checked: "9:27 PM" }), t)!;
     assert.ok(flat.tooltip.endsWith("Same as at the check before\nChecked 9:27 PM"));
@@ -271,13 +444,13 @@ describe("status bar trend", () => {
   it("every warning tooltip says what the click does", () => {
     assert.match(barItem(quiet({ toolFound: false }), t)!.tooltip, /Click to set the translation tool location\./);
     assert.match(barItem(quiet({ blocked: "Python is needed." }), t)!.tooltip, /Python is needed\.\nClick to open Overview\./);
-    for (const state of ["waiting", "error"] as const) {
-      const daemon = statusModel(doc({ state }), null, t, REASONS);
-      assert.match(barItem(quiet({ daemon }), t)!.tooltip, /Click to open the status menu, then Open dashboard\./, state);
-    }
-    // A translating helper is not a warning.
-    const busy = statusModel(doc({ state: "translating" }), null, t, REASONS);
-    assert.doesNotMatch(barItem(quiet({ daemon: busy }), t)!.tooltip, /Click to open/);
+    const failed = barItem(quiet({ daemon: statusModel(doc({ state: "error" }), null, t, REASONS) }), t)!;
+    assert.match(failed.tooltip, RESTART);
+    const unknown = statusModel(doc({ state: "later" as DaemonBlock["state"] }), null, t, REASONS);
+    assert.match(barItem(quiet({ daemon: unknown }), t)!.tooltip, RESTART);
+    // A translating helper is not a warning, so it gets no next-step line.
+    const busy = barItem(quiet({ daemon: statusModel(doc({ state: "translating" }), null, t, REASONS) }), t)!;
+    assert.doesNotMatch(busy.tooltip, /status menu|background helper/);
   });
 
   it("says the change in the tooltip", () => {

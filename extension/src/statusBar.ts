@@ -9,6 +9,7 @@
  * extension.ts.
  */
 import { STATUS_ICONS, StatusLevel } from "./screens/status";
+import { FINAL_JOB_STATES, jobName, stuckJob } from "./services/cancelStuck";
 import { levelWord } from "./sidebarModel";
 import { BarState, HubError, JobRow, StatusDoc, Translate } from "./types";
 
@@ -22,6 +23,103 @@ export interface BarModel {
   tooltip: string;
   /** True for states that need the owner's attention. */
   alert: "error" | "warning" | null;
+  /** True for a wait that ends by itself: plain information on the bar, never a warning (style guide 7.11). */
+  quiet?: boolean;
+  /** The one short line that heads the status menu, when the bar text alone would not say what to do. */
+  heading?: string;
+}
+
+/** The promise made only for a wait that ends by itself. */
+function startsLine(t: Translate): string {
+  return t("The job starts by itself when this clears.");
+}
+
+/**
+ * The line that restarts the helper. It must hold for a helper started in a terminal or another window
+ * too: this window can only stop its own, so the line says to stop it where it was started. Kept short:
+ * it can be the status menu's one-line heading.
+ */
+function restartLine(t: Translate): string {
+  return t("Stop the helper where it started. Then start it on Run > Translate.");
+}
+
+/** A wait's next-step lines, the one line that heads the status menu, and whether it is only information. */
+interface WaitAdvice {
+  lines: string[];
+  heading: string;
+  quiet: boolean;
+}
+
+/**
+ * Words what the helper says ends the wait (daemon.wait, judged in daemon/waits.py). Nothing is inferred
+ * from the reason code or its parameters: only the helper holds the readings behind them. No line says
+ * "click", and a heading stays short, since the status menu shows it on one line.
+ */
+function waitAdvice(doc: StatusDoc, t: Translate, reason: ReasonText): WaitAdvice {
+  const wait = doc.daemon.wait;
+  // A helper from before daemon.wait, still running: nothing is promised, and a restart loads the new one.
+  if (!wait) {
+    return { lines: [t("This helper is older and does not say what ends the wait."), restartLine(t)],
+      heading: restartLine(t), quiet: false };
+  }
+  // The rule that needs someone can be a later one than the rule the wait is named after.
+  const also = wait.reason && wait.reason !== doc.daemon.reason
+    ? [t("Also blocking: {reason}", { reason: reason(wait.reason, {}) })] : [];
+  // Named wherever the advice may be to cancel, so the wrong job is not canceled.
+  const job = (Array.isArray(doc.jobs) ? doc.jobs : []).find((j) => j.job_id === wait.job_id);
+  const named = job ? [t("Waiting job: {job}", { job: jobName(job) })] : [];
+  /**
+   * A job that cannot start: what is wrong (it heads the menu, so it does not repeat the entry under it),
+   * then where to cancel it. The menu's first entry exists only when stuckJob finds the job; without it
+   * the line points at Cancel a job.
+   */
+  const stuck = (problem: string, repairable = false): WaitAdvice => {
+    // Where a repair exists, canceling is worded as the other way, not as the next step.
+    const cancel = !stuckJob(doc) ? t("Use Cancel a job in the status menu.")
+      : repairable ? t("Or use Cancel This Job in the status menu.") : t("Use Cancel This Job in the status menu.");
+    return { heading: problem, quiet: false, lines: [...also, ...named, problem, cancel] };
+  };
+  /** A warning: what is wrong (context), then the one thing to do, which also heads the menu. */
+  const act = (action: string, context: string[] = []): WaitAdvice =>
+    ({ lines: [...also, ...context, action], heading: action, quiet: false });
+  const starts = startsLine(t);
+  const words = (code: string | null) => (code ? reason(code, doc.daemon.reason_params || {}) : t("unknown reason"));
+  // The menu shows only its heading, so a quiet one says what is waited for; the promise comes first,
+  // since a long reason is what may be cut off.
+  const quietHeading = t("Starts by itself. Waiting: {reason}", { reason: words(doc.daemon.reason) });
+  // For repairs that may not work: the way out that always does.
+  const giveUp = t("If that does not help, use Cancel a job in the status menu.");
+  switch (wait.ends) {
+    case "self":
+      return { lines: [...also, starts], heading: quietHeading, quiet: true };
+    case "self_or_run_now":
+      return { lines: [...also, starts, t("To skip this wait, use Run a job now in the status menu.")],
+        heading: quietHeading, quiet: true };
+    case "cancel_job":
+      return stuck(t("This job cannot start."));
+    case "agent_access":
+      return stuck(t("This job needs agent access. Restore it on Setup > Settings."), true);
+    case "set_up_engine": {
+      const setUp = t("Set up an engine on Setup > Engines, then restart the helper.");
+      return { lines: [...also, setUp, restartLine(t)], heading: setUp, quiet: false };
+    }
+    case "fix_reading":
+      // The failing check is named: a restart cannot help a reading the PC does not offer at all.
+      return { lines: [t("A reading keeps failing for this check: {reason}", { reason: reason(wait.reason, {}) }),
+        ...named, restartLine(t), giveUp], heading: restartLine(t), quiet: false };
+    case "memory_never":
+      return stuck(t("This PC lacks the memory this job needs."));
+    case "memory_long": {
+      const close = t("Memory short for over an hour. Close other apps.");
+      return { lines: [...also, ...named, close, giveUp], heading: close, quiet: false };
+    }
+    case "git_lock":
+      // The job is named: it says which project's lock file is meant.
+      return act(t("Git lock left over. If git is not running, delete .git/index.lock."), named);
+    default:
+      // A newer helper than this extension.
+      return act(t("Unknown wait. Update Saropa Translate, or use Cancel a job."), named);
+  }
 }
 
 /** Codicons per state; the icon is decoration only, the words carry the meaning. */
@@ -62,12 +160,25 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
   }
   const daemon = doc.daemon;
   const updated = t("Updated {at}", { at: doc.generated_at });
-  switch (daemon.state) {
+  // Job rows are live, the daemon block is from the helper's last poll: right after a cancel it can still
+  // name the ended job. That wait is over, so nothing is warned about.
+  const waited = daemon.state === "waiting" && daemon.wait
+    ? (Array.isArray(doc.jobs) ? doc.jobs : []).find((j) => j.job_id === daemon.wait!.job_id) : undefined;
+  const over = !!waited && FINAL_JOB_STATES.has(waited.state);
+  // Fix: with other jobs still queued, "Nothing to translate" was false until the helper's next poll.
+  if (over && (doc.jobs || []).some((j) => j.state === "queued")) {
+    return { state: "waiting", text: `${ICONS.waiting} ${t("Saropa: waiting for the next check")}`,
+      tooltip: `${t("The helper looks at the queue again at its next check.")}\n${updated}`, alert: null,
+      quiet: true, heading: t("The helper looks at the queue again at its next check.") };
+  }
+  switch (over ? "idle" : daemon.state) {
     case "waiting": {
       // Plan 6.8: waiting always names the blocking signal; an unnamed one still says "waiting".
       const why = daemon.reason ? reason(daemon.reason, daemon.reason_params || {}) : t("unknown reason");
+      const advice = waitAdvice(doc, t, reason);
       return { state: "waiting", text: `${ICONS.waiting} ${t("Saropa: waiting ({reason})", { reason: why })}`,
-        tooltip: `${t("Waiting: {reason}", { reason: why })}\n${updated}`, alert: null };
+        tooltip: [t("Waiting: {reason}", { reason: why }), updated, ...advice.lines].join("\n"), alert: null,
+        quiet: advice.quiet, heading: advice.heading };
     }
     case "translating": {
       const p = progress(doc);
@@ -83,14 +194,16 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
         tooltip: `${t("Translation is paused. Resume it from the status menu.")}\n${updated}`, alert: null };
     case "error":
       return { state: "error", text: `${ICONS.error} ${t("Saropa: error")}`,
-        tooltip: `${t("Error: {code}", { code: daemon.last_error || t("unknown") })}\n${updated}`, alert: "error" };
+        tooltip: [t("Error: {code}", { code: daemon.last_error || t("unknown") }), updated, restartLine(t)].join("\n"),
+        alert: "error", heading: restartLine(t) };
     case "idle":
       return { state: "idle", text: `${ICONS.idle} ${t("Saropa: idle")}`, tooltip: `${t("Nothing to translate right now.")}\n${updated}`,
         alert: null };
     default:
       // A state this build does not know is shown as an error, never as idle.
       return { state: "error", text: `${ICONS.error} ${t("Saropa: error")}`,
-        tooltip: t("Unknown daemon state: {state}", { state: String(daemon.state) }), alert: "error" };
+        tooltip: [t("Unknown daemon state: {state}", { state: String(daemon.state) }), restartLine(t)].join("\n"),
+        alert: "error", heading: restartLine(t) };
   }
 }
 
@@ -168,13 +281,28 @@ const BAR_GAP = "\u2009";
 /** The chart's height stands for at least this share of the highest count, so a tiny change stays a small step. */
 const RANGE_FLOOR = 0.1;
 
+/** A problem count: a whole number of 0 or more. NaN, Infinity, fractions, negatives and non-numbers are not. */
+function isCount(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
 /**
- * One bar per count, or "" when there is no shape to show (fewer than two counts, or all equal).
+ * One bar per count, or "" when there is no shape to show (fewer than two counts, or all equal) or when
+ * any value is not a count: a chart of damaged data would state something false.
+ *
+ * Limits of the drawing: it is relative to the series' own highest and lowest count, so it shows shape,
+ * not size ([100, 90] and [100, 0] look alike); with six heights, close lower counts share a bar. The
+ * trend line above it gives the number. Display assumes the tooltip font (or its fallback) has the
+ * block elements at one width; no test can see that.
  * Fix: scaling from zero drew equal counts, and counts within about 7% of the highest, as a row of full
  * blocks that read as a solid white rectangle. The highest count is now the tallest bar and the others
  * are drawn by their distance below it, measured against the series' own range (with the floor above).
  */
 export function sparkline(counts: number[]): string {
+  // Counts come back from workspace state, which an older or damaged entry can fill with anything.
+  if (!counts.every(isCount)) {
+    return "";
+  }
   const top = Math.max(...counts);
   const low = Math.min(...counts);
   // Written as "not greater" so an empty list (top is -Infinity, low is Infinity) is caught too.
@@ -185,7 +313,8 @@ export function sparkline(counts: number[]): string {
   const range = Math.max(top - low, top * RANGE_FLOOR);
   const tallest = BARS.length - 1;
   return counts.map((c) => {
-    // Any count under the highest drops at least one step, so a real change is never drawn as level.
+    // Any count under the highest drops at least one step, so it is never drawn level with the highest.
+    // Two lower counts close to each other can still share a bar; the trend line gives the number.
     const drop = c === top ? 0 : Math.max(1, Math.round(((top - c) / range) * tallest));
     return BARS[tallest - drop];
   }).join(BAR_GAP);
@@ -229,25 +358,32 @@ export class Trend {
 
   /** The recent counts of a project, oldest first; empty when none are stored. */
   history(folder: string | null): number[] {
-    return (folder && (this.store.get(Trend.key(folder)) as TrendEntry | undefined)?.history) || [];
+    return folder ? Trend.kept(this.store.get(Trend.key(folder)) as TrendEntry | undefined) : [];
+  }
+
+  /** The usable counts of a stored entry. A damaged value is dropped, so it cannot spoil later charts. */
+  private static kept(entry: TrendEntry | undefined): number[] {
+    return Array.isArray(entry?.history) ? entry!.history.filter(isCount) : [];
   }
 
   /** The change for this project's latest check; null for its first one or when nothing was checked. */
   observe(folder: string | null, at: string | undefined, count: number | null, warnings: boolean): number | null {
     // A failed or empty check has no count; comparing with it would read as everything fixed.
-    if (!folder || !at || count === null) {
+    // A value that is not a count (NaN, negative) is treated the same: storing it would spoil the next change.
+    if (!folder || !at || !isCount(count)) {
       return null;
     }
     const key = Trend.key(folder);
     const last = this.store.get(key) as TrendEntry | undefined;
     const sameRule = last?.warnings === warnings;
     if (last && sameRule && last.at === at) {
-      return last.change;
+      // Checked like the counts: a damaged value would print as "NaN fewer".
+      return Number.isInteger(last.change) ? last.change : null;
     }
     // Toggling the warnings option restarts the comparison: the jump would be the rule, not the work.
-    const change = last && sameRule ? count - last.count : null;
+    const change = last && sameRule && isCount(last.count) ? count - last.count : null;
     // An entry saved before the chart existed has no history; a rule change starts a new one.
-    const history = [...((sameRule && last?.history) || []), count].slice(-HISTORY);
+    const history = [...(sameRule ? Trend.kept(last) : []), count].slice(-HISTORY);
     this.store.update(key, { at, count, change, warnings, history } satisfies TrendEntry);
     return change;
   }
@@ -262,6 +398,8 @@ export interface BarItem {
   /** Status bar background theme color id, or null for the default. Only the warning and error ids are allowed by VS Code. */
   background: string | null;
   level: StatusLevel;
+  /** The status menu's heading when this item's first tooltip line would not do (helper items). */
+  heading?: string;
   /** What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, or the tool folder picker. */
   click: "overview" | "paused" | "statusMenu" | "locateTool";
 }
@@ -289,13 +427,21 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   /** An item that outranks the paused run, with the paused run's icon and lines added. */
   const withPaused = (shown: BarItem): BarItem => (pausedLine
     ? { ...shown, text: `${shown.text} ${PAUSED_ICON}`, tooltip: `${shown.tooltip}\n${pausedLine}` } : shown);
+  // A background helper at work or in trouble; idle and offline are not worth the space.
+  const daemon = input.daemon && input.daemon.state !== "idle" && input.daemon.state !== "offline" ? input.daemon : null;
+  /**
+   * An item that outranks a quiet wait, with the wait named under it: a long run or long-lived problem
+   * counts would otherwise hide a queued job completely. Its icon, colors and click stay its own.
+   */
+  const withWait = (shown: BarItem): BarItem => (daemon?.quiet
+    ? { ...shown, tooltip: `${shown.tooltip}\n${helperWords(daemon)}\n${startsLine(t)}` } : shown);
   // Something the user started comes first; a run on another screen does not hide a paused one either.
   if (input.run) {
     const { label, done, total } = input.run;
     const text = done !== undefined && total !== undefined
       ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
       : t("Saropa: {label}", { label });
-    return withPaused(item("checking", text, t("Click to open Overview.")));
+    return withWait(withPaused(item("checking", text, t("Click to open Overview."))));
   }
   if (!input.toolFound) {
     // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.
@@ -303,38 +449,63 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
       [t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project."),
         t("Click to set the translation tool location.")].join("\n"), "locateTool");
   }
-  // A background helper at work or in trouble; idle and offline are not worth the space.
-  const daemon = input.daemon;
-  if (daemon && daemon.state !== "idle" && daemon.state !== "offline") {
-    const level: StatusLevel = daemon.state === "error" ? "problem" : daemon.state === "translating" ? "checking" : "attention";
-    // Icon only, like every other state; the daemon's words go to the tooltip. The leading $(icon) is
-    // matched, not split on a space: a line without one would otherwise put its first word on the bar.
-    const lead = /^\$\([^)]+\)/.exec(daemon.text)?.[0];
-    const words = daemon.text.slice(lead?.length || 0).trim();
-    // Fix (style guide 7.11): a waiting or failed helper named no way out. A paused one already says to
-    // resume from the status menu, and a translating one is not a warning, so neither gets the line.
-    const next = level === "checking" || daemon.state === "paused" ? "" : `\n${t("Click to open the status menu, then Open dashboard.")}`;
-    return withPaused({ level, click: "statusMenu", color: barColor(level), background: barBackground(level),
-      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}${next}` });
+  if (daemon && !daemon.quiet) {
+    return withPaused(helperItem(daemon));
   }
   // With nothing paused the order is as before: a running check shows over the last check's counts.
   if (input.checking && !input.paused) {
-    return item("checking", t("Saropa: checking"), t("Click to open Overview."));
+    return withWait(item("checking", t("Saropa: checking"), t("Click to open Overview.")));
   }
   // Setup needed, a failed check and problem counts: worked out once, so the paused run can rank below them.
   const project = input.folder ? projectItem(input, t, item) : null;
   if (project) {
-    return withPaused(project);
+    return withWait(withPaused(project));
   }
   // Nothing more urgent: the paused run gets the item itself. It ranks above "checking" so the bar does not
   // flip between the two every time a check runs. Paused is the owner's own choice, not a fault, so the bar
   // keeps its normal colors (no warning without its fix); a click opens the screen that holds Resume.
   if (input.paused) {
-    return { level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: PAUSED_ICON,
-      tooltip: [pausedHead(input, t), t("Click to open the paused run, then press Resume.")].join("\n") };
+    return withWait({ level: "ok", click: "paused", color: "statusBar.foreground", background: null, text: PAUSED_ICON,
+      tooltip: [pausedHead(input, t), t("Click to open the paused run, then press Resume.")].join("\n") });
+  }
+  // A wait that ends by itself is only information (7.11), so it ranks below every project warning and
+  // the paused run, and keeps the bar's normal colors. A click still opens the job controls.
+  if (daemon) {
+    return helperItem(daemon);
   }
   // All clean, or no folder to report on: the item disappears (plan 4A.7).
   return null;
+}
+
+/**
+ * The background helper's item. Icon only, like every other state; the helper's words and next step go
+ * to the tooltip. The leading $(icon) is matched, not split on a space: a line without one would
+ * otherwise put its first word on the bar.
+ */
+function helperItem(daemon: BarModel): BarItem {
+  // A quiet wait is "ok": no warning color or background, since nothing is asked of the user.
+  const level: StatusLevel = daemon.state === "error" ? "problem" : daemon.state === "translating" ? "checking"
+    : daemon.quiet ? "ok" : "attention";
+  return { level, click: "statusMenu", color: barColor(level), background: barBackground(level),
+    heading: daemon.heading, text: leadIcon(daemon) || `$(${STATUS_ICONS[level].icon})`, tooltip: `${helperWords(daemon)}\n${daemon.tooltip}` };
+}
+
+/**
+ * The status menu's heading: VS Code draws a quick pick placeholder on one line and cuts the rest, so
+ * the whole tooltip is never used. A helper item gives its next step; any other item its first line.
+ */
+export function menuHeading(item: BarItem | null): string {
+  return item ? item.heading ?? item.tooltip.split("\n")[0] : "";
+}
+
+/** The $(icon) that starts the helper's bar text, if any. */
+function leadIcon(daemon: BarModel): string {
+  return /^\$\([^)]+\)/.exec(daemon.text)?.[0] || "";
+}
+
+/** The helper's bar text without its icon, for tooltips. */
+function helperWords(daemon: BarModel): string {
+  return daemon.text.slice(leadIcon(daemon).length).trim();
 }
 
 /** The paused run's icon: alone when nothing is more urgent, after the urgent item's icon otherwise. */

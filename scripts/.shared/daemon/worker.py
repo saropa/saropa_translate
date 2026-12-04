@@ -120,7 +120,11 @@ def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Tr
         _flush(queue, entry, commit)
         # A pause or cancel from the owner already set the state; keep it.
         if entry.state == st.RUNNING:
-            queue.set_state(job_id, state, reason)
+            try:
+                queue.set_state(job_id, state, reason)
+            except q.QueueError:
+                # Fix: a pause or cancel from the server thread after the check raised out of the run.
+                pass
         return RunResult(entry.state, entry.reason)
 
     for item in items:

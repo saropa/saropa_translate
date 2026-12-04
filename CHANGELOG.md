@@ -64,9 +64,14 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - A translation run over several languages has a Pause After This Language button beside Pause, and a command in the command palette and the Run menu: the run finishes the language under way, then pauses before the next one, and Resume goes on with the languages left; it is hidden while only one language is left. On a console, write `after-language` into the pause file.
 - Keep Going sits beside "Pausing After This Language..." on the run bar, and is a command in the command palette and the Run menu: it takes the request back, so the run goes on past the language under way; if the run had already stopped to pause, its paused bar with Resume shows instead.
 - After Stop on an action with several files, languages, projects or texts, the run bar in that action's own card says what was done and what was not, by count and name ("Stopped. Done: 1 of 2. Not done: app_fr.arb. Press the same button again to do the rest."), in place of the plain "Stopped." and of the red "Stopped." lines on rows, notices and cards; a stopped translation started outside the Translate tab says how many texts it finished. After Stop, Undo keeps the parts not yet undone and offers Undo again; a restore names each file (and each part of a long file) and leaves the next step to Read Backup Again; a stopped redo says it is not listed in the earlier redos; a Stop after every file or text was finished says only "Stopped. Done: N of N.".
+- The status bar now warns, and says what to do, when a background job can no longer end its wait by itself: a failing reading, too little memory, or a job that cannot start.
+- While the background helper says the job it waits on cannot start, the status menu's first entry is Cancel This Job: after the same pick as Cancel a job it cancels that job only, changes nothing if the job has ended or can start again at the moment of the cancel, and reports the result; with an older helper it cancels nothing and says so.
 
 ### Fixed
 
+- The background helper answers status requests while a job is translating; before, they waited for the run to end and readers took the helper for stopped.
+- A refused job control no longer shows an empty "Refused:", and an unanswered one says to refresh the status instead of calling it refused.
+- A job canceled, paused or moved at the same moment as the helper acts on it no longer stops the helper or is undone.
 - Translating, repairing and previewing Flutter ARB plurals no longer asks for or adds a `zero`, `one` or `two` form beside the matching `=0`, `=1` or `=2` form.
 - A language row on Audit > Overview no longer says only "Broken texts": it counts the texts translated wrongly, those that may be wrong and those not translated yet, names the reasons with a count each (a reason opens those texts on Problems), and has Repair, Review and Translate buttons; during a run it says the counts are from the last check; each kind of problem on Problems now says what to do.
 - The Overview headline, the sidebar and Audit > Problems say "translated wrongly" and "may be wrong" instead of "Broken" and "Warnings".
@@ -118,7 +123,10 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - A language list on Audit > Problems refused because another run was going is read again once nothing refuses it any more, also when the cause was an approval change on another screen; it tries by itself at most three times.
 - Stop during Keep on Run > Review no longer starts its second step, and a Problems list read waiting for another run to end is dropped when another folder is opened or the screen closes.
 - The status bar tooltip's "Recent checks" chart no longer shows as a solid white block: its bars are set apart and show changes near the highest count, and the line is left out when the recent counts are all equal.
-- The status bar tooltip now says what a click does when the tool is not located, setup is needed, or the background helper is waiting or has an error.
+- The status bar tooltip now names the next step when the tool is not located, setup is needed, or the background helper is waiting or has an error.
+- A background job waiting for something that clears by itself no longer shows as a warning on the status bar, and ranks below project problems and a paused run, whose tooltip still names the wait.
+- A damaged saved problem count no longer reaches the status bar's trend line or chart.
+- The status menu is headed by one short line instead of the whole tooltip, which was cut off.
 
 ### Internal
 
@@ -154,6 +162,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - `run` keeps per-language grouping and the language-boundary pause with held texts: held texts released during a run join their language's stretch and its `languages` count (`reporter.grow` takes their languages), a model whose only texts are held starts no language until it actually loads, and Translate Again on Problems declares its one language (`writesLocales: "args"`).
 - Multi-step screen actions run on one shared helper (`extension/src/screens/steps.ts`: `ctx = stepped(ctx)`), so once a step ends stopped no later run of that action starts, cleanup runs included, and rows never reached end without an error; the per-action Stop checks it replaces are gone, and `test/unit/steps.guard.test.ts` reads the screen sources and fails when a function can start more than one run without it.
 - `stepped()` records the item each step names (`RunRequest.item`, `plan()`), builds the summary (`stopLine`) and puts it on the stopped run's bar through `TabContext.stopNote` and `RunService.stopNote`, which also shows that bar for an in-card result; `RunOutcome.runId` names the run. Items are `StepItem` (`id` and shown `name`), so same-named files or texts are counted apart (`fileItems` shows the path only where names collide), and an action may give its own next step (`nextStep`).
+- The background helper's status file says what ends each wait (`daemon.wait`: `ends`, `reason`, `job_id`, judged in `daemon/waits.py`), and the Windows signals carry total graphics and system memory; the extension reads the field and shows a restart warning for a helper that predates it. Cancel This Job sends `jobs.cancel_stuck`, which the helper carries out only while the job is still found unable to start (`waits.cannot_start`); the status menu moved to `services/statusMenu.ts`. Tests: `test_daemon_waits.py`, `statusBar.test.ts`, `cancelStuck.test.ts`, `statusMenu.test.ts`.
 
 ---
 
