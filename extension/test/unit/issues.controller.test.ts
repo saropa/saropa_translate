@@ -66,6 +66,12 @@ describe("Issues view model", () => {
     assert.equal(controller.level!(none.ctx), null);
   });
 
+  // Plan 4.7b: the badge's tooltip names its unit, so issues are never read as the texts Problems counts.
+  it("the badge tooltip says what one issue is; no tooltip without a number", () => {
+    assert.equal(controller.countTip!(rig().ctx), "3 open issues: one per kind of problem in one language");
+    assert.equal(controller.countTip!(rig({ checks: { issues: passed("issues", fixture("issues.empty.json")) } }).ctx), null);
+  });
+
   it("summaryLevel: red with a broken issue open, yellow with a warning open, green otherwise", () => {
     const z = { open: 0, reopened: 0, ignored: 2, closed: 4 };
     assert.equal(summaryLevel({ ...z, broken: 1, warning: 3 }), "problem");

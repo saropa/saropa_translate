@@ -920,10 +920,21 @@ export class ScreenHost {
       // Without it the tooltip still names the unit, only without the language count.
       languages = undefined;
     }
+    let tip: string | undefined;
+    try {
+      // Only with a number to explain: a badge that is not shown needs no tooltip.
+      tip = count ? this.controller(id).countTip?.(this.ctx(id, false, null)) || undefined : undefined;
+    } catch {
+      // Without it the badge keeps the status word as its tooltip.
+      tip = undefined;
+    }
     const entry: Frame["tabs"][number] = level ? { id, count, level } : { id, count };
     // Added only when known, so the frame of every other tab stays exactly as before.
     if (languages) {
       entry.languages = languages;
+    }
+    if (tip) {
+      entry.tip = tip;
     }
     return entry;
   }

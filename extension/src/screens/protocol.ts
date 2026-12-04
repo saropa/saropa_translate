@@ -179,7 +179,8 @@ export interface Frame {
   paused?: RunState | null;
   /** level: the status of the count (green, yellow or red); absent means the screen's default. */
   // languages: how many languages the count spans (Translate only), read by the sidebar tooltip.
-  tabs: { id: TabId; count: number | null; level?: StatusLevel; languages?: number }[];
+  /** `tip`: the badge's tooltip naming the number's unit (TabController.countTip), only when the tab gives one. */
+  tabs: { id: TabId; count: number | null; level?: StatusLevel; languages?: number; tip?: string }[];
 }
 
 /**

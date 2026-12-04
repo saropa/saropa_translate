@@ -1030,6 +1030,18 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   controls: CONTROLS,
   state: issuesState,
   count: brokenCount,
+  /**
+   * The badge's tooltip names its unit (plan 4.7b): an issue is one kind of problem in one language, so 8 issues beside
+   * 110 broken texts on Problems are not two counts of one thing.
+   */
+  countTip(ctx): string | null {
+    const count = brokenCount(ctx);
+    if (!count) {
+      return null;
+    }
+    return count === 1 ? ctx.t("1 open issue: one per kind of problem in one language")
+      : ctx.t("{count} open issues: one per kind of problem in one language", { count });
+  },
   level(ctx): StatusLevel | null {
     const doc = dataOf(ctx.check<IssuesDoc>("issues"));
     // No list read: no color, never a false green.

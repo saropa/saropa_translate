@@ -292,7 +292,7 @@ describe("Problems screen: the list", () => {
   it("chips filter by kind of problem, the search narrows, and an empty result offers Clear Filters", () => {
     const s = screen();
     s.show(model());
-    const warnings = buttons(s.panel(), "May be wrong4")[0] || s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May be wrong"))[0];
+    const warnings = s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0];
     warnings.click();
     assert.ok(rowIds(s.panel()).every((id) => ["p-7c6d50e865d1bab9", "p-395ab343889d3764", "p-ffe803dc4b73baca", "p-c2507137c4c90585"].includes(id)));
     const search = s.panel().findAll((el) => el.classList.contains("pr-search"))[0];
@@ -308,6 +308,36 @@ describe("Problems screen: the list", () => {
     // Unfiltered again, only the first group is open until the reader opens the others.
     openGroups(s.panel());
     assert.ok(rowIds(s.panel()).length > 4);
+  });
+
+  // Plan 4.7b requirement 1: the totals reconcile. One line per kind in its own unit, chips with the same names, a
+  // note on how texts are counted, no grand total; a chosen chip is said in the list header, never in the totals.
+  it("totals: one line per kind in its unit, chips named the same, the counting note, and the list header", () => {
+    const s = screen();
+    const m = model();
+    // A text with two warning kinds: the warning groups add up to more than the warning total.
+    m.groups = m.groups.map((g) => (g.id === "warning:english_left" ? { ...g, count: g.count + 1 } : g));
+    m.groups.push({ id: "warning:plural_held", severity: "warning", kind: "plural_held", count: 2 });
+    s.show(m);
+    const totals = s.panel().findAll((el) => el.classList.contains("pr-totals"))[0];
+    const text = totals.textContent;
+    assert.ok(text.includes("9 broken texts must be fixed: the app shows them wrongly or cannot build them"));
+    assert.ok(text.includes("4 texts may be wrong; not required, check them after the broken ones"));
+    assert.ok(text.includes("48 texts are not translated"));
+    assert.ok(text.includes("1 English text is used nowhere in the code"));
+    assert.ok(text.includes("2 texts are skipped by translation runs; listed with May Be Wrong, not counted in it"));
+    assert.ok(text.includes("Each text in each language is counted once, under its worst problem."));
+    const chips = s.panel().findAll((el) => el.classList.contains("kit-chip")).map((el) => el.textContent);
+    assert.ok(["Must Fix", "May Be Wrong", "Not Translated", "Unused"].every((name) => chips.some((c) => c.startsWith(name))));
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
+    const head = s.panel().findAll((el) => el.classList.contains("pr-list-head"))[0].textContent;
+    assert.ok(head.includes("Showing: May be wrong · 4 texts. Not required; check them after the broken ones."));
+    assert.ok(head.includes("Some texts have more than one problem, so the groups add up to more than 4."));
+    // The totals do not change with the chip.
+    assert.equal(s.panel().findAll((el) => el.classList.contains("pr-totals"))[0].textContent, text);
+    // Translate These on the missing line opens the Translate tab; nothing runs.
+    buttons(totals, "Translate These")[0].click();
+    assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(), { type: "command", command: "saropaTranslate.openScreen", args: "translate" });
   });
 
   it("removing the known filter chip shows the known problems", () => {
@@ -546,7 +576,7 @@ describe("Problems screen: the Missing view", () => {
   it("the Not translated yet chip shows the Missing view alone, never \"No problems match\" above it", () => {
     const s = screen();
     s.show(model());
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Not translated yet"))[0].click();
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Not Translated"))[0].click();
     assert.ok(!shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
     assert.ok(!s.panel().textContent.includes("No problems match") || !shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
     assert.ok(shown(s.panel().findAll((el) => el.classList.contains("pr-missing"))[0]));

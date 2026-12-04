@@ -202,6 +202,10 @@
       node.appendChild(holder);
       parts.state = el("div", { class: "pr-state" });
       parts.head = el("div", { class: "pr-head" });
+      // Plan 4.7b requirement 1: one line per kind of problem in its own unit, for the whole project (never the chip).
+      parts.totals = el("div", { class: "pr-totals" });
+      // What the list below shows, in its own words, and why its group counts may add up to more (4.7b).
+      parts.listHead = el("div", { class: "pr-list-head" });
       parts.notice = el("div", { class: "pr-notice-slot" });
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
@@ -239,8 +243,8 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.plurals, parts.actions, parts.actionsSlot,
-        parts.toolbar, parts.filters.node, parts.lines, parts.missing, parts.bad]);
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.notice, parts.confirm, parts.plurals, parts.actions,
+        parts.actionsSlot, parts.toolbar, parts.filters.node, parts.listHead, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
       kit.append(holder, [parts.state, parts.body]);
@@ -376,11 +380,13 @@
       drawState(status);
       if (status === "not_checked" || status === "unavailable") { return; }
       drawHead(status);
+      drawTotals(status);
       drawNotice();
       drawPlurals();
       drawBad();
       drawChips();
       drawFilters();
+      drawListHead(status);
       drawLines();
       loadLanguage();
       // Nothing to list: the green headline says so; the chips, search and list step aside.
@@ -459,6 +465,79 @@
         // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
         tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt
       }));
+    }
+
+    /** The count of one group kind the check lists outside the chips' totals (texts in code, held texts), or 0. */
+    function outsideCount(kind) {
+      const g = (state.groups || []).find(function (x) { return x.kind === kind; });
+      return g ? g.count : 0;
+    }
+
+    /**
+     * The totals (plan 4.7b requirement 1): one line per kind in its own unit, the same names as the chips, and the
+     * note on how texts are counted. No grand total: unused counts English texts, the others texts in a language,
+     * so a sum would mean nothing. They describe the whole project and never change with the chips.
+     */
+    function drawTotals(status) {
+      parts.totals.replaceChildren();
+      // Nothing to count (clean), or the failure card leads: the totals stay out of the way.
+      if (status === "success" || status === "failed") { return; }
+      const totals = state.totals || {};
+      const lines = [];
+      if (totals.broken) { lines.push(el("p", { class: "pr-total", text: tp("problems.totals.broken", totals.broken, { count: kit.number(totals.broken) }) })); }
+      if (totals.warnings) { lines.push(el("p", { class: "pr-total", text: tp("problems.totals.warning", totals.warnings, { count: kit.number(totals.warnings) }) })); }
+      if (totals.missing) {
+        // The line's next step: Translate opens the Translate tab, where the owner picks languages and runs.
+        lines.push(el("p", { class: "pr-total" }, [el("span", { text: tp("problems.totals.missing", totals.missing, { count: kit.number(totals.missing) }) }),
+          kit.button({ label: t("problems.missing.translate"), icon: "play", busyOnClick: false,
+            onClick: function () { ctx.command("saropaTranslate.openScreen", "translate"); } })]));
+      }
+      if (totals.unused) {
+        // Remove asks first, inline, with the rows it removes (the extension's own confirmation).
+        const unused = (state.rows || []).filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
+        lines.push(el("p", { class: "pr-total" }, [el("span", { text: tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) }) }),
+          // When only unused texts are left the action bar offers the same Remove; one button for one act.
+          unused.length && listRows().some(function (r) { return r.severity !== "unused"; }) ? kit.button({ label: tp("problems.primary.remove_unused", unused.length), icon: "trash",
+            onClick: function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); } }) : null]));
+      }
+      // Kinds the check's warning total does not hold (found in code by Saropa Lints, held back by runs): listed with
+      // May Be Wrong, so each is named here with its own count and said to be outside the line above.
+      const code = outsideCount("not_in_catalog");
+      const held = outsideCount(HELD);
+      if (code) { lines.push(el("p", { class: "pr-total kit-muted", text: tp("problems.totals.not_in_catalog", code, { count: kit.number(code) }) })); }
+      if (held) { lines.push(el("p", { class: "pr-total kit-muted", text: tp("problems.totals.held", held, { count: kit.number(held) }) })); }
+      if (!lines.length) { return; }
+      lines.push(el("p", { class: "pr-total-note kit-muted", text: t("problems.totals.note") }));
+      kit.append(parts.totals, lines);
+    }
+
+    /**
+     * The list header (plan 4.7b): with a chip chosen, what is shown in its own words and count; and when the groups
+     * of that kind add up to more than its total (a text with two problems is in two groups), one line saying so.
+     */
+    function drawListHead(status) {
+      parts.listHead.replaceChildren();
+      if (status === "success") { return; }
+      const totals = state.totals || {};
+      const chip = { broken: totals.broken, warning: totals.warnings, missing: totals.missing, unused: totals.unused };
+      const lines = [];
+      if (view.severity && typeof chip[view.severity] === "number") {
+        lines.push(el("p", { class: "pr-list-line", text: tp("problems.list_head." + view.severity, chip[view.severity],
+          { count: kit.number(chip[view.severity]) }) }));
+      }
+      // The groups of each severity, without the kinds the total does not hold, against that severity's total.
+      const over = ["broken", "warning"].filter(function (sev) {
+        if (view.severity && view.severity !== sev) { return false; }
+        const sum = (state.groups || []).filter(function (g) {
+          return g.severity === sev && g.kind !== "not_in_catalog" && g.kind !== HELD;
+        }).reduce(function (n, g) { return n + g.count; }, 0);
+        return sum > (chip[sev] || 0);
+      });
+      if (over.length) {
+        lines.push(el("p", { class: "pr-list-line kit-muted", text: view.severity
+          ? t("problems.list_head.overlap", { count: kit.number(chip[view.severity]) }) : t("problems.list_head.overlap_all") }));
+      }
+      kit.append(parts.listHead, lines);
     }
 
     /** Rows left to show under the filters (0 means the filtered view is clean). */
