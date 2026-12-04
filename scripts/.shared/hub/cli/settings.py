@@ -13,6 +13,11 @@ what the tool may do (a catalog row with a confirm sentence) needs the
 person's yes: the screen's confirm click (owner ruling O1), ``--yes``, or
 ``yes`` typed at a console. An agent session never confirms one, the same
 rule as a project approval.
+
+``pause-preset sooner|recommended|later`` (UI plan 9.7) writes the nine
+"Pause when the PC is busy" thresholds of one preset word in one change
+(``daemon.admission.preset``); the daily cap and the battery rule saved
+beside them are kept. ``show`` reports the word in force as ``pause_preset``.
 """
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ import json
 import os
 import sys
 
+from daemon import admission
 from hub import settings as _settings
 from hub.l10n import t
 from hub.settings import allowlist
@@ -44,6 +50,10 @@ def configure(parser) -> None:
     # The typed yes for a change that widens what the tool may do (plan step 3); refused in agent sessions.
     change.add_argument("--yes", action="store_true", help=t("cli.settings.opt.yes"))
     history = actions.add_parser("history", help=t("cli.settings.history.help"))
+    # UI plan 9.7: the one-word busy preset; the word list is the daemon's own, so the two cannot drift.
+    preset = actions.add_parser("pause-preset", help=t("cli.settings.pause_preset.help"))
+    preset.add_argument("name", choices=admission.PRESETS, help=t("cli.settings.opt.pause_preset"))
+    preset.add_argument("--reason", default="", help=t("cli.settings.opt.reason"))
     # Both already print JSON. The screens pass --json to every read (docs/contracts/settings.v1.md),
     # so it is accepted here and changes nothing.
     for reader in (show, history):
@@ -86,6 +96,25 @@ def _confirmed(args, verdict: allowlist.Verdict, clicked: bool) -> bool:
     return True
 
 
+# The parent path the busy thresholds sit under (catalog rows B19-B29).
+PAUSE_PATH = "shared.daemon.auto_pause"
+
+
+def _pause_request(root, args) -> dict:
+    """The change request of ``pause-preset``: the saved thresholds with the preset's nine laid over them.
+
+    Written as one object at the parent path, so the nine never stand half
+    changed; keys the preset does not name (the daily cap, the battery rule)
+    keep their saved values, because a parent write replaces the whole object.
+    """
+    daemon = _settings.stored_section(root, "daemon")
+    saved = daemon.get("auto_pause") if isinstance(daemon, dict) else None
+    # A missing or damaged block has nothing to keep.
+    saved = saved if isinstance(saved, dict) else {}
+    return {"scope": "shared", "path": PAUSE_PATH, "value": {**saved, **admission.preset(args.name)},
+            "reason": args.reason}
+
+
 def run(args) -> int:
     """Run one action; 0 applied or unchanged, 1 invalid, refused or change set, 1 on a damaged file."""
     root = _common.hub_root(args)
@@ -98,6 +127,16 @@ def run(args) -> int:
             return _common.OK
         # Read (and so used up) first: the click signal must never outlive this one command.
         clicked = _common.click_confirmed()
+        if args.action == "pause-preset":
+            request = _pause_request(root, args)
+            # The same catalog gate as set: every row under the parent must be changeable.
+            verdict = allowlist.check(request["scope"], request["path"], request["value"])
+            for problem in verdict.problems:
+                _common.err(problem)
+            if verdict.problems:
+                return _common.FAILED
+            result = _settings.apply_change(request, root, actor=ACTOR)
+            return _outcome(result)
         value = _value(args.value)
         # Plan step 3: only what the catalog allows; refused before any file is read or written.
         verdict = allowlist.check(args.scope, args.path, value)
@@ -112,6 +151,11 @@ def run(args) -> int:
     except _settings.SettingsError as exc:
         _common.err(t("cli.settings.damaged", detail=str(exc)))
         return _common.FAILED
+    return _outcome(result)
+
+
+def _outcome(result) -> int:
+    """Print one change result the way ``set`` always has; 0 applied or unchanged, else 1."""
     if result.status in (_settings.APPLIED, _settings.UNCHANGED):
         print(t(f"cli.settings.{result.status}", path=result.path))
         return _common.OK

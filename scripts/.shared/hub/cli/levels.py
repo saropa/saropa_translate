@@ -2,7 +2,7 @@
 
 Commands::
 
-    levels list   <project> [filters] [--review-rows] [--format md|csv|json]
+    levels list   <project> [filters] [--review-rows] [--format md|csv|json] [--made-by]
     levels queue|clear|approve|reject|block|unblock <project> [filters] [--reason TEXT] [--apply]
     levels detect <project> [--apply]
     levels preview <project> [--since VERSION] [--check ID ...] [--locale TAG ...]
@@ -24,6 +24,12 @@ Filters and scopes (C12): ``--resource`` (path or config name), ``--key``
 ``--source-changed``, ``--select FILE`` (a JSON list of
 ``{"resource", "key", "locale"}``). Together they give every C12 scope:
 string, selection, key, language, project and level.
+
+``list --made-by`` (UI plan 9.9, JSON only) adds ``engine`` and ``model`` to
+each string: who made its current text, read from the language's history
+file (``provenance/<locale>.jsonl``) the way ``redo attention`` reads it
+(the newest record that wrote exactly this text). A text no record wrote
+gets ``unknown`` and ``""``. Off by default: it reads every history file.
 
 Every action prints the affected count first. Without ``--apply`` it is a
 dry run and writes nothing. ``--apply`` writes through WS09 (level history
@@ -91,6 +97,8 @@ def configure(parser) -> None:
     _filters(listing)
     listing.add_argument("--review-rows", action="store_true", help=t("cli.levels.opt.review_rows"))
     listing.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
+    # UI plan 9.9: Review's approved and locked rows need their maker too; opt-in, it reads the history files.
+    listing.add_argument("--made-by", dest="made_by", action="store_true", help=t("cli.levels.opt.made_by"))
     detect = actions.add_parser("detect", help=t("cli.levels.detect.help"))
     _project(detect)
     detect.add_argument("--apply", action="store_true", help=t("cli.levels.opt.apply"))
@@ -165,14 +173,35 @@ def _print_table(columns: tuple[str, ...], cells: list[dict]) -> None:
     sys.stdout.write("\n".join(lines) + "\n")
 
 
+def _makers(loaded: list, found: list[tuple[str, lvl.Row]]) -> dict[tuple[str, str, str, str], dict]:
+    """``{(project, resource, key, locale): {"engine", "model"}}`` for the listed rows (``--made-by``).
+
+    The same reading as ``redo attention`` (``hub.redo.find.classify`` with
+    no old caches): the newest history record that wrote exactly the current
+    text names its maker. Each project's history files are read once.
+    """
+    # Imported on use: only --made-by needs the redo module.
+    from hub.redo import find as redo_find  # noqa: PLC0415
+
+    out: dict[tuple[str, str, str, str], dict] = {}
+    for target, _config, _rows in loaded:
+        mine = [row for name, row in found if name == target.name]
+        for item in redo_find.classify(mine, target.root, ()):
+            r = item.row
+            out[(target.name, r.resource, r.key, r.locale)] = {"engine": item.engine, "model": item.model}
+    return out
+
+
 def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: bool,
-                review_only: bool = False) -> None:
+                review_only: bool = False, makers: dict | None = None) -> None:
     """``(project, row)`` pairs as Markdown (with per-level counts), CSV or JSON.
 
     The project column appears only for several projects, so the output of
     one project (read by the extension) keeps its shape. With *review_only*
     only the rows a review screen needs are printed; the JSON counts still
-    cover every string passing the filters.
+    cover every string passing the filters. *makers* (``--made-by``)
+    adds ``engine`` and ``model`` to each JSON string; a row with no text gets
+    ``unknown``, as in ``redo find``.
     """
     totals = lvl.counts(row for _, row in found)
     if review_only:
@@ -182,6 +211,9 @@ def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: boo
         found = [pair for pair in found if id(pair[1]) in kept]
     rows = [row for _, row in found]
     extra = [{"project": name} if with_project else {} for name, _ in found]
+    if makers is not None:
+        for more, (name, row) in zip(extra, found):
+            more.update(makers.get((name, row.resource, row.key, row.locale), {"engine": "unknown", "model": ""}))
     if fmt == "json":
         _common.print_json({"counts": totals,
                             "strings": [{**more, **row.as_dict()} for more, row in zip(extra, rows)]})
@@ -277,7 +309,17 @@ def run(args) -> int:
         return _common.FAILED
     if args.action == "list":
         found = [(target.name, row) for target, _, rows in loaded for row in lvl.select(rows, flt)]
-        _print_list(found, args.format, with_project=args.all_projects, review_only=args.review_rows)
+        # The makers are only worth reading for the JSON the Review screen parses. With --review-rows only
+        # the printed rows are looked up, so a large project does not read every text's history for nothing.
+        makers = None
+        if getattr(args, "made_by", False) and args.format == "json":
+            shown = found
+            if args.review_rows:
+                kept = {id(row) for row in lvl.review_rows(row for _, row in found)}
+                shown = [pair for pair in found if id(pair[1]) in kept]
+            makers = _makers(loaded, shown)
+        _print_list(found, args.format, with_project=args.all_projects, review_only=args.review_rows,
+                    makers=makers)
         return _common.OK
     if args.action == "detect":
         return _detect(args, root, loaded)

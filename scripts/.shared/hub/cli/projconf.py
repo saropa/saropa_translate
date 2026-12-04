@@ -33,6 +33,14 @@ UI plan 9.6 (work item 18) adds ``add-after-step`` (a JSON step: ``name``,
 replaces that step in place) and ``remove-after-step`` (the step's name).
 They only list steps: ``after_run`` runs a step after the owner enables it.
 
+UI plan 9.4 adds ``set-register-all`` (``formal``, ``informal`` or empty for
+Not set): one tone for the whole project, kept as the first, unscoped
+``register`` rule, so every ``set-register`` pick is that language's
+exception. UI plan 9.5: a project with nothing saved and no language in its
+files starts from the default languages for new projects (shared setting
+``languages``, row B2); ``show`` says so with ``config.locales_from_defaults``
+and ``use-default-languages`` keeps that list as the project's own.
+
 Documents: ``docs/contracts/project-config*.v1.md``. The output is always
 JSON; ``--json`` is accepted because the contract's command lines carry it.
 
@@ -81,6 +89,9 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # Settings UI plan step 8: the project choices placed on Overview, Problems, Review and Translate.
               "set-language-name", "set-register", "english-variants", "add-parity-exception",
               "add-identical-allowed", "add-glossary",
+              # UI plan 9.4: one project-wide tone (per-language set-register picks stay its exceptions).
+              # UI plan 9.5: keep the language list a new project started from the default languages.
+              "set-register-all", "use-default-languages",
               # WS27 task 11 (Design 8): regional varieties of every language.
               "set-variety-base", "set-variety-adapt", "set-variety-enabled", "set-variety-written-in",
               "set-variety-fallback", "add-keep-base", "remove-keep-base", "add-keep-base-many",
@@ -292,6 +303,44 @@ def _working(state: _State, found: list[detect.Detected]) -> dict:
     return copy.deepcopy(data) if data is not None else _detected_config(state.name, found)
 
 
+def _default_languages(hub: Path) -> list[str]:
+    """The default languages for new projects (settings row B2, ``shared.languages``); [] when unreadable."""
+    # Imported on use: only a project with no language list of its own needs the shared settings.
+    from hub import settings as hub_settings  # noqa: PLC0415
+
+    try:
+        value = hub_settings.stored_section(hub, "languages")
+    except hub_settings.SettingsError:
+        # A damaged settings file proposes nothing rather than stopping the project view.
+        return []
+    return [str(tag) for tag in value] if isinstance(value, list) else []
+
+
+def _seeded(state: _State, found: list[detect.Detected], data: dict) -> bool:
+    """Start a new project's empty language list from the default languages (UI plan 9.5); True when done.
+
+    Only a project with nothing saved anywhere (no tool copy, no project
+    file), translation files found on disk and no language among them gets
+    the defaults: any list of its own, even one found in its files, wins.
+    Each default goes through the same add as a picked language, so file
+    spellings follow the project's format; English (the source) and tags
+    the tool does not know are skipped.
+    """
+    # A saved or held list, or one found in the files, is the project's own choice.
+    if state.held is not None or state.saved is not None or not found or data.get("locales"):
+        return False
+    for tag in _default_languages(state.hub):
+        # English is the source language of every project, never a target.
+        if fold(tag) == "en":
+            continue
+        try:
+            _add_locale(data, tag, found)
+        except _Invalid:
+            # A tag no table knows is left out instead of refusing the whole list.
+            continue
+    return bool(data.get("locales"))
+
+
 # ---- the view ------------------------------------------------------------------------
 
 
@@ -409,7 +458,9 @@ def _empty_config() -> dict:
             "register_all": None, "english_variants": _variants_view({}), "parity_exceptions": [],
             "identical_allowed": [], "glossary": [], "varieties": {},
             # WS27 task 11: per-language variety settings and per-resource fallback (additive).
-            "variety_settings": {}, "variety_fallback": []}
+            "variety_settings": {}, "variety_fallback": [],
+            # UI plan 9.5: nothing shown, so nothing came from the default languages.
+            "locales_from_defaults": False}
 
 
 def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
@@ -468,6 +519,8 @@ def _view(state: _State) -> dict:
         return doc
     found = _detected(state.folder)
     data = _working(state, found)
+    # UI plan 9.5: a project with no list of its own is shown starting from the default languages.
+    from_defaults = _seeded(state, found, data)
     on_disk = sorted({tag for d in found for tag in d.locales})
     listed = list(data.get("locales", []))
     doc["detected"] = {
@@ -492,7 +545,11 @@ def _view(state: _State) -> dict:
                      "glossary": _glossary_view(data), "varieties": _varieties(listed),
                      # WS27 task 11 (Design 8): what the Overview row and the Translate card need.
                      "variety_settings": _variety_settings_view(state.folder, state.name, data),
-                     "variety_fallback": settings_rows.fallback_view(data)}
+                     "variety_fallback": settings_rows.fallback_view(data),
+                     # UI plan 9.5 (additive): true while the list is the defaults, not yet kept for the
+                     # project; a screen says "From your default languages" and Keep sends
+                     # use-default-languages (any other language change keeps it too).
+                     "locales_from_defaults": from_defaults}
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
@@ -683,12 +740,39 @@ def _set_register(data: dict, value: str) -> None:
     if tone:
         rules.append({"value": tone, "locales": [tag]})
     # Back to the simplest form: no rule removes the key, one general rule is the plain text again.
+    _store_register(data, rules)
+
+
+def _store_register(data: dict, rules: list) -> None:
+    """Write *rules* back in the simplest form: no rule removes the key, one general rule is plain text."""
+    # One writer for both tone ops, so a project-wide tone and the per-language picks never disagree on form.
     if not rules:
         data.pop("register", None)
     elif len(rules) == 1 and set(rules[0]) == {"value"}:
         data["register"] = rules[0]["value"]
     else:
         data["register"] = rules
+
+
+def _set_register_all(data: dict, value: str) -> None:
+    """``formal|informal`` sets the project-wide tone; an empty value goes back to Not set (plan 9.4).
+
+    The tone is the unscoped rule of ``register``. It is put first, because
+    ``ProjectConfig.register_for`` takes the last matching rule: every
+    per-language pick after it stays that language's exception. Hand-written
+    scoped rules (a key or resource scope) are kept as they are.
+    """
+    tone = value.strip()
+    # Only the tones the screen offers; anything else would reach the prompt as an unknown word.
+    if tone and tone not in REGISTERS:
+        raise _Invalid(value)
+    register = data.get("register")
+    rules = [{"value": register}] if isinstance(register, str) else list(register or [])
+    # Every earlier project-wide rule goes, so the project has one tone, not a first one and hidden others.
+    rules = [r for r in rules if not (isinstance(r, Mapping) and set(r) == {"value"})]
+    if tone:
+        rules.insert(0, {"value": tone})
+    _store_register(data, rules)
 
 
 def _split_entries(text: str) -> list[str]:
@@ -1083,6 +1167,13 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _set_language_name(data, value)
     elif op == "set-register":
         _set_register(data, value)
+    elif op == "set-register-all":
+        _set_register_all(data, value)
+    elif op == "use-default-languages":
+        # The list was already started from the defaults when the project had none (_seeded), so the
+        # op only has to keep it: the caller compares with the unseeded settings and writes the copy.
+        if not data.get("locales"):
+            raise _Invalid(value)
     elif op == "english-variants":
         return _english_variants(data, value)
     elif op == "add-parity-exception":
@@ -1165,6 +1256,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
         found = _detected(state.folder)
         before = _working(state, found)
         data = copy.deepcopy(before)
+        # UI plan 9.5: a new project's change starts from the list the view showed (the default languages),
+        # so the first change keeps them with it; `before` stays unseeded, so that difference is written.
+        _seeded(state, found, data)
         try:
             counts = _apply_op(data, op, value, state.folder, found)
             if data != before:

@@ -365,6 +365,54 @@ class CliTests(_Hub):
         self.assertEqual(code, 1)
         self.assertIn(settings.CHANGE_SET_KIND, out)
 
+    def test_pause_preset(self):
+        """UI plan 9.7: one word writes the nine busy thresholds; the daemon reads them; other keys are kept.
+
+        Why: the screen's Sooner / Recommended / Later list used to have no word-to-number match, so the
+        nine rows said "Not changed on this screen yet". The words must reach the helper's admission rules.
+        """
+        from daemon import admission  # noqa: PLC0415
+        from daemon import settings as daemon_settings  # noqa: PLC0415
+
+        # Nothing saved: the defaults are the recommended preset.
+        self.assertEqual(settings.view(self.root)["pause_preset"], "recommended")
+        # The battery rule saved beside the nine must survive a preset write (a parent write replaces).
+        self.assertEqual(self.change("shared", "shared.daemon.auto_pause.require_ac", False).status, settings.APPLIED)
+        self.assertEqual(self.cli("settings", "pause-preset", "sooner")[0], 0)
+        view = settings.view(self.root)
+        self.assertEqual(view["pause_preset"], "sooner")
+        saved = view["shared"]["daemon"]["auto_pause"]
+        self.assertIs(saved["require_ac"], False)
+        # The helper applies exactly the preset's numbers.
+        applied = daemon_settings.resolve(view["shared"]).thresholds
+        for key, value in admission.preset("sooner").items():
+            self.assertEqual(getattr(applied, key), value, key)
+        # One threshold changed by hand is no preset any more.
+        self.change("shared", "shared.daemon.auto_pause.cpu_pct", 33)
+        self.assertIsNone(settings.view(self.root)["pause_preset"])
+        # Back to recommended, and a word that is not a preset is refused by the command line.
+        self.assertEqual(self.cli("settings", "pause-preset", "recommended")[0], 0)
+        self.assertEqual(settings.view(self.root)["pause_preset"], "recommended")
+        self.assertNotEqual(self.cli("settings", "pause-preset", "fastest")[0], 0)
+
+    def test_presets_are_ordered(self):
+        """Sooner is stricter than recommended on every threshold, and later is looser."""
+        from daemon import admission  # noqa: PLC0415
+
+        # Larger means stricter for these: more idle time, memory kept free and quiet time.
+        stricter_when_larger = {"idle_seconds", "vram_margin_bytes", "gpu_quiet_seconds", "free_ram_bytes",
+                                "offload_ram_extra_bytes"}
+        sooner, mid, later = (admission.preset(n) for n in admission.PRESETS)
+        for key in admission.PRESET_FIELDS:
+            with self.subTest(key=key):
+                # A shorter averaging window notices load sooner, so it counts with the "smaller is stricter" rules.
+                if key in stricter_when_larger:
+                    self.assertGreater(sooner[key], mid[key])
+                    self.assertLess(later[key], mid[key])
+                else:
+                    self.assertLess(sooner[key], mid[key])
+                    self.assertGreater(later[key], mid[key])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -212,7 +212,21 @@ def view(root=None, *, key_store=None, environ=None) -> dict:
     return {"schema": SCHEMA, "ui_locale": ui_locale, "shared": shared,
             "projects": [_project_view(base, e) for e in entries], "keys": keys,
             "source": {"shared": "hub settings folder", "projects": "per project", "keys": key_source},
-            "catalog": catalog.as_data(t), "effective": in_use, "overrides": found}
+            "catalog": catalog.as_data(t), "effective": in_use, "overrides": found,
+            # UI plan 9.7 (additive): the "Pause when the PC is busy" word the nine saved thresholds match
+            # (sooner, recommended, later), or null when they were set one by one; `settings pause-preset`
+            # writes a word.
+            "pause_preset": _pause_preset(shared)}
+
+
+def _pause_preset(shared: Mapping) -> str | None:
+    """The preset word of the saved busy thresholds (``daemon.admission.preset_of``), or None for custom."""
+    # Imported on use, as fields.py does for the daemon section: only the view needs the admission module.
+    from daemon import admission  # noqa: PLC0415
+
+    daemon = shared.get("daemon") if isinstance(shared.get("daemon"), Mapping) else {}
+    pause = daemon.get("auto_pause") if isinstance(daemon.get("auto_pause"), Mapping) else {}
+    return admission.preset_of(dict(pause))
 
 
 def history(root=None) -> list[dict]:

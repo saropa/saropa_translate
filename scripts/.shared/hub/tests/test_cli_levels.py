@@ -113,6 +113,28 @@ class ListTests(_Project):
                          [("greeting", "de", "failed"), ("title", "fr", "failed")])
         self.assertEqual((data["counts"]["missing"], data["counts"]["translated"]), (7, 9))
 
+    def test_made_by_reads_the_language_history(self):
+        """UI plan 9.9: --made-by names the maker from provenance/<locale>.jsonl; other rows say unknown.
+
+        Why: Review showed "Maker not recorded" for approved and locked rows because the levels list
+        carried no maker; the history file has it for every text the tool wrote.
+        """
+        from hub.memory import provenance as prov  # noqa: PLC0415
+        from hub.memory._common import StringId  # noqa: PLC0415
+
+        made = prov.Provenance(tier="local_model", engine="ollama", model="qwen3.5:9b", model_digest=None,
+                               prompt_version=None, validator_version="test", actor="engine")
+        prov.record(self.root, StringId(DE, "greeting", "de"), made, "Hallo", None, "run-1")
+        code, out, _ = self.cli("list", "seeded_app", "--locale", "de", "--format", "json", "--made-by")
+        self.assertEqual(code, 0)
+        makers = {s["key"]: (s["engine"], s["model"]) for s in json.loads(out)["strings"]}
+        self.assertEqual(makers["greeting"], ("hub", "qwen3.5:9b"))
+        # A text no record wrote has no maker anywhere.
+        self.assertTrue(all(m == ("unknown", "") for k, m in makers.items() if k != "greeting"), makers)
+        # Without the flag the shape is unchanged (the extension's other readers).
+        code, out, _ = self.cli("list", "seeded_app", "--locale", "de", "--format", "json")
+        self.assertNotIn("engine", json.loads(out)["strings"][0])
+
     def test_unknown_level_and_bad_selection(self):
         """argparse refuses an unknown level (exit 2); a broken --select file is a usage error."""
         self.assertEqual(self.cli("list", "seeded_app", "--level", "good")[0], 2)
