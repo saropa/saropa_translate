@@ -144,7 +144,12 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     hard += _invented.check(english, value, ctx.locale)
     # Raw value on purpose: broken characters, chat text and code are damage wherever they sit.
     hard += _garble.mojibake(english, value)
-    hard += _garble.commentary(english, value)
+    # Text runs tell a stray "**" from a bold pair; an ICU value repeats a literal English "**" per branch.
+    stray = None
+    if en_parsed is not None and tr_parsed is not None:
+        if not (_garble.BOLD in en_text and (_has_icu(en_parsed) or _has_icu(tr_parsed))):
+            stray = (en_text, tr_text)
+    hard += _garble.commentary(english, value, stray)
     hard += _garble.code(english, value)
     # Soft findings raised inside the structural walk (unused plural forms) are
     # split off here: _order knows hard ids only.
@@ -163,7 +168,7 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
         # Spans as line ends: words on two sides of a placeholder or tag are not neighbors.
         split_text = _script.split_text(tr_parsed)
         if not loops:
-            soft += _garble.doubled(en_text, split_text, ctx.locale)
+            soft += _garble.doubled(en_text, split_text, ctx.locale, english)
         soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
         soft += _garble.label_alternatives(en_text, split_text, ctx.locale)
     soft += _garble.bracketed(en_text, tr_text)

@@ -58,8 +58,9 @@ class RegistryTests(unittest.TestCase):
     """The new ids are hard and dated, so stored values are rechecked."""
 
     def test_version_and_ids(self):
-        """Version 8 adds two hard ids and tightens script.foreign_letters."""
-        self.assertEqual(VALIDATOR_VERSION, "8")
+        """Version 8 added two hard ids and tightened script.foreign_letters."""
+        # At least 8: later versions keep these entries.
+        self.assertGreaterEqual(int(VALIDATOR_VERSION), 8)
         for check in ("newline.escaped", "tag.invented", "script.foreign_letters"):
             with self.subTest(check=check):
                 self.assertEqual(HARD_CHECK_VERSIONS[check], "8")
