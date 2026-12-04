@@ -469,6 +469,18 @@ describe("review tab: other actions", () => {
     assert.equal(r.view().focusChip!.seq, 2);
   });
 
+  it("another tab can land on a language: the chip that holds its texts is asked for once", () => {
+    const r = rig();
+    const row = r.view().rows.find((x) => x.chips.includes("english_changed"))!;
+    controller.focus!({ locale: row.locale }, r.ctx);
+    const first = r.view().focusChip!;
+    assert.ok(r.view().rows.some((x) => x.locale === row.locale && x.chips.includes(first.chip)));
+    assert.equal(r.view().focusChip!.seq, first.seq, "applied once");
+    // A language with no listed text keeps the chip on screen.
+    controller.focus!({ locale: "xx" }, r.ctx);
+    assert.equal(r.view().focusChip!.seq, first.seq);
+  });
+
   // Fix: Edit and Import Corrections sent the folder path, which the tool now refuses for any write, and
   // a project whose changes are not allowed yet was written anyway. Neither runs then; the tab says why.
   it("Edit and Import Corrections stop with the approval notice when changes are not allowed", async () => {
