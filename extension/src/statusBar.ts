@@ -158,18 +158,44 @@ function trendLine(input: BarInput, t: Translate): string {
 
 /** How many checks the chart covers; more would make the tooltip line wrap. */
 const HISTORY = 8;
-const BARS = "▁▂▃▄▅▆▇█";
+/**
+ * Bar heights, lowest first. The full block is left out: side by side it fills the line as one solid box.
+ * The half block is left out too: it comes from another fallback font, drawn narrower and lower.
+ */
+const BARS = "▁▂▃▅▆▇";
+/** A thin space between bars, so neighbors of equal height are still seen as separate bars. */
+const BAR_GAP = "\u2009";
+/** The chart's height stands for at least this share of the highest count, so a tiny change stays a small step. */
+const RANGE_FLOOR = 0.1;
 
-/** One block character per count, scaled from zero so a small change does not look like a cliff. */
+/**
+ * One bar per count, or "" when there is no shape to show (fewer than two counts, or all equal).
+ * Fix: scaling from zero drew equal counts, and counts within about 7% of the highest, as a row of full
+ * blocks that read as a solid white rectangle. The highest count is now the tallest bar and the others
+ * are drawn by their distance below it, measured against the series' own range (with the floor above).
+ */
 export function sparkline(counts: number[]): string {
-  const top = Math.max(1, ...counts);
-  return counts.map((c) => BARS[Math.round((c / top) * (BARS.length - 1))]).join("");
+  const top = Math.max(...counts);
+  const low = Math.min(...counts);
+  // Written as "not greater" so an empty list (top is -Infinity, low is Infinity) is caught too.
+  if (!(top > low)) {
+    return "";
+  }
+  // Unequal counts are never negative, so top is above zero and the range cannot be zero.
+  const range = Math.max(top - low, top * RANGE_FLOOR);
+  const tallest = BARS.length - 1;
+  return counts.map((c) => {
+    // Any count under the highest drops at least one step, so a real change is never drawn as level.
+    const drop = c === top ? 0 : Math.max(1, Math.round(((top - c) / range) * tallest));
+    return BARS[tallest - drop];
+  }).join(BAR_GAP);
 }
 
-/** The tooltip's chart line, or "" until there are two checks to draw. */
+/** The tooltip's chart line, or "" when the recent counts have no shape (the trend line says "Same as"). */
 function chartLine(input: BarInput, t: Translate): string {
-  const counts = input.history || [];
-  return counts.length < 2 ? "" : t("Recent checks: {chart}", { chart: sparkline(counts) });
+  const chart = sparkline(input.history || []);
+  // A label with no bars after it would say nothing, so the whole line is left out.
+  return chart ? t("Recent checks: {chart}", { chart }) : "";
 }
 
 /** What is remembered of a project's latest check. */
@@ -272,8 +298,10 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     return withPaused(item("checking", text, t("Click to open Overview.")));
   }
   if (!input.toolFound) {
+    // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.
     return item("attention", t("Saropa: tool needed"),
-      t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project."), "locateTool");
+      [t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project."),
+        t("Click to set the translation tool location.")].join("\n"), "locateTool");
   }
   // A background helper at work or in trouble; idle and offline are not worth the space.
   const daemon = input.daemon;
@@ -283,8 +311,11 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     // matched, not split on a space: a line without one would otherwise put its first word on the bar.
     const lead = /^\$\([^)]+\)/.exec(daemon.text)?.[0];
     const words = daemon.text.slice(lead?.length || 0).trim();
+    // Fix (style guide 7.11): a waiting or failed helper named no way out. A paused one already says to
+    // resume from the status menu, and a translating one is not a warning, so neither gets the line.
+    const next = level === "checking" || daemon.state === "paused" ? "" : `\n${t("Click to open the status menu, then Open dashboard.")}`;
     return withPaused({ level, click: "statusMenu", color: barColor(level), background: barBackground(level),
-      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}` });
+      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}${next}` });
   }
   // With nothing paused the order is as before: a running check shows over the last check's counts.
   if (input.checking && !input.paused) {
@@ -333,7 +364,8 @@ function pausedTooltip(input: BarInput, t: Translate): string {
 function projectItem(input: BarInput, t: Translate,
   item: (level: StatusLevel, label: string, detail: string) => BarItem): BarItem | null {
   if (input.blocked) {
-    return item("attention", t("Saropa: setup needed"), input.blocked);
+    // Fix (style guide 7.11): the reason alone ("Python is needed.") did not say where to fix it.
+    return item("attention", t("Saropa: setup needed"), `${input.blocked}\n${t("Click to open Overview.")}`);
   }
   if (input.failed) {
     return item("problem", t("Saropa: check failed"), t("Click to open Overview."));

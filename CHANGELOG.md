@@ -117,6 +117,8 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - Stop now ends every multi-step action on Problems (row-by-row Remove and It's Fine, Undo, Fix, Remove Unused Text), Review's level changes over several projects, Overview's Fix and Retranslate (no model run after Stop) and Reports' extra pages (no failure note after Stop).
 - A language list on Audit > Problems refused because another run was going is read again once nothing refuses it any more, also when the cause was an approval change on another screen; it tries by itself at most three times.
 - Stop during Keep on Run > Review no longer starts its second step, and a Problems list read waiting for another run to end is dropped when another folder is opened or the screen closes.
+- The status bar tooltip's "Recent checks" chart no longer shows as a solid white block: its bars are set apart and show changes near the highest count, and the line is left out when the recent counts are all equal.
+- The status bar tooltip now says what a click does when the tool is not located, setup is needed, or the background helper is waiting or has an error.
 
 ### Internal
 
