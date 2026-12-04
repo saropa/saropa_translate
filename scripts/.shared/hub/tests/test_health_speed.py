@@ -14,6 +14,10 @@ places, and each must change nothing in what it reports:
   (``keyscan.dart.DerivedReads``), and globs the sources once;
 * the settings walk takes each entry's kind from the folder listing, and one
   session detects the catalog sets once (``configcheck.files``);
+* the settings rules rule a file out by a word the pattern needs, and find list
+  assignments only at words that can hold one (``configcheck.rules_locales``);
+* the script checks answer ASCII text without looking at each character
+  (``validate.script``, ``validate.garble``);
 * the lexer takes whitespace, identifiers and plain string text a run at a
   time (``keyscan._lex``), and the reference net and the configured-accessor
   search skip tokens that cannot add anything.
@@ -49,6 +53,7 @@ from hub.project_config import detect  # noqa: E402
 from hub.spans import parser  # noqa: E402
 from hub.spans.icu import SpanParseError  # noqa: E402
 from hub.spans.profiles import PROFILES  # noqa: E402
+from hub.validate import garble, script  # noqa: E402
 
 # Texts that reach every branch of the single-token table: a URL trimmed to a bare scheme (rejected,
 # so the next pattern is tried at the same place), HTML kinds a profile may turn off, printf with its
@@ -494,6 +499,55 @@ class ScannerShortcutTests(unittest.TestCase):
         code = _scanner.without_comments(_lex.tokenize(text, _lex.DART))
         found = dart.getter_uses(_scanner.SourceFile("a.dart", text), code, dart.DEFAULT_ACCESSORS)
         self.assertEqual([u.key for u in found], list("abcdef"))
+
+
+# List assignments in every position the shortcut has to get right: quoted and bare names, a quote
+# glued to a word, two names in one word, an assignment inside another's opening, upper case.
+ASSIGNMENTS = """LOCALES = ['de']
+"locales": ["fr"], 'targetLanguages' = [1]
+x'locales': [2] locallang = (3) LangsAndLocales: tuple[str, ...] = (4)
+const supportedLocales = <String, Locale>{ 'de': Locale('de') }
+languages = lang = [5] mylanguage=frozenset({6}) no_list_locale = 7
+xx"lang"=[8] __locale__ : x = [9] lang["lang"] = {10} a.languages = [11]
+language
+= [12]
+"""
+
+
+class SettingsShortcutTests(unittest.TestCase):
+    """The word tests of the settings rules change no match."""
+
+    def test_list_assignments_equal_finditer(self):
+        """The same matches (position, end and name) as searching every character."""
+        for text in (ASSIGNMENTS, ASSIGNMENTS.replace("\n", " "), "", "lang", "'lang=[", '"locale": ['):
+            new = [(m.span(), m.group(1)) for m in rules_locales._list_assignments(text)]
+            old = [(m.span(), m.group(1)) for m in rules_locales._LIST_ASSIGN.finditer(text)]
+            self.assertEqual(new, old, text)
+        self.assertGreater(len(list(rules_locales._list_assignments(ASSIGNMENTS))), 8)
+
+    def test_needed_words_rule_out_no_match(self):
+        """Every spelling a line pattern accepts passes its word test."""
+        lines = ["'PT': 'portuguese'", "pt => \"Portuguese\"", "'ZH-TW': 'zh-CN'", "zh_hk = 'Chinese SIMPLIFIED'",
+                 "'zh': const Locale('zh', 'CN')"]
+        seen = 0
+        for pattern in rules_locales._NEEDS:
+            for line in lines:
+                if pattern.search(line):
+                    seen += 1
+                    self.assertFalse(rules_locales._cannot_match(pattern, "x\n" + line), line)
+        self.assertGreaterEqual(seen, 5)
+
+
+class AsciiShortcutTests(unittest.TestCase):
+    """The ASCII answers equal the per-character ones."""
+
+    def test_ascii_holds_only_latin(self):
+        """No ASCII character is a letter or mark of another script, in either script table."""
+        for code in range(128):
+            ch = chr(code)
+            self.assertIn(script._script_of(ch), (None, "LATIN"), code)
+            if garble._LETTER.match(ch):
+                self.assertEqual(garble._script(ch), "LATIN", code)
 
 
 if __name__ == "__main__":

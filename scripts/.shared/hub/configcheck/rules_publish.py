@@ -62,7 +62,9 @@ def _always(_root: Path) -> bool:
 
 def _release_files(root: Path):
     """(relative path, path) for publish, release and deploy scripts and CI workflow files."""
-    for path in files.walk(root):
+    # Only these suffixes can be a release file; other files need no relative path.
+    suffixes = files.CODE_SUFFIXES | {".yml", ".yaml"}
+    for path in files.walk(root, suffixes):
         name = files.rel(root, path)
         is_workflow = name.startswith(_WORKFLOW_DIR) and path.suffix.lower() in {".yml", ".yaml"}
         # The release path is named by the file or by a folder it sits in. Fix:
@@ -105,6 +107,10 @@ def _check_add_all(root: Path) -> list[ConfigFinding]:
     """``git add -u``, ``-A``, ``--all`` or ``.`` in a script (stages unrelated changes)."""
     out = []
     for name, path, _text in files.code_files(root):
+        # Both patterns need "git"; a file whose code lacks it is not read line by line (fix for a
+        # slow settings check: every code line was tested for a command).
+        if "git" not in files.code_text(path):
+            continue
         # Lines with comments and docstrings blanked: prose about git add is not a call.
         for number, line, bare in files.command_lines(path):
             match = _ADD_ALL_ARGS.search(line) or files.runs_text(path, line, bare, _ADD_ALL_TEXT)
