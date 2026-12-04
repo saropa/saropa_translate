@@ -93,6 +93,17 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Steps after translation: a step's output now shows in its card while it runs, and Allow Step, Run Now and Use This Python work when VS Code was started from an AI agent's terminal, as Allow Changes does.
 - Steps after translation: a run that crashed or was closed no longer blocks the project's steps for six hours; the next run takes its lock over at once.
 - Steps after translation: the Saropa Contacts upload steps are Python scripts in the project, so their Python is chosen in the step's Python list instead of being one PC's fixed path.
+- Steps after translation and the automatic commit after review follow only runs that wrote translation files; a read-only Translate or Review run (an approval, reading a backup, a glossary add) no longer starts the project's steps.
+- The automatic commit after review waits while a translation run is still writing, holds every file while Review lists a text with no language, waits while Review's list is narrowed (Finish says so with Open Review), and refuses with a reason when no branch is checked out.
+- Undo Commit is refused for a commit any remote branch already holds, not only the branch's own upstream.
+- Steps after translation that waited for the Git step run once that step is settled by hand (Finish's Commit, or the automatic commit turned off) instead of waiting forever.
+- Problems: Translate Again checks first whether the text would be sent, and says why and what to do instead when it would not; the question names the model that will run.
+- Problems: a held-back broken text stays in the guided path's step totals.
+- Problems: a text listed only from the full problem list says where to look in the code, since it has no Open in Code.
+- Problems: Edit on a one-line row opens that row's card reliably.
+- Problems: Undo of an import marks every language as being written when the import's languages were unknown.
+- Turning off "Translate when the PC is idle" cancels the idle jobs still waiting or running in the background helper's queue, including ones left from an earlier session.
+- What Is Running keeps the highlighted row while times update, and its top line says yes or no instead of counting one translation several times.
 
 ### Updated
 
@@ -179,6 +190,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - CLI: `settings pause-preset NAME`, `settings show` reports `pause_preset`, `levels list --made-by` adds each text's engine and model, and the project config gains the `set-register-all` and `use-default-languages` changes and the `locales_from_defaults` field.
 - The translation-memory database and export settings keep no screen control, since nothing in the tool reads them yet.
 - `docs/analysis/contacts_l10n_checks.md` lists every check and processing step of the Saropa Contacts localization scripts, what the tool already had and why the rest is left out; the new checks live in `hub/validate/garble.py` (validator version 7) and the rule `arb.template_placeholder_unused`, with golden rows for the three new broken checks.
+- Problems Export for AI keeps its own selection file over the screen's filters and accepts every kind the check counts.
+- Idle runs ignore helper starts and answers that arrive after the switch changed; the check scheduler drops a run's start time when the run ends.
 
 ---
 
