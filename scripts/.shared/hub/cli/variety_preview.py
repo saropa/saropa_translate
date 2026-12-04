@@ -46,7 +46,8 @@ HELP = "variants.preview.help"
 SCHEMA = "variety-preview.v1"
 # Rows per tag when --limit is not given (Design 8a: the cached check keeps only these).
 DEFAULT_LIMIT = 20
-# The most texts a fix list names; the screen's fix acts on them, and a count says how many exist.
+# The most texts a fix list names per language; the screen's fix acts on them, and fix_list_totals
+# says how many exist, so the screen can state what remains after one run.
 FIX_MAX = 500
 # Row order: text changes the reader must see first, then the full-file copies (Design 8a).
 _ORDER = {generate.ACTION_WRITE: 0, generate.ACTION_REMOVE: 0, generate.ACTION_POST_EDIT: 0,
@@ -158,15 +159,35 @@ def _refs(project: ProjectRef, res) -> list:
     return get_adapter(res.adapter).discover(project.root, res.cfg)
 
 
-def _fix_lists(vplan) -> tuple[dict, bool]:
-    """The named texts behind each fix (Design 9), at most FIX_MAX each, and whether any list was cut."""
+def _fix_lists(vplan) -> tuple[dict, dict, bool]:
+    """The named texts behind each fix (Design 9): ``(lists, totals, cut)``.
+
+    Each list keeps at most FIX_MAX texts *per language*; *totals* holds
+    ``list -> language -> texts found`` so a screen can say how many remain
+    after the texts one run takes, and *cut* says whether any language was cut.
+    """
     lists = {name: rows for name, rows in vplan.fix_keys.items()}
     # Script varieties: texts made with a vocabulary row that has since changed (fix: Translate Again).
     if vplan.rules_changed:
         lists["rules_changed"] = list(vplan.rules_changed)
-    cut = any(len(rows) > FIX_MAX for rows in lists.values())
-    return ({name: [{"resource": p, "key": k, "locale": loc} for p, k, loc in rows[:FIX_MAX]]
-             for name, rows in sorted(lists.items())}, cut)
+    out: dict = {}
+    totals: dict = {}
+    cut = False
+    for name, rows in sorted(lists.items()):
+        kept: list[dict] = []
+        counts: dict[str, int] = {}
+        for p, k, loc in rows:
+            code = language_of(loc)
+            counts[code] = counts.get(code, 0) + 1
+            # Fix (WS27 follow-up): the cap was FIX_MAX per list over every language, so a language
+            # listed late could get no named texts and its Translate Again had nothing to act on.
+            # Capping per language gives every language its own share; the rest stay counted.
+            if counts[code] <= FIX_MAX:
+                kept.append({"resource": p, "key": k, "locale": loc})
+        cut = cut or any(n > FIX_MAX for n in counts.values())
+        out[name] = kept
+        totals[name] = dict(sorted(counts.items()))
+    return out, totals, cut
 
 
 def document(project: ProjectRef, vplan, limit: int, offset: int) -> dict:
@@ -192,9 +213,9 @@ def document(project: ProjectRef, vplan, limit: int, offset: int) -> dict:
                         "script" if script else "region", "counts": counts, "adapt_not_previewed": adapt,
                         "total_rows": len(items), "offset": max(offset, 0),
                         "rows": [_row(project, latest, fallbacks, item) for item in page]})
-    lists, cut = _fix_lists(vplan)
+    lists, totals, cut = _fix_lists(vplan)
     return {"schema": SCHEMA, "project": project.name, "adapt_not_previewed": adapt_any, "locales": locales,
-            "fix_lists": lists, "fix_lists_truncated": cut,
+            "fix_lists": lists, "fix_list_totals": totals, "fix_lists_truncated": cut,
             "errors": [{"resource": p, "key": k, "locale": loc, "detail": d} for p, k, loc, d in vplan.errors]}
 
 

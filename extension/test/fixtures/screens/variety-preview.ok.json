@@ -162,6 +162,11 @@
       }
     ]
   },
+  "fix_list_totals": {
+    "rules_changed": {
+      "zh": 1
+    }
+  },
   "fix_lists_truncated": false,
   "errors": []
 }

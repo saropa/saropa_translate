@@ -16,8 +16,9 @@ Exit `0`; `2` usage or settings error (nothing on stdout).
 | `project` | string | |
 | `adapt_not_previewed` | boolean | Some language in scope has `adapt` on: its rows are the rule layer only |
 | `locales` | list | One entry per region tag, then per script variety (zh-TW, zh-HK), config order |
-| `fix_lists` | object | The texts behind each count whose fix acts on named texts, at most 500 each: `variety_unknown`, `base_old_variety`, `base_protected_old` (the **base** texts, `{resource, key, locale}` with the bare tag), `outdated_human`, `outdated_adapted` (region texts), `rules_changed` (script-variety texts). Only lists that have texts |
-| `fix_lists_truncated` | boolean | Some list held more than 500 texts |
+| `fix_lists` | object | The texts behind each count whose fix acts on named texts, at most 500 per language in each list: `variety_unknown`, `base_old_variety`, `base_protected_old` (the **base** texts, `{resource, key, locale}` with the bare tag), `outdated_human`, `outdated_adapted` (region texts), `rules_changed` (script-variety texts). Only lists that have texts |
+| `fix_list_totals` | object | `list -> language -> texts found` for every list in `fix_lists` (before the 500 cap), so a screen can say how many remain after one run (additive) |
+| `fix_lists_truncated` | boolean | Some language of some list held more than 500 texts |
 | `errors` | list | `{resource, key, locale, detail}` as in `variants-dry.v1` |
 
 `locales[]`:

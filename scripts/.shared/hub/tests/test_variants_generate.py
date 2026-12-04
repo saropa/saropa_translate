@@ -540,6 +540,25 @@ class VarietyTests(unittest.TestCase):
         self.assertEqual(plan.waiting.get(generate.WAIT_BASE_OLD_VARIETY), 2)
         self.assertEqual((Path(project.root) / wp.ref("pt-PT").path).read_bytes(), before)
 
+    def test_person_base_outdated_by_switch_goes_to_review(self):
+        """Base switched: a person's outdated bare text waits for Review (named), not Translate, and is kept."""
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir já", wp.owner(), run_id="own")
+        commit_value(self.project, wp.ref("pt"), "a", "pt", PT["text"] + ".", wp.engine(), run_id="own")
+        end_run("own")
+        project = _configure(self.project, base="pt-PT")
+        store = LevelStore.for_project(project.root)
+        # The rows projconf writes on a base switch (outdate_variety), for both bare texts.
+        for key, text in (("a", PT["text"] + "."), ("b", "Abrir já")):
+            store.transition(self.sid(key, "pt"), "outdate_variety", "owner", "projconf", reason="switch",
+                             value_before=text, value_after=text, initial="translated",
+                             variety_before="pt-BR", variety_after="pt-PT")
+        plan, _ = self.run_once(project)
+        # The machine text still goes to Translate; only the person's text goes to Review.
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_PROTECTED_OLD), 1)
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_NOT_TRANSLATED), 3)
+        self.assertEqual(plan.fix_keys.get(generate.WAIT_BASE_PROTECTED_OLD), [(wp.ref("pt").path, "b", "pt")])
+        self.assertEqual(wp.locale_values(project, "pt")["b"], "Abrir já")
+
     def test_written_in_other_waits(self):
         """Unstamped bare values that read as European Portuguese wait until the user says."""
         raw = wp.make_project(self.tmp / "o", PT_ENGLISH, {"pt": {"a": PT["expected"], "b": "Abrir"}, "pt-PT": {}})

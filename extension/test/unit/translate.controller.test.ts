@@ -9,7 +9,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { languagePlans, runTranslateFacts, TranslateFacts, VarietyTagFacts, varietyPreviewFacts } from "../../src/checks/kinds/flutter";
+import { FIX_LIST_MAX, languagePlans, runTranslateFacts, TranslateFacts, VarietyTagFacts, varietyPreviewFacts } from "../../src/checks/kinds/flutter";
 import { Scheduler } from "../../src/checks/scheduler";
 import { CheckContext, CheckDefinition, CheckKind, CliResult, EnginesStatus, PrereqData, ProjectCheck } from "../../src/checks/types";
 import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
@@ -954,7 +954,8 @@ function withVarieties(tag: Partial<VarietyTagFacts> = {}, adapt = false): Trans
     varietyPreview: { tags: [{ locale: "pt-PT", base: "pt-BR", kind: "region", adaptNotPreviewed: adapt, total: 25,
       rows: [{ key: "bus", english: "Bus", base_text: "ônibus", current: null, result: "autocarro", action: "write", made_by_now: null,
         refusal: null, diff: [{ text: "ônibus", change: "removed" }, { text: "autocarro", change: "added" }] }] }],
-    fixLists: { variety_unknown: [{ resource: "app", key: "old", locale: "pt" }], rules_changed: [{ resource: "app", key: "k2", locale: "zh-TW" }] } },
+    fixLists: { variety_unknown: [{ resource: "app", key: "old", locale: "pt" }], rules_changed: [{ resource: "app", key: "k2", locale: "zh-TW" }] },
+    fixTotals: { variety_unknown: { pt: 1 }, rules_changed: { zh: 1 } } },
   });
 }
 
@@ -1046,6 +1047,18 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     await flush(60);
   });
 
+  it("Translate Again takes one language's share and says how many stay for the next run", async () => {
+    const many = Array.from({ length: FIX_LIST_MAX + 3 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
+    const base = withVarieties({ waiting_for_base: { base_old_variety: FIX_LIST_MAX + 3 } });
+    const r = await rig({ facts: () => ({ ...base, varietyPreview: { ...base.varietyPreview!, fixLists: { base_old_variety: many },
+      fixTotals: { base_old_variety: { pt: FIX_LIST_MAX + 3 } } } }) });
+    await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
+    const confirm = r.state().confirm!;
+    // The bar names this run's share, the total and the rest the note keeps with its button.
+    assert.match(confirm.text, /Translate 500 of 503 texts of .* again\? The other 3 stay listed for the next Translate Again\./);
+    assert.match(confirm.action, /Translate Again/);
+  });
+
   it("while changes are not allowed, a fix that writes is not offered and the note says where to allow", async () => {
     const r = await rig({ review: () => reviewOf(false), facts: () => withVarieties({ outdated_adapted: 2, outdated_human: 1 }) });
     const notes = r.state().varieties!.languages.find((l) => l.locale === "pt")!.tags[0].notes;
@@ -1103,6 +1116,17 @@ describe("variety-preview.v1 fixtures (WS27 task 13)", () => {
     assert.deepEqual(ok.tags.map((x) => [x.locale, x.kind, x.total, x.rows.length]), [["pt-PT", "region", 13, 3], ["zh-TW", "script", 2, 1]]);
     assert.equal(ok.tags[0].rows[2].action, "remove");
     assert.deepEqual(ok.fixLists.rules_changed, [{ resource: "app", key: "labelVideo", locale: "zh-TW" }]);
-    assert.deepEqual(varietyPreviewFacts(read("variety-preview.empty.json")), { tags: [], fixLists: {} });
+    assert.deepEqual(ok.fixTotals, { rules_changed: { zh: 1 } });
+    assert.deepEqual(varietyPreviewFacts(read("variety-preview.empty.json")), { tags: [], fixLists: {}, fixTotals: {} });
+  });
+
+  it("caps each fix list per language, so a language listed late keeps its own texts", () => {
+    const many = Array.from({ length: FIX_LIST_MAX + 2 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
+    const facts = varietyPreviewFacts({ fix_lists: { base_old_variety: [...many, { resource: "app", key: "k0", locale: "es" }] },
+      fix_list_totals: { base_old_variety: { pt: FIX_LIST_MAX + 2, es: 1 } } });
+    const named = facts.fixLists.base_old_variety;
+    assert.equal(named.filter((x) => x.locale === "pt").length, FIX_LIST_MAX);
+    assert.deepEqual(named.filter((x) => x.locale === "es").map((x) => x.key), ["k0"]);
+    assert.deepEqual(facts.fixTotals.base_old_variety, { pt: FIX_LIST_MAX + 2, es: 1 });
   });
 });

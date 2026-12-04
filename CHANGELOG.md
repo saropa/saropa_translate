@@ -74,6 +74,8 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 - A start from Setup's fix now waits for the server and blocks a second start until it answers or the wait ends.
 - A comparison or meaning check that fails because Ollama is not running now offers Start Ollama and Run Again; for the meaning check this includes a connection that is reset, cut off or unreachable while nothing answers, and never a server error or a busy server.
 - After Ollama comes back, no "not running" text stays beside Run Again, including after a model removal, and a closed section no longer hides the only visible fix button.
+- Regional varieties: after a base switch, a base text written by a person is no longer counted as "not translated" with a Translate fix that refused it; it is counted under the person's texts in the old variety, whose Review fix lists it (Keep As Is, Edit or clear), and the text is never overwritten.
+- Regional varieties: Translate Again now takes up to 500 texts per language instead of 500 in all, so a language listed late is no longer left with nothing to redo; when more remain, its confirm bar says how many stay, and the note keeps their count and its Translate Again button for the next run.
 
 ### Internal
 
