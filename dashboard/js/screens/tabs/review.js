@@ -205,6 +205,12 @@
       p.scope.addEventListener("change", function () { editing = null; chip = null; ctx.op("scope", { scope: p.scope.value }); });
       p.scopeBox = el("label", { class: "review-pick review-scope", hidden: true },
         [el("span", { class: "review-model-label", text: t("review.scope.label") }), p.scope]);
+      // Which language's texts: every language by default, or one (Overview's Review Waiting Texts on a
+      // language row chooses it). The extension narrows the counts, the list and every action to it.
+      p.language = el("select", { class: "review-pick-select review-language-select" });
+      p.language.addEventListener("change", function () { editing = null; ctx.op("language", { language: p.language.value }); });
+      p.languageBox = el("label", { class: "review-pick review-language", hidden: true },
+        [el("span", { class: "review-model-label", text: t("review.language.label") }), p.language]);
       p.generator = el("div", { class: "review-notice review-generator", role: "status", hidden: true });
       p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
       p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
@@ -301,7 +307,7 @@
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
       kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.languageBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
 
@@ -721,6 +727,7 @@
       // Every project is a developer tool (UI plan 4.3b P7): without the option there is no picker at all.
       p.scopeBox.hidden = !ready || !state.scopePicker;
       p.scope.value = state.scope || "this";
+      drawLanguage(ready);
       drawNarrow();
       const files = ready ? state.oldGenerator : null;
       p.generator.hidden = !files;
@@ -734,6 +741,27 @@
       if (!p.loading.hidden) {
         kit.append(p.loading, [kit.status({ level: "checking" }).node, el("span", { text: t("review.scope.loading") })]);
       }
+    }
+
+    /**
+     * The Language picker: "Every language" and each language that has texts listed, by its name. Shown only
+     * when there is a choice (two or more languages), or while one is chosen so it can be put back.
+     */
+    function drawLanguage(ready) {
+      const codes = state.languages || [];
+      const chosen = state.language || "";
+      p.languageBox.hidden = !ready || Boolean(state.everyLoading) || !(codes.length > 1 || chosen);
+      if (p.languageBox.hidden) { return; }
+      // Rebuilt only when the offer changes: rebuilding the options under an open or focused picker would close
+      // it or drop its focus on every new state.
+      const key = JSON.stringify([codes, lang()]);
+      if (p.languageKey !== key) {
+        p.languageKey = key;
+        p.language.replaceChildren.apply(p.language, [el("option", { value: "", text: t("review.language.every") })].concat(
+          codes.slice().sort(function (a, b) { return languageName(a).localeCompare(languageName(b), lang()); })
+            .map(function (code) { return el("option", { value: code, text: languageName(code) }); })));
+      }
+      p.language.value = chosen;
     }
 
     /** A line that is not a run: a refused start, a saved export, nothing to do. */
@@ -1470,6 +1498,8 @@
       p.headline = null;
       p.headKey = null;
       p.stepsKey = null;
+      // The new page's Language picker starts with no options, so its offer must be drawn again.
+      p.languageKey = null;
       question = null;
       askedByPrimary = false;
       // Row nodes and "already asked" marks belong to the old page and its old reads.

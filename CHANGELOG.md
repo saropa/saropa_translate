@@ -147,6 +147,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
 - A translation with a stray `**` is now refused as broken also when the English has bold of its own (`**Bold** text` answered `**Fetter** Text **`).
 - A brand name the English writes joined and the translation writes spaced (`DuckDuckGo`, `Duck Duck Go`) is no longer flagged as a doubled word.
+- Review has a Language filter: Overview's Review Waiting Texts on a language row opens Review on that language alone, and the counts, the list and every button cover only the chosen language.
 - Review keeps the keyboard focus: a step's Show link keeps it when the headline is redrawn, a closed question gives it back to the button that asked, and opening the page a second time no longer draws two blue buttons.
 
 ### Updated
