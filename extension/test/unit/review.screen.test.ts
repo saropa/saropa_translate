@@ -163,20 +163,20 @@ describe("review screen", () => {
     assert.equal(byClass(s.screen, "review-made").length, 0);
   });
 
-  it("the model picker opens on the current default and the redo sends the choice", () => {
+  it("the model is a read-only line with Change Model, and the redo sends no model (UI plan 4.8)", () => {
     const s = load();
     s.tab(viewOf(READY));
-    const select = byClass(s.screen, "review-model-select")[0];
-    assert.ok(shown(select));
-    const options = select.findAll((el) => el.tagName === "option");
-    assert.deepEqual(options.map((o) => o.textContent), ["Qwen 3.5 9B, 6.6 GB (current default)", "Qwen 3 8B, 5.2 GB"]);
-    assert.equal(select.value, "qwen3.5:9b");
-    select.value = "qwen3:8b";
-    select.dispatch("change");
+    const line = byClass(s.screen, "review-model")[0];
+    assert.ok(shown(line));
+    // No picker: the line holds no select (the Made by and Found in filters keep theirs).
+    assert.equal(line.findAll((e) => e.tagName === "select").length, 0);
+    assert.match(line.textContent, /Qwen 3\.5 9B, 6\.6 GB/);
+    buttons(s.screen, "Change Model")[0].click();
+    assert.deepEqual(s.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
     primaries(s.screen)[0].click();
     const op = s.ops().pop()!;
     assert.equal(op.op, "redo");
-    assert.deepEqual(op.args, { chip: "old_engine", ids: [], from: "head", model: "qwen3:8b", oldModel: "", source: "" });
+    assert.deepEqual(op.args, { chip: "old_engine", ids: [], from: "head", model: null, oldModel: "", source: "" });
   });
 
   it("a chip switches the list, the button and the picker; redone texts show old and new", () => {

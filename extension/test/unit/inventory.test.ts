@@ -280,8 +280,9 @@ describe("flags a screen passes (inventory flags)", () => {
     const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
     // --limit and --model left Translate with the per-run model pick and the small batch (UI plan 4.8, item 16).
     assert.deepEqual(pinned("run.real"), ["--key", "--pause-file", "--resource"]);
-    assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
-    assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
+    // Review's redo uses the one model setting (UI plan 4.8, item 16): no --model from the screen.
+    assert.deepEqual(pinned("redo.preview"), ["--old-model", "--source"]);
+    assert.deepEqual(pinned("redo.run"), ["--old-model", "--source"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);
     assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource"]);
   });

@@ -232,10 +232,13 @@
         drawChips();
       } });
       p.chipRow = el("div", { class: "review-chip-row" }, [p.chips.node, p.otherChips]);
-      p.modelBox = el("label", { class: "review-model", hidden: true });
-      p.modelSelect = el("select", { class: "review-model-select" });
-      p.modelSelect.addEventListener("change", function () { model = p.modelSelect.value || null; });
-      kit.append(p.modelBox, [el("span", { class: "review-model-label", text: t("review.model.label") }), p.modelSelect]);
+      // The model a redo uses, read-only (UI plan 4.8, item 16): the one model setting of Setup > Engine, with
+      // Change Model beside it. Fix: Review had its own picker, a second place to choose the model.
+      p.modelBox = el("p", { class: "review-model", hidden: true });
+      p.modelName = el("span", { class: "review-model-name" });
+      kit.append(p.modelBox, [el("span", { class: "review-model-label", text: t("review.model.label") }), p.modelName,
+        kit.button({ label: t("review.model.change"), kind: "secondary", busyOnClick: false, onClick: function () {
+          ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } })]);
       // Made by / Found in: narrow a redo to the texts one old model made, or found in one place.
       p.oldSelect = el("select", { class: "review-model-select review-old-select" });
       p.oldSelect.addEventListener("change", function () { oldModel = p.oldSelect.value; });
@@ -841,29 +844,18 @@
       act(spec.op, null, Object.assign({}, from, spec.op === "redo" ? redoExtra() : null));
     }
 
-    /** The model picker: installed models, the current default first and selected (handover item 6). */
+    /** The model line: the default model of the one setting, read-only, with Change Model (UI plan 4.8). */
     function drawModels() {
-      // Only a redo loads a model, so the picker shows only where the primary button redoes.
+      // Only a redo loads a model, so the line shows only where the primary button redoes.
       const show = !every() && state.translation && state.approved !== false && REDO_CHIPS.indexOf(chip) >= 0 && coverCount() > 0;
       p.modelBox.hidden = !show;
       const m = state.models || { choices: [], defaultTag: null };
-      const choices = m.choices.length ? m.choices : [{ tag: "", name: "", isDefault: true }];
-      // The choice stays while it is still offered; otherwise the default is selected again.
-      const keep = choices.some(function (c) { return c.tag === model; }) ? model : (m.defaultTag || "");
-      p.modelSelect.replaceChildren();
-      choices.forEach(function (c) {
-        let text;
-        if (!c.tag) {
-          text = t("review.model.default_unknown");
-        } else {
-          const base = c.sizeText ? t("review.model.option", { name: modelName(c), tag: c.tag, size: c.sizeText })
-            : t("review.model.option_no_size", { name: modelName(c), tag: c.tag });
-          text = c.isDefault ? t("review.model.option_default", { option: base }) : base;
-        }
-        p.modelSelect.appendChild(el("option", { value: c.tag, selected: c.tag === keep, text: text }));
-      });
-      p.modelSelect.value = keep;
-      model = keep || null;
+      const def = m.choices.filter(function (c) { return c.tag && c.tag === m.defaultTag; })[0];
+      // Named with its size when the engine reports it; a default the engine does not list shows its tag.
+      p.modelName.textContent = def ? (def.sizeText ? t("review.model.option", { name: modelName(def), size: def.sizeText }) : modelName(def))
+        : m.defaultTag || t("review.model.default_unknown");
+      // Nothing to choose here: a redo always uses the one model setting, so no model is sent.
+      model = null;
       drawRedoFilters(show);
       // "Narrow the list" shows for its own filters or for the redo pickers it now holds (plan 4.5).
       p.narrow.node.hidden = !(narrowOn || show);

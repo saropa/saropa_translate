@@ -125,6 +125,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate > Translate: a run that wrote texts offers "Review Changes in {n} Files", which opens Translate > Finish; "Open Languages" replaces "Open Overview" when the project has no language yet.
 - Setup > Settings keeps "Translate when the PC is idle", what it is doing and its fix on the "Background and idle runs" card beside the background helper, instead of inside "When translation runs".
 - Review: Save Text and Import Corrections keep a backup and offer Undo in the same card, which puts back exactly what that write changed unless the text changed again since (then it says so and changes nothing); Import Corrections no longer asks before writing (the gear option "Ask before every file change" still asks).
+- Translate > Review: the redo's model is a read-only line with "Change Model" (Setup > Engine); the Review model picker is gone, so Translate, Review's Redo and idle runs all use the one model setting.
 
 ### Internal
 
