@@ -64,6 +64,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 
 ### Fixed
 
+- Check > Overview: a project Saropa Translate never changes no longer offers Translate (headline, language rows, menu or "Few texts left"); it says to edit the translation files by hand.
+- The message shown when a check of every project finds none now reads "Nothing was checked: there are no projects yet."
 - Setup > Engine: Open Review opens Review; service keys that could not be read are read again by Check Again; with no folder open Open Folder is the next step; a blocked setup step's own fix is the blue button; an optional upgrade no longer replaces Choose Languages; Download names the model and its size; empty key, copy and folder buttons say what happened.
 - Translate: Change in Projects opens Setup > Projects; a read-only project or turned-off translation is no longer a warning; the button counts the ticked preview texts; a paused run keeps Resume as the next step; after a clean run See Changes in {n} Files is the next step; approval lines name a button that is on the screen.
 - Check > Overview: the headline always offers its next step; a clean project's step opens Finish; read-only rows are neutral and say to edit by hand; rows with only doubtful texts offer Show Doubtful Texts; a failed check has Check Again; while a question is open only its answer is blue.
