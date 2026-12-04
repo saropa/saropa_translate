@@ -74,6 +74,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The "When translation runs" settings group no longer shows a green status while idle translation cannot run: off reads neutral, and blocked reads yellow with its fix.
 - Translate's "Open Overview" for adding a regional language now opens Setup > Languages, so a translation task no longer sends the user to a Check page.
 - Review's "Made by" line on approved and locked texts now names the engine and model from the language's history file, and a text with no recorded maker shows no line instead of "not recorded".
+- What Is Running no longer says a command that can write "changes nothing": applying review state changes, writing the README coverage table and project checks are labeled for what they do.
 
 ### Updated
 
