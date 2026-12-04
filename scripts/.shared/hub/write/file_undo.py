@@ -93,6 +93,21 @@ class UndoResult:
     changed: tuple[str, ...] = ()
 
 
+def _inside(project_root: Path, key: str) -> Path:
+    """The file of project-relative *key* under *project_root*; BackupError when it would land outside.
+
+    Fix: ``_rel`` refuses ``..`` and absolute POSIX paths, but on Windows a part such as ``C:`` (from a hand
+    edited or damaged ``written.json``) makes ``joinpath`` jump to another drive, so Undo could read and then
+    replace or delete a file outside the project. The resolved path must stay under the resolved root.
+    """
+    root = Path(project_root)
+    target = root.joinpath(*_rel(key).parts)
+    # resolve() also follows a link that points out of the project; strict=False: a created file may be gone.
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise BackupError(f"path leaves the project folder: {key!r}")
+    return target
+
+
 def new_run_id(prefix: str) -> str:
     """A run id for one whole-file write: *prefix*, the UTC time and a short random part (a safe folder name)."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -124,7 +139,10 @@ def start(backup_root: Path, project: str, project_root: Path, paths: list[str],
     backup (invariant 4: no backup, no write).
     """
     backup = RunBackup(Path(backup_root), project, new_run_id(prefix))
+    # Checked before any copy: a path outside the project is never backed up, written or later undone.
     keys = tuple(_rel(p).as_posix() for p in paths)
+    for key in keys:
+        _inside(project_root, key)
     for key in keys:
         backup.ensure(Path(project_root), key)
     kept: dict[str, dict] = {}
@@ -220,6 +238,9 @@ def undo(backup_root: Path, project: str, project_root: Path, run_id: str, *, ap
     Order of the checks, each with its reason: an Undo already done (ALREADY), a file changed since the run
     (CHANGED, nothing is written then, not even the unchanged files, so the project is never left half
     undone), a backup that cannot be read (BAD_BACKUP). Only then are files written.
+
+    A file that already holds its pre-run state counts as unchanged, so a retry after an Undo that failed
+    part-way completes it. A path in the record that leaves the project folder raises BackupError.
     """
     from .restore import load_run  # noqa: PLC0415 - restore imports the catalog layer; loaded on use only
 
@@ -231,20 +252,43 @@ def undo(backup_root: Path, project: str, project_root: Path, run_id: str, *, ap
     if (backup.folder / UNDONE).is_file():
         return UndoResult(keys, refused=ALREADY)
     root = Path(project_root)
-    changed = tuple(k for k in sorted(files) if _digest(root.joinpath(*_rel(k).parts)) != files[k]) \
-        + tuple(info["path"] for _label, info in sorted(outside.items()) if _digest(Path(info["path"])) != info["hash"])
-    if changed:
-        return UndoResult(keys, refused=CHANGED, changed=changed)
+    # Every project path is checked before anything is read or written (a damaged record must not reach
+    # outside the project). Outside files were named by the tool itself at backup time (absolute by design).
+    targets = {k: _inside(root, k) for k in sorted(files)}
+    # The hash each file held right after the run, by display key (project-relative or outside full path).
+    recorded = dict(files)
+    recorded.update({info["path"]: info["hash"] for info in outside.values()})
     # Read every copy before writing any file, so a missing copy refuses before the project is touched.
     try:
-        before = {k: backup.original_bytes(k) for k in files}
+        before: dict[str, bytes | None] | None = {k: backup.original_bytes(k) for k in files}
         outside_before = {label: _outside_bytes(backup.folder, label, info) for label, info in outside.items()}
+        before.update({outside[label]["path"]: data for label, data in outside_before.items()})
     except BackupError:
+        before = None
+    paths = dict(targets)
+    paths.update({info["path"]: Path(info["path"]) for info in outside.values()})
+    now = {k: _digest(paths[k]) for k in keys}
+
+    def _back_already(key: str) -> bool:
+        """True when *key* already holds its pre-run state (an earlier Undo got this far, then failed)."""
+        # Unknown pre-run state (unreadable backup): never assumed to be back.
+        if before is None:
+            return False
+        old = before[key]
+        return now[key] is None if old is None else now[key] == hashlib.sha256(old).hexdigest()
+
+    # Fix: an Undo that failed part-way (a locked file, a full disk) left the first files back as they were
+    # before the run; every retry then saw them "changed since the run" and refused forever. A file already
+    # holding its pre-run state is not a later change, so the retry finishes the job.
+    changed = tuple(k for k in keys if now[k] != recorded[k] and not _back_already(k))
+    if changed:
+        return UndoResult(keys, refused=CHANGED, changed=changed)
+    if before is None:
         return UndoResult(keys, refused=BAD_BACKUP)
     restored: list[str] = []
     removed: list[str] = []
     for key in sorted(files):
-        target = root.joinpath(*_rel(key).parts)
+        target = targets[key]
         data = before[key]
         if data is None:
             # The run created this file: Undo removes it again (it still holds what the run wrote, checked above).
