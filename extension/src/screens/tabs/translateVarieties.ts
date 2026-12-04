@@ -491,7 +491,9 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext,
       const text = total > items.length
         ? t("Translate {count} of {total} texts of {language} again? The other {rest} stay listed for the next Translate Again. The engine runs. A backup is kept.",
           { count: n(items.length), total: n(total), rest: n(total - items.length), language: lang.name })
-        : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
+        // One text gets its own sentence, so the bar never reads "1 texts".
+        : items.length === 1 ? t("Translate 1 text of {language} again? The engine runs. A backup is kept.", { language: lang.name })
+          : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
       ctx.askConfirm({ text, action: t("Translate Again"), anchor: VARIETY_ANCHOR,
         data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData });
       return;
