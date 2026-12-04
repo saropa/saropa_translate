@@ -9,6 +9,7 @@
  * The record itself belongs to the tool (docs/contracts/issues.v1.md): this file never decides that an
  * issue is fixed; it only shows what the tool says and offers the actions the contract allows.
  */
+import { UndoLine } from "../undo";
 import { CauseCard } from "../../causes";
 import { Issue, IssueEvent, IssueSample, IssuesDoc, IssuesFixAllItem } from "../../checks/kinds/issues";
 import { ProjectCheck, ProjectConfig } from "../../checks/types";
@@ -160,6 +161,11 @@ export interface IssuesState {
   translation: boolean;
   /** The lines the open fix question would change. */
   fixPreview: { number: number; changes: { file: string; line: number; after: string }[] } | null;
+  /**
+   * The shared Undo (plan 6b and 9.8) of the newest file fix: the issue whose card shows it, and the line
+   * (screens/undo.ts). Null when no fix of this tab can be taken back or its result is gone.
+   */
+  undo: { number: number; line: UndoLine } | null;
   form: { languages: FormLanguage[]; note: IssueNote | null };
   /** The outcome lines of an issue's card (its `number`) and of Update Issue List. */
   notes: { detail: IssueNote | null; sync: IssueNote | null };

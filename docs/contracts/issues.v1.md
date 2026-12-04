@@ -175,6 +175,7 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `backup` | string or null | The backup folder after `--apply`, also after a write that failed partway |
 | `digest` | string or null | A successful `--preview` only: fingerprint of the planned files, for `--apply --expect` |
 | `left` | string or null | A step the change leaves to a person, in the UI language; the issue is not fixed until it is taken |
+| `backup_run` | string or null | After a successful `--apply`: the run `restore <project> --run ID --apply` undoes, file by file (restore.v1 whole-file run; refused when a file changed since). Null otherwise, or when the Undo record could not be kept |
 
 ## `issues-fix-all.v1`
 

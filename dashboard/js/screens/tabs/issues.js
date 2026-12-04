@@ -926,6 +926,8 @@
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),
         n ? noteLine(n, noteWords(d.number), noteAction(n)) : null,
+        // The shared Undo of this issue's newest fix (plan 6b and 9.8): gray Undo, or how the Undo ended.
+        state.undo && state.undo.number === d.number ? kit.undoLine(state.undo.line, ctx) : null,
         examples(d),
         noteForm(d, busy),
         history(d)

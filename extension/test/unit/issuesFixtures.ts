@@ -32,6 +32,8 @@ export function issuesRig(opts: { checks?: Partial<Record<CheckKind, CheckResult
   let clicked = false;
   let data: unknown = null;
   const memory: Record<string, unknown> = {};
+  // One-click tokens as the host issues them: the newest data per key, redeemed by clickOneClick.
+  const oneClicks: Record<string, unknown> = {};
   const ctx: TabContext = {
     t, tab: "issues", project: opts.project === undefined ? { name: "my_app", folder: FOLDER } : opts.project,
     dev: !!opts.dev, translation: true,
@@ -49,12 +51,24 @@ export function issuesRig(opts: { checks?: Partial<Record<CheckKind, CheckResult
     ref: (file, line) => { refs.push(`${file}:${line ?? ""}`); return `ref${refs.length}`; },
     refresh: () => { refreshes += 1; },
     open: (tab, focus) => { opened.push([tab, focus]); },
+    oneClick: (key, value) => { oneClicks[key] = value; return `tok:${key}`; },
     memory,
   };
   return {
     ctx, runs, confirms, requested, opened, refs, checks,
     refreshes: () => refreshes,
     state: () => controller.state(ctx) as IssuesState,
+    /** The click on a one-click button (Undo): its token's data comes back as a clicked confirm. */
+    async clickOneClick(key: string): Promise<void> {
+      clicked = true;
+      data = oneClicks[key];
+      try {
+        await controller.confirm!(`tok:${key}`, ctx);
+      } finally {
+        clicked = false;
+        data = null;
+      }
+    },
     /** Click the confirm button of the newest confirmation. */
     async click(): Promise<void> {
       const last = confirms[confirms.length - 1];

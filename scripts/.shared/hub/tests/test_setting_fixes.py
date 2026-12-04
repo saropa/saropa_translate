@@ -182,6 +182,33 @@ class CommandTests(_Base):
         self.assertEqual((code, doc["applied"]), (0, True))
         self.assertTrue(Path(doc["backup"]).is_dir())
         self.assertIn(b"Brazilian Portuguese", (self.project / "names.py").read_bytes())
+        # Plan 9.8: the document names the run whose Undo puts the old file back.
+        self.assertTrue(doc["backup_run"].startswith("issue-fix-"))
+
+    def test_undo_of_a_fix_puts_the_file_back(self):
+        """restore --run of the named run is a whole-file Undo: the old file returns; a second Undo refuses."""
+        from hub.write import file_undo  # noqa: PLC0415
+        self.put("names.py", _TABLE)
+        made = setting_fixes.plan(self.project, setting_fixes.PT_VARIANT, "br")
+        run = file_undo.new_run_id("issue-fix")
+        folder = setting_fixes.apply(self.project, made, "my_app", run, self.backups)
+        self.assertTrue(setting_fixes.undo_recorded(folder))
+        done = file_undo.undo(self.backups, "my_app", self.project, run, apply=True)
+        self.assertIsNone(done.refused)
+        self.assertEqual((self.project / "names.py").read_bytes(), _TABLE)
+        self.assertEqual(file_undo.undo(self.backups, "my_app", self.project, run, apply=True).refused, file_undo.ALREADY)
+
+    def test_undo_refuses_after_a_later_change(self):
+        """A file changed after the fix is never overwritten by its Undo."""
+        from hub.write import file_undo  # noqa: PLC0415
+        self.put("names.py", _TABLE)
+        made = setting_fixes.plan(self.project, setting_fixes.PT_VARIANT, "br")
+        run = file_undo.new_run_id("issue-fix")
+        setting_fixes.apply(self.project, made, "my_app", run, self.backups)
+        later = (self.project / "names.py").read_bytes() + b"# edited\n"
+        self.put("names.py", later)
+        self.assertEqual(file_undo.undo(self.backups, "my_app", self.project, run, apply=True).refused, file_undo.CHANGED)
+        self.assertEqual((self.project / "names.py").read_bytes(), later)
 
     def test_apply_refuses_a_change_nobody_previewed(self):
         """A file that changed after the preview is not written with the old preview's digest."""

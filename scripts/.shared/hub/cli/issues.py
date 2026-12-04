@@ -45,6 +45,7 @@ from hub.issues import store as _store
 from hub.issues import sync as _sync
 from hub.l10n import t
 from hub.settings import registry
+from hub.write import file_undo
 from hub.write.backup import BackupError
 
 from . import _common, _issue_fix_all
@@ -314,12 +315,17 @@ def run(args) -> int:
 
 
 def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dict] | None = None,
-             backup: str | None = None, digest: str | None = None, left: str | None = None) -> int:
-    """Print an ``issues-fix.v1`` document (or its lines) and return the exit code."""
+             backup: str | None = None, digest: str | None = None, left: str | None = None,
+             backup_run: str | None = None) -> int:
+    """Print an ``issues-fix.v1`` document (or its lines) and return the exit code.
+
+    ``backup_run`` (plan 6b and 9.8): the run ``restore <project> --run ID --apply`` undoes, so the screen can
+    offer Undo of exactly this fix; None when nothing was written or the Undo record could not be kept.
+    """
     doc = {"schema": FIX_SCHEMA, "generated_at": _audit.utc_stamp(), "project": _project_ref(folder),
            "number": args.number, "choice": args.choice, "ok": reason is None, "reason": reason,
            "applied": bool(args.apply and reason is None), "changes": changes or [], "backup": backup,
-           "digest": digest, "left": left}
+           "digest": digest, "left": left, "backup_run": backup_run}
     if args.json:
         _print_json(doc)
     elif reason is None:
@@ -374,7 +380,9 @@ def run_fix(args, hub: Path, folder: Path) -> int:
     refusal = _common.write_refusal(target, hub)
     if refusal is not None:
         return _fix_doc(folder, args, reason=refusal)
-    run_id = "issue-fix-" + _audit.utc_stamp().replace(":", "")
+    # The id was the time to the second, so two fixes in one second shared one backup folder, and an Undo of
+    # one (plan 9.8) would have taken back both. The random part keeps each run's backup its own.
+    run_id = file_undo.new_run_id("issue-fix")
     try:
         backup = _fixes.apply(folder, made, target.name, run_id, args.backup_root)
     except BackupError:
@@ -383,7 +391,9 @@ def run_fix(args, hub: Path, folder: Path) -> int:
     except _fixes.WriteFailed as exc:
         return _fix_doc(folder, args, reason=t("issues.fix_error.write", folder=str(exc.folder)),
                         backup=str(exc.folder))
-    return _fix_doc(folder, args, changes=made.changes, backup=str(backup), left=left)
+    # Only a run whose Undo record was kept is named for Undo; without it restore could not undo it safely.
+    return _fix_doc(folder, args, changes=made.changes, backup=str(backup), left=left,
+                    backup_run=run_id if _fixes.undo_recorded(backup) else None)
 
 
 def run_list(args, hub: Path, folder: Path) -> int:

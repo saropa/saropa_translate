@@ -44,6 +44,7 @@ import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeAppr
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { plan, stepped, stopLine } from "../steps";
+import { UndoData, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
@@ -101,6 +102,8 @@ interface Memory {
   qaNote: IssueNote | null;
   /** Tokens already issued per file and line, so a redraw does not ask the store again. */
   refs: Map<string, string>;
+  /** The issue whose card offers Undo of the newest file fix (plan 9.8); null when none does. */
+  undoAt: number | null;
 }
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
@@ -118,6 +121,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.focusNumber ??= null;
   m.history ??= {};
   m.fixPreview ??= null;
+  m.undoAt ??= null;
   m.allPreview ??= null;
   m.allResult ??= null;
   m.allNote ??= null;
@@ -234,6 +238,7 @@ export function issuesState(ctx: TabContext): IssuesState {
     issues: rows, languages: rowLanguages(rows), open: [], details: [], lead: null,
     approval: approvalState(ctx), approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approve", name, allow })),
     approvalError: mem.approvalError, approvalAt: mem.approvalAt, translation: ctx.translation, fixPreview: mem.fixPreview,
+    undo: issueUndo(ctx, mem),
     form: { languages: formLanguages(check, config, doc, names), note: mem.formNote },
     fixAll: fixAllOffer(rows), allPreview: mem.allPreview, allResult: mem.allResult, allNote: mem.allNote,
     notes: { detail: mem.detailNote, sync: mem.syncNote }, pending: mem.pending,
@@ -632,15 +637,19 @@ function writeProject(ctx: TabContext, mem: Memory, number: number): string | nu
   return name;
 }
 
-/** The button label of each file fix the tool can make. */
-function fixLabel(ctx: TabContext, rule: string): string {
-  if (rule === "packaging.l10n_tmp_not_ignored") {
-    return ctx.t("Add Ignore Lines");
-  }
-  return rule === "locales.pt_without_variant" ? ctx.t("Apply Portuguese Name") : ctx.t("Add to Requirements");
+/** The Undo line of the newest file fix and its issue, or null (plan 6b and 9.8). */
+function issueUndo(ctx: TabContext, mem: Memory): IssuesState["undo"] {
+  const line = mem.undoAt !== null ? undoLine(ctx, anchorFor(mem.undoAt)) : null;
+  return line && mem.undoAt !== null ? { number: mem.undoAt, line } : null;
 }
 
-/** A file fix: the tool previews the changed lines (nothing written), then the card asks. */
+/**
+ * A file fix: the tool previews the changed lines (nothing written), then writes exactly those lines.
+ *
+ * Fix (plan 6b, owner ruling): the preview opened a confirm bar although the write keeps a backup that
+ * restore can put back. The fix now writes on its click (the preview's digest still ties the write to the
+ * lines the tool planned), and the issue's card offers Undo of exactly that run (applyFix).
+ */
 async function askFix(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const d = detailOf(ctx, args);
@@ -668,17 +677,11 @@ async function askFix(ctx: TabContext, args: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  mem.fixPreview = { number: d.number, changes: doc.changes };
-  mem.pending = "fix";
-  // The question is the preview's result: a card collapsed during the run opens again, or nobody sees it.
+  // The result is shown in the issue's card: a card collapsed during the preview opens again, or nobody sees it.
   if (!mem.open.includes(d.number)) {
     mem.open.push(d.number);
   }
-  const files = new Set(doc.changes.map((c) => c.file)).size;
-  const question = ctx.t("Write these changes to the project? Lines: {lines}. Files: {files}. A backup is kept.", { lines: doc.changes.length, files });
-  // A step the write will leave to the person is said before the click.
-  ctx.askConfirm({ text: doc.left ? `${question} ${doc.left}` : question,
-    action: fixLabel(ctx, d.rule), anchor: anchorFor(d.number), data: { kind: "fix", number: d.number, choice, project, digest: doc.digest || undefined } as Pending });
+  await applyFix(ctx, { kind: "fix", number: d.number, choice, project, digest: doc.digest || undefined });
 }
 
 /** The confirmed file fix; the project check that follows rechecks the rule. */
@@ -697,6 +700,20 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   // A fix that left a step by hand is never reported as done.
   mem.detailNote = doc?.ok ? (doc.left ? { code: "partial", text: doc.left, number: data.number } : { code: "fixed", number: data.number })
     : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { code: "failed", text: out.summary, number: data.number };
+  // Plan 6b and 9.8: the fix kept a backup with its Undo record (issues-fix.v1 backup_run), so the issue's
+  // card offers Undo of exactly that run. Without one (refused, or no record) there is nothing to take back.
+  const run = doc?.ok && doc.applied ? backupRunOf(out.json) : null;
+  if (run) {
+    // One Undo per tab: the newest fix is the one offered, so an older card's line goes.
+    if (mem.undoAt !== null && mem.undoAt !== data.number) {
+      clearUndo(ctx, anchorFor(mem.undoAt));
+    }
+    mem.undoAt = data.number;
+    const files = new Set(doc!.changes.map((c) => c.file)).size;
+    offerUndo(ctx, anchorFor(data.number), { run, project: data.project, recheck: ["project"],
+      text: ctx.t("Changed {lines} lines in {files} files. The old files are kept as a backup.", { lines: doc!.changes.length, files }),
+      done: ctx.t("Undone: the files are back as they were before the fix.") });
+  }
   ctx.refresh();
 }
 
@@ -1083,6 +1100,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "approveProject":
         return typeof n === "number" ? anchorFor(n) : null;
       case "oneClick": {
+        // The Undo button of a fix reports in the card of that issue (its key is undoKey(anchorFor(n))).
+        const undoAt = (ctx.memory as Partial<Memory>).undoAt;
+        if (typeof undoAt === "number" && args === undoKey(anchorFor(undoAt))) {
+          return anchorFor(undoAt);
+        }
         // `args` is the one-click key; the approval button sits in an issue's card (approvalAt).
         const at = (ctx.memory as Partial<Memory>).approvalAt;
         return typeof args === "string" && args.startsWith("approval") && typeof at === "number" ? anchorFor(at) : null;
@@ -1101,10 +1123,15 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   },
   handle,
   async confirm(_id, ctx) {
-    const data = ctx.confirmData() as Pending | null;
+    const data = ctx.confirmData() as Pending | UndoData | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
+      return;
+    }
+    // The Undo button of the newest fix (screens/undo.ts): restore of exactly that run.
+    if (isUndoData(data)) {
+      await runUndo(ctx, data);
       return;
     }
     if (data.kind === "close") {
