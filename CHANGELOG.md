@@ -210,6 +210,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Remove Language (Overview and Setup > Languages) runs on its click with no question; the row offers Undo, which puts the language back in the list unless the settings changed again since.
 - The project check is faster with the same result (contacts: 866 s to 479 s): the unused-text scan reads the code once for catalogs with the same scan settings, the placeholder parser looks ahead for its next token instead of trying every pattern at every character, and the settings check lists the project's code files once per check.
 - The project check is faster again with the same result (contacts, back to back on one PC: 553 s to 466 s): each Dart file is read for texts once instead of twice, and the settings check asks the disk less while listing the folder and detects the translation files once.
+- Reversible actions on Overview, Problems, Issues and Setup > Engine run on their click with no question, and their result line offers Undo: Mark Fixed and Ignore (Undo refused once a newer status change exists), Fix All Mechanical Issues (after its preview), Add to Settings and Add All (one change), Remove Bad Translations (Undo leaves texts saved again since), Remove Translation, Dismiss All Short Labels, Remember Known Problems, Fix Plural Texts, Setup > Engine's Go Back and each language's Use or Default choice; Undo never overwrites a later change and says what to do when it refuses.
+- Questions stay only where nothing can be taken back or a model, download or install runs: Retranslate, Fix and Retranslate, Run Again, Check Meaning, Translate Again, model downloads and removals, Ollama install, update, start and moves, key save and delete, sign-in, settings that widen access, and Remove Unused Texts (the tool takes its confirm click as the typed yes).
 
 ### Internal
 
@@ -247,6 +249,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
 - Packaging the install file works again: the after-translation presets no longer carry one PC's paths, which the package leak check refuses.
 - Backup folder names refuse a trailing line break, and the project view lists only real, non-empty file-name spellings.
+- New Undo commands: `issues undo <folder> N --event ID` (history-based; issues.v1 `event_id`), `models locale-undo ID` (journal `locale_undo.json`, 20 entries), `bad_translations --undo ID --project P` (purge journal under the cache's `bad_translations_undo/`, bad-translations.v1 `undo_id`).
+- Whole-file undo runs for `projconf change --op add-resources` (new, newline-separated, all or nothing), the issue fix-all apply (project files plus the tool's settings copy), `plural_forms --apply` (`backup_run`) and `catalog_check --init-baseline` (`action.backup_run`, new `--backup-root`); `set --remove` now answers `--json` with its backup run.
 
 ---
 
