@@ -241,7 +241,7 @@ describe("Problems screen: the list", () => {
   it("7.11: the maybe-used group note names its fix, and a neutral notice draws no warning", () => {
     const s = screen();
     const m = model();
-    m.notice = { tone: "neutral", text: "There is nothing to undo.", undo: false };
+    m.notice = { tone: "neutral", text: "There is nothing to undo." };
     s.show(m);
     // The group header's note says what to do (the group warns, so it must). The note's wording is the
     // committed catalog text (one summary row per pattern), so the test matches that fix sentence.
@@ -452,9 +452,24 @@ describe("Problems screen: row actions", () => {
 
   it("the notice line offers Undo after It's Fine", () => {
     const s = screen();
-    s.show({ ...model(), notice: { tone: "ok", text: "1 text marked as fine.", undo: true } });
+    s.show({ ...model(), undos: [{ id: "undo-1", tone: "ok", text: "1 text marked as fine.", subject: "a in German", anchor: "actions" }] });
     buttons(s.panel(), "Undo")[0].click();
-    assert.equal(s.ops().pop()!.op, "undo");
+    assert.deepEqual(s.ops().pop(), { ...s.ops().pop()!, op: "undo", args: { id: "undo-1" } });
+  });
+
+  // Bug: one Undo only, replaced by the next line. Each line has its own button, in its action's card; a card
+  // that left the list hands its line to the action bar, never to a banner at the top.
+  it("each standing Undo has its own line beside the notice, never at the top of the tab", () => {
+    const s = screen();
+    s.show({ ...model(), notice: { tone: "neutral", text: "There is nothing to undo." }, undos: [
+      { id: "undo-2", tone: "ok", text: "Text written. A backup is kept.", subject: "b in German", anchor: "row:left-the-list" },
+      { id: "undo-1", tone: "ok", text: "1 text marked as fine.", subject: "a in German", anchor: "actions" }] });
+    assert.equal(buttons(s.panel(), "Undo").length, 2);
+    const top = s.panel().findAll((el) => el.classList.contains("pr-notice-slot"))[0];
+    assert.ok(!top.textContent.includes("marked as fine") && !top.textContent.includes("Text written"));
+    const bar = s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
+    assert.ok(bar.textContent.includes("Text written") && bar.textContent.includes("marked as fine"));
+    assert.ok(bar.textContent.includes("Earlier changes"));
   });
 });
 

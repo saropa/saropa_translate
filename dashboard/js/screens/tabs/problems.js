@@ -106,6 +106,8 @@
     let placeConfirm = null;
     // The notice line's nodes and where they sit: moved into the card of the action that made them.
     let noticeLines = [];
+    // The folds holding a card's earlier Undo lines, made anew at each placing.
+    let undoFolds = [];
     // Rows to select once the list is drawn (a focus request names them before they exist).
     let pendingSelect = null;
     // Row parts kept across redraws: an open editor, an open picker, the row's menu.
@@ -912,6 +914,7 @@
     function drawNotice() {
       // The last draw's lines may sit in a card's slot, not in the box: take them out wherever they are.
       noticeLines.forEach(function (node) { node.remove(); });
+      undoFolds.forEach(function (node) { node.remove(); });
       parts.notice.replaceChildren();
       const n = state.notice;
       const lines = [];
@@ -919,7 +922,6 @@
         lines.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
           kit.status({ level: kit.level(n.tone), compact: true }).node,
           el("span", { class: "pr-notice-text", text: n.text }),
-          n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op("undo"); } }) : null,
           // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
           // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
           // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
@@ -950,16 +952,78 @@
     }
 
     /**
+     * One reversible action's result with its own Undo and close button. It stands until that Undo went through or
+     * it is closed, whatever else the tab says meanwhile.
+     */
+    function undoNode(u) {
+      return kit.statusFrame(el("div", { class: "pr-notice pr-undo", role: "status" }, [
+        kit.status({ level: kit.level(u.tone), compact: true }).node,
+        u.subject ? el("bdi", { class: "pr-undo-subject kit-muted", text: u.subject }) : null,
+        el("span", { class: "pr-notice-text", text: u.text }),
+        kit.button({ label: u.busy ? t("kit.undo.undoing") : t("problems.notice.undo"), kind: "secondary", busyOnClick: false,
+          disabled: Boolean(u.busy), onClick: function () { ctx.op("undo", { id: u.id }); } }),
+        // A failed Undo keeps its log one click away.
+        u.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.openRef(u.logRef); } }) : null,
+        kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss", { id: u.id }); })
+      ]), u.tone);
+    }
+
+    /** True when a node can be seen inside the tab: neither it nor a parent is hidden (a closed group, a clean list). */
+    function inView(node) {
+      for (let at = node; at && at !== holder; at = at.parentNode) {
+        if (at.hidden) { return false; }
+      }
+      return true;
+    }
+
+    /**
+     * The slot a line goes to: the card of its action. A card that is gone or out of sight (the row was written
+     * and left the list) hands the line to the action bar's card, never to a banner at the top of the tab.
+     */
+    function slotOf(anchor) {
+      const slots = Array.prototype.slice.call(holder.querySelectorAll(".run-slot"));
+      const own = slots.filter(function (node) { return node.dataset.anchor === anchor && inView(node); })[0];
+      return own || parts.actionsSlot;
+    }
+
+    /**
+     * Put each card's Undo lines into it: the newest in sight, earlier ones in a closed section under it, so a
+     * long session of fixes does not push the list away.
+     */
+    function placeUndos() {
+      undoFolds.forEach(function (node) { node.remove(); });
+      undoFolds = [];
+      const cards = [];
+      (state && state.undos || []).forEach(function (u) {
+        const slot = slotOf(u.anchor);
+        let card = cards.filter(function (c) { return c.slot === slot; })[0];
+        if (!card) {
+          card = { slot: slot, anchor: slot.dataset.anchor, lines: [] };
+          cards.push(card);
+        }
+        card.lines.push(undoNode(u));
+      });
+      cards.forEach(function (card) {
+        const nodes = [card.lines[0]];
+        if (card.lines.length > 1) {
+          nodes.push(kit.fold({ id: "fold.problems.undos." + card.anchor, title: t("problems.undo.earlier"), count: card.lines.length - 1,
+            class: "pr-undos", children: card.lines.slice(1) }).node);
+        }
+        nodes.forEach(function (node) { card.slot.appendChild(node); undoFolds.push(node); });
+      });
+    }
+
+    /**
      * Put the notice line in the card of the action that made it (a row, the action bar, a card): the
      * result of a click far down the list was shown at the top, out of view. Called after every redraw
-     * of the cards too, since a redraw replaces the slots. Without a card the line stays under the headline.
+     * of the cards too, since a redraw replaces the slots. A line made by no card stays under the headline. The
+     * Undo lines are placed with it.
      */
     function placeNotice(n) {
-      const anchor = n && n.anchor ? n.anchor : null;
-      const slot = anchor ? Array.prototype.slice.call(holder.querySelectorAll(".run-slot"))
-        .filter(function (node) { return node.dataset.anchor === anchor; })[0] : null;
-      const target = slot || parts.notice;
+      const target = n && n.anchor ? slotOf(n.anchor) : parts.notice;
       noticeLines.forEach(function (node) { if (node.parentNode !== target) { target.appendChild(node); } });
+      placeUndos();
     }
 
     /**

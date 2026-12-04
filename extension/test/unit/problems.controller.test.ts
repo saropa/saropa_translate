@@ -342,7 +342,7 @@ describe("Problems actions", () => {
       // The known list is shrunk after a write when the project keeps one.
       assert.deepEqual(r.runs[1].args.slice(0, 2), ["catalog_check", "--shrink-baseline"]);
       // R-P13: the result line offers Undo even with refused rows, since one text was written with a backup.
-      assert.equal(s.notice!.undo, true);
+      assert.equal(s.undos.length, 1);
     } finally {
       sel.restore();
     }
@@ -366,7 +366,7 @@ describe("Problems actions", () => {
       assert.equal(r.confirms.length, 0);
       assert.deepEqual(JSON.parse(sel.texts[0]), ["r-1eedd2bae29ffd39"], "only the flagged suggestion is accepted");
       assert.ok(!r.state().rows.some((x) => x.id === "p-7690cf30b2fb2895"));
-      assert.equal(r.state().notice!.undo, true);
+      assert.equal(r.state().undos.length, 1);
       // A second check brings the suggestion back; Reject turns it down without a run.
       r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
       const runs = r.runs.length;
@@ -390,7 +390,7 @@ describe("Problems actions", () => {
         ? { json: { schema: "restore.v1", project: "my_app", restored: 1, skipped: 0 } }
         : { json: fixture("repair-apply.ok.json") }) });
       await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
-      assert.match(r.state().notice!.text, /Backup: repair-20261129T140311Z-1a2b3c4d/);
+      assert.match(r.state().undos[0].text, /Backup: repair-20261129T140311Z-1a2b3c4d/);
       assert.ok(!r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"));
       undoing = true;
       await controller.handle("undo", {}, r.ctx);
@@ -536,8 +536,8 @@ describe("Problems actions", () => {
     assert.equal(r.confirms.length, 0);
     assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--json", "--", "my_app", "greetingName", "de", "-Hallo {name}"]);
     assert.equal(r.runs[0].log, "always");
-    assert.equal(r.state().notice!.undo, true);
-    assert.equal(r.state().notice!.text, "Text written. A backup is kept.");
+    assert.equal(r.state().undos[0].text, "Text written. A backup is kept.");
+    assert.equal(r.state().notice, null, "said once, on the Undo line");
     // Undo restores exactly that run; the text the person typed is protected by the write, so Undo includes it.
     await controller.handle("undo", null, r.ctx);
     const undo = r.runs.find((x) => x.args[0] === "restore")!;
@@ -552,7 +552,7 @@ describe("Problems actions", () => {
     assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--accept-finding", "english.leftover", "--reason",
       FINE_REASONS.name, "--", "my_app", "weatherFahrenheit", "de", "Fahrenheit"]);
     const s = r.state();
-    assert.equal(s.notice!.undo, true);
+    assert.equal(s.undos.length, 1);
     assert.ok(!s.rows.some((x) => x.id === "p-395ab343889d3764"));
     await controller.handle("undo", null, r.ctx);
     assert.deepEqual(r.runs[1].args, ["set", "--resource", "lib/l10n/app_de.arb", "--unaccept-finding", "english.leftover", "--", "my_app",
@@ -578,7 +578,7 @@ describe("Problems actions", () => {
     await controller.handle("keepWord", { id: "p-395ab343889d3764", word: "Fahrenheit" }, r.ctx);
     assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-dnt", "--value=Fahrenheit", "--json"]);
     assert.deepEqual(r.requested, ["projconf", "project"]);
-    assert.equal(r.state().notice!.text, "Fahrenheit is now kept in English. It is not saved to the project yet.");
+    assert.equal(r.state().undos[0].text, "Fahrenheit is now kept in English. It is not saved to the project yet.");
     await controller.handle("undo", null, r.ctx);
     assert.deepEqual(r.runs[1].args, ["projconf", FOLDER, "change", "--op", "remove-dnt", "--value=Fahrenheit", "--json"]);
     await controller.handle("keepText", { id: "p-ffe803dc4b73baca" }, r.ctx);
@@ -906,8 +906,7 @@ describe("Problems: suspicious short labels", () => {
     const [id, note] = notes.at(-1)!;
     assert.equal(id, "run-9");
     assert.match(note, /^Stopped\. Done: 0 of 2\. Not done: .+ in .+, .+ in .+\.$/);
-    assert.equal(r.state().notice!.text, "The rest can still be undone.");
-    assert.equal(r.state().notice!.undo, true);
+    assert.equal(r.state().undos[0].text, "The rest can still be undone.");
     // Undo again (no longer stopped) undoes both rows.
     stop = false;
     const again = r.runs.length;
@@ -924,7 +923,77 @@ describe("Problems: suspicious short labels", () => {
     await r.click();
     assert.equal(r.runs.length, 1);
     assert.deepEqual(r.runs[0].args.slice(0, 3), ["findings", "accept", "--all"]);
-    assert.equal(r.state().notice!.undo, true);
+    assert.equal(r.state().undos.length, 1);
+  });
+});
+
+// Bug: the tab kept one Undo, on the notice, so the next line threw it away.
+describe("Problems Undo lines", () => {
+  const answers = (req: { args: string[] }) => (req.args[0] === "set" && !req.args.includes("--accept-finding") && !req.args.includes("--unaccept-finding")
+    ? { json: { schema: "set.v1", backup_run: "set-r1", summary: "Wrote." } }
+    : req.args[0] === "restore" ? { json: { schema: "restore.v1", restored: 1, skipped: 0 } } : {});
+
+  it("every reversible action keeps its own Undo past later actions and notices", async () => {
+    const r = rig({ outcome: answers });
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" }, r.ctx);
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, r.ctx);
+    // A plain notice replaces the one before it, never an Undo.
+    await controller.handle("openIssue", { id: "gone" }, r.ctx);
+    await controller.handle("dismiss", null, r.ctx);
+    const undos = r.state().undos;
+    assert.deepEqual(undos.map((u) => u.text), ["1 text marked as fine.", "Text written. A backup is kept."]);
+    assert.match(undos[0].subject, /^weatherFahrenheit in /);
+    // The older one is undone by its id; the newer one stays.
+    await controller.handle("undo", { id: undos[1].id }, r.ctx);
+    assert.ok(r.runs.some((x) => x.args[0] === "restore" && x.args.includes("--run=set-r1")));
+    assert.deepEqual(r.state().undos.map((u) => u.id), [undos[0].id]);
+    assert.equal(r.state().notice!.text, "Fixes undone: 1.");
+    // The close button of a line gives up that Undo alone.
+    await controller.handle("dismiss", { id: undos[0].id }, r.ctx);
+    assert.deepEqual(r.state().undos, []);
+  });
+
+  it("a failed Undo keeps its button, with the reason in its own line", async () => {
+    let fail = false;
+    const r = rig({ outcome: (req) => (fail ? { ok: false, code: 1, summary: "The file is open elsewhere." } : answers(req)) });
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, r.ctx);
+    fail = true;
+    await controller.handle("undo", { id: r.state().undos[0].id }, r.ctx);
+    const line = r.state().undos[0];
+    assert.equal(line.tone, "bad");
+    assert.match(line.text, /^Not undone: 1\./);
+    assert.equal(line.busy, undefined);
+    assert.equal(r.state().notice, null);
+    fail = false;
+    await controller.handle("undo", { id: line.id }, r.ctx);
+    assert.deepEqual(r.state().undos, []);
+  });
+
+  it("alike results show once, and the older one returns after the newer is undone", async () => {
+    const r = rig({ outcome: answers });
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" }, r.ctx);
+    r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "Servus {name}" }, r.ctx);
+    const first = r.state().undos;
+    assert.equal(first.length, 1);
+    await controller.handle("undo", { id: first[0].id }, r.ctx);
+    assert.equal(r.state().undos.length, 1);
+    assert.notEqual(r.state().undos[0].id, first[0].id);
+  });
+
+  it("an Undo under a newer change of the same text stays and says to undo that one first", async () => {
+    let skipped = false;
+    const r = rig({ outcome: (req) => (req.args[0] === "restore" && skipped ? { json: { schema: "restore.v1", restored: 0, skipped: 1 } } : answers(req)) });
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" }, r.ctx);
+    const older = r.state().undos[0].id;
+    r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "Servus {name}" }, r.ctx);
+    skipped = true;
+    await controller.handle("undo", { id: older }, r.ctx);
+    skipped = false;
+    await controller.handle("undo", { id: r.state().undos[0].id }, r.ctx);
+    assert.equal(r.state().undos[0].id, older);
+    assert.match(r.state().undos[0].text, /Undo the newer change first/);
   });
 });
 
@@ -1100,8 +1169,8 @@ describe("Problems export for AI and import", () => {
       assert.deepEqual(removed, ["CORR.json"]);
       const s = r.state();
       assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export." }]);
-      assert.equal(s.notice!.undo, true);
-      assert.match(s.notice!.text, /Corrections imported: 1\. Not imported: 1/);
+      assert.equal(s.undos.length, 1);
+      assert.match(s.undos[0].text, /Corrections imported: 1\. Not imported: 1/);
     } finally {
       Object.assign(reviewHooks, saved);
     }

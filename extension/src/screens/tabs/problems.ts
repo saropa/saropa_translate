@@ -12,6 +12,9 @@
  *   Reject                 nothing runs                             (the suggestion is set aside; the row joins the
  *                                                                    texts to write by hand)
  *   Undo (after a Fix)     restore --run ID --apply                 (puts back only what that Fix wrote, R-P13)
+ *
+ * Every reversible action adds its own Undo line to the card it ran in. The line stays, whatever the tab says
+ * next, until its Undo went through or the person closes it.
  *   Edit                   set <value>                              (inline confirm, backup)
  *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
@@ -171,7 +174,13 @@ interface Memory {
   gone: string[];
   goneAt: string | null;
   notice: ProblemsState["notice"];
-  undo: Undo | null;
+  /**
+   * The Undo of every reversible action that still stands, oldest first. Kept apart from the notice: the one
+   * Undo used to live on the notice, so the next line (another action, an error) threw it away.
+   */
+  undos: UndoEntry[];
+  /** Counts the Undo entries made, so each line's click names its own entry. */
+  undoSeq: number;
   focus: FocusArgs | null;
   focusSeq: number;
   /** Tokens already issued per file and line, so a redraw does not ask the store again. */
@@ -220,6 +229,25 @@ type Undo =
     /** Set when the run wrote a person's own texts (Write Text, a person's import): Undo includes protected texts. */
     includeProtected?: true };
 
+/** One standing Undo and the line it is offered on. */
+interface UndoEntry {
+  id: string;
+  undo: Undo;
+  tone: "ok" | "warn" | "bad" | "neutral";
+  /** What the action did; replaced by the reason when an Undo of it did not go through. */
+  text: string;
+  /** What the action was done to ("greetingName in German"), so two alike results are told apart; "" when the text says it. */
+  subject: string;
+  /** The result sentence of the action, which never changes: with the subject it tells whether two lines are alike. */
+  title: string;
+  /** The card of the click that made it. */
+  anchor: string;
+  /** Set while its Undo runs: the button waits, so one change is not taken back twice. */
+  busy?: true;
+  /** The log of an Undo that failed. */
+  logRef?: string;
+}
+
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
 type Pending =
   | { kind: "edit"; row: RowView; value: string }
@@ -246,7 +274,8 @@ function memoryOf(ctx: TabContext): Memory {
   m.gone ??= [];
   m.goneAt ??= null;
   m.notice ??= null;
-  m.undo ??= null;
+  m.undos ??= [];
+  m.undoSeq ??= 0;
   m.focus ??= null;
   m.focusSeq ??= 0;
   m.refs ??= new Map();
@@ -449,7 +478,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
     status: "not_checked", checkedAt: null, stale: false,
     totals: { broken: 0, warnings: 0, missing: 0, unused: null, languages: 0 }, unusedPending: false, truncated: false,
     languages: [], groups: [], rows: [], known: 0, canHideKnown: false, busy: mem.busy.slice(), errors: { ...mem.errors },
-    notice: noticeView(ctx, mem.notice), bad: buildBad(repairs?.bad || null),
+    notice: noticeView(ctx, mem.notice), undos: undoViews(mem), bad: buildBad(repairs?.bad || null),
     focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
     dev: ctx.dev, translation: ctx.translation,
     // Watched, not run: the catalog texts appear once any screen has read the settings (plain words until then).
@@ -625,7 +654,7 @@ function rowOf(ctx: TabContext, args: unknown): RowView | null {
 }
 
 /** Language names for a confirmation ("German and French"; "3 languages" past two). */
-function languageList(ctx: TabContext, rows: RowView[]): string {
+function languageList(ctx: TabContext, rows: readonly { locale: string }[]): string {
   const names = new Map(problemsState(ctx).languages.map((l) => [l.locale, l.name]));
   const list = [...new Set(rows.map((r) => names.get(r.locale) || r.locale))];
   if (list.length === 1) {
@@ -852,14 +881,57 @@ function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
   ctx.refresh();
 }
 
-/** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
-function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, undo: Undo | null = null,
-  approve = false, log: string | null = null): void {
+/** Set the notice line and redraw (the visible outcome of an op that ran nothing). Standing Undos are not touched. */
+function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, approve = false, log: string | null = null): void {
   const mem = memoryOf(ctx);
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
-  mem.notice = { tone, text, undo: !!undo, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
-  mem.undo = undo;
+  mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
   ctx.refresh();
+}
+
+/**
+ * The result line of a reversible action, with its Undo. It is the action's one result line (no notice beside it,
+ * which would say the same thing twice), and an older notice goes. Without anything to undo it is a plain notice.
+ */
+function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, undo: Undo | null, subject = ""): void {
+  // No backup was kept (or nothing was written): the line has no button to offer.
+  if (!undo) {
+    setNotice(ctx, tone, text);
+    return;
+  }
+  const mem = memoryOf(ctx);
+  mem.undoSeq += 1;
+  mem.undos.push({ id: `undo-${mem.undoSeq}`, undo, tone, text, title: text, subject, anchor: ctx.anchor || "actions" });
+  mem.notice = null;
+  ctx.refresh();
+}
+
+/**
+ * The Undo lines as the screen draws them, newest first. Lines that would read the same (the same text written
+ * twice) show once: the newest, and the older one comes back when that Undo went through, so no card repeats
+ * itself and no Undo is lost.
+ */
+function undoViews(mem: Memory): ProblemsState["undos"] {
+  const seen = new Set<string>();
+  return mem.undos.slice().reverse().filter((e) => {
+    const alike = `${e.subject}\u001f${e.title}`;
+    if (seen.has(alike)) {
+      return false;
+    }
+    seen.add(alike);
+    return true;
+  }).map((e) => ({ id: e.id, tone: e.tone, text: e.text, subject: e.subject, anchor: e.anchor,
+    ...(e.busy ? { busy: true as const } : {}), ...(e.logRef ? { logRef: e.logRef } : {}) }));
+}
+
+/** What an action was done to, for its Undo line: the first text and language, and how many more. */
+function subjectOf(ctx: TabContext, texts: readonly { key: string; locale: string }[]): string {
+  if (!texts.length) {
+    return "";
+  }
+  const languages = new Map(problemsState(ctx).languages.map((l) => [l.locale, l.name]));
+  const first = ctx.t("{key} in {language}", { key: texts[0].key, language: languages.get(texts[0].locale) || texts[0].locale });
+  return texts.length === 1 ? first : ctx.t("{first} and {count} more", { first, count: texts.length - 1 });
 }
 
 /**
@@ -879,7 +951,7 @@ function writeBlocked(ctx: TabContext): boolean {
     return false;
   }
   // "here": the notice carries its own Allow Changes button (approve = true), so the line points at it.
-  setNotice(ctx, "warn", approvalRefusal(ctx, state, "here"), null, true);
+  setNotice(ctx, "warn", approvalRefusal(ctx, state, "here"), true);
   return true;
 }
 
@@ -961,7 +1033,7 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   const json = record(outcome.json);
   if (json.schema !== "problems-export-result.v1" || typeof json.file !== "string") {
     // The run bar names the failure; the line says it in the card that asked, with the log when one was written.
-    setNotice(ctx, "bad", outcome.summary || ctx.t("The export did not finish."), null, false, outcome.log);
+    setNotice(ctx, "bad", outcome.summary || ctx.t("The export did not finish."), false, outcome.log);
     return;
   }
   const count = typeof json.problems === "number" ? json.problems : 0;
@@ -1018,7 +1090,7 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   }
   const json = record(outcome.json);
   if (json.schema !== "import.v1") {
-    setNotice(ctx, "bad", outcome.summary || ctx.t("The import did not finish."), null, false, outcome.log);
+    setNotice(ctx, "bad", outcome.summary || ctx.t("The import did not finish."), false, outcome.log);
     return;
   }
   const counts = record(json.counts);
@@ -1032,7 +1104,9 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   const text = mem.importRefused.length
     ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
     : ctx.t("Corrections imported: {count}.", { count: written });
-  setNotice(ctx, mem.importRefused.length ? "warn" : "ok", text, undo);
+  // The languages written name the import on its Undo line.
+  setResult(ctx, mem.importRefused.length ? "warn" : "ok", text, undo,
+    data.locales.length ? languageList(ctx, data.locales.map((locale) => ({ locale }))) : "");
   // The written texts change the problem list: the check runs again.
   ctx.requestCheck("project", "import corrections");
 }
@@ -1089,8 +1163,8 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, jso
     ? { kind: "fix", run: path.basename(backup), ids: writtenRows.map((r) => r.id), locales: localesOf(writtenRows) } : null;
   if (refused) {
     // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
-    setNotice(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.",
-      { written, refused }), undo);
+    setResult(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.",
+      { written, refused }), undo, subjectOf(ctx, writtenRows));
     return;
   }
   // A run that wrote nothing and refused nothing has no result to name; the redraw is enough.
@@ -1098,9 +1172,38 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, jso
     ctx.refresh();
     return;
   }
-  setNotice(ctx, "ok", undo
+  setResult(ctx, "ok", undo && undo.kind === "fix"
     ? ctx.t("Fixes written: {count}. Backup: {name}", { count: written, name: undo.run })
-    : ctx.t("Fixes written: {count}.", { count: written }), undo);
+    : ctx.t("Fixes written: {count}.", { count: written }), undo, subjectOf(ctx, writtenRows));
+}
+
+/**
+ * An Undo that did not go through (or not all of it) stays offered: its line says why or what is left, with the
+ * log when one was written, in the card it is in.
+ */
+function keepUndo(ctx: TabContext, entry: UndoEntry, tone: UndoEntry["tone"], text: string, log: string | null = null): void {
+  entry.tone = tone;
+  entry.text = text;
+  delete entry.busy;
+  // An older failure's log does not belong to this outcome.
+  delete entry.logRef;
+  if (log) {
+    entry.logRef = ctx.ref(log);
+  }
+  ctx.refresh();
+}
+
+/** An Undo that is used up (done, or nothing it could still take back): its line goes and the result is said. */
+function endUndo(ctx: TabContext, entry: UndoEntry, tone: UndoEntry["tone"], text: string): void {
+  const mem = memoryOf(ctx);
+  mem.undos = mem.undos.filter((e) => e !== entry);
+  setNotice(ctx, tone, text);
+}
+
+/** True when a Fix or Write Text newer than this entry wrote one of the same rows and can still be undone. */
+function newerWriteStands(ctx: TabContext, entry: UndoEntry, ids: readonly string[]): boolean {
+  const undos = memoryOf(ctx).undos;
+  return undos.slice(undos.indexOf(entry) + 1).some((e) => e.undo.kind === "fix" && e.undo.ids.some((id) => ids.includes(id)));
 }
 
 /**
@@ -1108,7 +1211,7 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, jso
  * alone, so this is safe after later checks too. The undone rows show again at once (they were hidden as written);
  * the next check, which the run service starts after the write, is the truth.
  */
-async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
+async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
   const mem = memoryOf(ctx);
   // Fix: an import whose languages were not known recorded an empty list, which declares "no translation file" and
   // left every language unmarked while the restore wrote them. Unknown languages are "all", as the import itself ran.
@@ -1116,20 +1219,26 @@ async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): P
     writesProject: true, writesLocales: undo.locales.length ? undo.locales : "all", log: "always" });
   // Stopped: the run bar says so; what was not undone can still be undone from the same line.
   if (outcome.reason === "cancel") {
-    setNotice(ctx, "neutral", ctx.t("The rest can still be undone."), undo);
+    keepUndo(ctx, entry, "neutral", ctx.t("The rest can still be undone."));
     return;
   }
   const result = restoreResult(outcome.json);
   // No answer from the tool: its own line says why, and the Undo stays offered for another try.
   if (!result) {
-    setNotice(ctx, "bad", refusal(ctx, outcome), undo);
+    keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
+    return;
+  }
+  // Nothing came back because a later change of the same text is on top: this Undo works once that one is
+  // undone, so it stays and says so.
+  if (!result.restored && result.skipped && newerWriteStands(ctx, entry, undo.ids)) {
+    keepUndo(ctx, entry, "warn", ctx.t("Not undone: this text changed again. Undo the newer change first, then this one."));
     return;
   }
   // The rows put back are problems again: they leave the hidden list at once.
   mem.gone = mem.gone.filter((id) => !undo.ids.includes(id));
   ctx.requestCheck("repairs", "fix undone");
   // Texts changed since the Fix stay as they are now; the line says so and what to do with them.
-  setNotice(ctx, result.skipped ? "warn" : "ok", result.skipped
+  endUndo(ctx, entry, result.skipped ? "warn" : "ok", result.skipped
     ? ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.",
       { count: result.restored, skipped: result.skipped })
     : ctx.t("Fixes undone: {count}.", { count: result.restored }));
@@ -1209,7 +1318,8 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
   if (total) {
     const undo: Undo = { kind: "fine", rows: others.filter((r) => written.includes(r.id)).map((row) => ({ row, check: checks.get(row.id)! })),
       labels };
-    setNotice(ctx, "ok", total === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: total }), undo);
+    setResult(ctx, "ok", total === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: total }), undo,
+      subjectOf(ctx, [...labels, ...others.filter((r) => written.includes(r.id))]));
   }
 }
 
@@ -1315,10 +1425,11 @@ async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promi
   }
   ctx.requestCheck("projconf", "keep in English");
   ctx.requestCheck("project", "keep in English");
-  setNotice(ctx, "ok", word
+  setResult(ctx, "ok", word
     ? ctx.t("{word} is now kept in English. It is not saved to the project yet.", { word })
     : ctx.t("This text now stays English. It is not saved to the project yet."),
-  { kind: "keep", op: word ? "remove-dnt" : "remove-english-only", value });
+  // A kept word is named by the sentence itself; a whole text is named beside it.
+  { kind: "keep", op: word ? "remove-dnt" : "remove-english-only", value }, word ? "" : subjectOf(ctx, [row]));
 }
 
 /**
@@ -1442,40 +1553,64 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
   setNotice(ctx, "ok", ctx.t("Sent once more. The list updates after the next check."));
 }
 
-/** Undo the last It's Fine or Keep in English. */
-async function doUndo(ctx: TabContext): Promise<void> {
+/** Undo one standing change: the line the click is on names it (without a name, the newest one). */
+async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
   // The labels' run, then one run per row: Stop on any of them starts no further undo (steps.ts). A row
-  // skipped that way is not undone and counts as such, like a refused one.
+  // skipped that way is not undone and stays on the line.
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
-  const undo = mem.undo;
-  if (!undo) {
+  const entry = typeof id === "string" ? mem.undos.find((e) => e.id === id) : mem.undos[mem.undos.length - 1];
+  if (!entry) {
     // A plain fact with nothing to fix: neutral, never a warning (UI rule: no warning without its fix).
     setNotice(ctx, "neutral", ctx.t("There is nothing to undo."));
     return;
   }
-  mem.undo = null;
-  mem.notice = null;
-  // A Fix run is undone by one restore of that run (R-P13).
-  if (undo.kind === "fix") {
-    await undoFix(ctx, undo);
+  // A second click while this Undo runs only redraws: the same change is not taken back twice.
+  if (entry.busy) {
+    ctx.refresh();
     return;
   }
-  // Every part is named first, so the summary after Stop lists the parts never reached (steps.ts).
-  const names = undo.kind === "fine" ? rowItems(ctx, undo.rows.map(({ row }) => row)) : new Map<string, StepItem>();
-  if (undo.kind === "fine") {
-    plan(ctx, [...(undo.labels?.length ? [labelsItem(ctx)] : []), ...names.values()]);
+  entry.busy = true;
+  mem.notice = null;
+  ctx.refresh();
+  try {
+    await runEntry(ctx, entry);
+  } finally {
+    // Whatever happened, a line that is still there takes a click again.
+    if (entry.busy) {
+      delete entry.busy;
+      ctx.refresh();
+    }
+  }
+}
+
+/** The runs of one Undo, and what becomes of its line. */
+async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
+  const undo = entry.undo;
+  // A Fix run is undone by one restore of that run (R-P13).
+  if (undo.kind === "fix") {
+    await undoFix(ctx, entry, undo);
+    return;
   }
   if (undo.kind === "keep") {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
       args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
     ctx.requestCheck("projconf", "undo");
     ctx.requestCheck("project", "undo");
-    setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Undone.") : outcome.summary);
+    // A failed Undo keeps its button for another try, with the tool's reason.
+    if (outcome.ok) {
+      endUndo(ctx, entry, "ok", ctx.t("Undone."));
+    } else {
+      keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
+    }
     return;
   }
+  // Every part is named first, so the summary after Stop lists the parts never reached (steps.ts).
+  const names = rowItems(ctx, undo.rows.map(({ row }) => row));
+  plan(ctx, [...(undo.labels?.length ? [labelsItem(ctx)] : []), ...names.values()]);
   let failed = 0;
-  // What is still not undone, kept for the next Undo after a Stop (the labels as one part, then each row).
+  let log: string | null = null;
+  // What is still not undone, kept for the next Undo (the labels as one part, then each row).
   let labelsLeft: LabelItem[] = [];
   const rowsLeft: typeof undo.rows = [];
   // Dismissed short labels come back with one run.
@@ -1488,6 +1623,7 @@ async function doUndo(ctx: TabContext): Promise<void> {
         writesProject: true, writesLocales: [] });
       failed += outcome.ok ? 0 : undo.labels.length;
       labelsLeft = outcome.ok ? [] : undo.labels;
+      log = outcome.ok ? log : outcome.log;
     } finally {
       problemsFiles.removeTemp(file);
     }
@@ -1500,19 +1636,26 @@ async function doUndo(ctx: TabContext): Promise<void> {
     failed += outcome.ok ? 0 : 1;
     if (!outcome.ok) {
       rowsLeft.push({ row, check });
+      log = outcome.log || log;
     }
   }
+  // Only the parts not undone are run by the next click.
+  entry.undo = { kind: "fine", rows: rowsLeft, labels: labelsLeft };
   // Fix (review): after a Stop the summary said to press the same button again, but Undo had forgotten what it
   // was undoing, so the rest could not be undone. The parts not undone stay the Undo, and the card's line
   // offers it; the run bar gives the counts only (one instruction, beside its button). "Not undone: N. The log
   // says why." would repeat the Stop and point at a log that has no reason in it.
   if (stoppedIn(ctx)) {
     nextStep(ctx, "");
-    setNotice(ctx, "neutral", ctx.t("The rest can still be undone."), { kind: "fine", rows: rowsLeft, labels: labelsLeft });
+    keepUndo(ctx, entry, "neutral", ctx.t("The rest can still be undone."));
     return;
   }
   // The undone rows come back with the project check the run service starts after each write.
-  setNotice(ctx, failed ? "bad" : "ok", failed ? ctx.t("Not undone: {count}. The log says why.", { count: failed }) : ctx.t("Undone."));
+  if (failed) {
+    keepUndo(ctx, entry, "bad", ctx.t("Not undone: {count}. The log says why.", { count: failed }), log);
+    return;
+  }
+  endUndo(ctx, entry, "ok", ctx.t("Undone."));
 }
 
 /** The confirmed actions. */
@@ -1534,8 +1677,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // The text is written with a backup: the result line offers Undo (the person's own text is protected by
       // the write, so Undo includes it). No backup run (the same text again) leaves nothing to take back.
       if (written.length && run) {
-        setNotice(ctx, "ok", ctx.t("Text written. A backup is kept."),
-          { kind: "fix", run, ids: written, locales: [data.row.locale], includeProtected: true });
+        setResult(ctx, "ok", ctx.t("Text written. A backup is kept."),
+          { kind: "fix", run, ids: written, locales: [data.row.locale], includeProtected: true }, subjectOf(ctx, [data.row]));
       }
       return;
     }
@@ -1580,8 +1723,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "dismissLabels": {
       const labels = await dismissLabels(ctx, null, FINE_REASONS.correct);
       if (labels.length) {
-        setNotice(ctx, "ok", labels.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: labels.length }),
-          { kind: "fine", rows: [], labels });
+        setResult(ctx, "ok", labels.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: labels.length }),
+          { kind: "fine", rows: [], labels }, subjectOf(ctx, labels));
       }
       return;
     }
@@ -1634,7 +1777,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         memoryOf(ctx).notice = null;
         ctx.refresh();
       } else {
-        setNotice(ctx, "bad", result.line, null, false, result.log);
+        setNotice(ctx, "bad", result.line, false, result.log);
       }
       return;
     }
@@ -1885,7 +2028,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (!check.ok) {
         // The read itself failed: its words, the log when written, and the row's Translate Again tries again.
         setNotice(ctx, "bad", ctx.t("{reason} Use Translate Again to try once more.", { reason: check.message || refusal(ctx, check) }),
-          null, false, check.log);
+          false, check.log);
         return;
       }
       const plan = retryPlan(check.json);
@@ -1919,7 +2062,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // notice button's one-click token does. The screen shows the button only with a token, so an op
       // is outdated or forged; the notice says nothing changed rather than the click looking dead.
       // approve stays true, so the notice keeps Allow Changes with a fresh token to click instead.
-      setNotice(ctx, "warn", approvalOpLine(ctx), null, true);
+      setNotice(ctx, "warn", approvalOpLine(ctx), true);
       return;
     case "translateMissing": {
       // "Translate These" on a language of the Missing view. Nothing runs here: the click only opens
@@ -1949,11 +2092,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await loadLanguage(ctx, record(args).locale, record(args).retry === true);
       return;
     case "undo":
-      await doUndo(ctx);
+      await doUndo(ctx, record(args).id);
       return;
     case "dismiss":
-      mem.notice = null;
-      mem.undo = null;
+      // The close button of one line: an Undo line (named by its id) gives up that Undo alone; else the notice goes.
+      if (typeof record(args).id === "string") {
+        mem.undos = mem.undos.filter((e) => e.id !== record(args).id);
+      } else {
+        mem.notice = null;
+      }
       ctx.refresh();
       return;
     case "clearError": {
@@ -2049,7 +2196,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         return "plurals";
       case "forgetBad":
         return "bad";
-      case "undo":
+      case "undo": {
+        // The Undo's run bar goes where its line is. A row that left the list has no card: the action bar has its line.
+        const anchor = memoryOf(ctx).undos.find((e) => e.id === a.id)?.anchor ?? "actions";
+        return anchor.startsWith("row:") && memoryOf(ctx).gone.includes(anchor.slice(4)) ? "actions" : anchor;
+      }
       case "approveProject":
         return memoryOf(ctx).notice?.anchor ?? "actions";
       case "oneClick":
