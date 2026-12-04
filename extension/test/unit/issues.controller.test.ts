@@ -262,9 +262,11 @@ describe("Issues: each card's own fix", () => {
   const fixDoc = (applied: boolean) => ({ schema: "issues-fix.v1", ok: true, reason: null, applied, number: 1, choice: "pt", backup: null,
     digest: applied ? null : "abc", changes: [{ file: "bench/locales.py", line: 23, before: "x", after: "y" }] });
 
-  it("a file fix previews, asks in its card, and writes only from the confirm click", async () => {
+  // Plan 6b and 9.8: the fix keeps a backup that restore can put back, so it writes on its click and offers Undo.
+  it("a file fix previews, then writes the previewed plan on the same click and offers Undo in its card", async () => {
     const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
-      outcome: (run) => ({ json: fixDoc(run.args.includes("--apply")) }) });
+      outcome: (run) => (run.args[0] === "restore" ? { json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "Undone." } }
+        : { json: { ...fixDoc(run.args.includes("--apply")), ...(run.args.includes("--apply") ? { backup_run: "issue-fix-r1" } : {}) } }) });
     r.ctx.memory.open = [1];
     // A choice the tool did not offer never reaches the command.
     await controller.handle("applyFix", { number: 1, choice: "zz" }, r.ctx);
@@ -272,16 +274,28 @@ describe("Issues: each card's own fix", () => {
     await controller.handle("applyFix", { number: 1, choice: "pt" }, r.ctx);
     assert.deepEqual(r.runs[0].args, fixArgs("my_app", 1, "pt", false));
     assert.equal(r.runs[0].writesProject, undefined);
-    assert.equal(r.confirms[0].action, "Apply Portuguese Name");
-    assert.equal(r.confirms[0].anchor, "issue-1");
-    assert.equal(r.state().fixPreview!.changes.length, 1);
-    await r.click();
+    assert.equal(r.confirms.length, 0);
     // The apply names the previewed plan, so a file changed in between is not written.
     assert.deepEqual(r.runs[1].args, fixArgs("my_app", 1, "pt", true, "abc"));
     assert.ok(r.runs[1].args.includes("--expect=abc"));
     assert.equal(r.runs[1].writesProject, true);
     assert.equal(r.state().notes.detail!.code, "fixed");
     assert.equal(r.state().fixPreview, null);
+    const undo = r.state().undo!;
+    assert.equal(undo.number, 1);
+    assert.equal(undo.line.text, "Changed 1 lines in 1 files. The old files are kept as a backup.");
+    assert.equal(controller.anchor!("oneClick", "undo:issue-1", r.ctx), "issue-1");
+    await r.clickOneClick("undo:issue-1");
+    assert.deepEqual(r.runs[2].args, ["restore", "my_app", "--run", "issue-fix-r1", "--apply", "--json"]);
+    assert.deepEqual(r.state().undo!.line, { text: "Undone: the files are back as they were before the fix.", tone: "ok", token: null });
+  });
+
+  it("a fix whose answer names no backup run offers no Undo", async () => {
+    const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
+      outcome: (run) => ({ json: fixDoc(run.args.includes("--apply")) }) });
+    await controller.handle("applyFix", { number: 1, choice: "pt" }, r.ctx);
+    assert.equal(r.state().notes.detail!.code, "fixed");
+    assert.equal(r.state().undo, null);
   });
 
   it("untranslated texts hand over to Translate with that language chosen: nothing runs or asks here", async () => {
@@ -314,7 +328,9 @@ describe("Issues: each card's own fix", () => {
       outcome: () => ({ json: fixDoc(false) }) });
     await controller.handle("lead", { number: 1 }, one.ctx);
     assert.deepEqual(one.runs[0].args, fixArgs("my_app", 1, "apply", false));
-    assert.equal(one.confirms[0].anchor, "issue-1");
+    // The previewed plan is written on the same click (plan 6b): no question in between.
+    assert.equal(one.confirms.length, 0);
+    assert.deepEqual(one.runs[1].args, fixArgs("my_app", 1, "apply", true, "abc"));
     const two = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) } });
     await controller.handle("lead", { number: 1 }, two.ctx);
     assert.equal(two.confirms.length, 0);
@@ -355,9 +371,15 @@ describe("Issues: each card's own fix", () => {
     assert.equal(none.state().details[0].next.kind, "problems");
   });
 
-  it("a card collapsed while its fix was previewed opens again, so the question is seen", async () => {
+  it("a card collapsed while its fix was previewed opens again, so the result is seen", async () => {
     const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
-      outcome: () => { r.ctx.memory.open = []; return { json: fixDoc(false) }; } });
+      // Collapsed while the preview runs; the write that follows leaves the card as it is.
+      outcome: (run) => {
+        if (!run.args.includes("--apply")) {
+          r.ctx.memory.open = [];
+        }
+        return { json: fixDoc(run.args.includes("--apply")) };
+      } });
     r.ctx.memory.open = [1];
     await controller.handle("applyFix", { number: 1, choice: "br" }, r.ctx);
     assert.deepEqual(r.state().open, [1]);
@@ -368,8 +390,7 @@ describe("Issues: each card's own fix", () => {
       outcome: (run) => ({ json: { ...fixDoc(run.args.includes("--apply")), left: "One step is left." } }) });
     r.ctx.memory.open = [1];
     await controller.handle("applyFix", { number: 1, choice: "apply" }, r.ctx);
-    assert.match(r.confirms[0].text, /One step is left\./);
-    await r.click();
+    assert.equal(r.confirms.length, 0);
     assert.deepEqual([r.state().notes.detail!.code, r.state().notes.detail!.text], ["partial", "One step is left."]);
   });
 

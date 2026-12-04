@@ -23,8 +23,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub.configcheck import files, rules_code, rules_locales, rules_qa_code
+from hub.write import file_undo
 from hub.write.atomic import atomic_write_bytes
-from hub.write.backup import RunBackup, default_root
+from hub.write.backup import BackupError, RunBackup, default_root
 
 TMP_IGNORED = "packaging.l10n_tmp_not_ignored"
 UNDECLARED = "requirements.translation_package_undeclared"
@@ -266,7 +267,27 @@ def apply(root: Path, made: Plan, project: str, run_id: str, backup_root: Path |
         except OSError as exc:
             # The caller names the backup folder, so the earlier copies can be found.
             raise WriteFailed(backup.folder, f"{rel}: {exc}") from exc
+    _record_undo(root, backup, made.writes)
     return backup.folder
+
+
+def undo_recorded(folder: Path) -> bool:
+    """True when the backup *folder* of :func:`apply` holds the record Undo needs (``restore --run``)."""
+    return (Path(folder) / file_undo.WRITTEN).is_file()
+
+
+def _record_undo(root: Path, backup: RunBackup, writes: dict[str, bytes]) -> None:
+    """Record what the fix left, so ``restore --run`` can undo it as a whole-file run (plan 6b and 9.8).
+
+    Fix: a fix kept a backup, but restore treated its run as catalog values and found nothing to put back, so
+    a screen could not offer Undo. With ``written.json`` beside the copies, restore undoes the run file by file
+    and refuses when a file changed since. A record that cannot be written leaves the fix done without an Undo
+    (undo_recorded is false then, and the caller names no backup run), never a failed fix.
+    """
+    try:
+        file_undo.finish(file_undo.FileRun(backup, Path(root), tuple(writes)))
+    except BackupError:
+        return
 
 
 def apply_each(root: Path, writes: dict[str, bytes], project: str, run_id: str,
