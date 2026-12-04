@@ -133,6 +133,9 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Translate in the background when the PC is idle is now a user setting only, so a workspace value can no longer make two windows queue and cancel the same idle jobs.
 - Stop now ends the whole action where one click starts more than one run: no translation or regional run starts after Stop on the steps before it, no write follows a stopped check or preview, and adding a preset of steps after translation says which steps were not added.
 - Project settings still open when hand-edited settings hold a broken file list, and a settings check no longer stops on a file the disk cannot describe.
+- A write that ends, or a Review check that finishes, while an automatic commit after review is under way is now committed when that commit ends, instead of waiting for a later Review check.
+- Undo of a regional English run now counts as writing those regional files, so the automatic commit and the steps after translation follow it.
+- Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
 
 ### Updated
 
