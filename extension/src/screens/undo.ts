@@ -38,9 +38,10 @@ export interface UndoOffer {
   includeProtected?: true;
   /**
    * Languages whose translation files the undone write changed, so Undo declares writing them back (their rows
-   * show the run, and the automatic commit follows). Absent: Undo restores no translation file.
+   * show the run, and the automatic commit follows). "all": the write named no list (a regional run of every
+   * version), so every language is declared. Absent: Undo restores no translation file.
    */
-  locales?: string[];
+  locales?: string[] | "all";
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */

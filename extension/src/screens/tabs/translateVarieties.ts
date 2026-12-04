@@ -599,7 +599,8 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   // The rules run kept a backup of every text it wrote: the card offers Undo of exactly that run (plan 9.8).
   const run = !model && outcome ? backupRunOf(outcome.json) : null;
   if (run) {
-    offerRegionalUndo(ctx, facts.project, run);
+    // The Undo writes back the same regional files the run wrote.
+    offerRegionalUndo(ctx, facts.project, run, writesLocales);
   }
   ctx.requestCheck("flutter", "regional run ended");
   ctx.refresh();
@@ -609,8 +610,11 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
  * Offer Undo of a regional rules run (Create Regional, Remake, Replace With Rules) in the regional card. The
  * restore puts every text back and removes the files the run created, while nothing changed them since.
  */
-export function offerRegionalUndo(ctx: TabContext, project: string, run: string): void {
+export function offerRegionalUndo(ctx: TabContext, project: string, run: string, locales: string[] | "all"): void {
   offerUndo(ctx, VARIETY_ANCHOR, { run, project, recheck: ["flutter", "project"],
+    // Fix: the Undo declared no language, so the regional files it put back were never marked as written: the
+    // automatic commit and the steps after translation did not follow it. It writes back what the run wrote.
+    locales,
     text: ctx.t("The regional texts before this run are kept as a backup."),
     done: ctx.t("Undone: the regional texts are back as they were, and files this run created are removed.") });
 }

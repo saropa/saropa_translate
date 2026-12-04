@@ -1034,6 +1034,11 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // fetched yet). The text list update is not a translation run, so no step runs before it.
   if (data.kind === "translate" || data.kind === "regional") {
     const prior = await runBeforeSteps(ctx);
+    // Stopped on the steps' run bar: that bar says so; a result card saying "did not finish" would repeat it as a problem.
+    if (!prior.ok && prior.stopped) {
+      ctx.refresh();
+      return;
+    }
     if (!prior.ok) {
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line: prior.line, log: prior.log, locales: [], before: 0,
         view: { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: prior.line, log: prior.log,
@@ -1080,7 +1085,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // the regional card offers Undo of that run; the files it created go too (plan 9.8).
   const regionalRun = data.kind === "regional" ? backupRunOf(outcome.json) : null;
   if (regionalRun) {
-    offerRegionalUndo(ctx, facts.project, regionalRun);
+    // The Undo writes back the regional files this run wrote; a run that kept a backup wrote something, so an
+    // empty ticked list (unticked since) declares every language rather than none.
+    offerRegionalUndo(ctx, facts.project, regionalRun, Array.isArray(writesLocales) && writesLocales.length ? writesLocales : "all");
   }
   // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
   // card of its own: the same fact twice would be repeated text. The counts are read again, since the
