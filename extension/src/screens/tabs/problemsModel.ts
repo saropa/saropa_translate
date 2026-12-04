@@ -136,6 +136,12 @@ export interface RowView {
   /** The translation file holding the text, with its line when known ("lib/l10n/app_de.arb:12"). */
   file?: { label: string; ref: string } | null;
   repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
+  /**
+   * Why the repair tool offers no safe fix for this row: its reason key (which decides the next step) and its
+   * sentence (null from a tool that sends the key alone). Null or absent: the row has a fix, or the tool never
+   * looked at it (a warning, a missing or unused text, a held text).
+   */
+  skip?: { reasonKey: string; reason: string | null } | null;
   /** Unused-scan rows only: code may still read the text (kind "maybe_used"), so it is never offered for removal. */
   dynamic: boolean;
   /**
@@ -448,8 +454,15 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
   for (const r of repairs?.repairs || []) {
     byProblem.set(r.problem_id, r);
   }
+  // Rows the repair tool looked at and left alone, by problem, so each can say why it has no Fix.
+  const skipped = new Map<string, RepairsData["skipped"][number]>();
+  for (const s of repairs?.skipped || []) {
+    skipped.set(s.problem_id, s);
+  }
   const rows: RowView[] = (check.problems as Problem[]).map((p) => {
     const repair = byProblem.get(p.id) || null;
+    // A row with a fix never carries a reason for having none.
+    const skip = repair ? null : skipped.get(p.id) || null;
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
@@ -457,6 +470,8 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       file: translationPlace(p, ref),
       repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
         needsReview: !!repair.needs_review } : null,
+      // An older tool sends no sentence: null, never the raw key as words.
+      skip: skip ? { reasonKey: skip.reason_key, reason: skip.reason || null } : null,
       dynamic: false,
       words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
       allow: allowKindOf(p),
@@ -502,6 +517,19 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     });
   }
   return rows;
+}
+
+/**
+ * The rows with a fix, split by whether the fix may be written unread: `byRule` (fixed rules, nothing to judge)
+ * and `review` (needs_review: a person reads before and after first). Each of the two Fix buttons counts and
+ * writes its own list, so one click can never write a flagged fix along with the others. Rows without a fix are
+ * in neither.
+ */
+export function splitFixes<T extends Pick<RowView, "repair">>(rows: readonly T[]): { byRule: T[]; review: T[] } {
+  return {
+    byRule: rows.filter((r) => r.repair && !r.repair.needsReview),
+    review: rows.filter((r) => r.repair?.needsReview),
+  };
 }
 
 /** Example text IDs kept on a "maybe still used" summary row. */

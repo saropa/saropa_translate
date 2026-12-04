@@ -65,6 +65,10 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 
+### Internal
+
+- Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
+
 ---
 
 ## [0.4.3] - 2026-12-03

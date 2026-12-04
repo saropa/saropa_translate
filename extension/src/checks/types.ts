@@ -229,7 +229,8 @@ export interface RepairPreview {
   repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form";
     resource: string; key: string; locale: string; before: string; after: string;
     highlight: { before: [number, number][]; after: [number, number][] }; needs_review: boolean; revalidated: boolean }[];
-  skipped: { problem_id: string; reason_key: string }[];
+  /** Rows with no safe fix. `reason`, `key` and `locale` are absent from an older tool; the last two also for an id that matched nothing. */
+  skipped: { problem_id: string; reason_key: string; reason?: string; key?: string; locale?: string }[];
 }
 
 /** repair-apply.v1 (`translate.py repair --apply --select FILE`). */

@@ -73,11 +73,17 @@
   "skipped": [
     {
       "problem_id": "p-07a8a3536d3d47fe",
-      "reason_key": "repair.skip.ambiguous_position"
+      "reason_key": "repair.skip.ambiguous_position",
+      "reason": "The place for the missing part is not certain.",
+      "key": "greetingName",
+      "locale": "de"
     },
     {
       "problem_id": "p-53e425ea32d96edc",
-      "reason_key": "repair.skip.no_safe_fix"
+      "reason_key": "repair.skip.no_safe_fix",
+      "reason": "No safe automatic fix exists for this problem.",
+      "key": "buttonSave",
+      "locale": "de"
     }
   ]
 }

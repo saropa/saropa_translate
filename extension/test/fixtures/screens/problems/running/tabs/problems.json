@@ -171,6 +171,7 @@
         },
         "needsReview": false
       },
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": "parity",
@@ -208,6 +209,10 @@
         "ref": "ref3"
       },
       "repair": null,
+      "skip": {
+        "reasonKey": "repair.skip.ambiguous_position",
+        "reason": "The place for the missing part is not certain."
+      },
       "dynamic": false,
       "words": [],
       "allow": "parity",
@@ -244,6 +249,7 @@
         "ref": "ref4"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": "parity",
@@ -295,6 +301,7 @@
         },
         "needsReview": true
       },
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -331,6 +338,7 @@
         "ref": "ref6"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -366,6 +374,7 @@
         "ref": "ref7"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": "parity",
@@ -402,6 +411,10 @@
         "ref": "ref8"
       },
       "repair": null,
+      "skip": {
+        "reasonKey": "repair.skip.no_safe_fix",
+        "reason": "No safe automatic fix exists for this problem."
+      },
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -437,6 +450,7 @@
         "ref": "ref9"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [
         "About",
@@ -478,6 +492,7 @@
         "ref": "ref10"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -513,6 +528,7 @@
         "ref": "ref11"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -543,6 +559,7 @@
         "ref": "ref12"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [
         "Fahrenheit"
@@ -582,6 +599,7 @@
         "ref": "ref13"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [
         "Fahrenheit"
@@ -622,6 +640,7 @@
         "ref": "ref14"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -657,6 +676,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -686,6 +706,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -714,6 +735,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -742,6 +764,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -770,6 +793,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -798,6 +822,7 @@
         "ref": "ref15"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -831,6 +856,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -860,6 +886,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -888,6 +915,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -916,6 +944,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -944,6 +973,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -972,6 +1002,7 @@
         "ref": "ref16"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1005,6 +1036,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1034,6 +1066,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1062,6 +1095,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1090,6 +1124,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1118,6 +1153,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1146,6 +1182,7 @@
         "ref": "ref17"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1179,6 +1216,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1208,6 +1246,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1236,6 +1275,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1264,6 +1304,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1292,6 +1333,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1320,6 +1362,7 @@
         "ref": "ref18"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1353,6 +1396,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1382,6 +1426,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1410,6 +1455,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1438,6 +1484,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1466,6 +1513,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1494,6 +1542,7 @@
         "ref": "ref19"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1527,6 +1576,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1556,6 +1606,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1584,6 +1635,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1612,6 +1664,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1640,6 +1693,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1668,6 +1722,7 @@
         "ref": "ref20"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1701,6 +1756,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1730,6 +1786,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1758,6 +1815,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1786,6 +1844,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1814,6 +1873,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1842,6 +1902,7 @@
         "ref": "ref21"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1875,6 +1936,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1904,6 +1966,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1932,6 +1995,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1960,6 +2024,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -1988,6 +2053,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
@@ -2016,6 +2082,7 @@
         "ref": "ref22"
       },
       "repair": null,
+      "skip": null,
       "dynamic": false,
       "words": [],
       "allow": null,
