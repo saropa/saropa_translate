@@ -51,6 +51,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - "Translate when the PC is idle" now works: turning it on in Setup > Settings starts the background helper with VS Code and queues one idle job per included project with missing texts; it is off by default, and when something stops it the switch's group names the reason with Start Background Helper or Check Again beside it.
 - Translate > Finish lists the translation files Git reports changed, opens VS Code's own diff for each (Show Changes), and commits only the ticked files by path on the current branch with an editable message ("Commit {n} Translation Files"), leaving anything else you staged untouched; the tool's history files are listed apart and left out unless ticked, Undo Commit works until the commit is pushed, "Push to {remote}/{branch}" is its own click, and Open Source Control opens VS Code's view.
 - Per-project choices "After review, commit the translation files" and "Push after committing" (both Off): when on, a translation run's changed translation files are committed by path once Review has nothing waiting in their languages, and pushed if asked; a refused commit or push shows on Finish with Git's own words and its fix.
+- Setup > Languages, second in Setup: the project's languages with their share translated, Add a Language and remove, the "Changes to this project's files" switch, the translation files with the Flutter text list folder and English file shown ("found automatically") and Change…, Regional English, and how the project is translated; background runs are shown read-only.
 
 ### Fixed
 
@@ -68,6 +69,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - `repair --json` and every other JSON command now print UTF-8 from any console, so an accented translation redirected to a file no longer comes out in the Windows code page.
 - Reports > Export Report no longer has fewer warnings than Problems without saying so: the check's audit file now also holds the old checks' warnings and the ID of each missing text, and the saved line names how many warnings the report leaves out, which Problems lists.
 - The "When translation runs" settings group no longer shows a green status while idle translation cannot run: off reads neutral, and blocked reads yellow with its fix.
+- Translate's "Open Overview" for adding a regional language now opens Setup > Languages, so a translation task no longer sends the user to a Check page.
 
 ### Updated
 
@@ -75,7 +77,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The screen header and the status bar (while no screen is on view) now say what is running, how far it is and the time spent; a failed check ends there with its name, the time and its fix.
 - Icon-only buttons ("…", (i), ×, Refresh) use VS Code's quiet toolbar look instead of a filled blue square, so they no longer read as alerts.
 - Each status is marked once: a plain icon and word with no pill outline, no colored names or titles, and tab counts in VS Code's plain badge (the headline carries the level).
-- The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow stays on Setup > Settings > This project as a gray button.
+- The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow is the switch on Setup > Languages.
 - The fix button beside a warning (Allow Changes, a failure's fix) is blue.
 - Problems: the primary is now "Fix {n} Texts by Rule" and runs on its click with no question; a line under it says Fix edits by fixed rules, does not translate again and keeps a backup, and the result line offers Undo, which puts back exactly what that Fix wrote.
 - Problems: a plural suggestion is never written by Fix; its row says "Check that each plural form has the right word for its numbers." with Accept, Edit and Reject (the "Read before writing" tag is gone), and Reject leaves the text for a hand edit.
@@ -98,6 +100,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Engines is now Setup > Engine: its headline says "Engine ready" or "Setup is not finished" and carries the next step's button; Models, sign-in start, online services and "Folders and disk" are closed sections that keep a warning's fix under their header; Choose New Folder is no longer blue.
 - Review: the tab-wide Redo sits in the headline, which says how many texts a check stopped; only chips with texts show (empty ones behind "Show Other Groups (0)") and none is colored; every language group starts closed with its own fix ("Redo 54 French Texts", "Approve 54 French Texts", "Keep 3 New Japanese Texts") and no red edge, name or pill; rows carry no status word; "Maker not recorded" is gone; the Model and "Old text found in" pickers moved into "Narrow the list", which now shows again.
 - Issues: a top block states the count with one blue button for the first open issue's fix; the kind groups start closed, each with its count, how many need work and a gray "Open Issue" button; each issue card keeps one blue button; "Translate {n} Texts" now opens Translate with that language chosen instead of running from the card.
+- The project's Allow/Disallow switch now lives on Setup > Languages as "Changes to this project's files: Allowed / Not allowed"; the Developer list on Settings still lists every project.
 
 ### Internal
 
@@ -112,6 +115,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Shared Undo for reversible actions (`extension/src/screens/undo.ts`, `kit.undoLine`): a tab offers Undo for a write's backup run in the same card, and `restore --run ID --apply` now also undoes whole-file runs (`hub.write.file_undo`), refusing when a file changed since; `manifest --json` on a write names its `backup_run`, and a manifest write without a backup is refused.
 - New helper action `jobs.queue_idle` (`daemon/idle_jobs.py`) and extension service `services/idleRuns.ts`, with focused tests; catalog row A20 is writable.
 - The problems export strings file is listed in the hub's own translation config, so audits cover it.
+- Setup > Languages composes Overview's and Translate's existing actions (their builders are shared through SaropaOverviewParts and SaropaTranslateParts); the Flutter text list place moved from Translate's tab memory to a shared store (manifestPlace.ts); the Get Started step id is now "languages".
 
 ---
 

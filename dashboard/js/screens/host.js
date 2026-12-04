@@ -27,7 +27,7 @@
   const i18n = root.SaropaI18n;
   const kit = root.SaropaKit;
   // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
-  const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "finish", "benchmark"];
+  const TAB_IDS = ["engines", "languages", "settings", "overview", "problems", "issues", "reports", "translate", "review", "finish", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only).
   const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];

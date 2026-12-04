@@ -194,8 +194,8 @@ describe("protocol (contract C-B)", () => {
 describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
-    // Setup 3 (Engines, Compare Models, Settings), Translate 3 (Translate, Review, Finish), Check 4.
-    assert.equal(TABS.length, 10);
+    // Setup 4 (Engine, Languages, Compare Models, Settings), Translate 3 (Translate, Review, Finish), Check 4.
+    assert.equal(TABS.length, 11);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));

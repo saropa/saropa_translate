@@ -75,8 +75,6 @@
   "walkthrough.description": "Quatre étapes facultatives, de la vérification du projet à la révision des traductions.",
   "walkthrough.engines.media": "médias/passage_en_jeu/moteurs.md",
   "walkthrough.engines.title": "Préparez le modèle de traduction",
-  "walkthrough.overview.media": "média/passage-détour/aperçu.md",
-  "walkthrough.overview.title": "Voyez ce qui nécessite des améliorations",
   "walkthrough.review.media": "média/passage/évaluation.md",
   "walkthrough.review.title": "Examinez les résultats",
   "walkthrough.title": "Commencer avec Saropa Translate",

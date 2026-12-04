@@ -1,0 +1,22 @@
+/*
+ * Setup > Languages tab styles (UI plan 4.3a). Colors only through the tokens in css/tokens.css; no raw color
+ * values (a test checks every file in this folder). Spacing on the 4 px grid; one column at 380 px. The parts
+ * Overview and Translate share with this page keep their own classes (ov-*, translate-*, set-*).
+ */
+
+.lang [hidden] { display: none; }
+
+/* The parts one under the other, with the card gap of the other tabs. */
+.lang-body { display: flex; flex-direction: column; gap: 16px; }
+.lang-card, .lang-headline { display: flex; flex-direction: column; gap: 8px; }
+
+/* One language per row: flag, name, code and share on one line, the remove button at the end. */
+.lang-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lang-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lang-name { font-weight: 600; }
+.lang-share { margin-left: auto; }
+
+/* The text list place rows: label, path, found note and Change… wrap on a narrow panel. */
+.lang-place, .lang-background { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.lang-places { display: flex; flex-direction: column; gap: 8px; }
+.lang-place .kit-path { overflow-wrap: anywhere; }

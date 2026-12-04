@@ -41,8 +41,8 @@ describe("Get Started walkthrough", () => {
   });
 
   it("the steps follow the job: engine, languages, compare models (optional), translate, review", () => {
-    // Languages are chosen on Overview until Setup > Languages exists, so that step opens Overview.
-    assert.deepEqual(STEPS.map((s) => s.id), ["engines", "overview", "benchmark", "translate", "review"]);
+    // Languages are chosen on Setup > Languages (UI plan 4.3a), so that step opens it.
+    assert.deepEqual(STEPS.map((s) => s.id), ["engines", "languages", "benchmark", "translate", "review"]);
     assert.match(nls(MANIFEST.contributes.walkthroughs[0].steps[2].title), /\(optional\)$/);
   });
 

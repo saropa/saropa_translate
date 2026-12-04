@@ -126,8 +126,8 @@
 
   "translate.regional.title": "Regional English",
   "translate.regional.about": "UK, Australian and other English, made by spelling rules. No model runs.",
-  "translate.regional.none": "No regional English language is set up. Regional languages are added on Overview.",
-  "translate.regional.add": "Open Overview",
+  "translate.regional.none": "No regional English language is set up. Regional languages are added on Setup > Languages.",
+  "translate.regional.add": "Open Languages",
   "translate.failed.again": "Count Again",
   "translate.regional.current": "Regional English is up to date",
   "translate.regional.waiting": "{count} texts to write in {languages}",

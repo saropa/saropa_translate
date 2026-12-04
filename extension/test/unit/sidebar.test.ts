@@ -86,10 +86,11 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Setup, Translate and Check in job order; Compare Models is in Setup, between Engine and Settings", () => {
+  it("Setup, Translate and Check in job order; Languages then Compare Models sit between Engine and Settings", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Compare Models", "Settings"],
+    // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third.
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Languages", "Compare Models", "Settings"],
       ["Translate", "Review", "Finish"], ["Overview", "Problems", "Issues", "Reports"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {

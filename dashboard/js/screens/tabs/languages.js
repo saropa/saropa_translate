@@ -1,0 +1,292 @@
+/*
+ * Setup > Languages (UI plan 4.3a, work item 6a): the one page for the open project's own setup.
+ *
+ * Parts, in order:
+ *   1. Headline: "{project}: translated into {k} languages", with Translate {n} Texts (opens Translate).
+ *   2. Languages: one row per language (flag, name, code, share translated, remove x), Add a Language,
+ *      and the Save to Project bar. Removing asks first, inline on the row.
+ *   3. Changes to this project's files: a native switch, Allowed / Not allowed, "Every change keeps a backup."
+ *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
+ *      files left out of the settings, and (Flutter) the text list's folder and English file with Change.
+ *   5. Regional English and varieties: a fold, closed.
+ *   6. How this project is translated: a fold, closed, no status marker. Background runs are read-only
+ *      here (owner ruling: they are set on the tool-wide Projects page).
+ *
+ * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
+ * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
+ * the same actions through the Languages controller (extension/src/screens/tabs/languages.ts).
+ *
+ * Warnings on this page and their fix, in the same part (style guide 7.11):
+ *   - no languages yet: Add a Language (the list's blue button);
+ *   - changes not allowed: the switch itself;
+ *   - no translation file found: Choose File… (the fold opens by itself);
+ *   - two English file sets: Use This File; a file left out: Add to Settings;
+ *   - unsaved list changes: Save to Project, or Allow Changes inside the bar (Overview's save bar);
+ *   - Python or the tool missing: the card's own button (Open Folder or Open Settings).
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const i18n = root.SaropaI18n;
+  const t = i18n.t;
+  const el = kit.el;
+  const tp = kit.tp;
+
+  // The regional choices (Overview's rows) drawn in the Regional English part; E3 is read-only on this page.
+  const REGIONAL_ROWS = ["regional", "varieties", "variants", "keepKeys", "phrases"];
+
+  let holder = null;
+  let body = null;
+  // The last drawn state, so an update that changes nothing (a frame refresh) does not wipe a word being typed.
+  let lastKey = null;
+
+  /** Overview's shared builders; loaded before this file (screens.html order). */
+  function parts() { return root.SaropaOverviewParts; }
+
+  /**
+   * A ctx whose project-choice op is renamed, so Translate's choices reach the run handler and never
+   * Overview's (both send "projectSetting" on their own pages).
+   */
+  function runCtx(ctx) {
+    return Object.assign({}, ctx, {
+      op: function (op, args) { return ctx.op(op === "projectSetting" ? "runSetting" : op, args); }
+    });
+  }
+
+  /** A fixed card with a title; `level` gives its one status marker, none when null. */
+  function card(title, level, children) {
+    const node = el("div", { class: "kit-card lang-card" }, [
+      el("h2", { class: "kit-headline-title" }, [el("span", { text: title }), level ? kit.status({ level: level, compact: true }).node : null])
+    ].concat(children));
+    return level ? kit.statusFrame(node, level) : node;
+  }
+
+  /** Python, the tool files or the folder is missing: the same card and buttons as Overview's. */
+  function unavailableCard(state, ctx) {
+    const p = state.prereq || {};
+    const params = { minimum: p.minimum || "3.11", version: p.version || t("kit.unknown"), path: p.path || t("kit.unknown") };
+    const kind = p.state === "no_python" || p.state === "old_python" || p.state === "no_folder" ? p.state : "no_tool";
+    // No folder: the fix opens one. Anything else is fixed in VS Code's settings (a Python or tool path).
+    const action = kind === "no_folder"
+      ? { label: t("overview.prereq.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } }
+      : { label: t("overview.prereq.open_settings"), onClick: function () { ctx.command("workbench.action.openSettings"); } };
+    return kit.unavailable({ title: t("overview.prereq." + kind + ".title", params), why: t("overview.prereq." + kind + ".why", params),
+      action: action });
+  }
+
+  /** The headline: the project and its language count; Translate {n} Texts when texts wait. */
+  function headline(state, ctx) {
+    const count = state.languages.length;
+    const name = (state.project && state.project.name) || t("languages.project_unknown");
+    // The one primary of the tab: Translate while texts wait; with no language the list's Add is primary.
+    const go = count && state.missing > 0
+      ? kit.primary(tp("languages.translate", state.missing, { count: kit.number(state.missing) }),
+        function () { ctx.op("openTranslate"); }, { icon: "globe" }) : null;
+    return el("div", { class: "kit-card lang-headline" }, [
+      el("h2", { class: "kit-headline-title" }, [el("span", { text: tp("languages.headline", count, { project: name, count: kit.number(count) }) })]),
+      go ? el("div", { class: "kit-actions" }, go) : null
+    ]);
+  }
+
+  /** One language row: flag, name, code, the share translated or the row's state, and its action. */
+  function languageRow(row, state, ctx) {
+    const p = parts();
+    const target = "lang:" + row.locale;
+    const what = row.listed === "disk_only" ? t("languages.row.not_listed")
+      : row.listed === "list_only" ? t("languages.row.no_file")
+        : row.complete === null ? t("languages.row.empty") : t("languages.row.complete", { pct: row.complete });
+    // A file the list leaves out is added (its fix); a listed language can be removed (asked first).
+    const action = row.listed === "disk_only"
+      ? kit.button({ label: t("languages.row.add_to_list"), disabled: row.busy || state.busy,
+        onClick: function () { ctx.op("addToList", { locale: row.locale }); } })
+      : kit.iconButton("close", t("languages.row.remove", { language: row.name }), function () {
+        ctx.op("removeLanguage", { locale: row.locale });
+      });
+    if (row.busy && action) { action.disabled = true; }
+    return el("li", { class: "lang-row", dataset: { locale: row.locale } }, [
+      el("div", { class: "lang-row-main" }, [kit.flag(row.locale, { name: row.name }), el("span", { class: "lang-name", text: row.name }),
+        el("code", { class: "lang-code", text: row.locale }), el("span", { class: "kit-muted lang-share", text: what }), action]),
+      p.confirmFor(state, target, ctx),
+      p.resultLine(row.result, target, ctx),
+      // A removal's progress or failure shows on its own row.
+      kit.runSlot(target)
+    ]);
+  }
+
+  /** The Languages part: the rows, Add a Language, and the Save to Project bar. */
+  function languagesPart(state, ctx) {
+    const p = parts();
+    const rows = state.languages;
+    // With no language yet, Add is the next step and the tab's one primary (the headline has none then).
+    const add = state.config ? p.addLanguage(state, ctx, rows.length === 0) : null;
+    return card(t("languages.list.title"), rows.length ? null : "attention", [
+      rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
+        : el("p", { text: t("languages.list.none") }),
+      add,
+      state.resultAt === "list" ? p.resultLine(state.result, "general", ctx) : null,
+      kit.runSlot("list"),
+      p.saveBar(state, ctx)
+    ]);
+  }
+
+  /**
+   * Changes to this project's files: a native switch, one click each way (the one-click token; without
+   * one the op makes the extension say why nothing changed). Read-only projects show a plain sentence.
+   */
+  function changesPart(state, ctx) {
+    const p = parts();
+    const sw = state.approvalSwitch;
+    const readOnly = state.approval === "read_only";
+    const allowed = sw ? sw.allowed : state.approval === "ok_or_unknown";
+    const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(allowed),
+      "aria-label": t("languages.changes.title") },
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
+    // Waiting while the click is acted on, so a second click cannot race it.
+    node.disabled = readOnly || Boolean(state.busy) || Boolean(sw && sw.busy);
+    node.addEventListener("click", function () {
+      node.disabled = true;
+      if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); }
+    });
+    // Not allowed is a warning whose fix is this switch; read-only cannot be changed, so it is plain info.
+    const level = state.approval === "needed" ? "attention" : null;
+    return card(t("languages.changes.title"), level, [
+      el("div", { class: "set-setting-head" }, [
+        el("span", { text: readOnly ? t("languages.changes.read_only") : allowed ? t("languages.changes.on") : t("languages.changes.off") }),
+        readOnly ? null : el("span", { class: "set-setting-control" }, node)]),
+      el("p", { class: "kit-muted", text: t("languages.changes.backup") }),
+      p.resultLine(state.approvalResult, "approval", ctx),
+      kit.runSlot("approval")
+    ]);
+  }
+
+  /** One text list place row: the path chosen or found, and Change… (VS Code's picker). */
+  function placeRow(label, chosen, found, op, state, ctx) {
+    const value = chosen || found;
+    return el("p", { class: "set-row lang-place" }, [el("span", { text: label }),
+      el("code", { class: "kit-path", text: value || t("languages.files.not_found") }),
+      // Said only for a path the tool found itself, so a chosen path never reads as automatic.
+      !chosen && found ? el("span", { class: "kit-muted", text: t("languages.files.found") }) : null,
+      state.place.canPick ? kit.button({ label: t("languages.files.change"), disabled: Boolean(state.busy),
+        onClick: function () { ctx.op(op); } }) : null]);
+  }
+
+  /** The Translation files part: open only when no file was found, so a working setup stays out of the way. */
+  function filesPart(state, ctx) {
+    const p = parts();
+    const pl = state.place;
+    const chosen = Boolean(pl.chosen.folder || pl.chosen.template);
+    const none = state.view === "no_files";
+    const fold = kit.fold({ id: "languages.files", title: t("languages.files.title"), class: "kit-card lang-fold",
+      // No file found is a warning; Choose File… inside clears it.
+      level: none ? "attention" : null, open: none,
+      children: [
+        el("p", { class: "kit-muted", text: none ? t("languages.files.none") : t("languages.files.about") }),
+        el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.pick"), icon: "folder-opened",
+          disabled: Boolean(state.busy), onClick: function () { ctx.op("pickSource"); } })),
+        p.sourceChoice(state, ctx),
+        p.unlistedBlock(state, ctx),
+        // The Flutter text list's place (UI plan 4.4c): shown with its path, found or chosen.
+        pl.flutter ? el("div", { class: "lang-places" }, [
+          el("p", { class: "kit-muted", text: t("languages.files.list_about") }),
+          placeRow(t("languages.files.folder"), pl.chosen.folder, pl.found.folder, "manifestFolder", state, ctx),
+          placeRow(t("languages.files.template"), pl.chosen.template, pl.found.template, "manifestTemplate", state, ctx),
+          chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("languages.files.auto"), disabled: Boolean(state.busy),
+            onClick: function () { ctx.op("manifestReset"); } })) : null,
+          state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
+        ]) : null,
+        state.resultAt === "files" ? p.resultLine(state.result, "general", ctx) : null,
+        kit.runSlot("files")
+      ] });
+    // A result inside must not sit in a closed part.
+    if (state.placeNote || (state.resultAt === "files" && state.result)) { fold.reveal(); }
+    return fold.node;
+  }
+
+  /** The Regional English part: Overview's regional rows only; null when the project has none. */
+  function regionalPart(state, ctx) {
+    const ps = state.projectSettings;
+    if (!ps || !REGIONAL_ROWS.some(function (k) { return ps[k]; })) { return null; }
+    const fold = kit.fold({ id: "languages.regional", title: t("languages.regional.title"), class: "kit-card lang-fold",
+      children: parts().projectSettingsContent(ps, ctx, state, REGIONAL_ROWS).concat([kit.runSlot("regional")]) });
+    const rows = REGIONAL_ROWS.map(function (k) { return ps[k]; }).filter(Boolean);
+    // A click's outcome must not sit in a closed part.
+    if (rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
+    return fold.node;
+  }
+
+  /** The background runs line, read-only, with the link to the Projects page once it exists. */
+  function backgroundLine(state, ctx) {
+    const b = state.background;
+    if (!b) { return null; }
+    const words = !b.included ? t("languages.background.off")
+      : b.languages.length ? t("languages.background.some", { languages: b.languages.join(", ") }) : t("languages.background.all");
+    return el("p", { class: "set-row lang-background" }, [el("span", { text: words }),
+      b.projectsPage ? kit.button({ label: t("languages.background.change"), busyOnClick: false, onClick: function () { ctx.op("openProjects"); } })
+        : el("span", { class: "kit-muted", text: t("languages.background.where") })]);
+  }
+
+  /** How this project is translated: Translate's choices with this page's ctx; no status marker (4.3a). */
+  function runPart(state, ctx) {
+    const s = state.runSettings;
+    if (!s && !state.background) { return null; }
+    // Translate's builders read state.settings and state.confirm; this page names them runSettings.
+    const choices = s ? root.SaropaTranslateParts.makeChoices(runCtx(ctx), { settings: s, confirm: state.confirm }) : null;
+    const fold = kit.fold({ id: "languages.run", title: t("languages.run.title"), class: "kit-card lang-fold",
+      children: (choices ? choices.content(s) : []).concat([backgroundLine(state, ctx), kit.runSlot("settings")]) });
+    const rows = s ? [s.tone, s.cloud, s.reuse, s.reuseLocales].filter(Boolean) : [];
+    // An inline question or a click's outcome must not sit in a closed part.
+    if ((choices && choices.asks()) || rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
+    return fold.node;
+  }
+
+  /** The whole page for one state. */
+  function draw(state, ctx) {
+    if (state.view === "first_check") {
+      return [kit.firstCheck("list", null).node];
+    }
+    if (state.view === "unavailable") {
+      return [unavailableCard(state, ctx)];
+    }
+    return [
+      headline(state, ctx),
+      // A failed check keeps the last good list; the line says the list may be old.
+      state.view === "failed" && state.error ? el("p", { class: "kit-muted", role: "status", text: t("languages.failed") }) : null,
+      languagesPart(state, ctx),
+      changesPart(state, ctx),
+      filesPart(state, ctx),
+      regionalPart(state, ctx),
+      runPart(state, ctx)
+    ];
+  }
+
+  root.SaropaScreen.register("languages", {
+    /** Called once: the tab's region. */
+    mount: function (node) {
+      holder = el("div", { class: "kit-tab lang", role: "region", "aria-label": t("languages.aria") });
+      body = el("div", { class: "lang-body" });
+      holder.appendChild(body);
+      node.appendChild(holder);
+    },
+
+    /**
+     * A new state: the page is redrawn whole, but only when the state changed, so an unrelated refresh does
+     * not close an open pick list or wipe a word being typed in a regional list.
+     */
+    update: function (state, ctx) {
+      if (!body) { return; }
+      const key = JSON.stringify(state);
+      if (key === lastKey) { return; }
+      lastKey = key;
+      body.replaceChildren();
+      kit.append(body, draw(state, ctx));
+    },
+
+    /** The tab is going away. */
+    destroy: function () {
+      if (holder) { holder.remove(); }
+      holder = body = null;
+      lastKey = null;
+    }
+  });
+})(typeof window !== "undefined" ? window : globalThis);

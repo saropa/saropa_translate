@@ -31,6 +31,7 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { HelperView, helperClick, helperView } from "./helperClick";
+import { manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -636,12 +637,6 @@ function regionalTicked(ctx: TabContext): string[] {
   return locales.filter((l) => !off.has(l));
 }
 
-/** The folder and template the user chose for the text list; null for each one the tool finds itself. */
-function manifestPlace(ctx: TabContext): { folder: string | null; template: string | null } {
-  return { folder: (ctx.memory.manifestFolder as string | undefined) || null,
-    template: (ctx.memory.manifestTemplate as string | undefined) || null };
-}
-
 /**
  * The handed-over language as the screen shows it. Dropped when the project no longer has that
  * language, so the note never names a row that is not there.
@@ -884,23 +879,6 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
     if (result.log) {
       ctx.memory.approvalLogRef = ctx.ref(result.log);
     }
-  }
-  ctx.refresh();
-}
-
-/**
- * Pick the folder with the translation files (manifest --arb-dir) or the English file (--template) by
- * hand, for a project whose layout the tool does not find. VS Code's own picker, opened only from this
- * click; a cancelled picker changes nothing and the card says so.
- */
-async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void> {
-  const picked = ctx.pickFile ? await ctx.pickFile(folder
-    ? { title: ctx.t("Choose the folder with the translation files"), action: ctx.t("Use This Folder"), folders: true,
-      folder: ctx.project?.folder }
-    : { title: ctx.t("Choose the English translation file"), action: ctx.t("Use This File"),
-      filters: { [ctx.t("Translation files")]: ["arb", "json"] }, folder: ctx.project?.folder }) : null;
-  if (picked) {
-    ctx.memory[folder ? "manifestFolder" : "manifestTemplate"] = picked;
   }
   ctx.refresh();
 }
@@ -1150,11 +1128,12 @@ export const controller: TabController = {
       }
       ctx.refresh();
     } else if (op === "manifestFolder" || op === "manifestTemplate") {
+      // The shared store (manifestPlace.ts): the same choice Setup > Languages shows and changes.
       await pickManifestPlace(ctx, op === "manifestFolder");
+      ctx.refresh();
     } else if (op === "manifestReset") {
-      // Back to letting the tool find the folder and the file.
-      delete ctx.memory.manifestFolder;
-      delete ctx.memory.manifestTemplate;
+      // Back to letting the tool find the folder and the file (the store both tabs read).
+      resetManifestPlace(ctx);
       ctx.refresh();
     } else if (op === "helperStart" || op === "helperStop") {
       await helperClick(ctx, op === "helperStart");

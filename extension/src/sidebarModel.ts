@@ -41,6 +41,8 @@ export function sections(t: Translate): Section[] {
   return [
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engine") },
+      // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
+      { tab: "languages", icon: "list-unordered", label: t("Languages") },
       // Optional, so it never gets the next-step dot; the tooltip says so (plan 4.1).
       { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
         hint: t("Optional: compare models on this PC before the first translation.") },
@@ -90,6 +92,8 @@ export function badgeFor(count: number | null, enabled: boolean, t: Translate): 
  */
 export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
   engines: "engines",
+  // The project settings check: the language list and the translation files the page shows.
+  languages: "projconf",
   // pc, not settings: the Settings count and its "Checked" time come from the PC check.
   settings: "pc",
   overview: "project",

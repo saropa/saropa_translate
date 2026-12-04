@@ -1383,8 +1383,14 @@
       none ? el("p", { class: "kit-muted", text: t("overview.settings.all_languages") }) : null]);
   }
 
-  /** The project choices section's content, from state.projectSettings. */
-  function projectSettingsContent(ps, ctx, state) {
+  /**
+   * The project choices section's content, from state.projectSettings. `only` (optional) names the rows to
+   * draw ("regional", "varieties", "variants", "keepKeys", "phrases", "runLocales"): Setup > Languages
+   * splits them over two of its parts (UI plan 4.3a); Overview passes nothing and draws them all.
+   */
+  function projectSettingsContent(ps, ctx, state, only) {
+    // A row is drawn when its data is there and, with `only`, when it is named.
+    const want = function (name) { return Boolean(ps[name]) && (!only || only.indexOf(name) >= 0); };
     // Fix (UI guide 7.11): the section header turned yellow while the copy was held, but its only fix
     // (Allow Changes) was in the headline, outside this section. The button is now inside it.
     // WS27: the regional row's base, written-in, on switch and Convert also need it, so it is drawn for them too.
@@ -1394,12 +1400,12 @@
       // Ruling O-S2: while changes are not allowed the tool keeps the choices, and the screen says so.
       ps.copyHeld ? el("p", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") })]) : null,
       allow ? el("div", { class: "kit-actions" }, allow) : null,
-      ps.regional ? choiceRow(ps.regional, null, regionalRow(ps.regional, ctx), ctx) : null,
-      ps.varieties ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
-      ps.variants ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
-      ps.keepKeys ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,
-      ps.phrases ? choiceRow(ps.phrases, null, wordList(ps.phrases, ctx), ctx) : null,
-      ps.runLocales ? choiceRow(ps.runLocales, null, runTicks(ps.runLocales, ctx), ctx) : null
+      want("regional") ? choiceRow(ps.regional, null, regionalRow(ps.regional, ctx), ctx) : null,
+      want("varieties") ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
+      want("variants") ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
+      want("keepKeys") ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,
+      want("phrases") ? choiceRow(ps.phrases, null, wordList(ps.phrases, ctx), ctx) : null,
+      want("runLocales") ? choiceRow(ps.runLocales, null, runTicks(ps.runLocales, ctx), ctx) : null
     ];
   }
 
@@ -1657,6 +1663,16 @@
     body = node;
     holder.appendChild(node);
   }
+
+  /**
+   * The parts Setup > Languages draws too (UI plan 4.3a, item 6a): the same builders, so the add pick list,
+   * the file choice, the save bar and the project choices look and act the same on both pages until item 10
+   * takes them off Overview. Each takes (state, ctx) and sends Overview's ops, which the Languages
+   * controller hands to the same actions.
+   */
+  root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice,
+    unlistedBlock: unlistedBlock, resultLine: resultLine, confirmFor: confirmFor, allowButton: allowButton,
+    projectSettingsContent: projectSettingsContent };
 
   root.SaropaScreen.register("overview", {
     /** Called once: the page-shaped skeleton with "Checking for the first time..." until the first state. */
