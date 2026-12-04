@@ -228,8 +228,11 @@
       return { id: spec.id, button: button, label: label, counter: counter, panel: panel, mark: null };
     }
 
-    /** Set one tab's count: a badge only for a number above zero (a number that asks for attention). */
-    function setCount(tab, value, level) {
+    /**
+     * Set one tab's count: a badge only for a number above zero (a number that asks for attention). `tip` names the
+     * number's unit ("110 broken texts", plan 4.7b) and becomes the tooltip, with the status word after it.
+     */
+    function setCount(tab, value, level, tip) {
       const has = typeof value === "number" && value > 0;
       tab.counter.set(has ? value : null);
       tab.button.classList.toggle("has-count", has);
@@ -242,9 +245,12 @@
       kit.statusFrame(tab.counter.node.parentNode, null);
       if (tab.mark) { tab.mark.remove(); tab.mark = null; }
       const word = state ? t("kit.status." + state) : "";
-      tab.button.setAttribute("title", word);
+      // The unit first, so two badges in different units (texts, issues) never read as one count.
+      tab.button.setAttribute("title", has && tip ? tip + (word ? " · " + word : "") : word);
+      // A screen reader hears the unit too ("Problems, 110 broken texts"), not only "needs attention".
       tab.button.setAttribute("aria-label", has
-        ? kit.tp("kit.tabs.with_count", value, { label: tab.label.textContent }) + (state === "attention" ? "" : ", " + word)
+        ? (tip ? tab.label.textContent + ", " + tip : kit.tp("kit.tabs.with_count", value, { label: tab.label.textContent }))
+          + (state === "attention" ? "" : ", " + word)
         : tab.label.textContent);
     }
 
@@ -739,7 +745,7 @@
       paintFreshness(current);
       paintOutdated(current);
       ((current && current.tabs) || []).forEach(function (c) {
-        if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level); }
+        if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level, c.tip); }
       });
       // A check that began, or a new check time, ends the Refresh icon's busy look.
       const moved = !before || (current && (current.rechecking || current.checkedAt !== before.checkedAt));

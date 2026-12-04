@@ -306,6 +306,11 @@ export interface TabController {
    * languages" (UI plan 4.1). Only Translate gives one; null when not known.
    */
   countLanguages?(ctx: TabContext): number | null;
+  /**
+   * The tab badge's tooltip, naming the number's unit ("110 broken texts"; plan 4.7b: two badges in different units
+   * read as two counts of one thing). Null or absent: the tooltip is the status word alone, as before.
+   */
+  countTip?(ctx: TabContext): string | null;
   /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /**

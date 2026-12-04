@@ -1596,6 +1596,21 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   controls: CONTROLS,
   state: problemsState,
   count: problemCount,
+  /**
+   * The badge's tooltip names its unit (plan 4.7b): broken texts, and with the gear option on, the texts that may be
+   * wrong added to it, said as such so the sum is never a mystery.
+   */
+  countTip(ctx): string | null {
+    const data = projectData(ctx.check<ProjectCheck>("project"));
+    if (!data || data.state === "failed" || data.state === "no_files") {
+      return null;
+    }
+    const { broken, warnings } = data.totals;
+    if (ctx.option("audit.warningsAsProblems") && warnings) {
+      return ctx.t("{broken} broken + {warnings} may be wrong", { broken, warnings });
+    }
+    return broken === 1 ? ctx.t("1 broken text") : ctx.t("{count} broken texts", { count: broken });
+  },
   level(ctx): StatusLevel | null {
     const data = projectData(ctx.check<ProjectCheck>("project"));
     if (!data || data.state === "failed" || data.state === "no_files") {

@@ -134,6 +134,13 @@ describe("Problems view model", () => {
     assert.deepEqual([r.state().rowsLocale, r.state().rowsCut], ["de", false]);
   });
 
+  // Plan 4.7b: the badge's tooltip names its unit; with the gear option the warnings are named as added.
+  it("the badge tooltip names broken texts, and the added warnings with the gear option on", () => {
+    assert.equal(controller.countTip!(rig().ctx), "9 broken texts");
+    assert.equal(controller.countTip!(rig({ options: { "audit.warningsAsProblems": true } }).ctx), "9 broken + 4 may be wrong");
+    assert.equal(controller.countTip!(rig({ checks: { project: null } }).ctx), null);
+  });
+
   it("opens with skeleton rows before the first check", () => {
     const r = rig({ checks: { project: null, repairs: null } });
     assert.equal(r.state().status, "not_checked");
