@@ -1595,9 +1595,11 @@
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { asked: asked, tooOld: view.tooOld }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
-        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table")];
+        // Under the slot: the Undo of the newest per-language model change (plan 9.8), where that change ran.
+        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table"),
+          view.localeUndo ? kit.undoLine(view.localeUndo, ctx) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
       // group's header is hidden by the stylesheet, since the section's header says the same title.

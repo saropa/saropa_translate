@@ -33,6 +33,7 @@ import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "..
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
+import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
@@ -349,6 +350,11 @@ export interface EnginesView {
   signin: SigninView | null;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
+  /**
+   * The Undo line of the newest per-language model change (Use for One Language, Use the Default), drawn under the
+   * model table's run slot (plan 6b and 9.8); null when there is none.
+   */
+  localeUndo: UndoLine | null;
   /** Counts the requests to show the model folders (another screen's link); the page opens that section once per count. */
   showFolders: number;
   /** A download Ollama refused as too old, with the newer-Ollama lookup's result, or null (filled by the controller). */
@@ -840,7 +846,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, signin: null, defaultChange: null, showFolders: 0, tooOld: null,
+    readLicenses: null, licenses: null, settings: null, blobs: null, program: null, signin: null, defaultChange: null, localeUndo: null, showFolders: 0, tooOld: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -907,6 +913,8 @@ export function buildView(input: ViewInput): EnginesView {
     program: null,
     signin: null,
     defaultChange: input.defaultChange || null,
+    // Filled by the controller from the shared Undo (screens/undo.ts); the builder stays pure.
+    localeUndo: null,
     // Filled by the controller from what it remembers; the builder stays pure.
     showFolders: 0,
     tooOld: null,
@@ -938,8 +946,6 @@ type Pending =
   | { kind: "ollama"; step: "install" | "update" | "start" }
   | { kind: "download"; tag: string; update: boolean }
   | { kind: "remove"; tag: string }
-  | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
-  | { kind: "defaultForLanguage"; locale: string }
   | { kind: "keySet"; engine: string; key: string }
   | { kind: "keyDelete"; engine: string }
   // The sign-in switch (enginesSignin.ts).
@@ -1158,14 +1164,6 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       await ctx.run({ label: t("Removing {version} from this PC", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, repeat: "confirm", log: "always" });
       break;
-    case "useForLanguage":
-      await ctx.run({ label: t("Choosing {version} for one language", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["models", "choose", p.modelId, "--version", p.tag, "--locale", p.locale], log: "always" });
-      break;
-    case "defaultForLanguage":
-      await ctx.run({ label: t("Sending one language back to the default model"), script: "translate",
-        args: ["models", "clear-locale", p.locale], log: "always" });
-      break;
     case "keySet":
       // The key travels on stdin only (never on a command line, never logged); W3-1 builds --stdin.
       await ctx.run({ label: t("Storing the service key"), script: "translate", args: ["keys", "set", p.engine, "--stdin"],
@@ -1246,6 +1244,47 @@ async function applyGoBack(ctx: TabContext): Promise<void> {
     ctx.memory[DEFAULT_CHANGE] = { version: versionLabel(ctx, target), previousTag, previousVersion, tag: target } satisfies DefaultChangeMemory;
   }
   ctx.requestCheck("engines", "goBack");
+  ctx.refresh();
+}
+
+/** The shared Undo card of the per-language model changes (screens/undo.ts keys its line and button by it). */
+const LOCALE_UNDO_CARD = "table";
+
+/**
+ * Use for One Language and Use the Default, on one click (plan 6b and 9.8, owner ruling).
+ *
+ * Fix: both asked first in an inline bar, although they only change which model one language uses (no model is
+ * loaded or downloaded). The tool now journals the choice each change replaces (`--json` names its undo_id), so
+ * the model table offers Undo through `models locale-undo`, which refuses when the language changed since.
+ */
+async function applyLocaleChoice(ctx: TabContext, op: "useForLanguage" | "defaultForLanguage", args: unknown): Promise<void> {
+  const locale = str(args, "locale");
+  const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
+  const row = op === "useForLanguage" ? rowOf(ctx, str(args, "tag")) : null;
+  // Only a language of this project, and (for a model) one the model list knows; anything else only redraws.
+  if (!lang || (op === "useForLanguage" && (!row || row.model_id.startsWith("local:")))) {
+    ctx.refresh();
+    return;
+  }
+  // A newer change: the older Undo no longer speaks of it, and the Make Default notice retires as for any change.
+  clearUndo(ctx, LOCALE_UNDO_CARD);
+  delete ctx.memory[DEFAULT_CHANGE];
+  const outcome = row
+    ? await ctx.run({ label: ctx.t("Choosing {version} for one language", { version: row.version }), script: "translate",
+      args: ["models", "choose", row.model_id, "--version", row.tag, "--locale", lang.locale, "--json"], log: "always" })
+    : await ctx.run({ label: ctx.t("Sending one language back to the default model"), script: "translate",
+      args: ["models", "clear-locale", lang.locale, "--json"], log: "always" });
+  const doc = outcome.json as { ok?: unknown; undo_id?: unknown } | null;
+  const id = outcome.ok && doc?.ok === true && typeof doc.undo_id === "string" ? doc.undo_id : null;
+  // No id: nothing changed (the language already followed the default) or the run failed; no Undo then.
+  if (id) {
+    offerUndo(ctx, LOCALE_UNDO_CARD, { run: `locale-${id}`, project: ctx.project?.folder || "", recheck: ["engines"],
+      command: ["models", "locale-undo", id, "--json"],
+      text: row ? ctx.t("{language} now uses {version}.", { language: lang.name, version: row.version })
+        : ctx.t("{language} now uses the default model.", { language: lang.name }),
+      done: ctx.t("Undone: {language} uses the model it had before.", { language: lang.name }) });
+  }
+  ctx.requestCheck("engines", op);
   ctx.refresh();
 }
 
@@ -1344,22 +1383,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         : size ? t("Remove {version} from this PC? This frees {size}.", { version: row.version, size }) : t("Remove {version} from this PC?", { version: row.version });
       return { text, action: t("Remove Model"), data: { kind: "remove", tag: row.tag } satisfies Pending };
     }
-    case "useForLanguage": {
-      const locale = str(args, "locale");
-      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
-      // Only a language of this project and a model the model list knows.
-      if (!row || !lang || row.model_id.startsWith("local:")) {
-        return null;
-      }
-      return { text: t("Use {version} for {language}? Other languages keep the default model.", { version: row.version, language: lang.name }), action: t("Use for {language}", { language: lang.name }),
-        data: { kind: "useForLanguage", tag: row.tag, modelId: row.model_id, locale: lang.locale } satisfies Pending };
-    }
-    case "defaultForLanguage": {
-      const locale = str(args, "locale");
-      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
-      return lang ? { text: t("Send {language} back to the default model?", { language: lang.name }), action: t("Use the Default"),
-        data: { kind: "defaultForLanguage", locale: lang.locale } satisfies Pending } : null;
-    }
+    // useForLanguage and defaultForLanguage have no confirmation: they apply on one click (applyLocaleChoice) and offer
+    // Undo of exactly that change (plan 6b and 9.8).
     case "keySet": {
       const engine = engineId(args);
       const key = args && typeof args === "object" ? (args as { key?: unknown }).key : null;
@@ -1488,6 +1513,8 @@ export const controller: TabController = {
       nllbNote: (ctx.memory[NLLB_NOTE] as EngineRow["note"] | undefined) || null,
       defaultChange: defaultChangeView(ctx),
     });
+    // The per-language change's Undo, kept by the shared module under the model table's card.
+    view.localeUndo = undoLine(ctx, LOCALE_UNDO_CARD);
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
       ctx.check<PrereqData>("prereq"));
@@ -1577,6 +1604,9 @@ export const controller: TabController = {
       case "defaultForLanguage":
       case "license":
         return "table";
+      case "oneClick":
+        // The Undo of a per-language change sits under the model table, where the change ran.
+        return args === undoKey(LOCALE_UNDO_CARD) ? "table" : null;
       case "learn":
         // Read Model Licenses sits under "About the model list" in "Folders and disk", not in the model table.
         return "about";
@@ -1636,6 +1666,11 @@ export const controller: TabController = {
         ctx.open?.("benchmark", { trial: row.tag });
       }
       ctx.refresh();
+      return;
+    }
+    // The per-language model choices apply on this click, with Undo under the model table (plan 6b and 9.8).
+    if (op === "useForLanguage" || op === "defaultForLanguage") {
+      await applyLocaleChoice(ctx, op, args);
       return;
     }
     // Go Back applies on this click too, with the same Undo (plan 6b and 9.8).
@@ -1759,6 +1794,11 @@ export const controller: TabController = {
     // Only data this controller put there (the host already checked the id).
     if (!pending || typeof pending !== "object" || typeof (pending as { kind?: unknown }).kind !== "string") {
       ctx.refresh();
+      return;
+    }
+    // The Undo button of a per-language model change (screens/undo.ts): models locale-undo of exactly that change.
+    if (isUndoData(pending)) {
+      await runUndo(ctx, pending);
       return;
     }
     ctx.refresh();

@@ -46,6 +46,8 @@ function context(state: string, options: { dev?: boolean; clicked?: boolean; dat
   const runs: Omit<RunRequest, "tab" | "click">[] = [];
   const asked: ConfirmRequest[] = [];
   const requested: string[] = [];
+  // One-click tokens as the host issues them (the shared Undo's button), newest data per key.
+  const oneClicks: Record<string, unknown> = {};
   let refreshed = 0;
   const settings: Record<string, unknown> = { ...(options.settings || {}) };
   const ctx: TabContext = {
@@ -67,8 +69,9 @@ function context(state: string, options: { dev?: boolean; clicked?: boolean; dat
     setting: (key) => settings[key],
     updateSetting: async (key, value) => { if (value === undefined) { delete settings[key]; } else { settings[key] = value; } },
     pickFile: async () => (options.picked === undefined ? null : options.picked),
+    oneClick: (key, data) => { oneClicks[key] = data; return `tok:${key}`; },
   };
-  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks, settings };
+  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks, settings, oneClicks };
 }
 
 /** The view of a fixture state. */
@@ -588,19 +591,36 @@ describe("engines actions", () => {
     assert.equal(c.asked.length, 0);
   });
 
-  it("use for one language takes a language of this project and the model's id", async () => {
-    const c = context("current");
+  // Plan 6b and 9.8: the per-language choice is journaled by the tool, so it runs on its click with Undo.
+  it("use for one language runs on its click with the model's id and offers Undo of that change", async () => {
+    const c = context("current", { outcome: { json: { ok: true, locale: "de", model: "qwen3", version: "qwen3:8b", undo_id: "abc123" } } });
     const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
     await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: lang }, c.ctx);
-    assert.equal(c.asked.length, 1);
-    const pending = c.asked[0].data;
-    const d = context("current", { clicked: true, data: pending });
-    await controller.confirm!("c1", d.ctx);
-    assert.deepEqual(d.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang]);
-    // A language the project does not have is refused before any question.
+    assert.equal(c.asked.length, 0, "no question first");
+    assert.deepEqual(c.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang, "--json"]);
+    assert.notEqual(c.runs[0].ownerGo, true, "no model is loaded or downloaded");
+    const line = (controller.state(c.ctx) as EnginesView).localeUndo!;
+    assert.equal(line.token, "tok:undo:table");
+    assert.equal(controller.anchor!("oneClick", "undo:table", c.ctx), "table");
+    // The Undo click: models locale-undo of exactly that change.
+    const u = context("current", { clicked: true, data: c.oneClicks["undo:table"], outcome: { json: { ok: true, locale: lang, refused_reason: null, reason: null } } });
+    u.ctx.memory = c.ctx.memory;
+    await controller.confirm!("tok:undo:table", u.ctx);
+    assert.deepEqual(u.runs[0].args, ["models", "locale-undo", "abc123", "--json"]);
+    const after = (controller.state(u.ctx) as EnginesView).localeUndo!;
+    assert.deepEqual([after.tone, after.token], ["ok", null]);
+    // A language the project does not have is refused: nothing runs.
     const e = context("current");
     await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: "xx-nowhere" }, e.ctx);
-    assert.equal(e.asked.length, 0);
+    assert.equal(e.runs.length + e.asked.length, 0);
+  });
+
+  it("use the default for a language runs clear-locale on its click; nothing set means no Undo", async () => {
+    const c = context("current", { outcome: { json: { ok: true, locale: "de", removed: false, undo_id: null } } });
+    const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
+    await controller.handle("defaultForLanguage", { locale: lang }, c.ctx);
+    assert.deepEqual(c.runs[0].args, ["models", "clear-locale", lang, "--json"]);
+    assert.equal((controller.state(c.ctx) as EnginesView).localeUndo, null);
   });
 
   it("a service key goes on stdin only, never on the command line, and the key list is checked again", async () => {
