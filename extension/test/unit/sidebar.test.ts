@@ -11,7 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, LEAKED_BY_ANOTHER_EXTENSION, OWNER_GO_ENV, USER_CONFIG_NAMES, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, CLICK_ENV, LEAKED_BY_ANOTHER_EXTENSION, OWNER_GO_ENV, USER_CONFIG_NAMES, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
 import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
@@ -195,6 +195,22 @@ describe("the owner go-ahead", () => {
     assert.equal(clicked.CLAUDE_CODE_ENTRYPOINT, "sdk-ts");
     // Without a click nothing is changed.
     assert.equal(childEnvFor(inherited, true, false).CLAUDE_AGENT_SDK_VERSION, "0.3.332");
+  });
+
+  it("an automatic after_run run drops only the leaked variable, in any case, and gets no consent signal", () => {
+    // The extension starts run-auto with no click; the leak alone made the tool refuse every automatic step.
+    const inherited = { Claude_Agent_Sdk_Version: "0.3.332", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" };
+    for (const args of [["after_run", "d:\\p", "run-auto", "--json"], ["after_run", "d:\\p", "run-auto", "--when", "before", "--json"]]) {
+      const env = childEnvFor(inherited, false, false, args);
+      assert.equal(env.Claude_Agent_Sdk_Version, undefined, args.join(" "));
+      // A real agent session keeps its other markers, so the Python gate still refuses it.
+      assert.equal(env.CLAUDECODE, "1");
+      assert.equal(env.CLAUDE_CODE_ENTRYPOINT, "sdk-ts");
+      assert.equal(env[CLICK_ENV], undefined);
+      assert.equal(env[OWNER_GO_ENV], undefined);
+    }
+    // Another unclicked after_run command keeps the variable.
+    assert.equal(childEnvFor(inherited, false, false, ["after_run", "d:\\p", "list", "--json"]).Claude_Agent_Sdk_Version, "0.3.332");
   });
 
   it("only a clicked approval change drops every agent marker; user config and other commands keep theirs", () => {

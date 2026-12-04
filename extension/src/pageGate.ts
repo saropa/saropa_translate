@@ -10,7 +10,8 @@
  *   - a clicked approval change (`projects approve|revoke`), and a clicked after_run act (Allow Step, Run Now,
  *     turning an automatic run on, Use This Python), runs without the agent-session markers the
  *     extension host inherited; no other command and no terminal ever has them removed, with one
- *     exception: every clicked run drops the one variable LEAKED_BY_ANOTHER_EXTENSION names.
+ *     exception: every clicked run, and `after_run run-auto`, drops the one variable
+ *     LEAKED_BY_ANOTHER_EXTENSION names.
  */
 
 /** The owner go-ahead variable and value (scripts/.shared/i18n/target_paths.py). */
@@ -31,8 +32,9 @@ const DROPPED = [OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18
  *
  * Constraint: a session that set ONLY this variable would not be refused on a clicked run. It cannot
  * be told apart from the leak (same name, any value), so no check here would be sound. The drop is
- * limited to a person's confirmed click in a screen; terminals, checks and automatic runs keep the
- * variable, and the Python gate (agent_variables) still counts it.
+ * limited to a person's confirmed click in a screen, and to the automatic `after_run run-auto` the
+ * extension starts itself under the owner's per-step opt-in (isAutoAfterRun); terminals, checks and
+ * every other automatic run keep the variable, and the Python gate (agent_variables) still counts it.
  */
 export const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
 
@@ -82,11 +84,22 @@ export function changesApproval(args: readonly string[]): boolean {
  * True for the `after_run` acts the owner's own click consents to: Allow Step (`enable`), turning on a step's
  * automatic run (`auto STEP on`), Run Now (`run`) and Use This Python (`python STEP PATH`). args are
  * ["after_run", folder, ACTION, STEP, ...], so the action is third. run-auto is never here: it runs from the opt-in
- * after a translation run, without a click, so an agent session's markers stay on it and the Python guard refuses it.
+ * around a translation run, without a click, so an agent session's markers stay on it (all but the leaked one,
+ * isAutoAfterRun) and the Python guard refuses it.
  */
 export function afterRunClickAct(args: readonly string[]): boolean {
   const [command, , action] = args;
   return command === "after_run" && (action === "enable" || action === "run" || action === "python" || (action === "auto" && args[4] === "on"));
+}
+
+/**
+ * True for `after_run <folder> run-auto`: the steps the owner set to run by themselves, before or after a
+ * translation run. No click starts it, so only the one leaked variable is dropped for it (childEnvFor); every
+ * other agent marker stays and the Python guard still refuses a real agent session.
+ */
+export function isAutoAfterRun(args: readonly string[]): boolean {
+  const [command, , action] = args;
+  return command === "after_run" && action === "run-auto";
 }
 
 /**
@@ -144,9 +157,10 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
     }
   }
   out.PYTHONIOENCODING = "utf-8";
-  // Only for a run a person clicked; automatic runs keep the environment as inherited. Any case, for
-  // the same reason as above.
-  if (clicked) {
+  // Only for a run a person clicked, and for run-auto; other automatic runs keep the environment as
+  // inherited. Any case, for the same reason as above. Fix: run-auto kept the leaked variable, so with the
+  // Claude Code extension installed every step set to run automatically was refused as an agent session.
+  if (clicked || isAutoAfterRun(args)) {
     for (const k of Object.keys(out)) {
       if (k.toUpperCase() === LEAKED_BY_ANOTHER_EXTENSION) {
         delete out[k];
