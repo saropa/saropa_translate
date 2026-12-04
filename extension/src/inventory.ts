@@ -16,7 +16,7 @@
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
-export const INVENTORY_TABS = ["engines", "languages", "settings", "overview", "problems", "issues", "reports",
+export const INVENTORY_TABS = ["engines", "languages", "settings", "projects", "overview", "problems", "issues", "reports",
   "translate", "review", "finish", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -264,11 +264,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("projconf.save", "overview", { also: ["languages"] }),
   // The Overview note card for literal package.json text: preview the %key% fix, then write it.
   control("projconf.manifest_text", "overview"),
-  // The project's registry entry, where it is used (settings UI plan 4.5): E3 on Overview, E1 on Translate.
-  // Setup > Languages edits E3 too (this project's own setup) and shows E1 read-only (owner ruling: set on
-  // the tool-wide Projects page).
+  // The project's registry entry. E3 (its languages) is granular and stays inside the project: Overview and
+  // Setup > Languages. E1 is edited on Setup > Projects only (UI plan 4.3b, owner ruling); Languages shows it
+  // read-only, and Translate keeps its switch until item 35 makes it read-only too.
   control("projects.set_locales", "overview", { also: ["languages"] }),
-  control("projects.set_active", "translate"),
+  control("projects.set_active", "projects", { also: ["translate"] }),
+  // The owner's priority order of projects, only on Setup > Projects (UI plan 4.3b).
+  control("projects.move", "projects"),
 
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),

@@ -95,6 +95,11 @@ export interface ScreenHostDeps {
    */
   revealFolder?(path: string): Promise<boolean>;
   /**
+   * Open a project's folder in a new window (extension.ts: vscode.openFolder), for TabContext.openProject. Absent in
+   * tests and older hosts: Setup > Projects then draws no Open button.
+   */
+  openProject?(path: string): Promise<boolean>;
+  /**
    * The background helper's starter (extension.ts: services/helper.ts), for TabContext.helper. Absent in
    * tests and older hosts: the Translate tab then offers no Start button.
    */
@@ -1125,6 +1130,8 @@ export class ScreenHost {
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
       // Only offered when the host can open folders, so a tab never draws an Open Folder button that does nothing.
       revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
+      // Setup > Projects' Open: the controller hands only a folder the tool listed.
+      openProject: this.deps.openProject ? (path) => this.deps.openProject!(path) : undefined,
       // The helper's starter, handed on as is; the tab calls it only from a click's handler.
       helper: this.deps.helper,
       // Idle runs' state and its fix, handed on as is; Settings calls retry() only from a click's handler.

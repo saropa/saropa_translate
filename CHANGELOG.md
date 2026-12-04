@@ -44,6 +44,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Added
 
+- Setup > Projects: one tool-wide list of projects in priority order, each with only a Background Runs switch, Move Up / Move Down and Open (a new window, where that project's own settings are made); with idle runs on, each row says whether its idle job waits or what stops it, with Open as the fix.
 - Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 43 GB of graphics card memory (an estimate over its 37 GB download), so an 8 GB card shows it as too big and does not offer it, a card with room is offered it as a download, its translation quality is unverified, and it is never chosen or downloaded automatically.
 - Import Corrections takes a filled Problems export as it is, records AI answers as machine text (`--origin ai`, never as your own and never over protected text), accepts an optional `resource` per answer, and its report lists each refused, drifted or conflicting row by text ID with a plain reason, what each write changes, and the backup run for Undo.
 - `translate.py problems_export <project>` writes every translation problem of a project into one UTF-8 file for an AI: every row with no 500-row limit, the rule-made fix or the reason there is none, instructions, the glossary, the register and an empty `overrides` list that Import Corrections reads back; it takes the Problems filters, saves no check and runs no model.

@@ -42,7 +42,7 @@
   "settings.idle.why.old_helper": "Idle runs cannot start: the running background helper is older than this tool. Start it again; one started in a terminal must be stopped there first.",
   "settings.idle.why.refused": "Idle runs cannot start: the background helper refused to queue idle jobs for the reason below.",
   "settings.idle.why.no_projects": "Idle runs cannot start: no project can take an idle job. Clear the reason named for each project, then check again.",
-  "settings.idle.skip.not_included": "not in background runs. Turn on Include This Project in Background Runs on Translate.",
+  "settings.idle.skip.not_included": "off in background runs. Turn it on in Setup > Projects.",
   "settings.idle.skip.changes_not_allowed": "changes not allowed. Use Allow Changes in the This project section above.",
   "settings.idle.skip.unreadable": "its translation files could not be read. Open Check > Overview for that project.",
   "settings.idle.start": "Start Background Helper",

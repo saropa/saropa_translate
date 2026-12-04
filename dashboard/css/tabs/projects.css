@@ -1,0 +1,31 @@
+/*
+ * Setup > Projects tab styles (UI plan 4.3b). Colors only through the tokens in css/tokens.css; no raw color
+ * values (a test checks every file in this folder). Spacing on the 4 px grid (style guide 5.3). The switch is
+ * the shared .set-switch of css/tabs/settings.css, so every switch on the screens looks the same.
+ */
+.projects-tab { display: grid; gap: 16px; }
+.projects-slot { display: grid; gap: 8px; min-width: 0; }
+.projects-slot:empty { display: none; }
+
+.projects-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.projects-title { margin: 0; font-size: 14px; font-weight: 600; }
+
+.projects-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+/* Rows wrap at 380 px: place and name first, then the switch, the arrows and Open. */
+.projects-row { display: grid; gap: 4px; padding: 8px; border-top: 1px solid var(--screen-border); }
+.projects-row:first-child { border-top: 0; }
+.projects-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.projects-name { display: inline-flex; flex: 1 1 200px; align-items: baseline; gap: 8px; min-width: 0; }
+.projects-rank { min-width: 24px; }
+/* A folder path reads as code and breaks anywhere, so a long path never scrolls the page sideways. */
+.projects-path { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+.projects-switch { display: inline-flex; align-items: center; gap: 8px; }
+.projects-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; overflow-wrap: anywhere; }

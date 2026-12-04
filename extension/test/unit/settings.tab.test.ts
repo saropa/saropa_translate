@@ -1410,7 +1410,8 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   it("no project can run: each project's reason names where its fix is, with Check Again", () => {
     const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_projects",
       skipped: [{ project: "app_one", why: "not_included" }] }) }).state());
-    assert.ok(l.root.textContent.includes("app_one: not in background runs. Turn on Include This Project in Background Runs"));
+    // The fix of a project that is off is on Setup > Projects (UI plan 4.3b), the one place it is turned on.
+    assert.ok(l.root.textContent.includes("app_one: off in background runs. Turn it on in Setup > Projects."));
     assert.equal(l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Check Again")).length, 1);
   });
 });

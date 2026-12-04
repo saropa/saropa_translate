@@ -77,9 +77,10 @@ sheet.
 
 ## 2. Structure rules
 
-1. **Three editor screens, in job order**: Setup (Engine, Languages, Compare Models, Settings),
+1. **Three editor screens, in job order**: Setup (Engine, Languages, Compare Models, Settings, Projects),
    Translate (Translate, Review, Finish), Check (Overview, Problems, Issues, Reports). Languages holds the open
-   project's own setup (its languages, file changes, translation files and choices); Settings is tool-wide.
+   project's own setup (its languages, file changes, translation files and choices); Settings is tool-wide;
+   Projects is the tool-wide list of projects (on/off for background runs and their priority only).
    Compare Models is optional and is the one two-word tab name. Each screen's title is its sidebar section's
    name word for word. One editor tab per screen, reused; opening a sidebar entry switches the screen's
    tab instead of opening a second editor tab.
@@ -92,7 +93,10 @@ sheet.
    overflow menu; Get Started is in Setup's.
 3. **The project is the folder open in the window.** No screen asks for, lists for choosing, or lets
    the user change the project. With several folders open, the folder of the active editor wins, then
-   the first folder with translation files.
+   the first folder with translation files. The one exception is Setup > Projects (owner ruling): the
+   tool-wide list of projects with only "Background runs: On / Off", the priority order and **Open**, which
+   opens a project in a new window. A project screen never sets another project's options; every granular
+   setting is made inside its own project.
 4. **Every screen says "Saropa Translate"** in its header, with the section, the project's folder name
    and the time of the last check.
 5. **No pop-up dialogs.** No modal message boxes, no confirmation dialogs. Confirmations are inline

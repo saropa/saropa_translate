@@ -182,6 +182,12 @@ export interface TabContext {
    */
   revealFolder?(path: string): Promise<boolean>;
   /**
+   * Additive (UI plan 4.3b, Setup > Projects): open a project's folder in a new VS Code window, from a click on
+   * its Open button, so its granular settings are set inside that project. Resolves false when VS Code refused.
+   * Optional so test contexts and older hosts may leave it out; the page then draws no Open button.
+   */
+  openProject?(path: string): Promise<boolean>;
+  /**
    * Starts and stops the background helper (`daemon serve`; services/helper.ts). Optional so test contexts
    * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
    */
