@@ -15,6 +15,7 @@ the brace inside it is not counted twice.
 """
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -201,8 +202,13 @@ class _NextMatch:
         return found if found is not False and found.start() == pos else None
 
 
-def _dnt_index(terms: Sequence[str]) -> dict[str, tuple[str, ...]]:
-    """Index terms by first character, longest first, so the scanner tries few terms per position."""
+@functools.lru_cache(maxsize=64)
+def _dnt_index(terms: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    """Index terms by first character, longest first, so the scanner tries few terms per position.
+
+    Kept per term list: every parse of a project check uses the same one, and
+    the callers only read the result.
+    """
     index: dict[str, list[str]] = {}
     # Empty terms would match everywhere; duplicates add nothing.
     for term in sorted({t for t in terms if t}, key=len, reverse=True):
@@ -307,19 +313,22 @@ def _scan(source: str, start: int, end: int, ctx: _Ctx, in_plural: bool) -> tupl
             emit(kind, pos, e)
             pos = e
             continue
-        md = _markdown_at(source, pos, body_end, kinds)
+        # The two tests below are asked only where they can succeed: this loop runs once per
+        # plain character of every text, and the calls themselves were a large share of it.
+        md = _markdown_at(source, pos, body_end, kinds) if ch in "[*" else None
         if md:
             open_kind, open_end, close_kind, close_start, close_end = md
             open_id = emit(open_kind, pos, open_end)
             pending[close_start] = (close_kind, source[close_start:close_end], open_id)
             pos = open_end
             continue
-        dnt_end = _dnt_at(source, pos, body_end, ctx)
+        dnt_end = _dnt_at(source, pos, body_end, ctx) if ch in ctx.dnt_index else None
         if dnt_end:
             emit("dnt", pos, dnt_end)
             pos = dnt_end
             continue
-        nl = _NEWLINE.match(source, pos, body_end) if "newline" in kinds else None
+        # Every form of _NEWLINE starts with one of these.
+        nl = _NEWLINE.match(source, pos, body_end) if ch in "\r\n\\" and "newline" in kinds else None
         if nl:
             emit("newline", pos, nl.end())
             pos = nl.end()
