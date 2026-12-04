@@ -2353,8 +2353,8 @@
         "confirm": null,
         "set_scope": null,
         "set_path": null,
-        "label": "Language varieties",
-        "about": "Names the exact varieties of a language, such as Brazilian and European Portuguese. Tick every variety the project ships. The model then translates for those varieties.",
+        "label": "Regional varieties",
+        "about": "Sets how a language with regional varieties, such as Brazilian and European Portuguese, is made. Pick the base variety that the main file holds. Tick the regional versions the project ships. Regional versions are made from the base by rules, with no model, unless Adapt with the model is on.",
         "read_only_reason": null
       },
       {

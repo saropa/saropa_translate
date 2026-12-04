@@ -23,6 +23,10 @@ translated block against its English block:
   ``zero``, ``=1`` and ``one`` or ``=2`` and ``two``. Flutter gen-l10n treats
   each pair as one branch, so the later text silently replaces the earlier.
   For the same reason ARB never requires the twin of an ``=N`` selector.
+* ``icu.exact_form_shared`` (ARB only): an ``=0``, ``=1`` or ``=2`` text that
+  Flutter also shows for other counts of the language and that names a
+  fixed number instead of writing the count (``exact_spread``; its
+  number-outside exemption and the digit guard on it are documented there).
 * ``icu.categories_extra`` (soft): a category the locale does not use
   (Japanese ``one``) is noted, never failed (owner ruling): ICU never
   selects it, so it cannot show wrong text.
@@ -30,9 +34,10 @@ translated block against its English block:
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 
-from hub.spans import IcuBlock, Parsed, Run, Span
+from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, parse
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES
 
@@ -112,6 +117,21 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
         return out
     en_exact = sorted(s for s in en_sel if s.startswith("="))
     tr_exact = sorted(s for s in tr_sel if s.startswith("="))
+    flutter = ctx.profile in FLUTTER_PROFILES and en.icu_type == "plural"
+    # ARB: an English "=N" that Flutter would show for other counts too in this language (Russian "=1":
+    # 21, 31) is rightly written as its keyword ("one") with the number instead (icu.exact_form_shared),
+    # so it is not a lost frame selector when that keyword is there in its place.
+    if flutter:
+        # Fix (review): judged on the English selectors without their keyword twins, as prompts/units.py plans
+        # them. An English template holding "=1" and "one" (the twin wins in Flutter) made "=1" look exact,
+        # so the translation the tool itself asked for failed here as a lost selector.
+        twins = set(cldr_plurals.FLUTTER_TWINS.values())
+        planned = tuple(s for s in en_sel if s not in twins
+                        or not any(cldr_plurals.FLUTTER_TWINS.get(e) == s for e in en_sel))
+        spread = cldr_plurals.flutter_exact_spread(ctx.locale, planned)
+        swapped = {s for s in set(en_exact) - set(tr_exact)
+                   if cldr_plurals.FLUTTER_TWINS.get(s) in tr_sel and spread.get(s)}
+        en_exact = sorted(set(en_exact) - swapped)
     # Explicit selectors are frame, kept byte for byte (plan 3.7 item 2).
     if en_exact != tr_exact:
         out.append(finding("icu.skeleton", f"{en.argument}: explicit selectors {en_exact} became {tr_exact}",
@@ -177,6 +197,331 @@ def selector_overlaps(parsed: Parsed, path: tuple[str, ...] = ()) -> list[Findin
                                    f"the later {kept!r} replaces {lost!r}", span_kind="icu", branch=path))
         for branch in item.branches:
             out += selector_overlaps(branch.body, (*path, f"{item.argument}:{branch.selector}"))
+    return out
+
+
+def shows_number(body: Parsed, argument: str) -> bool:
+    """True when *body* writes the count *argument* anywhere: ``{argument}``, ``#`` or a block on it.
+
+    A text that writes the number reads right for every count Flutter shows
+    it for ("{count} файл" for 1, 21 and 31); one that names a fixed number
+    in words or digits ("один файл", "1 fichier") does not.
+    """
+    return _shows_number(body, argument, pound=True, in_select=False)
+
+
+def _shows_number(body: Parsed, argument: str, pound: bool, in_select: bool) -> bool:
+    """``shows_number``; *pound* is False where ``#`` stands for another count (see below).
+
+    *in_select*: the level is a select branch inside the plural, where the
+    parser leaves ``#`` in the text runs (see ``_pounds``), yet ICU still
+    shows the plural's number for it.
+    """
+    head = re.compile(r"\{\s*" + re.escape(argument) + r"\s*[,}]")
+    for item in body.items:
+        if isinstance(item, IcuBlock):
+            # A block on the same argument (a nested plural or select) uses the number itself.
+            if item.argument == argument:
+                return True
+            # Fix (review): inside a plural on another count, "#" is that count's number, not this one's;
+            # inside a select, "#" is still the enclosing plural's.
+            select = item.icu_type == "select"
+            if any(_shows_number(b.body, argument, pound and select, select) for b in item.branches):
+                return True
+        elif isinstance(item, Run):
+            # A "#" left in the text of a select branch still shows the plural's number.
+            if pound and in_select and "#" in item.text:
+                return True
+        elif isinstance(item, Span) and ((pound and item.kind == "icu_pound") or head.match(item.text)):
+            return True
+    return False
+
+
+# The name inside a "{name}" or "{name, ...}" placeholder span.
+_BRACE_NAME = re.compile(r"\{\s*([A-Za-z0-9_]+)")
+# A whole run of decimal digits in any script ("1", "১", "١"); int() reads each script's digits.
+_DIGITS = re.compile(r"\d+")
+
+
+# Counter words written onto a number that agree with every count of the form (Bengali "১টি ফাইল", "২জন").
+# Only these; any other letter on the number may inflect it ("1st", "1er", "1ʳᵉ", "১ম", "1-й").
+_COUNTERS = ("টি", "টা", "জন", "খানা", "খানি")
+# Japanese, Chinese and Korean ordinal markers beside a number ("1番目", "第1", "1번째", "제1"): never a count.
+_CJK_ORDINAL_AFTER = ("番", "目", "번", "째")
+_CJK_ORDINAL_BEFORE = ("第", "제")
+# Scripts whose counters follow the number with no space and agree with any count ("1个", "1件", "1개").
+_CJK_SCRIPTS = ("CJK UNIFIED", "HIRAGANA", "KATAKANA", "HANGUL")
+# Grouping marks between digit groups ("1 000", "1'000", "1 000"): the run is part of a larger number.
+_GROUP_MARKS = " \u00a0\u202f\u2009'\u2019"
+# Sentence marks that may follow a whole number directly (Latin, Arabic, Urdu, CJK full-width).
+_SENTENCE_MARKS = ".,!?;…،؟۔。，！？、"
+# Decimal and grouping signs in Latin and Arabic writing ("1.5", "1,5", "١٫٥", "١٬٠٠٠").
+_DECIMAL_MARKS = ".,\u066b\u066c"
+
+
+def _edge_space(item: Run | Span) -> bool:
+    """True for the parser's leading or trailing whitespace span of a level (plain spaces, no content)."""
+    return isinstance(item, Span) and not isinstance(item, IcuBlock) and item.kind in ("lead_ws", "trail_ws")
+
+
+def _cjk(ch: str) -> bool:
+    """True for a Han, kana or Hangul character (``_CJK_SCRIPTS``)."""
+    return unicodedata.name(ch, "").startswith(_CJK_SCRIPTS)
+
+
+def _one_script(digits: str) -> bool:
+    """True when every digit of *digits* has the same zero (one script): "11" or "١١", never "1١"."""
+    zero = {ord(d) - unicodedata.decimal(d) for d in digits}
+    return len(zero) == 1
+
+
+def _standalone(text: str, start: int, end: int, open_before: bool, open_after: bool) -> bool:
+    """True when the digit run ``text[start:end]`` is a whole count on its own, safe to replace with the count.
+
+    Owner-approved hardening: the repair puts the count in place of this
+    run, so anything that could make "21" read wrong is refused, whatever
+    the writing system ("where unsure, refuse"):
+
+    * a part of a larger number: a decimal ("1.5", "1,5", "١٫٥"), a
+      grouped number ("1 000"), a range or date ("1-2", "1/2", "1:30"),
+      a leading zero ("01"), digits of two scripts in one run ("1١");
+    * a sign or unit on it: "-1", "#1", "№1", "$1", "1%", "1°", "×1";
+    * any letter written onto it, which may inflect it ("1st", "1er",
+      "1ʳᵉ", "1º", "1-й", "১ম"), except the Bengali counters
+      (``_COUNTERS``) and Han, kana and Hangul counters ("1个", "1件",
+      "1개"), which agree with every count; the CJK ordinal markers
+      ("第1", "1番目", "1번째") are refused;
+    * a period right after it with more text following ("1. Datei" is
+      German for "first file");
+    * a neighbor that is not plain text (a placeholder or markup directly
+      beside the digits: *open_before* / *open_after* say the run edge
+      touches one), since what it holds is not known here.
+    """
+    run = text[start:end]
+    # "01" or "1١" is not the plain number the count would replace.
+    if (len(run) > 1 and unicodedata.decimal(run[0]) == 0) or not _one_script(run):
+        return False
+    prev = text[start - 1] if start else ""
+    nxt = text[end] if end < len(text) else ""
+    # A placeholder, tag or nested block touching the digits: unknown neighbor.
+    if (not prev and open_before) or (not nxt and open_after):
+        return False
+    # Before: nothing, a space or an opening mark; any letter, sign or digit mark there is refused.
+    if prev and not (prev.isspace() or unicodedata.category(prev) in ("Ps", "Pi")):
+        # Grouping before ("1 000" read from its last group) is caught here too: a digit is not a space.
+        return False
+    if prev and prev in _GROUP_MARKS and start >= 2 and text[start - 2].isdigit():
+        return False
+    if any(text[max(0, start - len(m)):start] == m for m in _CJK_ORDINAL_BEFORE):
+        return False
+    if not nxt:
+        return True
+    rest = text[end:]
+    # A decimal or grouped number continues after a mark: "1.5", "1,000", "1 000".
+    if nxt in _DECIMAL_MARKS + _GROUP_MARKS and len(rest) > 1 and rest[1].isdigit():
+        return False
+    if nxt.isspace():
+        return True
+    # A period followed by more text may make it an ordinal ("1. Datei"); one ending the text is kept.
+    if nxt == "." and rest[1:].strip():
+        return False
+    # Closing marks and sentence ends: "(1)", "«1»", "1!", "1?", "1, 2".
+    if unicodedata.category(nxt) in ("Pe", "Pf") or nxt in _SENTENCE_MARKS:
+        return True
+    # A counter written onto the number agrees with every count.
+    if any(rest.startswith(c) for c in _COUNTERS):
+        return True
+    if _cjk(nxt):
+        return not any(rest.startswith(m) or rest[1:3].startswith(m) for m in _CJK_ORDINAL_AFTER)
+    # Anything else: a letter suffix, a hyphen ("1-й", "1-2"), a unit or sign ("1%", "1°"), a slash or colon.
+    return False
+
+
+def own_number_at(body: Parsed, n: int, standalone: bool = False) -> list[tuple[int, int]]:
+    """``(start, end)`` in the top-level source of each digit run in *body*'s own text whose value is *n*.
+
+    Only the body's own text runs are read, not nested blocks or placeholders:
+    an ``=1`` text "1 файл" or "১টি ফাইল" writes its fixed number there.
+    Digits of every script count ("1", "١", "۱", "১", "１"): a maximal run
+    is one number ("21" is never read as "1"), so a text that names another
+    number entirely is not counted. Shared by the check (the number-outside
+    guard in ``exact_spread``), the request plan (``hub.prompts.units``) and
+    the repair (``hub.repair.fixes``), so all three agree on when an ``=N``
+    text names its own number.
+
+    *standalone* (the repair, which puts the count in place of the run):
+    every run of value *n* must be a whole count on its own
+    (``_standalone``: no decimal, suffix, sign or unknown neighbor), or the
+    result is empty. Fix (owner-approved hardening): a suffixed "1" used to
+    be skipped and another "1" in the same text used, so the repair could
+    write "1st of {n}"; now any doubt refuses the whole text. The check
+    counts them all: any fixed digit there is suspect.
+    """
+    out: list[tuple[int, int]] = []
+    items = list(body.items)
+    for index, item in enumerate(items):
+        # Placeholders, "#" and nested blocks are not the text's own fixed words.
+        if not isinstance(item, Run):
+            continue
+        text = item.text
+        # A run edge that touches a placeholder or tag (not the body's own edge): see _standalone.
+        # The parser's edge whitespace spans are known plain space, so they do not count as one.
+        open_before = index > 0 and not _edge_space(items[index - 1])
+        open_after = index < len(items) - 1 and not _edge_space(items[index + 1])
+        for match in _DIGITS.finditer(text):
+            # A digit run with another value ("2 of 1" in a "=2" text) is a different number.
+            if int(match.group()) != n:
+                continue
+            # Fix (review): "1.5 MB" and "1st file" became "{n}.5 MB" and "{n}st file" in the repair.
+            if standalone and not _standalone(text, match.start(), match.end(), open_before, open_after):
+                return []
+            out.append((item.start + match.start(), item.start + match.end()))
+    return out
+
+
+def written_names(items: Sequence[Run | Span]) -> frozenset[str]:
+    """Names written as plain placeholders among *items* (ICU blocks are not placeholders, nor is their content).
+
+    Shared with the prompt builder (``hub.prompts.units``), so the check and the request agree on when a
+    block's count is written outside it.
+    """
+    names = set()
+    for item in items:
+        if isinstance(item, Span) and not isinstance(item, IcuBlock) and item.kind == "brace":
+            match = _BRACE_NAME.match(item.text)
+            if match:
+                names.add(match.group(1))
+    return frozenset(names)
+
+
+# The end of an icu.exact_form_shared detail when the count is written outside the block. The retry line
+# (prompts.builder.defect_lines) and the ladder's one retry (translate.ladder._redo_shared) read it, so only
+# this case is retried with "write only the words": in the other case the form must become its keyword.
+# In-process only: the finding and this test come from the same code, so a rewording changes both at once.
+# Stored park records never depend on this sentence; they carry the stable code
+# translate.parking.HOLD_NUMBER_OUTSIDE (older records: parking.LEGACY_OUTSIDE_FIX, a frozen copy).
+OUTSIDE_FIX = "the number is written outside it, so write only the words, with no number"
+
+
+def outside_case(found: Finding) -> bool:
+    """True for an ``icu.exact_form_shared`` finding about a block whose count is written outside it."""
+    return found.check_id == "icu.exact_form_shared" and found.detail.endswith(OUTSIDE_FIX)
+
+
+def exact_spread(parsed: Parsed, locale: str, path: tuple[str, ...] = (),
+                 written: frozenset[str] = frozenset()) -> list[Finding]:
+    """icu.exact_form_shared for every plural block of *parsed* at any depth (Flutter profiles only).
+
+    gen-l10n compiles ``=0``, ``=1`` and ``=2`` into the ``zero``, ``one`` and
+    ``two`` arguments, and Flutter shows each argument for its whole category
+    (``cldr_plurals.flutter_exact_spread``). So a Russian ``=1`` text without
+    ``one`` is shown for 21 and 31 as well, and a French one for 0. That is
+    wrong only when the text names a fixed number ("один файл", "1 fichier").
+    Never flagged, because they read right for each such count: a text that
+    writes ``{count}``, and a block whose count the message writes outside
+    it ("{count} {count, plural, =1{файл} ...}": the form is the word that
+    agrees with the number, and the language's category is exactly the set
+    of numbers that take it). *written* holds the names enclosing levels
+    write. A block that also holds the keyword twin is the overlap check's
+    (``icu.selector_overlap``), reported once there, not twice.
+
+    The number-outside exemption has one guard: an ``=N`` text that writes
+    its own fixed number in digits ("{n} {n, plural, =1{(1 файл)} ...}")
+    is flagged all the same, since Flutter shows that "1" for 21 and 31 too
+    (``own_number_at``). A fixed number written in words ("один") beside a
+    number written outside cannot be told from an agreeing word by any
+    language-free rule, so it stays exempt; the plural preview shows the
+    text for each count for a person to judge.
+    """
+    out: list[Finding] = []
+    written = written | written_names(parsed.items)
+    for item in parsed.items:
+        if not isinstance(item, IcuBlock):
+            continue
+        if item.icu_type == "plural":
+            # The message writes the number outside this block: its forms are mostly words around it.
+            outside = item.argument in written
+            selectors = tuple(b.selector for b in item.branches)
+            twinned = {first for pair in overlapping(selectors) for first in pair}
+            bodies = {b.selector: b.body for b in item.branches}
+            for selector, counts in cldr_plurals.flutter_exact_spread(locale, selectors).items():
+                # The overlap finding covers a block holding both halves; a text with the number is right.
+                if selector in twinned or shows_number(bodies[selector], item.argument):
+                    continue
+                # Number written outside: exempt, unless the "=N" text writes its own fixed digits (see above).
+                if outside and not own_number_at(bodies[selector], int(selector[1:])):
+                    continue
+                name = cldr_plurals.FLUTTER_TWINS[selector]
+                shown = ", ".join(str(n) for n in counts[:5])
+                # Fix (owner-approved hardening): the number-outside case said "write it as 'one' with the
+                # number", while the request asks for that "=N" with no number (prompts.units); both now
+                # say the same: the number is already written outside, so the form keeps only its words.
+                fix = OUTSIDE_FIX if outside else f"write it as {name!r} with the number instead"
+                out.append(finding("icu.exact_form_shared",
+                                   f"{item.argument}: in {locale} the {selector!r} text is also shown for {shown}; "
+                                   f"{fix}",
+                                   span_kind="icu", branch=(*path, f"{item.argument}:{selector}")))
+        for branch in item.branches:
+            out += exact_spread(branch.body, locale, (*path, f"{item.argument}:{branch.selector}"), written)
+    return out
+
+
+def _branches_by_path(parsed: Parsed, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], IcuBranch]:
+    """Every plural branch of *parsed* at any depth, by the same path ``exact_spread`` puts on its findings."""
+    out: dict[tuple[str, ...], object] = {}
+    for item in parsed.items:
+        if not isinstance(item, IcuBlock):
+            continue
+        for branch in item.branches:
+            here = (*path, f"{item.argument}:{branch.selector}")
+            out[here] = branch
+            out.update(_branches_by_path(branch.body, here))
+    return out
+
+
+def without_fixed_number(value: str | None, locale: str, profile: str) -> str | None:
+    """*value* with the fixed digits taken out of each ``=N`` text flagged in the number-outside case, or None.
+
+    Feature (owner-approved): a held text's rejected answer is offered on
+    Audit > Problems as the start of a hand edit (Write by Hand), so the user
+    only corrects the words. Only what the check itself flags is changed:
+    each ``icu.exact_form_shared`` finding in the number-outside case
+    (``outside_case``) names its branch, and every digit run of that ``=N``
+    there (``own_number_at``, the same reading the check uses) is removed
+    with one space next to it, so "(1 файл)" becomes "(файл)". Nothing else
+    is touched; the result is a draft for a person, never written by itself.
+
+    None when there is no answer, it does not parse, or nothing is flagged
+    that way (the screen then offers the plain Edit).
+    """
+    # Only Flutter profiles have the check; an empty answer has nothing to start from.
+    if not value or profile not in FLUTTER_PROFILES:
+        return None
+    try:
+        parsed = parse(value, profile)
+    except SpanParseError:
+        # An answer that does not parse cannot be placed safely: no draft.
+        return None
+    branches = _branches_by_path(parsed)
+    cuts: set[tuple[int, int]] = set()
+    for found in exact_spread(parsed, locale):
+        branch = branches.get(tuple(found.branch or ()))
+        # Only the number-outside case: in the other case the form must become its keyword, not lose a digit.
+        if branch is None or not outside_case(found):
+            continue
+        cuts.update(own_number_at(branch.body, int(branch.selector[1:])))
+    # Nothing flagged in that case: no draft, so the screen shows the plain Edit.
+    if not cuts:
+        return None
+    out = value
+    # From the end, so earlier offsets stay valid while later text is removed.
+    for start, end in sorted(cuts, reverse=True):
+        # One space beside the number goes with it ("1 файл" -> "файл"), the following one first.
+        if end < len(out) and out[end] == " ":
+            end += 1
+        elif start > 0 and out[start - 1] == " ":
+            start -= 1
+        out = out[:start] + out[end:]
     return out
 
 

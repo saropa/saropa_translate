@@ -93,3 +93,24 @@
    layout is set here: square corners and one shared edge between neighbors. */
 .translate-segment { border-radius: 0; }
 .translate-segment + .translate-segment { border-left: 0; }
+
+/*
+ * WS27: the notes of the regional versions (each with its fix beside it) and the Regional differences
+ * card. The two columns stack below 380 px; struck and underlined words carry the change, so color is
+ * never the only signal. VS Code theme tokens only.
+ */
+.translate-varieties { display: grid; gap: 8px; }
+.translate-variety .set-label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.translate-variety-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.translate-diff-head,
+.translate-diff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.translate-diff-head { font-weight: 600; }
+.translate-diff-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.translate-diff-row { overflow-wrap: anywhere; }
+.translate-diff-english { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; font-size: 0.9em; }
+.translate-diff del { text-decoration: line-through; background: var(--screen-diff-removed-bg); }
+.translate-diff ins { text-decoration: underline; background: var(--screen-diff-added-bg); }
+@media (max-width: 380px) {
+  .translate-diff-head,
+  .translate-diff-cols { grid-template-columns: 1fr; }
+}

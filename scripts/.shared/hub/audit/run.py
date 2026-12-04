@@ -43,6 +43,7 @@ from hub import adapters
 from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
+from hub.variants import varieties
 
 from . import c5
 
@@ -219,10 +220,13 @@ def _orphan_keys(keys: _KeySets, config_findings: list[dict]) -> None:
 def _count_entries(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
                    entries: list[base.Entry], row: _LocaleTotals, findings: list[dict]) -> None:
     """Missing, English-fallback, identical-allowed and finding counts for one locale file."""
+    # WS27 (Design 11): an "only differences" region file leaves texts to its base on purpose.
+    covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
     for entry in entries:
-        # No value: missing, which is a count, not a finding.
+        # No value: missing, which is a count, not a finding; unless the base covers it (WS27).
         if entry.value is None:
-            row.missing += 1
+            if not covered_by_base:
+                row.missing += 1
             continue
         if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
             row.identical_allowed += 1

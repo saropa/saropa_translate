@@ -388,7 +388,7 @@ describe("Problems screen strings", () => {
     assert.deepEqual(missing, []);
     // Keys built from a prefix: every value the state can carry has its entry.
     for (const kind of ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed", "script_wrong", "missing", "unused",
-      "maybe_used"]) {
+      "maybe_used", "plural_held"]) {
       assert.ok(catalog[`problems.kind.${kind}`] && catalog[`problems.meaning.${kind}`], kind);
     }
     // The count of a maybe-used summary row and every reason the unused scan can give.
@@ -399,7 +399,7 @@ describe("Problems screen strings", () => {
     for (const sev of ["broken", "warning", "missing", "unused"]) {
       assert.ok(catalog[`problems.severity.${sev}`] && catalog[`problems.head.${sev}.other`], sev);
     }
-    for (const action of ["fix", "edit", "fine", "removeUnused"]) {
+    for (const action of ["fix", "edit", "handEdit", "fine", "removeUnused", "retry"]) {
       assert.ok(catalog[`problems.button.${action}`], action);
     }
   });
@@ -627,13 +627,111 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
 describe("Problems screen: doubled plural forms", () => {
   it("draws the files with one button, which only asks; a project never written gets the hand fix instead", () => {
     const scr = screen();
-    const state = { ...model(), plurals: { texts: 3, readOnly: false, files: [{ file: "lib/l10n/app_bn.arb", texts: 3 }] } };
+    const state = { ...model(), plurals: { texts: 3, left: 0, readOnly: false, files: [{ file: "lib/l10n/app_bn.arb", locale: "bn", texts: 3,
+      more: 2, changes: [{ key: "kAvatars", before: "{n, plural, =1{x} one{{n} y} other{z}}", after: "{n, plural, one{{n} y} other{z}}" }] }] } };
     scr.show(state);
-    assert.match(scr.panel().textContent, /lib\/l10n\/app_bn\.arb: 3 texts/);
+    const text = scr.panel().textContent;
+    assert.match(text, /lib\/l10n\/app_bn\.arb/);
+    // Each change before and after, in a section that starts closed, and the count of the rest of the file.
+    assert.match(text, /kAvatars/);
+    assert.match(text, /=1\{x\} one/);
+    assert.match(text, /\{n, plural, one\{\{n\} y\} other\{z\}\}/);
+    assert.match(text, /2 more texts in this file are not listed here/);
+    const fold = scr.panel().querySelectorAll(".pr-plurals-file")[0] as unknown as { hasAttribute(name: string): boolean } | undefined;
+    assert.ok(fold && !fold.hasAttribute("open"), "the changes start collapsed");
     buttons(scr.panel(), "Fix 3 Plural Texts")[0].click();
     assert.equal(scr.ops().at(-1)!.op, "fixPlurals");
     scr.show({ ...state, plurals: { ...state.plurals, readOnly: true } });
     assert.equal(buttons(scr.panel(), "Fix 3 Plural Texts").length, 0);
-    assert.match(scr.panel().textContent, /delete the zero, one or two form by hand/);
+    assert.match(scr.panel().textContent, /Make the changes shown above by hand/);
+  });
+
+  it("says what to do with texts no button can fix, as plain information without a button", () => {
+    const scr = screen();
+    scr.show({ ...model(), plurals: { texts: 0, left: 2, readOnly: false, files: [] } });
+    assert.match(scr.panel().textContent, /2 texts with two forms in one slot have no safe automatic fix/);
+    assert.equal(buttons(scr.panel(), "Fix 0 Plural Texts").length, 0);
+    assert.equal(scr.panel().querySelectorAll(".kit-framed").filter((n) => n.classList.contains("pr-plurals")).length, 0, "no attention border without a button that clears it");
+  });
+
+  it("a file from an older tool, with no changes listed, is one line with its count, not an empty section", () => {
+    // Fix (review): it drew a section with nothing in it and "1 more text ... not listed".
+    const scr = screen();
+    scr.show({ ...model(), plurals: { texts: 1, left: 0, readOnly: false,
+      files: [{ file: "lib/l10n/app_fr.arb", locale: "fr", texts: 1, more: 0, changes: [] }] } });
+    assert.match(scr.panel().textContent, /lib\/l10n\/app_fr\.arb: 1 text/);
+    assert.equal(scr.panel().querySelectorAll(".pr-plurals-file").length, 0);
+    assert.doesNotMatch(scr.panel().textContent, /not listed/);
+  });
+});
+
+describe("Problems screen: texts not sent again (owner-approved feature)", () => {
+  /** The view model with one held text from the run plan; *translation* is whether model runs are allowed. */
+  function heldModel(translation = true, draft: string | null = null): ProblemsState {
+    const flutter = passed("flutter", { project: "my_app", languages: [], planError: null, regional: null, regionalError: null,
+      flutter: true, manifest: null, manifestError: null, held: [{ resource: "lib/l10n/app_ru.arb", key: "filesCount", locale: "ru",
+        model: "qwen3.5:9b", english: "{n} {n, plural, =1{file} other{files}}", file: "lib/l10n/app_ru.arb", line: 12,
+        why: "plural_number_outside", draft }] });
+    return model({ checks: { flutter }, translation });
+  }
+
+  it("each held row shows its file and line, why with the model's name, Edit and Translate Again", () => {
+    const scr = screen();
+    const state = heldModel();
+    const held = state.rows.find((r) => r.kind === "plural_held")!;
+    scr.show(state);
+    openGroups(scr.panel());
+    const found = row(scr.panel(), held.id);
+    assert.match(found.textContent, /lib\/l10n\/app_ru\.arb:12/);
+    assert.match(found.textContent, /Qwen 3\.5 9B put a fixed number into a plural form/);
+    assert.equal(buttons(found, "Edit").length, 1);
+    assert.equal(buttons(found, "Open File").length, 1);
+    buttons(found, "Translate Again")[0].click();
+    // The click only asks the extension, which shows the inline confirmation; nothing runs from the screen.
+    assert.deepEqual(scr.ops().pop(), { type: "op", tab: "problems", op: "retry", args: { id: held.id } });
+  });
+
+  it("7.11: the group says how to clear it with the buttons its rows really have", () => {
+    const scr = screen();
+    scr.show(heldModel());
+    assert.match(scr.panel().textContent, /Write each one with Edit, or use Translate Again to try once more\./);
+    const off = screen();
+    const state = heldModel(false);
+    off.show(state);
+    openGroups(off.panel());
+    assert.doesNotMatch(off.panel().textContent, /Translate Again/);
+    assert.match(off.panel().textContent, /Write each one with Edit\./);
+  });
+
+  it("Write by Hand opens Edit's field with the draft and its one-line note; only Save Text sends it", () => {
+    const draft = "{n} {n, plural, =1{(файл)} other{(файлов)}}";
+    const scr = screen();
+    const state = heldModel(true, draft);
+    const held = state.rows.find((r) => r.kind === "plural_held")!;
+    scr.show(state);
+    openGroups(scr.panel());
+    const found = row(scr.panel(), held.id);
+    const before = scr.ops().length;
+    buttons(found, "Write by Hand")[0].click();
+    // Opening the field sends nothing: no write, no confirm.
+    assert.equal(scr.ops().length, before);
+    const opened = row(scr.panel(), held.id);
+    const input = opened.querySelectorAll(".pr-edit-input")[0];
+    assert.equal((input as unknown as { value: string }).value, draft);
+    assert.match(opened.textContent, /Starts from the model's answer with the fixed number taken out\./);
+    buttons(opened, "Save Text")[0].click();
+    assert.deepEqual(scr.ops().pop(), { type: "op", tab: "problems", op: "edit", args: { id: held.id, value: draft } });
+  });
+
+  it("without a kept answer there is no Write by Hand, and Edit opens with no note", () => {
+    const scr = screen();
+    const state = heldModel();
+    const held = state.rows.find((r) => r.kind === "plural_held")!;
+    scr.show(state);
+    openGroups(scr.panel());
+    const found = row(scr.panel(), held.id);
+    assert.equal(buttons(found, "Write by Hand").length, 0);
+    buttons(found, "Edit")[0].click();
+    assert.doesNotMatch(row(scr.panel(), held.id).textContent, /Starts from the model's answer/);
   });
 });

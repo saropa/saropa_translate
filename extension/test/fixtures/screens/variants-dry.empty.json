@@ -10,5 +10,14 @@
   "changes_truncated": false,
   "would_create": [],
   "stale": [],
-  "errors": []
+  "errors": [],
+  "varieties": {
+    "locales": [],
+    "script_locales": [],
+    "resources": [],
+    "languages": {},
+    "rules_changed": [],
+    "would_create": [],
+    "errors": []
+  }
 }

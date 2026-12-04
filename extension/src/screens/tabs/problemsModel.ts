@@ -14,8 +14,10 @@ import { CauseCard } from "../../causes";
 import * as crypto from "crypto";
 
 import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
+import { HeldText } from "../../checks/kinds/flutter";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
+import { modelLabel } from "./reviewModel";
 
 /** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
 export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
@@ -28,7 +30,14 @@ export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "rem
   /** Allow This Difference (settings UI plan 4.5): a parity exception (D4) or a text allowed to match English (D5). */
   | "allowDiff"
   /** Add to Glossary (settings UI plan 4.5, ruling O-S2): one fixed translation in the project's glossary. */
-  | "glossary";
+  | "glossary"
+  /** Translate Again: a held text sent once more on purpose (`run --key`; a model run, inline confirm). */
+  | "retry"
+  /**
+   * Write by Hand: the row's Edit field opened with the model's held answer, its fixed number taken out (held rows
+   * with a kept answer only). It saves through Edit's own Save and inline confirm, never by itself.
+   */
+  | "handEdit";
 
 /** The severities in their fixed order, worst first (contract: groups and rows follow it). */
 export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "missing", "unused"];
@@ -37,8 +46,14 @@ export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "m
  * A row's kind: the check's kinds, plus "not_in_catalog" for a text Saropa Lints found written in code
  * instead of a catalog (WS26, read from its lints.json envelope; not a project-check.v1 kind).
  */
-export type RowKind = ProblemKind | "not_in_catalog" | "maybe_used";
+export type RowKind = ProblemKind | "not_in_catalog" | "maybe_used" | "plural_held";
 export const NOT_IN_CATALOG = "not_in_catalog";
+/**
+ * A text the translation run holds back (run-dry.v1 `held`, read by the "flutter" check): the same request already
+ * wrote a fixed number into a plural form shown for other numbers too, so it is not sent again. A warning whose fix
+ * is in its row: Edit (write it by hand) or Translate Again (try once more on purpose). Not a project-check.v1 kind.
+ */
+export const HELD = "plural_held";
 /**
  * A text the unused scan could not call unused (project-check.v1 `unused` entry with `dynamic` true): code may
  * still read it. Its own group after "unused", never counted as unused and never offered for removal, so a
@@ -54,7 +69,7 @@ export const ENGLISH_ONLY_DETAIL = "english_only";
 
 /** The kinds in their fixed order (project-check.v1 "Kinds"), then the uncertain and Lints kinds. */
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG];
+  "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG, HELD];
 
 /** Kinds whose rows may be a word or text that should stay English (WOW 7). */
 const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
@@ -129,6 +144,10 @@ export interface RowView {
    */
   count?: number;
   examples?: string[];
+  /** Held rows only: the model whose answer is held, by name and size ("Qwen 3.5 9B"), never its tag. */
+  model?: string;
+  /** Held rows only: the start of Write by Hand (the held answer without its fixed number), when one was kept. */
+  draft?: string;
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
   /**
@@ -176,6 +195,18 @@ export interface QaStateView {
   closable: number;
 }
 
+/**
+ * The doubled plural form card. `files[].changes` are the texts the button would change, before and after
+ * (the tool lists at most a few hundred; `more` counts the rest of a file's); empty from an older tool.
+ * `left`: texts with a doubled form the fix leaves for a hand edit (they stay in the problem list).
+ */
+export interface PluralsView {
+  texts: number;
+  files: { file: string; locale: string; texts: number; changes: { key: string; before: string; after: string }[]; more: number }[];
+  left: number;
+  readOnly: boolean;
+}
+
 /** The whole view model of the tab (sent as plain JSON; the host adds `confirm`). */
 export interface ProblemsState {
   status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
@@ -203,9 +234,10 @@ export interface ProblemsState {
   canHideKnown: boolean;
   /**
    * The card for Flutter plural forms that replace each other: how many texts in which language files the
-   * fix changes. `readOnly`: the tool never writes this project, so the card offers no button. null: none.
+   * fix changes, each change before and after, and how many it leaves for a hand edit. `readOnly`: the
+   * tool never writes this project, so the card offers no button. null: none.
    */
-  plurals?: { texts: number; files: { file: string; texts: number }[]; readOnly: boolean } | null;
+  plurals?: PluralsView | null;
   /** Rows with a write under way (spinner) and rows whose write was refused (red, with the reason). */
   busy: string[];
   errors: Record<string, string>;
@@ -333,17 +365,20 @@ export function allowKindOf(p: Pick<Problem, "kind" | "severity" | "checks">): A
   return null;
 }
 
-/** The validator check whose fix is a hand edit at one place in the language file. */
-const OVERLAP_CHECK = "icu.selector_overlap";
+/**
+ * The validator checks whose fix is a hand edit at one place in the language file: a Flutter plural with
+ * two forms in one slot, and an "=N" form Flutter also shows for other numbers of the language.
+ */
+const HAND_EDIT_CHECKS: readonly string[] = ["icu.selector_overlap", "icu.exact_form_shared"];
 
 /**
- * The places a row can open: for a Flutter plural overlap first the language file at the key's line
+ * The places a row can open: for a Flutter plural hand edit first the language file at the key's line
  * (the thing to edit), then the code that reads the text.
  */
 function placesOf(p: Problem): { file: string; line: number }[] {
   const code = p.where || [];
   // An older check has no line; then only the code places are known.
-  const own = (p.checks || []).includes(OVERLAP_CHECK) && p.file && p.line ? [{ file: p.file, line: p.line }] : [];
+  const own = (p.checks || []).some((c) => HAND_EDIT_CHECKS.includes(c)) && p.file && p.line ? [{ file: p.file, line: p.line }] : [];
   return [...own, ...code].slice(0, MAX_WHERE);
 }
 
@@ -505,14 +540,71 @@ export function maybeSummaries(check: ProjectCheck, ref: (file: string, line?: n
   });
 }
 
+/** The row id of a held text: stable while its file, ID and language stay (a hash, so no path reaches the screen). */
+export function heldId(resource: string, key: string, locale: string): string {
+  return "h-" + crypto.createHash("sha256").update(`${resource}\u001f${key}\u001f${locale}`, "utf8").digest("hex").slice(0, 16);
+}
+
+/**
+ * The rows of the texts the translation run holds back (run-dry.v1 `held`). Each names its language file and line
+ * (when the file holds the text), the model whose answer is held (`model`, by name) and why (`detail`, the stable
+ * hold code the screen words). Edit is always offered (the fix by hand); Write by Hand only when the tool kept the
+ * held answer (`draft`), so it never opens an empty shortcut; Translate Again only when model runs are allowed
+ * (`translation`), since it runs a model.
+ */
+export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translation: boolean): RowView[] {
+  return held.map((h) => {
+    // The fixes in button order: Edit, then Write by Hand when there is a draft, then Translate Again when allowed.
+    const actions: RowAction[] = ["edit"];
+    if (h.draft) {
+      actions.push("handEdit");
+    }
+    if (translation) {
+      actions.push("retry");
+    }
+    return {
+      id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
+      key: h.key, locale: h.locale, resource: h.resource, english: h.english, value: null, detail: h.why, known: false,
+      where: [], file: translationPlace({ file: h.file, resource: h.resource, line: h.line } as Problem, ref),
+      repair: null, dynamic: false, words: [], allow: null,
+      actions, issue: null,
+      model: h.model ? modelLabel(h.model) : undefined,
+      // Absent rather than null, so rows without a draft read exactly as before.
+      ...(h.draft ? { draft: h.draft } : {}),
+    };
+  });
+}
+
+/**
+ * Keys of `run --key` are patterns (fnmatch), so a text ID with `*`, `?` or `[` would match others too. Each such
+ * character is put in brackets, so Translate Again sends exactly the one text it names.
+ */
+export function exactKeyPattern(key: string): string {
+  return key.replace(/[*?[]/g, (c) => `[${c}]`);
+}
+
+/**
+ * `run <project> --locale TAG --resource=FILE --key=PATTERN`: one held text sent once more on purpose. A run for named
+ * keys does not apply the hold (hub runner.plan_run), which is the tool's own way to try a held text again. The file
+ * is named too, so the same ID in another language file of the project is not sent with it. "=" keeps a value that
+ * starts with "-" a value.
+ */
+export function retryArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">): string[] {
+  return ["run", project, "--locale", row.locale, `--resource=${row.resource}`, `--key=${exactKeyPattern(row.key)}`];
+}
+
 /** The group headers, in the check's order, with the unused group last when it has rows. */
-export function buildGroups(check: ProjectCheck): GroupView[] {
+export function buildGroups(check: ProjectCheck, held = 0): GroupView[] {
   const groups: GroupView[] = (check.groups || []).filter((g) => g.severity !== "unused")
     .map((g) => ({ id: groupId(g.severity, g.kind), severity: g.severity, kind: g.kind, count: g.count }));
   const lints = (check.not_in_catalog || []).length;
   if (lints) {
     // After the check's own warnings, before unused: still a text to fix, but found by another tool.
     groups.push({ id: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, count: lints });
+  }
+  // Texts the run holds back: a warning each, with its fix in the row, after the other warnings.
+  if (held > 0) {
+    groups.push({ id: groupId("warning", HELD), severity: "warning", kind: HELD, count: held });
   }
   const list = check.unused || [];
   // Fix: uncertain texts were counted in the unused group; they are not unused, so they have their own group.

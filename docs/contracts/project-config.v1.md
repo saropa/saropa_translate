@@ -35,7 +35,8 @@ is the sentence that says how to add one (`change --op add-resource`). Shown onl
 never changed by `show`.
 
 `config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern], language_names, register,
-register_all, english_variants, parity_exceptions, identical_allowed, glossary, varieties}`. The fields
+register_all, english_variants, parity_exceptions, identical_allowed, glossary, varieties, variety_settings,
+variety_fallback}`. The fields
 after `english_only` were added for the settings UI plan step 8 (additive):
 
 | Field | Meaning |
@@ -46,7 +47,9 @@ after `english_only` were added for the settings UI plan step 8 (additive):
 | `english_variants` | `{enabled, keep_us_keys: [pattern], protected_phrases: [text]}` with defaults filled in |
 | `parity_exceptions`, `identical_allowed` | the key patterns of each list, each once |
 | `glossary` | `[{term, translations: {tag: text}, note}]` |
-| `varieties` | `{tag: [name]}` for each listed language whose bare tag does not say which variety (pt, zh, es, fr) |
+| `varieties` | `{tag: [name]}` for each listed language whose bare tag does not say which variety (pt, zh, es, fr); the names come from `hub/variants/varieties.json` `offered_names` |
+| `variety_settings` | WS27 (additive). Per language with regional varieties that the settings list (`pt`, `es`, `fr`, `zh`; never `en`): `{base, explicit, default, choices: [tag], varieties: [tag], listed: [tag], bare_listed, active, adapt, enabled, keep_base_keys, protected_phrases, written_in: {configured, value, result, source, name, evidence: {tag: count}}}`. `base` is the base in force (the default when not `explicit`); `choices` the allowed bases (same script as the bare tag); `active` true only with an explicit base and `enabled`; `written_in.result` is `match`, `other:<tag>`, `mixed` or `none` (detection reads the bare files, only when the bare tag is listed), `value` the variety unstamped bare texts count as (null: the user must say). Task 12 adds `name`: null, or the old variety name on the bare tag `{tag, text, kind, convert}` with `kind` `single`, `joined` or `custom` and `convert` (null for custom) `{base, written_in, add_locales}`, what `change --op convert-language-name` writes (Design 10) |
+| `variety_fallback` | WS27 (additive). Per resource `{resource, value, default}`: `value` `full`, `base` or null (unset), `default` the format's default (`full` for every format today) |
 
 When nothing is found and nothing is saved, all lists are empty.
 

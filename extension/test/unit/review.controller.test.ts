@@ -365,6 +365,31 @@ describe("review tab: other actions", () => {
     assert.equal(r.runs[0].writesProject, true);
   });
 
+  // WS27 Design 5: an outdated text is kept as it is by the owner's set of the same text, revalidated.
+  it("Keep As Is saves the row's own text with set --keep-as-is; a row without a text runs nothing", async () => {
+    const r = rig();
+    const row = r.view().rows.find((x) => x.chips.includes("english_changed") && x.value !== null)!;
+    assert.ok(row, "the fixture has an English changed row with a text");
+    await controller.handle("keepAsIs", { chip: "english_changed", ids: [row.id] }, r.ctx);
+    const args = r.runs[0].args;
+    assert.deepEqual(args.slice(0, 1), ["set"]);
+    assert.ok(args.includes("--keep-as-is"));
+    assert.deepEqual(args.slice(-4), ["my_app", row.key, row.locale, row.value]);
+    assert.equal(r.runs[0].writesProject, true);
+    await controller.handle("keepAsIs", { chip: "english_changed", ids: ["no-such-row"] }, r.ctx);
+    assert.equal(r.runs.length, 1);
+  });
+
+  it("another tab can land on a group: a known chip is kept with a growing sequence, anything else is dropped", () => {
+    const r = rig();
+    controller.focus!({ chip: "english_changed" }, r.ctx);
+    assert.deepEqual(r.view().focusChip, { chip: "english_changed", seq: 1 });
+    controller.focus!({ chip: "nonsense" }, r.ctx);
+    assert.deepEqual(r.view().focusChip, { chip: "english_changed", seq: 1 });
+    controller.focus!({ chip: "english_changed" }, r.ctx);
+    assert.equal(r.view().focusChip!.seq, 2);
+  });
+
   // Fix: Edit and Import Corrections sent the folder path, which the tool now refuses for any write, and
   // a project whose changes are not allowed yet was written anyway. Neither runs then; the tab says why.
   it("Edit and Import Corrections stop with the approval notice when changes are not allowed", async () => {

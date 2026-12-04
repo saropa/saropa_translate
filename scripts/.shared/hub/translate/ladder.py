@@ -59,6 +59,7 @@ from hub.prompts import encode as enc
 from hub.prompts import modes as md
 from hub.spans import IcuBlock, Parsed
 from hub.validate import HARD, Finding, ValidateContext, finding, validate
+from hub.validate.icu import outside_case
 
 DEFAULT_RETRY_TEMPERATURE = 0.3
 DEFAULT_SPLIT_CHARS = 200
@@ -149,6 +150,8 @@ class LadderEngine:
                                         REASON_FORMAT if outcome.problems and not outcome.findings else REASON_FINDINGS,
                                         started, 5)
                 answers[unit.path] = outcome.text
+            # Inside the try: the retry is a model call and may be transient too.
+            self._redo_shared(req, level, answers, modes, ctx, tally)
         except Transient as exc:
             # Plan 3.9: not an attempt; the caller retries the string later.
             return self._result(None, [], tally, TRANSIENT, exc.reason, started, tally.step)
@@ -158,6 +161,38 @@ class LadderEngine:
             return self._result(None, last.findings if last else [], tally, PARKED, REASON_STALLED, started, 5)
         return self._whole(req, level, answers, ctx, tally, started)
 
+    def _redo_shared(self, req: TranslateRequest, level, answers: dict[tuple[str, ...], str],
+                     modes: md.ModeConfig, ctx: ValidateContext, tally: _Tally) -> None:
+        """Ask each branch the whole-string check flags as ``icu.exact_form_shared`` once more, naming the defect.
+
+        Fix (owner-approved hardening): that check sees the whole block, so
+        no unit check could flag it and the string parked on the first
+        answer, then was asked again the same way on every run. Each
+        flagged branch now gets one retry with the defect line (step 2
+        wording, raised temperature); a passing answer replaces the old
+        one in *answers*. Bounded: one call per flagged branch, and only
+        when every hard finding is this check, in its number-outside case
+        (``icu.outside_case``), on a branch of this request (any other
+        failure parks as before). ``_whole`` re-checks the result.
+        """
+        findings = validate(req.english, units.assemble(level, answers), ctx)
+        hard = [f for f in findings if f.severity == HARD]
+        flagged = {f.branch for f in hard if f.branch in answers}
+        # Anything else failing would park the string anyway: a retry here could not save it. Fix (review):
+        # only the number-outside case, whose text a retry can correct; in the other case the form itself
+        # must become its keyword, which the request already plans (prompts.units._selectors).
+        if not hard or any(not outside_case(f) or f.branch not in answers for f in hard):
+            return
+        by_path = {u.path: u for u in level.units()}
+        for path in sorted(flagged):
+            unit = by_path[path]
+            tally.step = max(tally.step, 2)
+            defects = builder.defect_lines(enc.encode(unit.items, modes), None, [f for f in hard if f.branch == path])
+            again = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True)
+            # A retry that fails its own unit check keeps the first answer; _whole then parks the string.
+            if again.passed:
+                answers[path] = again.text
+
     def _whole(self, req: TranslateRequest, level, answers, ctx: ValidateContext, tally: _Tally,
                started: float) -> TranslateResult:
         """Assemble the units' answers and check the whole string (C2, English copy)."""
@@ -166,7 +201,9 @@ class LadderEngine:
         hard = [f for f in findings if f.severity == HARD]
         # The whole string must pass too: a branch can pass alone and the block still lack a category.
         if hard:
-            return self._result(None, findings, tally, PARKED, REASON_FINDINGS, started, 5)
+            # The rejected answer goes with the park (meta "answer"), so a held text can offer it as a starting
+            # point for a hand edit (Audit > Problems, Write by Hand); it is never written as a translation.
+            return self._result(None, findings, tally, PARKED, REASON_FINDINGS, started, 5, answer=value)
         if _english_copy(req.english, value) and not req.identical_ok:
             return self._result(None, findings, tally, PARKED, builder.ENGLISH_COPY, started, 5)
         return self._result(value, findings, tally, OK, None, started, tally.step)
@@ -390,8 +427,14 @@ class LadderEngine:
             options["temperature"] = max(float(options.get("temperature", 0.0)), self.retry_temperature)
         return options
 
-    def _result(self, value, findings, tally: _Tally, status, reason, started, step) -> TranslateResult:
-        """The C7 result with timings and provenance details."""
+    def _result(self, value, findings, tally: _Tally, status, reason, started, step,
+                answer: str | None = None) -> TranslateResult:
+        """The C7 result with timings and provenance details.
+
+        *answer* is the whole assembled answer of a string parked on its
+        findings (meta ``answer``); the park keeps it only for a held text
+        (``parking.ParkingLot.park``).
+        """
         timings = {"total_ms": int((time.perf_counter() - started) * 1000), "model_ms": tally.model_ms,
                    "prompt_tokens": tally.prompt_tokens, "output_tokens": tally.output_tokens,
                    "calls": tally.calls}
@@ -399,6 +442,9 @@ class LadderEngine:
         digest = self._digest()
         if digest:
             meta["model_digest"] = digest
+        # Only a park on findings carries the answer; every other result's meta stays as before.
+        if answer is not None:
+            meta["answer"] = answer
         return TranslateResult(value, list(findings), tally.attempts, status, reason, timings, step, meta)
 
     def _digest(self) -> str | None:

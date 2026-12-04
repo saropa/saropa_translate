@@ -152,25 +152,42 @@ class LostTests(unittest.TestCase):
 
 
 class PluralTests(unittest.TestCase):
-    """add_plural_form: a copy of "other", always marked for review."""
+    """add_plural_form: only a text that is right by construction, always marked for review."""
 
-    def test_missing_one_copied_from_other(self):
-        """German needs "one": it is added before "other" as a copy of it."""
+    def test_missing_one_copied_from_a_wordless_other(self):
+        """German needs "one": a wordless "other" ("#") is the same for every count, so it is copied."""
         english = "{count, plural, one{# item selected} other{# items selected}}"
-        value = "{count, plural, other{# Elemente ausgewählt}}"
+        value = "{count, plural, other{#}}"
         fix = fixes.plural_fix(english, value, ctx())
-        self.assertEqual(fix.after, "{count, plural, one{# Elemente ausgewählt} other{# Elemente ausgewählt}}")
+        self.assertEqual(fix.after, "{count, plural, one{#} other{#}}")
         self.assertEqual((fix.kind, fix.needs_review), (fixes.PLURAL_FORM, True))
-        self.assertEqual(utf16_range(fix.after, fix.after_marks[0]), [16, 43])
+        self.assertEqual(utf16_range(fix.after, fix.after_marks[0]), [16, 23])
         self.assertTrue(clean(english, fix.after, ctx()))
 
+    def test_a_worded_other_is_never_copied(self):
+        """Owner-approved hardening: "1 Elemente ausgewählt" is wrong German; the text is left for a person."""
+        english = "{count, plural, one{# item selected} other{# items selected}}"
+        for value, locale in (("{count, plural, other{# Elemente ausgewählt}}", "de"),
+                              ("{n, plural, other{# файлов}}", "ru"),
+                              # Words in a nested block count too: they are shown for the same numbers.
+                              ("{count, plural, other{{g, select, male{#} other{# Elemente}}}}", "de")):
+            with self.subTest(locale=locale, value=value), self.assertRaises(fixes.NoFix) as caught:
+                fixes.plural_fix(english, value, ctx(locale))
+            self.assertEqual(caught.exception.reason_key, fixes.PLURAL_NEEDS_WORDS)
+
     def test_several_forms_in_cldr_order(self):
-        """Russian needs one, few and many: added in that order."""
+        """Russian needs one, few and many: added in that order, from a wordless "other"."""
         english = "{n, plural, one{# file} other{# files}}"
-        value = "{n, plural, other{# файлов}}"
+        value = "{n, plural, other{#}}"
         fix = fixes.plural_fix(english, value, ctx("ru"))
-        self.assertEqual(fix.after, "{n, plural, one{# файлов} few{# файлов} many{# файлов} other{# файлов}}")
+        self.assertEqual(fix.after, "{n, plural, one{#} few{#} many{#} other{#}}")
         self.assertTrue(clean(english, fix.after, ctx("ru")))
+
+    def test_a_block_without_other_has_no_fix(self):
+        """Nothing to copy: a plain no-safe-fix skip, not an error out of the repair."""
+        with self.assertRaises(fixes.NoFix) as caught:
+            fixes.plural_fix("{n, plural, one{# a} other{# b}}", "{n, plural, few{#}}", ctx("ru"))
+        self.assertEqual(caught.exception.reason_key, fixes.NO_SAFE_FIX)
 
     def test_nothing_missing(self):
         """Every needed form present: no plural repair."""

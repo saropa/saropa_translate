@@ -595,17 +595,21 @@ def _judge(project, res, sid, entry, value, known_bad, copy_of_base: str | None 
 
 
 def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
-                      value: str) -> tuple[list[str], list[Finding]]:
+                      value: str, *, copy_of_base: str | None = None) -> tuple[list[str], list[Finding]]:
     """``(blocking ids, hard findings)`` of *value* for *key*, judged as ``commit_value`` would. Read only.
 
     For an "It's fine" on a read-only project: the acceptance is stored in
     the tool's data folder without a write, and must still name a finding
     the value really has (an id it lacks would silently accept a future defect).
+    WS27 task 13: the variety preview asks it for each planned text, so a
+    row says which check would refuse it; *copy_of_base* is the base text of
+    a full-file base copy, judged with the same exemption the write gets.
     """
     adapter, sources, res = _resolve(project, resource)
     entry, _source = _entry(project, adapter, resource, sources, key)
     sid = StringId(resource.path, key, locale)
-    _findings, hard, blocking_ids = _judge(project, res, sid, entry, value, KnownBadStore.for_project(project.root))
+    _findings, hard, blocking_ids = _judge(project, res, sid, entry, value, KnownBadStore.for_project(project.root),
+                                           copy_of_base)
     return blocking_ids, hard
 
 

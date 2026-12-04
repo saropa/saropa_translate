@@ -49,9 +49,13 @@ _LANGUAGE_LITERAL = re.compile(r"^[a-z]{2}(?:-[A-Z]{2}|-[A-Z][a-z]{3}(?:-[A-Z]{2
 _ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
             ("configcheck/files.py", ("sh", "ps")),
             ("configcheck/rules_locales.py", ("tw", "hk", "mo")),
-            # projconf VARIETIES (settings UI plan step 8): which listed languages have several
-            # varieties to name; a rule about a language once chosen, never a list of offered targets.
-            ("cli/projconf.py", ("pt", "zh", "es", "fr")),
+            # WS27 rule tables: which rule file a language uses, which script rows name a Chinese
+            # variety, and the two script families detection counts. Rules about a language once
+            # chosen, never lists of offered targets. (projconf's old VARIETIES literal moved into
+            # varieties.json in task 12, so its entry is gone.)
+            ("variants/rules.py", ("pt", "es", "fr", "zh")),
+            ("variants/varieties.py", ("zh", "zh-Hant")),
+            ("variants/varieties.py", ("zh-CN", "zh-TW")),
             # The two choice ids of the Portuguese variant fix: the answer to one rule, not offered targets.
             ("issues/setting_fixes.py", ("br", "pt"))}
 # Packages of per-language rules (CLDR plural forms, scripts, number

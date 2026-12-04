@@ -39,5 +39,76 @@
       "locale": "en-GB"
     }
   ],
-  "errors": []
+  "errors": [],
+  "varieties": {
+    "locales": [
+      {
+        "locale": "pt-PT",
+        "language": "pt",
+        "base": "pt-BR",
+        "adapt": true,
+        "writes": 12,
+        "copies": 0,
+        "removals": 1,
+        "revalidations": 0,
+        "outdate_base": 1,
+        "unchanged": 300,
+        "same_as_base": 2100,
+        "waiting_for_base": {
+          "base_not_translated": 4,
+          "written_in_unset": 0
+        },
+        "outdated": 2,
+        "outdated_adapted": 1,
+        "outdated_human": 1,
+        "adapt_candidates": 13,
+        "engine_values": 5,
+        "unknown_origin": 1,
+        "adapted_kept": 3,
+        "human_kept": 2,
+        "stale": 0
+      }
+    ],
+    "script_locales": [
+      {
+        "locale": "zh-TW",
+        "post_edits": 2,
+        "revalidations": 1,
+        "rules_changed": 1
+      }
+    ],
+    "resources": [
+      {
+        "resource": "app",
+        "locale": "pt-PT",
+        "fallback": "base"
+      }
+    ],
+    "languages": {
+      "pt": {
+        "base": "pt-BR",
+        "adapt": true,
+        "written_in": {
+          "value": "pt-BR",
+          "configured": null,
+          "result": "match",
+          "source": "markers",
+          "name": null,
+          "evidence": {
+            "pt-BR": 14,
+            "pt-PT": 0
+          }
+        }
+      }
+    },
+    "rules_changed": [
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "labelVideo",
+        "locale": "zh-TW"
+      }
+    ],
+    "would_create": [],
+    "errors": []
+  }
 }

@@ -15,7 +15,7 @@
  * stdout and stderr are kept apart, and stdin can be written: this service needs the JSON document
  * on stdout alone, and the key set path (W3-1) needs stdin.
  *
- * Pause and resume (owner bug "need pause+resume"): a real translation run (`run` without --dry-run) is
+ * Pause and resume (owner bug "need pause+resume", plans/history/2026.12/2026.12.03/need_pause_resume.md): a real translation run (`run` without --dry-run) is
  * started with `--pause-file <temp file>`. Pause creates that file; the tool then writes the answers it
  * already has, sends nothing more and ends with the `run_paused` cause. The run is kept as "paused" in
  * the extension's global state (deps.kept), so Resume works after an editor restart too; Resume runs the
@@ -29,7 +29,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { CauseText, NOTICE_CODES, causeText, cleanDetail, pickCause } from "../causes";
+import { CauseText, NOTICE_CODES, SUCCESS_ONLY_CODES, causeText, cleanDetail, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
@@ -156,7 +156,12 @@ export interface RunServiceDeps {
  * command again and to go on counting where the paused part stopped.
  */
 export interface PausedRun {
-  v: 1;
+  /**
+   * 2: args are the run's args as first started, so resumeArgs subtracts the total done from the limit
+   * first asked for. 1: saved by an earlier version, whose args may already hold a cut --limit;
+   * readPaused turns it into a 2 (migratePaused).
+   */
+  v: 1 | 2;
   id: string;
   tab: TabId;
   label: string;
@@ -178,8 +183,46 @@ export interface PausedRun {
   pausedAt: string;
 }
 
-/** The kept-store key of the paused runs (one per screen section). */
+/** The kept-store key of the paused runs (one per screen section and project). */
 export const PAUSED_KEY = "runs.paused";
+
+/**
+ * The key of one paused run: its screen section and its project folder. Fix (review): paused runs were kept
+ * one per screen section, so pausing a run in a second project replaced the first project's paused run and
+ * its Resume for good. Each project now keeps its own. The folder part is projectKey's, so one folder
+ * written two ways is one key; a record with no known project gets its own empty part (it shows in every
+ * project).
+ */
+export function pausedKey(section: SectionId, project: string | null | undefined, platform: NodeJS.Platform = process.platform): string {
+  return `${section}|${projectKey(project, platform)}`;
+}
+
+/**
+ * One spelling of a project folder, so a paused run is never missed because the folder was written another
+ * way (owner-approved hardening). The host, a kept record from an older version and a run's own record may
+ * each spell it differently: "D:/src/app", "d:\src\app\", "D:\src\x\..\app", "\\?\D:\src\app".
+ * - Separators, "." and ".." segments and trailing separators are normalized (the root keeps its own).
+ * - Windows: the long-path prefix "\\?\" is dropped and the whole path lowercased, since Windows folder
+ *   names ignore case.
+ * - A relative folder is resolved against the working folder (none is expected; the host passes absolute
+ *   folders), so it still gets one spelling.
+ * Links and substituted drives are not followed: that would need the disk, and a folder that is gone must
+ * still find its paused run. "" for no project.
+ */
+export function projectKey(project: string | null | undefined, platform: NodeJS.Platform = process.platform): string {
+  const raw = (project || "").trim();
+  // No known project: the empty part every project shows (see pausedKey).
+  if (!raw) {
+    return "";
+  }
+  const win = platform === "win32";
+  const p = win ? path.win32 : path.posix;
+  // "\\?\D:\x" and "\\?\UNC\server\share" are the same folders as "D:\x" and "\\server\share".
+  const plain = win ? raw.replace(/^[\\/]{2}\?[\\/]UNC[\\/]/i, "\\\\").replace(/^[\\/]{2}\?[\\/]/, "") : raw;
+  // resolve() normalizes separators and dot segments and drops a trailing separator (but not the root's).
+  const folder = p.resolve(plain);
+  return win ? folder.toLowerCase() : folder;
+}
 /** No speed (and so no expected end) is shown before this many texts and this much working time. */
 export const MIN_SPEED_TEXTS = 3;
 export const MIN_SPEED_MS = 10_000;
@@ -200,22 +243,63 @@ export function isPausable(request: Pick<RunRequest, "script" | "args">): boolea
  */
 export function resumeArgs(args: readonly string[], done: number): string[] {
   const out = [...args];
-  const at = out.indexOf("--limit");
-  // A --limit with a number after it is the only form the screens send (translate.ts runArgs).
-  if (at >= 0 && at + 1 < out.length) {
-    const limit = Number(out[at + 1]);
-    if (Number.isInteger(limit) && limit > 0) {
-      out[at + 1] = String(Math.max(1, limit - done));
-    }
+  const limit = limitOf(out);
+  // Only a run asked for a number of texts has a limit to carry on.
+  if (limit !== null) {
+    // Fix (hardening): the floor was 1, so a run whose limit was already used up still sent one more text,
+    // past what the person asked for. 0 now means nothing is left (resume() ends the run without a child).
+    out[out.indexOf("--limit") + 1] = String(Math.max(0, limit - done));
   }
   return out;
+}
+
+/**
+ * The --limit number in *args*, or null when there is none (or it is not a positive whole number). A
+ * --limit with a number after it is the only form the screens send (translate.ts runArgs).
+ */
+export function limitOf(args: readonly string[]): number | null {
+  const at = args.indexOf("--limit");
+  // No --limit, or one with nothing after it: the run has no limit to count down.
+  if (at < 0 || at + 1 >= args.length) {
+    return null;
+  }
+  const limit = Number(args[at + 1]);
+  return Number.isInteger(limit) && limit > 0 ? limit : null;
+}
+
+/**
+ * A paused record from an earlier version (v 1) as a current one (v 2: args as first started).
+ *
+ * Fix (owner-approved hardening): an earlier version saved a resumed run's args with --limit already cut,
+ * while its done count covers every part, so Resume would subtract the first part twice. Which v 1 records
+ * were cut cannot be read from the args. Their total can: a run's total is the texts done before this part
+ * plus the texts this part planned, so for a limited run it is the limit first asked for (or what was
+ * left, when fewer were). The texts left are then total - done, never more than the args' own limit. When
+ * no total was counted, args limit - done is used: exact for an uncut record and fewer than asked for a
+ * cut one, so Resume never goes past the limit first asked for. The args get the limit that makes
+ * resumeArgs give exactly that (done + left).
+ */
+export function migratePaused(rec: PausedRun): PausedRun {
+  // Current records already hold the first args.
+  if (rec.v === 2) {
+    return rec;
+  }
+  const args = [...rec.args];
+  const limit = limitOf(args);
+  // A run with no limit plans only what is still left by itself: nothing to correct.
+  if (limit !== null) {
+    const left = rec.total > 0 ? Math.min(limit, Math.max(0, rec.total - rec.done)) : Math.max(0, limit - rec.done);
+    args[args.indexOf("--limit") + 1] = String(rec.done + left);
+  }
+  return { ...rec, v: 2, args };
 }
 
 /** A kept value read back as a PausedRun, or null when it is not one (an old or damaged entry is dropped). */
 export function readPaused(value: unknown): PausedRun | null {
   const r = value as Partial<PausedRun> | null;
   const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0;
-  if (!r || typeof r !== "object" || r.v !== 1 || typeof r.id !== "string" || !isTabId(r.tab) || typeof r.label !== "string"
+  // v 1 is still read: migratePaused below corrects its limit.
+  if (!r || typeof r !== "object" || (r.v !== 1 && r.v !== 2) || typeof r.id !== "string" || !isTabId(r.tab) || typeof r.label !== "string"
     || !Array.isArray(r.args) || !r.args.every((a) => typeof a === "string") || !num(r.done) || !num(r.total)
     || !num(r.words) || !num(r.activeMs) || typeof r.pausedAt !== "string") {
     return null;
@@ -224,7 +308,8 @@ export function readPaused(value: unknown): PausedRun | null {
   if (!isPausable({ script: "translate", args: r.args })) {
     return null;
   }
-  return r as PausedRun;
+  // Every record leaves here as a v 2, so Resume and the store only ever see first-started args.
+  return migratePaused(r as PausedRun);
 }
 
 /** Progress updates sent at most this often; phase changes are always sent. */
@@ -253,6 +338,19 @@ interface Live {
   paused?: PausedRun;
   /** The run is `engines ollama start`. */
   ollamaStart?: boolean;
+  /**
+   * The args as the person first started the run, before any Resume cut its --limit. Fix (review): the
+   * paused record used the resumed part's args, whose --limit was already reduced, while its done count
+   * covers every part, so a second Resume subtracted the first part twice (--limit 50: 20 done, resume
+   * with 30; 10 more done, the second resume got --limit 1 instead of 20).
+   */
+  firstArgs?: string[];
+  /**
+   * The project folder open when the run started (a resumed run: its paused record's). Fix (review): the
+   * paused record took the project open when the run ended, so switching projects during a run filed the
+   * paused run under the wrong project, where it could replace that project's own paused run.
+   */
+  project?: string | null;
 }
 
 /** Stop a child and, on Windows, everything it started. */
@@ -302,8 +400,8 @@ export class RunService {
   private readonly live = new Map<string, Live>();
   /** The newest run of each screen, kept after it ends so the summary stays on the run bar. */
   private readonly latest = new Map<SectionId, string>();
-  /** The paused translation run of each screen, waiting for Resume (also kept in deps.kept). */
-  private readonly paused = new Map<SectionId, Live>();
+  /** The paused translation runs waiting for Resume, by pausedKey (screen and project; also kept in deps.kept). */
+  private readonly paused = new Map<string, Live>();
 
   constructor(private readonly deps: RunServiceDeps) {
     this.loadPaused();
@@ -325,13 +423,34 @@ export class RunService {
 
   /** The paused run of a screen, when it belongs to the open project (another project's waits unseen). */
   private pausedOf(section: SectionId): Live | null {
-    const run = this.paused.get(section);
-    if (!run?.paused) {
-      return null;
-    }
+    const key = this.openPausedKey(section);
+    return key === null ? null : this.paused.get(key) ?? null;
+  }
+
+  /**
+   * The paused-map key of the run this screen shows, or null when none waits. The open project's own record
+   * comes first; a record made with no known project shows everywhere rather than never. A host that cannot
+   * name the open project sees the screen's only paused run, and none when several projects have one (it
+   * cannot tell which belongs here).
+   */
+  private openPausedKey(section: SectionId): string | null {
     const open = this.deps.project?.() ?? null;
-    // A record made with no known project, or a host that cannot say, shows everywhere rather than never.
-    return run.paused.project && open && path.resolve(run.paused.project) !== path.resolve(open) ? null : run;
+    if (open) {
+      const own = pausedKey(section, open);
+      if (this.paused.has(own)) {
+        return own;
+      }
+      const loose = pausedKey(section, null);
+      return this.paused.has(loose) ? loose : null;
+    }
+    const mine = [...this.paused.entries()].filter(([, run]) => run.section === section).map(([key]) => key);
+    // Only one candidate can be shown without guessing.
+    return mine.length === 1 ? mine[0] : null;
+  }
+
+  /** The paused-map key of a paused record. */
+  private keyOf(rec: PausedRun): string {
+    return pausedKey(sectionOf(rec.tab), rec.project);
   }
 
   /**
@@ -372,7 +491,8 @@ export class RunService {
     if (!entry || !entry[1].paused) {
       return refuse("busy", t("This run is no longer paused."));
     }
-    const [section, run] = entry;
+    const [key, run] = entry;
+    const section = run.section;
     const rec = run.paused!;
     // The refusal is said on the paused bar itself, beside the Resume button that was pressed.
     const keep = (reason: RunReason, summary: string): Promise<RunOutcome> => {
@@ -391,29 +511,50 @@ export class RunService {
     if (!repo) {
       return keep("no_tool", t("The Saropa Translate tool files are not on this PC."));
     }
-    this.dropPaused(section);
-    const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args: resumeArgs(rec.args, rec.done),
+    this.dropPaused(key);
+    const args = resumeArgs(rec.args, rec.done);
+    // Every text the run was asked for is already done (an old record's limit, migratePaused): starting a
+    // child would translate past the limit, so the run ends here as done, with that said on its bar.
+    if (limitOf(rec.args) !== null && limitOf(args) === null) {
+      const now = this.deps.now().toISOString();
+      const state: RunState = { ...run.state, phase: "done", endedAt: now,
+        summary: t("Every text this run was asked for is done.") };
+      delete state.pausable;
+      this.live.set(runId, { ...run, state, paused: undefined });
+      this.latest.set(section, runId);
+      this.forgetOld(section, runId);
+      this.deps.onChange(section, { ...state });
+      return Promise.resolve({ ok: true, code: 0, reason: "exit", json: null, log: null, summary: state.summary! });
+    }
+    const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args,
       ownerGo: rec.ownerGo, click: true, writesProject: rec.writesProject, log: rec.log,
       ...(rec.anchor ? { anchor: rec.anchor } : {}) };
-    return this.spawnRun(request, section, repo, rec);
+    // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
+    return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
   }
 
-  /** Forget a screen's paused run, in memory and in the kept store. */
-  private dropPaused(section: SectionId): void {
-    if (this.paused.delete(section)) {
+  /** Forget one paused run (by pausedKey), in memory and in the kept store. */
+  private dropPaused(key: string): void {
+    if (this.paused.delete(key)) {
       this.savePaused();
     }
   }
 
-  /** Write every paused run to the kept store (one entry per screen section). */
+  /** Keep a paused run under its own screen and project, in memory and in the kept store. */
+  private keepPaused(run: Live): void {
+    this.paused.set(this.keyOf(run.paused!), run);
+    this.savePaused();
+  }
+
+  /** Write every paused run to the kept store (one entry per screen section and project). */
   private savePaused(): void {
     if (!this.deps.kept) {
       return;
     }
     const all: Record<string, PausedRun> = {};
-    for (const [section, run] of this.paused) {
+    for (const [key, run] of this.paused) {
       if (run.paused) {
-        all[section] = run.paused;
+        all[key] = run.paused;
       }
     }
     // An empty map removes the key, so nothing is left behind once every run is resumed or stopped.
@@ -426,12 +567,29 @@ export class RunService {
     if (!all || typeof all !== "object") {
       return;
     }
-    for (const value of Object.values(all as Record<string, unknown>)) {
+    // The key is worked out again from each record, so a store written one entry per section (before
+    // paused runs were kept per project), or under a folder spelled another way, loads into the same places.
+    let rekeyed = false;
+    for (const [stored, value] of Object.entries(all as Record<string, unknown>)) {
       const rec = readPaused(value);
       // A damaged or foreign entry is skipped; the rest still load.
-      if (rec) {
-        this.paused.set(sectionOf(rec.tab), this.pausedLive(rec));
+      if (!rec) {
+        continue;
       }
+      const key = this.keyOf(rec);
+      // A v 1 record read back as v 2 (readPaused) is written back too, so its corrected limit is kept.
+      rekeyed = rekeyed || key !== stored || (value as { v?: unknown }).v !== rec.v;
+      const held = this.paused.get(key)?.paused;
+      // Two old records for one folder spelled two ways: the later pause is the one to resume, whatever
+      // order the store lists them in. Fix (hardening): the last one listed used to win.
+      if (held && Date.parse(held.pausedAt) >= Date.parse(rec.pausedAt)) {
+        continue;
+      }
+      this.paused.set(key, this.pausedLive(rec));
+    }
+    // Records saved under old keys are written back under the current ones, so the store has one spelling.
+    if (rekeyed) {
+      this.savePaused();
     }
   }
 
@@ -441,16 +599,18 @@ export class RunService {
     const state: RunState = { id: rec.id, tab: rec.tab, label: rec.label, phase: "paused", startedAt: rec.pausedAt,
       endedAt: rec.pausedAt, done: rec.done, total: rec.total, percent: percentOf(rec), words: rec.words,
       priorMs: rec.activeMs, pausable: true, ...(rec.speed ? { speed: rec.speed } : {}), ...(rec.anchor ? { anchor: rec.anchor } : {}) };
-    return { state, section: sectionOf(rec.tab), log: null, cancel: () => undefined, paused: rec };
+    return { state, section: sectionOf(rec.tab), log: null, cancel: () => undefined, paused: rec, project: rec.project };
   }
 
   /** The paused record of a run that just paused (or was under way when the editor closed). */
   private pausedRecord(run: Live, request: RunRequest, endedAt: Date): PausedRun {
     const s = run.state;
     const activeMs = (s.priorMs || 0) + Math.max(0, endedAt.getTime() - Date.parse(s.startedAt));
-    return { v: 1, id: s.id, tab: s.tab, label: s.label, args: request.args, ownerGo: !!request.ownerGo,
+    // The first part's args, so resumeArgs always subtracts the total done from the limit first asked for.
+    return { v: 2, id: s.id, tab: s.tab, label: s.label, args: run.firstArgs ?? request.args, ownerGo: !!request.ownerGo,
       writesProject: !!request.writesProject, log: request.log, ...(request.anchor ? { anchor: request.anchor } : {}),
-      project: this.deps.project?.() ?? null, done: s.done || 0, total: s.total || 0, words: s.words || 0,
+      // The project the run started in (Live.project); the open one only for a Live made without it.
+      project: run.project !== undefined ? run.project : this.deps.project?.() ?? null, done: s.done || 0, total: s.total || 0, words: s.words || 0,
       ...(s.speed ? { speed: s.speed } : {}), activeMs, pausedAt: endedAt.toISOString() };
   }
 
@@ -466,8 +626,20 @@ export class RunService {
   stop(runId: string): boolean {
     const held = [...this.paused.entries()].find(([, run]) => run.state.id === runId);
     if (held) {
-      const [section, run] = held;
-      this.dropPaused(section);
+      const [key, run] = held;
+      const section = run.section;
+      this.dropPaused(key);
+      // Fix (review): a preview (not pausable) may be running on the same screen beside the paused bar.
+      // Pointing the run bar at the stopped paused run hid that preview's bar and Stop button and made
+      // busy() false, so a second child could start next to it. The paused bar going away is then the
+      // outcome of the click; the running run keeps the run bar.
+      if (this.busy(section)) {
+        // Fix (review): the redraw used to send the stopped paused run's own state, which every listener
+        // of run changes (end notices, the day journal) read as that run ending. The running run's state
+        // is sent instead: the screen redraws without the paused bar, and nothing reads an end.
+        this.deps.onChange(section, { ...this.state(section)! });
+        return true;
+      }
       const now = this.deps.now().toISOString();
       // Shown as an ended run so the bar says "Stopped." once and then steps aside like any other stop.
       const state: RunState = { ...run.state, phase: "stopped", endedAt: now, summary: this.deps.t("Stopped.") };
@@ -525,7 +697,7 @@ export class RunService {
       if (run.state.phase === "running") {
         if (run.pauseFile && run.request) {
           run.paused = this.pausedRecord(run, run.request, this.deps.now());
-          this.paused.set(run.section, run);
+          this.paused.set(this.keyOf(run.paused), run);
           kept = true;
         }
         run.cancel();
@@ -572,7 +744,7 @@ export class RunService {
     return this.spawnRun(request, section, repo);
   }
 
-  private spawnRun(request: RunRequest, section: SectionId, repo: string, from?: PausedRun): Promise<RunOutcome> {
+  private spawnRun(request: RunRequest, section: SectionId, repo: string, from?: PausedRun, fromSeq = 0): Promise<RunOutcome> {
     const t = this.deps.t;
     // A resumed run keeps its id, so the screen sees one run going on, not a new one.
     const id = from?.id ?? this.deps.newId();
@@ -583,7 +755,19 @@ export class RunService {
     if (pausable) {
       state.pausable = true;
       // A new translation run covers what a paused one on this screen still had to do: the paused one goes.
-      this.dropPaused(section);
+      // Fix (review): only when the paused run belongs to the open project (pausedOf). A run paused in
+      // another project waits unseen here, and a run started in this project does not cover its texts,
+      // so dropping it silently lost that project's Resume.
+      // Fix (review): not for a resumed run. resume() already dropped its own record, and looking again here
+      // found another paused run (one with no known project, or the screen's only other one) and deleted it.
+      // Fix (review of the per-project keys): only the open project's own record. The screen also shows a
+      // record kept with no known project, or (when the host names no project) the screen's only one; those
+      // may belong to another project whose texts this run does not cover, so they wait for Resume or Stop.
+      const open = this.deps.project?.() ?? null;
+      const own = from || !open ? null : pausedKey(section, open);
+      if (own !== null) {
+        this.dropPaused(own);
+      }
       pauseFile = path.join(this.deps.pauseDir?.() ?? os.tmpdir(), `saropa-translate-pause-${id}-${started.getTime()}.flag`);
       // A file left from an earlier run with the same name would pause this one at once.
       try {
@@ -622,8 +806,10 @@ export class RunService {
     let stopReason: "cancel" | "timeout" | null = null;
     let child: ChildProcess | null = null;
     // Marked so approvalRunning() can refuse a second approval change from another screen.
+    // firstArgs: a resumed run keeps the args of the run as first started (see Live.firstArgs).
     const live: Live = { state, section, log: null, cancel: () => undefined,
-      approval: request.script === "translate" && changesApproval(request.args), ollamaStart: isOllamaStart(request), pauseFile, request };
+      approval: request.script === "translate" && changesApproval(request.args), ollamaStart: isOllamaStart(request), pauseFile, request,
+      firstArgs: from?.args ?? request.args, project: from ? from.project : this.deps.project?.() ?? null };
     this.live.set(id, live);
     this.latest.set(section, id);
     this.forgetOld(section, id);
@@ -727,11 +913,21 @@ export class RunService {
         if (reason === "paused") {
           // Kept for Resume, in this session and the next (deps.kept).
           live.paused = this.pausedRecord(live, request, endedAt);
-          this.paused.set(section, live);
-          this.savePaused();
+          this.keepPaused(live);
         }
         state.summary = log === null && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
         state.log = log || undefined;
+        // Fix (review): resume() drops the paused record before the child starts, so a Resume whose child
+        // could not start at all (Python missing or moved) lost the paused run and its Resume for good.
+        // Nothing ran, so the run is paused again; the run bar above shows the failure and its fix.
+        // Fix (review): the paused bar also carried the failure as its notice, so the same sentence showed
+        // twice. The paused bar keeps its own plain line; only the count moves on.
+        if (from && reason === "spawn") {
+          const back = this.pausedLive(from);
+          // A higher count than the clicked one ends the screen's "Resuming..." wait (frame.js paintPaused).
+          back.state.noticeSeq = fromSeq + 1;
+          this.keepPaused(back);
+        }
         hold?.dispose();
         // The run's own writes were ignored, so one check now covers them all.
         if (request.writesProject) {
@@ -826,7 +1022,9 @@ export class RunService {
       // The system's own words ("spawn py ENOENT") say nothing to a person; Setup shows what is wrong.
       return word({ code: "python_missing", facts: {} });
     }
-    const sent = pickCause(causes, refusals);
+    // A notice about a run that ended well is never the reason a run failed (SUCCESS_ONLY_CODES): without a
+    // cause of its own the failure falls through to the command's own summary or its last error line.
+    const sent = pickCause(causes.filter((c) => !SUCCESS_ONLY_CODES.has(c.code)), refusals);
     if (sent && sent.code !== "unknown") {
       return word(sent);
     }

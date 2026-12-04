@@ -34,6 +34,8 @@ import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
+import { VARIETY_ANCHOR, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, pickVariety, startVarietyRun,
+  varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
@@ -164,8 +166,13 @@ export interface TranslateState {
    * `off` are the regional languages the user unticked: only the ticked ones are written (variants --locale).
    * Shown as ticks only when there is more than one regional language to choose from.
    */
-  regional: (RegionalFacts & { names: Record<string, string>; off: string[] }) | null;
+  regional: (Omit<RegionalFacts, "varieties"> & { names: Record<string, string>; off: string[]; otherLanguages?: boolean }) | null;
   regionalError: LogView | null;
+  /**
+   * WS27: regional versions of other languages (translateVarieties.ts): per language and version the notes
+   * with their fixes, Adapt with the Model, and the Regional differences card; null when the project has none.
+   */
+  varieties: VarietiesView | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
   manifestError: LogView | null;
   /**
@@ -232,6 +239,8 @@ type ConfirmData =
   | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
   | { kind: "regional" }
   | { kind: "manifest" }
+  /** WS27: a regional fix that writes texts (Remake with Rules, Replace With Rules, Adapt, Translate Again). */
+  | VarietyRunData
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approve"; name: string; allow: boolean }
   /** A widening project choice (C5, online services), saved only from this click (projectSettings.ts). */
@@ -311,8 +320,10 @@ export function languageRows(ctx: TabContext): LanguageRow[] {
   }
   const names = languageNames(ctx);
   const plans = new Map(facts.languages.map((p) => [p.locale, p]));
-  // Regional English is made by spelling rules, not by a model, so it has its own card.
-  const rules = new Set(facts.regional?.locales || []);
+  // Regional English is made by spelling rules, not by a model, so it has its own card. WS27: so are the
+  // region versions of other languages made from their base (pt-PT from pt); script varieties (zh-TW) stay,
+  // since the engines translate them.
+  const rules = new Set([...(facts.regional?.locales || []), ...varietyTags(facts).region]);
   const locales = [...new Set([...names.keys(), ...plans.keys()])].filter((l) => !rules.has(l));
   const off = unticked(ctx);
   // A language handed over by another tab (focus below) was asked for before the rows existed or while
@@ -596,9 +607,28 @@ function regionalOff(ctx: TabContext, locales: readonly string[]): string[] {
   return locales.filter((l) => held?.has(l));
 }
 
-/** The regional languages a click on Create Regional English writes: every one that is still ticked. */
+/**
+ * Every regional language the Create Regional card can write: regional English, then (WS27) the region
+ * versions of other languages and the script varieties with post-edits waiting.
+ */
+function regionalLocales(facts: TranslateFacts | null): string[] {
+  const tags = varietyTags(facts);
+  return [...new Set([...(facts?.regional?.locales || []), ...tags.region, ...tags.script])];
+}
+
+/** Texts the Create Regional card would write: regional English and (WS27) the regional versions. */
+function regionalWrites(facts: TranslateFacts | null): number {
+  return (facts?.regional?.writes || 0) + varietyWrites(facts);
+}
+
+/** Files the Create Regional card would create: regional English and the regional versions. */
+function regionalCreates(facts: TranslateFacts | null): string[] {
+  return [...new Set([...(facts?.regional?.create || []), ...(facts?.regional?.varieties?.create || [])])];
+}
+
+/** The regional languages a click on Create Regional writes: every one that is still ticked. */
 function regionalTicked(ctx: TabContext): string[] {
-  const locales = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.locales || [];
+  const locales = regionalLocales(dataOf(ctx.check<TranslateFacts>("flutter")));
   const off = new Set(regionalOff(ctx, locales));
   return locales.filter((l) => !off.has(l));
 }
@@ -666,7 +696,14 @@ export function translateState(ctx: TabContext): TranslateState {
       picked: pickedKeys(ctx).size },
     running: (ctx.memory.running as string[] | undefined) || null,
     result,
-    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
+    // WS27: the card's ticks, counts and new files include the regional versions of other languages, and it is
+    // named Create Regional Varieties once there are any (`otherLanguages`).
+    // The varieties block itself is not sent: `varieties` below carries what the screen draws of it.
+    regional: facts?.regional ? { locales: regionalLocales(facts), writes: regionalWrites(facts), create: regionalCreates(facts),
+      changes: facts.regional.changes, errors: facts.regional.errors + (facts.regional.varieties?.errors || 0),
+      names: Object.fromEntries(names), off: regionalOff(ctx, regionalLocales(facts)),
+      ...(varietyTags(facts).region.length || varietyTags(facts).script.length ? { otherLanguages: true } : {}) } : null,
+    varieties: varietiesView(ctx),
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause, "cause:regional") : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
@@ -733,9 +770,10 @@ function askTranslate(ctx: TabContext): void {
 
 /** Ask before writing regional English; the card above the bar shows the before and after. */
 function askRegional(ctx: TabContext): void {
-  const regional = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional;
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const regional = facts?.regional;
   // Nothing to write, or a project that may not be written: the redraw shows which.
-  if (!regional || (!regional.writes && !regional.create.length) || approvalState(ctx) !== "ok_or_unknown") {
+  if (!regional || (!regionalWrites(facts) && !regionalCreates(facts).length) || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
@@ -747,9 +785,12 @@ function askRegional(ctx: TabContext): void {
     return;
   }
   const languages = ticked.map((l) => names.get(l) || l).join(", ");
+  // WS27: with regional versions of other languages the card is Create Regional Varieties; English alone keeps its words.
+  const varieties = varietyTags(facts).region.length + varietyTags(facts).script.length > 0;
   ctx.askConfirm({
-    text: ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
-    action: ctx.t("Create Regional English"),
+    text: varieties ? ctx.t("Write regional versions for {languages} by rules? No model runs. A backup is kept.", { languages })
+      : ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
+    action: varieties ? ctx.t("Create Regional Varieties") : ctx.t("Create Regional English"),
     data: { kind: "regional" } as ConfirmData,
   });
 }
@@ -840,7 +881,7 @@ async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending | VarietyRunData>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();
@@ -873,8 +914,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // The narrowing is read again here: the bar may have been open while the engine or the list changed.
     args = runArgs(facts.project, locales, runNarrow(ctx, picked.texts));
   } else if (data.kind === "regional") {
-    label = ctx.t("Writing regional English");
-    before = facts.regional?.writes || 0;
+    label = varietyTags(facts).region.length + varietyTags(facts).script.length ? ctx.t("Writing regional versions") : ctx.t("Writing regional English");
+    before = regionalWrites(facts);
     // Fix: every regional language was always written. --locale limits the run to the ticked ones; it is
     // left out when all are ticked, so an untouched card runs the same command as before.
     const ticked = regionalTicked(ctx);
@@ -882,7 +923,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       ctx.refresh();
       return;
     }
-    args = ["variants", facts.project, ...(ticked.length < (facts.regional?.locales.length || 0) ? ticked.flatMap((l) => ["--locale", l]) : [])];
+    args = ["variants", facts.project, ...(ticked.length < regionalLocales(facts).length ? ticked.flatMap((l) => ["--locale", l]) : [])];
   } else {
     label = ctx.t("Updating the Flutter text list");
     // A folder or file picked by hand goes to the tool as --arb-dir / --template (absolute, so it wins
@@ -946,6 +987,19 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   ctx.refresh();
 }
 
+/**
+ * Tick only one language and note it as handed over (Problems > Translate These, and the regional Translate
+ * <language> fix). Selection only: nothing starts.
+ */
+function selectOnly(ctx: TabContext, locale: string): void {
+  const seq = ((ctx.memory.focus as { seq: number } | undefined)?.seq || 0) + 1;
+  ctx.memory.focus = { locale, seq };
+  // Applied by languageRows, which knows the real locales (the rows may not exist yet).
+  ctx.memory.focusOnly = locale;
+  // A language chosen from outside is shown, not hidden in a collapsed list or a stale preview pick.
+  pickedKeys(ctx).clear();
+}
+
 export const controller: TabController = {
   id: "translate",
   section: "run",
@@ -956,7 +1010,9 @@ export const controller: TabController = {
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
-    { fn: "variants", label: "Create Regional English", gate: "write" },
+    { fn: "variants", label: "Create Regional Varieties", gate: "write" },
+    // WS27 Design 8a: the Regional differences card fills itself from this read-only command.
+    { fn: "variety_preview", label: "Regional differences", gate: "auto" },
     { fn: "manifest.check", label: "Flutter text list status", gate: "auto" },
     { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
@@ -994,7 +1050,12 @@ export const controller: TabController = {
       case "manifestReset":
         return "list";
       case "regionalTick":
-        return "regional";
+      case "varietyFix":
+      case "adapt":
+        return VARIETY_ANCHOR;
+      case "varietyPick":
+      case "varietyMore":
+        return "differences";
       case "helperStart":
       case "helperStop":
         return "helper";
@@ -1079,6 +1140,18 @@ export const controller: TabController = {
       askTranslate(ctx);
     } else if (op === "regional") {
       askRegional(ctx);
+    } else if (op === "varietyFix") {
+      // A regional note's fix; Translate <language> hands the language to the Translate card's own question.
+      await handleVarietyFix(args, ctx, { translateLanguage: (locale) => {
+        selectOnly(ctx, locale);
+        askTranslate(ctx);
+      } });
+    } else if (op === "adapt") {
+      askAdapt(ctx);
+    } else if (op === "varietyPick") {
+      pickVariety(args, ctx);
+    } else if (op === "varietyMore") {
+      await moreVarietyRows(args, ctx);
     } else if (op === "manifest") {
       askManifest(ctx);
     } else if (op === "projectSetting") {
@@ -1115,6 +1188,15 @@ export const controller: TabController = {
       await approve(ctx, data.name, data.allow);
       return;
     }
+    // WS27: a regional fix's run; the approval is checked again at the click like every write.
+    if (data.kind === "variety") {
+      if (approvalState(ctx) !== "ok_or_unknown") {
+        ctx.refresh();
+        return;
+      }
+      await startVarietyRun(ctx, data);
+      return;
+    }
     // Checked again at the click: the confirm bar may have been open while the approval changed.
     const state = approvalState(ctx);
     if (state !== "ok_or_unknown") {
@@ -1136,12 +1218,7 @@ export const controller: TabController = {
   focus(args, ctx) {
     const locale = (args as { locale?: unknown } | null)?.locale;
     if (typeof locale === "string" && locale.length > 0 && locale.length <= 32) {
-      const seq = ((ctx.memory.focus as { seq: number } | undefined)?.seq || 0) + 1;
-      ctx.memory.focus = { locale, seq };
-      // Applied by languageRows, which knows the real locales (the rows may not exist yet).
-      ctx.memory.focusOnly = locale;
-      // A language chosen from outside is shown, not hidden in a collapsed list or a stale preview pick.
-      pickedKeys(ctx).clear();
+      selectOnly(ctx, locale);
     }
     ctx.refresh();
   },

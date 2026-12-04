@@ -1,8 +1,8 @@
 # `variants-dry.v1`
 
-`translate.py variants <project> --dry-run --json [--locale TAG ...]`
+`translate.py variants <project> --dry-run --json [--locale TAG ...] [--language LANG ...] [--adopt-unknown] [--remake-adapted] [--adapt]`
 
-Regional English by spelling rules: what would be written. Writes nothing; no model.
+Regional English by spelling rules, and (WS27) regional varieties of other languages made from their base: what would be written. Writes nothing; no model, also with `--adapt` (it only counts).
 
 Exit `0`; `2` usage or settings error (nothing on stdout).
 
@@ -18,6 +18,18 @@ Exit `0`; `2` usage or settings error (nothing on stdout).
 | `would_create` | list | `{resource, locale}` of files that do not exist yet. Their values are not counted in `writes` |
 | `stale` | list | `{resource, key, locale}`: holds a value the rules no longer make |
 | `errors` | list | `{resource, key, locale, detail}` |
+| `varieties` | object | WS27 (additive): the region varieties of languages whose settings have an explicit `varieties.<lang>.base`. Empty lists and `{}` when none |
+
+`varieties`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `locales` | list | Per derived region tag: `{locale, language, base, adapt, writes, copies, removals, revalidations, outdate_base, unchanged, same_as_base, waiting_for_base, outdated, outdated_adapted, outdated_human, adapt_candidates, engine_values, unknown_origin, adapted_kept, human_kept, stale}`. `waiting_for_base` is `{cause: count}` with causes `base_not_translated`, `written_in_unset`, `variety_unknown`, `base_protected_old`, `base_old_variety` (only causes that occur). `outdated`: kept adapted or human texts that are, or this run marks, outdated. `outdated_adapted` and `outdated_human` split it by who made the text (task 12: each has its own fix). `adapt_candidates`: texts a real `--adapt` run would send to the model |
+| `script_locales` | list | Per script variety (zh-TW, zh-HK): `{locale, post_edits, revalidations, rules_changed}` |
+| `resources` | list | `{resource, locale, fallback}`: `fallback` `full` or `base` of that resource (a resource setting) |
+| `languages` | object | Per language: `{base, adapt, written_in: {value, configured, result, source, name, evidence}}`; `result` `match`, `other:<tag>`, `mixed` or `none`; `value` null when the user must say |
+| `rules_changed` | list | `{resource, key, locale}`: script-variety texts made with a vocabulary rule that has since changed (fix: Translate Again) |
+| `would_create`, `errors` | list | As above, for the region files |
 
 ## Fixtures
 

@@ -271,12 +271,13 @@ describe("screen controls (registry.TABS)", () => {
  */
 describe("flags a screen passes (inventory flags)", () => {
   /** The CLI module that defines each command's options (the command names the audit covered). */
-  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore" };
+  // WS27: set (--keep-as-is) and variants (--adapt, --language, --remake-adapted, --adopt-unknown).
+  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore", set: "set", variants: "variants" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {
     const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
-    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model", "--pause-file"]);
+    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model", "--pause-file", "--resource"]);
     assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);

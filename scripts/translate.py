@@ -251,8 +251,13 @@ COMMANDS: tuple[Command, ...] = (
     # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
     # spelling rules (no model), written through commit_value.
     Command("variants", "hub", "variants",
-            "Make the English variant locales from US English by spelling rules; --dry-run reports only",
+            "Make English variants and regional varieties of other languages from their base by rules; --dry-run reports only",
             "writes variant values through commit_value, with a backup, into an approved project; no model", "writes"),
+    # WS27 task 13 (Design 8a): the side-by-side preview of what variants would write. Read only: it
+    # builds the same plan and never writes, runs no model and needs no go-ahead or approval.
+    Command("variety_preview", "hub", "variety_preview",
+            "Regional varieties side by side: base text, current text and result per text; writes nothing",
+            "none (read only); no model", "writes"),
     Command("repair", "hub", "repair",
             "Safe repairs of broken translations: --preview, then --apply",
             "--apply writes through commit_value, with a backup, into an approved project; no model", "writes"),

@@ -40,6 +40,7 @@ _BY_CHECK: dict[str, str] = {
     "brace.imbalance": PLACEHOLDER,
     "icu.parse": PLURAL, "icu.skeleton": PLURAL, "icu.categories": PLURAL, "icu.hash_count": PLURAL,
     "icu.keyword_translated": PLURAL, "icu.categories_extra": PLURAL, "icu.selector_overlap": PLURAL,
+    "icu.exact_form_shared": PLURAL,
     "parity.pair_order": MARKUP, "parity.whitespace_edge": MARKUP, "parity.newline_count": MARKUP,
     "english.leftover": ENGLISH,
     "empty": GARBAGE, "residue.mask": GARBAGE, "residue.qmark": GARBAGE, "leak.prompt": GARBAGE,

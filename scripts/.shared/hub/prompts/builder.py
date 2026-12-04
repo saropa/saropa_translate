@@ -29,7 +29,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hub.validate import Finding
+from hub.validate import Finding, icu
 
 from . import languages
 from .encode import Encoded
@@ -65,6 +65,9 @@ FORMAT_JSON = "answer.json"
 FORMAT_TRUNCATED = "answer.truncated"
 FORMAT_EMPTY = "answer.empty"
 ENGLISH_COPY = "english_copy"
+# Retry line for icu.exact_form_shared: a plural form shown for other counts too wrote a fixed number.
+EXACT_SHARED_LINE = ("Your answer wrote a fixed number in this form, but this form is also shown for other numbers"
+                     " and the number is written outside it. Write only the words, with no number.")
 
 
 @dataclass(frozen=True)
@@ -345,6 +348,11 @@ def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Findin
         lines.append("Return only the translated text, with no notes and no instructions.")
     if ids & {"residue.mask", "residue.qmark"}:
         lines.append("Your answer contained broken or invented markers. Copy each fixed element exactly as written.")
+    # The check behind the number-outside hint (units.NUMBER_OUTSIDE_HINT): the retry names the same rule.
+    # Fix (review): only for the number-outside case; elsewhere the form must become its keyword, which a
+    # retry of its text cannot do, so "write only the words" would be wrong advice there.
+    if any(icu.outside_case(f) for f in findings):
+        lines.append(EXACT_SHARED_LINE)
     if "known_bad" in ids:
         lines.append("A reviewer rejected that answer before; write a different translation.")
     if ENGLISH_COPY in ids:

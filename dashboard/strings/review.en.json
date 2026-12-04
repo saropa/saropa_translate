@@ -80,6 +80,7 @@
   "review.row.new": "New",
   "review.row.none": "No translation",
   "review.row.keep": "Keep",
+  "review.row.keep_as_is": "Keep As Is",
   "review.row.edit": "Edit",
   "review.row.redo": "Redo",
   "review.row.queue": "Mark for Redo",

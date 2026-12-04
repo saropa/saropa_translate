@@ -1,11 +1,15 @@
 {
   "schema": "varieties.v1",
-  "about": "WS27 regional varieties: per language, the default base variety the bare tag is written in, and every variety the hub knows. Read by hub/variants/varieties.py; the one place these defaults live.",
+  "about": "WS27 regional varieties: per language, the default base variety the bare tag is written in, every variety the hub knows, and (offered_names) the variety names the old language-name picker offered, which projconf show still sends and Convert reads. Read by hub/variants/varieties.py; the one place these defaults live.",
   "languages": {
     "en": {"default_base": "en-US", "varieties": ["en-US", "en-GB", "en-AU", "en-NZ", "en-IE", "en-CA"]},
-    "es": {"default_base": "es-ES", "varieties": ["es-ES", "es-419", "es-MX"]},
-    "fr": {"default_base": "fr-FR", "varieties": ["fr-FR", "fr-CA"]},
-    "pt": {"default_base": "pt-BR", "varieties": ["pt-BR", "pt-PT"]},
-    "zh": {"default_base": "zh-CN", "varieties": ["zh-CN", "zh-TW", "zh-HK"]}
+    "es": {"default_base": "es-ES", "varieties": ["es-ES", "es-419", "es-MX"],
+           "offered_names": ["European Spanish", "Latin American Spanish"]},
+    "fr": {"default_base": "fr-FR", "varieties": ["fr-FR", "fr-CA"],
+           "offered_names": ["European French", "Canadian French"]},
+    "pt": {"default_base": "pt-BR", "varieties": ["pt-BR", "pt-PT"],
+           "offered_names": ["Brazilian Portuguese", "European Portuguese"]},
+    "zh": {"default_base": "zh-CN", "varieties": ["zh-CN", "zh-TW", "zh-HK"],
+           "offered_names": ["Simplified Chinese", "Traditional Chinese"]}
   }
 }

@@ -1,0 +1,225 @@
+/*
+ * Audit > Problems: texts the translation run holds back (run-dry.v1 `held`, owner-approved feature). The run
+ * plan's held list becomes rows of their own group, each with file, line, why, Edit and Translate Again; Translate
+ * Again only asks, and only its confirm click runs exactly that one text with the owner go-ahead.
+ */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { HeldText, heldTexts } from "../../src/checks/kinds/flutter";
+import { controller } from "../../src/screens/tabs/problems";
+import { HELD, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs } from "../../src/screens/tabs/problemsModel";
+import { fixture, passed, rig } from "./problemsFixtures";
+import { ProjectCheck } from "../../src/checks/types";
+
+/** One held text as the run plan lists it. */
+const HELD_ROW: HeldText = { resource: "lib/l10n/app_ru.arb", key: "filesCount", locale: "ru", model: "qwen3.5:9b",
+  english: "{n} {n, plural, =1{file} other{files}}", file: "lib/l10n/app_ru.arb", line: 12, why: "plural_number_outside", draft: null };
+/** The same text with the held answer kept: the tool's draft for Write by Hand (its fixed number taken out). */
+const DRAFT = "{n} {n, plural, =1{(файл)} few{(файла)} many{(файлов)} other{(файла)}}";
+
+/** The "flutter" check result with the held list (the rest of the facts as a project with nothing to translate). */
+function plan(held: HeldText[] = [HELD_ROW]) {
+  return passed("flutter", { project: "my_app", languages: [], planError: null, regional: null, regionalError: null,
+    flutter: true, manifest: null, manifestError: null, ...(held.length ? { held } : {}) });
+}
+
+describe("held texts: the run plan's list", () => {
+  it("reads each row, with an older tool's row still listed and nothing else passed on", () => {
+    const rows = heldTexts({ held: [HELD_ROW, { resource: "a.json", key: "k", locale: "de", model: "m" }, "junk", { key: 1 }] });
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0], HELD_ROW);
+    // No file, line or why from an older tool: the language file stands in, the line is unknown, the code is the one case.
+    assert.deepEqual(rows[1], { resource: "a.json", key: "k", locale: "de", model: "m", english: "", file: "a.json", line: null,
+      why: "plural_number_outside", draft: null });
+    assert.deepEqual(heldTexts({}), []);
+  });
+
+  it("reads the draft of Write by Hand; anything but a non-empty text means none", () => {
+    assert.equal(heldTexts({ held: [{ ...HELD_ROW, draft: DRAFT }] })[0].draft, DRAFT);
+    for (const draft of [null, "", 3, undefined]) {
+      assert.equal(heldTexts({ held: [{ ...HELD_ROW, draft }] })[0].draft, null);
+    }
+  });
+
+  it("a line that is not a positive whole number is unknown, never a place to open", () => {
+    for (const line of [0, -3, 1.5, "12"]) {
+      assert.equal(heldTexts({ held: [{ ...HELD_ROW, line }] })[0].line, null);
+    }
+  });
+});
+
+describe("held texts: rows and command lines", () => {
+  const ref = (file: string, line?: number) => `${file}#${line ?? ""}`;
+
+  it("each row names file and line, the model by name, why, and offers Edit and Translate Again", () => {
+    const [row] = buildHeldRows([HELD_ROW], ref, true);
+    assert.equal(row.id, heldId(HELD_ROW.resource, HELD_ROW.key, HELD_ROW.locale));
+    assert.equal(row.kind, HELD);
+    assert.equal(row.severity, "warning");
+    assert.deepEqual(row.file, { label: "lib/l10n/app_ru.arb:12", ref: "lib/l10n/app_ru.arb#12" });
+    assert.equal(row.detail, "plural_number_outside");
+    // Style guide 3.3: the model's name and size, never its tag.
+    assert.equal(row.model, "Qwen 3.5 9B");
+    assert.deepEqual(row.actions, ["edit", "retry"]);
+  });
+
+  it("without model runs a row offers Edit alone (Translate Again runs a model)", () => {
+    assert.deepEqual(buildHeldRows([HELD_ROW], ref, false)[0].actions, ["edit"]);
+  });
+
+  it("a kept answer adds Write by Hand after Edit, with the draft on the row; none without one", () => {
+    const [row] = buildHeldRows([{ ...HELD_ROW, draft: DRAFT }], ref, true);
+    assert.deepEqual(row.actions, ["edit", "handEdit", "retry"]);
+    assert.equal(row.draft, DRAFT);
+    assert.deepEqual(buildHeldRows([{ ...HELD_ROW, draft: DRAFT }], ref, false)[0].actions, ["edit", "handEdit"]);
+    // No answer kept: the plain Edit alone, and no draft field on the row.
+    assert.equal("draft" in buildHeldRows([HELD_ROW], ref, true)[0], false);
+  });
+
+  it("a text with no line names its file alone", () => {
+    assert.deepEqual(buildHeldRows([{ ...HELD_ROW, line: null }], ref, true)[0].file, { label: "lib/l10n/app_ru.arb", ref: "lib/l10n/app_ru.arb#" });
+  });
+
+  it("Translate Again names exactly one text: pattern characters of the ID are matched as themselves", () => {
+    assert.equal(exactKeyPattern("a*b?[c]"), "a[*]b[?][[]c]");
+    // The language file is named too, so the same ID in another file of the project is not sent with it.
+    assert.deepEqual(retryArgs("my_app", { key: "-odd*", locale: "ru", resource: "lib/a_ru.arb" }),
+      ["run", "my_app", "--locale", "ru", "--resource=lib/a_ru.arb", "--key=-odd[*]"]);
+  });
+
+  it("held texts get their own warning group after the check's groups", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const groups = buildGroups(check, 2);
+    assert.deepEqual(groups.find((g) => g.kind === HELD), { id: "warning:plural_held", severity: "warning", kind: HELD, count: 2 });
+    assert.equal(buildGroups(check).some((g) => g.kind === HELD), false);
+  });
+});
+
+describe("held texts: the tab", () => {
+  it("lists the run plan's held texts as rows and counts their group", () => {
+    const r = rig({ checks: { flutter: plan() } });
+    const state = r.state();
+    const row = state.rows.find((x) => x.kind === HELD);
+    assert.ok(row, "a held row");
+    assert.equal(state.groups.find((g) => g.kind === HELD)?.count, 1);
+    // A warning with its fix: the row's own buttons, so the tab asks attention.
+    assert.equal(state.status, "attention");
+  });
+
+  it("no plan read yet, or nothing held: no held group", () => {
+    for (const checks of [{}, { flutter: plan([]) }]) {
+      const state = rig({ checks }).state();
+      assert.equal(state.groups.some((g) => g.kind === HELD), false);
+    }
+  });
+
+  it("Translate Again only asks; its confirm click runs exactly that text with the go-ahead", async () => {
+    const r = rig({ checks: { flutter: plan() } });
+    const id = r.state().rows.find((x) => x.kind === HELD)!.id;
+    await controller.handle("retry", { id }, r.ctx);
+    assert.equal(r.runs.length, 0, "nothing runs before the confirm click");
+    assert.equal(r.confirms.length, 1);
+    assert.equal(r.confirms[0].action, "Translate Again");
+    await r.click();
+    assert.equal(r.runs.length, 1);
+    const run = r.runs[0];
+    assert.deepEqual(run.args, ["run", "my_app", "--locale", "ru", "--resource=lib/l10n/app_ru.arb", "--key=filesCount"]);
+    assert.equal(run.ownerGo, true);
+    assert.equal(run.writesProject, true);
+    assert.equal(run.clicked, true);
+  });
+
+  it("Translate Again on a row without it (model runs off) says so and runs nothing", async () => {
+    const r = rig({ checks: { flutter: plan() }, translation: false });
+    const id = r.state().rows.find((x) => x.kind === HELD)!.id;
+    await controller.handle("retry", { id }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().notice?.tone, "neutral");
+  });
+
+  it("a confirm that is not a click starts no model run", async () => {
+    const r = rig({ checks: { flutter: plan() } });
+    const row = r.state().rows.find((x) => x.kind === HELD)!;
+    await controller.handle("retry", { id: row.id }, r.ctx);
+    // confirmData is null without a click, so the confirm only redraws.
+    await controller.confirm!("c1", r.ctx);
+    assert.equal(r.runs.length, 0);
+  });
+
+  it("a failed Translate Again says why in the row's notice", async () => {
+    const r = rig({ checks: { flutter: plan() }, outcome: () => ({ ok: false, code: 1, summary: "The run stopped.", message: "Ollama is not running." }) });
+    const id = r.state().rows.find((x) => x.kind === HELD)!.id;
+    await controller.handle("retry", { id }, r.ctx);
+    await r.click();
+    const notice = r.state().notice;
+    assert.equal(notice?.tone, "bad");
+    assert.equal(notice?.text, "Ollama is not running.");
+  });
+
+  it("a Translate Again that wrote nothing says so with its fix, never \"Sent once more\"", async () => {
+    // Review fix: the text held back again (all_held) names Edit, the fix left in the row.
+    const held = rig({ checks: { flutter: plan() }, outcome: () => ({ ok: true, code: 0, summary: "Done.",
+      cause: { code: "all_held", line: "Every new text was held back by checks.", fix: "Review them under Run > Review." } }) });
+    await controller.handle("retry", { id: held.state().rows.find((x) => x.kind === HELD)!.id }, held.ctx);
+    await held.click();
+    assert.equal(held.state().notice?.tone, "warn");
+    assert.match(held.state().notice!.text, /Write it with Edit\.$/);
+    // Any other reason: the cause's own line and fix.
+    const refused = rig({ checks: { flutter: plan() }, outcome: () => ({ ok: true, code: 0, summary: "Done.",
+      cause: { code: "writes_refused", line: "Every new text was refused before writing.", fix: "Clear the reason given." } }) });
+    await controller.handle("retry", { id: refused.state().rows.find((x) => x.kind === HELD)!.id }, refused.ctx);
+    await refused.click();
+    assert.deepEqual([refused.state().notice?.tone, refused.state().notice?.text],
+      ["warn", "Every new text was refused before writing. Clear the reason given."]);
+  });
+
+  it("a clean Translate Again says it was sent", async () => {
+    const r = rig({ checks: { flutter: plan() } });
+    await controller.handle("retry", { id: r.state().rows.find((x) => x.kind === HELD)!.id }, r.ctx);
+    await r.click();
+    assert.equal(r.state().notice?.tone, "ok");
+  });
+
+  it("a held text is one row: the check's row of the same text steps aside and its group count drops", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const first = check.problems[0];
+    assert.ok(first, "the fixture lists a problem");
+    const same: HeldText = { ...HELD_ROW, resource: first.resource, key: first.key, locale: first.locale };
+    const before = rig({ checks: { project: passed("project", check) } }).state();
+    const after = rig({ checks: { project: passed("project", check), flutter: plan([same]) } }).state();
+    const checkRow = before.rows.find((x) => x.resource === first.resource && x.key === first.key && x.locale === first.locale)!;
+    assert.equal(after.rows.filter((x) => x.resource === first.resource && x.key === first.key && x.locale === first.locale).length, 1);
+    assert.equal(after.rows.find((x) => x.id === checkRow.id), undefined);
+    const count = (s: typeof before, id: string) => s.groups.find((g) => g.id === id)?.count ?? 0;
+    assert.equal(count(after, checkRow.group), count(before, checkRow.group) - 1);
+  });
+
+  it("Edit on a held row writes the typed text with set, after its confirm", async () => {
+    const r = rig({ checks: { flutter: plan() } });
+    const id = r.state().rows.find((x) => x.kind === HELD)!.id;
+    await controller.handle("edit", { id, value: "{n} {n, plural, =1{файл} few{файла} many{файлов} other{файла}}" }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[0].args.slice(0, 4), ["set", "--resource", "lib/l10n/app_ru.arb", "--"]);
+    assert.deepEqual(r.runs[0].args.slice(5, 7), ["filesCount", "ru"]);
+  });
+
+  it("Write by Hand saves only through Edit's confirm: the draft reaches the screen, nothing runs by itself", async () => {
+    const r = rig({ checks: { flutter: plan([{ ...HELD_ROW, draft: DRAFT }]) } });
+    const row = r.state().rows.find((x) => x.kind === HELD)!;
+    assert.equal(row.draft, DRAFT);
+    assert.equal(r.runs.length, 0, "opening the field runs nothing");
+    // The screen sends the field's text through the same edit op; nothing is written before the confirm click.
+    await controller.handle("edit", { id: row.id, value: DRAFT }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.confirms.length, 1);
+    await r.click();
+    assert.deepEqual(r.runs[0].args.slice(0, 4), ["set", "--resource", "lib/l10n/app_ru.arb", "--"]);
+  });
+
+  it("the tab watches the run plan, so the list follows each new plan without running it", () => {
+    assert.ok(controller.watches?.includes("flutter"));
+    assert.equal(controller.checks.includes("flutter"), false);
+  });
+});
