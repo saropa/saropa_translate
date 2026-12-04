@@ -79,6 +79,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Get Started moved to the Setup menu, and its steps follow the job: engine, languages, compare models (optional), translate, review.
 - Setup > Settings is tool-wide: "This project" keeps only the assistant choices for this project's runs, the project's language list and the "no languages" warning leave it (they move to Setup > Languages), and an Allow Changes button shows there only while changes are blocked.
 - The background helper has its own Settings section, "Background and idle runs", with Start/Stop Background Helper for every user instead of a Developer-only drawer.
+- Update Flutter Text List runs on its first click with no question first; it keeps a backup of the old list, and the list card offers Undo, which puts the old list back unless the list changed again since (then it says so and changes nothing).
 
 ### Internal
 
@@ -88,6 +89,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The screens' shared grouped list gained summary rows (name, count with its unit, one status, one fix button, optional start-closed), paging inside a group (50 a page, "Showing X–Y of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and Select All {n} across pages; no screen uses paging or compact rows yet.
 - The helper card's data builder (helperView) moved to helperClick.ts so Translate and Settings draw the same card; UI style guide 2.9 and 5.2 describe the tool-wide Settings page.
 - `projconf change` gains `add-after-step` and `remove-after-step`, and `docs/contracts/after-run.v1.md` documents the new command's documents and consent rules.
+- Shared Undo for reversible actions (`extension/src/screens/undo.ts`, `kit.undoLine`): a tab offers Undo for a write's backup run in the same card, and `restore --run ID --apply` now also undoes whole-file runs (`hub.write.file_undo`), refusing when a file changed since; `manifest --json` on a write names its `backup_run`, and a manifest write without a backup is refused.
 
 ---
 

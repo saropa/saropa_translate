@@ -131,7 +131,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   };
   const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
   const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
-  return { host, spawn, posted, message, state, op, confirm, current, scheduler, runs, created };
+  // Update Flutter Text List is one click (plan 6b): its button's own token is the act, no confirm bar.
+  const update = () => message({ type: "confirm", tab: "translate", confirmId: state().manifestUpdate!.token });
+  return { host, spawn, posted, message, state, op, confirm, update, current, scheduler, runs, created };
 }
 
 describe("translate and the project's write approval", () => {
@@ -196,13 +198,15 @@ describe("translate and the project's write approval", () => {
     assert.match(r.state().approvalError, /not known to the tool yet/);
   });
 
-  it("an approval lost while the question was open stops the write with a visible line", async () => {
+  it("an approval lost after the update button was drawn stops the write with a visible line", async () => {
     const r = await rig();
-    await r.op("manifest");
+    const token = r.state().manifestUpdate!.token;
     r.current.review = () => reviewOf(false);
     r.scheduler.request("review", "test");
     await flush(30);
-    await r.confirm();
+    // No longer writable: the button goes, but a click on the token the screen still showed is checked again.
+    assert.equal(r.state().manifestUpdate, null);
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, 0);
     assert.match(r.state().result!.line, /Press Allow Changes at the top of this tab first/);
   });
@@ -213,8 +217,7 @@ describe("translate and the project's write approval", () => {
     await readOnly.op("approveProject");
     assert.ok(!readOnly.state().confirm);
     const unknown = await rig({ review: () => reviewOf(null) });
-    await unknown.op("manifest");
-    assert.ok(unknown.state().confirm);
+    assert.ok(unknown.state().manifestUpdate, "an unknown approval still offers the update");
   });
 });
 
@@ -919,10 +922,16 @@ describe("translate tab runs", () => {
 
   it("regional English and the text list run without the go-ahead", async () => {
     const r = await rig();
-    for (const [op, args] of [["regional", ["variants", "proj"]], ["manifest", ["manifest", "proj"]]] as const) {
-      await r.op(op);
-      assert.ok(r.state().confirm);
-      await r.confirm();
+    for (const [op, args] of [["regional", ["variants", "proj"]], ["manifest", ["manifest", "proj", "--json"]]] as const) {
+      // The text list has no confirm bar any more (plan 6b): its one click runs it.
+      if (op === "manifest") {
+        await r.update();
+        assert.ok(!r.state().confirm, "the update asks nothing first");
+      } else {
+        await r.op(op);
+        assert.ok(r.state().confirm);
+        await r.confirm();
+      }
       const call = r.spawn.last;
       assert.deepEqual(call.args.slice(1), args);
       assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
@@ -1013,9 +1022,8 @@ describe("Flutter text list: folder and file chosen by hand (manifest --arb-dir,
     // The first pick is a folder picker, the second a file picker.
     assert.deepEqual(asked, [true, undefined]);
     assert.deepEqual(r.state().manifestPlace, { folder: picked[0], template: picked[1], canPick: true });
-    await r.op("manifest");
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", picked[0], "--template", picked[1]]);
+    await r.update();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", picked[0], "--template", picked[1], "--json"]);
     r.spawn.last.child.close(0);
     await flush(60);
     await r.op("manifestReset");
@@ -1027,14 +1035,93 @@ describe("Flutter text list: folder and file chosen by hand (manifest --arb-dir,
     const r = await rig({ facts: current, pickFile: () => Promise.resolve(null) });
     await r.op("manifestFolder");
     assert.equal(r.state().manifestPlace.folder, null);
+    assert.equal(r.state().manifestUpdate, null, "an up to date list with no choice offers no update");
     await r.op("manifest");
-    assert.ok(!r.state().confirm, "an up to date list with no choice asks nothing");
+    assert.equal(r.spawn.calls.length, 0);
     const chosen = await rig({ facts: current, pickFile: () => Promise.resolve(path.resolve("proj", "arb")) });
+    const before = chosen.state().manifestUpdate;
     await chosen.op("manifestFolder");
-    await chosen.op("manifest");
-    assert.ok(chosen.state().confirm);
-    await chosen.confirm();
-    assert.deepEqual(chosen.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", path.resolve("proj", "arb")]);
+    // The token names the folder it writes with: the one drawn before the choice no longer writes.
+    assert.equal(before, null);
+    await chosen.update();
+    assert.deepEqual(chosen.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", path.resolve("proj", "arb"), "--json"]);
+  });
+
+  it("a token drawn for another folder writes nothing", async () => {
+    const r = await rig({ pickFile: () => Promise.resolve(path.resolve("proj", "arb")) });
+    const old = r.state().manifestUpdate!.token;
+    await r.op("manifestFolder");
+    assert.notEqual(r.state().manifestUpdate!.token, old, "a new choice gets a new token");
+    await r.message({ type: "confirm", tab: "translate", confirmId: old });
+    assert.equal(r.spawn.calls.length, 0);
+  });
+});
+
+describe("Flutter text list: Undo instead of a confirm (plan 6b)", () => {
+  /** Run the update and let the tool answer with its backup run. */
+  async function updated(r: Awaited<ReturnType<typeof rig>>, run: string | null = "manifest-20261204T000000Z-abcd1234") {
+    await r.update();
+    r.spawn.last.child.out(JSON.stringify({ schema: "manifest-check.v1", stale: true, locales: 2, differences: ["de"], written: true, backup_run: run }));
+    r.spawn.last.child.close(0);
+    await flush(60);
+  }
+
+  it("the update offers Undo in the list card, and Undo restores exactly that run", async () => {
+    const r = await rig();
+    assert.equal(r.state().listUndo, null);
+    await updated(r);
+    const line = r.state().listUndo!;
+    assert.equal(line.tone, "neutral");
+    assert.match(line.text, /kept as a backup/);
+    await r.message({ type: "confirm", tab: "translate", confirmId: line.token! });
+    const call = r.spawn.last;
+    assert.deepEqual(call.args.slice(1), ["restore", "proj", "--run", "manifest-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined, "Undo never carries the go-ahead");
+    assert.equal(r.state().listUndo!.busy, true, "the button waits while Undo runs");
+    call.child.out(JSON.stringify({ schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" }));
+    call.child.close(0);
+    await flush(60);
+    assert.deepEqual([r.state().listUndo!.tone, r.state().listUndo!.token], ["ok", null]);
+    assert.match(r.state().listUndo!.text, /back as it was before the update/);
+    // The top result card no longer claims the list was updated.
+    assert.equal(r.state().result, null);
+    // A second click on the spent token undoes nothing again.
+    await r.message({ type: "confirm", tab: "translate", confirmId: line.token! });
+    assert.equal(r.spawn.last, call);
+  });
+
+  it("a list changed since the update: the tool refuses, the line says what to do and Undo goes", async () => {
+    const r = await rig();
+    await updated(r);
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().listUndo!.token! });
+    r.spawn.last.child.out(JSON.stringify({ schema: "restore.v1", kind: "files", restored: 0, refused_reason: "changed",
+      changed: ["assets/l10n/manifest.json"], summary: "Not undone: assets/l10n/manifest.json changed after this run. To change it now, run the action again or edit the file." }));
+    r.spawn.last.child.close(1);
+    await flush(60);
+    const line = r.state().listUndo!;
+    assert.deepEqual([line.tone, line.token], ["bad", null]);
+    assert.match(line.text, /run the action again/);
+  });
+
+  it("Undo of a project whose changes are no longer allowed runs nothing and says where to allow them", async () => {
+    const r = await rig();
+    await updated(r);
+    const token = r.state().listUndo!.token!;
+    r.current.review = () => reviewOf(false);
+    r.scheduler.request("review", "test");
+    await flush(30);
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
+    assert.equal(r.spawn.calls.length, calls);
+    assert.match(r.state().listUndo!.text, /Press Allow Changes/);
+    // The offer stays, so Undo works once changes are allowed again.
+    assert.ok(r.state().listUndo!.token);
+  });
+
+  it("no backup run named: no Undo is offered", async () => {
+    const r = await rig();
+    await updated(r, null);
+    assert.equal(r.state().listUndo, null);
   });
 });
 

@@ -1229,6 +1229,7 @@ Glossary list editor, overnight time and day pickers, the pause threshold preset
 
 - Every action in the first table of 6b keeps its backup and shows "Undo" in its card until the next change to the same files.
 - The pieces exist (run backups; Review "Restore From Backup"; Problems "Undo"). One shared Undo across tabs is new.
+- Shared mechanism (work item 19): `extension/src/screens/undo.ts` (offerUndo, undoLine, runUndo) and `kit.undoLine` draw Undo in the action's card; Undo runs `restore <project> --run ID --apply --json`, which also undoes whole-file runs (`hub.write.file_undo`) and refuses when a file changed since. First applied to Update Flutter Text List (one click, backup, Undo in the list card).
 
 ### 9.9 Maker of a text (made to work)
 

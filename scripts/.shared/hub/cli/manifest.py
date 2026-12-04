@@ -14,6 +14,12 @@ owner approved (``hub.write.approval``); a folder is only ever checked.
 
 Exit codes: 0 current or written; 1 ``--check`` found it stale; 2 usage,
 file error, or a project that may not be written.
+
+A write keeps a backup of the old file first (``hub.write.file_undo``) and
+names its run, so ``restore <project> --run ID --apply`` undoes it (plan 6b:
+backup plus Undo instead of a confirm). No backup, no write.
+``--json`` on a write prints the same document with ``written`` and
+``backup_run``, so the screen can offer Undo for exactly that run.
 """
 from __future__ import annotations
 
@@ -22,9 +28,13 @@ from pathlib import Path
 
 from hub.l10n import t
 from hub.settings import registry
-from hub.write import arb_manifest
+from hub.write import arb_manifest, file_undo
+from hub.write.backup import BackupError, default_root
 
 from . import _common
+
+# The backup run ids of this command start with this word, so the backup list names what wrote them.
+RUN_PREFIX = "manifest"
 
 NAME = "manifest"
 HELP = "write.manifest.help"
@@ -44,6 +54,9 @@ def configure(parser) -> None:
                         help=t("write.manifest.opt.arb_dir"))
     parser.add_argument("--template", metavar="FILE", default=None,
                         help=t("write.manifest.opt.template"))
+    # Tests and the storage profile pass their own folder; the default is the per-machine backup root.
+    parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("write.set.opt.backup_root"))
 
 
 def _target(args) -> _common.Target:
@@ -60,10 +73,12 @@ def _target(args) -> _common.Target:
 
 def run(args) -> int:
     """Run ``manifest``; returns the exit code."""
-    # JSON is a read-only report: without --check a plain run would write and answer with no verdict.
-    if args.json and not args.check:
+    # JSON is a report of a check or of a write; a dry run already says everything in its text line.
+    if args.json and args.dry_run:
         _common.err(t("write.manifest.json_needs_check"))
         return EXIT_USAGE
+    # The run whose backup undoes this write; None when nothing was written.
+    backup_run = None
     try:
         target = _target(args)
         root = Path(target.root)
@@ -79,14 +94,25 @@ def run(args) -> int:
             if refusal:
                 _common.err(refusal)
                 return EXIT_USAGE
-            arb_manifest.write(out, fresh)
+            backup_run = _write_with_backup(args, target, root, out, fresh)
+    except BackupError as exc:
+        # Fix (plan 6b): the write had no backup, so it could not be undone. Now no backup means no write.
+        _common.err(t("write.manifest.backup_error", error=str(exc)))
+        return EXIT_USAGE
     except (LookupError, registry.RegistryError, arb_manifest.ManifestError, OSError, ValueError) as exc:
         _common.err(t("write.manifest.error", error=str(exc)))
         return EXIT_USAGE
     # The document of docs/contracts/manifest-check.v1.md; the exit code is --check's.
     if args.json:
-        _common.print_json({"schema": "manifest-check.v1", "stale": bool(stale), "locales": len(fresh["locales"]),
-                            "differences": stale})
+        document = {"schema": "manifest-check.v1", "stale": bool(stale), "locales": len(fresh["locales"]),
+                    "differences": stale}
+        if not args.check:
+            # A write's document says whether it wrote (a stale list that was not refused above) and which
+            # backup run undoes it (None when nothing was written or the Undo record could not be kept).
+            document.update(written=bool(stale), backup_run=backup_run)
+            _common.print_json(document)
+            return EXIT_OK
+        _common.print_json(document)
         return EXIT_STALE if stale else EXIT_OK
     if not stale:
         sys.stdout.write(t("write.manifest.current", count=len(fresh["locales"])) + "\n")
@@ -96,4 +122,31 @@ def run(args) -> int:
         sys.stdout.write(t("write.manifest.stale", items=items) + "\n")
         return EXIT_STALE if args.check else EXIT_OK
     sys.stdout.write(t("write.manifest.written", count=len(fresh["locales"]), items=items) + "\n")
+    # The run id is what restore needs to undo this write; without an Undo record stderr already said why.
+    if backup_run:
+        sys.stdout.write(t("write.manifest.backup", run=backup_run) + "\n")
     return EXIT_OK
+
+
+def _write_with_backup(args, target: _common.Target, root: Path, out: Path, fresh: dict) -> str | None:
+    """Back up the old manifest, write the new one, record what was written; returns the backup run id.
+
+    The manifest path is stored project-relative, because the backup folder mirrors the project. A manifest
+    outside the project (an absolute --arb-dir elsewhere) has no such path, so it is refused instead of
+    written without a backup (BackupError from the path check).
+    """
+    try:
+        rel = out.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError as exc:
+        raise BackupError(f"{out} is outside the project, so no backup can be kept") from exc
+    backup_root = args.backup_root if args.backup_root is not None else default_root()
+    run = file_undo.start(backup_root, target.name, root, [rel], RUN_PREFIX)
+    arb_manifest.write(out, fresh)
+    try:
+        file_undo.finish(run)
+    except BackupError as exc:
+        # The list is written, but without the record Undo cannot tell a later change from this one, so no
+        # Undo is offered. Said on stderr with its fix; the write itself still succeeded.
+        _common.err(t("write.manifest.no_undo", error=str(exc)))
+        return None
+    return run.run_id

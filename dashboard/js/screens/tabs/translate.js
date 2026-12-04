@@ -768,9 +768,13 @@
     // A folder or file chosen by hand is not what the check read, so the list can be written then too.
     const place = state.manifestPlace || { folder: null, template: null, canPick: false };
     const chosen = Boolean(place.folder || place.template);
+    // Plan 6b: the update is reversible, so it runs on its click (a one-click token) with no confirm bar; the
+    // backup it keeps is undone from the Undo line below. Without a token (an older host) the op still runs
+    // and the extension says to click again.
+    const update = state.manifestUpdate || null;
     if ((m.stale || chosen) && !writeBlocked()) {
-      view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy(),
-        onClick: function () { ctx.op("manifest"); } });
+      view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy() || Boolean(update && update.busy),
+        onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); } });
     }
     // The tool finds the folder and the English file itself; this is the way out for a project it cannot read.
     const placeRow = function (label, value, op, button) {
@@ -797,7 +801,9 @@
         m.stale && state.approval === "needed" ? cardAllow() : null,
         choose,
         view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
-        // Progress, failure and the question of Update Flutter Text List appear here, under its button.
+        // Undo of the last update, or how the Undo ended, in this same card (shared kit.undoLine).
+        kit.undoLine(state.listUndo || null, ctx),
+        // Progress and failure of Update Flutter Text List and of its Undo appear here, under its button.
         kit.runSlot("list")
       ], m.stale && state.total === 0 && !regionalWaits, listLevel === "attention" ? m.differences.length : null));
   }

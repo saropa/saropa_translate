@@ -29,6 +29,7 @@ import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } fr
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
+import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { HelperView, helperClick, helperView } from "./helperClick";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
@@ -179,6 +180,13 @@ export interface TranslateState {
    * --template). Null means the tool finds both itself; the picker buttons are offered only with a picker.
    */
   manifestPlace: { folder: string | null; template: string | null; canPick: boolean };
+  /**
+   * Update Flutter Text List as one click (plan 6b: reversible, so no confirm): the button's one-click token,
+   * and busy while its click runs. Null when there is nothing to write or the project may not be written.
+   */
+  manifestUpdate: { token: string; busy?: true } | null;
+  /** The shared Undo line of the list card (screens/undo.ts): Undo of the last update, or its result. */
+  listUndo: UndoLine | null;
   /** The background helper (daemon serve): whether to offer Start and Stop, and what it is doing. */
   helper: HelperView;
   /**
@@ -227,13 +235,19 @@ interface Ended {
 type ConfirmData =
   | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
   | { kind: "regional" }
-  | { kind: "manifest" }
+  /**
+   * Update Flutter Text List's one click, with the folder and file it writes with, so a token issued for
+   * another choice of folder never writes with the new one.
+   */
+  | { kind: "manifest"; folder: string | null; template: string | null }
   /** WS27: a regional fix that writes texts (Remake with Rules, Replace With Rules, Adapt, Translate Again). */
   | VarietyRunData
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approve"; name: string; allow: boolean }
   /** A widening project choice (C5, online services), saved only from this click (projectSettings.ts). */
-  | ProjectSettingPending;
+  | ProjectSettingPending
+  /** The list card's Undo button (screens/undo.ts). */
+  | UndoData;
 
 /** The data of a check: this run's, else the last good one kept beside a failure. */
 function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -687,6 +701,8 @@ export function translateState(ctx: TabContext): TranslateState {
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
     manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
+    manifestUpdate: manifestUpdate(ctx),
+    listUndo: undoLine(ctx, LIST_CARD),
     helper: helperView(ctx),
     settings: translateSettingsView(ctx),
   };
@@ -774,22 +790,52 @@ function askRegional(ctx: TabContext): void {
   });
 }
 
-/** Ask before writing the Flutter text list. */
-function askManifest(ctx: TabContext): void {
-  // An up to date list, or a project that may not be written, has nothing to ask. A folder or file chosen
-  // by hand is not what the check read, so it always counts as something to write.
+/** The card (data-anchor) of the Flutter text list: its update, Undo and run bar show there. */
+const LIST_CARD = "list";
+/** The one-click key of Update Flutter Text List. */
+const MANIFEST_KEY = "manifest";
+
+/** Whether the Flutter text list has something to write now, in a project that may be written. */
+function manifestWritable(ctx: TabContext): boolean {
+  // An up to date list has nothing to write. A folder or file chosen by hand is not what the check read,
+  // so it always counts as something to write.
   const place = manifestPlace(ctx);
   const chosen = !!(place.folder || place.template);
-  if (!(dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || chosen) || approvalState(ctx) !== "ok_or_unknown") {
+  return !!(dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || chosen) && approvalState(ctx) === "ok_or_unknown";
+}
+
+/**
+ * The one-click token of Update Flutter Text List, or null when there is nothing to write.
+ *
+ * Fix (plan 6b, owner's named example): the update first opened a confirm bar, although the write is
+ * reversible. It now runs on its click, keeps a backup of the old list (manifest --json names the backup
+ * run), and the list card offers Undo (screens/undo.ts). The token carries the folder and file it writes with.
+ */
+function manifestUpdate(ctx: TabContext): TranslateState["manifestUpdate"] {
+  // A host without one-click tokens (tests, older hosts) gets no button rather than one that cannot act.
+  if (!manifestWritable(ctx) || !ctx.oneClick) {
+    return null;
+  }
+  const place = manifestPlace(ctx);
+  const data: ConfirmData = { kind: "manifest", folder: place.folder, template: place.template };
+  const busy = ctx.oneClickStatus ? ctx.oneClickStatus(MANIFEST_KEY).busy : false;
+  return { token: ctx.oneClick(MANIFEST_KEY, data), ...(busy ? { busy: true as const } : {}) };
+}
+
+/**
+ * The visible outcome of an Update Flutter Text List op that came without its token: nothing written, and
+ * why. Fix (review): an op that only redrew the tab left the click without any outcome.
+ */
+function manifestOpLine(ctx: TabContext): void {
+  // Nothing to write, or a blocked project: the card already says which, so a redraw is the outcome.
+  if (!manifestWritable(ctx)) {
     ctx.refresh();
     return;
   }
-  ctx.askConfirm({
-    text: chosen ? ctx.t("Write the Flutter text list in this project using the folder and file you chose?")
-      : ctx.t("Write the new Flutter text list file in this project?"),
-    action: ctx.t("Update Flutter Text List"),
-    data: { kind: "manifest" } as ConfirmData,
-  });
+  const line = ctx.t("The screen was out of date, so nothing changed. Click Update Flutter Text List again.");
+  ctx.memory.ended = { kind: "manifest", previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
+    view: { kind: "manifest", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
+  ctx.refresh();
 }
 
 /**
@@ -860,7 +906,7 @@ async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending | VarietyRunData>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending | VarietyRunData | UndoData>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();
@@ -908,8 +954,16 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // A folder or file picked by hand goes to the tool as --arb-dir / --template (absolute, so it wins
     // over the project's own l10n.yaml); without a choice the tool finds both itself.
     const place = manifestPlace(ctx);
+    // The click was for the folder and file the button showed; a choice changed since then writes nothing.
+    if (place.folder !== data.folder || place.template !== data.template) {
+      ctx.refresh();
+      return;
+    }
+    // --json: the tool answers with the backup run that undoes this write (manifest-check.v1 backup_run).
     args = ["manifest", facts.project, ...(place.folder ? ["--arb-dir", place.folder] : []),
-      ...(place.template ? ["--template", place.template] : [])];
+      ...(place.template ? ["--template", place.template] : []), "--json"];
+    // A new update replaces the card's Undo: the newest write is the one to take back.
+    clearUndo(ctx, LIST_CARD);
   }
   // A new run replaces the last result; its rows show it while it goes.
   delete ctx.memory.ended;
@@ -939,6 +993,13 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       delete ctx.memory.runLimit;
       pickedKeys(ctx).clear();
     }
+  }
+  // The update kept a backup: the list card offers Undo of exactly that run (plan 6b, screens/undo.ts).
+  const backupRun = data.kind === "manifest" && outcome.ok ? backupRunOf(outcome.json) : null;
+  if (backupRun) {
+    offerUndo(ctx, LIST_CARD, { run: backupRun, project: facts.project,
+      text: ctx.t("The old Flutter text list is kept as a backup."),
+      done: ctx.t("Undone: the Flutter text list is back as it was before the update."), recheck: ["flutter"] });
   }
   // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
   // card of its own: the same fact twice would be repeated text. The counts are read again, since the
@@ -1048,8 +1109,15 @@ export const controller: TabController = {
       case "projectSetting":
         return "settings";
       case "oneClick":
-        // `args` is the one-click key; the approval button's key starts with "approval".
-        return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+        // `args` is the one-click key; the approval button's key starts with "approval". Update Flutter Text
+        // List and the list's Undo report in the list card.
+        if (typeof args !== "string") {
+          return null;
+        }
+        if (args === MANIFEST_KEY || args === undoKey(LIST_CARD)) {
+          return LIST_CARD;
+        }
+        return args.startsWith("approval") ? "approval" : null;
       default:
         return null;
     }
@@ -1137,7 +1205,9 @@ export const controller: TabController = {
     } else if (op === "varietyMore") {
       await moreVarietyRows(args, ctx);
     } else if (op === "manifest") {
-      askManifest(ctx);
+      // The update is a one-click token now (manifestUpdate); a plain op is not a click and writes nothing.
+      // It comes only from a screen that had no token, so the result line says to click again.
+      manifestOpLine(ctx);
     } else if (op === "projectSetting") {
       // The project choices save from their own clicks, each with its outcome in its row.
       await handleTranslateSetting(args, ctx);
@@ -1161,6 +1231,16 @@ export const controller: TabController = {
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {
       ctx.refresh();
+      return;
+    }
+    // The list card's Undo (screens/undo.ts). Undo is a write too, so the approval is checked by the tool.
+    if (isUndoData(data)) {
+      await runUndo(ctx, data);
+      // Undone: the list is back as before, so the result card's "updated" line no longer holds.
+      if (undoLine(ctx, data.card)?.tone === "ok" && (ctx.memory.ended as Ended | undefined)?.kind === "manifest") {
+        delete ctx.memory.ended;
+        ctx.refresh();
+      }
       return;
     }
     if (data.kind === "projectSetting") {

@@ -1,0 +1,166 @@
+/*
+ * The shared Undo of reversible actions (UI plan 6b and 9.8; owner ruling: a reversible action runs on its
+ * click, keeps a backup, and offers "Undo" in the same card; only what cannot be undone keeps a confirm).
+ *
+ * A tab whose write keeps a backup run hands it here with offerUndo(card, ...). The card then shows one line
+ * with a gray Undo button (dashboard kit.undoLine), whose one-click token comes back through the tab's
+ * confirm(); the tab passes data that isUndoData() recognizes to runUndo(). Undo itself is the tool's own
+ * `restore <project> --run ID --apply --json`: it puts the backup back only while the files are still what
+ * the run left, so a later change is never overwritten (the tool refuses and says what to do).
+ *
+ * Why one module: before this, only Problems had an Undo, for two actions, written into that tab alone. A
+ * confirm may be removed only where a verified backup and a working Undo exist, so every tab that drops one
+ * uses this same, tested path rather than its own copy.
+ *
+ * No vscode import: tested without VS Code.
+ */
+import { CheckKind } from "../checks/types";
+import { TabContext } from "./tab";
+import { approvalRefusal, approvalState, oneClickExtras } from "./approval";
+
+/** What a reversible write leaves behind for its Undo. */
+export interface UndoOffer {
+  /** The backup run the tool named (`backup_run`, restore.v1); Undo restores exactly this run. */
+  run: string;
+  /** The project argument the write was given (its registered name), so Undo names the same project. */
+  project: string;
+  /** The line beside Undo while it is offered ("The Flutter text list was updated. A backup is kept."). */
+  text: string;
+  /** The line after a successful Undo ("Undone: the Flutter text list is back as it was."). */
+  done: string;
+  /** The checks to run again after an Undo, so the card shows the restored state. */
+  recheck: CheckKind[];
+}
+
+/** What the Undo button's one-click token carries back to the tab's confirm(). */
+export interface UndoData {
+  kind: "undo";
+  card: string;
+  run: string;
+}
+
+/** The Undo line of a card as the screen draws it (kit.undoLine). */
+export interface UndoLine {
+  text: string;
+  tone: "neutral" | "ok" | "bad";
+  /** The Undo button's token; null when there is nothing left to undo (only the result line shows). */
+  token: string | null;
+  /** Present while the Undo click is being acted on: the button waits. */
+  busy?: true;
+  /** A failed Undo's log, for Open Log; absent otherwise. */
+  logRef?: string;
+}
+
+/** What one card keeps: the offer while it stands, and the result of the last Undo. */
+interface Held {
+  offer: UndoOffer | null;
+  result: { tone: "ok" | "bad" | "neutral"; text: string; logRef?: string } | null;
+}
+
+/** The ctx.memory key of every card's Undo; cleared with the rest of memory on a project change. */
+const MEMORY = "sharedUndo";
+
+/** The one-click key of a card's Undo button. */
+export function undoKey(card: string): string {
+  return `undo:${card}`;
+}
+
+/** Every card's Undo of this tab, made on first use. */
+function held(ctx: TabContext): Record<string, Held> {
+  const all = (ctx.memory[MEMORY] as Record<string, Held> | undefined) || {};
+  ctx.memory[MEMORY] = all;
+  return all;
+}
+
+/**
+ * Offer Undo for a write that just finished in `card`. It replaces the card's earlier offer and result: the
+ * newest write is the one Undo takes back, and an older run's Undo would be refused anyway (its files changed).
+ */
+export function offerUndo(ctx: TabContext, card: string, offer: UndoOffer): void {
+  held(ctx)[card] = { offer, result: null };
+}
+
+/** Forget a card's Undo (a new write of the card is starting, so the old line no longer applies). */
+export function clearUndo(ctx: TabContext, card: string): void {
+  delete held(ctx)[card];
+}
+
+/** The Undo line a card shows now, or null when it has none. Issues the button's token while an offer stands. */
+export function undoLine(ctx: TabContext, card: string): UndoLine | null {
+  const h = held(ctx)[card];
+  if (!h) {
+    return null;
+  }
+  // An offer without a host that issues tokens cannot be clicked, so it is not drawn as a button.
+  if (h.offer && ctx.oneClick) {
+    const key = undoKey(card);
+    const data: UndoData = { kind: "undo", card, run: h.offer.run };
+    // A failed Undo keeps its offer (a fixed cause can be tried again), and its sentence replaces the offer's.
+    const failed = h.result && h.result.tone !== "ok" ? h.result : null;
+    return { text: failed ? failed.text : h.offer.text, tone: failed ? failed.tone : "neutral", token: ctx.oneClick(key, data),
+      ...(oneClickExtras(ctx, key).busy ? { busy: true as const } : {}),
+      ...(h.result?.logRef ? { logRef: h.result.logRef } : {}) };
+  }
+  // Nothing left to undo: the last result stays as a plain line until the next write of the card.
+  return h.result ? { text: h.result.text, tone: h.result.tone, token: null, ...(h.result.logRef ? { logRef: h.result.logRef } : {}) } : null;
+}
+
+/** True for the data of an Undo button's click (UndoData), so a tab's confirm() can hand it here. */
+export function isUndoData(data: unknown): data is UndoData {
+  const d = data as Partial<UndoData> | null;
+  return !!d && d.kind === "undo" && typeof d.card === "string" && typeof d.run === "string";
+}
+
+/** The backup run a write's JSON document names (`backup_run`), or null when it names none. */
+export function backupRunOf(json: unknown): string | null {
+  const run = (json as { backup_run?: unknown } | null)?.backup_run;
+  return typeof run === "string" && run ? run : null;
+}
+
+/**
+ * Undo after its button's click: runs `restore --run ID --apply --json` for the card's offer and leaves the
+ * outcome in the card. Done, or refused for good (changed since, already undone, bad backup): the offer goes.
+ * Failed for a reason that can be fixed (the project's approval, a file held open): the offer stays, with
+ * the tool's sentence and the log.
+ */
+export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
+  const h = held(ctx)[data.card];
+  // Only a real click on the offer the card still shows may undo; an older token's run is not this offer.
+  if (!ctx.clicked || !h?.offer || h.offer.run !== data.run) {
+    ctx.refresh();
+    return;
+  }
+  const offer = h.offer;
+  // Undo writes, so the project's approval applies as to every write. Asked here first, so the line names
+  // where Allow Changes is (the tool's own refusal would not); the offer stays for after the approval.
+  const approval = approvalState(ctx);
+  if (approval !== "ok_or_unknown") {
+    // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
+    held(ctx)[data.card] = { offer, result: { tone: approval === "read_only" ? "neutral" : "bad", text: approvalRefusal(ctx, approval) } };
+    ctx.refresh();
+    return;
+  }
+  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
+    args: ["restore", offer.project, "--run", offer.run, "--apply", "--json"],
+    // Undo writes the project's files back; it touches no translation file of a language (the list, a config).
+    writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
+  const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown } | null;
+  const reason = typeof doc?.refused_reason === "string" ? doc.refused_reason : null;
+  if (outcome.ok && !reason) {
+    held(ctx)[data.card] = { offer: null, result: { tone: "ok", text: offer.done } };
+  } else {
+    // The tool's sentence says why and what to do; a run without one (a refused start) has its summary.
+    const text = typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
+    const logRef = outcome.log ? ctx.ref(outcome.log) : undefined;
+    // A refusal the tool names can never succeed for this run: the button would only refuse again. Only
+    // "changed" is a warning, and its sentence names the fix (run the action again or edit the file); an Undo
+    // already done or a backup that cannot be read leaves the project as it is and nothing can clear it, so
+    // those lines are plain information (UI style guide 7.11: no warning without its fix).
+    const tone = reason === "already" || reason === "bad_backup" ? "neutral" : "bad";
+    held(ctx)[data.card] = { offer: reason ? null : offer, result: { tone, text, ...(logRef ? { logRef } : {}) } };
+  }
+  for (const kind of offer.recheck) {
+    ctx.requestCheck(kind, "undo");
+  }
+  ctx.refresh();
+}

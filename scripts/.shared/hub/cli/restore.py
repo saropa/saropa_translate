@@ -27,7 +27,7 @@ from hub.memory._jsonl import StoreReadError
 from hub.project_config import ConfigError
 from hub.repair import engine as repair_engine
 from hub.settings import registry
-from hub.write import restore
+from hub.write import file_undo, restore
 from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef
 
@@ -109,13 +109,68 @@ def _preview(items: list[restore.Item], include_protected: bool) -> None:
                locale=item.locale, path=item.resource, current=_shown(item.current), before=_shown(item.before)))
 
 
+def _file_run(args, target: _common.Target, hub: Path, backup_root: Path) -> int:
+    """Undo of a whole-file run (``hub.write.file_undo``): check, or with ``--apply`` put the files back.
+
+    The string filters (--key, --locale, --resource) do not apply: the run replaced whole files, so only the
+    whole run can be undone. The same write gate as every other write comes first.
+    """
+    refusal = repair_engine.write_refusal(target, hub)
+    refused_text = None
+    if refusal:
+        key = "protected_folder" if refusal == repair_engine.REFUSED_PROTECTED else "not_approved"
+        refused_text = t(f"write.restore.{key}", project=target.name)
+    # A refused apply writes nothing; the preview still shows what Undo would do, and why it cannot now.
+    if refused_text and args.apply:
+        _common.err(refused_text)
+        return _common.USAGE
+    try:
+        result = file_undo.undo(backup_root, target.name, Path(target.root), args.run_id, apply=args.apply)
+    except BackupError as exc:
+        _common.err(t("write.restore.backup_error", error=str(exc)))
+        return _common.USAGE
+    except OSError as exc:
+        _common.err(t("write.config.error", error=str(exc)))
+        return _common.USAGE
+    files = ", ".join(result.files)
+    if result.refused == file_undo.CHANGED:
+        summary = t("write.undo.changed", files=", ".join(result.changed), run=args.run_id)
+    elif result.refused:
+        summary = t(f"write.undo.{result.refused}", run=args.run_id)
+    elif args.apply:
+        summary = t("write.undo.done", count=len(result.files), run=args.run_id)
+    else:
+        summary = t("write.undo.preview", files=files, run=args.run_id)
+    if args.json:
+        # The same restore.v1 document, with the whole-file fields (docs/contracts/restore.v1.md).
+        _document(target.name, run=args.run_id, kind="files", files=list(result.files),
+                  restored=len(result.restored) + len(result.removed) if args.apply and not result.refused else 0,
+                  refused_reason=result.refused, changed=list(result.changed), summary=summary,
+                  **({"refused": refused_text} if not args.apply else {}))
+    elif result.refused:
+        _common.err(summary)
+    else:
+        _say(summary)
+        # The preview also says when an apply would be refused by the write gate.
+        if refused_text:
+            _say(refused_text)
+    # Anything not undone is a failure the person must see (exit 1), like a skipped value of a string restore.
+    return _common.FAILED if result.refused else _common.OK
+
+
 def run(args) -> int:
     """Run ``restore``; returns the exit code (1 when something could not be restored)."""
     hub = _common.hub_root(args)
     try:
+        # A registered name resolves first (as ``manifest`` names it), so a whole-file write is found by the
+        # same name, with or without a .saropa-translate/ folder.
         target = _common.resolve_project(args.project, hub)
-        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         backup_root = args.backup_root if args.backup_root is not None else default_root()
+        # A whole-file run (the Flutter text list) has no catalog values: it is undone file by file, and
+        # needs no project settings (ProjectRef.load) at all.
+        if args.run_id is not None and file_undo.is_file_run(backup_root, target.name, args.run_id):
+            return _file_run(args, target, hub, backup_root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         if args.run_id is None:
             # Applying without naming the run would guess which change to undo.
             if args.apply:

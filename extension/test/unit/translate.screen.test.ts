@@ -349,6 +349,23 @@ describe("translate screen: helper, regional ticks and the text list place", () 
     button(chosen.panel, "Find Them Automatically").click();
     assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
   });
+
+  it("plan 6b: Update Flutter Text List sends its one-click token, and the card's Undo sends its own", () => {
+    const l = show("ready", { manifestUpdate: { token: "m1" },
+      listUndo: { text: "The old Flutter text list is kept as a backup.", tone: "neutral", token: "u1" } });
+    button(l.panel, "Update Flutter Text List").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "m1" });
+    assert.match(l.panel.textContent, /kept as a backup/);
+    button(l.panel, "Undo").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "u1" });
+    // While its click runs the button waits; after a refusal only the sentence and Open Log show.
+    const busy = show("ready", { listUndo: { text: "x", tone: "neutral", token: "u1", busy: true } });
+    assert.equal(button(busy.panel, "Undoing...").disabled, true);
+    const done = show("ready", { listUndo: { text: "Not undone: run the action again or edit the file.", tone: "bad", token: null, logRef: "L" } });
+    assert.ok(!done.panel.querySelectorAll("button").some((b) => (b.textContent || "").trim() === "Undo"));
+    button(done.panel, "Open Log").click();
+    assert.deepEqual(done.posted[done.posted.length - 1], { type: "openRef", ref: "L" });
+  });
 });
 
 // UI style guide 7.11: no warning without its fix in the same card (button, one plain sentence, or neutral).

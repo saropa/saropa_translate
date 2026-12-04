@@ -266,12 +266,13 @@ class ManifestTests(_Temp):
         # The write needs an approved project named by its name; --check reads the folder as before.
         register.add(self.hub, self.project, "app", hub_config=True)
         register.set_approval(self.hub, "app", True)
-        self.assertEqual(self.cli(manifest, "app")[0], 0)
+        # A write keeps a backup (plan 6b): tests keep it in the temp folder, never the real backup root.
+        self.assertEqual(self.cli(manifest, "app", "--backup-root", str(self.project.parent / "backups"))[0], 0)
         code, out, _ = self.cli(manifest, str(self.project), "--check", "--json")
         self.assertEqual((code, json.loads(out)["differences"]), (0, []))
 
     def test_json_needs_check(self):
-        """--json alone is a usage error and writes no manifest."""
+        """--json on a write of a folder named by path is refused (no approval) and writes no manifest."""
         code, out, _ = self.cli(manifest, str(self.project), "--json")
         self.assertEqual((code, out), (2, ""))
         self.assertFalse((self.project / manifest.arb_manifest.DEFAULT_DIR / "manifest.json").exists())
