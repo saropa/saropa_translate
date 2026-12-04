@@ -16,7 +16,7 @@ import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext, TabController } from "../../src/screens/tab";
 import { OverviewState, controller as overview } from "../../src/screens/tabs/overview";
 import { MAX_ENTRY, MAX_LIST_CHARS } from "../../src/screens/tabs/projectSettings";
-import { TranslateState, controller as translate } from "../../src/screens/tabs/translate";
+import { LanguagesState, controller as languages } from "../../src/screens/tabs/languages";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
@@ -86,14 +86,23 @@ function rig(tab: TabController, options: { name?: string; checks?: Partial<Reco
 }
 
 const ovState = (r: ReturnType<typeof rig>) => overview.state(r.ctx) as OverviewState;
-const trState = (r: ReturnType<typeof rig>) => translate.state(r.ctx) as TranslateState;
+// Work item 8 moved the project choices off Translate: Setup > Languages draws them (runSettings, E1 left out there).
+const lgState = (r: ReturnType<typeof rig>) => languages.state(r.ctx) as LanguagesState;
+/** A Languages rig with the project check in, so the page draws its parts (not the first-check skeleton). */
+// The project check names the registered project, so a test's own name (old_site) is carried into it.
+const lgRig = (options: Parameters<typeof rig>[1] = {}) => {
+  const project = fixture("project-check.ok.json");
+  const named = options.name ? { ...project, project: { ...project.project, name: options.name } } : project;
+  return rig(languages, { ...options, checks: { project: passed("project", named), ...options.checks } });
+};
 
 describe("project choices: wiring", () => {
   it("both tabs read the settings check; every control is an inventory row naming the tab", () => {
     assert.ok(overview.checks.includes("settings"));
-    assert.ok(translate.checks.includes("settings") && translate.checks.includes("projconf"));
+    assert.ok(languages.checks.includes("settings") && languages.checks.includes("projconf"));
+    // The run choices moved from Translate to Setup > Languages (item 8); E1 is on Setup > Projects (item 35).
     for (const [tab, fns] of [[overview, ["projconf.change", "projects.set_locales"]],
-      [translate, ["projconf.change", "settings.set", "projects.set_active"]]] as const) {
+      [languages, ["projconf.change", "settings.set"]]] as const) {
       for (const fn of fns) {
         assert.ok(tab.controls.some((c) => c.fn === fn), `${tab.id} declares ${fn}`);
         const row = INVENTORY.find((e) => e.id === fn)!;
@@ -234,82 +243,81 @@ describe("Audit > Overview project choices (controller)", () => {
   });
 });
 
-describe("Run > Translate project choices (controller)", () => {
-  it("rows come from the catalog; C5-C7 are off with the reason for a project not approved, D8 and E1 are not", () => {
-    const s = trState(rig(translate)).settings!;
+describe("Setup > Languages project choices (controller)", () => {
+  it("rows come from the catalog; C5-C7 are off with the reason for a project not approved, D8 is not", () => {
+    const s = lgState(lgRig()).runSettings!;
     assert.equal(s.title, "How this project is translated");
-    assert.deepEqual([s.tone!.label, s.cloud!.label, s.reuse!.label, s.active!.label],
-      ["Tone", "Online services may receive this project's texts", "Reuse translations from other projects", "Include this project in background runs"]);
+    // E1 (background runs) is not a control here: it is edited on Setup > Projects (item 35).
+    assert.deepEqual([s.tone!.label, s.cloud!.label, s.reuse!.label, s.active],
+      ["Tone", "Online services may receive this project's texts", "Reuse translations from other projects", null]);
     assert.deepEqual([s.cloud!.off, s.reuse!.off, s.reuseLocales!.off], [null, null, null]);
-    assert.deepEqual([s.cloud!.on, s.reuse!.value, s.active!.on], [false, "exact", true]);
-    const old = trState(rig(translate, { name: "old_site" })).settings!;
+    assert.deepEqual([s.cloud!.on, s.reuse!.value], [false, "exact"]);
+    const old = lgState(lgRig({ name: "old_site" })).runSettings!;
     assert.deepEqual([old.cloud!.off, old.reuse!.off, old.reuseLocales!.off], ["not_allowed", "not_allowed", "not_allowed"]);
-    assert.ok(old.tone && old.active);
-    assert.equal(trState(rig(translate, { checks: { settings: undefined } })).settings, null);
+    assert.ok(old.tone);
+    assert.equal(lgState(lgRig({ checks: { settings: undefined } })).runSettings, null);
   });
 
   it("tone runs set-register with TAG=formal|informal or TAG= for Not set", async () => {
-    const r = rig(translate);
-    await r.op("projectSetting", { id: "D8", locale: "de", value: "formal" });
+    const r = lgRig();
+    await r.op("runSetting", { id: "D8", locale: "de", value: "formal" });
     assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-register", "--value", "de=formal", "--json"]);
-    const set = rig(translate, { checks: { projconf: projconf({ register: { de: "informal" } }) } });
-    assert.equal(trState(set).settings!.tone!.items.find((i) => i.locale === "de")!.value, "informal");
-    await set.op("projectSetting", { id: "D8", locale: "de", value: "" });
-    await set.op("projectSetting", { id: "D8", locale: "de", value: "casual" });
+    const set = lgRig({ checks: { projconf: projconf({ register: { de: "informal" } }) } });
+    assert.equal(lgState(set).runSettings!.tone!.items.find((i) => i.locale === "de")!.value, "informal");
+    await set.op("runSetting", { id: "D8", locale: "de", value: "" });
+    await set.op("runSetting", { id: "D8", locale: "de", value: "casual" });
     assert.deepEqual(set.runs.map((x) => x.args[6]), ["de="]);
   });
 
   it("online services: on asks with the catalog sentence and saves only from the click; off saves at once", async () => {
-    const r = rig(translate);
-    await r.op("projectSetting", { id: "C5", on: true });
+    const r = lgRig();
+    await r.op("runSetting", { id: "C5", on: true });
     assert.equal(r.asked[0].text, "This project's texts may then be sent to online translation services.");
     assert.equal(r.runs.length, 0);
     // The question is drawn in the row: the state names its id.
-    assert.equal(trState(r).settings!.confirmId, "c1");
+    assert.equal(lgState(r).runSettings!.confirmId, "c1");
     await r.click();
     assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.allow_cloud_engines", "true"]);
-    assert.equal(trState(r).settings!.confirmId, null);
-    const on = rig(translate, { checks: { settings: settings("my_app", { settings: { allow_cloud_engines: true, tm: { share: "exact", locales: {} } } }) } });
-    await on.op("projectSetting", { id: "C5", on: false });
+    assert.equal(lgState(r).runSettings!.confirmId, null);
+    const on = lgRig({ checks: { settings: settings("my_app", { settings: { allow_cloud_engines: true, tm: { share: "exact", locales: {} } } }) } });
+    await on.op("runSetting", { id: "C5", on: false });
     assert.equal(on.asked.length, 0);
     assert.deepEqual(on.runs[0].args.slice(3), ["settings.allow_cloud_engines", "false"]);
   });
 
   it("reuse saves Exact matches or Off; per language saves the language's path, Same as above saves null", async () => {
-    const r = rig(translate);
-    await r.op("projectSetting", { id: "C6", value: "off" });
+    const r = lgRig();
+    await r.op("runSetting", { id: "C6", value: "off" });
     assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.tm.share", "\"off\""]);
-    await r.op("projectSetting", { id: "C6", value: "exact" });
+    await r.op("runSetting", { id: "C6", value: "exact" });
     assert.equal(r.runs.length, 1, "the choice in use saves nothing");
-    await r.op("projectSetting", { id: "C7", locale: "de", value: "off" });
+    await r.op("runSetting", { id: "C7", locale: "de", value: "off" });
     assert.deepEqual(r.runs[1].args.slice(3), ["settings.tm.locales.de", "\"off\""]);
-    const set = rig(translate, { checks: { settings: settings("my_app", { settings: { tm: { share: "exact", locales: { de: "off" } } } }) } });
-    assert.equal(trState(set).settings!.reuseLocales!.items.find((i) => i.locale === "de")!.value, "off");
-    await set.op("projectSetting", { id: "C7", locale: "de", value: "same" });
+    const set = lgRig({ checks: { settings: settings("my_app", { settings: { tm: { share: "exact", locales: { de: "off" } } } }) } });
+    assert.equal(lgState(set).runSettings!.reuseLocales!.items.find((i) => i.locale === "de")!.value, "off");
+    await set.op("runSetting", { id: "C7", locale: "de", value: "same" });
     assert.deepEqual(set.runs[0].args.slice(3), ["settings.tm.locales.de", "null"]);
-    await set.op("projectSetting", { id: "C7", locale: "xx", value: "off" });
+    await set.op("runSetting", { id: "C7", locale: "xx", value: "off" });
     assert.equal(set.runs.length, 1);
   });
 
-  it("for a project not approved C5-C7 run nothing and say why in the row; E1 still saves", async () => {
-    const r = rig(translate, { name: "old_site" });
-    await r.op("projectSetting", { id: "C5", on: true });
-    await r.op("projectSetting", { id: "C6", value: "off" });
-    await r.op("projectSetting", { id: "C7", locale: "de", value: "off" });
+  it("for a project not approved C5-C7 run nothing and say why in the row", async () => {
+    const r = lgRig({ name: "old_site" });
+    await r.op("runSetting", { id: "C5", on: true });
+    await r.op("runSetting", { id: "C6", value: "off" });
+    await r.op("runSetting", { id: "C7", locale: "de", value: "off" });
     assert.equal(r.runs.length + r.asked.length, 0);
-    const s = trState(r).settings!;
+    const s = lgState(r).runSettings!;
     for (const row of [s.cloud!, s.reuse!, s.reuseLocales!]) {
       assert.match(row.outcome!.line!, /not allowed yet/);
     }
-    await r.op("projectSetting", { id: "E1", on: false });
-    assert.deepEqual(r.runs[0].args, ["projects", "set-active", "old_site", "off"]);
   });
 
   it("a refusal by the tool shows its reason and log in the row", async () => {
-    const r = rig(translate, { outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
-    await r.op("projectSetting", { id: "C5", on: true });
+    const r = lgRig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
+    await r.op("runSetting", { id: "C5", on: true });
     await r.click();
-    const o = trState(r).settings!.cloud!.outcome!;
+    const o = lgState(r).runSettings!.cloud!.outcome!;
     assert.deepEqual([o.level, o.line, o.logRef], ["problem", "Not saved. Refused in an agent session.", "ref:L"]);
   });
 });
@@ -575,15 +583,14 @@ describe("project choices (screens)", () => {
     assert.equal(row(short.root, "D10").findAll((e) => e.getAttribute("data-focus") === "ov-filter-D10").length, 0);
   });
 
-  /** A Translate state from the ready fixture with the controller's project choices. */
+  /** The Setup > Languages screen with the controller's project choices (moved off Translate by item 8). */
   function translateShow(r: ReturnType<typeof rig>, confirm: unknown = null) {
-    const ready = JSON.parse(fs.readFileSync(path.join(SCREENS, "translate", "ready", "tabs", "translate.json"), "utf8"));
-    return show("run", "translate", { ...ready, settings: trState(r).settings, confirm }, ["kit.en.json", "translate.en.json"]);
+    return show("setup", "languages", { ...lgState(r), confirm }, ["kit.en.json", "languages.en.json", "translate.en.json", "overview.en.json"]);
   }
 
-  it("Translate draws every row with its (i); clicks send their ops", () => {
-    const l = translateShow(rig(translate));
-    for (const id of ["D8", "C5", "C6", "C7", "E1"]) {
+  it("Languages draws every row with its (i); clicks send their ops", () => {
+    const l = translateShow(lgRig());
+    for (const id of ["D8", "C5", "C6", "C7"]) {
       assert.ok(row(l.root, id), `row ${id}`);
       assert.ok(row(l.root, id).findAll((e) => e.classList.contains("set-info")).length, `(i) of ${id}`);
     }
@@ -601,27 +608,18 @@ describe("project choices (screens)", () => {
     per.value = "exact";
     per.dispatch("change");
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "C7", locale: "de", value: "exact" });
-    row(l.root, "E1").findAll((e) => e.getAttribute("role") === "switch")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1).args, { id: "E1", on: false });
   });
 
-  it("Translate draws C5-C7 off with the reason for a project not approved", () => {
-    const l = translateShow(rig(translate, { name: "old_site" }));
+  it("Languages draws C5-C7 off with the reason for a project not approved", () => {
+    const l = translateShow(lgRig({ name: "old_site" }));
     assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
     assert.ok(row(l.root, "C6").findAll((e) => e.tagName === "button" && e.classList.contains("translate-segment")).every((b) => b.disabled));
     assert.ok(row(l.root, "C7").findAll((e) => e.tagName === "select").every((s) => s.disabled));
     assert.ok(row(l.root, "C5").textContent.includes("Changes to this project are not allowed yet"));
-    assert.equal(row(l.root, "E1").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, false);
   });
 
-  it("Translate draws the online services question in its row, not on top", async () => {
-    const r = rig(translate);
-    await r.op("projectSetting", { id: "C5", on: true });
-    const l = translateShow(r, { id: "c1", text: r.asked[0].text, action: r.asked[0].action });
-    assert.ok(row(l.root, "C5").textContent.includes(r.asked[0].text));
-    const top = l.root.findAll((e) => e.classList.contains("translate-confirm"))[0];
-    assert.equal(top.textContent, "");
-  });
+  // The screen-level check of the online services question moved with the choices to Setup > Languages, whose
+  // own tests own its drawing; the controller block above pins that the question is tied to its row (confirmId).
 });
 
 /**

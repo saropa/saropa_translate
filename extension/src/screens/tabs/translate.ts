@@ -1,8 +1,13 @@
 /*
- * Run > Translate (plan 5.3 and 7.7): what is missing per language, whether the engine is ready, and
- * the one button that translates. Also regional English (spelling rules, no model), the Flutter
- * text list, and the project choices of catalog group project_run (settings UI plan 4.5,
- * projectSettings.ts): tone, online services, reuse and background runs.
+ * Translate > Translate (UI plan 4.4, 4.4b, 4.4c, 4.8; work items 8, 16 and 21): what is missing per
+ * language, the one button that translates, the languages and the model as read-only lines (each with the
+ * button that changes it on its Setup page), the last run, then regional English (spelling rules, no
+ * model), the Flutter text list and the engine as folds.
+ *
+ * Moved away (UI plan 4.4, items 6a, 6b and 16): the language ticks (the languages are chosen on Setup >
+ * Languages), the project choices (Setup > Languages), the background helper (Setup > Settings), and the
+ * per-run model pick and "Try a small batch first" (one model setting on Setup > Engine; trials and the
+ * preview-only batch on Setup > Compare Models).
  *
  * Rules:
  *   - the tab fills itself from read-only checks; there is no Check button and nothing to type;
@@ -15,13 +20,14 @@
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
- * The run card also narrows one run (run --limit, --key and --model): a small batch first, only the
- * texts ticked in the preview, and one installed model for this run only. The choices live in tab
- * memory, are checked again at the click, and reach the command only through runArgs().
+ * The run card narrows one run only by the texts ticked in the preview (run --key), and by the one language
+ * another tab handed over (Problems > Translate These). Both live in tab memory, are checked again at the
+ * click, and reach the command only through runArgs().
  *
  * No vscode import.
  */
-import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
+import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { GitData, classify } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
@@ -30,11 +36,9 @@ import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
-import { HelperView, helperClick, helperView } from "./helperClick";
-import { manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
+import { projectEntry } from "./projectSettings";
+import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
-import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
-  translateSettingsView } from "./projectSettings";
 import { VARIETY_ANCHOR, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 
@@ -70,8 +74,21 @@ export interface LanguageRow {
   changed: number;
   broken: number;
   total: number;
+  /**
+   * In the next run. True for every language with texts to do, unless another tab handed one language over
+   * (focus): the languages themselves are chosen on Setup > Languages, so this tab has no ticks (UI plan 4.4b).
+   */
   ticked: boolean;
   model: string | null;
+}
+
+/**
+ * The model line (UI plan 4.4 row 3 and 4.8): the one model setting of Setup > Engine as this tab reads it,
+ * read-only. `main` is the default model's name; `others` the languages whose own model differs from it.
+ */
+export interface ModelLine {
+  main: string | null;
+  others: { language: string; model: string }[];
 }
 
 /** The log of a failed part: its path as text, and the token Open Log sends back. */
@@ -158,10 +175,23 @@ export interface TranslateState {
   // `key` is the text's ID (sent back when its box is ticked); `picked` is whether its box is ticked.
   preview: { open: boolean; rows: { language: string; text: string; english: string; key: string; picked: boolean }[]; more: number };
   /**
-   * What narrows the next run: a small batch size, one installed model for this run only, and how many
-   * texts are ticked in the preview. `models` lists only installed models; "" means each language's own.
+   * What narrows the next run: how many texts are ticked in the preview. Fix (UI plan 4.8, item 16): the
+   * per-run model pick and the small batch were a second and third place to choose a model and a sample;
+   * the model is now the one setting of Setup > Engine (modelLine) and trials live on Compare Models.
    */
-  run: { limit: number | null; model: string; models: ModelView[]; picked: number };
+  run: { picked: number };
+  /** The one model setting, read-only, with Change Model beside it; null until the engine check answered. */
+  modelLine: ModelLine | null;
+  /**
+   * Translation files Git reports changed (work item 14): the last-run card offers "Review Changes in {n}
+   * Files", which opens Translate > Finish. 0 without Git or with nothing changed.
+   */
+  changedFiles: number;
+  /**
+   * Whether this project is in background runs (registry E1), read-only (work item 35): the switch lives on
+   * Setup > Projects, which the line's link opens. Null until the settings check named the project.
+   */
+  background: boolean | null;
   /** Languages of the run under way, so their rows can show it. */
   running: string[] | null;
   result: ResultView | null;
@@ -181,8 +211,11 @@ export interface TranslateState {
   /**
    * Where the text list is written when the user chose a folder or a file by hand (manifest --arb-dir and
    * --template). Null means the tool finds both itself; the picker buttons are offered only with a picker.
+   * Fix (UI plan 4.4c, item 21): "Found automatically" stood where the path should be, so `found` carries the
+   * folder and file the project's own settings name; the screen shows them with "(found automatically)".
    */
-  manifestPlace: { folder: string | null; template: string | null; canPick: boolean };
+  manifestPlace: { folder: string | null; template: string | null; canPick: boolean;
+    found: { folder: string | null; template: string | null } };
   /**
    * Update Flutter Text List as one click (plan 6b: reversible, so no confirm): the button's one-click token,
    * and busy while its click runs. Null when there is nothing to write or the project may not be written.
@@ -190,25 +223,12 @@ export interface TranslateState {
   manifestUpdate: { token: string; busy?: true } | null;
   /** The shared Undo line of the list card (screens/undo.ts): Undo of the last update, or its result. */
   listUndo: UndoLine | null;
-  /** The background helper (daemon serve): whether to offer Start and Stop, and what it is doing. */
-  helper: HelperView;
-  /**
-   * The project choices of this place (settings UI plan 4.5: tone, online services, reuse, background
-   * runs), from the settings catalog; null until the tool sent it.
-   */
-  settings: TranslateSettingsView | null;
   /**
    * The language another tab (Problems > Translate These) asked for, or null. `seq` is new for every
    * request so the screen scrolls to the row once per request. Selection only: nothing is started.
    */
   focus: { locale: string; name: string; seq: number } | null;
 }
-
-/**
- * The background helper as the Translate screen shows it: the shared view of helperClick.ts (UI plan item 6b
- * moved the builder there, so Settings > Background and idle runs draws the same facts).
- */
-export type { HelperView } from "./helperClick";
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
 interface Ended {
@@ -247,8 +267,6 @@ type ConfirmData =
   | VarietyRunData
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approve"; name: string; allow: boolean }
-  /** A widening project choice (C5, online services), saved only from this click (projectSettings.ts). */
-  | ProjectSettingPending
   /** The list card's Undo button (screens/undo.ts). */
   | UndoData;
 
@@ -265,14 +283,13 @@ function unticked(ctx: TabContext): Set<string> {
   return set;
 }
 
-/** What narrows one translation run (run --limit, --key, --model); all empty means the whole plan. */
+/**
+ * What narrows one translation run (run --key); empty means the whole plan. The batch size and the model for
+ * one run left this tab (UI plan 4.8): a run always uses the one model setting of Setup > Engine.
+ */
 export interface RunNarrow {
-  /** Translate at most this many texts; null for no limit. */
-  limit: number | null;
-  /** Text IDs ticked in the preview (matched in every ticked language). */
+  /** Text IDs ticked in the preview (matched in every language of the run). */
   keys: string[];
-  /** An installed model's tag for this run only; "" keeps each language's own model. */
-  model: string;
 }
 
 /** The ticked preview texts, kept by ID (a set, so one tick is one text). */
@@ -289,26 +306,16 @@ function installedModels(ctx: TabContext): ModelView[] {
   return (engines?.models || []).filter((m) => m.installed).map((m) => modelView(engines, m.tag));
 }
 
-/**
- * The narrowing as it stands. Re-checked on every read: a limit must be a whole number from 1 up to
- * the waiting texts, and a model must be one the engine reports installed, so a stale or forged value
- * from the screen never reaches the command.
- */
-export function runNarrow(ctx: TabContext, waiting: number): RunNarrow {
-  const raw = ctx.memory.runLimit;
-  const limit = typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? Math.min(raw, Math.max(waiting, 1)) : null;
-  const wanted = typeof ctx.memory.runModel === "string" ? ctx.memory.runModel : "";
-  const model = installedModels(ctx).some((m) => m.tag === wanted) ? wanted : "";
-  return { limit, keys: [...pickedKeys(ctx)].sort(), model };
+/** The narrowing as it stands: the preview's ticked text IDs, sorted so two reads compare equal. */
+export function runNarrow(ctx: TabContext): RunNarrow {
+  return { keys: [...pickedKeys(ctx)].sort() };
 }
 
 /** The command line of one translation run, with the narrowing as its own flags. */
 export function runArgs(project: string, locales: readonly string[], narrow: RunNarrow): string[] {
   return ["run", project, ...locales.flatMap((l) => ["--locale", l]),
-    ...(narrow.limit !== null ? ["--limit", String(narrow.limit)] : []),
     // "=" keeps a text ID that starts with "-" from reading as an option.
-    ...narrow.keys.map((k) => `--key=${k}`),
-    ...(narrow.model ? ["--model", narrow.model] : [])];
+    ...narrow.keys.map((k) => `--key=${k}`)];
 }
 
 /** Language names by tag, from the project check; a tag with no name shows as itself. */
@@ -411,6 +418,51 @@ export function engineReadiness(ctx: TabContext, rows: LanguageRow[]): Translate
   return { level, models, items, better: replaced ? modelView(engines, replaced) : null };
 }
 
+/**
+ * The model line: the default model of the one setting, and each language of this project whose own model
+ * differs from it (the per-language exceptions, B3 and B4). Null until the engine check has answered, so the
+ * line never names a guess.
+ */
+function modelLineOf(ctx: TabContext, rows: LanguageRow[]): ModelLine | null {
+  const engines = dataOf(ctx.check<EnginesStatus>("engines"));
+  if (!engines) {
+    return null;
+  }
+  const main = engines.default?.model || null;
+  // Only languages with a model of their own that is not the default are named; the rest use the default.
+  const others = rows.filter((r) => r.model && (!main || r.model.toLowerCase() !== main.toLowerCase()))
+    .map((r) => ({ language: r.name, model: modelView(engines, r.model!).name }));
+  return { main: main ? modelView(engines, main).name : null, others };
+}
+
+/**
+ * Translation files Git reports changed, by the project's own file patterns (the same split Translate >
+ * Finish lists). 0 when Git or the project settings are not read yet, or the folder is not a repository.
+ */
+function changedFiles(ctx: TabContext): number {
+  const git = dataOf(ctx.check<GitData>("git"));
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  // Without a repository or the patterns no file can be called a translation file.
+  if (!git || git.state !== "ok" || !config) {
+    return 0;
+  }
+  return classify(git.entries, config.detected.resources).translation.length;
+}
+
+/**
+ * Whether background runs include this project (registry E1), for the read-only line (item 35). Null until the
+ * settings check answered, or for a project the registry does not list: nothing to say or change here then.
+ */
+function backgroundRuns(ctx: TabContext): boolean | null {
+  // Asked only once the settings view is in: the registry name lookup reads the project check, which may lack
+  // its project block before the first full check.
+  if (!dataOf(ctx.check("settings"))) {
+    return null;
+  }
+  const entry = projectEntry(ctx);
+  return entry ? entry.active === true : null;
+}
+
 /** The ticked languages and how many texts they hold. */
 function selection(rows: LanguageRow[]): { locales: string[]; texts: number } {
   const picked = rows.filter((r) => r.ticked);
@@ -476,8 +528,8 @@ function memoryWarnings(ctx: TabContext, engine: TranslateState["engine"], waiti
   if (!check?.ok || !check.data || engine.items.length || ctx.memory.running || !waiting) {
     return [];
   }
-  const picked = runNarrow(ctx, waiting).model;
-  const tags = picked ? [picked] : engine.models.map((m) => m.tag);
+  // The run uses the one model setting (UI plan 4.8), so the models of the engine card are the ones it loads.
+  const tags = engine.models.map((m) => m.tag);
   // A result card that already names this cause says it with its fix: not twice on one screen.
   const said = new Set((result?.causes || []).filter((c) => c.code === "vram" || c.code === "vram_unknown").map((c) => c.model));
   const rows = (check.data.memory || []).filter((m) => tags.includes(m.tag) && !said.has(m.tag));
@@ -684,8 +736,10 @@ export function translateState(ctx: TabContext): TranslateState {
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
     preview: previewRows(ctx, rows),
-    run: { limit: runNarrow(ctx, picked.texts).limit, model: runNarrow(ctx, picked.texts).model, models: installedModels(ctx),
-      picked: pickedKeys(ctx).size },
+    run: { picked: pickedKeys(ctx).size },
+    modelLine: modelLineOf(ctx, rows),
+    changedFiles: changedFiles(ctx),
+    background: backgroundRuns(ctx),
     running: (ctx.memory.running as string[] | undefined) || null,
     result,
     // WS27: the card's ticks, counts and new files include the regional versions of other languages, and it is
@@ -699,11 +753,10 @@ export function translateState(ctx: TabContext): TranslateState {
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause, "cause:regional") : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
-    manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
+    manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile,
+      found: foundManifestPlace(dataOf(ctx.check<ProjectConfig>("projconf"))) },
     manifestUpdate: manifestUpdate(ctx),
     listUndo: undoLine(ctx, LIST_CARD),
-    helper: helperView(ctx),
-    settings: translateSettingsView(ctx),
   };
 }
 
@@ -723,29 +776,22 @@ function askTranslate(ctx: TabContext): void {
     ctx.refresh();
     return;
   }
-  // The model is named once, in the engine card, so the question does not repeat it; only a model picked for
-  // this run alone is named, because the engine card does not show it.
-  const narrow = runNarrow(ctx, picked.texts);
-  const chosen = narrow.model ? installedModels(ctx).find((m) => m.tag === narrow.model) : undefined;
-  const model = chosen ? `${chosen.name} (${chosen.tag})` : "";
+  // The model is named once, on the model line, so the question does not repeat it.
+  const narrow = runNarrow(ctx);
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
   // Only the files of the ticked languages: an unticked language's file is not created by this run.
   const tickedLocales = new Set(picked.locales);
   const files = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).filter((c) => tickedLocales.has(c.locale)).length;
-  // Ticked texts name what runs; a small batch caps it. Both are counted in texts, not in languages.
-  const texts = narrow.keys.length ? narrow.keys.length : picked.texts;
-  const count = narrow.limit !== null ? Math.min(narrow.limit, texts) : texts;
-  const args = { count: n(count), languages: n(picked.locales.length), files: n(files), model };
+  // Ticked texts name what runs, counted in texts, not in languages.
+  const count = narrow.keys.length ? narrow.keys.length : picked.texts;
+  const args = { count: n(count), languages: n(picked.locales.length), files: n(files) };
   let text: string;
-  if (narrow.limit !== null || narrow.keys.length) {
+  if (narrow.keys.length) {
     // A narrowed run has its own sentence; the files line follows only when files would be created.
-    const head = narrow.keys.length
-      ? ctx.t("Translate {count} chosen texts in {languages} languages? The files in this project are changed. A backup is kept.", args)
-      : ctx.t("Translate the first {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
-    const withFiles = files === 1 ? `${head} ${ctx.t("1 missing language file is created.")}`
+    const head = ctx.t("Translate {count} chosen texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
+    text = files === 1 ? `${head} ${ctx.t("1 missing language file is created.")}`
       : files ? `${head} ${ctx.t("{files} missing language files are created.", args)}` : head;
-    text = model ? `${withFiles} ${ctx.t("This run uses {model}.", args)}` : withFiles;
   } else {
     // One file gets its own sentence, so the bar never reads "1 ... files".
     text = files === 1
@@ -753,7 +799,6 @@ function askTranslate(ctx: TabContext): void {
       : files
       ? ctx.t("Translate {count} texts in {languages} languages? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
       : ctx.t("Translate {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
-    if (model) text = `${text} ${ctx.t("This run uses {model}.", args)}`;
   }
   // Free graphics memory is read again as the question opens, so the warning above it is current.
   ctx.requestCheck("engines", "translate asked");
@@ -888,7 +933,7 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending | VarietyRunData | UndoData>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();
@@ -904,9 +949,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const rows = languageRows(ctx);
     const picked = selection(rows);
     // The ticks or counts moved while the bar was open: ask again about what would really run.
-    // The batch size, ticked texts or model count too: the bar named what they were when it opened.
+    // The ticked texts count too: the bar named what they were when it opened.
     if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()
-      || JSON.stringify(runNarrow(ctx, picked.texts)) !== JSON.stringify(data.narrow)) {
+      || JSON.stringify(runNarrow(ctx)) !== JSON.stringify(data.narrow)) {
       askTranslate(ctx);
       return;
     }
@@ -919,7 +964,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     before = picked.texts;
     label = ctx.t("Translating {count} texts", { count: n(before) });
     // The narrowing is read again here: the bar may have been open while the engine or the list changed.
-    args = runArgs(facts.project, locales, runNarrow(ctx, picked.texts));
+    args = runArgs(facts.project, locales, runNarrow(ctx));
   } else if (data.kind === "regional") {
     label = varietyTags(facts).region.length + varietyTags(facts).script.length ? ctx.t("Writing regional versions") : ctx.t("Writing regional English");
     before = regionalWrites(facts);
@@ -965,14 +1010,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
-    // A batch that went is done: its size and ticked texts would otherwise narrow the next run by surprise.
+    // Ticked texts that went are done: they would otherwise narrow the next run by surprise.
     // A refused start keeps them, since nothing ran.
-    // A model that was not loaded keeps them too: the retry after the fix must run the same small batch,
-    // not every text.
-    // A run blocked by a stopped Ollama keeps them as well: Run Again must repeat that same batch.
+    // A model that was not loaded keeps them too: the retry after the fix must run the same texts, not every text.
+    // A run blocked by a stopped Ollama keeps them as well: Run Again must repeat that same run.
     if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals
       && outcome.cause?.code !== "ollama_not_running") {
-      delete ctx.memory.runLimit;
       pickedKeys(ctx).clear();
     }
   }
@@ -1029,9 +1072,10 @@ export const controller: TabController = {
   id: "translate",
   section: "run",
   // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
-  // The review check says whether the project may be written at all. projconf and settings feed the
-  // project choices (settings UI plan 4.5): the tone per language, and the catalog and registry values.
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc"],
+  // The review check says whether the project may be written at all. projconf names the found text list
+  // place and the translation file patterns; settings carries the registry entry (background runs, read-only
+  // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -1041,15 +1085,11 @@ export const controller: TabController = {
     { fn: "manifest.check", label: "Flutter text list status", gate: "auto" },
     { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
-    // The helper starts from a click and never carries the owner go-ahead; jobs it runs still ask for it.
-    { fn: "daemon.serve", label: "Start Background Helper", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
-    // The project choices (settings UI plan 4.5): tone (the tool's copy), online services and reuse
-    // (the tool's per-project settings), background runs (the registry).
-    { fn: "projconf.change", label: "Tone", gate: "write" },
-    { fn: "settings.set", label: "Project Run Settings", gate: "write" },
-    { fn: "projects.set_active", label: "Include This Project in Background Runs", gate: "write" },
+    // Moved off this tab (UI plan 4.4, items 6a, 6b and 35): the background helper (daemon.serve) to Setup >
+    // Settings, the project choices (projconf.change, settings.set) to Setup > Languages, and the background-run
+    // switch (projects.set_active) to Setup > Projects; this tab shows that switch read-only with a link.
   ],
   state: (ctx) => translateState(ctx),
   // The number of texts waiting; none when everything is translated or not yet counted.
@@ -1065,9 +1105,8 @@ export const controller: TabController = {
   anchor: (op, args) => {
     switch (op) {
       case "translate":
-      case "runLimit":
-      case "runModel":
       case "pickText":
+      case "allLanguages":
         return "translate";
       case "regional":
         return "regional";
@@ -1083,13 +1122,8 @@ export const controller: TabController = {
       case "varietyPick":
       case "varietyMore":
         return "differences";
-      case "helperStart":
-      case "helperStop":
-        return "helper";
       case "approveProject":
         return "approval";
-      case "projectSetting":
-        return "settings";
       case "oneClick":
         // `args` is the one-click key; the approval button's key starts with "approval". Update Flutter Text
         // List and the list's Undo report in the list card.
@@ -1105,19 +1139,22 @@ export const controller: TabController = {
     }
   },
   handle: async (op, args, ctx) => {
-    if (op === "tick") {
-      const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
-      if (typeof locale === "string") {
-        // A manual tick means the selection is the user's now: the "set from Problems" note would be stale.
-        delete ctx.memory.focus;
-        // Ticked is the default, so only the unticked ones are remembered.
-        if (on) {
-          unticked(ctx).delete(locale);
-        } else {
-          unticked(ctx).add(locale);
-        }
-      }
+    if (op === "allLanguages") {
+      // Translate All Languages beside the handed-over language's note: back to every language of the project.
+      // The per-language ticks are gone (UI plan 4.4b), so this is the one way out of a one-language run.
+      delete ctx.memory.focus;
+      unticked(ctx).clear();
       ctx.refresh();
+    } else if (op === "fixBroken") {
+      // Fix {n} Broken Texts on a language row (UI plan 4.4b): Problems opens filtered to that language's
+      // broken texts, through the shared focus hand-over. Nothing is written or started by this click.
+      const locale = (args as { locale?: unknown } | null)?.locale;
+      if (typeof locale === "string" && languageRows(ctx).some((r) => r.locale === locale && r.broken > 0) && ctx.open) {
+        ctx.open("problems", { locale, severity: "broken" });
+      } else {
+        // A stale row (fixed meanwhile) or a host without hand-over: the redraw shows the current counts.
+        ctx.refresh();
+      }
     } else if (op === "regionalTick") {
       // Ticked is the default, so only the unticked regional languages are remembered.
       const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
@@ -1139,25 +1176,8 @@ export const controller: TabController = {
       // Back to letting the tool find the folder and the file (the store both tabs read).
       resetManifestPlace(ctx);
       ctx.refresh();
-    } else if (op === "helperStart" || op === "helperStop") {
-      await helperClick(ctx, op === "helperStart");
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;
-      ctx.refresh();
-    } else if (op === "runLimit") {
-      // "Try a small batch first": a whole number, or empty for no limit (checked again by runNarrow).
-      const raw = (args as { value?: unknown } | null)?.value;
-      const value = typeof raw === "string" ? Number(raw.trim()) : raw;
-      if (raw === "" || raw === null || raw === undefined || typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-        delete ctx.memory.runLimit;
-      } else {
-        ctx.memory.runLimit = value;
-      }
-      ctx.refresh();
-    } else if (op === "runModel") {
-      // One installed model for this run only; anything else (including "") means each language's own.
-      const tag = (args as { tag?: unknown } | null)?.tag;
-      ctx.memory.runModel = typeof tag === "string" && installedModels(ctx).some((m) => m.tag === tag) ? tag : "";
       ctx.refresh();
     } else if (op === "pickText") {
       // Tick or untick one text of the preview; only an ID the preview shows is kept.
@@ -1191,9 +1211,6 @@ export const controller: TabController = {
       // The update is a one-click token now (manifestUpdate); a plain op is not a click and writes nothing.
       // It comes only from a screen that had no token, so the result line says to click again.
       manifestOpLine(ctx);
-    } else if (op === "projectSetting") {
-      // The project choices save from their own clicks, each with its outcome in its row.
-      await handleTranslateSetting(args, ctx);
     } else if (op === "approveProject") {
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
       // button's one-click token does. The screen sends the op only when it had no token (the folder
@@ -1209,8 +1226,6 @@ export const controller: TabController = {
   },
   confirm: async (_confirmId, ctx) => {
     const data = ctx.confirmData() as ConfirmData | null;
-    // Any answer ends the project choice's question, so its bar is no longer drawn in its row.
-    forgetSettingConfirm(ctx);
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {
       ctx.refresh();
@@ -1224,11 +1239,6 @@ export const controller: TabController = {
         delete ctx.memory.ended;
         ctx.refresh();
       }
-      return;
-    }
-    if (data.kind === "projectSetting") {
-      // Online services (C5): saved from this click only; the tool still checks the approval and the click.
-      await confirmTranslateSetting(data, ctx);
       return;
     }
     if (data.kind === "approve") {

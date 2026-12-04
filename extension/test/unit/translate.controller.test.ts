@@ -17,7 +17,7 @@ import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { TranslateState } from "../../src/screens/tabs/translate";
-import { HELPER_ARGS, HelperControl, HelperOutcome, helperCommand } from "../../src/services/helper";
+import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
 import { ToScreen } from "../../src/screens/protocol";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
@@ -380,9 +380,11 @@ describe("translate tab view model", () => {
     assert.deepEqual(s.engine.models[0], { tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, build: null, date: null });
   });
 
-  it("unticking changes the count; the preview shows English where known", async () => {
+  it("a language handed over narrows the count; the preview shows English where known", async () => {
     const r = await rig();
-    await r.op("tick", { locale: "ja", on: false });
+    // The ticks are gone (UI plan 4.4b): another tab's hand-over is the one way to run a single language.
+    r.host.open("translate", { locale: "de" });
+    await flush(30);
     assert.deepEqual(r.state().selected, { texts: 4, languages: 1 });
     assert.equal(r.state().preview.open, false);
     await r.op("preview");
@@ -570,36 +572,41 @@ describe("translate tab runs", () => {
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
   });
 
-  it("a small batch, ticked texts and one installed model reach the run as --limit, --key and --model", async () => {
+  it("texts ticked in the preview reach the run as --key; the model is the one setting (no --limit, no --model)", async () => {
     const r = await rig();
     await r.op("preview");
-    await r.op("runLimit", { value: "2" });
-    await r.op("runModel", { tag: "qwen3:8b" });
     await r.op("pickText", { key: "hello", on: true });
     // A text the preview does not show cannot be ticked.
     await r.op("pickText", { key: "not-listed", on: true });
-    assert.deepEqual([r.state().run.limit, r.state().run.model, r.state().run.picked], [2, "qwen3:8b", 1]);
+    assert.equal(r.state().run.picked, 1);
     assert.equal(r.state().preview.rows[0].picked, true);
+    // The ops of the removed per-run choices change nothing (UI plan 4.8).
+    await r.op("runLimit", { value: "2" });
+    await r.op("runModel", { tag: "qwen3:8b" });
     await r.op("translate");
-    // One ticked text caps the batch of 2 at 1 text.
     assert.equal(r.state().confirm!.action, "Translate 1 Text");
-    assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages\?.*This run uses Qwen 3 8B \(qwen3:8b\)\./);
+    assert.match(r.state().confirm!.text, /^Translate 1 chosen texts in 2 languages\? The files in this project are changed\. A backup is kept\.$/);
     assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
     await r.confirm();
-    assert.deepEqual(runCommand(r.spawn.last.args),
-      ["run", "proj", "--locale", "de", "--locale", "ja", "--limit", "2", "--key=hello", "--model", "qwen3:8b"]);
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja", "--key=hello"]);
     // The owner go-ahead still goes to this one child only.
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
-    // A batch that went is done: the next run is not narrowed by surprise.
+    // Ticked texts that went are done: the next run is not narrowed by surprise.
     r.spawn.last.child.close(0);
     await flush(60);
-    assert.deepEqual([r.state().run.limit, r.state().run.picked], [null, 0]);
+    assert.equal(r.state().run.picked, 0);
+  });
+
+  it("the model line names the default model and each language's own exception, read-only", async () => {
+    const r = await rig();
+    assert.deepEqual(r.state().modelLine, { main: "Qwen 3 8B", others: [] });
   });
 
   // The owner's report: the cause was only in the log, in bytes, and the failure showed no fix.
-  it("a refused model load reaches the result card in GB and MB, said once, and keeps the small batch", async () => {
+  it("a refused model load reaches the result card in GB and MB, said once, and keeps the ticked texts", async () => {
     const r = await rig();
-    await r.op("runLimit", { value: "2" });
+    await r.op("preview");
+    await r.op("pickText", { key: "hello", on: true });
     await r.op("translate");
     await r.confirm();
     const call = r.spawn.last;
@@ -612,8 +619,8 @@ describe("translate tab runs", () => {
     assert.equal(result.phase, "failed");
     // The card is the one place the ending is said: the run bar steps aside once the run ends.
     assert.match(JSON.stringify(r.posted), /"inTab":true/);
-    // Nothing ran, so the retry after the fix is the same small batch.
-    assert.equal(r.state().run.limit, 2);
+    // Nothing ran, so the retry after the fix is the same ticked texts.
+    assert.equal(r.state().run.picked, 1);
   });
 
   it("short graphics memory warns in the engine card before the click and never blocks the question", async () => {
@@ -650,7 +657,7 @@ describe("translate tab runs", () => {
       r.current.engines = { ...engines(), memory };
       r.scheduler.request("engines", "test");
       await flush(60);
-      await r.op("tick", {});
+      await r.op("preview");
     };
     await recheck([{ tag: "qwen3:8b", code: "vram", need_bytes: 7087696462, free_bytes: 6929653504,
       apps: [{ name: "WhatsApp", bytes: 209715200 }], apps_enough: true }]);
@@ -659,40 +666,15 @@ describe("translate tab runs", () => {
     assert.equal(r.state().result!.causes![0].fits, true);
   });
 
-  it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
-    const r = await rig();
-    for (const value of ["0", "-3", "1.5", "abc", ""]) {
-      await r.op("runLimit", { value });
-      assert.equal(r.state().run.limit, null, value);
-    }
-    await r.op("runModel", { tag: "made-up:1b" });
-    assert.equal(r.state().run.model, "");
-    // More than what waits is capped at what waits.
-    await r.op("runLimit", { value: "500" });
-    assert.equal(r.state().run.limit, 6);
-    await r.op("runLimit", { value: "" });
-    await r.op("translate");
-    await r.confirm();
-    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
-  });
-
-  it("a batch size changed while the bar is open asks again instead of running", async () => {
-    const r = await rig();
-    await r.op("translate");
-    await r.op("runLimit", { value: "3" });
-    await r.confirm();
-    assert.equal(r.spawn.calls.length, 0);
-    assert.equal(r.state().confirm!.action, "Translate 3 Texts");
-  });
-
   it("the confirm bar names the language files the run creates, counting only ticked languages", async () => {
     // A manifest with no German or Japanese file yet: the dry run lists both files.
     const create = [{ path: "package.nls.de.json", locale: "de" }, { path: "package.nls.ja.json", locale: "ja" }];
     const r = await rig({ facts: () => facts([["de", "missing", 3], ["ja", "missing", 2]], { create }) });
     await r.op("translate");
     assert.match(r.state().confirm!.text, /2 missing language files are created/);
-    // Japanese unticked: its file is not part of this run.
-    await r.op("tick", { locale: "ja", on: false });
+    // German alone (handed over by another tab): Japanese's file is not part of this run.
+    r.host.open("translate", { locale: "de" });
+    await flush(30);
     await r.op("translate");
     assert.match(r.state().confirm!.text, /1 missing language file is created/);
     assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
@@ -704,10 +686,11 @@ describe("translate tab runs", () => {
     assert.equal(r.spawn.calls.length, 0);
   });
 
-  it("ticks changed while the bar is open ask again instead of running", async () => {
+  it("languages changed while the bar is open ask again instead of running", async () => {
     const r = await rig();
     await r.op("translate");
-    await r.op("tick", { locale: "ja", on: false });
+    r.host.open("translate", { locale: "de" });
+    await flush(30);
     await r.confirm();
     assert.equal(r.spawn.calls.length, 0);
     assert.equal(r.state().confirm!.action, "Translate 4 Texts");
@@ -944,17 +927,6 @@ describe("translate tab runs", () => {
 });
 
 
-/** A fake starter: records the clicks, never starts a process. */
-function fakeHelper(first: HelperOutcome = { ok: true, why: "" }) {
-  const calls: string[] = [];
-  let owned = false;
-  const control: HelperControl = {
-    start: () => { calls.push("start"); owned = first.ok; return Promise.resolve(first); },
-    stop: () => { calls.push("stop"); owned = false; return Promise.resolve({ ok: true, why: "" }); },
-    owned: () => owned,
-  };
-  return { control, calls };
-}
 
 describe("regional English: the ticked languages only (variants --locale)", () => {
   const two = () => facts([["de", "missing", 1]], { regional: { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0 } });
@@ -1011,7 +983,7 @@ describe("Flutter text list: folder and file chosen by hand (manifest --arb-dir,
   it("nothing is chosen at first, and the card offers the picker", async () => {
     const r = await rig();
     // The host always hands tabs a picker (it answers "nothing chosen" when VS Code has none).
-    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true });
+    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true, found: { folder: null, template: null } });
   });
 
   it("a chosen folder and file are passed as --arb-dir and --template, and Reset takes them back", async () => {
@@ -1022,13 +994,13 @@ describe("Flutter text list: folder and file chosen by hand (manifest --arb-dir,
     await r.op("manifestTemplate");
     // The first pick is a folder picker, the second a file picker.
     assert.deepEqual(asked, [true, undefined]);
-    assert.deepEqual(r.state().manifestPlace, { folder: picked[0], template: picked[1], canPick: true });
+    assert.deepEqual(r.state().manifestPlace, { folder: picked[0], template: picked[1], canPick: true, found: { folder: null, template: null } });
     await r.update();
     assert.deepEqual(r.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", picked[0], "--template", picked[1], "--json"]);
     r.spawn.last.child.close(0);
     await flush(60);
     await r.op("manifestReset");
-    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true });
+    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true, found: { folder: null, template: null } });
   });
 
   it("a cancelled picker changes nothing; a chosen place can be written even when the check says up to date", async () => {
@@ -1126,49 +1098,14 @@ describe("Flutter text list: Undo instead of a confirm (plan 6b)", () => {
   });
 });
 
-describe("background helper card (daemon serve)", () => {
+// The helper card moved to Setup > Settings (item 6b, removed here by item 8); its command builder stays pinned.
+describe("background helper command (daemon serve)", () => {
   it("builds the command only: python, translate.py, daemon serve --no-browser, no go-ahead word", () => {
     const cmd = helperCommand(path.resolve("T"), ["py", "-3"]);
     assert.equal(cmd.file, "py");
     assert.deepEqual(cmd.args, ["-3", path.join(path.resolve("T"), "scripts", "translate.py"), "daemon", "serve", "--no-browser"]);
     assert.deepEqual([...HELPER_ARGS], ["daemon", "serve", "--no-browser"]);
     assert.ok(!cmd.args.some((a) => /run-it|i-said/i.test(a)));
-  });
-
-  it("stopped: Start asks the starter once, runs no other process, and the window's own child counts as running", async () => {
-    const h = fakeHelper();
-    const r = await rig({ helper: h.control, pc: { helper: { running: false, status: null } } });
-    assert.deepEqual([r.state().helper.canStart, r.state().helper.running], [true, false]);
-    await r.op("helperStart");
-    assert.deepEqual(h.calls, ["start"]);
-    assert.deepEqual([r.state().helper.running, r.state().helper.ownedHere, r.state().helper.notice], [true, true, ""]);
-    assert.equal(r.spawn.calls.length, 0, "the run service starts nothing: the helper has its own starter");
-    await r.op("helperStop");
-    assert.deepEqual(h.calls, ["start", "stop"]);
-    assert.equal(r.state().helper.ownedHere, false);
-  });
-
-  it("a failed start shows a plain line on the card, never a raw code", async () => {
-    const h = fakeHelper({ ok: false, why: "not_started" });
-    const r = await rig({ helper: h.control, pc: { helper: { running: false, status: null } } });
-    await r.op("helperStart");
-    assert.match(r.state().helper.notice, /could not be started/);
-    assert.equal(r.state().helper.running, false);
-  });
-
-  it("a helper started elsewhere shows as running and is not stopped here; no starter means no Start", async () => {
-    const h = fakeHelper();
-    const r = await rig({ helper: h.control, pc: { helper: { running: true, status: null } } });
-    assert.deepEqual([r.state().helper.running, r.state().helper.ownedHere], [true, false]);
-    const none = await rig({ pc: { helper: { running: false, status: null } } });
-    assert.equal(none.state().helper.canStart, false);
-    await none.op("helperStart");
-    assert.match(none.state().helper.notice, /cannot be started from here/);
-  });
-
-  it("status unknown before the first check: running is null, not false", async () => {
-    const r = await rig({ helper: fakeHelper().control });
-    assert.equal(r.state().helper.running, null);
   });
 });
 
@@ -1209,13 +1146,24 @@ describe("translate tab: a language handed over from Problems", () => {
     assert.equal(r.spawn.calls.length, 0);
   });
 
-  it("a manual tick afterwards ends the note and keeps the user's choice", async () => {
+  it("Translate All Languages ends the note and puts every language back in the run", async () => {
     const r = await rig();
     r.host.open("translate", { locale: "ja" });
     await flush(30);
-    await r.op("tick", { locale: "de", on: true });
+    await r.op("allLanguages");
     assert.equal(r.state().focus, null);
     assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale).sort(), ["de", "ja"]);
+  });
+
+  it("Fix Broken Texts opens Problems filtered to that language's broken texts and starts nothing", async () => {
+    const r = await rig({ facts: () => facts([["de", "failed", 2], ["ja", "missing", 2]]) });
+    assert.equal(r.state().languages.find((l) => l.locale === "de")!.broken, 2);
+    const before = r.created.length;
+    await r.op("fixBroken", { locale: "de" });
+    await flush(30);
+    // The Check screen (where Problems lives) is opened, and nothing ran.
+    assert.equal(r.created.length, before + 1);
+    assert.equal(r.spawn.calls.length, 0);
   });
 });
 

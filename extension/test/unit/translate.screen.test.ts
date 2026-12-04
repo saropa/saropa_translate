@@ -64,7 +64,7 @@ const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Translate 114 Texts",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
-  failed: "Open Log", not_available: "Open Overview", confirm: "Translate 114 Texts",
+  failed: "Open Log", not_available: "Open Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
 };
 
@@ -135,15 +135,18 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /51 not translated yet · 4 English changed/);
   });
 
-  it("Translate only asks; ticks and Preview are ops; Review switches the tab", () => {
+  it("Translate only asks; Preview and Fix Broken Texts are ops; rows have no ticks; Review switches the tab", () => {
     const l = show("ready");
+    // The languages are chosen on Setup > Languages (UI plan 4.4b): no language row has a tick.
+    assert.equal(l.panel.querySelectorAll("input.translate-tick").length, 0);
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
-    const box = l.panel.querySelectorAll("input.translate-tick")[0];
-    box.checked = !box.checked;
-    box.dispatch("change");
+    // A row with broken texts carries its own fix, blue and not the tab's primary.
+    const fix = button(l.panel, "Fix 2 Broken Texts");
+    assert.ok(!fix.classList.contains("btn-primary") && !fix.classList.contains("btn-secondary"));
+    fix.click();
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
-    assert.deepEqual(ops, ["translate", "preview", "tick"]);
+    assert.deepEqual(ops, ["translate", "preview", "fixBroken"]);
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
     const held = show("finished_held");
     button(held.panel, "Review 12 Held Back").click();
@@ -216,27 +219,43 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
-  it("the batch size, the run's model and each preview text send their own ops", () => {
-    const l = show("preview", { run: { limit: null, model: "", picked: 0,
-      models: [{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, build: null, date: null }] } });
-    const limit = l.panel.querySelectorAll("input.translate-limit")[0];
-    limit.value = "5";
-    limit.dispatch("change");
-    const select = l.panel.querySelectorAll("select.translate-model-select")[0];
-    // "Each language's chosen model" first, then the installed model.
-    assert.equal(select.querySelectorAll("option").length, 2);
-    select.value = "qwen3:8b";
-    select.dispatch("change");
+  it("no batch size or per-run model: each preview text sends its own op (UI plan 4.8)", () => {
+    const l = show("preview", { run: { picked: 0 } });
+    assert.equal(l.panel.querySelectorAll("input.translate-limit").length + l.panel.querySelectorAll("select.translate-model-select").length, 0);
     const pick = l.panel.querySelectorAll("input.translate-pick")[0];
     pick.checked = true;
     pick.dispatch("change");
     const sent = l.posted.filter((m) => m.type === "op");
-    assert.deepEqual(sent.map((m) => m.op), ["runLimit", "runModel", "pickText"]);
-    assert.deepEqual(sent[0].args, { value: "5" });
-    assert.deepEqual(sent[1].args, { tag: "qwen3:8b" });
-    assert.equal((sent[2].args as { on: boolean }).on, true);
+    assert.deepEqual(sent.map((m) => m.op), ["pickText"]);
+    assert.equal((sent[0].args as { on: boolean }).on, true);
     // Nothing starts from these fields: no confirmation was asked for.
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
+  });
+
+  it("the languages, model and background lines are read-only, each with the button that changes it", () => {
+    const l = show("ready", { modelLine: { main: "Qwen 3.5 9B", others: [{ language: "French", model: "Gemma 3 12B" }] }, background: false });
+    assert.match(l.panel.textContent, /Languages:French, German and 2 moreChange Languages/);
+    assert.match(l.panel.textContent, /Model:Qwen 3\.5 9B \(French: Gemma 3 12B\)Change Model/);
+    assert.match(l.panel.textContent, /Background runs:This project is not included\.Change in Projects/);
+    button(l.panel, "Change Languages").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    button(l.panel, "Change Model").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    button(l.panel, "Change in Projects").click();
+    assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "projects" });
+    // None of them is the tab's primary: Translate stays the one primary.
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
+  });
+
+  it("a run that wrote texts offers Review Changes in {n} Files, which opens Finish", () => {
+    const base = json(path.join(STATES, "finished_held", "tabs", "translate.json"));
+    const l = show("finished_held", { changedFiles: 3 });
+    assert.ok(base.result.written > 0);
+    button(l.panel, "Review Changes in 3 Files").click();
+    assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "finish" });
+    // Without changed files there is nothing to review on Finish.
+    const none = show("finished_held", { changedFiles: 0 });
+    assert.equal(none.panel.querySelectorAll("button").filter((b) => /Review Changes/.test(b.textContent)).length, 0);
   });
 
   it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
@@ -288,36 +307,7 @@ describe("translate screen states", () => {
   });
 });
 
-describe("translate screen: helper, regional ticks and the text list place", () => {
-  const helper = (over: Record<string, unknown>) => ({ canStart: true, running: false, ownedHere: false, busy: false, notice: "", ...over });
-
-  it("a stopped helper offers Start; the click sends helperStart; a state from an older extension draws no helper card", () => {
-    const l = show("ready", { helper: helper({}) });
-    assert.match(l.panel.textContent, /The helper is not running\./);
-    button(l.panel, "Start Background Helper").click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "helperStart", args: null });
-    // The helper never becomes the tab's primary: Translate stays the one primary.
-    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
-    const old = show("ready");
-    assert.ok(!old.panel.textContent.includes("Background helper"));
-  });
-
-  it("a helper this window started offers Stop; one started elsewhere says where to stop it and offers no button", () => {
-    const mine = show("ready", { helper: helper({ running: true, ownedHere: true }) });
-    button(mine.panel, "Stop Background Helper").click();
-    assert.deepEqual(mine.posted[mine.posted.length - 1], { type: "op", tab: "translate", op: "helperStop", args: null });
-    const other = show("ready", { helper: helper({ running: true }) });
-    assert.match(other.panel.textContent, /Started outside this window\./);
-    assert.equal(other.panel.querySelectorAll("button").filter((b) => /Background Helper/.test(b.textContent)).length, 0);
-  });
-
-  it("an unknown status says it is checking, with no Start; a failed start shows its line", () => {
-    const l = show("ready", { helper: helper({ running: null }) });
-    assert.match(l.panel.textContent, /Checking the helper/);
-    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Background Helper").length, 0);
-    const failed = show("ready", { helper: helper({ notice: "The background helper could not be started. Check that Python is installed." }) });
-    assert.match(failed.panel.textContent, /could not be started/);
-  });
+describe("translate screen: regional ticks and the text list place", () => {
 
   it("two regional languages show a tick each; unticking sends regionalTick; none ticked turns the button off", () => {
     const two = { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0, names: { "en-GB": "English (UK)", "en-AU": "English (Australia)" } };
@@ -336,14 +326,21 @@ describe("translate screen: helper, regional ticks and the text list place", () 
     assert.equal(one.panel.querySelectorAll("input.translate-tick").filter((b) => /^Write /.test(b.getAttribute("aria-label") || "")).length, 0);
   });
 
-  it("the text list part shows the found state, picks send their ops, and a chosen place offers the update and Reset", () => {
-    const place = (over: Record<string, unknown>) => ({ manifestPlace: { folder: null, template: null, canPick: true, ...over } });
+  it("the text list part shows the found paths with Change…, and a chosen place offers the update and Reset", () => {
+    const place = (over: Record<string, unknown>) => ({ manifestPlace: { folder: null, template: null, canPick: true,
+      found: { folder: "lib/l10n", template: "lib/l10n/app_en.arb" }, ...over } });
     const auto = show("ready", place({}));
-    assert.match(auto.panel.textContent, /Found automatically/);
-    button(auto.panel, "Choose Folder…").click();
+    // UI plan 4.4c: the path, with "(found automatically)" as its note, never the note alone.
+    assert.match(auto.panel.textContent, /Translation files folder:lib\/l10n\(found automatically\)Change…/);
+    assert.match(auto.panel.textContent, /English file:lib\/l10n\/app_en\.arb\(found automatically\)Change…/);
+    const changes = auto.panel.querySelectorAll("button").filter((b) => b.textContent === "Change…");
+    changes[0].click();
     assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestFolder", args: null });
-    button(auto.panel, "Choose File…").click();
+    changes[1].click();
     assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestTemplate", args: null });
+    // Update Flutter Text List is the card's safe fix: blue even when it is not the primary.
+    const update = button(auto.panel, "Update Flutter Text List");
+    assert.ok(!update.classList.contains("btn-secondary"));
     const chosen = show("ready", { manifest: { stale: false, differences: [] }, ...place({ folder: "D:/p/lib/l10n" }) });
     assert.match(chosen.panel.textContent, /D:\/p\/lib\/l10n/);
     assert.ok(button(chosen.panel, "Update Flutter Text List"));
@@ -371,7 +368,6 @@ describe("translate screen: helper, regional ticks and the text list place", () 
 
 // UI style guide 7.11: no warning without its fix in the same card (button, one plain sentence, or neutral).
 describe("translate screen: every warning has its fix", () => {
-  const helper = (over: Record<string, unknown>) => ({ canStart: true, running: false, ownedHere: false, busy: false, notice: "", ...over });
 
   it("a stopped run says to press the button again and keeps its sentence out of other states", () => {
     const l = show("stopped");
@@ -414,7 +410,7 @@ describe("translate screen: every warning has its fix", () => {
     const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x", causes: [cause] } });
     assert.match(l.panel.textContent, /qwen3\.5:9b was not loaded: it needs 6\.60 GB of free graphics memory, and 6\.55 GB is free\./);
     assert.match(l.panel.textContent, /Free 56 MB or more: close apps that use the graphics card, such as browsers\. Then press Translate 114 Texts\./);
-    assert.match(l.panel.textContent, /Or choose a smaller model under Model for this run\./);
+    assert.match(l.panel.textContent, /Or choose a smaller model with Change Model\./);
     assert.equal(l.panel.textContent.split("qwen3.5:9b").length - 1, 1);
     assert.doesNotMatch(l.panel.textContent, /Press the button again/);
     assert.ok(button(l.panel, "Open Log"));
@@ -518,15 +514,6 @@ describe("translate screen: every warning has its fix", () => {
     assert.ok(roCards.every((c) => c.querySelectorAll(".level-attention").length === 0));
   });
 
-  it("a stopped helper is a warning only when Start is offered", () => {
-    const can = show("ready", { helper: helper({}) });
-    const cannot = show("ready", { helper: helper({ canStart: false }) });
-    const countIn = (panel: FakeElement) => panel.querySelectorAll(".kit-card").filter((c) => /Background helper/.test(c.textContent))
-      .reduce((n, c) => n + c.querySelectorAll(".level-attention").length, 0);
-    assert.ok(countIn(can.panel) > 0);
-    assert.equal(countIn(cannot.panel), 0);
-    assert.equal(cannot.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Background Helper").length, 0);
-  });
 });
 
 describe("translate screen: language handed over from Problems", () => {
@@ -540,7 +527,10 @@ describe("translate screen: language handed over from Problems", () => {
       const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
       const lang = base.languages[0];
       const l = show("ready", { focus: { locale: lang.locale, name: lang.name, seq: 1 } });
-      assert.ok(l.panel.textContent.includes("Language set from Problems: " + lang.name));
+      assert.ok(l.panel.textContent.includes("Only " + lang.name + " is in the next run, set from Problems."));
+      // Its way back sits beside it: the note is never a state without its fix.
+      button(l.panel, "Translate All Languages").click();
+      assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "allLanguages", args: null });
       assert.deepEqual(scrolled, [lang.locale]);
       const before = l.posted.length;
       // The same request again (a redraw) neither scrolls again nor sends anything.
@@ -557,7 +547,7 @@ describe("translate screen: language handed over from Problems", () => {
 
   it("shows no note without a focus", () => {
     const l = show("ready");
-    assert.ok(!l.panel.textContent.includes("Language set from Problems"));
+    assert.ok(!l.panel.textContent.includes("set from Problems"));
   });
 });
 

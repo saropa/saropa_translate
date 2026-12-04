@@ -1,7 +1,13 @@
 /*
- * Run > Translate (plan 7.7): the headline, the result of the last run, the Translate button, the
- * engine checklist, one row per language, regional English and the Flutter text list. The button
- * stands under the headline, so the next step is in view however many languages a project has.
+ * Translate > Translate (UI plan 4.4, 4.4b, 4.4c, 4.8): the headline and its Translate button, the languages
+ * and the model as read-only lines (Change Languages, Change Model), the last run, then the languages' counts,
+ * regional English, the Flutter text list and the engine as folds. The button stands under the headline, so
+ * the next step is in view however many languages a project has.
+ *
+ * Moved away: the language ticks and the project choices (Setup > Languages), the background helper (Setup >
+ * Settings), the background-run switch (Setup > Projects), the per-run model pick and the small batch (one
+ * model setting on Setup > Engine; trials on Compare Models). makeChoices stays here because Setup > Languages
+ * draws the project choices with it.
  *
  * The extension sends data (extension/src/screens/tabs/translate.ts); the sentences are here, from
  * strings/translate.en.json. Each part has its own box and is redrawn on its own, so one part's news
@@ -24,6 +30,11 @@
   /** Open Setup > Engine. The extension opens the named tab of another screen. */
   function openEngines() {
     ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  }
+
+  /** Open Setup > Languages, where the project's languages are chosen (no detour to a Check page, UI plan 4.4c). */
+  function openLanguages() {
+    ctx.command("saropaTranslate.openScreen", "languages");
   }
 
   /** True while any run of this screen is under way. */
@@ -109,8 +120,9 @@
     lines.push(el("p", { class: "kit-muted", text: worst.code === "vram"
       ? freeMemoryFix("translate.memory.fix.", worst, { short: kit.number(worst.short) })
       : t("translate.memory.fix.vram_unknown") }));
+    // A smaller installed model is chosen on Setup > Engine now (one model setting, UI plan 4.8).
     if (memory.some(function (m) { return m.smaller; })) {
-      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine") }));
     }
     lines.push(el("div", { class: "kit-actions" }, checkMemoryAgain()));
     return lines;
@@ -161,19 +173,23 @@
       lines.length || null));
   }
 
-  /** Make one language row once; fillRow keeps it current. */
+  /**
+   * Make one language row once; fillRow keeps it current. Fix (UI plan 4.4b): the row had a tick, a second
+   * place to choose the languages beside Setup > Languages; the languages are chosen there only. A row with
+   * broken texts carries its own fix button (fix), so its count is never a warning without a fix.
+   */
   function makeRow(locale) {
-    const box = el("input", { type: "checkbox", class: "translate-tick" });
-    box.addEventListener("change", function () { ctx.op("tick", { locale: locale, on: box.checked }); });
     const name = el("span", { class: "translate-name" });
     const counts = el("span", { class: "translate-counts" });
     const model = el("span", { class: "kit-muted translate-row-model" });
     const badge = kit.status({});
     // A holder, so fillRow can redraw the flag once the language's name is known.
     const flag = el("span", {});
+    // Holds "Fix {n} Broken Texts" while the language has broken texts; empty otherwise.
+    const fix = el("span", { class: "translate-row-fix" });
     const node = el("li", { class: "translate-row", dataset: { locale: locale } }, [
-      el("label", { class: "translate-label" }, [box, flag, name]), counts, model, badge.node]);
-    return { node: node, box: box, flag: flag, name: name, counts: counts, model: model, badge: badge, locale: locale };
+      el("span", { class: "translate-label" }, [flag, name]), counts, model, fix, badge.node]);
+    return { node: node, flag: flag, name: name, counts: counts, model: model, fix: fix, badge: badge, locale: locale };
   }
 
   /** Fill one row from its data and the run under way. */
@@ -184,9 +200,8 @@
       row.flagName = data.name;
       row.flag.replaceChildren(kit.flag(row.locale, { name: data.name }));
     }
-    row.box.checked = data.ticked;
-    row.box.disabled = data.total === 0 || busy() || !state.translation;
-    row.box.setAttribute("aria-label", t("translate.lang.select", { language: data.name }));
+    // A language left out of a one-language run (focus hand-over) says so in place of a tick.
+    row.node.classList.toggle("is-out", data.total > 0 && !data.ticked);
     const parts = [t("translate.lang.missing", { count: kit.number(data.missing) })];
     // Zero counts of the two rarer kinds are left out to keep the row short.
     if (data.changed) { parts.push(t("translate.lang.changed", { count: kit.number(data.changed) })); }
@@ -196,7 +211,17 @@
     // One model for every language is named once, in the engine card; rows name it only when they differ.
     row.model.textContent = data.model && state.engine.models.length > 1
       ? t("translate.lang.model", { model: found ? found.name : data.model }) : "";
-    // Waiting is not a warning: ticking the row does not clear it, and the Translate button is the action.
+    // Broken texts have their fix on the row (UI plan 4.4b): Problems opens filtered to this language. Only
+    // redrawn when the count changes, so a frame update does not rebuild the button under the pointer.
+    if (row.brokenShown !== data.broken) {
+      row.brokenShown = data.broken;
+      row.fix.replaceChildren();
+      if (data.broken) {
+        row.fix.appendChild(kit.button({ label: kit.tp("translate.lang.fix_broken", data.broken), kind: "action",
+          busyOnClick: false, onClick: function () { ctx.op("fixBroken", { locale: data.locale }); } }));
+      }
+    }
+    // Waiting is not a warning: the Translate button is the action that clears it.
     // So a waiting or translated row is plain text; the one signal is the badge on the language that is
     // being translated now, with no frame (one signal per status).
     const now = busy() && state.running && state.running.indexOf(data.locale) >= 0 && currentLocale() === data.locale;
@@ -206,14 +231,19 @@
 
   /**
    * The language another tab handed over (Problems > Translate These): one plain line says why that row
-   * is the only one ticked, and the row is opened and scrolled into view once per request. Selection
+   * is the only one in the next run, and the row is opened and scrolled into view once per request. Selection
    * only: no op is sent here, so nothing starts.
    */
   function drawFocus() {
     const focus = state.focus;
-    // A state from an older extension, or after a manual tick, has no focus: the note is gone.
+    // A state from an older extension, or after Translate All Languages, has no focus: the note is gone.
     view.focusNote.hidden = !focus;
-    view.focusNote.textContent = focus ? t("translate.lang.focus_note", { language: focus.name }) : "";
+    // The note and its way back in one line: with no ticks, Translate All Languages is the only way to undo
+    // the hand-over, so the note is never a state without its fix.
+    view.focusNote.replaceChildren();
+    kit.append(view.focusNote, focus ? [el("span", { text: t("translate.lang.focus_note", { language: focus.name }) }),
+      kit.button({ label: t("translate.lang.all"), kind: "secondary", busyOnClick: false, disabled: busy(),
+        onClick: function () { ctx.op("allLanguages"); } })] : []);
     if (!focus || focus.seq <= view.focusSeq) { return; }
     // Applied once per request: a redraw (a frame, a check) must not pull the page back to the row.
     view.focusSeq = focus.seq;
@@ -243,10 +273,63 @@
     });
     view.languages.hidden = state.languages.length === 0;
     drawFocus();
+    drawSummary();
     // No level on the header either: waiting languages have no fix of their own to offer.
     view.languagesFold.update({ count: state.languages.length });
     // While a run goes the rows show where it is.
     view.languagesFold.defaultOpen(busy());
+  }
+
+  /**
+   * "French, German and 21 more" for the languages line: the first two names, then how many more. Every
+   * language with its count is in the line's tooltip, so the full list is one hover away.
+   */
+  function languagesText(rows) {
+    const names = rows.map(function (r) { return r.name; });
+    if (names.length <= 3) { return names.join(", "); }
+    return t("translate.summary.languages_more", { first: names.slice(0, 2).join(", "), count: kit.number(names.length - 2) });
+  }
+
+  /** "Qwen 3.5 9B (French: Gemma 3 12B)": the default model and each language's own exception. */
+  function modelText(m) {
+    const others = m.others.map(function (o) { return t("translate.summary.model_other", { language: o.language, model: o.model }); });
+    const main = m.main || t("translate.summary.model_none");
+    return others.length ? t("translate.summary.model_with", { model: main, others: others.join(", ") }) : main;
+  }
+
+  /**
+   * The read-only lines under the headline (UI plan 4.4 rows 2 and 3; item 35): the languages with Change
+   * Languages, the one model setting with Change Model, and whether background runs include the project
+   * with its link to Setup > Projects. Each is a fact with the button that changes it, not a warning.
+   */
+  function drawSummary() {
+    const rows = state.languages;
+    const lines = [];
+    if (rows.length) {
+      const tip = rows.map(function (r) { return t("translate.summary.language_tip", { language: r.name, count: kit.number(r.total) }); }).join("\n");
+      lines.push(el("p", { class: "translate-summary-line", title: tip }, [
+        el("span", { class: "translate-summary-label", text: t("translate.summary.languages") }),
+        el("span", { class: "translate-grow", text: languagesText(rows) }),
+        kit.button({ label: t("translate.summary.change_languages"), kind: "secondary", busyOnClick: false, onClick: openLanguages })]));
+    }
+    // The model line waits for the engine check: a guessed model name would be a wrong fact.
+    if (state.modelLine) {
+      lines.push(el("p", { class: "translate-summary-line" }, [
+        el("span", { class: "translate-summary-label", text: t("translate.summary.model") }),
+        el("span", { class: "translate-grow", text: modelText(state.modelLine) }),
+        kit.button({ label: t("translate.summary.change_model"), kind: "secondary", busyOnClick: false, onClick: openEngines })]));
+    }
+    // Background runs: read-only here; the switch is on Setup > Projects (work item 35).
+    if (state.background !== null && state.background !== undefined) {
+      lines.push(el("p", { class: "translate-summary-line" }, [
+        el("span", { class: "translate-summary-label", text: t("translate.summary.background") }),
+        el("span", { class: "translate-grow", text: t(state.background ? "translate.summary.background_on" : "translate.summary.background_off") }),
+        kit.button({ label: t("translate.summary.change_background"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.send({ type: "switchTab", tab: "projects" }); } })]));
+    }
+    view.summary.replaceChildren();
+    kit.append(view.summary, lines);
+    view.summary.hidden = !lines.length;
   }
 
   /** True while the project may not be written, so no button that writes it is shown. */
@@ -330,26 +413,8 @@
     if (!state.translation) { return "translate.go.off"; }
     if (busy()) { return "translate.go.busy"; }
     if (state.engine.items.length) { return "translate.go.blocked"; }
-    if (!state.selected.texts) { return "translate.go.nothing_ticked"; }
+    if (!state.selected.texts) { return "translate.go.nothing_chosen"; }
     return null;
-  }
-
-  /** The batch size and the model of this run; each keeps what was typed while its box has the keyboard. */
-  function drawRunOptions() {
-    const run = state.run;
-    const active = root.document && root.document.activeElement;
-    if (active !== view.limit) { view.limit.value = run.limit === null ? "" : String(run.limit); }
-    view.limit.disabled = busy();
-    // Only models that are installed can be chosen; with none the picker is not shown.
-    view.modelBox.hidden = !run.models.length;
-    if (active !== view.modelSelect) {
-      view.modelSelect.replaceChildren(el("option", { value: "", text: t("translate.model.each") }));
-      run.models.forEach(function (m) {
-        view.modelSelect.appendChild(el("option", { value: m.tag, text: m.size_gb ? t("translate.model.option", { name: m.name, size: m.size_gb }) : m.name }));
-      });
-      view.modelSelect.value = run.model;
-    }
-    view.modelSelect.disabled = busy();
   }
 
   /** The Translate button, its model line and Preview. */
@@ -368,7 +433,6 @@
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
-    drawRunOptions();
     // The line under the button says what a click would do, so it goes with the button.
     view.goLine.hidden = writeBlocked();
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
@@ -476,9 +540,9 @@
       }
       lines.push(el("p", { class: "kit-muted", text: text }));
     });
-    // Offered only when a smaller model is installed, so the picker it names is on the screen.
+    // Offered only when a smaller model is installed; Change Model on the model line opens where it is chosen.
     if (causes.some(function (c) { return c.smaller && !c.fits && (c.code === "vram" || c.code === "not_resident"); })) {
-      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller", { picker: t("translate.model.label") }) }));
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine") }));
     }
     return lines;
   }
@@ -500,6 +564,12 @@
       view.review = kit.button({ label: kit.tp("translate.result.review", held), busyOnClick: false,
         onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } });
     }
+    // Work item 14: a translation run that wrote something leads on to Translate > Finish, where the changed
+    // files are compared and committed. Gray: Review of held-back texts, when offered, comes first.
+    const files = r.kind === "translate" && (r.phase === "finished" || r.phase === "stopped") && r.written > 0
+      ? state.changedFiles || 0 : 0;
+    const finish = files ? kit.button({ label: kit.tp("translate.result.finish", files), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); } }) : null;
     // Every warning names its fix in this card (UI style guide 7.11): held back has Review, an uncounted
     // result has Count Again; a stopped or failed run gets one plain sentence saying what to do.
     const recount = r.phase === "unknown" ? countAgain() : null;
@@ -535,8 +605,8 @@
       why ? el("p", { text: why.line }) : null,
       why ? el("p", { class: "kit-muted", text: why.fix }) : null,
       retryHint,
-      view.review || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.review,
-        recount, download, measure,
+      view.review || finish || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.review,
+        finish, recount, download, measure,
         r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
     ]));
@@ -584,7 +654,8 @@
     const off = r.off || [];
     const ticked = r.locales.filter(function (l) { return off.indexOf(l) < 0; });
     if (waiting && !writeBlocked()) {
-      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), busyOnClick: true,
+      // Blue: the safe fix of the card's warning (rule 5.1): spelling rules, no model, a backup is kept.
+      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "action", busyOnClick: true,
         disabled: busy() || !ticked.length, onClick: function () { ctx.op("regional"); } });
     }
     // One tick per regional language, only when there is a choice to make.
@@ -776,21 +847,29 @@
     // and the extension says to click again.
     const update = state.manifestUpdate || null;
     if ((m.stale || chosen) && !writeBlocked()) {
-      view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy() || Boolean(update && update.busy),
+      // The safe fix that clears the card's warning is blue (UI plan 4.4b, rule 5.1): it writes only the list
+      // file, keeps a backup and offers Undo.
+      view.listButton = kit.button({ label: t("translate.list.button"), kind: "action", disabled: busy() || Boolean(update && update.busy),
         onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); } });
     }
-    // The tool finds the folder and the English file itself; this is the way out for a project it cannot read.
-    const placeRow = function (label, value, op, button) {
-      return el("p", { class: "set-row" }, [el("span", { text: label }),
-        el("code", { class: "kit-path", text: value || t("translate.list.place.auto") }),
-        place.canPick ? kit.button({ label: button, disabled: busy(), onClick: function () { ctx.op(op); } }) : null]);
+    // Fix (UI plan 4.4c, item 21): the rows said "Found automatically" where the path belongs, behind a closed
+    // "Choose the files by hand" fold. Each row now shows the path (chosen, else found) with "(found
+    // automatically)" as its muted note, and Change… beside it (VS Code's own picker, the store Setup >
+    // Languages shares). A path the tool could not name shows the note alone.
+    const found = place.found || { folder: null, template: null };
+    const placeRow = function (label, value, auto, op) {
+      const shown = value || auto;
+      return el("p", { class: "set-row translate-place" }, [el("span", { text: label }),
+        shown ? el("code", { class: "kit-path", text: shown }) : null,
+        !value ? el("span", { class: "kit-muted", text: t(shown ? "translate.list.place.found" : "translate.list.place.auto") }) : null,
+        place.canPick ? kit.button({ label: t("translate.list.place.change"), kind: "secondary", disabled: busy(), onClick: function () { ctx.op(op); } }) : null]);
     };
-    const choose = kit.fold({ id: "translate.list.place", title: t("translate.list.place.title"), class: "translate-details",
-      children: [
-        placeRow(t("translate.list.place.folder"), place.folder, "manifestFolder", t("translate.list.place.pick_folder")),
-        placeRow(t("translate.list.place.template"), place.template, "manifestTemplate", t("translate.list.place.pick_file")),
-        chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), disabled: busy(),
-          onClick: function () { ctx.op("manifestReset"); } })) : null] }).node;
+    const choose = el("div", { class: "translate-places" }, [
+      placeRow(t("translate.list.place.folder"), place.folder, found.folder, "manifestFolder"),
+      el("p", { class: "kit-muted", text: t("translate.list.place.used_for") }),
+      placeRow(t("translate.list.place.template"), place.template, found.template, "manifestTemplate"),
+      chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), kind: "secondary", disabled: busy(),
+        onClick: function () { ctx.op("manifestReset"); } })) : null]);
     // The list is the next step only when nothing waits to be translated or written to regional files.
     const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
     // Out of date is attention only while Update can clear it; read-only has no fix, so it is neutral.
@@ -809,36 +888,6 @@
         // Progress and failure of Update Flutter Text List and of its Undo appear here, under its button.
         kit.runSlot("list")
       ], m.stale && state.total === 0 && !regionalWaits, listLevel === "attention" ? m.differences.length : null));
-  }
-
-  /**
-   * The background helper: whether it runs, and Start or Stop. Job controls (run now, pause, resume)
-   * talk to it, so without it they have nothing to reach. Starting it runs no model by itself.
-   */
-  function drawHelper() {
-    view.helper.replaceChildren();
-    view.helperButtons = [];
-    const h = state.helper;
-    // A state from an older extension has no helper card.
-    if (!h) { return; }
-    // A stopped helper is a warning only when Start is offered here (canStart); with no way to start it
-    // from this window nothing can clear it, so it is a plain fact (neutral).
-    const level = h.running === null ? "checking" : h.running ? "ok" : h.canStart ? "attention" : "neutral";
-    const words = h.running === null ? t("translate.helper.checking") : h.running ? t("translate.helper.running") : t("translate.helper.stopped");
-    const start = h.canStart && h.running === false
-      ? kit.button({ label: t("translate.helper.start"), disabled: h.busy, onClick: function () { ctx.op("helperStart"); } }) : null;
-    // Only a helper this window started can be stopped here; another one is stopped where it was started.
-    const stop = h.canStart && h.running && h.ownedHere
-      ? kit.button({ label: t("translate.helper.stop"), disabled: h.busy, onClick: function () { ctx.op("helperStop"); } }) : null;
-    view.helperButtons = [start, stop].filter(Boolean);
-    view.helper.appendChild(card("helper", t("translate.helper.title"), level, undefined, [
-      el("p", { text: words }),
-      el("p", { class: "kit-muted", text: t("translate.helper.about") }),
-      h.running && !h.ownedHere && h.canStart ? el("p", { class: "kit-muted", text: t("translate.helper.elsewhere") }) : null,
-      h.notice ? el("p", { text: h.notice }) : null,
-      start || stop ? el("div", { class: "kit-actions" }, [start, stop]) : null,
-      kit.runSlot("helper")
-    ], h.running === false && h.canStart));
   }
 
   // ------------------------------------------------------------ project choices (settings UI plan 4.5)
@@ -994,38 +1043,14 @@
   }
 
   /**
-   * The project choices card: redrawn only when it changed (so an open pick is not closed by a run's
-   * progress), red after a refusal, else green. A question or an outcome inside opens it.
+   * Make node the tab's primary button or not. safe: a safe fix of a card's warning (Update Flutter Text List,
+   * Create Regional English), which stays blue when it is not the primary (UI plan 4.4b, rule 5.1); every
+   * other button takes the gray secondary look.
    */
-  function drawSettings() {
-    const s = state.settings;
-    if (!s) {
-      view.settings.replaceChildren();
-      view.settingsKey = null;
-      return;
-    }
-    const choices = makeChoices(ctx, state);
-    const key = JSON.stringify([s, choices.asks() ? state.confirm.id : null]);
-    if (key === view.settingsKey) { return; }
-    view.settingsKey = key;
-    const rows = [s.tone, s.cloud, s.reuse, s.reuseLocales, s.active].filter(Boolean);
-    const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
-    const open = choices.asks() || rows.some(function (r) { return r.outcome; });
-    const fold = kit.fold({ id: "translate.settings", title: s.title, titleClass: "translate-title", level: refused ? "problem" : "ok",
-      class: "kit-card translate-card translate-settings",
-      // The slot shows a choice's saving spinner or failure inside the card whose row was changed.
-      children: choices.content(s).concat([kit.runSlot("settings")]) });
-    // An inline question or a click's outcome must not sit in a closed card.
-    if (open) { fold.reveal(); }
-    view.settings.replaceChildren(fold.node);
-  }
-
-  /** Make node the tab's primary button or not. */
-  function setPrimary(node, on) {
+  function setPrimary(node, on, safe) {
     if (!node) { return; }
     node.classList.toggle("btn-primary", on);
-    // Not the primary now: the grey secondary look (restored; the prior pass had dropped it).
-    node.classList.toggle("btn-secondary", !on);
+    node.classList.toggle("btn-secondary", !on && !safe);
   }
 
   /**
@@ -1044,8 +1069,10 @@
     if (view.approvalButton) { chosen = view.approvalButton; }
     // An open question carries its own primary, and a run has only Stop.
     if (state.confirm || busy()) { chosen = null; }
-    [view.approvalButton, view.review, view.go, view.regionalButton, view.listButton].concat(Array.prototype.slice.call(engineButtons), failureButtons)
-      .forEach(function (node) { setPrimary(node, node === chosen); });
+    [view.approvalButton, view.review, view.go].concat(Array.prototype.slice.call(engineButtons), failureButtons)
+      .forEach(function (node) { setPrimary(node, node === chosen, false); });
+    // The two file updates are safe fixes: blue whether or not they are the primary.
+    [view.regionalButton, view.listButton].forEach(function (node) { setPrimary(node, node === chosen, true); });
   }
 
   /**
@@ -1053,8 +1080,7 @@
    * anchor), once per question so focus stays on it. The top box is the fallback for an unanchored one.
    */
   function drawConfirm() {
-    // A project choice's question is drawn in its own row (drawSettings), not here.
-    view.placeConfirm(ctx, makeChoices(ctx, state).asks() ? null : state.confirm || null);
+    view.placeConfirm(ctx, state.confirm || null);
   }
 
   /** The not-available card and its one button. */
@@ -1062,12 +1088,12 @@
     const id = state.unavailable;
     let action = { label: t("translate.unavailable.settings"), command: "workbench.action.openSettings" };
     if (id === "no_folder") { action = { label: t("translate.unavailable.no_folder.action"), command: "vscode.openFolder" }; }
-    // Adding a language is on Audit > Overview, the screen openScreen shows by itself.
+    // Fix (UI plan 4.4c): adding a language opened Audit > Overview, a Check page; it is on Setup > Languages.
     if (id === "no_files" || id === "only_english") {
-      action = { label: t("translate.unavailable.overview"), command: "saropaTranslate.openScreen" };
+      action = { label: t("translate.unavailable.languages"), command: "saropaTranslate.openScreen", args: "languages" };
     }
     return kit.unavailable({ title: t("translate.unavailable." + id + ".title"), why: t("translate.unavailable." + id + ".why"),
-      action: { label: action.label, onClick: function () { ctx.command(action.command); } } });
+      action: { label: action.label, onClick: function () { ctx.command(action.command, action.args); } } });
   }
 
   /** Draw the whole state into the kept boxes. */
@@ -1101,8 +1127,6 @@
     drawRegional();
     drawDifferences();
     drawList();
-    drawHelper();
-    drawSettings();
     drawConfirm();
     pickPrimary();
   }
@@ -1114,40 +1138,35 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { rows: {}, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
-      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "differences", "textList", "helper", "settings"].forEach(function (name) {
+      view = { rows: {}, approvalButton: null, review: null, regionalButton: null, listButton: null };
+      ["whole", "failure", "headline", "summary", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
       view.list = el("ul", { class: "translate-list" });
-      // The note sits above the list, inside the fold, so it is hidden with the rows it explains.
+      // The note sits under the summary lines, outside the fold: it changes what the Translate button runs,
+      // so it must stay in view even when the counts per language are folded away.
       view.focusNote = el("p", { class: "kit-muted translate-focus-note", hidden: true });
       view.focusSeq = 0;
+      // The texts per language, closed: the languages line above names them, and the fold opens during a run
+      // and on a hand-over from another tab.
       view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
-        class: "translate-languages", children: el("div", {}, [view.focusNote, view.list]) });
+        class: "translate-languages", children: el("div", {}, [view.list]) });
       view.languages = view.languagesFold.node;
       view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function () { ctx.op("translate"); } });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
-      // Narrow the run: a small batch first, and one installed model for this run only. Both send their
-      // value when changed; the extension checks them again, so a bad number or tag is never run.
-      view.limit = el("input", { type: "number", min: "1", step: "1", class: "translate-limit", inputmode: "numeric",
-        "aria-label": t("translate.limit.label") });
-      view.limit.addEventListener("change", function () { ctx.op("runLimit", { value: view.limit.value }); });
-      view.modelSelect = el("select", { class: "translate-model-select", "aria-label": t("translate.model.label") });
-      view.modelSelect.addEventListener("change", function () { ctx.op("runModel", { tag: view.modelSelect.value }); });
-      view.limitBox = el("label", { class: "translate-option" }, [el("span", { text: t("translate.limit.label") }), view.limit]);
-      view.modelBox = el("label", { class: "translate-option" }, [el("span", { text: t("translate.model.label") }), view.modelSelect]);
-      view.options = el("div", { class: "kit-actions translate-options" }, [view.limitBox, view.modelBox]);
+      // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.options, view.goLine,
+        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine,
         // The translation's run bar (progress, Stop, failure) and its question open here, under Translate.
         kit.runSlot("translate")]);
       // The button and its question come before the long lists, in view at 1280 x 800.
-      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
-        // The project choices come after the work itself: they change how later runs go.
-        // Regional differences sits directly under Create Regional Varieties (WS27 Design 9).
-        view.confirm, view.preview, view.engine, view.languages, view.regional, view.differences, view.textList, view.helper, view.settings]);
+      // The order of UI plan 4.4: headline and Translate, the languages and model lines, the last run, then the
+      // folds (counts per language, regional, regional differences directly under it per WS27 Design 9, the
+      // text list), and the engine last: it opens only when it blocks.
+      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.actions, view.summary,
+        view.focusNote, view.result, view.confirm, view.preview, view.languages, view.regional, view.differences, view.textList, view.engine]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.whole.appendChild(kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking).node);
@@ -1172,8 +1191,6 @@
       if (view.approvalButton) { view.approvalButton.disabled = busy() || approvalWaiting(); }
       if (view.regionalButton) { view.regionalButton.disabled = busy(); }
       if (view.listButton) { view.listButton.disabled = busy(); }
-      // The helper's buttons wait only for their own click, never for a run: the helper runs beside runs.
-      (view.helperButtons || []).forEach(function (b) { b.disabled = Boolean(state.helper && state.helper.busy); });
       pickPrimary();
     },
     /** The tab is going away. */

@@ -82,10 +82,11 @@ describe("inventory matches the entry scripts", () => {
     assert.ok(inventoryEntry("publish.dry_run")?.dev && inventoryEntry("publish.full")?.dev);
   });
 
-  it("daemon serve is offered on Translate (it is no longer blocked), and its row says the go-ahead is untouched", () => {
+  // Item 8 moved the helper card off Translate: Setup > Settings > Background and idle runs is its one place.
+  it("daemon serve is offered on Setup > Settings (it is no longer blocked), and its row says the go-ahead is untouched", () => {
     const row = inventoryEntry("daemon.serve");
     assert.equal(row?.reach, "control");
-    assert.equal(row?.tab, "translate");
+    assert.equal(row?.tab, "settings");
   });
 
   it("every subcommand of a command has its own row", () => {
@@ -277,7 +278,8 @@ describe("flags a screen passes (inventory flags)", () => {
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {
     const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
-    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model", "--pause-file", "--resource"]);
+    // --limit and --model left Translate with the per-run model pick and the small batch (UI plan 4.8, item 16).
+    assert.deepEqual(pinned("run.real"), ["--key", "--pause-file", "--resource"]);
     assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);

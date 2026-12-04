@@ -169,11 +169,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
-  // Translate's run card narrows one run: a small batch, the ticked texts of the preview, one installed model.
+  // Translate's run card narrows one run by the ticked texts of the preview (--key). The small batch and the
+  // model for one run left Translate (UI plan 4.8): the run uses the one model setting of Setup > Engine.
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
   control("run.real", "translate", { also: ["overview", "problems"], note: "a real run: only the user's click gives the go-ahead",
-    flags: [{ flag: "--limit", by: "screens/tabs/translate.ts" }, { flag: "--key", by: "screens/tabs/translate.ts" },
-      { flag: "--model", by: "screens/tabs/translate.ts" },
+    flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
       // Translate Again names the held text's language file, so the same ID in another file stays out of the run.
       { flag: "--resource", by: "screens/tabs/problemsModel.ts" },
       // The run bar's Pause and Pause After This Language buttons (every screen that starts a translation run,
@@ -191,10 +191,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("manifest.dry_run", "translate"),
   // The list's "Choose the files by hand" part sends manifest --arb-dir and --template.
   control("manifest.write", "translate"),
-  // Start and Stop on the Translate screen's helper card and on Setup > Settings > Background and idle runs
-  // (UI plan 4.3, item 6b); the click builds `daemon serve --no-browser` only. The owner go-ahead is never set
-  // by it. The same section's idle-runs card starts the helper again from its fix (plan 9.2, item 17).
-  control("daemon.serve", "translate", { also: ["settings"] }),
+  // Start and Stop on Setup > Settings > Background and idle runs (UI plan 4.3, item 6b; item 8 removed the
+  // Translate screen's copy of the card); the click builds `daemon serve --no-browser` only. The owner go-ahead
+  // is never set by it. The same section's idle-runs card starts the helper again from its fix (plan 9.2, item 17).
+  control("daemon.serve", "settings"),
 
   // ---- Run > Review ----
   // UI plan 9.9: Review reads it with --made-by (who made each text, from the language's history file);
@@ -260,17 +260,17 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- The open project's settings, where they are used (there is no Project tab) ----
   auto("projconf.show", "overview"),
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
-  // Translate sets the tone per language with it (settings UI plan 4.5, D8).
-  // Setup > Languages adds and removes languages and saves the list with them (UI plan 4.3a).
-  control("projconf.change", "overview", { also: ["problems", "review", "translate", "languages"] }),
+  // Setup > Languages sets the tone per language with it (settings UI plan 4.5, D8; moved off Translate by item 8),
+  // and adds and removes languages and saves the list with them (UI plan 4.3a).
+  control("projconf.change", "overview", { also: ["problems", "review", "languages"] }),
   control("projconf.save", "overview", { also: ["languages"] }),
   // The Overview note card for literal package.json text: preview the %key% fix, then write it.
   control("projconf.manifest_text", "overview"),
   // The project's registry entry. E3 (its languages) is granular and stays inside the project: Overview and
   // Setup > Languages. E1 is edited on Setup > Projects only (UI plan 4.3b, owner ruling); Languages shows it
-  // read-only, and Translate keeps its switch until item 35 makes it read-only too.
+  // read-only, and so does Translate (item 35: a read-only line with Change in Projects).
   control("projects.set_locales", "overview", { also: ["languages"] }),
-  control("projects.set_active", "projects", { also: ["translate"] }),
+  control("projects.set_active", "projects"),
   // The owner's priority order of projects, only on Setup > Projects (UI plan 4.3b).
   control("projects.move", "projects"),
 
@@ -344,10 +344,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("profile_storage.dry_run", "settings", { by: "profile_storage.measure" }),
   control("profile_storage.measure", "settings"),
   auto("settings.show", "settings"),
-  // Engines saves the settings beside the models with it too (settings UI plan 4.4); Translate saves the
-  // project's online services and reuse choices with it (settings UI plan 4.5, C5-C7).
-  // Setup > Languages saves the same project run choices as Translate (UI plan 4.3a).
-  control("settings.set", "settings", { also: ["engines", "translate", "languages"] }),
+  // Engines saves the settings beside the models with it too (settings UI plan 4.4); Setup > Languages saves the
+  // project's online services and reuse choices with it (settings UI plan 4.3a and 4.5, C5-C7; off Translate since item 8).
+  control("settings.set", "settings", { also: ["engines", "languages"] }),
   auto("settings.history", "settings"),
   // UI plan 9.7: the one-word "Pause when the PC is busy" list on Settings.
   control("settings.pause_preset", "settings"),
