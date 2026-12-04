@@ -504,20 +504,31 @@ describe("overview actions", () => {
     assert.match(s.cards.find((card) => card.id === "repairs")!.result!.line, /Use Reload Window/);
   });
 
-  it("safe fixes: a preview first, then the write of exactly the previewed ids through a selection file", async () => {
+  // Plan 6b and 9.8: safe fixes are written by rules with a backup and offer Undo, so they run on the same click.
+  it("safe fixes: a preview first, then on the same click the write of exactly the previewed ids, with Undo", async () => {
     const checks = results();
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("repair.ok.json") }] });
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("repair.ok.json") }, { json: fixture("repair-apply.ok.json") }] });
     await controllerWith(rec).handle("menu", { locale: "de", item: "repair" }, ctx);
     assert.deepEqual(rec.runs[0].args, ["repair", "my_app", "--preview", "--json", "--locale", "de"]);
     assert.ok(!rec.runs[0].ownerGo && !rec.runs[0].writesProject, "the preview reads only");
-    assert.equal(rec.confirms[0].text, "Write 3 safe fixes to German? A backup is kept.");
-    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("repair-apply.ok.json") }] });
+    assert.equal(rec.confirms.length, 0);
     assert.deepEqual(JSON.parse(rec.temps[0].text), ["r-cf02e30e93e799a2", "r-bf357e5635fd9ec9", "r-1eedd2bae29ffd39"]);
     assert.equal(rec.runs[1].args[2], "--apply");
     assert.equal(rec.runs[1].args[4], "TMP\\" + rec.temps[0].name);
     assert.equal(rec.runs[1].writesProject, true);
     assert.ok(!rec.runs[1].ownerGo, "safe fixes need no model");
+    // The result line carries Undo of the run the backup folder names.
+    const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
+    assert.equal(line.undo!.text, "The texts before the fixes are kept as a backup.");
+    assert.equal(line.undo!.token, "tok:undo:lang:de");
+    assert.equal(controllerWith(rec).anchor!("oneClick", "undo:lang:de", ctx), "lang:de");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:lang:de"],
+      outcomes: [{ json: { schema: "restore.v1", restored: 3, summary: "Restored 3 values." } }] });
+    await controllerWith(rec).confirm!("tok:undo:lang:de", undo.ctx);
+    assert.deepEqual(rec.runs[2].args, ["restore", "my_app", "--run", "repair-20261129T140311Z-1a2b3c4d", "--apply", "--json"]);
+    assert.equal(overviewState(ctx).languages.find((l) => l.locale === "de")!.result!.undo!.text,
+      "Undone: the fixed texts are back as they were before.");
   });
 
   it("the repairs card fixes first, then retranslates the rest with the engine; a refused fix stops it", async () => {
