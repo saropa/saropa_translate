@@ -1077,6 +1077,7 @@
   "{project}: {language}": "{project}: {language}",
   "{reason} Nothing was written. Press Reload Window at the top, then fix again.": "{reason} Nothing was written. Press Reload Window at the top, then fix again.",
   "{section} options": "{section} options",
+  "{sentence} Use Reload Window at the top of this tab, then fix again.": "{sentence} Use Reload Window at the top of this tab, then fix again.",
   "{state}, {done} of {total}": "{state}, {done} of {total}",
   "{step} ({done} of {total})": "{step} ({done} of {total})",
   "{text} (and {count} more translation updates)": "{text} (and {count} more translation updates)",

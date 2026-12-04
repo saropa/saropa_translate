@@ -137,4 +137,21 @@ describe("out-of-date window line (frame.js paintOutdated)", () => {
     assert.equal(box().hidden, true);
     assert.equal(box().textContent, "");
   });
+
+  // Plan 4.7b, item 28: Problems says the sentence in its own critical block, so the header's line hides on that tab
+  // (also when the sentence is unchanged) and comes back on the others.
+  it("hides on the Problems tab, which shows the sentence itself, and comes back on other tabs", () => {
+    const l = load(idle());
+    l.send({ type: "init", section: "audit", tabs: [...TABS, { id: "problems", label: "Problems", count: null }], active: "overview",
+      frame: { ...idle(), outdated: old }, dev: false, features: {}, strings: kitStrings() });
+    const box = () => l.fresh().parentNode!.parentNode!.parentNode!.findAll((e) => e.classList.contains("screen-outdated"))[0];
+    assert.equal(box().hidden, false);
+    l.send({ type: "activate", tab: "problems" });
+    assert.equal(box().hidden, true);
+    // The same frame again (unchanged shape) keeps it hidden on Problems.
+    l.send({ type: "frame", frame: { ...idle(), outdated: old } });
+    assert.equal(box().hidden, true);
+    l.send({ type: "activate", tab: "overview" });
+    assert.equal(box().hidden, false);
+  });
 });

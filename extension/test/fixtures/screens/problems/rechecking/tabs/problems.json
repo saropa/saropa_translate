@@ -2166,7 +2166,44 @@
   },
   "notes": {},
   "plurals": null,
+  "outdated": null,
   "rowsLocale": "",
   "rowsCut": null,
-  "rowsFailed": null
+  "rowsFailed": null,
+  "path": {
+    "level": "broken",
+    "total": 9,
+    "done": 0,
+    "left": 9,
+    "steps": [
+      {
+        "id": "rule",
+        "texts": 1,
+        "ids": [
+          "p-d68b22b2b420118f"
+        ]
+      },
+      {
+        "id": "check",
+        "texts": 1,
+        "ids": [
+          "p-7690cf30b2fb2895"
+        ]
+      },
+      {
+        "id": "hand",
+        "texts": 7,
+        "ids": [
+          "p-07a8a3536d3d47fe",
+          "p-49665fd5d8e4caa7",
+          "p-2de8a0a9b0ded8bb",
+          "p-95e1947823bf598c",
+          "p-53e425ea32d96edc",
+          "p-cc6898e454a8e98c",
+          "p-917b931b8e1fe04f"
+        ]
+      }
+    ],
+    "unlisted": 0
+  }
 }

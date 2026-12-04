@@ -35,6 +35,9 @@
   const TIME_TICK_MS = 30 * 1000;
   // The run bar's elapsed time moves each second while a run is going.
   const RUN_TICK_MS = 1000;
+  // Tabs that show the out-of-date window sentence and Reload Window in their own critical block (plan 4.7b): the
+  // header's line hides while one of them is shown, so the fact is said once.
+  const OWN_OUTDATED = ["problems"];
 
   /** Build the frame into container; see the usage note at the top. */
   function create(container, options) {
@@ -287,6 +290,8 @@
       hideTwin(current && current.run);
       // The button speaks for the shown tab only, so a tab switch decides it again.
       syncWarnings();
+      // The out-of-date line steps aside on a tab that shows it in its own block, and comes back on the others.
+      syncOutdated();
     }
 
     // ------------------------------------------------------------ closed warnings
@@ -419,15 +424,25 @@
     function paintOutdated(f) {
       const old = f && f.outdated ? f.outdated : null;
       const shape = old ? JSON.stringify(old) : "";
-      if (shape === outdatedShape) { return; }
+      // The hidden state is decided on every paint, before the early return: a tab switch with an unchanged
+      // sentence must still show or hide the line (plan 4.7b, item 28 on Problems).
+      if (shape === outdatedShape) { syncOutdated(); return; }
       outdatedShape = shape;
-      outdatedBox.hidden = !old;
+      syncOutdated();
       outdatedBox.replaceChildren();
       if (!old) { return; }
       outdatedBox.appendChild(kit.icon("warning", { tone: "warn" }));
       outdatedBox.appendChild(el("span", { class: "screen-outdated-text", text: old.text }));
       outdatedBox.appendChild(kit.button({ label: old.fix.label, icon: "refresh", kind: "action",
         onClick: function () { if (o.onFix) { o.onFix(old.fix); } } }));
+    }
+
+    /**
+     * Show the out-of-date line only while it holds and the shown tab does not say it itself. Problems puts the
+     * same sentence and Reload Window in its own critical block (plan 4.7b), so the header line would say it twice.
+     */
+    function syncOutdated() {
+      outdatedBox.hidden = !outdatedShape || OWN_OUTDATED.indexOf(active) >= 0;
     }
 
     /** The project's folder name, with the full folder as its tooltip; "No folder open" when none. */

@@ -201,3 +201,29 @@
 /* The list header: what the chosen chip shows, and why the groups may add up to more. */
 .pr-list-head { display: grid; gap: 2px; }
 .pr-list-line { margin: 0; }
+
+/* The critical block (plan 4.7b, 5.7): one marker only, its left edge (kit-framed) and one icon; the title keeps the
+   normal foreground color, as VS Code's own error notices do. The current step's button sits beside the title. */
+.pr-block { display: grid; gap: 6px; min-width: 0; padding: 8px 12px; }
+.pr-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pr-block-title { flex: 1 1 240px; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; color: var(--screen-fg); }
+.pr-block-meta { font-weight: 400; }
+.pr-block-cost { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.pr-block-after { margin: 0; }
+/* The steps: number, name, count, then Now, Done or a gray Start; the current step is in bold, not in color. */
+.pr-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.pr-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pr-step-num { min-width: 1.5em; text-align: right; }
+.pr-step-name { flex: 1 1 200px; min-width: 0; }
+.pr-step-count { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.pr-step.is-current .pr-step-name, .pr-step.is-current .pr-step-count { font-weight: 600; }
+.pr-step-hint { font-size: 12px; }
+/* The walk-through: one text at a time inside the block, its card, then Previous, Next and Show as List. */
+.pr-walk { display: grid; gap: 6px; min-width: 0; }
+.pr-walk-title { margin: 0; font-weight: 600; }
+.pr-walk-note { margin: 0; font-size: 12px; }
+/* The out-of-date window line (item 28): its sentence with Reload Window, in the block or alone above the tab. */
+.pr-outdated { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding: 4px 0; }
+.pr-outdated-slot > .pr-outdated { padding: 6px 12px; margin-bottom: 8px; }
+.pr-outdated-text { flex: 1 1 240px; min-width: 0; }
+.pr-outdated-slot:empty { display: none; }

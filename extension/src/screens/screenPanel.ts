@@ -21,7 +21,7 @@ import { checkActivity, checkName, leadingCheck } from "../activity";
 import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
-import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite } from "../outdated";
+import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
 import { Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
@@ -711,8 +711,8 @@ export class ScreenHost {
 
   /** The one sentence for an out-of-date window; the header and a refused repair say the same. */
   private outdatedText(old: OutdatedWindow): string {
-    return this.deps.t("This window runs Saropa Translate {old}; {new} is installed.",
-      { old: old.running, new: old.installed });
+    // Shared with the Problems critical block (outdated.ts), so both say the same words.
+    return outdatedSentence(this.deps.t, old);
   }
 
   /**
