@@ -1,0 +1,3 @@
+{
+  "lookup": {"error": {"bad_request": "La demande ne peut pas être lue.", "no_files": "Aucun fichier de traduction n'a été trouvé.", "no_folder": "N'est pas un dossier : {folder}", "unknown_key": "Aucun fichier de traduction ne contient ce texte."}, "help": "Rechercher un texte dans toutes les langues d'un projet (lecture seule)", "opt": {"project": "dossier du projet", "serve": "lire une requête par ligne et répondre à chacune"}}
+}

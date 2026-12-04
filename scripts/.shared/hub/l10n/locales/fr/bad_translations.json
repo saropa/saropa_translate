@@ -1,0 +1,3 @@
+{
+  "bad_translations": {"reason": {"arabic_letter": "lettres d'une autre langue", "blocklist": "mauvaise formulation connue", "blowup": "beaucoup plus long que l'anglais", "empty": "vide", "invented": "phrase inventée", "leak": "marqueurs de machine restants", "loop": "mots répétés", "overlong": "beaucoup plus long que l'anglais", "placeholder": "placeholder perdu ou modifié, code ou lien", "product_name": "nom du produit modifié", "prompt_leak": "formulation du message", "sindhi": "lettres d'une autre langue", "wrong_script": "alphabet incorrect"}}
+}
