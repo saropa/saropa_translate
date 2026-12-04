@@ -170,7 +170,7 @@ describe("translate and the project's write approval", () => {
     r.spawn.calls[0].child.close(0);
     await flush(30);
     assert.equal(r.state().approval, "ok_or_unknown");
-    // Once allowed, the same line offers Disallow Changes, also one click.
+    // Once allowed, the switch's token takes the approval back, also one click.
     assert.equal(r.state().approvalSwitch!.allowed, true);
     // Success adds no green line (one fact, once): the switch itself shows the new state.
     assert.equal(r.state().approvalDone, "");
@@ -178,15 +178,16 @@ describe("translate and the project's write approval", () => {
     // The used token does not act twice, and its click is not silent: the line says nothing changed.
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, 1);
-    assert.match(r.state().approvalError, /out of date, so nothing changed/);
-    // ...and it names what the button does now: the project is allowed, so it says Disallow Changes.
-    assert.match(r.state().approvalError, /The button now says Disallow Changes\./);
-    // The fresh token (Disallow Changes) still acts, and its result replaces the stale line.
+    assert.match(r.state().approvalNote, /out of date, so nothing changed/);
+    // The project is allowed and no button is drawn for it, so the line names none and is not an error.
+    assert.match(r.state().approvalNote, /Changes to this project are allowed\./);
+    assert.equal(r.state().approvalError, "");
+    // The fresh token still acts, and its result replaces the stale line.
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
     assert.deepEqual(r.spawn.calls[1].args.slice(-3), ["projects", "revoke", "my_app"]);
     r.spawn.calls[1].child.close(0);
     await flush(30);
-    assert.equal(r.state().approvalError, "");
+    assert.deepEqual([r.state().approvalError, r.state().approvalNote], ["", ""]);
   });
 
   it("an Allow Changes click without a token (a folder the tool does not know) says why", async () => {

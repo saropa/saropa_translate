@@ -280,8 +280,10 @@
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
           el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
+    // An outdated click on an allowed project: no warning or success icon, since nothing happened or needs doing.
+    const note = state.approvalNote ? el("p", { class: "kit-muted", role: "status", text: state.approvalNote }) : null;
     // The slot shows the approval change's progress or failure beside the button that was clicked.
-    return line || error ? el("div", { class: "translate-approval" }, [line, error, kit.runSlot("approval")]) : null;
+    return line || error || note ? el("div", { class: "translate-approval" }, [line, error, note, kit.runSlot("approval")]) : null;
   }
 
   /**

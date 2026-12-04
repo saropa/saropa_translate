@@ -426,12 +426,14 @@ describe("review tab: other actions", () => {
 
   // A click with an outdated token changed nothing; the notice says so and names what the button
   // says now, so the person knows what a new click does.
-  it("a stale approval click names the button's current label", () => {
-    for (const [approved, label] of [[false, "Allow Changes"], [true, "Disallow Changes"]] as const) {
+  // An allowed project draws no approval button, so its line names none and is neutral.
+  it("a stale approval click names the button that is drawn, or states that changes are allowed", () => {
+    for (const [approved, tone, rest] of [[false, "attention", "The button now says Allow Changes."],
+      [true, "neutral", "Changes to this project are allowed."]] as const) {
       const r = rig({ checks: { review: ok("review", reviewData(approved)) } });
       r.staleKeys.add("approval");
       assert.equal(r.view().approvalSwitch!.stale, true);
-      assert.equal(r.view().notice!.text, `The screen was out of date, so nothing changed. The button now says ${label}.`);
+      assert.deepEqual([r.view().notice!.tone, r.view().notice!.text], [tone, `The screen was out of date, so nothing changed. ${rest}`]);
     }
   });
 

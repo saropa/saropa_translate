@@ -1789,7 +1789,7 @@
    * spec.onSwitch(token): Allow Changes is one click (owner ruling). Without a switch, Allow Changes
    * calls spec.onAllow (the tab's op), which says why nothing changed.
    * An allowed project draws NO line (plan 5.1, 5.4): the allow/disallow line no longer sits in any
-   * screen header. Disallow lives on Setup > Settings > This project as a gray control, and Allow Changes
+   * screen header. Disallow is the switch on Setup > Languages, and Allow Changes
    * shows only where a write is blocked, beside the action it holds back.
    */
   function approvalLine(spec) {
