@@ -3,7 +3,7 @@
  * nine tabs look and behave as one product. Loaded by dashboard/screens.html after js/i18n.js.
  *
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
- *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
+ *     groupedList (summary rows, paging, compact rows), skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
  *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
  *
@@ -691,24 +691,63 @@
 
   // ---------------------------------------------------------------- grouped, selectable list
 
+  // Rows one page of a paged group shows, and the step of Show More (plan 4.7b: 50 a page). One value
+  // here, so every paged list in the product moves by the same step.
+  const LIST_PAGE = 50;
+
   /**
-   * The grouped list (Problems, Review): groups with a disclosure, a count and a one-line meaning;
-   * rows with a checkbox and the tab's own content. Updates are keyed by id, so a row that stays
-   * keeps its checkbox, focus and place; a row that goes slides out; a new row fades in.
+   * The rows one page holds for a list spec: pageSize when given, 50 for paged: true, else no paging
+   * (Infinity), so a list that never asked for pages draws every row as it always did.
+   */
+  function pageSizeOf(spec) {
+    if (Number(spec.pageSize) > 0) { return Math.floor(Number(spec.pageSize)); }
+    return spec.paged ? LIST_PAGE : Infinity;
+  }
+
+  /**
+   * The grouped list (Problems, Review, Engines): every list of like items as collapsed summary rows (plan
+   * 5.3). A group's header is its summary row: name, count (with its unit as tooltip), one status icon and
+   * one fix button, so a closed group still shows its warning and what clears it (style guide 7.11). Rows
+   * have a checkbox and the tab's own content. Updates are keyed by id, so a row that stays keeps its
+   * checkbox, focus and place; a row that goes slides out; a new row fades in.
    *
-   * spec: {label, selectable, groups: [{id, title, detail, tone, count, collapsed (starts closed),
-   *   rows: [{id, label, content, busy, error}]}], collapsed: [groupIds], foldId (remember each
-   *   group's open or closed choice under it), onSelect(ids), empty: node shown when no row exists}
-   * Returns {node, update(groups), selected(), select(ids), clear(), setRowBusy(id, on),
-   *   setRowError(id, text)}.
+   * Paging (plan 4.7b): with paged or pageSize, an open group shows one page of rows with "Showing 1–50 of
+   * N", Show 50 More, Previous and Next. Only rows that have been on screen are built, so a group of
+   * thousands stays light. Selection, Select All {n} and reveal work on every row, on screen or not.
+   *
+   * Compact rows (plan 4.7b): a row with `compact` is one line (its summary and its first action); a click
+   * on the line opens the row's full card (`content`, which may be a function so a card is only built when
+   * it is opened).
+   *
+   * spec: {label, selectable, closed (every group starts closed, plan 5.3), paged, pageSize, groups: [{id,
+   *   title, detail, tone, count, countLabel (the count with its unit, "120 texts", as tooltip), collapsed
+   *   (starts closed), fix: {label, onClick, kind (default "action": the safe fix that clears a warning is
+   *   blue), title} or action (a node), rows: [{id, label, content (node or function), compact (one line, no
+   *   buttons), action (the row's first action, beside the line), level, word, busy, error}]}],
+   *   collapsed: [groupIds], foldId (remember each group's open or closed choice under it),
+   *   onSelect(ids), onRowToggle(id, open), empty: node shown when no row exists}
+   * Returns {node, update(groups), selected(), select(ids), selectAll(on), clear(), reveal(id),
+   *   setRowBusy(id, on), setRowError(id, text), total()}.
    */
   function groupedList(spec) {
     const s = spec || {};
     const node = el("div", { class: "kit-list", role: "region", "aria-label": s.label || null });
+    const size = pageSizeOf(s);
     const groups = {};
+    // Built row shells, by id. Only rows that have been on a page are built, so a paged group of
+    // thousands holds one page of nodes (plus the pages the reader visited), not every row.
     const rows = {};
+    // Every row's latest data and its group, on screen or not: selection, paging and refusals use these.
+    const data = {};
+    const groupOf = {};
+    // Every row id in list order (groups in order, rows in order inside each): the order of selected().
+    let order = [];
+    // What each row carried at the last update, so a new refusal is told from one already shown.
+    const seen = {};
     const picked = new Set();
     const collapsed = new Set(s.collapsed || []);
+    // Compact rows the reader opened to their full card; kept over updates while the row exists.
+    const openRows = new Set();
     let emptyNode = null;
 
     /** Tell the tab which rows are selected. */
@@ -718,25 +757,52 @@
       }
     }
 
-    /** The selected row ids, in list order. */
+    /** The selected row ids, in list order, on every page. */
     function selected() {
-      return Object.keys(rows).filter(function (id) { return picked.has(id); });
+      return order.filter(function (id) { return picked.has(id); });
     }
 
-    /** Set the group checkbox from its rows: on, off or mixed. */
+    /** True when a group holds more rows than one page, so it pages and names its Select All count. */
+    function isPaged(g) {
+      return g.rowIds.length > size;
+    }
+
+    /** Set a group's checkboxes from its rows (every page): on, off or mixed. */
     function syncGroupBox(g) {
       if (!g.box) {
         return;
       }
       const ids = g.rowIds;
       const on = ids.filter(function (id) { return picked.has(id); }).length;
-      g.box.checked = on > 0 && on === ids.length;
-      g.box.indeterminate = on > 0 && on < ids.length;
+      [g.box, g.allBox].forEach(function (box) {
+        box.checked = on > 0 && on === ids.length;
+        box.indeterminate = on > 0 && on < ids.length;
+      });
+      // The line names the full number, so the reader knows the box reaches rows on other pages.
+      g.allText.textContent = t("kit.list.select_all_group", { count: number(ids.length) });
     }
 
-    /** Make one group's shell once: header (disclosure, checkbox, title, count, meaning) and body. */
+    /** Select or clear every row of one group, on every page; never rows of another group. */
+    function pickGroup(g, on) {
+      g.rowIds.forEach(function (id) {
+        if (on) { picked.add(id); } else { picked.delete(id); }
+        const r = rows[id];
+        // A row not built yet takes its checkbox state from picked when it first reaches a page.
+        if (r && r.box) {
+          r.box.checked = on;
+          r.node.classList.toggle("is-selected", on);
+        }
+      });
+      syncGroupBox(g);
+      notify();
+    }
+
+    /**
+     * Make one group's shell once: the summary row (disclosure, checkbox, title, count, meaning, fix, status),
+     * the Select All line of a paged group, the rows, and the pager.
+     */
     function makeGroup(group) {
-      const g = { id: group.id, rowIds: [] };
+      const g = { id: group.id, rowIds: [], start: 0, shown: size, fix: null, fixNode: null, fixKey: null };
       g.title = el("span", { class: "kit-group-title" });
       g.toggle = el("button", { type: "button", class: "list-btn kit-group-toggle", "aria-expanded": "true" },
         [icon("chevron-down", { class: "kit-chevron" }), g.title]);
@@ -744,7 +810,7 @@
       g.status = status({});
       g.detail = el("span", { class: "kit-group-detail" });
       g.body = el("ul", { class: "kit-rows", role: "list" });
-      // One control that acts on the whole group (a group's `action` node), beside its title.
+      // One control that acts on the whole group (its fix button, or a tab's own `action` node), beside its title.
       g.action = el("span", { class: "kit-group-action" });
       /** The user's own open or close of this group. */
       function choose(open) {
@@ -757,21 +823,20 @@
       });
       if (s.selectable) {
         g.box = el("input", { type: "checkbox", class: "kit-group-box" });
-        g.box.addEventListener("change", function () {
-          // A group box selects or clears every row of its group, never rows of another group.
-          const on = g.box.checked;
-          g.rowIds.forEach(function (id) {
-            if (on) { picked.add(id); } else { picked.delete(id); }
-            rows[id].box.checked = on;
-            rows[id].node.classList.toggle("is-selected", on);
-          });
-          syncGroupBox(g);
-          notify();
-        });
+        g.box.addEventListener("change", function () { pickGroup(g, g.box.checked); });
+        // A paged group's box says how far it reaches ("Select All 12,340 in This Group", plan 4.7b): a
+        // bare header box over one page of 50 would hide that it also takes the rows on other pages.
+        g.allBox = el("input", { type: "checkbox", class: "kit-group-all-box" });
+        g.allBox.addEventListener("change", function () { pickGroup(g, g.allBox.checked); });
+        g.allText = el("span");
+        g.allLine = el("label", { class: "kit-group-all", hidden: true }, [g.allBox, g.allText]);
       }
+      g.pager = makePager(g);
       g.node = el("section", { class: "kit-group", dataset: { id: group.id } }, [
         el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
-        g.body
+        g.allLine || null,
+        g.body,
+        g.pager.node
       ]);
       // A group is a section too: the header's Expand All button opens it like a fold().
       g.node.saropaSection = { head: g.toggle,
@@ -780,17 +845,123 @@
       return g;
     }
 
+    /**
+     * The pager under a paged group: "Showing 1–50 of N", Show 50 More, Previous, "Page 1 of N", Next.
+     * The nodes are made once and only their words change, so focus stays on the button just pressed.
+     * The buttons act on this screen only (no message to the extension), so none takes the busy look,
+     * which would stay until the tab's next state.
+     */
+    function makePager(g) {
+      const range = el("span", { class: "kit-pager-range", role: "status" });
+      const more = button({ label: t("kit.list.show_more", { count: number(LIST_PAGE) }), kind: "link", busyOnClick: false, onClick: function () {
+        // Show More keeps the rows already shown and adds the next step below them.
+        g.shown += size;
+        drawPage(g);
+      } });
+      const prev = button({ label: t("kit.list.previous"), busyOnClick: false, onClick: function () {
+        g.start = Math.max(0, g.start - size);
+        g.shown = size;
+        drawPage(g);
+      } });
+      const page = el("span", { class: "kit-pager-page" });
+      const next = button({ label: t("kit.list.next"), busyOnClick: false, onClick: function () {
+        // Next starts after the last row shown, so rows added by Show More are not shown twice.
+        g.start = Math.min(g.rowIds.length, g.start + g.shown);
+        g.shown = size;
+        drawPage(g);
+      } });
+      const nodeOf = el("div", { class: "kit-pager", role: "group", hidden: true }, [range, more,
+        el("span", { class: "kit-pager-steps" }, [prev, page, next])]);
+      return { node: nodeOf, range: range, more: more, prev: prev, page: page, next: next };
+    }
+
+    /** Show the Select All line, the header box and the pager as the group's size and open state ask. */
+    function drawChrome(g) {
+      const open = g.toggle.getAttribute("aria-expanded") === "true";
+      const paged = isPaged(g);
+      if (g.box) {
+        // One box per group: the header box, or for a paged group the line that names its full number.
+        g.box.hidden = paged;
+        g.allLine.hidden = !paged || !open;
+      }
+      g.pager.node.hidden = !paged || !open;
+    }
+
+    /** Move a group's page to the one holding its row at index (a refusal or a row asked for by name). */
+    function pageTo(g, index) {
+      // An unpaged list has one page; Infinity arithmetic would give NaN.
+      if (!Number.isFinite(size) || index < 0) { return; }
+      if (index >= g.start && index < g.start + g.shown) { return; }
+      g.start = Math.floor(index / size) * size;
+      g.shown = size;
+    }
+
+    /**
+     * Put the group's current page of rows in its body, building rows on first sight and taking rows of
+     * other pages out (kept built, so going back keeps their nodes). entering: ids that are new to the list
+     * and fade in. Then the pager's words.
+     */
+    function drawPage(g, entering) {
+      const total = g.rowIds.length;
+      // Rows that left can shrink a group below the page shown; step back to its last page.
+      if (g.start >= total) {
+        g.start = total > 0 && Number.isFinite(size) ? Math.floor((total - 1) / size) * size : 0;
+        g.shown = size;
+      }
+      const end = Math.min(total, g.start + g.shown);
+      const visible = g.rowIds.slice(g.start, end);
+      const want = new Set(visible);
+      Object.keys(rows).forEach(function (id) {
+        const r = rows[id];
+        // Only this group's own rows; a row that moved to another group is placed by that group.
+        if (r.group === g.id && !want.has(id) && r.node.parentNode === g.body) { r.node.remove(); }
+      });
+      visible.forEach(function (id) {
+        const row = data[id];
+        let r = rows[id];
+        // A row that turned compact or back keeps its id but needs the other shell.
+        if (r && r.compact !== Boolean(row.compact)) {
+          r.node.remove();
+          r = null;
+        }
+        if (!r) { r = rows[id] = makeRow(row); }
+        r.group = g.id;
+        fillRow(r, row);
+        g.body.appendChild(r.node);
+        // A new row (not the first draw) fades in, so the reader sees what arrived.
+        if (entering && entering.has(id) && !reducedMotion()) {
+          r.node.classList.add("is-entering");
+          nextFrame(function () { r.node.classList.remove("is-entering"); });
+        }
+      });
+      if (Number.isFinite(size) && total > size) {
+        const rest = total - end;
+        g.pager.range.textContent = t("kit.list.showing",
+          { from: number(total ? g.start + 1 : 0), to: number(end), total: number(total) });
+        // Show More names the rows it adds; the last step can be fewer than a page.
+        g.pager.more.hidden = rest <= 0;
+        const label = g.pager.more.querySelectorAll(".btn-label")[0];
+        if (label) { label.textContent = t("kit.list.show_more", { count: number(Math.min(size, rest)) }); }
+        g.pager.prev.disabled = g.start === 0;
+        g.pager.next.disabled = end >= total;
+        g.pager.page.textContent = t("kit.list.page",
+          { page: number(Math.floor(g.start / size) + 1), pages: number(Math.ceil(total / size)) });
+      }
+      drawChrome(g);
+    }
+
     /** Open or close a group; closed groups keep their rows (and selection) but hide them. */
     function setOpen(g, open) {
       g.toggle.setAttribute("aria-expanded", String(open));
       g.node.classList.toggle("is-collapsed", !open);
       g.body.hidden = !open;
       if (open) { collapsed.delete(g.id); } else { collapsed.add(g.id); }
+      drawChrome(g);
     }
 
-    /** Make one row's shell once: checkbox, content holder, status line. */
+    /** Make one row's shell once: checkbox, content holder (or the compact line and its card), status line. */
     function makeRow(row) {
-      const r = { id: row.id };
+      const r = { id: row.id, compact: Boolean(row.compact) };
       r.content = el("div", { class: "kit-row-content" });
       r.level = status({});
       r.status = el("div", { class: "kit-row-status", role: "status", hidden: true });
@@ -816,11 +987,36 @@
           }
         });
       }
-      r.node = el("li", { class: "kit-row", dataset: { id: row.id } }, [r.box || null, el("div", { class: "kit-row-main" }, [r.content, r.status]), r.level.node]);
+      let main;
+      if (r.compact) {
+        // The one line: a list toggle (the native list look) with the row's summary, and its first action
+        // beside it, outside the toggle, because a button cannot hold another button.
+        r.summary = el("span", { class: "kit-row-summary" });
+        r.toggle = el("button", { type: "button", class: "list-btn kit-row-open", "aria-expanded": "false" },
+          [icon("chevron-right", { class: "kit-chevron" }), r.summary]);
+        r.act = el("span", { class: "kit-row-action" });
+        r.card = el("div", { class: "kit-row-card", hidden: true }, r.content);
+        r.toggle.addEventListener("click", function () {
+          const open = !openRows.has(r.id);
+          if (open) { openRows.add(r.id); } else { openRows.delete(r.id); }
+          // Refilled so a card given as a function is built only now, on its first opening.
+          if (data[r.id]) { fillRow(r, data[r.id]); }
+          if (typeof s.onRowToggle === "function") { s.onRowToggle(r.id, open); }
+        });
+        main = el("div", { class: "kit-row-main" }, [el("div", { class: "kit-row-line" }, [r.toggle, r.act]), r.card, r.status]);
+      } else {
+        main = el("div", { class: "kit-row-main" }, [r.content, r.status]);
+      }
+      r.node = el("li", { class: names("kit-row", r.compact && "is-compact"), dataset: { id: row.id } }, [r.box || null, main, r.level.node]);
       return r;
     }
 
-    /** Fill a row from its data: label, content, busy spinner, refused-write reason. */
+    /** A row's full card: a node, or a function that builds it (called only when the card is shown). */
+    function cardOf(row) {
+      return typeof row.content === "function" ? row.content() : row.content;
+    }
+
+    /** Fill a row from its data: label, content (or compact line and card), busy spinner, refused-write reason. */
     function fillRow(r, row) {
       if (r.box) {
         r.box.setAttribute("aria-label", t("kit.list.select_row", { row: row.label || row.id }));
@@ -830,9 +1026,22 @@
       statusFrame(r.node, row.level);
       r.level.update({ level: row.level, word: row.word });
       r.content.replaceChildren();
-      append(r.content, row.content || el("span", { text: row.label || row.id }));
-      setRowBusy(r.id, Boolean(row.busy));
-      setRowError(r.id, row.error || null);
+      if (r.compact) {
+        const open = openRows.has(r.id);
+        r.summary.replaceChildren();
+        append(r.summary, row.compact);
+        r.act.replaceChildren();
+        append(r.act, row.action || null);
+        r.toggle.setAttribute("aria-expanded", String(open));
+        r.node.classList.toggle("is-open", open);
+        r.card.hidden = !open;
+        // A closed card is not built: on a page of 50 compact rows only the opened ones cost a card.
+        if (open) { append(r.content, cardOf(row) || el("span", { text: row.label || row.id })); }
+      } else {
+        append(r.content, cardOf(row) || el("span", { text: row.label || row.id }));
+      }
+      paintBusy(r, Boolean(row.busy));
+      paintError(r, row.error || null);
     }
 
     /** Remove a node after its leave motion (at once under reduce motion). */
@@ -849,23 +1058,30 @@
       const list = next || [];
       const seenGroups = {};
       const seenRows = {};
+      const nextOrder = [];
       list.forEach(function (group) {
         seenGroups[group.id] = true;
         const fresh = !groups[group.id];
         const g = groups[group.id] || (groups[group.id] = makeGroup(group));
-        // Only a new group takes its starting state: its default, then what the user chose before.
+        // Only a new group takes its starting state: its default, then what the user chose before. With
+        // closed (plan 5.3) every group starts closed and a warning sits on its summary row instead.
         if (fresh) {
-          if (group.collapsed) { collapsed.add(group.id); }
+          if (group.collapsed || s.closed) { collapsed.add(group.id); }
           const chosen = s.foldId ? foldChoice(s.foldId + ":" + group.id) : undefined;
           if (chosen === true) { collapsed.delete(group.id); }
           if (chosen === false) { collapsed.add(group.id); }
         }
         g.title.textContent = group.title;
         g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
+        // The count's unit ("120 texts") as its tooltip: a bare number does not say what it counts.
+        if (group.countLabel) {
+          g.counter.node.setAttribute("title", group.countLabel);
+        } else {
+          g.counter.node.removeAttribute("title");
+        }
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
-        g.action.replaceChildren();
-        append(g.action, group.action || null);
+        drawFix(g, group);
         g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");
         statusFrame(g.node, group.tone);
         g.status.update({ level: group.tone });
@@ -873,45 +1089,65 @@
           g.box.setAttribute("aria-label", t("kit.list.select_group", { group: group.title }));
         }
         g.rowIds = [];
-        // Set when a row of this group turns red in this update.
-        let failed = false;
-        (group.rows || []).forEach(function (row) {
+        // The first row of this group that turned red in this update, by its place in the group.
+        let failedAt = -1;
+        const entering = new Set();
+        (group.rows || []).forEach(function (row, index) {
           seenRows[row.id] = true;
-          const isNew = !rows[row.id];
-          const r = rows[row.id] || (rows[row.id] = makeRow(row));
-          r.group = group.id;
+          nextOrder.push(row.id);
           g.rowIds.push(row.id);
+          const before = seen[row.id];
           // Only a new refusal counts, so a group the user closes afterwards stays closed over redraws.
           // Fix (review): "new" meant new words only, so a second refusal with the same reason stayed
           // inside the closed group when no cleared state came between. A row that was busy and now
           // is not has had another answer.
-          if (row.error && (row.error !== r.error || (r.wasBusy && !row.busy))) { failed = true; }
-          r.error = row.error || null;
-          r.wasBusy = Boolean(row.busy);
-          fillRow(r, row);
-          g.body.appendChild(r.node);
-          // A new row (not the first draw) fades in, so the reader sees what arrived.
-          if (isNew && !fresh && !reducedMotion()) {
-            r.node.classList.add("is-entering");
-            nextFrame(function () { r.node.classList.remove("is-entering"); });
+          if (row.error && (!before || row.error !== before.error || (before.busy && !row.busy)) && failedAt < 0) {
+            failedAt = index;
           }
+          seen[row.id] = { error: row.error || null, busy: Boolean(row.busy) };
+          // A row new to the list (not on the first draw of its group) fades in when it reaches a page.
+          if (!data[row.id] && !fresh) { entering.add(row.id); }
+          data[row.id] = row;
+          groupOf[row.id] = group.id;
         });
         // Fix: a refused write inside a closed group was invisible. The group opens (not remembered
-        // as the user's choice), and its class drops the closed look set above.
-        if (failed) { g.node.classList.remove("is-collapsed"); collapsed.delete(group.id); }
-        setOpen(g, !collapsed.has(group.id));
-        node.appendChild(g.node);
-        syncGroupBox(g);
+        // as the user's choice), and its class drops the closed look set above. On a paged group the
+        // page moves to the refused row too, or the refusal would sit on a page nobody sees.
+        if (failedAt >= 0) {
+          g.node.classList.remove("is-collapsed");
+          collapsed.delete(group.id);
+          pageTo(g, failedAt);
+        }
+        g.entering = entering;
       });
+      // Rows that left go before any page is drawn: a page drawn first would take such a row off the
+      // screen as "on another page", and it would vanish without its leave motion.
       let dropped = false;
-      Object.keys(rows).forEach(function (id) {
+      Object.keys(data).forEach(function (id) {
         if (!seenRows[id]) {
-          const gone = rows[id];
-          delete rows[id];
+          delete data[id];
+          delete seen[id];
+          delete groupOf[id];
+          openRows.delete(id);
           // A row that left is no longer selected: a later bulk action must not touch it.
           if (picked.delete(id)) { dropped = true; }
-          leave(gone.node);
+          const gone = rows[id];
+          if (gone) {
+            delete rows[id];
+            // Only a row on screen slides out; one on another page just goes.
+            if (gone.node.parentNode) { leave(gone.node); }
+          }
         }
+      });
+      order = nextOrder;
+      // Every row's group is known now, so a row that moved between groups is placed by its new group.
+      list.forEach(function (group) {
+        const g = groups[group.id];
+        setOpen(g, !collapsed.has(group.id));
+        drawPage(g, g.entering);
+        g.entering = null;
+        node.appendChild(g.node);
+        syncGroupBox(g);
       });
       Object.keys(groups).forEach(function (id) {
         if (!seenGroups[id]) {
@@ -930,18 +1166,41 @@
       if (dropped) { notify(); }
     }
 
-    /** Show or end a row's spinner (a fix in progress). */
-    function setRowBusy(id, on) {
-      const r = rows[id];
-      if (!r) { return; }
+    /**
+     * The summary row's one fix button (plan 5.3), or the tab's own action node. The button is made again
+     * only when its label or look changes, so a redraw keeps its busy look and focus; its click always
+     * runs the latest spec's onClick.
+     */
+    function drawFix(g, group) {
+      g.action.replaceChildren();
+      const fix = group.fix;
+      if (fix && fix.label) {
+        // Owner ruling (style guide 5.2): the safe button that clears a warning is the blue action kind.
+        const kind = fix.kind || "action";
+        const key = kind + "\u0000" + fix.label + "\u0000" + (fix.title || "");
+        if (key !== g.fixKey) {
+          g.fixKey = key;
+          g.fixNode = button({ label: fix.label, kind: kind, title: fix.title || null, busyOnClick: fix.busyOnClick,
+            onClick: function (event) { if (g.fix && typeof g.fix.onClick === "function") { g.fix.onClick(event); } } });
+        }
+        g.fix = fix;
+        g.action.appendChild(g.fixNode);
+        return;
+      }
+      g.fix = null;
+      g.fixKey = null;
+      g.fixNode = null;
+      append(g.action, group.action || null);
+    }
+
+    /** Show or end a built row's spinner (a fix in progress). */
+    function paintBusy(r, on) {
       r.node.classList.toggle("is-busy", on);
       r.node.setAttribute("aria-busy", String(on));
     }
 
-    /** Turn a row red with a reason (a write refused), or clear it with null. */
-    function setRowError(id, text) {
-      const r = rows[id];
-      if (!r) { return; }
+    /** Turn a built row red with a reason (a write refused), or clear it with null. */
+    function paintError(r, text) {
       r.node.classList.toggle("is-error", Boolean(text));
       r.status.replaceChildren();
       if (text) {
@@ -950,10 +1209,37 @@
       r.status.hidden = !text;
     }
 
-    /** Replace the selection with ids (only ids of rows on screen are kept). */
+    /**
+     * Keep a row state set from outside an update in the row's data (a copy; the tab's object is not
+     * changed), so a row on another page shows it when it is drawn, and a page change does not lose it.
+     */
+    function keep(id, field, value) {
+      const patch = {};
+      patch[field] = value;
+      data[id] = Object.assign({}, data[id], patch);
+    }
+
+    /** Show or end a row's spinner (a fix in progress). */
+    function setRowBusy(id, on) {
+      if (!data[id]) { return; }
+      keep(id, "busy", Boolean(on));
+      if (rows[id]) { paintBusy(rows[id], Boolean(on)); }
+    }
+
+    /** Turn a row red with a reason (a write refused), or clear it with null. */
+    function setRowError(id, text) {
+      if (!data[id]) { return; }
+      keep(id, "error", text || null);
+      const r = rows[id];
+      if (r) { paintError(r, text || null); }
+      // A refusal for a row that is not on screen (another page, a closed group) would be unseen: show it.
+      if (text && (!r || !r.node.parentNode)) { reveal(id); }
+    }
+
+    /** Replace the selection with ids (only ids of rows in the list are kept, on any page). */
     function select(ids) {
       picked.clear();
-      (ids || []).forEach(function (id) { if (rows[id]) { picked.add(id); } });
+      (ids || []).forEach(function (id) { if (data[id]) { picked.add(id); } });
       Object.keys(rows).forEach(function (id) {
         if (rows[id].box) { rows[id].box.checked = picked.has(id); }
         rows[id].node.classList.toggle("is-selected", picked.has(id));
@@ -962,16 +1248,26 @@
       notify();
     }
 
-    /** Open the group that holds a row, so a row asked for by name is seen. */
+    /** Select every row of the list on every page ("Select All {n} in This View"), or clear with false. */
+    function selectAll(on) {
+      select(on === false ? [] : order);
+    }
+
+    /** Open the group that holds a row at the page that holds it, so a row asked for by name is seen. */
     function reveal(rowId) {
-      const r = rows[rowId];
-      if (r && groups[r.group]) { setOpen(groups[r.group], true); }
+      const g = groups[groupOf[rowId]];
+      if (!g) { return; }
+      setOpen(g, true);
+      pageTo(g, g.rowIds.indexOf(rowId));
+      drawPage(g);
     }
 
     update(s.groups);
     return {
-      node: node, update: update, selected: selected, select: select, reveal: reveal,
-      clear: function () { select([]); }, setRowBusy: setRowBusy, setRowError: setRowError
+      node: node, update: update, selected: selected, select: select, selectAll: selectAll, reveal: reveal,
+      clear: function () { select([]); }, setRowBusy: setRowBusy, setRowError: setRowError,
+      // The number of rows in the list on every page: the {n} of a tab's "Select All {n} in This View".
+      total: function () { return order.length; }
     };
   }
 
