@@ -12,7 +12,9 @@
  *   - the regional choices are Overview's project choices (handleOverviewSetting);
  *   - "How this project is translated" is Translate's project choices (handleTranslateSetting);
  *   - the Flutter text list's place is the shared store of manifestPlace.ts, which Translate's Update
- *     Flutter Text List reads.
+ *     Flutter Text List reads;
+ *   - the Git card's two choices are the ones the automatic commit after review reads (finish.ts
+ *     saveGitSetting, git/autoCommit.ts); Finish shows them read-only with the way back here.
  * Item 8 removes these parts from Translate and item 10 from Overview; until then both places work.
  *
  * No vscode import.
@@ -25,6 +27,7 @@ import { OverviewState, controller as overview, overviewState, translatedShare }
 import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
+import { FinishView, gitSettingsOf, saveGitSetting } from "./finish";
 
 /** The tab id, used for its own anchors and by tests. */
 export const LANGUAGES_TAB = "languages";
@@ -106,6 +109,11 @@ export interface LanguagesState {
   background: { included: boolean; projectsPage: boolean } | null;
   /** The result of a text list place change (Change…, Find Them Automatically). */
   placeNote: string;
+  /**
+   * The Git card (UI plan 4.3a section 7, 9.1): commit the translation files after review, and push after
+   * committing, both Off by default; `saveFailed` when the last switch click could not be saved in this window.
+   */
+  git: FinishView["settings"] & { saveFailed: boolean };
 }
 
 /** Every control this tab offers, by inventory id (owner rule R34). */
@@ -156,6 +164,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     background,
     place: { chosen: manifestPlace(ctx), found, canPick: !!ctx.pickFile, flutter },
     placeNote: (ctx.memory.placeNote as string | undefined) || "",
+    git: { ...gitSettingsOf(ctx), saveFailed: ctx.memory.gitSaveFailed === true },
   };
 }
 
@@ -207,6 +216,8 @@ export const controller: TabController = {
         return a.id === RUN_LOCALES_ROW ? "settings" : "regional";
       case "runSetting":
         return "settings";
+      case "gitSetting":
+        return "git";
       case "oneClick":
         // `args` is the one-click key; the approval switch's key starts with "approval".
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
@@ -280,6 +291,13 @@ export const controller: TabController = {
         }
         ctx.refresh();
         return;
+      case "gitSetting": {
+        // One of the two Git choices; the switch redraws with the saved value, or the card says it could not save.
+        const a = (args || {}) as { key?: unknown; on?: unknown };
+        ctx.memory.gitSaveFailed = !saveGitSetting(ctx, a.key, a.on);
+        ctx.refresh();
+        return;
+      }
       case "openTranslate":
         // The headline's Translate {n} Texts: the run itself starts on Translate, from its own question.
         ctx.open?.("translate");

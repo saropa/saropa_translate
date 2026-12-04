@@ -157,14 +157,15 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("coverage_report.readme", "reports"),
   // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
   auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),
-  control("catalog_check.staged", "reports"),
+  // Check Before Every Commit moved to Translate > Finish (UI plan 9.1, work item 14: it is about committing).
+  control("catalog_check.staged", "finish"),
   // The release check's rules, ticked in "Release check rules".
   control("catalog_check.fail_on", "reports"),
   control("catalog_check.fail_on_missing", "reports"),
   control("catalog_check.fail_on_orphans", "reports"),
-  auto("guard.status", "reports"),
-  control("guard.install", "reports"),
-  control("guard.remove", "reports"),
+  auto("guard.status", "finish"),
+  control("guard.install", "finish"),
+  control("guard.remove", "finish"),
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
@@ -278,7 +279,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
   // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Overview, Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "languages", { also: ["settings", "overview", "translate", "problems", "review", "reports"] }),
+  control("projects.approve", "languages", { also: ["settings", "overview", "translate", "problems", "review", "reports", "finish"] }),
   control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),

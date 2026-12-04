@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 
 import { TabContext, TabController } from "../../src/screens/tab";
 import { controller as benchmark } from "../../src/screens/tabs/benchmark";
+import { controller as finish } from "../../src/screens/tabs/finish";
 import { controller as issues } from "../../src/screens/tabs/issues";
 import { controller as overview } from "../../src/screens/tabs/overview";
 import { controller as problems } from "../../src/screens/tabs/problems";
@@ -54,12 +55,14 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(translate, "tick", { locale: "de", on: true }), null);
   });
 
-  it("Reports: export, the commit check and the README table each name their card", () => {
+  // The commit check moved to Translate > Finish (UI plan 9.1); its card there is "guard".
+  it("Reports: export and the README table each name their card; Finish's commit check names its own", () => {
     for (const op of ["export", "exportAll", "recheck"]) {
       assert.equal(at(reports, op), "export", op);
     }
-    assert.equal(at(reports, "guardInstall"), "guard");
-    assert.equal(at(reports, "guardRemove"), "guard");
+    assert.equal(at(reports, "guardInstall"), null);
+    assert.equal(at(finish, "guardInstall"), "guard");
+    assert.equal(at(finish, "guardRemove"), "guard");
     assert.equal(at(reports, "readme"), "readme");
     assert.equal(at(reports, "browse", { id: "x" }), null);
   });

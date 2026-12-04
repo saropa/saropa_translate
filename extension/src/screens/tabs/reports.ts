@@ -6,8 +6,9 @@
  *     Problems when something blocks it.
  *   - Export Report (the tab's one primary action) writes into the project's reports folder (C7).
  *   - The past reports and logs, newest first.
- *   - Check Before Every Commit (guard.v1) and Update README Progress Table (coverage-readme.v1):
- *     both change the project, so each asks in an inline bar that shows what is written.
+ *   - Update README Progress Table (coverage-readme.v1): it changes the project, so it asks in an inline
+ *     bar that shows what is written. Check Before Every Commit (guard.v1) moved to Translate > Finish
+ *     (UI plan 9.1, work item 14: it is about committing; commitCheck.ts); the reports check still reads it.
  *   - "What goes in the report": ticks for the optional pages (review states, this PC, setup) and a page
  *     language, passed to `report` as --levels, --profile, --setup and --page-locale (reportsInclude.ts).
  *   - "What blocks a release": the rules of the release check (`catalog_check --fail-on any`,
@@ -16,7 +17,7 @@
  *     numbers are never written into another project.
  *
  * Nothing here runs a model, so no run asks for the owner go-ahead. Each part keeps its own result:
- * a failed export, commit check or README write never replaces another part's.
+ * a failed export or README write never replaces another part's.
  *
  * No vscode import: the browser opener is injected, so the tests never start one.
  */
@@ -26,7 +27,7 @@ import * as path from "path";
 
 import { LOG_FOLDER } from "../../logFile";
 import { SettingsData } from "../../checks/kinds/settings";
-import { CheckResult, CoverageReadme, GateOptions, GateResult, GuardStatus, ProjectCheck, Refusal, ReportFile,
+import { CheckResult, CoverageReadme, GateOptions, GateResult, ProjectCheck, Refusal, ReportFile,
   ReportsData } from "../../checks/types";
 import { DEFAULT_GATE, gateOptionsOf, setGateOptions } from "./gateOptions";
 import { INCLUDE_FLAGS, INCLUDES, Include, IncludeFiles, includeArgs, includeDocument, includesOf, realFiles } from "./reportsInclude";
@@ -116,11 +117,10 @@ export interface ReportsView {
     cause?: CauseCard;
     logRef: string | null;
   };
-  guard: { state: "loading" | "unknown" | "installed" | "absent"; refused: Refusal[]; preview: GuardStatus["preview"]; note: Note | null };
   readme: { state: "loading" | "unknown" | "current" | "outdated" | "refused"; file: string | null; before: string | null;
     after: string | null; refused: Refusal[]; note: Note | null };
   /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
-  pending: "guard_install" | "guard_remove" | "readme" | null;
+  pending: "readme" | null;
   /** The one-click Allow Changes button the refusal cards show inline; null when it cannot be offered. */
   approvalSwitch: ApprovalSwitch | null;
   /** What the last Allow Changes click did, shown beside the button that was clicked. */
@@ -141,10 +141,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "catalog_check.fail_on_missing", label: "Missing texts block", gate: "read" },
   { fn: "catalog_check.fail_on_orphans", label: "Extra texts block", gate: "read" },
   { fn: "coverage_report.readme", label: "Update README Progress Table", gate: "write" },
-  { fn: "catalog_check.staged", label: "Check Before Every Commit", gate: "write" },
-  { fn: "guard.status", label: "Commit check status", gate: "auto" },
-  { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
-  { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+  // Check Before Every Commit (catalog_check.staged, guard.*) is on Translate > Finish (finish.ts).
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
 
@@ -210,23 +207,6 @@ export function releaseView(ctx: TabContext): ReleaseView {
 function reportsData(ctx: TabContext): ReportsData | null {
   const result = ctx.check<ReportsData>("reports");
   return result?.data || result?.lastGood?.data || null;
-}
-
-/** The commit check card. */
-function guardView(ctx: TabContext, data: ReportsData | null): ReportsView["guard"] {
-  const note = (ctx.memory.guardNote as Note) || null;
-  const empty = { refused: [] as Refusal[], preview: null, note };
-  if (!data) {
-    // No answer yet, or the whole check failed (the files card carries that failure).
-    return { ...empty, state: ctx.check("reports") ? "unknown" : "loading" };
-  }
-  const guard = data.guard;
-  if (!guard) {
-    return { ...empty, state: "unknown" };
-  }
-  // The preview's refusals are what would stop the button, so they are shown before any click.
-  const refused = data.guardChange?.refused.length ? data.guardChange.refused : guard.refused;
-  return { state: guard.installed ? "installed" : "absent", refused, preview: data.guardChange?.preview || null, note };
 }
 
 /** The README progress table card. */
@@ -308,7 +288,6 @@ export function reportsView(ctx: TabContext): ReportsView {
     },
     gate: gateView(ctx, data),
     files: filesView(ctx, data),
-    guard: guardView(ctx, data),
     readme: readmeView(ctx, data),
     pending: (ctx.memory.pending as ReportsView["pending"]) || null,
     approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
@@ -320,7 +299,7 @@ export function reportsView(ctx: TabContext): ReportsView {
  * The note of a run that did not succeed. A start the run service refused has no run bar, so its
  * sentence must be shown here, or the click would have no visible outcome.
  */
-function unsuccessful(out: RunOutcome, ctx: TabContext): Note | null {
+export function unsuccessful(out: RunOutcome, ctx: TabContext): Note | null {
   // Stopped: the run bar in the card says so; a "failed" note beside it repeated the fact and called the
   // owner's own Stop a failure.
   if (out.reason === "cancel") {
@@ -433,24 +412,6 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   ctx.refresh();
 }
 
-/** Ask before the commit check is added or removed, naming the file that changes. */
-function askGuard(ctx: TabContext, action: "install" | "remove"): void {
-  const change = reportsData(ctx)?.guardChange;
-  // The preview on screen must be the one for this action and must not be refused.
-  if (!change?.preview || change.preview.action !== action || change.refused.length) {
-    ctx.requestCheck("reports", "commit check changed");
-    ctx.refresh();
-    return;
-  }
-  const kind = action === "install" ? "guard_install" : "guard_remove";
-  ctx.memory.pending = kind;
-  ctx.memory.guardNote = null;
-  const file = change.preview.file;
-  ctx.askConfirm(action === "install"
-    ? { text: ctx.t("Add the commit check to {file}?", { file }), action: ctx.t("Add Commit Check"), data: { kind } }
-    : { text: ctx.t("Remove the commit check from {file}?", { file }), action: ctx.t("Remove Commit Check"), data: { kind } });
-}
-
 /** Ask before the README is written; the card above the bar shows the new table. */
 function askReadme(ctx: TabContext): void {
   const readme = reportsData(ctx)?.readme;
@@ -483,29 +444,26 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   ctx.refresh();
 }
 
-/** The confirmed change: one run that writes into the project, then a fresh look. */
+/**
+ * The confirmed README write: one run that writes into the project, then a fresh look. The only write this
+ * tab still confirms (the commit check moved to Finish), so any other kind is ignored with a redraw.
+ */
 async function write(ctx: TabContext, kind: string): Promise<void> {
-  if (!ctx.project) {
+  ctx.memory.pending = null;
+  if (!ctx.project || kind !== "readme") {
     ctx.refresh();
     return;
   }
   const folder = ctx.project.folder;
-  const readme = kind === "readme";
-  const action = kind === "guard_remove" ? "remove" : "install";
-  ctx.memory.pending = null;
   const out = await ctx.run({
-    label: readme ? ctx.t("Writing the README progress table")
-      : action === "install" ? ctx.t("Adding the commit check") : ctx.t("Removing the commit check"),
-    // The README table and the commit check touch no translation file.
+    label: ctx.t("Writing the README progress table"),
+    // The README table touches no translation file.
     script: "translate", writesProject: true, writesLocales: [], log: "always",
-    args: readme ? ["coverage_report", "--readme", "--project", folder, "--json"] : ["guard", folder, action, "--json"],
+    args: ["coverage_report", "--readme", "--project", folder, "--json"],
   });
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
-  const done: Note | null = out.ok && !refused?.length
-    ? { code: readme ? "written" : action === "install" ? "installed" : "removed" }
-    : unsuccessful(out, ctx);
-  ctx.memory[readme ? "readmeNote" : "guardNote"] = done;
+  ctx.memory.readmeNote = out.ok && !refused?.length ? { code: "written" } : unsuccessful(out, ctx);
   ctx.requestCheck("reports", "project file written");
   ctx.refresh();
 }
@@ -586,24 +544,22 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     /**
      * The card that owns each button, so its run bar, failure and question open beside the clicked
      * button instead of at the top of the screen. The export row holds Export Report, the developer
-     * report and the next-step button; the commit check and the README table are their own parts.
+     * report and the next-step button; the README table is its own part. Allow Changes is drawn only in
+     * the README part now (its refusal), so the approval's bar opens there.
      */
     anchor: (op, args) => {
       switch (op) {
         case "approveProject":
-          return "guard";
+          return "readme";
         case "oneClick":
           // `args` is the one-click key; the approval button's key starts with "approval".
-          return typeof args === "string" && args.startsWith("approval") ? "guard" : null;
+          return typeof args === "string" && args.startsWith("approval") ? "readme" : null;
         case "export":
         case "exportAll":
         case "recheck":
         case "include":
         case "pageLanguage":
           return "export";
-        case "guardInstall":
-        case "guardRemove":
-          return "guard";
         case "readme":
           return "readme";
         default:
@@ -620,8 +576,8 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         ctx.requestCheck("project", "check again");
         ctx.refresh();
       } else if (op === "recheckReports") {
-        // The Check Again button of every part that could not read the reports check (files, commit
-        // check, README table, release rules): asks for a new reports check.
+        // The Check Again button of every part that could not read the reports check (files, README
+        // table, release rules): asks for a new reports check.
         ctx.requestCheck("reports", "check again");
         ctx.refresh();
       } else if (op === "export") {
@@ -644,10 +600,6 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         await exportAll(ctx, format);
       } else if (op === "browse") {
         await browse(ctx, a.id, open);
-      } else if (op === "guardInstall") {
-        askGuard(ctx, "install");
-      } else if (op === "guardRemove") {
-        askGuard(ctx, "remove");
       } else if (op === "readme") {
         askReadme(ctx);
       } else if (op === "approveProject") {

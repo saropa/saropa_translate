@@ -12,6 +12,8 @@
  *   6. How this project is translated: a fold, closed, no status marker. Its languages in background runs
  *      are editable; whether the project is in background runs at all is read-only here (owner ruling: set
  *      on the tool-wide Projects page).
+ *   7. Git: "After review, commit the translation files" and "Push after committing", both Off by default
+ *      (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
  *
  * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
  * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
@@ -23,7 +25,8 @@
  *   - no translation file found: Choose File… (the fold opens by itself);
  *   - two English file sets: Use This File; a file left out: Add to Settings;
  *   - unsaved list changes: Save to Project, or Allow Changes inside the bar (Overview's save bar);
- *   - Python or the tool missing: the card's own button (Open Folder or Open Settings).
+ *   - Python or the tool missing: the card's own button (Open Folder or Open Settings);
+ *   - a Git choice that could not be saved in this window: neutral, said in the Git card (nothing here clears it).
  */
 (function (root) {
   "use strict";
@@ -246,6 +249,42 @@
     return fold.node;
   }
 
+  /**
+   * One Git choice as a native switch that saves on one click. It flips and says Saving at once; the redraw shows
+   * the saved value. Disabled when this window cannot save (the card says so).
+   */
+  function gitSwitch(key, on, label, about, disabled, ctx) {
+    const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
+    sw.disabled = Boolean(disabled);
+    const words = el("span", { class: "kit-muted", role: "status" });
+    sw.addEventListener("click", function () {
+      sw.setAttribute("aria-checked", String(!on));
+      sw.disabled = true;
+      words.textContent = t("languages.git.saving");
+      ctx.op("gitSetting", { key: key, on: !on });
+    });
+    return el("div", { class: "set-setting-head lang-git-row" }, [
+      el("span", { class: "lang-git-text" }, [el("span", { text: label }), el("span", { class: "kit-muted", text: about })]),
+      el("span", { class: "set-setting-control" }, [words, sw])
+    ]);
+  }
+
+  /** The Git card: the two choices the automatic commit after review reads. Off is the default, not a warning. */
+  function gitPart(state, ctx) {
+    const g = state.git;
+    if (!g) { return null; }
+    return card(t("languages.git.title"), null, [
+      gitSwitch("commitAfterReview", g.commitAfterReview, t("languages.git.commit"), t("languages.git.commit_about"), !g.canSave, ctx),
+      gitSwitch("pushAfterCommit", g.pushAfterCommit, t("languages.git.push"),
+        g.commitAfterReview ? t("languages.git.push_about") : t("languages.git.push_needs_commit"), !g.canSave, ctx),
+      el("p", { class: "kit-muted", text: t("languages.git.history") }),
+      // Neutral: nothing on screen can make this window save; the values are shown as they are.
+      !g.canSave || g.saveFailed ? el("p", { class: "kit-muted", role: "status", text: t("languages.git.values_only") }) : null,
+      kit.runSlot("git")
+    ]);
+  }
+
   /** The whole page for one state. */
   function draw(state, ctx) {
     if (state.view === "first_check") {
@@ -262,7 +301,8 @@
       changesPart(state, ctx),
       filesPart(state, ctx),
       regionalPart(state, ctx),
-      runPart(state, ctx)
+      runPart(state, ctx),
+      gitPart(state, ctx)
     ];
   }
 

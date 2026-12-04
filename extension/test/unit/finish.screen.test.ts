@@ -19,7 +19,9 @@ function view(over: Record<string, unknown> = {}): Record<string, unknown> {
     files: [{ path: "lib/l10n/app_fr.arb", change: "modified", language: "French", ticked: true }],
     history: [{ path: ".saropa-translate/levels.jsonl", change: "modified", language: null, ticked: false }],
     message: "Update translations: French", busy: null, note: null, last: null, push: null,
-    settings: { commitAfterReview: false, pushAfterCommit: false, canSave: true }, auto: null, ...over,
+    settings: { commitAfterReview: false, pushAfterCommit: false, canSave: true }, auto: null,
+    guard: { state: "absent", refused: [], preview: { action: "install", file: ".git/hooks/pre-commit", lines: ["# saropa-translate-check"],
+      chains_existing: false }, note: null, pending: null, approvalSwitch: null, approvalNote: null }, ...over,
   };
 }
 
@@ -107,13 +109,40 @@ describe("finish screen", () => {
     assert.match(none.screen.textContent, /no remote to push to/);
   });
 
-  it("the switches save the project's choices; push says it needs the automatic commit", () => {
+  // The switches moved to Setup > Languages' Git card; Finish shows the values and the way there.
+  it("shows the project's Git choices read-only with Change in Languages", () => {
     const d = show(view());
-    assert.match(d.screen.textContent, /Applies only when the automatic commit above is on/);
-    const sw = d.screen.findAll((e) => e.getAttribute("role") === "switch");
-    assert.equal(sw.length, 2);
-    sw[0].click();
-    assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "setting", args: { key: "commitAfterReview", on: true } });
+    assert.equal(d.screen.findAll((e) => e.getAttribute("role") === "switch").length, 0);
+    assert.match(d.screen.textContent, /After review, commit the translation files/);
+    d.buttons("Change in Languages")[0].click();
+    assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "openLanguages", args: null });
+  });
+
+  it("offers Check Before Every Commit, shows the lines in its question, and Check Again when unreadable", () => {
+    const d = show(view());
+    d.buttons("Check Before Every Commit")[0].click();
+    assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "guardInstall", args: null });
+    const asking = show(view({ guard: { ...(view().guard as object), pending: "guard_install" },
+      confirm: { id: "c1", text: "Add the commit check?", action: "Add Commit Check" } }));
+    assert.match(asking.screen.textContent, /saropa-translate-check/);
+    assert.equal(asking.buttons("Check Before Every Commit").length, 0);
+    asking.buttons("Add Commit Check")[0].click();
+    assert.deepEqual(asking.last(), { type: "confirm", tab: "finish", confirmId: "c1" });
+    const unknown = show(view({ guard: { ...(view().guard as object), state: "unknown", preview: null } }));
+    unknown.buttons("Check Again")[0].click();
+    assert.deepEqual(unknown.last(), { type: "op", tab: "finish", op: "recheckReports", args: null });
+  });
+
+  it("a commit check refused for approval offers Allow Changes inline with its one-click token", () => {
+    const refused = [{ reason_key: "guard.refused.not_approved", reason: "Writing into this project is not approved yet." }];
+    const d = show(view({ guard: { ...(view().guard as object), refused, preview: null, approvalSwitch: { allowed: false, token: "t1" } } }));
+    d.buttons("Allow Changes")[0].click();
+    assert.deepEqual(d.last(), { type: "confirm", tab: "finish", confirmId: "t1" });
+  });
+
+  it("with no project the commit check is hidden with the rest", () => {
+    const d = show(view({ status: "no_folder" }));
+    assert.equal(d.buttons("Check Before Every Commit").length, 0);
   });
 
   it("the automatic commit waiting for review offers Open Review", () => {

@@ -99,20 +99,6 @@
     "logRef": null,
     "where": "project"
   },
-  "guard": {
-    "state": "absent",
-    "refused": [],
-    "preview": {
-      "action": "install",
-      "file": ".git/hooks/pre-commit",
-      "lines": [
-        "# saropa-translate commit check",
-        "sh .git/hooks/saropa-translate-check || exit 1"
-      ],
-      "chains_existing": true
-    },
-    "note": null
-  },
   "readme": {
     "state": "outdated",
     "file": "README.md",

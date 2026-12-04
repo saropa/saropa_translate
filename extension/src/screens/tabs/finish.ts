@@ -9,7 +9,9 @@
  *     (owner ruling D7), with a prefilled, editable message. Anything else staged stays as it was.
  *   - Undo Commit stays offered until the commit is pushed; "Push to {remote}/{branch}" is its own click.
  *   - The project's choices "After review, commit the translation files" and "Push after committing" (both Off)
- *     live here until Setup > Languages has its Git card; git/autoCommit.ts acts on them.
+ *     are set on Setup > Languages, in its Git card (saveGitSetting below); this tab shows them read-only
+ *     with Change in Languages. git/autoCommit.ts acts on them.
+ *   - Check Before Every Commit (guard.v1), moved here from Check > Reports (UI plan 9.1): commitCheck.ts.
  *   - "Open Source Control" opens VS Code's own view for anything beyond this.
  *
  * Warnings and their fixes (style guide 7.11):
@@ -18,7 +20,9 @@
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
  *   - the automatic commit refused: its message with the Commit button of the same card;
- *   - texts still waiting in Review: Open Review.
+ *   - texts still waiting in Review: Open Review;
+ *   - the commit check off: Check Before Every Commit; refused for approval: Allow Changes inline; any other
+ *     refusal or an unreadable check: Check Again.
  *
  * No vscode import: tested with temporary repositories and a fake diff.
  */
@@ -27,6 +31,8 @@ import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoComm
 import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch,
   pushTarget, readLast, readSettings, undoCommit, UndoRefusal } from "../../git/finishModel";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { CommitCheckView, GuardConfirm, approvalByOp, approveForGuard, askGuard, commitCheckView, forgetGuardQuestion,
+  writeGuard } from "./commitCheck";
 
 /** One row of either list. */
 export interface FinishRow {
@@ -41,7 +47,7 @@ export interface FinishRow {
 /** The result line of the last click (codes the screen turns into words; `text` is git's own message). */
 export interface FinishNote {
   code: "committed" | "commit_failed" | "undone" | "undo_refused" | "undo_failed" | "pushed" | "push_failed"
-    | "diff_failed" | "saved" | "save_failed" | "stale";
+    | "diff_failed" | "stale";
   text?: string;
   /** The refusal's reason key for undo_refused. */
   why?: UndoRefusal;
@@ -76,6 +82,8 @@ export interface FinishView {
   settings: FinishSettings & { canSave: boolean };
   /** The automatic commit's state: waiting for review, or refused (with git's words). */
   auto: null | { waiting: { count: number; languages: string[] } | null; failed: string | null };
+  /** Check Before Every Commit (moved from Reports). Drawn in every state but no_folder: it needs no Git read. */
+  guard: CommitCheckView;
 }
 
 /** Memory keys of this tab. */
@@ -146,7 +154,7 @@ function state(ctx: TabContext): FinishView {
   const settings = { ...settingsOf(ctx), canSave: !!ctx.kept && !!ctx.project };
   const base: FinishView = { status: "loading", checkedAt: null, error: null, lastGood: false, branch: null, files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
-    last: null, push: null, settings, auto: null };
+    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx) };
   if (!ctx.project) {
     return { ...base, status: "no_folder" };
   }
@@ -233,23 +241,27 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     ctx.refresh();
     return;
   }
-  if (op === "setting") {
-    // Only the two known choices; the value must be a real boolean from the switch.
-    const key = a.key === "commitAfterReview" || a.key === "pushAfterCommit" ? a.key : null;
-    if (!key || typeof a.on !== "boolean" || !folder || !ctx.kept) {
-      ctx.memory[NOTE] = { code: "save_failed" } satisfies FinishNote;
+  // The commit check and the way to the Git choices need no read of Git, so they come before that guard.
+  switch (op) {
+    case "guardInstall":
+    case "guardRemove":
+      askGuard(ctx, op === "guardInstall" ? "install" : "remove", "guard");
       ctx.refresh();
       return;
-    }
-    const next = { ...settingsOf(ctx), [key]: a.on };
-    ctx.kept.set(keptKey("settings", folder), next);
-    // Turning the automatic commit off drops a run waiting for it, so nothing commits later by surprise.
-    if (key === "commitAfterReview" && !a.on) {
-      ctx.kept.set(keptKey("pending", folder), undefined);
-    }
-    ctx.memory[NOTE] = null;
-    ctx.refresh();
-    return;
+    case "recheckReports":
+      // The commit check's Check Again: a new read of the reports check, which holds the commit check's state.
+      ctx.requestCheck("reports", "check again");
+      ctx.refresh();
+      return;
+    case "approveProject":
+      // An op is not a click: the inline Allow Changes acts only through its one-click token (confirm()).
+      approvalByOp(ctx);
+      return;
+    case "openLanguages":
+      // The read-only Git choices line: they are set on Setup > Languages (UI plan 4.3a, the Git card).
+      ctx.open?.("languages");
+      ctx.refresh();
+      return;
   }
   // Every other op needs Git and a read of it; without them the tab already says why.
   if (!folder || !git || !data || data.state !== "ok") {
@@ -365,19 +377,81 @@ function joinPath(folder: string, rel: string): string {
   return folder.replace(/[\\/]+$/, "") + sep + rel.split("/").join(sep);
 }
 
-/** No hub CLI function sits behind this tab: Git is the project's own program, so no inventory control is declared. */
-const controls: ControlSpec[] = [];
+/**
+ * The Git work of this tab is the project's own program, so it declares no hub control; the commit check is the
+ * hub's (guard.v1, catalog_check --staged), moved here from Reports, with the inline Allow Changes of its refusal.
+ */
+const controls: ControlSpec[] = [
+  { fn: "catalog_check.staged", label: "Check Before Every Commit", gate: "write" },
+  { fn: "guard.status", label: "Commit check status", gate: "auto" },
+  { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
+  { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+];
+
+/**
+ * Save one of the project's two Git choices (Setup > Languages' Git card). Only the two known keys and a real
+ * boolean are kept; false when this window cannot save (no project or no store), so the caller can say so.
+ * Turning the automatic commit off drops a run waiting for it, so nothing commits later by surprise.
+ */
+export function saveGitSetting(ctx: TabContext, key: unknown, on: unknown): boolean {
+  const folder = ctx.project?.folder;
+  const known = key === "commitAfterReview" || key === "pushAfterCommit" ? key : null;
+  if (!known || typeof on !== "boolean" || !folder || !ctx.kept) {
+    return false;
+  }
+  ctx.kept.set(keptKey("settings", folder), { ...settingsOf(ctx), [known]: on });
+  if (known === "commitAfterReview" && !on) {
+    ctx.kept.set(keptKey("pending", folder), undefined);
+  }
+  return true;
+}
+
+/** The project's two Git choices and whether this window can save them, for Setup > Languages. */
+export function gitSettingsOf(ctx: TabContext): FinishView["settings"] {
+  return { ...settingsOf(ctx), canSave: !!ctx.kept && !!ctx.project };
+}
 
 export const controller: TabController = {
   id: "finish",
   section: "run",
-  // The prerequisite first on every tab; projconf gives the translation file patterns and language names.
-  checks: ["prereq", "git", "projconf"],
+  // The prerequisite first on every tab; projconf gives the translation file patterns and language names;
+  // reports holds the commit check's state and preview; review says whether changes are allowed (Allow Changes).
+  checks: ["prereq", "git", "projconf", "reports", "review"],
   controls,
   state,
   // No number in the sidebar or the tab strip (style guide 2.2 counts four tabs only).
   count: () => null,
   handle,
-  /** Every click's result line is drawn in the card that owns it, so no anchor is needed for a run bar. */
-  anchor: () => null,
+  /**
+   * The Git clicks draw their result lines in their own cards with no run bar. The commit check runs the tool,
+   * so its run bar, question and Allow Changes open in its card ("guard").
+   */
+  anchor: (op, args) => {
+    if (op === "guardInstall" || op === "guardRemove" || op === "approveProject" || op === "recheckReports") {
+      return "guard";
+    }
+    // `args` of a one-click is its key; the approval button's key starts with "approval".
+    return op === "oneClick" && typeof args === "string" && args.startsWith("approval") ? "guard" : null;
+  },
+  /** The commit check's confirmed change, or the inline Allow Changes of its refusal (a one-click token). */
+  async confirm(_id, ctx) {
+    const data = ctx.confirmData() as GuardConfirm | null;
+    if (data && data.kind === "approve") {
+      // Only a redeemed click changes the approval.
+      if (ctx.clicked) {
+        await approveForGuard(ctx, data.name, data.allow);
+      } else {
+        ctx.refresh();
+      }
+      return;
+    }
+    if (data && (data.kind === "guard_install" || data.kind === "guard_remove")) {
+      await writeGuard(ctx, data.kind);
+      return;
+    }
+    // Cancel, or an answer this tab did not ask: the card's question is closed.
+    forgetGuardQuestion(ctx);
+    ctx.refresh();
+  },
 };

@@ -1,6 +1,7 @@
 /*
  * Audit > Reports tab (plan 7.6): release readiness with Export Report, the past reports and logs,
- * the commit check and the README progress table. The view model is built by
+ * and the README progress table. Check Before Every Commit moved to Translate > Finish (UI plan 9.1,
+ * work item 14). The view model is built by
  * extension/src/screens/tabs/reports.ts (ReportsView).
  *
  * Each part has its own slot and is redrawn only when its own data changes, so a button keeps the
@@ -54,7 +55,7 @@
   }
 
   /**
-   * Check Again for the parts that read the reports check (files, commit check, README, release rules).
+   * Check Again for the parts that read the reports check (files, README, release rules).
    * Added to every state that says "could not be read" so the warning has its fix in the same card
    * (style guide 7.11); the op asks for a new reports check.
    */
@@ -341,46 +342,6 @@
     return made.node;
   }
 
-  /** The commit check part. */
-  function guard(state, ctx) {
-    const g = state.guard;
-    const title = t("reports.guard.title");
-    if (g.state === "loading") { return part("guard", title, "checking", undefined, kit.skeleton("list", 1)); }
-    const word = t("reports.guard." + (g.state === "installed" ? "on" : g.state === "absent" ? "off" : "unknown"));
-    const asking = Boolean(state.confirm) && (state.pending === "guard_install" || state.pending === "guard_remove");
-    const preview = g.preview;
-    const action = g.state === "installed" ? "guardRemove" : "guardInstall";
-    // A button that cannot work is left out, never shown disabled without a reason.
-    const blocked = Boolean(g.refused.length) || !preview;
-    const change = g.state === "unknown" || asking || blocked ? null : kit.button({
-      label: t(g.state === "installed" ? "reports.guard.remove" : "reports.guard.install"), busyOnClick: false,
-      onClick: function () { ctx.op(action); }
-    });
-    // Refusals explain themselves; a missing preview needs its own line.
-    // Off is a warning only while something on this card can turn it on (the button, the question or a
-    // refusal with its own fix); with none of them it is a plain fact, never a warning without a fix.
-    const level = g.state === "installed" ? "ok" : change || asking || g.refused.length || g.state === "unknown" ? "attention" : "neutral";
-    const why = g.state !== "unknown" && !asking && !preview && !g.refused.length
-      ? el("p", { class: "kit-muted", text: t("reports.guard.no_change") }) : null;
-    const lines = asking && preview ? [
-      el("p", { text: t(preview.action === "install" ? "reports.guard.adds" : "reports.guard.removes", { file: preview.file }) }),
-      el("pre", { class: "reports-preview", tabindex: "0", text: preview.lines.join("\n") }),
-      preview.chains_existing ? el("p", { class: "kit-muted", text: t("reports.guard.keeps") }) : null
-    ] : null;
-    return part("guard", title, level, word, [
-      el("p", { text: t(g.state === "unknown" ? "reports.guard.unknown_body" : "reports.guard.body") }),
-      refusals(g.refused, state, ctx),
-      lines,
-      confirmFor(state, ["guard_install", "guard_remove"], ctx),
-      change ? el("div", { class: "kit-actions" }, change) : why,
-      // An unreadable commit check is fixed by reading it again.
-      g.state === "unknown" ? recheckButton(ctx) : null,
-      // The commit check's run bar (progress, failure) appears under its button.
-      kit.runSlot("guard"),
-      note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") }, ctx)
-    ], asking || Boolean(g.note));
-  }
-
   /** The README progress table part. */
   function readme(state, ctx) {
     const r = state.readme;
@@ -434,13 +395,13 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
-          list: slot("reports-slot"), files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot"),
+          list: slot("reports-slot"), files: slot("reports-slot"), readme: slot("reports-slot"),
           include: slot("reports-slot"), gate: slot("reports-slot") };
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
           [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node,
             slots.include.node, slots.list.node]);
         slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
-          [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.guard.node, slots.readme.node, slots.gate.node]);
+          [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.readme.node, slots.gate.node]);
         holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep);
       }
       const off = state.status === "unavailable";
@@ -463,7 +424,6 @@
       });
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
       const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
-      slots.guard.draw([state.guard, state.approvalSwitch, state.approvalNote, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });
       slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote, bar(["readme"])], function () { return readme(state, ctx); });
       slots.gate.draw(state.gate, function () { return gatePart(state, ctx); });
     },
