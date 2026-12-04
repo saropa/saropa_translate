@@ -6,8 +6,8 @@
  *     Problems when something blocks it.
  *   - Export Report (the tab's one primary action) writes into the project's reports folder (C7).
  *   - The past reports and logs, newest first.
- *   - Update README Progress Table (coverage-readme.v1): it changes the project, so it asks in an inline
- *     bar that shows what is written. Check Before Every Commit (guard.v1) moved to Translate > Finish
+ *   - Update README Progress Table (coverage-readme.v1): it changes the project's README, keeps a backup of
+ *     the old one and offers Undo in its card (plan 6b and 9.8), so it writes on its click. Check Before Every Commit (guard.v1) moved to Translate > Finish
  *     (UI plan 9.1, work item 14: it is about committing; commitCheck.ts); the reports check still reads it.
  *   - "What goes in the report": ticks for the optional pages (review states, this PC, setup) and a page
  *     language, passed to `report` as --levels, --profile, --setup and --page-locale (reportsInclude.ts).
@@ -33,7 +33,8 @@ import { DEFAULT_GATE, gateOptionsOf, setGateOptions } from "./gateOptions";
 import { INCLUDE_FLAGS, INCLUDES, Include, IncludeFiles, includeArgs, includeDocument, includesOf, realFiles } from "./reportsInclude";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { stepped, stoppedIn } from "../steps";
-import { ApprovalSwitch, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalSwitch, approvalName, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
+import { UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { RunOutcome } from "../runService";
 
 /** The formats `translate.py report --format` takes, in the order the pick list shows them. */
@@ -118,7 +119,9 @@ export interface ReportsView {
     logRef: string | null;
   };
   readme: { state: "loading" | "unknown" | "current" | "outdated" | "refused"; file: string | null; before: string | null;
-    after: string | null; refused: Refusal[]; note: Note | null };
+    after: string | null; refused: Refusal[]; note: Note | null;
+    /** The shared Undo of the last README write (screens/undo.ts), or how its Undo ended; null when none. */
+    undo: UndoLine | null };
   /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
   pending: "readme" | null;
   /** The one-click Allow Changes button the refusal cards show inline; null when it cannot be offered. */
@@ -210,7 +213,7 @@ function reportsData(ctx: TabContext): ReportsData | null {
 }
 
 /** The README progress table card. */
-function readmeView(ctx: TabContext, data: ReportsData | null): ReportsView["readme"] {
+function readmeView(ctx: TabContext, data: ReportsData | null): Omit<ReportsView["readme"], "undo"> {
   const note = (ctx.memory.readmeNote as Note) || null;
   const empty = { file: null, before: null, after: null, refused: [] as Refusal[], note };
   if (!data) {
@@ -288,7 +291,7 @@ export function reportsView(ctx: TabContext): ReportsView {
     },
     gate: gateView(ctx, data),
     files: filesView(ctx, data),
-    readme: readmeView(ctx, data),
+    readme: { ...readmeView(ctx, data), undo: undoLine(ctx, README_CARD) },
     pending: (ctx.memory.pending as ReportsView["pending"]) || null,
     approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
     approvalNote: (ctx.memory.approvalNote as Note) || null,
@@ -412,18 +415,25 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   ctx.refresh();
 }
 
-/** Ask before the README is written; the card above the bar shows the new table. */
-function askReadme(ctx: TabContext): void {
+/** The README card (run slot anchor): its write, Undo and run bar show there. */
+const README_CARD = "readme";
+
+/**
+ * Update README Progress Table on its click.
+ *
+ * Fix (plan 6b, owner ruling): the write first opened a confirm bar although it is reversible. The tool now
+ * keeps a backup of the old README (coverage-readme.v1 backup_run), and the card offers Undo, so the click
+ * writes at once. A table that is current, refused or not read yet writes nothing: the card is read again.
+ */
+async function askReadme(ctx: TabContext): Promise<void> {
   const readme = reportsData(ctx)?.readme;
   if (!readme?.file || !readme.changed || readme.refused.length) {
     ctx.requestCheck("reports", "README changed");
     ctx.refresh();
     return;
   }
-  ctx.memory.pending = "readme";
   ctx.memory.readmeNote = null;
-  ctx.askConfirm({ text: ctx.t("Write the progress table into {file}?", { file: readme.file }),
-    action: ctx.t("Write Progress Table"), data: { kind: "readme" } });
+  await write(ctx, "readme");
 }
 
 /**
@@ -445,8 +455,8 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 }
 
 /**
- * The confirmed README write: one run that writes into the project, then a fresh look. The only write this
- * tab still confirms (the commit check moved to Finish), so any other kind is ignored with a redraw.
+ * The README write: one run that writes into the project (with a backup), then a fresh look. It is the only
+ * write of this tab (the commit check moved to Finish), so any other kind is ignored with a redraw.
  */
 async function write(ctx: TabContext, kind: string): Promise<void> {
   ctx.memory.pending = null;
@@ -455,6 +465,8 @@ async function write(ctx: TabContext, kind: string): Promise<void> {
     return;
   }
   const folder = ctx.project.folder;
+  // A new write replaces the card's Undo: the newest write is the one to take back.
+  clearUndo(ctx, README_CARD);
   const out = await ctx.run({
     label: ctx.t("Writing the README progress table"),
     // The README table touches no translation file.
@@ -464,6 +476,15 @@ async function write(ctx: TabContext, kind: string): Promise<void> {
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
   ctx.memory.readmeNote = out.ok && !refused?.length ? { code: "written" } : unsuccessful(out, ctx);
+  // The write kept a backup: the card offers Undo of exactly that run. Undo names the project by its
+  // registered name, since restore never writes a project named by its folder (D30); without one, no Undo.
+  const run = out.ok && !refused?.length ? backupRunOf(out.json) : null;
+  const name = approvalName(ctx);
+  if (run && name) {
+    offerUndo(ctx, README_CARD, { run, project: name, recheck: ["reports"],
+      text: ctx.t("The old README is kept as a backup."),
+      done: ctx.t("Undone: the README is back as it was before the table was written.") });
+  }
   ctx.requestCheck("reports", "project file written");
   ctx.refresh();
 }
@@ -552,8 +573,8 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         case "approveProject":
           return "readme";
         case "oneClick":
-          // `args` is the one-click key; the approval button's key starts with "approval".
-          return typeof args === "string" && args.startsWith("approval") ? "readme" : null;
+          // `args` is the one-click key; the approval button and the README's Undo both sit in the README card.
+          return typeof args === "string" && (args.startsWith("approval") || args === undoKey(README_CARD)) ? "readme" : null;
         case "export":
         case "exportAll":
         case "recheck":
@@ -601,7 +622,7 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
       } else if (op === "browse") {
         await browse(ctx, a.id, open);
       } else if (op === "readme") {
-        askReadme(ctx);
+        await askReadme(ctx);
       } else if (op === "approveProject") {
         // An op is not a click, so it never changes the approval; the button had no token, so the
         // note says why instead of the button looking dead.
@@ -617,6 +638,16 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     },
     confirm: async (_id, ctx) => {
       const data = ctx.confirmData() as ConfirmData | null;
+      // The README card's Undo (screens/undo.ts): restore of exactly the last write's run.
+      if (isUndoData(data)) {
+        await runUndo(ctx, data);
+        // Undone: the "written" line no longer holds, so only the Undo line's result stays.
+        if (undoLine(ctx, README_CARD)?.tone === "ok") {
+          ctx.memory.readmeNote = null;
+          ctx.refresh();
+        }
+        return;
+      }
       // The approval change is a one-click act: only a redeemed click carries it.
       if (data && data.kind === "approve" && ctx.clicked) {
         const a = data as { name: string; allow: boolean };

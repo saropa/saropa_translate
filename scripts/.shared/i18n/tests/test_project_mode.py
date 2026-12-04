@@ -169,9 +169,40 @@ class CoverageTests(_Project):
     """coverage_report --project, with and without the README."""
 
     def readme(self, *argv: str) -> tuple[int, dict]:
-        """The coverage-readme.v1 document and exit code."""
-        code, out, _ = self.check(cr, "--readme", "--json", *argv)
+        """The coverage-readme.v1 document and exit code; backups go to a temporary folder."""
+        code, out, _ = self.check(cr, "--readme", "--json", "--backup-root", str(self.backups()), *argv)
         return code, json.loads(out)
+
+    def backups(self) -> Path:
+        """The temporary backup folder beside the project (never the real one under LOCALAPPDATA)."""
+        return self.root.parent / "backups"
+
+    def test_write_names_the_backup_run_that_undo_restores(self) -> None:
+        """Plan 9.8: a README write keeps a whole-file backup; restore --run puts the old README back."""
+        from hub.write import file_undo  # noqa: PLC0415 - on sys.path once project_mode loaded
+
+        readme = self.write("README.md", "# App\n")
+        self.register(approved=True)
+        code, doc = self.readme()
+        self.assertEqual((code, doc["written"]), (0, True))
+        self.assertTrue(doc["backup_run"].startswith("readme-"))
+        self.assertNotEqual(readme.read_bytes(), b"# App\n")
+        done = file_undo.undo(self.backups(), "my_app", self.root, doc["backup_run"], apply=True)
+        self.assertIsNone(done.refused)
+        self.assertEqual(readme.read_bytes(), b"# App\n")
+
+    def test_no_backup_means_no_write(self) -> None:
+        """A backup folder that cannot be made refuses the write and leaves the README as it is."""
+        self.write("README.md", "# App\n")
+        self.register(approved=True)
+        # A file where the backup folder should be: no backup can be kept there.
+        blocked = self.root.parent / "blocked"
+        blocked.write_text("x", encoding="utf-8")
+        before = self.files()
+        code, out, _ = self.check(cr, "--readme", "--json", "--backup-root", str(blocked))
+        doc = json.loads(out)
+        self.assertEqual((code, doc["written"], doc["refused"][0]["reason_key"]), (1, False, "coverage.refused.no_backup"))
+        self.assertEqual(self.files(), before)
 
     def test_show_lists_lowest_first(self) -> None:
         code, out, _ = self.check(cr, "--json")
