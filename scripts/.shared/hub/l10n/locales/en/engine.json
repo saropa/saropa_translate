@@ -8,7 +8,9 @@
   "engine.run.opt.limit": "translate at most this many strings",
   "engine.run.opt.model": "model tag for this run only, instead of the chosen model",
   "engine.run.opt.dry_run": "print the estimate and every request, contact nothing and write nothing",
-  "engine.run.opt.json": "with --dry-run: print the estimate and requests as JSON",
+  "engine.run.opt.json": "with --dry-run: print the estimate and requests as JSON; with --preview or --accept-preview: print the result as JSON",
+  "engine.run.opt.preview": "translate the planned texts and show them without writing anything into the project; the answers are kept until accepted with --accept-preview",
+  "engine.run.opt.accept_preview": "write the kept answers of this preview into the project, with a backup that restore --run can undo",
   "engine.run.opt.backup_root": "folder for the run's backups (default: the per-machine backup folder)",
   "engine.run.opt.pause_file": "pause the run cleanly once this file exists; with after-language as its first line, finish the language under way first; run the same command again to resume",
   "engine.run.error": "Cannot plan the run: {error}",
@@ -35,5 +37,12 @@
   "engine.run.restored": "Restored by the run-end check: {line}",
   "engine.run.step_down": "Model {model} did not load; using {smaller} from your step-down list",
   "engine.run.progress.plan": "Planning the texts to translate",
-  "engine.run.progress.translate": "Translating"
+  "engine.run.progress.translate": "Translating",
+  "engine.run.preview.item": "  {string} [{locale}]: {value}",
+  "engine.run.preview.held": "(held back: {reason})",
+  "engine.run.preview.done": "Preview: {ok} translations ready to use, {held} held back. Nothing was written to the project.",
+  "engine.run.preview.accept_hint": "To write them into the project: translate.py run {project} --accept-preview {preview}",
+  "engine.run.preview.not_kept": "Nothing to accept: {error}",
+  "engine.run.preview.accepted": "Accepted: {written} translations written, {refused} refused by the checks, {stale} skipped because the text changed since the preview.",
+  "engine.run.preview.undo_hint": "To undo: translate.py restore {project} --run {run} --apply"
 }

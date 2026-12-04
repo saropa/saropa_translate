@@ -52,7 +52,7 @@ from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
 from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
-from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
+from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, commit_value, end_run
 
 from . import ladder
 from .parking import HOLD_NUMBER_OUTSIDE, ParkingLot, hold_in
@@ -65,6 +65,8 @@ BLOCKED = "blocked"
 _WAIT_SECONDS = 0.1
 # Item outcomes in a run report.
 WRITTEN, UNCHANGED, REFUSED, PARKED, NOT_SENT = "written", "unchanged", "refused", "parked", "not_sent"
+# Outcome of a preview run's answer that passed: kept for the person to see, not written (UI plan 4.8).
+KEPT = "kept"
 # RunReport.stopped when the owner paused the run (execute's should_pause): not a failure, the
 # rest of the run waits for a resume.
 PAUSED = "paused"
@@ -96,6 +98,9 @@ class WorkItem:
     # WS27 (task 9): the config resource the string belongs to, so the write step can find the
     # script-variety post-edit rows. Defaulted, so an item built without it still works (no post-edit).
     resource_name: str = ""
+    # The text on disk when the run was planned (None: missing). A preview keeps it, so accepting the
+    # preview later writes only where the text is still what the preview was made against (UI plan 4.8).
+    previous: str | None = None
 
 
 @dataclass
@@ -509,7 +514,7 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                              identical_ok=project.config.identical_ok(row.resource_name, row.key, row.locale))
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150
-    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name)
+    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name, row.value)
 
 
 def engine_provenance(model: str, model_digest: str | None, prompt_version: str = PROMPT_VERSION) -> Provenance:
@@ -577,8 +582,17 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             on_item: Callable[[WorkItem, str, str | None], None] | None = None,
             batch_size: int = 1, create_missing: bool = False,
             should_pause: Callable[[], bool] | None = None,
-            pause_at_language: Callable[[], bool] | None = None) -> RunReport:
+            pause_at_language: Callable[[], bool] | None = None,
+            keep: list[dict] | None = None) -> RunReport:
     """Translate, commit through C6 and park, in plan order; stops at the first transient failure.
+
+    *keep* makes the run a preview (UI plan 4.8, owner ruling: "Try on This
+    Project's Texts" writes nothing to the project until the person accepts).
+    Each answer is appended to *keep* as one row (``preview_row``) instead of
+    being written or parked: no catalog file, level, provenance or park record
+    changes. Passing answers are reported ``KEPT``, failed ones ``PARKED``.
+    ``hub.translate.preview.accept`` writes the kept answers later, through
+    ``commit_value`` with a backup, so Undo works as for any run.
 
     *create_missing* lets a passing value create its locale file when the
     file does not exist yet (``commit_value``); the ``run`` command sets it.
@@ -627,7 +641,11 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                         report.outcomes.append((rest, NOT_SENT, report.stopped))
                     report.restored = end_run(run_id).restored
                     return report
-                outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
+                # A preview keeps the answer for the person to see; a real run writes or parks it.
+                if keep is not None:
+                    outcome, detail = _keep(plan.project, item, result, keep)
+                else:
+                    outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
                 report.outcomes.append((item, outcome, detail))
                 if on_item is not None:
                     on_item(item, outcome, detail)
@@ -676,6 +694,62 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
     return (WRITTEN if done.changed else UNCHANGED), None
+
+
+def preview_row(item: WorkItem, result: eb.TranslateResult, value: str | None, status: str,
+                reason: str | None, extra: Mapping | None = None) -> dict:
+    """One kept answer of a preview run: what the screen shows and what accepting it needs.
+
+    ``english_hash`` and ``previous`` pin what the answer was made against:
+    accepting writes it only while the English and the text on disk are still
+    the same (``hub.translate.preview.accept``). The model, digest and prompt
+    version become the provenance of the write, exactly as a real run records
+    them. *extra* is the WS27 post-edit stamps (``post_edited``), kept as JSON.
+    """
+    extra = dict(extra or {})
+    # Tuples (rule rows) become lists so the row is plain JSON; accept turns them back.
+    if "rule_rows" in extra:
+        extra["rule_rows"] = list(extra["rule_rows"])
+    return {"resource": item.ref.path, "resource_name": item.resource_name, "key": item.key, "locale": item.locale,
+            "level": item.level, "english": item.request.english, "english_hash": value_hash(item.request.english),
+            "previous": item.previous, "value": value, "status": status, "reason": reason,
+            "model": item.request.model, "model_digest": result.meta.get("model_digest"),
+            "prompt_version": result.meta.get("prompt_version", PROMPT_VERSION), "extra": extra}
+
+
+# preview_row status: the answer passed every check and can be accepted; or it was held back.
+PREVIEW_OK, PREVIEW_HELD = "ok", "held"
+
+
+def _keep(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, kept: list[dict]) -> tuple[str, str | None]:
+    """A preview's answer: judged as the write path would, kept in *kept*, never written or parked.
+
+    Fix (owner ruling, UI plan 4.8): the small batch wrote the first texts
+    into the project at once. A preview only shows them; the person accepts
+    them, or not. A failed answer is not parked either (a park record lives
+    in the project folder), so a preview leaves the project exactly as it was.
+    """
+    if result.status == eb.PARKED:
+        kept.append(preview_row(item, result, None, PREVIEW_HELD, result.reason or "parked"))
+        return PARKED, result.reason
+    try:
+        value, extra = post_edited(project, item, result.value)
+    except script_edit.RulesError as exc:
+        # The same refusal a real run gives for a broken rule table; nothing can be accepted for this text.
+        kept.append(preview_row(item, result, None, PREVIEW_HELD, f"rules: {exc}"))
+        return REFUSED, f"rules: {exc}"
+    try:
+        blocking, _hard = blocking_findings(project, item.ref, item.key, item.locale, value)
+    except RefusedWrite as exc:
+        # A language file that does not exist yet cannot be judged by key here, but accepting creates it
+        # (as a real run does); the ladder already checked the answer. Any other refusal holds it back.
+        blocking = [] if MISSING_FILE in exc.reasons else (list(exc.reasons) or [str(exc)])
+    if blocking:
+        # The write path would refuse it: shown as held, with the check that holds it, so accept never tries it.
+        kept.append(preview_row(item, result, value, PREVIEW_HELD, ", ".join(blocking), extra))
+        return REFUSED, ", ".join(blocking)
+    kept.append(preview_row(item, result, value, PREVIEW_OK, None, extra))
+    return KEPT, None
 
 
 def post_edited(project: ProjectRef, item: WorkItem, value: str) -> tuple[str, dict]:

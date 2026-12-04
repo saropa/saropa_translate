@@ -71,6 +71,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [redo-attention.v1.md](redo-attention.v1.md) | `redo attention <project> --format json` |
 | [levels-list.md](levels-list.md) | `levels list <project> --format json` |
 | [run-dry.v1.md](run-dry.v1.md) | `run <project> --dry-run --json` |
+| [run-preview.v1.md](run-preview.v1.md) | `run <project> --preview --json`, `run <project> --accept-preview ID --json` (run-accept.v1) |
 | [pc-profile.md](pc-profile.md) | `pc_profile --json`, `pc_profile --live --json` |
 | [setup-check.md](setup-check.md) | `setup check --json` |
 | [qa-queue.v1.md](qa-queue.v1.md) | `findings qa --format json` |
