@@ -105,6 +105,22 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Turning off "Translate when the PC is idle" cancels the idle jobs still waiting or running in the background helper's queue, including ones left from an earlier session.
 - What Is Running keeps the highlighted row while times update, and its top line says yes or no instead of counting one translation several times.
 - Reports: every exported report (HTML, Markdown, CSV and JSON) now lists what the Problems screen counts beyond the checks' list, under "Also on the Problems screen": warnings from the older checks, texts not translated yet, texts the code does not use and texts the code uses that the English file lacks; a list the check did not record is named per project instead of left out, and CSV gains report_other_problems.csv.
+- After-translation steps stop after 3 hours, or on Ctrl+C, together with every program they started.
+- A PowerShell command step now reports the failed program's own exit code, so the step's exit-code wording shows.
+- Choosing a Python for a project script never starts the file before the owner confirms, and refuses files not named like a Python.
+- A step folder or script that leads outside the project through a link no longer runs.
+- Undo of a whole-file change (Flutter text list, manifest) finishes when tried again after it stopped part-way, instead of refusing forever.
+- Import Corrections no longer overwrites a text edited after its preview; that row is reported as changed.
+- Import Corrections offers Undo only when it actually changed a file, and matches a row's file path in any letter case on Windows.
+- Accepting a preview that stops part-way says how many texts were written, names the Undo command and keeps the preview.
+- Two Problems exports in the same second no longer overwrite each other.
+- Leaving a project out of background runs, removing its Allow Changes, narrowing its languages or removing it from the tool now cancels its waiting idle jobs, and a restarted helper drops old ones.
+- A running idle translation now gives way to a run you queue, and reordering projects no longer moves your own idle-time runs.
+- Settings and project changes made at the same time are all kept.
+- Infinite or not-a-number limits and pause thresholds are refused.
+- A settings fix no longer reports an error after it has already been applied when its Undo record cannot be made.
+- Garble warnings no longer flag correct doubled words, Indic words that differ by a vowel sign, grammar and list commas, abbreviations or quoted names in brackets, or lower-case acronyms written in capitals.
+- Translations for locales that name their script, Pakistani Punjabi, and single Greek symbols are no longer refused as letters of another script.
 
 ### Updated
 
@@ -197,6 +213,10 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - `docs/analysis/contacts_l10n_checks.md` lists every check and processing step of the Saropa Contacts localization scripts, what the tool already had and why the rest is left out; the new checks live in `hub/validate/garble.py` (validator version 7) and the rule `arb.template_placeholder_unused`, with golden rows for the three new broken checks.
 - Problems Export for AI keeps its own selection file over the screen's filters and accepts every kind the check counts.
 - Idle runs ignore helper starts and answers that arrive after the switch changed; the check scheduler drops a run's start time when the run ends.
+- `after_run run-auto` with nothing set exits 0 at once (no lock, no agent check); step output lines are capped at 64 KB and logs at 50 MB; steps no longer inherit `SAROPA_TRANSLATE_TARGET` or `SAROPA_I18N_MACHINE_TRANSLATE`.
+- Whole-file Undo refuses record paths that leave the project folder; import files are capped at 50 MiB and deeply nested JSON is a clean file error; accepting a preview takes only the fields a preview run makes.
+- New helper action `jobs.cancel_idle`, job field `origin` and a per-data-folder write lock (`hub/settings/lock.py`).
+- The levels list contract documents the `--made-by` fields; the settings screen fixture is regenerated from the catalog.
 
 ---
 
