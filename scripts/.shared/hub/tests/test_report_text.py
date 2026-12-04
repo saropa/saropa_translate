@@ -153,6 +153,76 @@ class RendererTests(unittest.TestCase):
         self.assertTrue(full[0].startswith("| ja |"))
 
 
+class OtherProblemsTests(unittest.TestCase):
+    """Work item 27 (R-P12): every report format lists or names what the Problems screen counts beyond the findings.
+
+    Why: the owner compares a report with the Problems chips. A report that
+    silently held fewer warnings, no missing text IDs and no unused texts
+    looked cleaner than the project was.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        l10n.configure(locale="en")
+
+    def test_check_fixture_is_valid(self):
+        self.assertEqual(c5.check(load("audit_check.json")), [])
+
+    def test_view_lists_every_kind_in_order(self):
+        view = report.c5_views.other_problems(load("audit_check.json"))
+        self.assertEqual(view["counts"], {"more_warnings": 2, "missing_texts": 2, "unused_texts": 1,
+                                          "not_in_catalog": 1})
+        self.assertEqual(view["not_listed"], [])
+        # Lists in their fixed order, then language within a list.
+        self.assertEqual([(r["list"], r["locale"], r["key"]) for r in view["rows"]],
+                         [("more_warnings", "de", "ok"), ("more_warnings", "fr", "open"),
+                          ("missing_texts", "de", "close"), ("missing_texts", "fr", "close"),
+                          ("unused_texts", "", "legacy"), ("not_in_catalog", "", "help")])
+        self.assertEqual(view["rows"][-1]["detail"], "lib/main.dart:7")
+
+    def test_unrecorded_lists_are_named_not_shown_as_none(self):
+        # app_one has no old_findings, missing_texts or key scan; web_two has a key scan only.
+        view = report.c5_views.other_problems(load("audit_populated.json"))
+        self.assertEqual([(g["project"], g["list"]) for g in view["not_listed"]],
+                         [("app_one", "more_warnings"), ("app_one", "missing_texts"), ("app_one", "unused_texts"),
+                          ("app_one", "not_in_catalog"), ("web_two", "more_warnings"), ("web_two", "missing_texts")])
+        self.assertEqual(view["counts"]["unused_texts"], 2)
+
+    def test_markdown_lists_and_names(self):
+        text = report.text_out.markdown(load("audit_check.json"))
+        for needle in ("## Also on the Problems screen", "garbage_scan", "short_labels", "| app_check | fr | "
+                       "lib/l10n/app_fr.arb | close | Close |", "| app_check | lib/l10n/app_en.arb | legacy |",
+                       "lib/main.dart:7"):
+            self.assertIn(needle, text)
+        self.assertNotIn("Not listed for", text)
+        named = report.text_out.markdown(load("audit_populated.json"))
+        self.assertIn("Not listed for app_one", named)
+
+    def test_csv_rows_and_unrecorded_lists(self):
+        rows = list(csv.DictReader(io.StringIO(report.text_out.other_csv(load("audit_check.json")))))
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(all(r["listed"] == "true" for r in rows))
+        self.assertEqual(tuple(rows[0]), report.text_out.OTHER_CSV_COLUMNS)
+        named = list(csv.DictReader(io.StringIO(report.text_out.other_csv(load("audit_populated.json")))))
+        gaps = [(r["project"], r["list"]) for r in named if r["listed"] == "false"]
+        self.assertIn(("app_one", "more_warnings"), gaps)
+        self.assertEqual(sum(1 for r in named if r["listed"] == "true"), 3)
+
+    def test_json_and_html_carry_the_view(self):
+        doc = load("audit_check.json")
+        data = report.bundle.build(doc)
+        self.assertEqual(data["views"]["findings"]["other"], report.c5_views.other_problems(doc))
+        page = report.html_out.page(data)
+        self.assertIn("garbage_scan", page)
+
+    def test_language_filter_narrows_the_lists(self):
+        doc = report.c5_views.select(load("audit_check.json"), [], ["fr"])
+        self.assertEqual(c5.check(doc), [])
+        view = report.c5_views.other_problems(doc)
+        self.assertEqual({r["locale"] for r in view["rows"] if r["list"] in ("more_warnings", "missing_texts")},
+                         {"fr"})
+
+
 class RenderFilesTests(unittest.TestCase):
     """``render`` writes the named files and refuses what it cannot represent."""
 

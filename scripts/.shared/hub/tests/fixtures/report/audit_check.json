@@ -1,0 +1,100 @@
+{
+  "schema": "audit.v1",
+  "generated_at": "2026-12-04T10:00:00Z",
+  "hub_version": "0.0.0-fixture",
+  "validator_version": "1",
+  "projects": [
+    {
+      "name": "app_check",
+      "locales": [
+        {
+          "locale": "de",
+          "total": 4,
+          "present": 3,
+          "missing": 1,
+          "identical_allowed": 0,
+          "findings_by_check": {
+            "english.leftover": 1
+          }
+        },
+        {
+          "locale": "fr",
+          "total": 4,
+          "present": 3,
+          "missing": 1,
+          "identical_allowed": 0,
+          "findings_by_check": {}
+        }
+      ],
+      "findings": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "save",
+          "locale": "de",
+          "check_id": "english.leftover",
+          "severity": "soft",
+          "english": "Save",
+          "value": "Save it",
+          "detail": "d"
+        }
+      ],
+      "config_findings": [],
+      "old_findings": [
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "open",
+          "locale": "fr",
+          "kind": "garbage",
+          "found_by": "garbage_scan",
+          "english": "Open",
+          "value": "??",
+          "detail": "only question marks"
+        },
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "ok",
+          "locale": "de",
+          "kind": "short_label",
+          "found_by": "short_labels",
+          "english": "OK",
+          "value": "In Ordnung, bitte",
+          "detail": "longer than the English label"
+        }
+      ],
+      "missing_texts": [
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "close",
+          "locale": "fr",
+          "english": "Close"
+        },
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "close",
+          "locale": "de",
+          "english": "Close"
+        }
+      ],
+      "key_scan": {
+        "missing_from_catalog": [
+          {
+            "key": "help",
+            "file": "lib/main.dart",
+            "line": 7,
+            "resource": "lib/l10n/app_en.arb"
+          }
+        ],
+        "unused_in_source": [
+          {
+            "key": "legacy",
+            "resource": "lib/l10n/app_en.arb"
+          }
+        ],
+        "possibly_used": [],
+        "undetermined_calls": [],
+        "scanned_files": 3,
+        "scanner_version": "fixture-1"
+      }
+    }
+  ]
+}

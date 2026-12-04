@@ -104,6 +104,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Problems: Undo of an import marks every language as being written when the import's languages were unknown.
 - Turning off "Translate when the PC is idle" cancels the idle jobs still waiting or running in the background helper's queue, including ones left from an earlier session.
 - What Is Running keeps the highlighted row while times update, and its top line says yes or no instead of counting one translation several times.
+- Reports: every exported report (HTML, Markdown, CSV and JSON) now lists what the Problems screen counts beyond the checks' list, under "Also on the Problems screen": warnings from the older checks, texts not translated yet, texts the code does not use and texts the code uses that the English file lacks; a list the check did not record is named per project instead of left out, and CSV gains report_other_problems.csv.
 
 ### Updated
 

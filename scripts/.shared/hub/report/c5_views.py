@@ -22,6 +22,16 @@ SOFT = "soft"
 _FINDING_ORDER = ("project", "locale", "resource", "key", "check_id", "detail")
 # C17 result lists (WS23 plan, "Interface"), in the order pages show them.
 KEY_SCAN_KINDS = ("missing_from_catalog", "unused_in_source", "possibly_used", "undetermined_calls")
+# Lists the Problems screen counts beyond the validator findings (R-P12), in the order every format shows them:
+# the old checks' warnings, texts not translated yet, texts the code does not use, and texts the code uses
+# that the English file lacks.
+MORE_WARNINGS = "more_warnings"
+MISSING_TEXTS = "missing_texts"
+UNUSED_TEXTS = "unused_texts"
+NOT_IN_CATALOG = "not_in_catalog"
+OTHER_LISTS = (MORE_WARNINGS, MISSING_TEXTS, UNUSED_TEXTS, NOT_IN_CATALOG)
+# One row of any of those lists (also the CSV columns): fields a list does not have stay empty.
+OTHER_FIELDS = ("project", "list", "locale", "resource", "key", "kind", "found_by", "english", "value", "detail")
 
 
 def _flagged_keys(findings: Iterable[Mapping], locale: str) -> int:
@@ -152,14 +162,84 @@ def language_view(doc: Mapping, locale: str) -> dict | None:
             "by_check": _by_check(findings), "findings": findings}
 
 
+def _other_row(project: str, kind_of_list: str, item: Mapping) -> dict:
+    """One row of :func:`other_problems`: every :data:`OTHER_FIELDS` column, "" where the list has none."""
+    row = {name: "" for name in OTHER_FIELDS}
+    row.update({"project": project, "list": kind_of_list})
+    for name in OTHER_FIELDS[2:]:
+        value = item.get(name)
+        # Only text fields are copied; a key scan line number goes into detail below, never as a number column.
+        if isinstance(value, str):
+            row[name] = value
+    return row
+
+
+def _project_other(project: Mapping) -> dict[str, list[dict] | None]:
+    """Each :data:`OTHER_LISTS` list of one project as rows, or None when the audit does not record that list.
+
+    None (not an empty list) for an absent field: an audit written by
+    ``audit`` or before R-P12 has no ``old_findings`` or ``missing_texts``,
+    and a project whose key scan did not run has no ``key_scan``. "Not
+    recorded" must never read as "none", so the report names it instead.
+    """
+    name = project["name"]
+    out: dict[str, list[dict] | None] = {}
+    for kind_of_list, field_name in ((MORE_WARNINGS, "old_findings"), (MISSING_TEXTS, "missing_texts")):
+        items = project.get(field_name)
+        out[kind_of_list] = None if items is None else [_other_row(name, kind_of_list, i) for i in items]
+    scan = project.get("key_scan")
+    if not isinstance(scan, Mapping):
+        out[UNUSED_TEXTS] = out[NOT_IN_CATALOG] = None
+        return out
+    out[UNUSED_TEXTS] = [_other_row(name, UNUSED_TEXTS, i) for i in scan.get("unused_in_source") or []]
+    used = []
+    for item in scan.get("missing_from_catalog") or []:
+        row = _other_row(name, NOT_IN_CATALOG, item)
+        # Where the code uses the text is the evidence; the C17 row has no detail of its own.
+        row["detail"] = f"{item.get('file', '')}:{item.get('line', '')}"
+        used.append(row)
+    out[NOT_IN_CATALOG] = used
+    return out
+
+
+def other_problems(doc: Mapping) -> dict:
+    """What the Problems screen counts beyond the validator findings, for every report format (R-P12).
+
+    The report pages listed only ``findings``, so a report had fewer
+    warnings than the Problems screen, no ID of a missing text and (outside
+    the HTML key page) no unused text. This view carries the old checks'
+    warnings, the missing texts, the unused texts and the texts the code
+    uses that the English file lacks, and names each list the audit does
+    not record (``not_listed``), so no format leaves a kind out silently.
+    """
+    rows: list[dict] = []
+    not_listed: list[dict] = []
+    for project in sorted(doc["projects"], key=lambda p: p["name"]):
+        lists = _project_other(project)
+        for kind_of_list in OTHER_LISTS:
+            items = lists[kind_of_list]
+            # Not recorded is said by name, project by project, in every format.
+            if items is None:
+                not_listed.append({"project": project["name"], "list": kind_of_list})
+                continue
+            rows += items
+    order = {name: i for i, name in enumerate(OTHER_LISTS)}
+    rows.sort(key=lambda r: (r["project"], order[r["list"]], r["locale"], r["resource"], r["key"], r["kind"],
+                             r["detail"]))
+    counts = {name: sum(1 for r in rows if r["list"] == name) for name in OTHER_LISTS}
+    return {"lists": list(OTHER_LISTS), "projects": sorted(p["name"] for p in doc["projects"]), "rows": rows,
+            "counts": counts, "not_listed": not_listed}
+
+
 def findings_view(doc: Mapping) -> dict:
-    """Findings page: the full list plus the values its filters offer."""
+    """Findings page: the full list plus the values its filters offer, and the other problems (R-P12)."""
     rows = all_findings(doc)
     return {"generated_at": doc["generated_at"], "findings": rows,
             "filters": {"project": sorted({r["project"] for r in rows}),
                         "locale": sorted({r["locale"] for r in rows}),
                         "severity": sorted({r["severity"] for r in rows}),
-                        "check_id": sorted({r["check_id"] for r in rows})}}
+                        "check_id": sorted({r["check_id"] for r in rows})},
+            "other": other_problems(doc)}
 
 
 def select(doc: Mapping, projects: Iterable[str] = (), locales: Iterable[str] = ()) -> dict:
@@ -180,5 +260,10 @@ def select(doc: Mapping, projects: Iterable[str] = (), locales: Iterable[str] = 
         if wanted_l:
             kept["locales"] = [r for r in project["locales"] if r["locale"] in wanted_l]
             kept["findings"] = [f for f in project["findings"] if f["locale"] in wanted_l]
+            # The other per-language lists follow the same filter, or a report of one language would list
+            # every language's old-check warnings and missing texts (R-P12). Absent stays absent.
+            for name in ("old_findings", "missing_texts"):
+                if isinstance(project.get(name), list):
+                    kept[name] = [item for item in project[name] if item.get("locale") in wanted_l]
         out["projects"].append(kept)
     return out
