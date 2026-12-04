@@ -128,19 +128,19 @@ describe("languages controller", () => {
     assert.ok(rec.runs[0].args.includes("remove-locale") && rec.runs[0].args.includes("de"), rec.runs[0].args.join(" "));
   });
 
-  it("shows background runs read-only: no E1 or E3 control, and an op naming them saves nothing", async () => {
+  it("shows background runs read-only (E1): no control, and an op naming E1 saves nothing; E3 stays this page's", async () => {
     const { ctx, rec } = fakeCtx(results());
     const s = languagesState(ctx);
     assert.equal(s.runSettings?.active ?? null, null);
-    assert.equal(s.projectSettings?.runLocales ?? null, null);
-    for (const [op, id] of [["runSetting", "E1"], ["projectSetting", "E3"]]) {
-      const before = rec.refreshes;
-      await controller.handle(op, { id, on: true, locale: "de" }, ctx);
-      assert.equal(rec.runs.length, 0, op + " " + id);
-      assert.equal(rec.refreshes, before + 1, "the click still ends in a redraw");
-    }
-    // Owner ruling: one project's screen never changes the options the Projects page holds.
-    assert.ok(!controller.controls.some((c) => c.fn === "projects.set_active" || c.fn === "projects.set_locales"));
+    const before = rec.refreshes;
+    await controller.handle("runSetting", { id: "E1", on: true }, ctx);
+    assert.equal(rec.runs.length, 0);
+    assert.equal(rec.refreshes, before + 1, "the click still ends in a redraw");
+    // Owner ruling: whether a project takes part is set on the Projects page; its languages (E3) are set here.
+    assert.ok(!controller.controls.some((c) => c.fn === "projects.set_active"));
+    assert.ok(controller.controls.some((c) => c.fn === "projects.set_locales"));
+    assert.equal(controller.anchor!("projectSetting", { id: "E3" }, ctx), "settings");
+    assert.equal(controller.anchor!("projectSetting", { id: "D12" }, ctx), "regional");
   });
 
   it("a text list place chosen here is the one Translate's Update Flutter Text List reads", async () => {
@@ -235,12 +235,25 @@ describe("languages screen", () => {
   });
 
   it("background runs are a read-only line: no switch, and no link until the Projects page exists", () => {
-    const s = screen(stateFor({ background: { included: true, languages: [], projectsPage: false }, runSettings: null }));
-    assert.ok(s.root.textContent.includes("Background runs: included, every language."));
+    const s = screen(stateFor({ background: { included: true, projectsPage: false }, runSettings: null }));
+    assert.ok(s.root.textContent.includes("Background runs: this project is included."));
     assert.ok(s.root.textContent.includes("Set on the tool-wide Projects page."));
     assert.equal(s.buttons("Open Projects").length, 0);
-    const linked = screen(stateFor({ background: { included: false, languages: [], projectsPage: true }, runSettings: null }));
+    const linked = screen(stateFor({ background: { included: false, projectsPage: true }, runSettings: null }));
     linked.buttons("Open Projects")[0].click();
     assert.deepEqual(linked.posted[linked.posted.length - 1], { type: "op", tab: "languages", op: "openProjects", args: null });
+  });
+  it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {
+    const runLocales = { id: "E3", label: "Languages in background runs", about: "Which languages.", outcome: null,
+      items: [{ locale: "de", name: "German", on: true }] };
+    const ps = { title: "T", about: "A", copyHeld: false, regional: null, varieties: null, variants: null, keepKeys: null,
+      phrases: null, runLocales };
+    const s = screen(stateFor({ projectSettings: ps as unknown as LanguagesState["projectSettings"] }));
+    const box = s.root.findAll((e) => e.tagName === "input" && e.getAttribute("type") === "checkbox")[0];
+    assert.ok(box, "the E3 tick is drawn");
+    box.checked = false;
+    box.dispatch("change");
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "projectSetting",
+      args: { id: "E3", locale: "de", on: false } });
   });
 });

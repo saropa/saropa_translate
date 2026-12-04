@@ -33,8 +33,7 @@
   "languages.regional.title": "Regional English and varieties",
   "languages.run.title": "How this project is translated",
   "languages.background.off": "Background runs: this project is not included.",
-  "languages.background.all": "Background runs: included, every language.",
-  "languages.background.some": "Background runs: included, {languages}.",
+  "languages.background.on": "Background runs: this project is included.",
   "languages.background.change": "Open Projects",
   "languages.background.where": "Set on the tool-wide Projects page."
 }

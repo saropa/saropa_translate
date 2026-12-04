@@ -9,8 +9,9 @@
  *   4. Translation files: a fold, open only when no file was found. Choose File, the found candidates, the
  *      files left out of the settings, and (Flutter) the text list's folder and English file with Change.
  *   5. Regional English and varieties: a fold, closed.
- *   6. How this project is translated: a fold, closed, no status marker. Background runs are read-only
- *      here (owner ruling: they are set on the tool-wide Projects page).
+ *   6. How this project is translated: a fold, closed, no status marker. Its languages in background runs
+ *      are editable; whether the project is in background runs at all is read-only here (owner ruling: set
+ *      on the tool-wide Projects page).
  *
  * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
  * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
@@ -33,8 +34,9 @@
   const el = kit.el;
   const tp = kit.tp;
 
-  // The regional choices (Overview's rows) drawn in the Regional English part; E3 is read-only on this page.
+  // The regional choices (Overview's rows) drawn in the Regional English part; runLocales (E3) goes in the run part.
   const REGIONAL_ROWS = ["regional", "varieties", "variants", "keepKeys", "phrases"];
+  const RUN_ROWS = ["runLocales"];
 
   let holder = null;
   let body = null;
@@ -219,8 +221,7 @@
   function backgroundLine(state, ctx) {
     const b = state.background;
     if (!b) { return null; }
-    const words = !b.included ? t("languages.background.off")
-      : b.languages.length ? t("languages.background.some", { languages: b.languages.join(", ") }) : t("languages.background.all");
+    const words = b.included ? t("languages.background.on") : t("languages.background.off");
     return el("p", { class: "set-row lang-background" }, [el("span", { text: words }),
       b.projectsPage ? kit.button({ label: t("languages.background.change"), busyOnClick: false, onClick: function () { ctx.op("openProjects"); } })
         : el("span", { class: "kit-muted", text: t("languages.background.where") })]);
@@ -229,12 +230,17 @@
   /** How this project is translated: Translate's choices with this page's ctx; no status marker (4.3a). */
   function runPart(state, ctx) {
     const s = state.runSettings;
-    if (!s && !state.background) { return null; }
+    const ps = state.projectSettings;
+    const locales = ps && ps.runLocales ? ps : null;
+    if (!s && !state.background && !locales) { return null; }
     // Translate's builders read state.settings and state.confirm; this page names them runSettings.
     const choices = s ? root.SaropaTranslateParts.makeChoices(runCtx(ctx), { settings: s, confirm: state.confirm }) : null;
     const fold = kit.fold({ id: "languages.run", title: t("languages.run.title"), class: "kit-card lang-fold",
-      children: (choices ? choices.content(s) : []).concat([backgroundLine(state, ctx), kit.runSlot("settings")]) });
-    const rows = s ? [s.tone, s.cloud, s.reuse, s.reuseLocales].filter(Boolean) : [];
+      children: (choices ? choices.content(s) : []).concat([backgroundLine(state, ctx)],
+        // Languages in background runs (E3): Overview's ticks, sent as Overview's op (this project's own setup).
+        // Only the row itself (the last part): the group text and held-copy note belong to the regional part.
+        locales ? parts().projectSettingsContent(locales, ctx, state, RUN_ROWS).slice(-1) : [], [kit.runSlot("settings")]) });
+    const rows = (s ? [s.tone, s.cloud, s.reuse, s.reuseLocales] : []).concat(locales ? [locales.runLocales] : []).filter(Boolean);
     // An inline question or a click's outcome must not sit in a closed part.
     if ((choices && choices.asks()) || rows.some(function (r) { return r.outcome; })) { fold.reveal(); }
     return fold.node;
