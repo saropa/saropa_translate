@@ -64,6 +64,13 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 
 ### Fixed
 
+- Setup > Engine: Open Review opens Review; service keys that could not be read are read again by Check Again; with no folder open Open Folder is the next step; a blocked setup step's own fix is the blue button; an optional upgrade no longer replaces Choose Languages; Download names the model and its size; empty key, copy and folder buttons say what happened.
+- Translate: Change in Projects opens Setup > Projects; a read-only project or turned-off translation is no longer a warning; the button counts the ticked preview texts; a paused run keeps Resume as the next step; after a clean run See Changes in {n} Files is the next step; approval lines name a button that is on the screen.
+- Check > Overview: the headline always offers its next step; a clean project's step opens Finish; read-only rows are neutral and say to edit by hand; rows with only doubtful texts offer Show Doubtful Texts; a failed check has Check Again; while a question is open only its answer is blue.
+- Check > Problems: a suggestion is read before it can be accepted; Unused shows Remove Unused Texts; Clear Filters also shows hidden known problems; held or in-code texts get their own headline and step; rows show plain words instead of tool codes; a failed check offers Try Again and blocks writes from old rows; imports list the refused rows with Edit.
+- Check > Issues: with every issue fixed or ignored the list says so with Show All Issues; a failed change offers Open Log; Undo refused for approval shows Allow Changes beside it; languages are added from Setup > Languages; a typed note is kept until it is saved.
+- Check > Reports: the blocker list sits open under a counted headline; the README's new table can be read before Update; old failed runs no longer turn the past reports red; only-English opens Setup > Languages; report languages show by name.
+- Setup > Projects: with the background helper not running the page says idle runs cannot start, with Open Settings, instead of every project waiting; a saved switch no longer flips back; this window's project offers Open Languages; missing Python or tool files show Open Engine instead of an endless placeholder.
 - A step set to run after translation is no longer skipped when it was turned on from a console or another window: the tool is asked every time, and with no step on nothing is shown, logged or announced.
 - Steps set to run after translation now also follow writes from Check > Problems and Check > Overview; they start once, after the whole click has written (as does the automatic commit), not after a run that changed no translation file, and wait instead of failing while another run is under way on Setup.
 - Check every project no longer says every project was checked, or writes a report from an older check, when every project has Background runs off or none is registered: it says nothing was checked, beside the button, with Open Projects or Open Settings.
@@ -206,6 +213,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 
 ### Internal
 
+- `docs/analysis/ui_new_user_walk.md`: new-user walk of Engine, Translate, Overview, Problems, Issues, Reports and Projects, with every warning and its fix; the banned-word guard also catches "scanned" and "scanning".
 - `docs/UI_STYLE_GUIDE.md` rewritten short: the score sheet and three-theme screenshot matrix are gone; one type, spacing and control-size scale lives in `tokens.css`, and new guard tests check flat cards, no status edges, text row actions and scale-only font sizes.
 - `coverage_report --readme --project` keeps a whole-file backup before it writes (no backup, no write: `coverage.refused.no_backup`), names `backup_run` (coverage-readme.v1) and takes `--backup-root`.
 - `variants --json` on a real run prints `variants-run.v1` (text lines on stderr) naming `backup_run`; files it creates are recorded in that run's backup, and `restore --run --apply` removes a created file that holds no value afterwards (`created`, `removed_files`, `kept_files` in restore.v1).
