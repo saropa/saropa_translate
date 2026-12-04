@@ -1918,7 +1918,9 @@
     const undo = view.token ? button({ label: view.busy ? t("kit.undo.undoing") : t("kit.undo.button"), kind: "secondary",
       disabled: Boolean(view.busy), onClick: function (event) { tokenClick(event, view.token, ctx.confirm); } }) : null;
     // A failed Undo keeps its log one click away; its sentence already says what to do.
-    const log = view.logRef ? button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+    // Fix (style guide 5.2): Open Log was drawn as a link, a look kept for inline show/hide toggles only; it is
+    // the gray button with the file icon, as on every other run line.
+    const log = view.logRef ? button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(view.logRef); } }) : null;
     return el("div", { class: "kit-undo", role: "status" }, [
       el("p", { class: "kit-undo-text" }, [mark, el("span", { text: view.text })]),
