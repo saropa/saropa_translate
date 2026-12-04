@@ -64,6 +64,8 @@ export const CONTROLS: ControlSpec[] = [
   // A known, accepted problem: kept on the list under Ignored, no longer counted; reversible.
   { fn: "issues.ignore", label: "Ignore", gate: "write" },
   { fn: "issues.unignore", label: "Stop Ignoring", gate: "write" },
+  // Undo on the line of Mark Fixed or Ignore (the tool's history; refused once a newer status change exists).
+  { fn: "issues.undo", label: "Undo", gate: "write" },
   // The tool's own fix of a settings issue: preview, then the confirm click writes with a backup.
   { fn: "issues.fix", label: "Change Project File", gate: "write" },
   // Every tool fix of the open issues as one previewed and confirmed change.

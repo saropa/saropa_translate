@@ -1419,6 +1419,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  // Undo on the line of a per-language choice (refused once the language holds another choice).
+  { fn: "models.locale_undo", label: "Undo", gate: "write" },
   { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
   { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
   { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
