@@ -1,4 +1,6 @@
 {
+  "write.accept.interrupted": "Accepting stopped part-way after {written} translations were written: {error}. The preview is kept; fix the cause, then accept it again.",
+  "write.preview.not_saved": "The preview answers could not be kept, so there is nothing to accept: {error}. Nothing was written to the project. Check that the tool's data folder can be written, then preview again.",
   "write.import.help": "Import a file of corrections (an overrides list, such as a filled Problems export); --dry-run writes nothing",
   "write.import.opt.file": "override file (JSON with an overrides list; other fields are ignored)",
   "write.import.opt.origin": "who wrote the answers: person (kept as your own text and protected) or ai (kept as machine text, never protected)",

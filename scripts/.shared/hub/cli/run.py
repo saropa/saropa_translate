@@ -326,12 +326,18 @@ def run_preview(args, root: Path, plan: runner.RunPlan, settings: engine_setting
     preview_id = new_preview_id()
     document = preview.document(plan.project.name, preview_id, kept, "stopped" if code != EXIT_OK else None)
     ok = document["counts"]["ok"]
-    if ok:
-        preview.save(root, document)
-    else:
-        # Nothing to accept: an older preview must not stay acceptable behind a newer empty one.
-        preview.discard(root, plan.project.name)
-        document["preview"] = None
+    try:
+        if ok:
+            preview.save(root, document)
+        else:
+            # Nothing to accept: an older preview must not stay acceptable behind a newer empty one.
+            preview.discard(root, plan.project.name)
+            document["preview"] = None
+    except OSError as exc:
+        # Fix: a data folder that cannot be written ended the preview in a traceback after the model had run.
+        # Nothing was written to the project; the person sees why the answers could not be kept.
+        _common.err(t("write.preview.not_saved", error=str(exc)))
+        return EXIT_USAGE
     summary = t("engine.run.preview.done", ok=ok, held=document["counts"]["held"])
     if args.json:
         _common.print_json({**document, "summary": summary})
@@ -374,8 +380,18 @@ def accept_preview(args, root: Path) -> int:
     run_id = new_run_id()
     try:
         result = preview.accept(project, data, run_id)
-    except BackupError as exc:
-        _common.err(t("engine.run.backup_error", error=str(exc)))
+    except preview.AcceptInterrupted as exc:
+        # Fix: only a BackupError was caught, and only before any write was assumed. A failure part-way
+        # (no backup, a locked or full disk) now says what failed and, when texts were already written,
+        # names the run that undoes them. The preview is kept, so it can be accepted again.
+        # "No backup, nothing written" is true only when nothing was written yet; otherwise say it stopped part-way.
+        if isinstance(exc.cause, BackupError) and not exc.result.written:
+            _common.err(t("engine.run.backup_error", error=str(exc)))
+        else:
+            _common.err(t("write.accept.interrupted", written=len(exc.result.written), error=str(exc)))
+        # Texts already written have their backup under this run: Undo takes them back.
+        if exc.result.written and not exc.result.restored:
+            _common.err(t("engine.run.preview.undo_hint", project=project.name, run=run_id))
         return EXIT_USAGE
     # Accepted once: the same answers are never written a second time over whatever comes next.
     preview.discard(root, project.name)
