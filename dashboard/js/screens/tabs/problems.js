@@ -284,6 +284,9 @@
       parts.list = kit.groupedList({ label: t("problems.list.label"), selectable: true, groups: [], empty: parts.empty,
         // The maybe-used group is information with nothing to fix on this screen, so it starts closed.
         collapsed: [LABEL_GROUP, "unused:" + MAYBE_USED, "lang:" + MAYBE_USED], foldId: "problems",
+        // Plan 5.3 (item 11): every group starts closed as a summary row with its count, spread and one gray action;
+        // the reader's open or closed choice per group is remembered (foldId). Nothing opens by itself on a warning.
+        closed: true,
         onSelect: function (ids) {
           selection = ids;
           drawActions();
@@ -1151,7 +1154,7 @@
           const worst = SEVERITIES.find(function (s) { return mine.some(function (r) { return r.severity === s; }); });
           // A language whose worst is broken gets no red group marker: the top block carries that one fact.
           return { id: "lang:" + locale, title: languageName(locale), tone: worst && worst !== "broken" ? SEVERITY_TONES[worst] : null, count: mine.length,
-            rows: mine.map(toRow) };
+            countLabel: countUnit(textCount(mine)), fix: groupFix(mine), rows: mine.map(toRow) };
         });
         // Fix: uncertain texts were listed and counted with the unused ones; they are their own group now.
         const unused = rows.filter(function (r) { return r.severity === "unused" && r.kind !== MAYBE_USED; });
@@ -1164,20 +1167,57 @@
         const labels = rows.filter(function (r) { return r.kind === "short_label"; });
         const whole = (state.groups || []).find(function (g) { return g.id === LABEL_GROUP; });
         if (whole) { groups.push(labelGroup(whole, labels, toRow)); }
-        return firstOpen(groups.filter(function (g) { return g.rows.length; }));
+        return groups.filter(function (g) { return g.rows.length; });
       }
       // The Missing kind has its own view, grouped by language, so it is no group of this list.
-      return firstOpen((state.groups || []).filter(function (g) { return g.severity !== "missing"; }).map(function (g) {
+      return (state.groups || []).filter(function (g) { return g.severity !== "missing"; }).map(function (g) {
         const mine = rows.filter(function (r) { return r.group === g.id; });
         if (g.id === LABEL_GROUP) { return labelGroup(g, mine, toRow); }
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
         const exact = !filtered() && (view.showKnown || !state.known);
         const count = exact ? g.count : mine.length;
         // Broken groups get no red edge or title marker (plan 4.7b): the block above is the one marker.
-        return { id: g.id, title: t("problems.kind." + g.kind), detail: t(groupMeaning(g.kind)),
+        return { id: g.id, title: t("problems.kind." + g.kind), detail: groupDetail(g, mine),
           tone: g.kind === MAYBE_USED || g.severity === "broken" ? null : SEVERITY_TONES[g.severity],
-          count: count, rows: mine.map(toRow) };
-      }).filter(function (g) { return g.rows.length; }));
+          count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count), fix: groupFix(mine), rows: mine.map(toRow) };
+      }).filter(function (g) { return g.rows.length; });
+    }
+
+    /** The unit of a group's count, as its tooltip (plan 4.7b: a bare number does not say what it counts). */
+    function countUnit(count) {
+      return tp("problems.group.count", count, { count: kit.number(count) });
+    }
+
+    /**
+     * A kind group's detail on its closed summary row (plan 4.7b): how many texts in how many languages, then what to
+     * do. The spread is left out of the maybe-used and unused groups, whose rows are patterns or English texts.
+     */
+    function groupDetail(g, mine) {
+      const meaning = t(groupMeaning(g.kind));
+      if (g.kind === MAYBE_USED || g.severity === "unused" || !mine.length) { return meaning; }
+      const languages = {};
+      mine.forEach(function (r) { languages[r.locale] = true; });
+      const spread = tp("problems.group.spread", Object.keys(languages).length, { count: kit.number(Object.keys(languages).length) });
+      return spread + " " + meaning;
+    }
+
+    /**
+     * The one gray action on a closed group's summary row (plan 5.3), naming its number: write the group's fixes by rule,
+     * or show its suggestions to check. None in an out-of-date window (the block says why) or for a group with neither.
+     */
+    function groupFix(mine) {
+      if (writeOff()) { return null; }
+      const rule = mine.filter(byRule);
+      if (rule.length) {
+        return { label: tp("problems.group.fix", textCount(rule), { count: kit.number(textCount(rule)) }), kind: "secondary",
+          title: t("problems.button.fix_tip"), onClick: function () { ctx.op("fix", { ids: rule.map(function (r) { return r.id; }) }); } };
+      }
+      const check = mine.filter(needsCheck);
+      if (check.length) {
+        return { label: tp("problems.group.check", textCount(check), { count: kit.number(textCount(check)) }), kind: "secondary",
+          onClick: function () { view.fix = "check"; draw(); } };
+      }
+      return null;
     }
 
     /**
@@ -1187,12 +1227,6 @@
     function groupMeaning(kind) {
       if (kind === HELD && !state.translation) { return "problems.meaning.plural_held_edit"; }
       return "problems.meaning." + kind;
-    }
-
-    /** The first group (the worst) starts open and the rest closed; each header keeps count and status. */
-    function firstOpen(groups) {
-      groups.forEach(function (g, i) { g.collapsed = i > 0; });
-      return groups;
     }
 
     /** The one entry for the short labels: its count, its rows and the button for all of them. */

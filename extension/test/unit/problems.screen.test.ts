@@ -92,8 +92,9 @@ function openGroups(node: FakeElement): void {
     .forEach((el) => el.click());
 }
 
-/** One shown row by id. */
+/** One shown row by id; groups start closed (plan 5.3), so they are opened first as a reader would. */
 function row(node: FakeElement, id: string): FakeElement {
+  openGroups(node);
   const found = node.findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
   assert.ok(found, "no row " + id);
   return found;
@@ -191,6 +192,12 @@ describe("Problems screen: the list", () => {
     assert.match(text, /\d+ broken texts must be fixed/);
     assert.ok(text.includes("Placeholder changed"));
     assert.ok(text.includes("A value the app fills in, such as a name, was lost or renamed. Use Fix or Edit."));
+    // Plan 5.3 (item 11): every group starts closed, a summary row with its count, spread and one gray action.
+    assert.equal(rowIds(s.panel()).length, 0);
+    const placeholder = s.panel().findAll((el) => el.classList.contains("kit-group") && el.textContent.includes("Placeholder changed"))[0];
+    assert.ok(placeholder.textContent.includes("In 2 languages."));
+    assert.equal(buttons(placeholder, "Fix 1 by Rule").length, 1);
+    openGroups(s.panel());
     const ids = rowIds(s.panel());
     assert.equal(ids[0], "p-d68b22b2b420118f");
     // The known problem is hidden by default and its filter chip says so.
@@ -464,6 +471,7 @@ describe("Problems screen: other states", () => {
     const text = s.panel().textContent;
     assert.ok(text.includes("The check did not finish."));
     assert.ok(text.includes("Last good check"));
+    openGroups(s.panel());
     assert.ok(rowIds(s.panel()).length > 0);
     buttons(s.panel(), "Open Log")[0].click();
     assert.equal(s.posted.filter((x) => x.type === "openRef").length, 1);
