@@ -169,6 +169,35 @@ class AcceptTests(_Case):
         result = preview.accept(self.project, self.doc(kept), "run-accept-4")
         self.assertEqual((result.written, result.stale, result.refused), ([], [], []))
 
+    def test_damaged_rows_and_unknown_keywords_are_refused(self):
+        """Fix: a hand-edited preview could pass any keyword (accept_finding) or crash accept part-way."""
+        _report, kept = self.keep(["ok"], keys=["a", "c"])
+        kept[0]["extra"] = {"accept_finding": ["x", "why"]}
+        kept[1]["resource"] = ["not", "a", "path"]
+        result = preview.accept(self.project, self.doc(kept), "run-accept-5")
+        self.assertEqual([r["why"] for r in result.refused], ["damaged_preview", "damaged_preview"])
+        self.assertEqual(result.written, [])
+        self.assertNotIn("a", wp.locale_values(self.project, "de"))
+
+    def test_failure_part_way_ends_the_run_and_keeps_what_was_written(self):
+        """Fix: an OSError part-way left the run open and lost the run id that undoes the written texts."""
+        from hub.write import commit  # noqa: PLC0415
+
+        _report, kept = self.keep(["ok"], keys=["a", "c"])
+        real = preview.commit_value
+
+        def failing(project, ref, key, *args, **kwargs):
+            """The second text cannot be written (a locked file)."""
+            if key == "c":
+                raise OSError("locked")
+            return real(project, ref, key, *args, **kwargs)
+
+        with mock.patch.object(preview, "commit_value", failing):
+            with self.assertRaises(preview.AcceptInterrupted) as caught:
+                preview.accept(self.project, self.doc(kept), "run-accept-6")
+        self.assertEqual([r["key"] for r in caught.exception.result.written], ["a"])
+        self.assertEqual(commit.open_runs(), ())
+
 
 class CliTests(_Case):
     """The two flags end to end, with the approval and go-ahead gates."""
@@ -221,6 +250,20 @@ class CliTests(_Case):
         self.assertEqual(code, run_cli.EXIT_USAGE)
         self.assertIn("not approved yet", err)
         self.assertEqual(tree(self.project.root), before)
+
+    def test_accept_stopped_part_way_names_the_undo_run(self):
+        """Fix: a failure after some writes said only "no backup, nothing written"; it now names the Undo run."""
+        wp.approve(self.hub, self.project)
+        _report, kept = self.keep(["ok"], keys=["a"])
+        preview.save(self.hub, preview.document(self.project.name, "preview-test-3", kept, None))
+        partial = preview.AcceptResult("run-x", written=[kept[0]])
+        with mock.patch.object(preview, "accept", side_effect=preview.AcceptInterrupted(OSError("locked"), partial)):
+            code, _out, err = self.cli("--accept-preview", "preview-test-3")
+        self.assertEqual(code, run_cli.EXIT_USAGE)
+        self.assertIn("stopped part-way after 1", err)
+        self.assertIn("restore", err)
+        # Kept, so it can be accepted again once the cause is fixed.
+        self.assertTrue(preview.path_for(self.hub, self.project.name).is_file())
 
     def test_preview_and_accept_exclude_each_other(self):
         """One run is either a preview or an accept."""

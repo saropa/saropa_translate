@@ -42,8 +42,12 @@ preview per project is kept: a new one replaces the older one.
 
 - `stale`: answers not written because the English (`english_changed`) or the text on disk (`text_changed`) changed
   since the preview. Preview again to get answers for the new text.
-- `refused`: answers the write path refused (a protected or approved text, a blocked text, a finding).
+- `refused`: answers the write path refused (a protected or approved text, a blocked text, a finding), or `damaged_preview`
+  (a kept row whose fields or `extra` keywords are not ones a preview run makes; never written).
 - `backup_run`: the run `restore <project> --run ID --apply` undoes (restore.v1). Null when nothing was written or the
   run-end check put a value back.
 - Exit 0 when done; 1 when the run-end check put a value back (`restored`); 2 when no preview of that id is kept, the
   project is not approved, or no backup could be made (no document).
+- A failure part-way (no backup, a locked or full disk) exits 2 with no document; the run is ended first. When texts
+  were already written, stderr names the run that undoes them (`restore <project> --run ID --apply`), and the
+  preview is kept so it can be accepted again.
