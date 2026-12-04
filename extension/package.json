@@ -257,17 +257,6 @@
         "when": "saropaTranslate.getStarted",
         "steps": [
           {
-            "id": "overview",
-            "title": "%walkthrough.overview.title%",
-            "description": "%walkthrough.overview.description%",
-            "media": {
-              "markdown": "%walkthrough.overview.media%"
-            },
-            "completionEvents": [
-              "onContext:saropaTranslate.opened.overview"
-            ]
-          },
-          {
             "id": "engines",
             "title": "%walkthrough.engines.title%",
             "description": "%walkthrough.engines.description%",
@@ -276,6 +265,17 @@
             },
             "completionEvents": [
               "onContext:saropaTranslate.opened.engines"
+            ]
+          },
+          {
+            "id": "overview",
+            "title": "%walkthrough.overview.title%",
+            "description": "%walkthrough.overview.description%",
+            "media": {
+              "markdown": "%walkthrough.overview.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.overview"
             ]
           },
           {
@@ -555,6 +555,11 @@
           "group": "1_actions@4"
         },
         {
+          "command": "saropaTranslate.getStarted",
+          "when": "view == saropaTranslate.setup",
+          "group": "1_actions@5"
+        },
+        {
           "command": "saropaTranslate.refreshAudit",
           "when": "view == saropaTranslate.audit",
           "group": "1_actions@1"
@@ -603,11 +608,6 @@
           "command": "saropaTranslate.openLastLog",
           "when": "view == saropaTranslate.run",
           "group": "1_actions@7"
-        },
-        {
-          "command": "saropaTranslate.getStarted",
-          "when": "view == saropaTranslate.run",
-          "group": "1_actions@8"
         }
       ]
     },
@@ -628,14 +628,14 @@
           "icon": "$(tools)"
         },
         {
+          "id": "saropaTranslate.run",
+          "name": "%view.run%",
+          "icon": "$(globe)"
+        },
+        {
           "id": "saropaTranslate.audit",
           "name": "%view.audit%",
           "icon": "$(checklist)"
-        },
-        {
-          "id": "saropaTranslate.run",
-          "name": "%view.run%",
-          "icon": "$(play)"
         }
       ]
     },

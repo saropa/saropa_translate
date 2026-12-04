@@ -1,7 +1,11 @@
 /*
- * The activity-bar sidebar: three tree views (Setup, Audit, Run) drawn from sidebarModel.sidebarState,
- * the problem-count badge on Audit, the blue "start here" dot on Overview, and each section's gear
- * (options as checkboxes).
+ * The activity-bar sidebar: three tree views (Setup, Translate, Check) drawn from sidebarModel.sidebarState,
+ * the problem-count badge on Check, the blue "next step" dot on the first unfinished stage, and each
+ * section's gear (options as checkboxes).
+ *
+ * After a click the row's selection is cleared (reveal-then-refresh, UI plan 4.1): the screen opens first,
+ * then the tree is redrawn under new item ids, which VS Code treats as new rows with no selection. Before,
+ * the clicked row stayed highlighted beside the focused one in the next section, so two rows looked active.
  *
  * The gear opens a multi-select quick pick: VS Code title-bar menus cannot show a checkmark next to
  * an extension command, and a quick pick with checkboxes is the native control that shows every
@@ -11,7 +15,7 @@
 import * as vscode from "vscode";
 
 import { TabId } from "./screens/protocol";
-import { BADGE_VIEW, Entry, Section, SidebarState, badgeFor, sectionOptions, sections } from "./sidebarModel";
+import { BADGE_VIEW, Entry, SIDEBAR_CLICK, Section, SidebarState, badgeFor, sectionOptions, sections } from "./sidebarModel";
 import { Translate } from "./types";
 
 /** The URI scheme of the one entry that carries a decoration (the blue dot). */
@@ -21,12 +25,23 @@ const DOT_SCHEME = "saropa-translate-entry";
 class SectionTree implements vscode.TreeDataProvider<Entry | "chooseRepo"> {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
+  /**
+   * Part of every item id. Raised to clear the selection: rows under new ids are new rows to VS Code, which
+   * has no API to deselect a tree row.
+   */
+  private generation = 0;
 
   constructor(private readonly section: Section, private readonly t: Translate, private readonly repoSet: () => boolean,
     private readonly state: () => SidebarState | null) {}
 
   /** Redraw (a check ended, a run started, the folder was set or cleared). */
   refresh(): void {
+    this.changed.fire();
+  }
+
+  /** Redraw under new item ids, which drops the selection (and keeps every row's look). */
+  clearSelection(): void {
+    this.generation += 1;
     this.changed.fire();
   }
 
@@ -43,6 +58,7 @@ class SectionTree implements vscode.TreeDataProvider<Entry | "chooseRepo"> {
   getTreeItem(entry: Entry | "chooseRepo"): vscode.TreeItem {
     if (entry === "chooseRepo") {
       const item = new vscode.TreeItem(this.t("Set the translation tool location"));
+      item.id = `${this.section.id}.chooseRepo.${this.generation}`;
       item.iconPath = new vscode.ThemeIcon("warning", new vscode.ThemeColor("editorWarning.foreground"));
       item.tooltip = this.t("The Saropa Translate tool is not located yet. This is the tool's own folder, not your project.");
       item.command = { command: "saropaTranslate.chooseRepoFolder", title: this.t("Set the translation tool location") };
@@ -50,6 +66,8 @@ class SectionTree implements vscode.TreeDataProvider<Entry | "chooseRepo"> {
     }
     const state = this.state()?.entries[entry.tab];
     const item = new vscode.TreeItem(entry.label);
+    // The generation in the id is what clearSelection changes.
+    item.id = `${this.section.id}.${entry.tab}.${this.generation}`;
     // A status replaces the entry's icon with the matching colored codicon (style guide 5.4).
     item.iconPath = new vscode.ThemeIcon(state?.icon || entry.icon, state?.color ? new vscode.ThemeColor(state.color) : undefined);
     // The only extra text on an entry is a number that asks for attention.
@@ -59,7 +77,9 @@ class SectionTree implements vscode.TreeDataProvider<Entry | "chooseRepo"> {
     if (state?.dot) {
       item.resourceUri = vscode.Uri.from({ scheme: DOT_SCHEME, path: `/${entry.tab}` });
     }
-    item.command = { command: "saropaTranslate.openScreen", title: entry.label, arguments: [entry.tab] };
+    // The third argument tells openScreen the click came from here, so it clears this selection after
+    // the screen opens. The second (a row to select on the tab) is empty: a sidebar row opens the tab only.
+    item.command = { command: "saropaTranslate.openScreen", title: entry.label, arguments: [entry.tab, undefined, SIDEBAR_CLICK] };
     return item;
   }
 }
@@ -86,7 +106,7 @@ export class Sidebar {
         if (uri.scheme !== DOT_SCHEME || !this.state?.entries[uri.path.slice(1) as TabId]?.dot) {
           return undefined;
         }
-        return new vscode.FileDecoration("●", this.t("Start here."), new vscode.ThemeColor("charts.blue"));
+        return new vscode.FileDecoration("●", this.t("Next step."), new vscode.ThemeColor("charts.blue"));
       },
     });
   }
@@ -102,7 +122,17 @@ export class Sidebar {
     this.decorated.fire(undefined);
   }
 
-  /** Take a new state: the entries and the Audit badge (the only badge). */
+  /**
+   * After a sidebar click opened its screen: clear the selection of every section, so only the screen shows
+   * what is open. Every tree is redrawn, not only views whose `selection` lists a row: the selection reaches
+   * the extension as a separate event that may arrive after the click's command, so it cannot be trusted
+   * here. The window draws the selection before it runs the command, so this redraw always lands after it.
+   */
+  clearSelection(): void {
+    this.trees.forEach((tree) => tree.clearSelection());
+  }
+
+  /** Take a new state: the entries and the Check badge (the only badge). */
   update(state: SidebarState): void {
     const next = JSON.stringify(state);
     if (next === this.drawn) {

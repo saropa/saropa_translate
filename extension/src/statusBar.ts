@@ -40,7 +40,7 @@ function startsLine(t: Translate): string {
  * it can be the status menu's one-line heading.
  */
 function restartLine(t: Translate): string {
-  return t("Stop the helper where it started. Then start it on Run > Translate.");
+  return t("Stop the helper where it started. Then start it on the Translate tab.");
 }
 
 /** A wait's next-step lines, the one line that heads the status menu, and whether it is only information. */

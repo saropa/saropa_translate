@@ -77,12 +77,17 @@ sheet.
 
 ## 2. Structure rules
 
-1. **Three editor screens**: Setup (Project, Engines, Settings), Audit (Overview, Problems, Reports),
-   Run (Translate, Review, Benchmark). One editor tab per screen, reused; opening a sidebar entry
-   switches the screen's tab instead of opening a second editor tab.
-2. **The sidebar** has three sections, Setup, Audit and Run, each with icon-plus-one-word entries.
-   The only extra text on an entry is a number that asks for attention. No sentences, descriptions or
-   paths in the sidebar. Each section header has a gear (checkable options) and an overflow menu.
+1. **Three editor screens, in job order**: Setup (Engines, Settings), Translate (Translate, Review,
+   Benchmark), Check (Overview, Problems, Issues, Reports). Each screen's title is its sidebar section's
+   name word for word. One editor tab per screen, reused; opening a sidebar entry switches the screen's
+   tab instead of opening a second editor tab.
+2. **The sidebar** has three sections, Setup, Translate and Check, each with icon-plus-name entries.
+   The only extra text on an entry is a number that asks for attention, and only Translate (texts the
+   next run translates), Review (texts waiting), Problems (wrong translations) and Issues (open issues)
+   have one; the tooltip names its unit. The blue dot marks the first stage of the job that is not done.
+   After a click the row's selection clears, so only the screen shows what is open. No sentences,
+   descriptions or paths in the sidebar. Each section header has a gear (checkable options) and an
+   overflow menu; Get Started is in Setup's.
 3. **The project is the folder open in the window.** No screen asks for, lists for choosing, or lets
    the user change the project. With several folders open, the folder of the active editor wins, then
    the first folder with translation files.

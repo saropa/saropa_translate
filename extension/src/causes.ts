@@ -220,7 +220,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         { label: t("Open Folder"), command: "vscode.openFolder" });
     case "engine_not_allowed":
       return made(t("Online services are not allowed for this project."),
-        then(t("Allow them under Run > Translate, or choose a local model.")), open("translate", t("Open Translate")));
+        then(t("Allow them on the Translate tab, or choose a local model.")), open("translate", t("Open Translate")));
     case "project_not_found":
       return made(t("The project folder was not found."), then(t("Open the project folder in this window.")),
         { label: t("Open Folder"), command: "vscode.openFolder" });
@@ -282,7 +282,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(withDetail(t("Every new text was refused before writing."), t("Every new text was refused before writing: {detail}", { detail })),
         then(t("Clear the reason given.")), review());
     case "all_held":
-      return made(t("Every new text was held back by checks."), t("Review them under Run > Review."), review());
+      return made(t("Every new text was held back by checks."), t("Review them on the Review tab."), review());
     case "plural_number_held":
       // Texts the tool no longer sends (hub runner.held_reason): the same request already wrote a fixed number
       // into a plural form shown for other numbers too. Only a person, a new English or a new model changes that.

@@ -867,17 +867,33 @@ export class ScreenHost {
     this.sendFrame(section);
   }
 
-  /** One tab's count and, when its controller gives one, the count's status level. */
+  /**
+   * One tab's count and, when its controller gives them, the count's status level and how many languages
+   * it spans (the sidebar names the unit in its tooltip).
+   */
   private tabCount(id: TabId): Frame["tabs"][number] {
     const count = this.count(id);
     let level: StatusLevel | undefined;
+    let languages: number | undefined;
     try {
       level = this.controller(id).level?.(this.ctx(id, false, null)) || undefined;
     } catch {
       // A level that cannot be worked out is left to the screen's default.
       level = undefined;
     }
-    return level ? { id, count, level } : { id, count };
+    try {
+      // Zero or unknown is left out, so the tooltip never says "in 0 languages".
+      languages = this.controller(id).countLanguages?.(this.ctx(id, false, null)) || undefined;
+    } catch {
+      // Without it the tooltip still names the unit, only without the language count.
+      languages = undefined;
+    }
+    const entry: Frame["tabs"][number] = level ? { id, count, level } : { id, count };
+    // Added only when known, so the frame of every other tab stays exactly as before.
+    if (languages) {
+      entry.languages = languages;
+    }
+    return entry;
   }
 
   private count(tab: TabId): number | null {

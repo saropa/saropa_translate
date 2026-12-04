@@ -19,7 +19,7 @@ import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 
 /** Every tab controller, in TAB_IDS order. */
-export const TABS: readonly TabController[] = [engines, settings, overview, problems, issues, reports, translate, review, benchmark];
+export const TABS: readonly TabController[] = [engines, settings, translate, review, benchmark, overview, problems, issues, reports];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -37,9 +37,14 @@ export function tabLabel(tab: TabId, t: Translate): string {
   return labels[tab];
 }
 
-/** The screen titles ("Saropa Translate: Audit" is the editor tab; the header adds the project). */
+/**
+ * The screen titles ("Saropa Translate: Check" is the editor tab; the header adds the project). They are
+ * the sidebar section names word for word (owner ruling: screen titles equal sidebar names), so the
+ * sidebar takes its titles from here too. "Check" replaces "Audit", a word the style guide bans (3.3);
+ * "Translate" replaces "Run", which named no stage of the job.
+ */
 export function sectionLabel(section: SectionId, t: Translate): string {
-  const labels: Record<SectionId, string> = { setup: t("Setup"), audit: t("Audit"), run: t("Run") };
+  const labels: Record<SectionId, string> = { setup: t("Setup"), run: t("Translate"), audit: t("Check") };
   return labels[section];
 }
 

@@ -51,6 +51,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
 - A language shown as Brazilian Portuguese (or another named variety) now draws that variety's flag, even when the project's code is plain pt.
 - Sidebar spinners stop: Saropa Lints rewriting its findings file no longer starts the project check again, a change in the shared `.saropa` folder during a check marks it out of date instead of queueing another, and a check spins only its own sidebar row.
+- The sidebar Translate number is now what the next run translates (the same number as its tab), not every missing text summed over all languages.
+- A clicked sidebar row no longer stays highlighted after its screen opens, so only one row looks active.
 
 ### Updated
 
@@ -60,13 +62,14 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The Allow/Disallow Changes line no longer sits in the Overview, Translate and Review headers once changes are allowed; Allow Changes appears only where a write is blocked, now inside the Regional English and Flutter text list cards too, and Disallow stays on Setup > Settings > This project as a gray button.
 - The fix button beside a warning (Allow Changes, a failure's fix) is blue.
 - The screen header's "Open Warnings" button is now "Expand All" and opens every closed section of the tab.
+- The sidebar follows the job: Setup, then Translate (Translate, Review, Benchmark), then Check (Overview, Problems, Issues, Reports); "Run" is renamed Translate and "Audit" is renamed Check, on the sidebar and the screen titles alike.
+- Only Translate, Review, Problems and Issues show a number in the sidebar, and each tooltip names its unit ("499 texts to translate in 3 languages").
+- The blue dot in the sidebar marks the next step of the job: the engine while it is not ready, then texts to translate, texts waiting for review, the first project check, then wrong translations.
+- Get Started moved to the Setup menu, and its steps follow the job: engine, languages, translate, review.
 
 ### Internal
 
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
-
-### Internal
-
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
 
 ---

@@ -1,6 +1,6 @@
 /*
- * The optional Get Started walkthrough (plan choice C4): four steps, one action each, reachable from
- * the Run menu and never opening by itself. Only repository files are read.
+ * The optional Get Started walkthrough (plan choice C4): four steps in job order, one action each,
+ * reachable from the Setup menu (UI plan 4.1) and never opening by itself. Only repository files are read.
  */
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
@@ -30,13 +30,19 @@ describe("Get Started walkthrough", () => {
     assert.equal(STEPS.length, 4);
   });
 
-  it("the Run menu ends with it, and nothing else opens it", () => {
-    assert.equal(OVERFLOW_ACTIONS.run[OVERFLOW_ACTIONS.run.length - 1], "getStarted");
+  it("the Setup menu ends with it, no other menu has it, and nothing else opens it", () => {
+    assert.equal(OVERFLOW_ACTIONS.setup[OVERFLOW_ACTIONS.setup.length - 1], "getStarted");
+    assert.ok(!OVERFLOW_ACTIONS.run.includes("getStarted") && !OVERFLOW_ACTIONS.audit.includes("getStarted"));
     const source = read(path.join("src", "extension.ts"));
     // One call of the VS Code command, and getStarted is reached only through its registered command.
     assert.equal(source.match(/"workbench\.action\.openWalkthrough"/g)?.length, 1);
     assert.equal(source.match(/this\.getStarted\(\)/g)?.length, 1);
     assert.ok(source.includes('register("saropaTranslate.getStarted", () => this.getStarted())'));
+  });
+
+  it("the steps follow the job: engine, languages, translate, review", () => {
+    // Languages are chosen on Overview until Setup > Languages exists, so that step opens Overview.
+    assert.deepEqual(STEPS.map((s) => s.id), ["engines", "overview", "translate", "review"]);
   });
 
   it("each step has one button that opens a real tab and is ticked by opening that tab", () => {

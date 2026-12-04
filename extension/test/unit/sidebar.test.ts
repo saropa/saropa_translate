@@ -16,10 +16,11 @@ import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
 import { CheckKind, CheckResult } from "../../src/checks/types";
-import { GEAR_OPTIONS, TAB_IDS, TabId } from "../../src/screens/protocol";
+import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/protocol";
+import { sectionLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
-import { ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SidebarInput, badgeFor, clockTime, rowSelection, sectionOptions, sections,
-  sidebarState, tabOfPage } from "../../src/sidebarModel";
+import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, badgeFor, clockTime, rowSelection,
+  sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
 import { EXTENSION, t } from "./helpers";
 
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(EXTENSION, "package.json"), "utf8"));
@@ -85,11 +86,14 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("exactly Setup, Audit and Run with one-word entries; Setup has only Engines and Settings", () => {
+  it("Setup, Translate and Check in job order, with one-word entries", () => {
     const s = sections(t);
-    assert.deepEqual(s.map((x) => x.title), ["Setup", "Audit", "Run"]);
+    assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engines", "Settings"],
-      ["Overview", "Problems", "Issues", "Reports"], ["Translate", "Review", "Benchmark"]]);
+      ["Translate", "Review", "Benchmark"], ["Overview", "Problems", "Issues", "Reports"]]);
+    // Owner ruling: screen titles equal sidebar names, and the sections are the screens in their order.
+    assert.deepEqual(s.map((x) => x.id), [...SECTION_IDS]);
+    assert.deepEqual(s.map((x) => x.title), SECTION_IDS.map((id) => sectionLabel(id, t)));
     // One word and an icon each, and the entries are exactly the screen tabs, in their order.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.match(e.label, /^[A-Z][a-z]+$/);
@@ -98,7 +102,7 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)), [...TAB_IDS]);
   });
 
-  it("package.json has the container with the activity-bar icon and the three views", () => {
+  it("package.json has the container with the activity-bar icon and the three views, in job order", () => {
     const c = MANIFEST.contributes;
     assert.equal(c.viewsContainers.activitybar[0].icon, "media/saropa-translate-activitybar.svg");
     assert.ok(fs.existsSync(path.join(EXTENSION, c.viewsContainers.activitybar[0].icon)));
@@ -383,10 +387,13 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.equal(sidebarState(input({}, { folder: false }), t).entries.overview.dot, false);
   });
 
-  it("counts: Problems is broken, plus warnings when that option is on; Translate is missing", () => {
+  it("counts: Problems is broken, plus warnings when that option is on; Translate is its tab's next run", () => {
     const s = sidebarState(input({ project: totals(1620, 3, 51) }), t);
     assert.equal(s.entries.problems.count, "1,620");
-    assert.equal(s.entries.translate.count, "51");
+    // Fix (plan 2.3): the project's missing slots are not the Translate number; only the tab's own count is.
+    assert.equal(s.entries.translate.count, "");
+    const planned = sidebarState(input({ project: totals(1620, 3, 51) }, { tabs: [{ id: "translate" as TabId, count: 499 }] }), t);
+    assert.equal(planned.entries.translate.count, "499");
     assert.equal(s.badge, 1620);
     assert.equal(s.entries.overview.dot, false);
     const withWarnings = sidebarState(input({ project: totals(2, 3, 0) }, { option: (k) => k === "audit.warningsAsProblems" || !!GEAR_OPTIONS[k] }), t);
@@ -398,16 +405,20 @@ describe("what the sidebar shows (UX plan 6)", () => {
   });
 
   it("status is the matching colored codicon, with the word, the reason and the check time", () => {
-    const broken = sidebarState(input({ project: totals(2, 0, 4) }), t).entries;
+    const plan = [{ id: "translate" as TabId, count: 4, level: "attention" as const, languages: 2 }];
+    const broken = sidebarState(input({ project: totals(2, 0, 4) }, { tabs: plan }), t).entries;
     assert.deepEqual([broken.problems.level, broken.problems.icon, broken.problems.color],
       ["problem", STATUS_ICONS.problem.icon, STATUS_ICONS.problem.color]);
-    assert.equal(broken.problems.tooltip, "Problems: Problem\nTexts translated wrongly: 2\nChecked 2:03 PM");
+    // The unit line names the number and replaces the reason that said the same.
+    assert.equal(broken.problems.tooltip, "Problems: Problem\n2 texts translated wrongly\nChecked 2:03 PM");
     assert.equal(broken.translate.level, "attention");
+    // Yellow only from the tab's own level: project totals alone never turn Translate yellow.
+    assert.equal(sidebarState(input({ project: totals(2, 0, 4) }), t).entries.translate.level, null);
     const clean = sidebarState(input({ project: totals(0, 0, 0) }), t).entries;
     assert.deepEqual([clean.overview.level, clean.problems.level, clean.translate.level], ["ok", "ok", "ok"]);
     assert.equal(clean.overview.color, STATUS_ICONS.ok.color);
-    // Review fix: the "missing" wording is gone here too; untranslated texts read "not translated yet".
-    assert.match(broken.translate.tooltip, /Texts not translated yet: 4/);
+    // The dot sits on Translate here: texts to translate come before wrong translations in the job.
+    assert.equal(broken.translate.tooltip, "Translate: Needs attention\n4 texts to translate in 2 languages\nNext step.\nChecked 2:03 PM");
     assert.match(clean.translate.tooltip, /Every text is translated\./);
     const onlyMissing = sidebarState(input({ project: totals(0, 0, 4) }), t).entries;
     assert.match(onlyMissing.overview.tooltip, /Texts not translated yet: 4/);
@@ -463,9 +474,46 @@ describe("what the sidebar shows (UX plan 6)", () => {
     // What the host sends for an all-fine setup check: count 0 and no level of the tab's own.
     const fine = sidebarState(input({}, { tabs: [{ id: "settings" as TabId, count: 0 }] }), t).entries.settings;
     assert.deepEqual([fine.level, fine.color, fine.count], [null, null, ""]);
-    // With open items the tab's own level still colors the row.
+    // With open items the tab's own level still colors the row, but no number shows (plan 4.1).
     const open = sidebarState(input({}, { tabs: [{ id: "settings" as TabId, count: 2, level: "attention" as const }] }), t).entries.settings;
-    assert.deepEqual([open.level, open.count], ["attention", "2"]);
+    assert.deepEqual([open.level, open.count], ["attention", ""]);
+  });
+
+  it("only Translate, Review, Problems and Issues show a number, each with its unit in the tooltip", () => {
+    assert.deepEqual([...COUNTED_TABS].sort(), ["issues", "problems", "review", "translate"]);
+    // Every tab offers a number; only the four counted ones may show it.
+    const tabs = TAB_IDS.map((id) => ({ id, count: 1 }));
+    const s = sidebarState(input({ project: totals(1, 0, 0) }, { tabs }), t).entries;
+    assert.deepEqual(TAB_IDS.filter((id) => s[id].count), ["translate", "review", "problems", "issues"]);
+    // One of each has its own sentence ("1 texts" is wrong English), and no language count is shown unknown.
+    assert.match(s.translate.tooltip, /\n1 text to translate(\n|$)/);
+    assert.match(s.review.tooltip, /\n1 text waiting for review(\n|$)/);
+    assert.match(s.problems.tooltip, /\n1 text translated wrongly(\n|$)/);
+    assert.match(s.issues.tooltip, /\n1 open issue(\n|$)/);
+    // With the gear option on, the Problems unit says it holds doubtful texts too.
+    const both = sidebarState(input({ project: totals(2, 3, 0) }, { option: (k) => k === "audit.warningsAsProblems" || !!GEAR_OPTIONS[k] }), t);
+    assert.match(both.entries.problems.tooltip, /\n5 texts translated wrongly or that may be wrong(\n|$)/);
+  });
+
+  it("the blue dot marks the first unfinished stage: engine, translate, review, first check, problems", () => {
+    const dotted = (data: Partial<Record<CheckKind, unknown>>, over: Partial<SidebarInput> = {}) =>
+      TAB_IDS.filter((id) => sidebarState(input(data, over), t).entries[id].dot);
+    const engines = (name: string) => fixture(`engines-status.${name}.json`);
+    const tabs = (translate: number, review: number) => [{ id: "translate" as TabId, count: translate || null },
+      { id: "review" as TabId, count: review || null }];
+    // An engine that is not ready keeps Setup open, whatever the project needs.
+    assert.deepEqual(dotted({ engines: engines("not-installed"), project: totals(2, 0, 4) }, { tabs: tabs(4, 3) }), ["engines"]);
+    assert.deepEqual(dotted({ prereq: { state: "no_python" } }), ["engines"]);
+    // Ready engine: texts to translate first, then texts waiting, then wrong translations.
+    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 4) }, { tabs: tabs(4, 3) }), ["translate"]);
+    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 0) }, { tabs: tabs(0, 3) }), ["review"]);
+    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 0) }, { tabs: tabs(0, 0) }), ["problems"]);
+    // Never checked: the project check is where a new user starts; all done: no dot.
+    assert.deepEqual(dotted({ engines: engines("current") }), ["overview"]);
+    assert.deepEqual(dotted({ engines: engines("current"), project: totals(0, 0, 0) }), []);
+    // Without a folder only Setup can be unfinished.
+    assert.deepEqual(dotted({ engines: engines("current") }, { folder: false }), []);
+    assert.match(sidebarState(input(), t).entries.overview.tooltip, /Next step\./);
   });
 
   it("a missing prerequisite marks Overview and Engines", () => {
@@ -489,8 +537,18 @@ describe("links, logs and the tool record", () => {
     assert.equal(rowSelection(undefined), null);
     // The command forwards its second argument to the tab as its focus (one mechanism for hover
     // links, screen links and tab-to-tab links: ScreenHost.open(target, focus)).
-    assert.match(EXTENSION_TS, /register\("saropaTranslate\.openScreen", \(target\?: unknown, focus\?: unknown\)/);
+    assert.match(EXTENSION_TS, /register\("saropaTranslate\.openScreen", \(target\?: unknown, focus\?: unknown, from\?: unknown\)/);
     assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\)/);
+  });
+
+  it("a sidebar click clears the row's selection after the screen opens; other callers do not", () => {
+    const src = fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8");
+    // The row's command carries the marker as its third argument, and the ids carry the generation.
+    assert.ok(src.includes("arguments: [entry.tab, undefined, SIDEBAR_CLICK]"));
+    assert.match(src, /item\.id = `\$\{this\.section\.id\}\.\$\{entry\.tab\}\.\$\{this\.generation\}`/);
+    // Opened first, then cleared, and only for the marker.
+    assert.match(EXTENSION_TS, /this\.screens\.open\(id, focus\);[\s\S]{0,300}if \(from === SIDEBAR_CLICK\) \{\s*this\.sidebar\.clearSelection\(\);/);
+    assert.equal(SIDEBAR_CLICK, "sidebar");
   });
 
   it("the newest log is chosen by the date and time in its name", () => {

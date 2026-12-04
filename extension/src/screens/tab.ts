@@ -288,6 +288,11 @@ export interface TabController {
   count(ctx: TabContext): number | null;
   /** The status of that number (green, yellow or red); without it a number shows as attention. */
   level?(ctx: TabContext): StatusLevel | null;
+  /**
+   * How many languages that number spans, for the sidebar tooltip "{n} texts to translate in {k}
+   * languages" (UI plan 4.1). Only Translate gives one; null when not known.
+   */
+  countLanguages?(ctx: TabContext): number | null;
   /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /**

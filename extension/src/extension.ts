@@ -44,7 +44,7 @@ import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, 
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
-  openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage } from "./sidebarModel";
+  openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -136,7 +136,7 @@ class Extension {
   private barHeading = "";
   /** Starts and stops the background helper (Translate tab, daemon.serve). */
   private readonly helperService: HelperService;
-  /** The three screens (Setup, Audit, Run). */
+  /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
   private readonly panels = new Map<SectionId, { readonly visible: boolean }>();
@@ -482,11 +482,12 @@ class Extension {
   }
 
   /**
-   * The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen.
+   * The openScreen command: a tab id or a screen id; from the palette (no id) Check > Overview.
    * The second argument is a focus for the tab (the hover's {problemId, key, locale} for Problems);
-   * it used to be dropped, so the hover's problem link only opened the tab.
+   * it used to be dropped, so the hover's problem link only opened the tab. The third is SIDEBAR_CLICK
+   * when a sidebar row was clicked.
    */
-  private openScreen(target: unknown, focus?: unknown): void {
+  private openScreen(target: unknown, focus?: unknown, from?: unknown): void {
     const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
     // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
     // load error. A click deserves the notice even after the start-up one.
@@ -496,6 +497,11 @@ class Extension {
       return;
     }
     this.screens.open(id, focus);
+    // A sidebar click: the screen is open, so the clicked row's highlight is cleared (plan 4.1), leaving
+    // one place that shows what is open. Any other caller leaves the sidebar as it is.
+    if (from === SIDEBAR_CLICK) {
+      this.sidebar.clearSelection();
+    }
     // Ticks the matching Get Started step. Only a tab counts: a section id names no single step.
     if (isTabId(id)) {
       void vscode.commands.executeCommand("setContext", openedContext(id), true);
@@ -503,7 +509,7 @@ class Extension {
   }
 
   /**
-   * The Run menu's Get Started item: the only way the walkthrough opens. The key is set first,
+   * The Setup menu's Get Started item: the only way the walkthrough opens. The key is set first,
    * because the walkthrough does not exist for VS Code while its `when` clause is false.
    */
   private async getStarted(): Promise<void> {
@@ -1231,7 +1237,7 @@ class Extension {
     register("saropaTranslate.openLastLog", () => this.openLastLog());
     register("saropaTranslate.getStarted", () => this.getStarted());
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
-    register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown) => this.openScreen(target, focus));
+    register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) => this.openScreen(target, focus, from));
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));
     // Pause and Resume reach the same run as Stop: the command palette and the Run menu, not only the run bar.
     register("saropaTranslate.pauseRun", (section?: unknown) => this.pauseRuns(section));
