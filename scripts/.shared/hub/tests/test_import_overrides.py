@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -244,6 +245,41 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.cli()[0], cli.EXIT_OK)
         self.assertEqual(wp.locale_values(self.project, "de")["e"], "Drucken")
 
+    def test_text_changed_between_plan_and_write_is_drift(self):
+        """Fix: a text edited after the plan was overwritten; the write now pins the text the plan saw."""
+        self.write([entry("de", "a", "Offnen {0}", "{0} öffnen")])
+        items = overrides.plan(self.project, overrides.load(self.file))
+        self.assertEqual([i.status for i in items], ["apply"])
+        # Someone edits the text before the write (the screen's preview was shown meanwhile).
+        path = self.project.root / wp.ref("de").path
+        path.write_text(path.read_text(encoding="utf-8").replace("Offnen {0}", "Auf {0}"), encoding="utf-8")
+        done, _restored = overrides.apply(self.project, items, "import-test-drift")
+        self.assertEqual([i.status for i in done], ["drift"])
+        self.assertEqual(wp.locale_values(self.project, "de")["a"], "Auf {0}")
+
+    def test_nothing_written_offers_no_undo(self):
+        """Fix: a run that changed no file named a run id whose Undo could only fail (no backup)."""
+        self.write([entry("de", "b", "Speichern", "Speichern")])
+        code, data = self.report()
+        self.assertEqual((code, data["counts"]), (cli.EXIT_OK, {"record": 1}))
+        self.assertNotIn("run_id", data)
+
+    def test_oversized_or_deeply_nested_file_is_a_file_error(self):
+        """Fix: an outside file past the size cap, or nested too deep for the parser, is refused cleanly."""
+        with mock.patch.object(overrides, "MAX_FILE_BYTES", 10):
+            with self.assertRaises(overrides.OverrideFileError):
+                overrides.load(self.file)
+        self.file.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        with self.assertRaises(overrides.OverrideFileError):
+            overrides.load(self.file)
+        self.assertEqual(self.cli()[0], cli.EXIT_USAGE)
+
+    def test_bom_file_is_read(self):
+        """A file saved with a UTF-8 BOM (Notepad, Excel) imports like one without."""
+        self.file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"overrides": [entry("de", "e", None, "Drucken")]}).encode())
+        self.assertEqual(self.cli()[0], cli.EXIT_OK)
+        self.assertEqual(wp.locale_values(self.project, "de")["e"], "Drucken")
+
     def test_malformed_file_is_a_usage_error(self):
         """A missing field stops before anything is written."""
         self.write([{"locale": "de", "key": "a"}])
@@ -347,6 +383,13 @@ class AiAnswerTests(unittest.TestCase):
                           dict(entry("de", "c", "Zu", "Schließen"), resource=wp.ref("de").path)])
         items = overrides.plan(self.project, overrides.load(self.file), overrides.ORIGIN_AI)
         self.assertEqual([(i.status, i.decision.value) for i in items], [("apply", "Schließen")])
+
+    def test_resource_in_another_case_names_the_file_on_windows(self):
+        """Fix: on Windows a path spelled in another case is the same file and is matched."""
+        self.export_file([dict(entry("de", "a", "Offnen {0}", "{0} öffnen"), resource=wp.ref("de").path.upper())])
+        items = overrides.plan(self.project, overrides.load(self.file), overrides.ORIGIN_AI)
+        expected = "apply" if os.name == "nt" else "unknown_resource"
+        self.assertEqual([i.status for i in items], [expected])
 
     def test_bad_resource_or_origin_is_refused(self):
         """A non-text resource stops the file; an unknown origin is never taken as the owner."""

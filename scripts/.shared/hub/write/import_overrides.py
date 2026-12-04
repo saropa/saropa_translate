@@ -41,6 +41,7 @@ A row's locale matches a configured locale or file tag in any case and with
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -70,6 +71,9 @@ ORIGIN_PERSON, ORIGIN_AI = "person", "ai"
 ORIGINS = (ORIGIN_PERSON, ORIGIN_AI)
 # Engine name on the provenance of AI answers, so their records are told apart from MCP agent writes.
 AI_ENGINE = "ai_answers"
+# Largest override file read. The file comes from outside (an AI, a hand edit, a download): a file far larger
+# than any real list of answers is refused before it is read into memory.
+MAX_FILE_BYTES = 50 * 1024 * 1024
 
 
 class OverrideFileError(ValueError):
@@ -117,13 +121,26 @@ class Item:
     status: str
     ref: adapter_base.ResourceRef | None = None
     detail: str = ""
+    # The text the file held when planned (None: no value). An APPLY write goes ahead only while the file
+    # still holds it, so a change made between the plan and the write is never overwritten.
+    current: str | None = None
 
 
 def load(path: Path) -> list[Decision]:
     """Read and check the whole file; rows for one string are folded into one decision."""
     try:
+        # Fix: the file was read whole whatever its size; an outside file far past any real answer list
+        # is refused before it is loaded.
+        size = Path(path).stat().st_size
+        if size > MAX_FILE_BYTES:
+            raise OverrideFileError(f"{Path(path).name} is {size} bytes; the limit is {MAX_FILE_BYTES}")
+        # utf-8-sig: a file saved by Notepad or Excel starts with a BOM, which is not part of the JSON.
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
+        # Fix: RecursionError (JSON nested thousands deep) escaped as a crash instead of a file error.
+        # OverrideFileError is a ValueError, so the size refusal above passes through unchanged.
+        if isinstance(exc, OverrideFileError):
+            raise
         raise OverrideFileError(f"cannot read {Path(path).name}: {exc}") from exc
     rows = data.get("overrides") if isinstance(data, dict) else None
     if not isinstance(rows, list):
@@ -210,7 +227,10 @@ def _names_file(decision: Decision, res, ref) -> bool:
     # No resource: the answer is for every file holding the key (R-P6 instructions say so).
     if decision.resource is None:
         return True
-    return decision.resource in (ref.path, res.name)
+    # Fix: on Windows "Lib/L10n/app_de.arb" names the same file as "lib/l10n/app_de.arb", yet an answer that
+    # spelled the path in another case was reported as naming no file. normcase folds case only on Windows,
+    # where the file system does; elsewhere paths stay case-sensitive.
+    return os.path.normcase(decision.resource) == os.path.normcase(ref.path) or decision.resource == res.name
 
 
 def plan(project: commit.ProjectRef, decisions: list[Decision], origin: str = ORIGIN_PERSON) -> list[Item]:
@@ -317,7 +337,8 @@ def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
         commit._check_value(project, res, sid, entry, decision.value, protected, known_bad, None)
     except commit.RefusedWrite as exc:
         return Item(decision, REFUSED, ref, str(exc))
-    return Item(decision, RECORD if current == decision.value else APPLY, ref)
+    # The text seen now goes with the item, so apply can refuse a write over a change made since this plan.
+    return Item(decision, RECORD if current == decision.value else APPLY, ref, current=current)
 
 
 def manual_provenance() -> prov.Provenance:
@@ -376,10 +397,16 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
     who = who or manual_provenance()
     if item.status == APPLY:
         try:
+            # Fix: the write did not pin the text the plan saw, so a text edited between the plan (or the
+            # screen's dry-run preview) and the write was silently replaced. check_previous refuses it.
             commit.commit_value(project, item.ref, d.key, d.locale, d.value, who,
-                                run_id=run_id, reason=d.reason)
+                                run_id=run_id, reason=d.reason,
+                                expect_previous=item.current, check_previous=True)
         except commit.RefusedWrite as exc:
-            # The file changed between planning and writing, or cannot be rendered.
+            # A text changed since the plan is drift (someone changed it), the same status the plan gives.
+            if commit.CHANGED_SINCE_PLAN in exc.reasons:
+                return replace(item, status=DRIFT, detail=str(exc))
+            # Otherwise the value cannot be written or rendered.
             return replace(item, status=REFUSED, detail=str(exc))
     elif item.status == RECORD:
         # Fix: this branch writes the project's provenance and protected.jsonl without commit_value,

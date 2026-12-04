@@ -139,8 +139,10 @@ def run(args) -> int:
         report = {"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
                   "origin": args.origin, "counts": counts, "problems": problems,
                   "changes": _changes(items, current), "restored": restored}
-        # Only a real run has a backup to restore from (restore --run, the screen's Undo).
-        if run_id is not None:
+        # Only a real run that wrote a text has a backup to restore from (restore --run, the screen's Undo).
+        # Fix: a run that only recorded or wrote nothing named its run id too, and Undo on it failed with
+        # "no backup of run"; with no file changed there is nothing to put back, so no run id is offered.
+        if run_id is not None and any(i.status == overrides.APPLY for i in items):
             report["run_id"] = run_id
         # Only an interrupted run has these two.
         if interrupted is not None:
