@@ -104,9 +104,6 @@ const controls: ControlSpec[] = [
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
   { fn: "projects.list", label: "Checked Projects", gate: "dev" },
-  // Same wording as Review's approval button, so the user meets one name for one action.
-  { fn: "projects.approve", label: "Allow Changes", gate: "dev" },
-  { fn: "projects.revoke", label: "Stop Allowing Changes", gate: "dev" },
   // Allow Changes for the open project, in the "This project" section, for everyone: only as the fix of the
   // assistant picks it blocks. Taking it back is the switch on Setup > Languages (UI plan 4.3, item 6b).
   { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
@@ -142,12 +139,6 @@ interface Memory {
   speed?: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
   notice?: string | null;
-  /**
-   * The last refused Allow/Stop Allowing click, kept with its project so the line renders inside that
-   * project's own row, right beside the button (UI guide 7.11), not in the notice at the top. Replaced
-   * by the next attempt on any row; the log link is only for the same line.
-   */
-  approvalRefusal?: { name: string; line: string; ref: string | null } | null;
   /**
    * The open project's own Allow Changes / Stop Allowing Changes (the "This project" section). `refusal`:
    * the tool's reason for the last refused click, drawn under that button. `note`: a click that changed
@@ -209,7 +200,7 @@ interface FixLine {
 /** What a confirm click does. */
 // `open`: the click came from the "This project" section (the open project's own button, for everyone);
 // without it the click came from the developer list of every project.
-type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string; open?: true } | { op: "package" } | { op: "screens" } | { op: "release" }
+type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve"; name: string; open: true } | { op: "package" } | { op: "screens" } | { op: "release" }
   | { op: "speed"; folders: string[] }
   // A confirm-marked toggle (a change that widens what the tool may do): saved only from its confirm click.
   | { op: "toggle"; id: string; value: unknown }
@@ -1308,7 +1299,7 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
     });
 }
 
-/** The one-click key of the open project's own approval button ("approval"; the developer list uses "approval:<name>"). */
+/** The one-click key of the open project's own approval button ("approval"). */
 const OPEN_APPROVAL_KEY = approvalKey();
 /** The section id of the "Background and idle runs" card (UI plan 4.3 section 2); the screen uses the same id. */
 export const BACKGROUND_SECTION = "background";
@@ -1887,8 +1878,6 @@ function developer(ctx: TabContext) {
   }
   const pc = shown(ctx.check<PcData>("pc"));
   const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
-  // Read for each row's own refusal line.
-  const memory = memoryOf(ctx);
   return {
     helper: pc?.helper ? { running: pc.helper.running, state: pc.helper.status?.daemon?.state || null,
       jobs: (pc.helper.status?.jobs || []).length,
@@ -1896,33 +1885,11 @@ function developer(ctx: TabContext) {
       // failure reason inline (the stopped warning must always come with its fix).
       busy: Boolean(ctx.memory.helperBusy), notice: (ctx.memory.helperNotice as string | undefined) || "" } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
-    // Each row's button is one click (owner ruling): it carries a one-click token for the other state.
-    // Without a token (a host that issues none) the screen falls back to the row's op, which only
-    // shows the notice that nothing changed. `busy`: the row's click is being acted on, so it waits.
-    projects: projects ? projects.map((p) => {
-      const data: Pending = { op: p.migration_approved ? "revoke" : "approve", name: p.name };
-      // A protected project gets no button and no token: the tool would refuse Allow Changes every time.
-      const isProtected = p.protected === true;
-      const key = approvalKey(p.name);
-      // The row's own refusal (e.g. a protected project): rendered under that row's button, never at the top.
-      const refusal = memory.approvalRefusal && memory.approvalRefusal.name === p.name ? memory.approvalRefusal : null;
-      return { name: p.name, path: p.path, approved: p.migration_approved, protected: isProtected,
-        refusal: refusal ? { line: refusal.line, logRef: refusal.ref } : null,
-        token: !isProtected && ctx.oneClick ? ctx.oneClick(key, data) : null, busy: Boolean(oneClickExtras(ctx, key).busy) };
-    }) : null,
+    // Read only (UI plan 4.3b P9): this window never approves or revokes another project; each project's
+    // own Languages page does that, reached by opening the project from Setup > Projects.
+    projects: projects ? projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved,
+      protected: p.protected === true })) : null,
   };
-}
-
-/**
- * The notice for a developer-list approval click that arrived with an outdated token (OneClickStore),
- * naming what that row's button says now; null when there was none. The click is never without a
- * visible outcome.
- */
-function staleApprovalLine(ctx: TabContext): string | null {
-  const projects = ctx.dev ? shown(ctx.check<SettingsData>("settings"))?.projects ?? [] : [];
-  const row = projects.find((p) => Boolean(oneClickExtras(ctx, approvalKey(p.name)).stale));
-  // The row's button allows, or stops allowing, by its current approval (settings.dev.* labels).
-  return row ? approvalStaleLine(ctx, approvalLabel(ctx, row.migration_approved, true)) : null;
 }
 
 /** The card shown when nothing on this tab can work (no Python, or the tool's files are missing). */
@@ -1952,8 +1919,7 @@ function state(ctx: TabContext) {
   const setup = pcData?.setup ?? null;
   return {
     status: "ready",
-    // A developer-list approval click with an outdated token changed nothing; the notice says so.
-    notice: staleApprovalLine(ctx) || memory.notice || null,
+    notice: memory.notice || null,
     confirmAt: memory.confirmAt || null,
     confirmItem: memory.confirmItem || null,
     fixing: memory.fixing || null,
@@ -2577,17 +2543,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (at >= 0) {
       memory.folderResults!.splice(at, 1);
     }
-  } else if ((op === "approve" || op === "revoke") && a.open === true) {
+  } else if (op === "approve" && a.open === true) {
     // The open project's own button sent an op instead of its token (a host that issues none): an op is
     // not a click, so nothing changes, and the line beside the button says so rather than looking dead.
     memory.openApproval = { ...(memory.openApproval || {}), note: approvalStaleLine(ctx) };
-  } else if (op === "approve" || op === "revoke") {
-    // An op is not a click (ctx.clicked is false), so it never changes an approval: only the row
-    // button's one-click token does. The screen sends the op only without a token, so the notice says
-    // nothing changed rather than the click looking dead. Only developers have the list at all.
-    if (ctx.dev) {
-      memory.notice = approvalStaleLine(ctx);
-    }
   } else if (op === "idleRetry") {
     // The fix button of a blocked idle-runs card: start the helper again when it is down and ask it for
     // jobs again. The card shows the busy state and then the new answer, so the click is never silent.
@@ -2707,8 +2666,9 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
         return;
       }
     }
-  } else if ((pending.op === "approve" || pending.op === "revoke") && pending.open === true) {
-    await openApprovalClick(ctx, pending.name, pending.op === "approve");
+  } else if (pending.op === "approve") {
+    // Only the open project's own Allow Changes exists here (UI plan 4.3b P9).
+    await openApprovalClick(ctx, pending.name, true);
     return;
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
@@ -2716,20 +2676,6 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   } else if (ctx.dev && pending.op === "release") {
     await releasePreview(ctx);
     return;
-  } else if (ctx.dev && (pending.op === "approve" || pending.op === "revoke")) {
-    // --yes carries the owner's click (ruling O1); the command still refuses protected folders.
-    const memory = memoryOf(ctx);
-    memory.notice = null;
-    // A new attempt clears the previous refusal, so a stale line never sits beside a fresh click.
-    memory.approvalRefusal = null;
-    const result = await changeApproval(ctx, pending.name, pending.op === "approve");
-    // A refusal says the tool's own reason, shown in this project's row beside the button (fix: it used
-    // to land in the notice at the top, far from the button that caused it); a success shows as the
-    // row's new state after the recheck. The run bar steps aside, so the refusal carries the log.
-    if (!result.ok) {
-      memory.approvalRefusal = { name: pending.name, line: result.line, ref: result.log ? ctx.ref(result.log) : null };
-    }
-    ctx.requestCheck("settings", "approval changed");
   }
   ctx.refresh();
 }
@@ -2799,19 +2745,12 @@ export const controller: TabController = {
         // The Background and idle runs card holds both buttons, so their run bar and notice open there.
         return "section:" + BACKGROUND_SECTION;
       case "approve":
-      case "revoke":
-        // The open project's own button runs in the "This project" section's approval slot.
-        if (a.open === true) {
-          return OPEN_APPROVAL_KEY;
-        }
-        return typeof a.name === "string" ? "approval:" + a.name : null;
+        // The open project's own button runs in the "This project" section's approval slot. No other
+        // project can be approved here (UI plan 4.3b P9).
+        return a.open === true ? OPEN_APPROVAL_KEY : null;
       case "oneClick":
-        // `args` is the one-click key; a project row's approval key is "approval:<name>", the anchor too.
-        // The open project's own key ("approval") is the anchor of its slot in the "This project" section.
-        if (args === OPEN_APPROVAL_KEY) {
-          return OPEN_APPROVAL_KEY;
-        }
-        return typeof args === "string" && args.startsWith("approval:") ? args : null;
+        // `args` is the one-click key; the open project's own key ("approval") is its slot's anchor too.
+        return args === OPEN_APPROVAL_KEY ? OPEN_APPROVAL_KEY : null;
       default:
         return null;
     }

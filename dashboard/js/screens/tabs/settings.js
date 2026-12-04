@@ -123,14 +123,6 @@
   }
 
   /**
-   * True for a checked project that needs the person: their click on it was refused or is still running.
-   * Not allowing changes is not enough: a locked project elsewhere is a choice, never a warning.
-   */
-  function projectWants(p) {
-    return Boolean(p.refusal || p.busy);
-  }
-
-  /**
    * True when a setting row is itself why its section needs attention (`reasons` are the section's), or
    * is saving right now, so a click's progress never drops out of the "Needs attention" view.
    */
@@ -138,7 +130,8 @@
     const has = function (code) { return reasons.indexOf(code) >= 0; };
     const phase = row.outcome && row.outcome.phase;
     if (row.override || (row.env && row.env.level === "attention") || phase === "refused" || phase === "saving") { return true; }
-    if (row.part === "projects") { return Boolean(state.dev && (state.dev.projects || []).some(projectWants)); }
+    // The checked-projects list is read only (UI plan 4.3b P9): nothing in it waits for the person.
+    if (row.part === "projects") { return false; }
     // "Acting on their own" is cleared at the level pick: B59 for all projects, C8 for the open one.
     if (row.id === "B59" || row.id === "C8") { return has("unattended"); }
     // New wrong-translation alerts saved off: their switch (A21) is the fix, so it is the row marked.
@@ -880,48 +873,33 @@
       return [el("h3", { text: t("settings.dev.helper") }), helper, signals];
     },
 
-    /** The checked projects with their one-click Allow Changes, inside the "Changes allowed" row (E2). */
+    /**
+     * The checked projects, read only, inside the "Changes allowed" row (E2). This window never allows or
+     * stops changes for another project (UI plan 4.3b P9): the line under the list says where that is done,
+     * with Open Projects.
+     */
     projects: function (dev) {
-      const unknown = function () { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); };
-      return !dev.projects ? unknown() : !dev.projects.length
+      if (!dev.projects) { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); }
+      const list = !dev.projects.length
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
-          // Fix (7.11): a protected project was drawn "Changes not allowed" with an Allow Changes button the
-          // tool always refuses, a warning nothing could clear. It is plain information: lock, sentence, no button.
+          // A protected project is permanently read-only: lock and sentence, plain information (7.11).
           if (p.protected) {
             return tag(el("li", { class: "set-item" }, [el("strong", { text: p.name }), el("code", { class: "kit-path", text: p.path }),
               el("p", { class: "set-approval" }, [kit.icon("lock"),
                 el("span", { text: t("settings.project.protected", { name: p.name }) })])]), false);
           }
-          // Fix (owner ruling): another project that does not allow changes drew a yellow warning that stood
-          // forever. It is a neutral fact with an optional Allow Changes button; the open project's own
-          // warning lives in the "This project" section.
-          const level = p.approved ? "ok" : "neutral";
-          // Badge only, no border: one signal per project row.
-          return keep(tag(el("li", { class: "set-item" }, [
+          // Not allowing changes is a valid choice (owner ruling): neutral, never a warning. Badge only, no
+          // border: one signal per project row.
+          return tag(el("li", { class: "set-item" }, [
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
-              kit.status({ level: level, word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
-            el("code", { class: "kit-path", text: p.path }),
-            // One click allows or stops allowing (owner ruling): the click sends the row's one-click token,
-            // and only a real click (event.isTrusted) sends it. Without a token the row's op only redraws.
-            // p.busy: this row's click is being acted on, so the button waits instead of sending again.
-            el("div", { class: "set-row" }, kit.button({ label: t(p.approved ? "settings.dev.revoke" : "settings.dev.approve"),
-              disabled: Boolean(p.busy),
-              onClick: function (event) {
-                if (p.token && event && event.isTrusted === false) { kit.clearBusy(event.currentTarget.parentNode); return; }
-                if (p.token) { context.confirm(p.token); return; }
-                context.op(p.approved ? "revoke" : "approve", { name: p.name });
-              } })),
-            // A refusal (such as a protected project) stands right under the button that caused it. The
-            // tool's sentence names the fix; the icon is the only signal (no extra border or pill).
-            p.refusal ? el("p", { class: "set-notice", role: "alert" },
-              [kit.status({ level: "problem", compact: true }).node, el("span", { text: p.refusal.line }),
-                p.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
-                  onClick: function () { context.openRef(p.refusal.logRef); } }) : null]) : null,
-            // The approval change's progress appears in this project's row.
-            kit.runSlot("approval:" + p.name)
-          ]), projectWants(p)), "approval:" + p.name);
+              kit.status({ level: p.approved ? "ok" : "neutral",
+                word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
+            el("code", { class: "kit-path", text: p.path })]), false);
         }));
+      return [list, el("p", { class: "kit-muted", text: t("settings.dev.projects_where") }),
+        el("div", { class: "set-row" }, kit.button({ label: t("settings.dev.open_projects"), icon: "go-to-file",
+          busyOnClick: false, onClick: openProjects }))];
     },
 
     /** The tool's own build steps (developer only), in the last section. */
@@ -982,6 +960,11 @@
   }
 
   // ------------------------------------------------------------ the open project (first section)
+
+  /** Switch to Setup > Projects, the one list of every project (UI plan 4.3b). */
+  function openProjects() {
+    context.send({ type: "switchTab", tab: "projects" });
+  }
 
   /** Open Audit > Overview, where the project is checked and its languages are added or removed. */
   function openOverview() {

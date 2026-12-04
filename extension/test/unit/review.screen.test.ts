@@ -31,9 +31,9 @@ function strings(): Record<string, string> {
 }
 
 /** A read-only tab context over fixed check results (the controller's state() needs nothing else). */
-function viewOf(checks: Partial<Record<CheckKind, CheckResult>>, memory: Record<string, unknown> = {}, translation = true): unknown {
+function viewOf(checks: Partial<Record<CheckKind, CheckResult>>, memory: Record<string, unknown> = {}, translation = true, dev = false): unknown {
   const ctx: TabContext = {
-    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: false, translation, option: () => false,
+    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev, translation, option: () => false,
     check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T> | undefined) || null,
     requestCheck: () => undefined, run: () => Promise.reject(new Error("no runs in screen tests")),
     askConfirm: () => "c", confirmData: () => null, clicked: false, ref: (f) => `ref:${path.basename(f)}`, refresh: () => undefined,
@@ -296,9 +296,16 @@ describe("review screen-state fixtures", () => {
 });
 
 describe("review screen: projects picker and restore", () => {
-  it("the picker defaults to this project and sends the choice", () => {
+  // UI plan 4.3b P7: Every project is a developer tool.
+  it("the picker is hidden without the developer option", () => {
     const s = load();
     s.tab(viewOf(READY));
+    assert.ok(!shown(byClass(s.screen, "review-scope")[0]));
+  });
+
+  it("the picker defaults to this project and sends the choice", () => {
+    const s = load();
+    s.tab(viewOf(READY, {}, true, true));
     const pick = byClass(s.screen, "review-scope-select")[0];
     assert.equal(pick.value, "this");
     pick.value = "every";

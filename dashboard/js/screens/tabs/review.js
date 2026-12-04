@@ -699,7 +699,8 @@
     /** The picker, the old generator warning (developers) and the spinner while every project is read. */
     function drawScope() {
       const ready = state.status === "ready";
-      p.scopeBox.hidden = !ready;
+      // Every project is a developer tool (UI plan 4.3b P7): without the option there is no picker at all.
+      p.scopeBox.hidden = !ready || !state.scopePicker;
       p.scope.value = state.scope || "this";
       drawNarrow();
       const files = ready ? state.oldGenerator : null;

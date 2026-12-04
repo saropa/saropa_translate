@@ -16,7 +16,7 @@
  *     and the translation; `projconf change --op add-glossary` changes the tool's copy of the project
  *     settings only (Save to Project on Overview writes it), so it runs from the bar's own button.
  *
- * Also on this tab: a "Projects" picker (this project, or every project, which runs the level changes
+ * Also on this tab: a "Projects" picker, developer only (this project, or every project, which runs the level changes
  * with --all-projects), the "Fails a newer check" group, Restore From Backup (the preview loads itself,
  * then the inline confirmation) and, for developers, the old generator warning.
  *
@@ -168,6 +168,8 @@ export interface ReviewView {
   errors: Record<string, string>;
   notice: Notice | null;
   scope: Scope;
+  /** The Projects picker is offered: only with "Show tool developer functions". */
+  scopePicker: boolean;
   /** Every project is chosen and its list is not read yet. */
   everyLoading: boolean;
   /** True when the newer-check list could not be read (its group would read as "none"). */
@@ -267,8 +269,10 @@ function mem(ctx: TabContext): Memory {
   m.busy = m.busy || [];
   m.errors = m.errors || {};
   m.notice = m.notice === undefined ? null : m.notice;
-  // This project is the default every time another folder is opened (memory is cleared then).
-  m.scope = m.scope || "this";
+  // This project is the default every time another folder is opened (memory is cleared then). Every project
+  // writes into other projects, so it exists only with the developer option (UI plan 4.3b P7): turning the
+  // option off drops a choice made earlier.
+  m.scope = ctx.dev ? m.scope || "this" : "this";
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
   m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
   m.notes = m.notes || {};
@@ -414,7 +418,8 @@ function state(ctx: TabContext): ReviewView {
     models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
     busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: "attention", text: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) } : m.notice,
-    scope: m.scope, everyLoading: every && !all && !everyResult,
+    // The Projects picker is drawn only for developers (UI plan 4.3b P7).
+    scope: m.scope, scopePicker: ctx.dev, everyLoading: every && !all && !everyResult,
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
@@ -694,9 +699,19 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       return;
     }
     case "every":
+      // A question asked before the developer option was turned off must not write into other projects.
+      if (!ctx.dev) {
+        ctx.refresh();
+        return;
+      }
       await performEvery(ctx, a);
       return;
     case "everyDetect":
+      // The same rule for marking changed English in every project.
+      if (!ctx.dev) {
+        ctx.refresh();
+        return;
+      }
       await runFor(ctx, [], t("Marking texts whose English changed in every project"), detectAllArgs(),
         // Review marks only, in every project: no translation file is written.
         { writes: [] });
@@ -1371,7 +1386,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "scope": {
-      const scope: Scope = a.scope === "every" ? "every" : "this";
+      // The screen is untrusted: without the developer option a sent "every" stays on this project.
+      const scope: Scope = ctx.dev && a.scope === "every" ? "every" : "this";
       mem(ctx).scope = scope;
       mem(ctx).notice = null;
       if (scope === "every") {
@@ -1575,7 +1591,7 @@ const controls: ControlSpec[] = [
   { fn: "levels.check", label: "Only this check", gate: "read" },
   { fn: "levels.has_finding", label: "Only texts with a problem", gate: "read" },
   { fn: "levels.source_changed", label: "Only texts whose English changed", gate: "read" },
-  { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
+  { fn: "levels.all_projects", label: "Projects: Every project", gate: "dev" },
   { fn: "restore", label: "Restore From Backup", gate: "write" },
   { fn: "redo.check", label: "Old generator warning", gate: "auto" },
   // Settings UI plan 4.5: a fixed translation from the reviewed row (tool's copy; Save to Project writes it).
