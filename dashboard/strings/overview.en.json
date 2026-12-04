@@ -55,7 +55,7 @@
   "overview.card.language": "{language}: {count}",
   "overview.card.more": "More languages are affected.",
   "overview.card.running": "Working.",
-  "overview.card.read_only": "Saropa Translate never changes this project, so this cannot run.",
+  "overview.card.read_only": "Saropa Translate never changes this project: edit the translation files by hand.",
   "overview.save.read_only": "Saropa Translate never changes this project, so these changes stay in the tool's copy and cannot be saved.",
   "overview.off.translation_off": "Translation runs are off in this build.",
   "overview.sort.label": "Sort languages",

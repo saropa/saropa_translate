@@ -311,7 +311,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Set Background runs to On for a project on Setup > Projects.")), open("projects", t("Open Projects")));
     case "none_registered":
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
-      return made(t("Nothing was checked: no project is registered."),
+      // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
+      return made(t("Nothing was checked: there are no projects yet."),
         then(t("Open a project folder and press Allow Changes on Setup > Settings.")), settings());
     case "canceled":
       return made(t("Stopped."), t("Press the button again to continue. Texts already written are kept."));
