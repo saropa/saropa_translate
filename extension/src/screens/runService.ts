@@ -1037,8 +1037,16 @@ export class RunService {
     const pausable = isPausable(request);
     // Only a run that writes translation files may be followed by the automatic commit and the steps after
     // translation (autoCommit.ts, afterRunAuto.ts); set here so a resumed run, built from its request, keeps it.
-    if (writtenLocales(request) !== null) {
+    const written = writtenLocales(request);
+    if (written !== null) {
       state.writesTranslations = true;
+      // Which languages, so the automatic commit takes only the files this run wrote.
+      state.wrote = written;
+      // A run over several projects writes different languages in each; the union alone would let one
+      // project's languages mark files in another.
+      if (request.writesProject && request.writesIn) {
+        state.wroteIn = request.writesIn.map((w) => ({ folder: w.folder, locales: [...w.locales] }));
+      }
     }
     let pauseFile: string | undefined;
     if (pausable) {

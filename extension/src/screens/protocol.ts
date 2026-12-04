@@ -129,6 +129,16 @@ export interface RunState {
   /** The steps run ahead of a translation run: nothing that follows a translation run follows this one. */
   beforeTranslation?: boolean;
   /**
+   * The languages whose translation files the run writes ("all": every language), so the automatic commit
+   * takes only files the tool wrote. Set with writesTranslations; absent on a read.
+   */
+  wrote?: string[] | "all";
+  /**
+   * A run over several projects: the languages it writes per project folder (RunRequest.writesIn). When set,
+   * `wrote` is the union and only the entry of a project's own folder speaks for that project.
+   */
+  wroteIn?: { folder: string; locales: string[] }[];
+  /**
    * The tab shows this run's result itself (RunRequest.resultInTab): the run bar is shown only while
    * the run is under way, so an ended run's sentence is not shown twice.
    */

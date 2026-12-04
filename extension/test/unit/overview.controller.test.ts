@@ -527,6 +527,8 @@ describe("overview actions", () => {
       outcomes: [{ json: { schema: "restore.v1", restored: 3, summary: "Restored 3 values." } }] });
     await controllerWith(rec).confirm!("tok:undo:lang:de", undo.ctx);
     assert.deepEqual(rec.runs[2].args, ["restore", "my_app", "--run", "repair-20261129T140311Z-1a2b3c4d", "--apply", "--json"]);
+    // Undo writes the fixed language back, so it says so (the automatic commit follows writes).
+    assert.deepEqual((rec.runs[2] as { writesLocales?: string[] }).writesLocales, ["de"]);
     assert.equal(overviewState(ctx).languages.find((l) => l.locale === "de")!.result!.undo!.text,
       "Undone: the fixed texts are back as they were before.");
   });

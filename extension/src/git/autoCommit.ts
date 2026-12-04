@@ -2,8 +2,10 @@
  * The automatic commit after review (UI plan 9.1; owner ruling: a per-project setup choice, Off by default).
  *
  * When the open project turned on "After review, commit the translation files":
- *   1. a translation run (Translate, or a Review redo) that ended well marks the project "pending";
- *   2. each time Review's check finishes after that run, the changed translation files are read from Git;
+ *   1. a run that wrote translation files and ended well (Translate, a Review redo, or a write from the
+ *      Problems or Overview screen) marks the project "pending", with the languages it wrote;
+ *   2. each time Review's check finishes after that run, the changed translation files are read from Git,
+ *      and only those of a written language are taken (a file the tool did not write stays for Finish);
  *      when Review has nothing waiting in any of their languages, exactly those files are committed by
  *      explicit path on the current branch (the same commit as Finish's button, never the tool's history
  *      files, never anything else the person staged);
@@ -23,12 +25,20 @@ import { ReviewCheck, allRows, waiting } from "../screens/tabs/reviewModel";
 import { Translate } from "../types";
 import { FinishFile, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch, pushTarget, readGitState, readLast,
   readSettings, sameTag } from "./finishModel";
+import { projectKey } from "../screens/runService";
 import { GitRun } from "./gitCli";
 
 /** A run that ended and whose files wait to be committed after review. */
 export interface Pending {
   /** ISO time the run ended: only a Review check started after it counts. */
   endedAt: string;
+  /** The run's id: with endedAt it tells this record from a newer one written while a commit was under way. */
+  run?: string;
+  /**
+   * Languages the tool wrote since the last settled commit: only their files are committed. Absent (a record
+   * kept by an earlier version, or a run that did not say) means every language, as "all" does.
+   */
+  wrote?: string[] | "all";
   /**
    * Texts Review still has waiting in the changed files' languages, at the last look. A tag "" stands for texts
    * Review lists with no language (they hold every commit). `narrowed`: Review's newer-check list is narrowed
@@ -45,8 +55,53 @@ export function readPending(value: unknown): Pending | null {
   return v && typeof v === "object" && typeof v.endedAt === "string" ? v : null;
 }
 
-/** The runs whose end can leave translation files to commit: a translation run and a Review redo. */
-const WRITING_TABS = new Set(["translate", "review"]);
+/**
+ * The screens whose runs can leave translation files to commit: a translation run, a Review redo, and the
+ * writes of Problems (fixes, edits, removals, imports, Translate Again) and Overview (safe fixes,
+ * retranslation, their Undo). Fix: Problems and Overview were left out, so their writes were never committed.
+ * Setup is left out: its after-translation steps run the project's own commands, not the tool's writes.
+ */
+const WRITING_TABS = new Set(["translate", "review", "problems", "overview"]);
+
+/** The languages a run wrote in this project folder; null when it wrote none there. */
+export function wroteIn(run: RunState, folder: string): string[] | "all" | null {
+  if (run.wroteIn) {
+    // A run over several projects: only this folder's entry speaks for this project.
+    const mine = run.wroteIn.filter((w) => projectKey(w.folder) === projectKey(folder)).flatMap((w) => w.locales);
+    return mine.length ? mine : null;
+  }
+  return run.wrote ?? "all";
+}
+
+/** Two writes' languages together; "every language" (also an older record without the list) wins. */
+function bothWrote(earlier: Pending | null, now: string[] | "all"): string[] | "all" {
+  if (!earlier) {
+    return now;
+  }
+  const before = earlier.wrote ?? "all";
+  return before === "all" || now === "all" ? "all" : [...new Set([...before, ...now])];
+}
+
+/**
+ * Every spelling of the language a translation file holds: the tag in its name, and each tag of the tool's
+ * lists that the project settings write to that file name (`file_tags`). Runs and Review name languages the
+ * tool's way, so matching on the file name alone would miss a renamed file.
+ */
+export function languagesOf(file: FinishFile, fileTags: Record<string, string[]> | undefined): string[] {
+  const own = sameTag(file.tag || "");
+  const named = Object.entries(fileTags ?? {}).filter(([, tags]) => tags.some((x) => sameTag(x) === own)).map(([hub]) => sameTag(hub));
+  return [...new Set([own, ...named])];
+}
+
+/** The changed translation files in a language the tool wrote; the others are not the tool's to commit. */
+export function writtenFiles(files: readonly FinishFile[], wrote: string[] | "all" | undefined,
+                             fileTags?: Record<string, string[]>): FinishFile[] {
+  if (wrote === undefined || wrote === "all") {
+    return [...files];
+  }
+  const written = new Set(wrote.map(sameTag));
+  return files.filter((f) => languagesOf(f, fileTags).some((tag) => written.has(tag)));
+}
 
 /** The data of a check, or its last good data while a recheck failed. */
 export function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -136,11 +191,16 @@ export class AutoCommit {
       return;
     }
     this.seen.add(run.id);
-    if (!readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
+    const wrote = wroteIn(run, folder);
+    // A run over other projects only left nothing to commit here.
+    if (wrote === null || !readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
       return;
     }
-    // A new run replaces an older refusal: its files are worth a new try.
-    this.deps.kept.set(keptKey("pending", folder), { endedAt: run.endedAt || this.deps.now().toISOString() } satisfies Pending);
+    const key = keptKey("pending", folder);
+    // A new run replaces an older refusal (its files are worth a new try) and keeps the languages still waiting:
+    // Problems writes one language per run, and the later run must not drop the earlier one's file.
+    this.deps.kept.set(key, { endedAt: run.endedAt || this.deps.now().toISOString(), run: run.id,
+      wrote: bothWrote(readPending(this.deps.kept.get(key)), wrote) } satisfies Pending);
     this.deps.changed();
   }
 
@@ -189,20 +249,33 @@ export class AutoCommit {
       return;
     }
     this.busy = true;
+    // A short write (one Problems row) can end while this commit is under way and replace the record. Fix: the
+    // older try then cleared it, so the newer write was never committed; a newer record is now left alone.
+    const superseded = () => {
+      const now = readPending(this.deps.kept.get(pendingKey));
+      return !!now && (now.endedAt !== pending.endedAt || now.run !== pending.run);
+    };
+    const keep = (value: Pending | undefined) => {
+      if (!superseded()) {
+        this.deps.kept.set(pendingKey, value);
+      }
+    };
     // How this try settled, reported once in finally; null while the commit still waits for Review.
     let settled: { outcome: "ok" | "nothing" | "failed"; why?: string } | null = null;
     try {
       const state = await readGitState(run, folder);
       if (state.state !== "ok") {
         // Not a repository, or no git: there is nothing to commit into; the Finish tab says why.
-        this.deps.kept.set(pendingKey, undefined);
+        keep(undefined);
         settled = { outcome: "nothing" };
         return;
       }
-      const files = classify(state.entries, config.detected.resources).translation;
+      const fileTags = config.config?.file_tags;
+      // Only files in a language the tool wrote: another changed translation file is the person's to commit.
+      const files = writtenFiles(classify(state.entries, config.detected.resources).translation, pending.wrote, fileTags);
       if (!files.length) {
         // The run changed no translation file (or they were committed by hand): nothing to do.
-        this.deps.kept.set(pendingKey, undefined);
+        keep(undefined);
         settled = { outcome: "nothing" };
         return;
       }
@@ -212,17 +285,22 @@ export class AutoCommit {
         throw new GitFailed(this.deps.t("No branch is checked out (a rebase or an old commit is open), so nothing was committed."));
       }
       const byTag = waitingByTag(review.data);
-      const tags = [...new Set(files.map((f) => sameTag(f.tag || "")))].filter((tag) => (byTag.get(tag) ?? 0) > 0);
+      // A file is held by texts waiting under any spelling of its language; it is named by its file's tag.
+      const held = files.map((f) => ({ tag: sameTag(f.tag || ""), spellings: languagesOf(f, fileTags).filter((x) => (byTag.get(x) ?? 0) > 0) }))
+        .filter((f) => f.spellings.length);
+      const tags = [...new Set(held.map((f) => f.tag))];
+      const spellings = new Set(held.flatMap((f) => f.spellings));
       // Fix (finish review): a text Review lists with no language cannot be tied to a file, so it holds every
       // file; before, it never matched a file's tag and the commit went through past it.
       if ((byTag.get("") ?? 0) > 0) {
         tags.push("");
+        spellings.add("");
       }
       const narrowed = !!this.deps.narrowed?.(folder);
       if (tags.length || narrowed) {
         // Review still has texts waiting in these languages, or cannot say (narrowed): wait for the next Review check.
-        const count = tags.reduce((n, tag) => n + (byTag.get(tag) ?? 0), 0);
-        this.deps.kept.set(pendingKey, { ...pending, waiting: { count, tags, ...(narrowed ? { narrowed: true } : {}) } } satisfies Pending);
+        const count = [...spellings].reduce((n, tag) => n + (byTag.get(tag) ?? 0), 0);
+        keep({ ...pending, waiting: { count, tags, ...(narrowed ? { narrowed: true } : {}) } });
         return;
       }
       const message = defaultMessage(this.deps.t, files, config.names);
@@ -233,21 +311,22 @@ export class AutoCommit {
       if (readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
         // The pending record stays (without its waiting line) until the push settles: a missing record tells the
         // steps after translation that the Git step is over (afterRunAuto.checkDone), and a push may still fail.
-        this.deps.kept.set(pendingKey, { endedAt: pending.endedAt } satisfies Pending);
+        keep({ endedAt: pending.endedAt, run: pending.run, wrote: pending.wrote });
         await this.push(run, folder, last);
       }
-      this.deps.kept.set(pendingKey, undefined);
+      keep(undefined);
       // A failed push is a failed Git step: the steps after it do not run (UI plan 9.6).
       settled = last.push?.state === "failed" ? { outcome: "failed", why: last.push.message } : { outcome: "ok" };
     } catch (err) {
       // GitFailed carries git's own words (a hook's refusal, a locked index); kept for Finish to show.
       const message = err instanceof GitFailed ? err.line : String((err as Error)?.message || err);
-      this.deps.kept.set(pendingKey, { ...pending, failed: { message, at: this.deps.now().toISOString() } } satisfies Pending);
+      keep({ ...pending, failed: { message, at: this.deps.now().toISOString() } });
       this.deps.log(`finish: automatic commit failed: ${message}`);
       settled = { outcome: "failed", why: message };
     } finally {
       this.busy = false;
-      if (settled) {
+      // With a newer write waiting, the Git step is not over: that record's own try reports the end.
+      if (settled && !superseded()) {
         this.deps.ended?.(folder, settled.outcome, settled.why);
       }
       this.deps.requestCheck("git", "automatic commit after review");
