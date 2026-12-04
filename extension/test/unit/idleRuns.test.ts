@@ -5,13 +5,14 @@
  * Pinned: off does nothing and reads neutral; on starts the helper once when none answers; a running helper
  * is asked for idle jobs once, then again only after REQUEUE_MS; every reason that stops idle runs reads
  * "blocked" (never "ready"); Check Again starts again and asks again; turning off stops only a helper this
- * service started.
+ * service started; while off, open idle jobs are canceled (before the helper is stopped) and a refused cancel
+ * is not asked again; a start or an answer that lands after the switch went off is undone or dropped.
  */
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
-import { IdleRuns, QUEUE_IDLE, REQUEUE_MS, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
+import { IdleRuns, QUEUE_IDLE, REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
 import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
 
 /** A fake helper starter that records its calls. */
@@ -42,19 +43,34 @@ function doc(jobs: Partial<JobRow>[] = []): StatusDoc {
     jobs: jobs.map((j) => ({ job_id: "j", project: "p", locales: ["fr"], state: "queued", done: 0, failed: 0, total: 0, ...j })) };
 }
 
-/** A service with a switch, a fake helper, a fake clock and a scripted API answer. */
-function rig(opts: { on?: boolean; helper?: FakeHelper; answer?: () => unknown } = {}) {
-  const state = { on: opts.on ?? true, now: 0, sent: [] as Action[], polls: 0 };
+/**
+ * A service with a switch, a fake helper, a fake clock and a scripted API answer. `cancel` answers
+ * jobs.cancel (default: accepted); every other action gets `answer`. `events` records the order of
+ * cancels and helper stops.
+ */
+function rig(opts: { on?: boolean; helper?: FakeHelper; answer?: () => unknown; cancel?: (id: string) => unknown;
+                     mayCancel?: boolean } = {}) {
+  const state = { on: opts.on ?? true, now: 0, sent: [] as Action[], polls: 0, events: [] as string[] };
   const helper = opts.helper ?? new FakeHelper();
+  const stop = helper.stop.bind(helper);
+  helper.stop = async () => { state.events.push("stop"); return stop(); };
   const service = new IdleRuns({
     enabled: () => state.on, helper, now: () => state.now, poll: () => { state.polls += 1; },
+    mayCancel: () => opts.mayCancel ?? true,
     act: async (action) => {
       state.sent.push(action);
+      if (action.kind === "jobs.cancel") {
+        state.events.push(`cancel ${String(action.job_id)}`);
+        return (opts.cancel ?? (() => ({})))(String(action.job_id));
+      }
       return (opts.answer ?? (() => ({ queued: [{ project: "p" }], skipped: [] })))();
     },
   });
   return { state, helper, service };
 }
+
+/** Cancels sent so far, by job id. */
+const cancels = (sent: Action[]) => sent.filter((a) => a.kind === "jobs.cancel").map((a) => a.job_id);
 
 describe("IdleRuns", () => {
   it("off: starts nothing, asks nothing and reads neutral", async () => {
@@ -152,10 +168,88 @@ describe("IdleRuns", () => {
     assert.equal(other.helper.stops, 0);
   });
 
+  it("turning off cancels every open idle job before stopping its helper; other jobs are left alone", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    r.state.on = false;
+    await r.service.tick(doc([{ job_id: "a", window: "idle" }, { job_id: "b", window: "idle", state: "paused" },
+      { job_id: "c", window: "idle", state: "running" }, { job_id: "d", window: "idle", state: "done" }, { job_id: "e", window: "now" }]));
+    assert.deepEqual(r.state.events, ["cancel a", "cancel b", "cancel c", "stop"]);
+    assert.ok(r.state.polls >= 1, "the queue is read again so the canceled jobs leave the screens");
+  });
+
+  it("while off, idle jobs left in a helper's queue are canceled when a helper answers", async () => {
+    // Never on in this window: a helper started by hand still holds an idle job from an earlier session.
+    const r = rig({ on: false });
+    await r.service.tick(null);
+    assert.deepEqual(cancels(r.state.sent), [], "no helper answers: nothing to cancel yet");
+    await r.service.tick(doc([{ job_id: "old", window: "idle" }]));
+    assert.deepEqual(cancels(r.state.sent), ["old"]);
+    assert.equal(r.helper.starts, 0);
+    assert.equal(r.service.view().phase, "off");
+  });
+
+  it("a refused cancel is not asked again at every poll; an offline helper is asked again later", async () => {
+    const refused = rig({ on: false, cancel: () => { throw new HubError("http-409", "refused", ["job a is done"]); } });
+    await refused.service.tick(doc([{ job_id: "a", window: "idle" }]));
+    await refused.service.tick(doc([{ job_id: "a", window: "idle" }]));
+    assert.deepEqual(cancels(refused.state.sent), ["a"]);
+    const offline = rig({ on: false, cancel: () => { throw new HubError("down", "offline"); } });
+    await offline.service.tick(doc([{ job_id: "a", window: "idle" }]));
+    await offline.service.tick(doc([{ job_id: "a", window: "idle" }]));
+    assert.deepEqual(cancels(offline.state.sent), ["a", "a"]);
+  });
+
+  it("fixture mode cancels nothing", async () => {
+    const r = rig({ on: false, mayCancel: false });
+    await r.service.tick(doc([{ job_id: "a", window: "idle" }]));
+    assert.deepEqual(r.state.sent, []);
+  });
+
+  it("a helper that comes up after the switch went off is stopped, not left running", async () => {
+    let release: (o: HelperOutcome) => void = () => undefined;
+    const helper = new FakeHelper();
+    helper.start = () => { helper.starts += 1; return new Promise((resolve) => { release = (o) => { helper.running = o.ok; resolve(o); }; }); };
+    const r = rig({ helper });
+    const starting = r.service.tick(null);
+    r.state.on = false;
+    await r.service.tick(null);
+    release({ ok: true, why: "" });
+    await starting;
+    assert.equal(helper.running, false);
+    assert.deepEqual(r.state.events, ["stop"]);
+  });
+
+  it("an answer that lands after the switch went off is dropped", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const r = rig({ answer: () => new Promise((resolve) => { release = resolve; }) });
+    const asking = r.service.tick(doc());
+    r.state.on = false;
+    await r.service.tick(doc());
+    r.state.on = true;
+    release({ queued: [], skipped: [{ project: "a", why: "not_included" }] });
+    await asking;
+    // The switch is on again: the stale answer does not decide the state; the next tick asks afresh.
+    assert.equal(r.service.view().phase, "starting");
+    // Not awaited: the scripted answer of this second ask never comes; only that it was sent matters.
+    void r.service.tick(doc());
+    assert.equal(r.state.sent.filter((a) => a.kind === QUEUE_IDLE.kind).length, 2);
+    release({ queued: [], skipped: [] });
+  });
+
+  it("Check Again while the switch is off starts nothing", async () => {
+    const r = rig({ on: false });
+    await r.service.retry();
+    assert.equal(r.helper.starts, 0);
+  });
+
   it("parses only well-formed answer rows; counts only open idle jobs", () => {
     assert.deepEqual(parseAnswer({ queued: [{}, {}], skipped: [{ project: "a", why: "x" }, { project: 1 }, null] }),
       { queued: 2, skipped: [{ project: "a", why: "x" }] });
     assert.deepEqual(parseAnswer(null), { queued: 0, skipped: [] });
     assert.equal(waitingIdleJobs(doc([{ window: "idle", state: "paused" }, { window: "idle", state: "failed" }]).jobs), 1);
+    // A helper too old to send the window: its jobs are never taken for idle ones.
+    assert.deepEqual(openIdleJobIds(doc([{ job_id: "x" }, { job_id: "y", window: "idle" }]).jobs), ["y"]);
+    assert.deepEqual(cancelJob("y"), { kind: "jobs.cancel", job_id: "y" });
   });
 });

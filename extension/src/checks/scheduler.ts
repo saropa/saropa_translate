@@ -503,6 +503,9 @@ export class Scheduler {
       return;
     }
     this.running.delete(kind);
+    // Fix (review): the start time was kept after the run ended. runningSince hid it, but the map held one
+    // stale time per kind ever run; it now leaves with the run.
+    this.began.delete(kind);
     this.emitProgress(kind, null);
     if (result) {
       result.startedAt = startedAt;
