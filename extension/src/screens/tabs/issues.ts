@@ -43,7 +43,7 @@ import { CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChan
 import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { stepped } from "../steps";
+import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoOffer, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
@@ -441,6 +441,9 @@ async function sync(ctx: TabContext): Promise<void> {
 
 /** Report an Issue: one hand-made issue about one text, checked here before the tool is asked. */
 async function add(ctx: TabContext, args: unknown): Promise<void> {
+  // Fix: the add and the new card's history read are one action, but Stop during the add still started the
+  // history read. With the stepped context a Stop ends the whole action (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const a = record(args);
   const t = ctx.t;
@@ -485,8 +488,9 @@ async function add(ctx: TabContext, args: unknown): Promise<void> {
   }
   ctx.requestCheck("issues", "issue added");
   ctx.refresh();
-  // Fix: a card opened by adding never read its history, since nothing "picked" it.
-  if (added) {
+  // Fix: a card opened by adding never read its history, since nothing "picked" it. After Stop the read is not
+  // tried: it would only come back skipped and put "Stopped." in the card as a history failure.
+  if (added && !stoppedIn(ctx)) {
     await readHistory(ctx, added, false);
   }
 }
@@ -985,6 +989,9 @@ function showIssue(mem: Memory, number: number): void {
  * person: the card opens with its picker.
  */
 async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
+  // Fix: the fix step and the history read after it are one action, but Stop during the fix still started the
+  // read. With the stepped context a Stop ends the whole action (steps.ts); the helpers share it.
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const row = issuesState(ctx).lead;
   // The list can change between the draw and the click: only the issue the button was drawn for is fixed.
@@ -1001,6 +1008,11 @@ async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
     await askFix(ctx, { number: row.number, choice: next.choices[0] });
   } else {
     await select(ctx, { number: row.number });
+    return;
+  }
+  // Stopped during the fix step: the run bar says so; the history read is not tried (it would only be skipped and
+  // put "Stopped." in the card as a history failure).
+  if (stoppedIn(ctx)) {
     return;
   }
   // Fix: a card opened by these two steps never read its history. After the step, so it delays nothing.

@@ -288,7 +288,11 @@ describe("deep-link commands (WS26 task 2)", () => {
     assert.equal(parsePage("problems"), null);
     assert.deepEqual(parsePage({ page: "problems", project: FOLDER, locale: "de" }), { page: "problems", project: FOLDER, locale: "de" });
     assert.ok(isTab("translate"));
-    assert.ok(!isTab("projects"));
+    // Setup > Projects became a real tab (the one central list of projects), so a deep link may open it; the
+    // check that a page name outside TAB_IDS is refused now uses names that are no tab at all.
+    assert.ok(isTab("projects"));
+    assert.ok(!isTab("dashboard"));
+    assert.ok(!isTab("../problems"));
   });
 
   it("prepareRun keeps only well-formed languages and carries no start flag", () => {

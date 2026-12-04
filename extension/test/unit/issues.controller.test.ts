@@ -358,6 +358,15 @@ describe("Issues: each card's own fix", () => {
     assert.deepEqual(two.state().open, [1]);
   });
 
+  // Fix (multi-step guard): the top block's button chains the fix and the history read, but a Stop during the fix
+  // still started the read. Stop now ends the whole action: neither the write nor the read starts.
+  it("Stop during the top block's fix preview starts no write and no history read", async () => {
+    const lead = rig({ checks: { issues: listWith(1, { rule: "packaging.l10n_tmp_not_ignored", fix_choices: ["apply"] }) },
+      outcome: () => ({ ok: false, reason: "cancel" as const, summary: "Stopped.", json: null }) });
+    await controller.handle("lead", { number: 1 }, lead.ctx);
+    assert.deepEqual(lead.runs.map((r) => r.args), [fixArgs("my_app", 1, "apply", false)]);
+  });
+
   it("left-out manifest files are added to the tool's settings on the click, in one change with Undo", async () => {
     // No settings file in the project: the tool's copy is what the check reads, so the change is done.
     const config = fixture("project-config.ok.json") as { saved: Record<string, unknown> };
@@ -517,6 +526,16 @@ describe("Issues: history, logs, notes and Undo", () => {
     const added = rig({ outcome: (run) => ({ json: fixture(run.args[1] === "add" ? "issues-change.add.json" : "issues.one.json") }) });
     await controller.handle("add", { locale: "fr", file: "lib/l10n/app_fr.arb", key: "hello", title: "Odd", note: "" }, added.ctx);
     assert.deepEqual(added.runs[1].args, oneIssueArgs(FOLDER, 7));
+  });
+
+  // Fix (multi-step guard): Report an Issue chains the add and the new card's history read, but a Stop during the
+  // add still started the read. Stop now ends the whole action: no later run starts.
+  it("Stop during the add starts no history read", async () => {
+    // The add was stopped after the tool wrote its answer: the issue exists, yet the read must not start.
+    const added = rig({ outcome: (run) => ({ ok: false, reason: "cancel" as const, summary: "Stopped.",
+      json: run.args[1] === "add" ? fixture("issues-change.add.json") : null }) });
+    await controller.handle("add", { locale: "fr", file: "lib/l10n/app_fr.arb", key: "hello", title: "Odd", note: "" }, added.ctx);
+    assert.equal(added.runs.length, 1);
   });
 
   it("a failed change carries its log; Save Note can clear a saved note", async () => {
