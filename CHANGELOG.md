@@ -136,6 +136,8 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - A write that ends, or a Review check that finishes, while an automatic commit after review is under way is now committed when that commit ends, instead of waiting for a later Review check.
 - Undo of a regional English run now counts as writing those regional files, so the automatic commit and the steps after translation follow it.
 - Asking for the steps before translation, now done before every translation run, leaves no log or bar when no such step is on, and Stop on those steps no longer shows "a step before translation did not finish" as a problem.
+- A translation with a stray `**` is now refused as broken also when the English has bold of its own (`**Bold** text` answered `**Fetter** Text **`).
+- A brand name the English writes joined and the translation writes spaced (`DuckDuckGo`, `Duck Duck Go`) is no longer flagged as a doubled word.
 
 ### Updated
 
