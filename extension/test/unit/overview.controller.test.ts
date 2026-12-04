@@ -403,7 +403,7 @@ describe("overview actions", () => {
       engines: passed("engines", { ollama: { installed: true, running: false } }, "2026-12-03T10:00:00Z") };
     const memory = {};
     const { ctx, rec } = fakeCtx(checks, { memory });
-    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await controllerWith(rec).handle("menu", { locale: "de", item: "retranslate_broken" }, ctx);
     await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, summary: "Ollama is not running. Start Ollama. Then try again.",
       endedAt: "2026-12-03T10:01:00Z", cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again." } }] });
     // The run bar steps aside when the run ends; the frame puts the cause's Start Ollama beside the line.
@@ -430,8 +430,9 @@ describe("overview actions", () => {
     const down = { ok: false, code: 1, summary: "Ollama is not running. Start Ollama. Then try again.", endedAt: "2026-12-03T10:01:00Z",
       cause: { code: "ollama_not_running", line: "Ollama is not running.", fix: "Start Ollama. Then try again.",
         action: { label: "Start Ollama", op: "startOllama" } } };
-    for (const locale of ["de", "es"]) {
-      await controllerWith(rec).handle("menu", { locale, item: "translate_missing" }, ctx);
+    // Retranslate is offered only where texts are wrong: German, French and Japanese in the fixture.
+    for (const locale of ["de", "fr"]) {
+      await controllerWith(rec).handle("menu", { locale, item: "retranslate_broken" }, ctx);
       await clickConfirm(checks, rec, memory, { outcomes: [down] });
     }
     // The line draws the button itself, so the frame must not add a second one.
@@ -439,12 +440,12 @@ describe("overview actions", () => {
     const row = (locale: string) => overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === locale)!;
     // The tokens are the fake context's one-use page tokens, not keys.
     assert.deepEqual(row("de").result?.action, { label: "Start Ollama", token: "tok:startOllama:lang:de" }); // secret-guard: allow
-    assert.deepEqual(row("es").result?.action, { label: "Start Ollama", token: "tok:startOllama:lang:es" }); // secret-guard: allow
+    assert.deepEqual(row("fr").result?.action, { label: "Start Ollama", token: "tok:startOllama:lang:fr" }); // secret-guard: allow
     // A later, unrelated line for German replaces the blocked one and survives Ollama coming up.
     (memory.results as Record<string, unknown>)["lang:de"] = { level: "ok", line: "Report saved." };
     checks.engines = passed("engines", { ollama: { installed: true, running: true } }, "2026-12-03T10:05:00Z");
     assert.equal(row("de").result?.line, "Report saved.");
-    assert.match(row("es").result!.line, /Ollama is running now/);
+    assert.match(row("fr").result!.line, /Ollama is running now/);
   });
 
   // Review fix: a run that ended well but wrote nothing showed the green "translated and checked" line.
@@ -452,7 +453,7 @@ describe("overview actions", () => {
     const checks = results();
     const memory = {};
     const { ctx, rec } = fakeCtx(checks, { memory });
-    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await controllerWith(rec).handle("menu", { locale: "de", item: "retranslate_broken" }, ctx);
     await clickConfirm(checks, rec, memory, { outcomes: [{ summary: "Every new text was held back by checks. Review them under Run > Review.",
       cause: { code: "all_held", line: "Every new text was held back by checks.", fix: "Review them under Run > Review.",
         action: { label: "Open Review", tab: "review" } } }] });
@@ -462,22 +463,45 @@ describe("overview actions", () => {
     assert.deepEqual(result.action, { label: "Open Review", tab: "review" });
   });
 
-  it("translate missing asks first, then runs with the owner go-ahead only from the click", async () => {
+  // UI plan 4.6: plain translating of missing texts hands over to Translate with that one language as the
+  // run's scope; nothing is asked or run on Overview, so the go-ahead rule is Translate's alone.
+  it("translate missing hands over to Translate with the language, asking and running nothing here", async () => {
     const checks = results();
-    const memory = {};
+    const { ctx, rec } = fakeCtx(checks);
+    const c = controllerWith(rec);
+    await c.handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await c.handle("translateLanguage", { locale: "de" }, ctx);
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    assert.deepEqual(rec.opened, [{ tab: "translate", focus: { locale: "de" } }, { tab: "translate", focus: { locale: "de" } }]);
+    // A stale click (no such language, or nothing missing) only redraws.
+    await c.handle("translateLanguage", { locale: "xx" }, ctx);
+    assert.equal(rec.opened.length, 2);
+    // The Few texts left card hands over too: one language with it, several open Translate as it is.
+    await c.handle("card", { id: "finish" }, ctx);
+    assert.equal(rec.opened.at(-1)!.tab, "translate");
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    // The language list lives on Setup > Languages; the headline link and the row menu open it.
+    await c.handle("openLanguages", null, ctx);
+    assert.deepEqual(rec.opened.at(-1), { tab: "languages", focus: undefined });
+  });
+
+  // Item 28 (Overview part): repair --apply is refused by the host in an outdated window, so Overview's
+  // Repair says why at once instead of previewing a write that cannot happen.
+  it("an outdated window refuses Repair beside the row and the card, with the reason and its fix", async () => {
+    const checks = results();
+    const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(checks, { memory });
-    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
-    assert.equal(rec.runs.length, 0, "nothing runs before the confirm click");
-    assert.equal(rec.confirms[0].text, "Translate 6 missing texts in German with the engine? Each new text is checked before it is written.");
-    assert.equal(rec.confirms[0].action, "Translate 6 Texts");
-    assert.equal((overviewState(ctx)).confirmFor, "lang:de");
-    await clickConfirm(checks, rec, memory);
-    assert.deepEqual(rec.runs[0].args, ["run", "my_app", "--locale", "de", "--level", "missing"]);
-    assert.equal(rec.runs[0].ownerGo, true);
-    assert.equal(rec.runs[0].writesProject, true);
-    const after = overviewState(fakeCtx(checks, { memory }).ctx);
-    assert.equal(after.languages.find((l) => l.locale === "de")?.result?.level, "ok");
-    assert.equal(after.confirmFor, null);
+    const old = { ...ctx, outdated: () => ({ running: "0.4.1", installed: "0.4.2" }) } as unknown as TabContext;
+    assert.deepEqual(overviewState(old).outdated, { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." });
+    assert.equal(overviewState(ctx).outdated, null);
+    const c = controllerWith(rec);
+    await c.handle("repairLanguage", { locale: "de" }, old);
+    await c.handle("menu", { locale: "de", item: "repair" }, old);
+    await c.handle("card", { id: "repairs" }, old);
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    const s = overviewState(old);
+    assert.match(s.languages.find((l) => l.locale === "de")!.result!.line, /0\.4\.1; 0\.4\.2 is installed\. Use Reload Window/);
+    assert.match(s.cards.find((card) => card.id === "repairs")!.result!.line, /Use Reload Window/);
   });
 
   it("safe fixes: a preview first, then the write of exactly the previewed ids through a selection file", async () => {
@@ -884,13 +908,14 @@ describe("overview and the project's write approval", () => {
     const memory: Record<string, unknown> = {};
     const s = stateOf(checks);
     assert.equal(s.approval, "needed");
-    assert.deepEqual(s.cards.filter((c) => c.blocked).map((c) => c.id), s.cards.filter((c) => c.id !== "cleanup").map((c) => c.id));
-    assert.ok(s.languages.every((r) => !r.menu.some((m) => ["translate_missing", "repair", "retranslate_broken"].includes(m))));
+    // Only Repairs writes from Overview; Few texts left hands over to Translate (UI plan 4.6).
+    assert.deepEqual(s.cards.filter((c) => c.blocked).map((c) => c.id), ["repairs"]);
+    assert.ok(s.languages.every((r) => !r.menu.some((m) => ["repair", "retranslate_broken"].includes(m))));
     const { ctx, rec } = fakeCtx(checks, { memory });
     const controller = controllerWith(rec);
     await controller.handle("card", { id: "repairs" }, ctx);
     await controller.handle("save", null, ctx);
-    await controller.handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    await controller.handle("repairLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
     assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Press Allow Changes at the top of this tab first/);
   });
@@ -972,11 +997,9 @@ describe("overview and the project's write approval", () => {
   it("a write confirmed after the approval was lost does not run", async () => {
     const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(results(), { memory });
-    await controllerWith(rec).handle("card", { id: "finish" }, ctx);
-    // The translated-share card may be absent from the fixture; the menu's write asks the same way.
-    if (!rec.confirms.length) {
-      await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
-    }
+    // Retranslate is the row's write that asks first (translating missing texts hands over to Translate).
+    await controllerWith(rec).handle("menu", { locale: "de", item: "retranslate_broken" }, ctx);
+    assert.equal(rec.confirms.length, 1);
     await clickConfirm(notApproved(), rec, memory);
     assert.equal(rec.runs.length, 0);
   });

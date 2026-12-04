@@ -230,9 +230,11 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
     `-secondaryHoverBackground`; kit kind `secondary` (the default). Cancel, Dismiss, Back, Skip and Keep are
     always this look; a test fails otherwise.
   - Link (`.btn-link`, text only): ONLY an inline Show details / Show more / Learn more toggle inside a
-    sentence or row. No fill, no edge, `--vscode-textLink-foreground` (hover `-activeForeground`, underlined);
-    kit kind `link`. Never a standalone choice: a link-kind button whose label is not a show/hide or
-    more/fewer toggle fails the guard test. There is no outlined or ghost button.
+    sentence or row, or an inline count or name inside a sentence or row that opens the place it names (UI
+    plan 4.6: Overview's cause counts "Formatting broken: 126", and the headline's language count that opens
+    Setup > Languages). No fill, no edge, `--vscode-textLink-foreground` (hover `-activeForeground`,
+    underlined); kit kind `link`. Never a standalone choice: a link-kind button whose label is not one of
+    these fails the guard test. There is no outlined or ghost button.
   - Icon-only buttons ("…", (i), ×, Refresh) are NOT blue: they are `.tool-btn`, VS Code's toolbar icon look.
     No fill, the icon in `--vscode-icon-foreground`, hover `--vscode-toolbar-hoverBackground`, press
     `--vscode-toolbar-activeBackground` (tokens `--toolbar-icon-fg`, `--toolbar-hover-bg`,

@@ -119,7 +119,8 @@ describe("overview screen", () => {
     assert.equal(byClass(l.panel, "kit-skeleton").length, 1);
     assert.ok(one(l.panel, "kit-skeleton").classList.contains("ov-skel"));
     assert.equal(byClass(l.panel, "ov-skel-row").length, 6);
-    assert.equal(byClass(l.panel, "ov-skel-plot").length, 1);
+    // The chart is a closed part below the rows (UI plan 4.6), so the skeleton has no plot.
+    assert.equal(byClass(l.panel, "ov-skel-plot").length, 0);
     assert.equal(one(l.panel, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
     l.tab(state({ project: undefined as unknown as CheckResult }));
     assert.ok(byClass(l.panel, "kit-skeleton").length > 0, "still no result: still the skeleton");
@@ -135,9 +136,10 @@ describe("overview screen", () => {
       l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
       const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
       // The headline's button only opens a tab, so the approval never takes its primary place.
-      assert.deepEqual(primaries.map((b) => b.textContent.trim()), ["Open 9 Wrong Translations"]);
+      assert.deepEqual(primaries.map((b) => b.textContent.trim()), ["Fix 9 Wrong Translations in Problems"]);
       assert.equal(one(l.panel, "ov-head").findAll((el) => el.classList.contains("kit-approval")).length, 0);
-      byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup").forEach((c) => {
+      // Only Repairs writes from Overview; Few texts left hands over to Translate (UI plan 4.6).
+      byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") === "repairs").forEach((c) => {
         const buttons = c.findAll((el) => el.tagName === "button");
         // UI guide 7.11: a held card carries its fix. Not approved: one secondary Allow Changes button.
         // Read-only: nothing can be allowed, so no button, a neutral status and the plain reason.
@@ -148,7 +150,7 @@ describe("overview screen", () => {
       });
       if (!readOnly) {
         // The card's own button sends the approval op.
-        byClass(l.panel, "ov-card")[0].findAll((el) => el.tagName === "button")[0].click();
+        byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!.findAll((el) => el.tagName === "button")[0].click();
         assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
       }
     }
@@ -176,20 +178,29 @@ describe("overview screen", () => {
     const l = load();
     l.tab({ ...state(), level: "attention", primary: { kind: "show_warnings", count: 4 } });
     const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-    assert.equal(primaries[0].textContent.trim(), "Open 4 Texts That May Be Wrong");
+    assert.equal(primaries[0].textContent.trim(), "Check 4 Doubtful Texts in Problems");
   });
 
   it("draws the headline with its status, counts, change note and exactly one primary button", () => {
     const l = load();
     l.tab(state());
     const head = one(l.panel, "ov-head");
-    assert.equal(one(head, "ov-head-title").textContent, "8 languages, 1,380 texts each");
+    // Plan 5.7: broken texts make the title the critical fact, with what it costs; the count is not repeated below.
+    assert.equal(one(head, "ov-head-title").textContent, "9 broken texts in 3 languages");
+    assert.equal(one(head, "ov-head-cost").textContent, "The app shows them wrongly or cannot build them.");
     assert.ok(head.classList.contains("level-problem"));
-    assert.equal(one(head, "ov-head-counts").textContent, "Translated wrongly: 9 · May be wrong: 4 · Not translated yet: 48");
+    assert.equal(one(head, "ov-head-counts").textContent, "May be wrong: 4 · Not translated yet: 48");
+    // The language count is a text link to Setup > Languages (UI plan 4.3a).
+    const scope = one(head, "ov-head-scope");
+    assert.match(scope.textContent, /8 languages.*1,380 texts each/);
+    const link = scope.findAll((el) => el.tagName === "button")[0];
+    assert.ok(link.classList.contains("btn-link"));
+    link.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null });
     assert.match(one(head, "ov-change-item").textContent, /^German since .+: 2 new problems, 4 missing texts filled$/);
     const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
     assert.equal(primaries.length, 1);
-    assert.equal(primaries[0].textContent.trim(), "Open 9 Wrong Translations");
+    assert.equal(primaries[0].textContent.trim(), "Fix 9 Wrong Translations in Problems");
     primaries[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
   });
@@ -232,15 +243,19 @@ describe("overview screen", () => {
     assert.equal(button.getAttribute("aria-label"), "More actions for German");
     button.click();
     const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
+    // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a).
     assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Wrong Translations", "Clean Up Bad Translations",
-      "Review Waiting Texts", "Open Problems", "Export Report", "Remove Language"]);
+      "Review Waiting Texts", "Open Problems", "Export Report", "Change Languages"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "menu", args: { locale: "de", item: "repair" } });
+    one(de, "kit-menu-button").click();
+    l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").at(-1)!.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null });
     // A clean language offers only what applies to it.
     const it_ = rows[3];
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Remove Language"]);
+    assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Change Languages"]);
   });
 
   // Owner report: "Broken texts" said nothing. The row names what is wrong by cause, opens those texts
@@ -256,18 +271,42 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
     const row = () => byClass(l.panel, "ov-row")[0];
     const labels = () => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    // UI plan 5.3: the row starts closed, its one fix on the closed row; the toggle opens the lines.
+    const toggle = one(row(), "ov-row-toggle");
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.ok(!visible(one(row(), "ov-row-counts")), "closed: the lines are hidden");
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.ok(visible(one(row(), "ov-row-counts")));
     assert.match(one(row(), "ov-row-counts").textContent, /3 texts are translated wrongly/);
     assert.match(one(row(), "ov-row-counts").textContent, /counted under both/);
-    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "Repair 3 Texts", "English left untranslated: 2",
-      "Review 2 Texts", "Show Texts", "Translate 4 Texts"]);
+    // The fix is not repeated in the lines; "Review" belongs to the Review tab, so the doubtful texts are "Show".
+    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2",
+      "Show 2 Doubtful Texts", "Show Texts", "Translate 4 Texts"]);
+    // Causes are plain text links, not bordered buttons (UI plan 4.6).
+    const cause = one(row(), "ov-row-causes").findAll((el) => el.tagName === "button")[0];
+    assert.ok(cause.classList.contains("btn-link"));
     const click = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0].click();
     click("Damaged text: 2");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });
-    click("Repair 3 Texts");
+    // Translate hands over to Translate with this language (UI plan 4.6).
+    click("Translate 4 Texts");
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "translateLanguage", args: { locale: "de" } });
+    const fix = () => one(row(), "ov-row-fix").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    assert.deepEqual(fix(), ["Repair 3 Texts"]);
+    one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "repairLanguage", args: { locale: "de" } });
     l.tab({ ...base, approval: "ok_or_unknown", busy: true, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(labels(), ["Placeholder changed: 2", "Damaged text: 2", "English left untranslated: 2", "Review 2 Texts", "Show Texts"]);
+    assert.deepEqual(fix(), [], "no write during a run");
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
+    // An outdated window: Repair stays on the row, off, with the reason; the header's Reload Window clears it.
+    const outdated = { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, outdated, languages: [german] });
+    const repair = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
+    assert.equal(repair.textContent.trim(), "Repair 3 Texts");
+    assert.equal(repair.disabled, true);
+    assert.equal(repair.getAttribute("title"), outdated.text);
+    assert.match(one(row(), "ov-row-counts").textContent, /Repair returns after Reload Window/);
   });
 
   // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
@@ -297,9 +336,9 @@ describe("overview screen", () => {
     }
   });
 
-  // Review fix: Add to Project Languages changes only the tool's copy (Save writes the project and has its
-  // own approval), so a disk-only row shows exactly one control: Add, whatever the approval.
-  it("a disk-only language shows Add to Project Languages alone, also while changes are not allowed", () => {
+  // UI plan 4.3a: adding a language is done on Setup > Languages, so a disk-only row's one fix is Change
+  // Languages (it opens that page), whatever the approval.
+  it("a disk-only language shows Change Languages alone, also while changes are not allowed", () => {
     const l = load();
     const base = state();
     const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, cleanPct: null,
@@ -307,10 +346,14 @@ describe("overview screen", () => {
       menu: ["add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, busy: false, running: false, result: null };
     for (const approval of ["needed", "read_only", "ok_or_unknown"]) {
       l.tab({ ...base, approval, busy: false, languages: [diskOnly] } as OverviewState);
-      const counts = one(byClass(l.panel, "ov-row")[0], "ov-row-counts");
-      const buttons = counts.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-      assert.deepEqual(buttons, ["Add to Project Languages"], approval);
+      const row = byClass(l.panel, "ov-row")[0];
+      const counts = one(row, "ov-row-counts");
+      assert.deepEqual(counts.findAll((el) => el.tagName === "button").length, 0, approval);
+      const buttons = one(row, "ov-row-fix").findAll((el) => el.tagName === "button");
+      assert.deepEqual(buttons.map((b) => b.textContent.trim()), ["Change Languages"], approval);
       assert.doesNotMatch(counts.textContent, /edit the translation file by hand/, approval);
+      buttons[0].click();
+      assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "openLanguages", args: null }, approval);
     }
   });
 
@@ -379,26 +422,13 @@ describe("overview screen", () => {
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "dismiss", args: { target: "lang:de" } });
   });
 
-  it("adds a language from a pick list with a default, never a text box", () => {
+  // UI plan 4.3a: adding a language, the file choice and the project choices moved to Setup > Languages.
+  it("draws no language add, file choice or project choices; those live on Setup > Languages", () => {
     const l = load();
-    l.tab(state());
-    const add = one(l.panel, "ov-add");
-    assert.equal(add.findAll((el) => el.tagName === "input").length, 0);
-    const button = add.findAll((el) => el.tagName === "button")[0];
-    assert.equal(button.textContent.trim(), "Add Arabic");
-    button.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addLanguage", args: { locale: "ar" } });
-  });
-
-  it("lists a manifest left out of the settings in red with Add to Settings", () => {
-    const l = load();
-    l.tab(state());
-    assert.equal(byClass(l.panel, "ov-unlisted").length, 0, "nothing left out: no card");
-    l.tab(state({}, {}, { config: { ...state().config!, unlisted: ["package.nls.json"] } }));
-    const card = one(l.panel, "ov-unlisted");
-    assert.ok(card.textContent.includes("package.nls.json"));
-    card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Add to Settings")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addResource", args: { file: "package.nls.json" } });
+    l.tab(state({}, {}, { config: { ...state().config!, unlisted: ["package.nls.json"] }, notes: null }));
+    for (const gone of ["ov-add", "ov-unlisted", "ov-source", "ov-project-settings"]) {
+      assert.equal(byClass(l.panel, gone).length, 0, gone);
+    }
   });
 
   /** A project check whose settings notes say these manifest files are left out of the settings. */
@@ -417,15 +447,10 @@ describe("overview screen", () => {
     l.tab(state({ project: leftOutNotes(files) }, {}, { config: { ...state().config!, unlisted: files } }));
     assert.equal(byClass(l.panel, "ov-unlisted").length, 0, "the Files block does not repeat the notes card");
     assert.equal(addButtons(l.panel).length, 2, "one Add to Settings per file, none doubled");
-    // The notes hidden (gear option off): the Files block is the only place left, so it shows the files.
-    l.tab(state({ project: leftOutNotes(files) }, {}, { notes: null, config: { ...state().config!, unlisted: files } }));
-    assert.equal(byClass(l.panel, "ov-unlisted").length, 1);
-    assert.equal(addButtons(l.panel).length, 2);
-    // A file the notes did not name stays in the block; the named one is not drawn there twice.
+    // The Files block itself is drawn on Setup > Languages (UI plan 4.3a), never on Overview.
     l.tab(state({ project: leftOutNotes([files[0]]) }, {}, { config: { ...state().config!, unlisted: files } }));
-    const block = one(l.panel, "ov-unlisted");
-    assert.equal(block.findAll((el) => el.tagName === "code").map((c) => c.textContent).join(), files[1]);
-    assert.equal(addButtons(l.panel).length, 2, "one in the card, one in the block");
+    assert.equal(byClass(l.panel, "ov-unlisted").length, 0);
+    assert.equal(addButtons(l.panel).length, 1, "the notes card's own file only");
   });
 
   it("offers Add All on the manifest card only with two files to add, asks inline, and shows the outcome in the card", () => {
@@ -604,7 +629,8 @@ describe("overview screen", () => {
     assert.ok(bar.textContent.includes("1 change to the project's languages is not saved yet."));
     bar.findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "save", args: null });
-    assert.ok(one(l.panel, "ov-source").textContent.includes("assets/l10n/app_en.arb"), "two English file sets: a choice");
+    // The choice between two English file sets is on Setup > Languages now.
+    assert.equal(byClass(l.panel, "ov-source").length, 0);
   });
 
   it("groups the settings notes of one kind into one card with its fix (no warning without its fix)", () => {
@@ -733,13 +759,33 @@ function confirmPreview(panel: FakeElement, which: 0 | 1): void {
   buttons[buttons.length - 2].click();
 }
 
+/**
+ * Draw the project choices the way Setup > Languages does: Overview's shared builder
+ * (SaropaOverviewParts.projectSettingsContent), after Overview's own update so each list's unsent text is
+ * keyed by the state's project. Its ops are recorded as Overview's, as the Languages page sends them.
+ */
+function choices(l: ReturnType<typeof load>, st: OverviewState): void {
+  l.tab(st);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parts = l.win.SaropaOverviewParts as Record<string, any>;
+  const ctx = { op: (op: string, args: unknown) => { l.posted.push(JSON.parse(JSON.stringify({ type: "op", tab: "overview", op, args: args ?? null }))); },
+    openRef: () => undefined, confirm: () => undefined };
+  let holder = byClass(l.panel, "test-choices")[0];
+  if (!holder) {
+    holder = l.win.document.createElement("div");
+    holder.classList.add("test-choices");
+    l.panel.appendChild(holder);
+  }
+  holder.replaceChildren(...parts.projectSettingsContent(st.projectSettings, ctx, st).filter(Boolean));
+}
+
 /** The last projectSetting op the screen posted. */
 const lastSetting = (posted: Record<string, unknown>[]) => ops(posted).filter((m) => m.op === "projectSetting").at(-1)?.args;
 
-describe("project language lists on Overview", () => {
+describe("project language lists (drawn on Setup > Languages by Overview's builder)", () => {
   it("keeps a comma inside one phrase (D11) but splits a comma list of texts (D10)", () => {
     const l = load();
-    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    choices(l, state({}, {}, { projectSettings: settingsView() }));
     type(listParts(l.panel, 1).box, "Dear Sir, thank you");
     listParts(l.panel, 1).add.click();
     assert.deepEqual(lastSetting(l.posted), { id: "D11", add: "Dear Sir, thank you" });
@@ -757,26 +803,26 @@ describe("project language lists on Overview", () => {
   it("keeps the draft after a refused paste and never clears it on a later chip removal", () => {
     const l = load();
     const refused = { phase: "refused", level: "problem", line: "Not saved.", logRef: null };
-    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    choices(l, state({}, {}, { projectSettings: settingsView() }));
     type(listParts(l.panel, 1).box, "Labor Day\nMay Day");
     listParts(l.panel, 1).add.click();
     confirmPreview(l.panel, 1);
-    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Easter"], outcome: refused } }) }));
+    choices(l, state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Easter"], outcome: refused } }) }));
     assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
     // The refusal settled the send: a later save in the row (removing a chip) must not wipe the draft.
     const saved = { phase: "saved", level: "ok", line: null, logRef: null };
-    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: [], outcome: saved } }) }));
+    choices(l, state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: [], outcome: saved } }) }));
     assert.equal(listParts(l.panel, 1).box.value, "Labor Day\nMay Day");
     // An accepted paste does clear it.
     listParts(l.panel, 1).add.click();
     confirmPreview(l.panel, 1);
-    l.tab(state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Labor Day"], outcome: { ...saved, line: "x" } } }) }));
+    choices(l, state({}, {}, { projectSettings: settingsView({ phrases: { id: "D11", label: "D11", about: "a", items: ["Labor Day"], outcome: { ...saved, line: "x" } } }) }));
     assert.equal(listParts(l.panel, 1).box.value, "");
   });
 
   it("imports a .csv of texts as separate entries and a .csv of phrases one phrase per line", () => {
     const l = load();
-    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    choices(l, state({}, {}, { projectSettings: settingsView() }));
     const pick = (which: 0 | 1, file: Record<string, unknown>) => {
       const f = listParts(l.panel, which).file as unknown as Record<string, unknown>;
       f.files = [file];
@@ -814,7 +860,7 @@ describe("project language lists on Overview", () => {
     const l = load();
     const custom = settingsView({ varieties: { id: "D9", label: "D9", about: "a", outcome: null,
       items: [{ locale: "fr", name: "French", chosen: [], choices: ["French (France)", "French (Canada)"], custom: "Swiss French" }] } });
-    l.tab(state({}, {}, { projectSettings: custom }));
+    choices(l, state({}, {}, { projectSettings: custom }));
     assert.ok(l.panel.textContent.includes("Custom value: Swiss French"));
     const ticks = l.panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "checkbox");
     assert.ok(ticks.length >= 2 && ticks.every((c) => c.disabled), "ticks are read-only while a custom name stands");
@@ -826,13 +872,13 @@ describe("project language lists on Overview", () => {
 
   it("drops an unsent paste when another project opens, and keeps it per project otherwise", () => {
     const l = load();
-    l.tab(state({}, {}, { projectSettings: settingsView() }));
+    choices(l, state({}, {}, { projectSettings: settingsView() }));
     type(listParts(l.panel, 0).box, "unsent");
     // Same project, a redraw: kept.
-    l.tab(state({}, {}, { projectSettings: settingsView({ keepKeys: { id: "D10", label: "D10", about: "a", items: ["x"], outcome: null } }) }));
+    choices(l, state({}, {}, { projectSettings: settingsView({ keepKeys: { id: "D10", label: "D10", about: "a", items: ["x"], outcome: null } }) }));
     assert.equal(listParts(l.panel, 0).box.value, "unsent");
     // Another project with the same settings view: empty.
-    l.tab(state({}, {}, { projectSettings: settingsView(), project: { name: "other_app", kind: "flutter" } }));
+    choices(l, state({}, {}, { projectSettings: settingsView(), project: { name: "other_app", kind: "flutter" } }));
     assert.equal(listParts(l.panel, 0).box.value, "");
   });
 });
@@ -848,7 +894,7 @@ describe("overview files", () => {
       assert.ok(ok, key);
     }
     for (const item of ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting", "show_problems", "export",
-      "add_to_list", "remove_language"]) {
+      "change_languages"]) {
       assert.ok(keys.includes("overview.menu." + item), item);
     }
     for (const dead of ["overview.row.counts", "overview.row.clean", "overview.headline.counts"]) {

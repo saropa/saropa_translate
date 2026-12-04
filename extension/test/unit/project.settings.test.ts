@@ -348,11 +348,14 @@ describe("project choices (screens)", () => {
     return { win, root: node as unknown as FakeElement, posted, send };
   }
   const ops = (posted: Any[]) => posted.filter((m) => m.type === "op");
+  /** Setup > Languages, where the project choices are drawn (UI plan 4.3a), with every screen catalog. */
+  const showLanguages = (state: unknown) => show("setup", "languages", state,
+    fs.readdirSync(path.join(DASHBOARD, "strings")).filter((n) => n.endsWith(".en.json")).sort());
   const row = (root: FakeElement, id: string) => root.findAll((e) => e.getAttribute("data-row") === id)[0];
 
-  it("Overview draws the regional row (WS27): base radios, written-in fix, lists and files; clicks send their ops", () => {
+  it("Languages draws the regional row (WS27): base radios, written-in fix, lists and files; clicks send their ops", () => {
     const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")), projconf: regionalSettings() } });
-    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const l = showLanguages(lgState(r));
     const d9 = row(l.root, "D9");
     assert.ok(d9);
     // The default base is labeled; both radios are drawn, the base in force checked.
@@ -376,14 +379,14 @@ describe("project choices (screens)", () => {
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", act: "fallback", resource: "app", value: "base" });
   });
 
-  it("Overview draws every row with its (i); clicks send their ops", () => {
+  it("Languages draws every row with its (i); clicks send their ops", () => {
     // The project check gives the result view the rows are drawn in.
     const r = rig(overview, { checks: {
       project: passed("project", fixture("project-check.ok.json")),
       projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] }, variety_settings: undefined }) } });
     const state = ovState(r);
     assert.ok(state.projectSettings);
-    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
+    const l = showLanguages(lgState(r));
     for (const id of ["D9", "D12", "D10", "D11", "E3"]) {
       const node = row(l.root, id);
       assert.ok(node, `row ${id}`);
@@ -431,44 +434,42 @@ describe("project choices (screens)", () => {
     assert.ok(l.root.textContent.includes("None ticked: every language takes part."));
   });
 
-  it("Overview says the tool keeps the choices while changes are not allowed", () => {
+  /** The Regional English part of Setup > Languages, which holds the held-copy note and its Allow Changes. */
+  const regionalPart = (root: FakeElement) => root.findAll((e) => e.getAttribute("data-fold") === "languages.regional")[0];
+
+  it("Languages says the tool keeps the choices while changes are not allowed", () => {
     // The fixture's project check registers my_app (approved), so the tool's flag is laid over here.
-    const state = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
-      settings: settings("my_app", { copy_editable: true }) } }));
-    assert.equal(state.projectSettings!.copyHeld, true);
-    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      settings: settings("my_app", { copy_editable: true }) } });
+    assert.equal(ovState(r).projectSettings!.copyHeld, true);
+    const l = showLanguages(lgState(r));
     assert.ok(l.root.textContent.includes("kept by the tool until changes to this project are allowed"));
-    // Approval unknown (no Review result): the held copy is a plain fact. The header must be neutral and
-    // no Allow Changes is drawn, because a yellow header with no fix inside breaks style guide 7.11.
-    const section = l.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
-    assert.ok(section.classList.contains("level-neutral"), "unknown approval: neutral header");
-    assert.ok(!section.classList.contains("level-attention"), "unknown approval: never yellow");
+    // Approval unknown (no Review result): the held copy is a plain fact, so no Allow Changes is drawn
+    // (a warning with no fix inside would break style guide 7.11).
+    const section = regionalPart(l.root);
+    assert.ok(section);
     assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
   });
 
-  it("Overview turns the held choices yellow only with Allow Changes drawn inside the section", () => {
+  it("Languages draws Allow Changes inside the held choices only when it can be allowed", () => {
     // The Review result says changes are not allowed and the export folder is inside the project: "needed".
     const review = passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
-    const state = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
-      settings: settings("my_app", { copy_editable: true }), review } }));
-    assert.equal(state.approval, "needed");
-    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
-    const section = l.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
-    assert.ok(section.classList.contains("level-attention"), "needed: yellow header");
-    // The warning carries its fix in the same section (style guide 7.11): Allow Changes, sending its op.
-    const fix = section.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes"))[0];
-    assert.ok(fix, "Allow Changes sits in the section");
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      settings: settings("my_app", { copy_editable: true }), review } });
+    assert.equal(ovState(r).approval, "needed");
+    const l = showLanguages(lgState(r));
+    // The warning carries its fix in the same part (style guide 7.11): Allow Changes, sending its op.
+    const fix = regionalPart(l.root).findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes"))[0];
+    assert.ok(fix, "Allow Changes sits in the part");
     fix.click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "approveProject", args: null });
-    // A read-only project (export folder outside it) has nothing to allow: neutral, no button.
-    const readOnly = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+    assert.equal(ops(l.posted).at(-1).op, "approveProject");
+    // A read-only project (export folder outside it) has nothing to allow: no button.
+    const roRig = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
       settings: settings("my_app", { copy_editable: true }),
-      review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) } }));
-    assert.equal(readOnly.approval, "read_only");
-    const ro = show("audit", "overview", readOnly, ["kit.en.json", "overview.en.json"]);
-    const roSection = ro.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
-    assert.ok(roSection.classList.contains("level-neutral"));
-    assert.equal(roSection.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
+      review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) } });
+    assert.equal(ovState(roRig).approval, "read_only");
+    const ro = showLanguages(lgState(roRig));
+    assert.equal(regionalPart(ro.root).findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
   });
 
   /** The screen's pure import preview, taken from the fake window the scripts ran in. */
@@ -504,7 +505,7 @@ describe("project choices (screens)", () => {
   it("a paste shows a preview in the card; Add writes once and Cancel writes nothing", () => {
     const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
       projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
-    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const l = showLanguages(lgState(r));
     const d10 = row(l.root, "D10");
     const button = (label: string) => d10.findAll((e) => e.tagName === "button" && e.textContent === label)[0];
     const box = d10.findAll((e) => e.tagName === "textarea")[0];
@@ -534,7 +535,7 @@ describe("project choices (screens)", () => {
   it("a paste with nothing new cannot be added, and 5000 entries draw counts and capped samples only", () => {
     const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
       projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
-    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const l = showLanguages(lgState(r));
     const d10 = row(l.root, "D10");
     const box = d10.findAll((e) => e.tagName === "textarea")[0];
     const find = (label: string) => d10.findAll((e) => e.tagName === "button" && e.textContent === label)[0];
@@ -559,7 +560,7 @@ describe("project choices (screens)", () => {
     const keys = Array.from({ length: 120 }, (_, i) => `key_${String(i).padStart(3, "0")}_*`);
     const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
       projconf: projconf({ english_variants: { enabled: true, keep_us_keys: keys, protected_phrases: [] } }) } });
-    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const l = showLanguages(lgState(r));
     const d10 = row(l.root, "D10");
     const chips = () => d10.findAll((e) => e.classList.contains("set-chip"));
     // Thousands are never drawn at once: one page of 50 and the count.
@@ -578,8 +579,8 @@ describe("project choices (screens)", () => {
     assert.equal(chips().length, 0);
     assert.ok(d10.textContent.includes("Nothing in the list matches."));
     // A short list has no filter box.
-    const short = show("audit", "overview", ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
-      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["a"], protected_phrases: [] } }) } })), ["kit.en.json", "overview.en.json"]);
+    const short = showLanguages(lgState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["a"], protected_phrases: [] } }) } })));
     assert.equal(row(short.root, "D10").findAll((e) => e.getAttribute("data-focus") === "ov-filter-D10").length, 0);
   });
 
