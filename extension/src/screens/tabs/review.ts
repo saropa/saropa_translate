@@ -382,6 +382,31 @@ function narrowView(ctx: TabContext): ReviewView["narrow"] {
     checks: knownChecks(folder), on: narrowedOn(f) };
 }
 
+/**
+ * The chip that shows one language's texts: the group needing action with the most of them, else any group
+ * holding some. Null when the language has none listed (the tab then keeps the chip it has).
+ */
+function chipForLocale(rows: readonly Row[], locale: string): ChipId | null {
+  const own = rows.filter((r) => r.locale === locale);
+  /** The fullest of these chips for this language, or null when all are empty. */
+  const fullest = (chips: readonly ChipId[]): ChipId | null => {
+    let best: ChipId | null = null;
+    for (const chip of chips) {
+      if (rowsOfChip(own, chip).length > (best ? rowsOfChip(own, best).length : 0)) {
+        best = chip;
+      }
+    }
+    return best;
+  };
+  return fullest(ACTION_CHIPS) || fullest(CHIPS);
+}
+
+/** Ask the screen to switch to a chip; the sequence number makes each request apply once. */
+function requestChip(ctx: TabContext, chip: ChipId): void {
+  const seq = ((ctx.memory.focusChip as { seq: number } | undefined)?.seq || 0) + 1;
+  ctx.memory.focusChip = { chip, seq };
+}
+
 /** The whole view model. */
 function state(ctx: TabContext): ReviewView {
   const m = mem(ctx);
@@ -394,6 +419,15 @@ function state(ctx: TabContext): ReviewView {
   const rows = every ? (all ? everyRows(all) : []) : data ? allRows(data) : [];
   const chips = every ? EVERY_CHIPS : CHIPS;
   const counts = chipCounts(rows);
+  // A language another tab asked for waits here until the list has been read, then picks its chip once.
+  const wanted = ctx.memory.focusLocale;
+  if (typeof wanted === "string" && (every ? all : data)) {
+    delete ctx.memory.focusLocale;
+    const chip = chipForLocale(rows, wanted);
+    if (chip) {
+      requestChip(ctx, chip);
+    }
+  }
   const shown = shownRows(rows);
   const hidden: Partial<Record<ChipId, number>> = {};
   for (const chip of CHIPS) {
@@ -1798,14 +1832,19 @@ export const controller: TabController = {
   handle,
   confirm,
   /**
-   * Land on one group (Translate's regional Review fix hands over {chip: "english_changed"}). Selection
-   * only: nothing is changed. The value comes from another tab, so only a known chip id is kept.
+   * Land on one group (Translate's regional Review fix hands over {chip: "english_changed"}), or on the group
+   * that holds one language's texts (Overview's Review Waiting Texts hands over {locale}). Selection only:
+   * nothing is changed. The value comes from another tab, so only a known chip id or a plain tag is kept.
    */
   focus(args, ctx) {
-    const chip = (args as { chip?: unknown } | null)?.chip;
-    if (typeof chip === "string" && (CHIPS as readonly string[]).includes(chip)) {
-      const seq = ((ctx.memory.focusChip as { seq: number } | undefined)?.seq || 0) + 1;
-      ctx.memory.focusChip = { chip: chip as ChipId, seq };
+    const a = (args || {}) as { chip?: unknown; locale?: unknown };
+    // A new request replaces a language still waiting for its list.
+    delete ctx.memory.focusLocale;
+    if (typeof a.chip === "string" && (CHIPS as readonly string[]).includes(a.chip)) {
+      requestChip(ctx, a.chip as ChipId);
+    } else if (typeof a.locale === "string" && /^[A-Za-z0-9_-]{1,35}$/.test(a.locale)) {
+      // Fix: {locale} was ignored, so a language row's Review Waiting Texts opened whatever chip was up.
+      ctx.memory.focusLocale = a.locale;
     }
     ctx.refresh();
   },
