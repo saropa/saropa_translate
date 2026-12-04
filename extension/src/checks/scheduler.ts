@@ -211,12 +211,8 @@ export class Scheduler {
     if (!result && this.deps.cache) {
       const cached = this.deps.cache.read(kind);
       if (cached) {
-        // Marked as an earlier window's result, so a reader that must know the newest state (the steps after a
-        // translation run, afterRunAuto.listReadHere) does not take it for a read made in this window. A finished
-        // run of the kind replaces the whole result, so the mark goes with it.
-        const marked = { ...cached, cached: true };
-        this.results.set(kind, marked);
-        result = marked;
+        this.results.set(kind, cached);
+        result = cached;
       }
     }
     return (result as CheckResult<T> | undefined) || null;

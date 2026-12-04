@@ -1005,7 +1005,9 @@ export function removeArgs(project: string, row: Pick<RowView, "key" | "locale" 
 /** `set ... <value> --accept-finding ID --reason R`: "It's fine" for one check of the current value. */
 export function acceptArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, value: string, check: string,
   reason: string): string[] {
-  return ["set", "--resource", row.resource, "--accept-finding", check, "--reason", reason, "--", project, row.key, row.locale, value];
+  // --json (set.v1): "It's fine" on the current value changes no bytes, and the answer says so, so no step after
+  // translation follows it.
+  return ["set", "--resource", row.resource, "--accept-finding", check, "--reason", reason, "--json", "--", project, row.key, row.locale, value];
 }
 
 /** `set ... --unaccept-finding ID`: the undo of "It's fine" (W2-15). */

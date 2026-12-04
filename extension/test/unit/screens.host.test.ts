@@ -75,7 +75,7 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
 
 /** A full host over fakes. */
 function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[]; log?: (line: string) => void;
-  outdated?: () => { running: string; installed: string } | null } = {}) {
+  outdated?: () => { running: string; installed: string } | null; writesEnded?: () => void } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const panels = new FakePanels();
@@ -110,7 +110,7 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
     options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
     openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
-    newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined), outdated: opts.outdated,
+    newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined), outdated: opts.outdated, writesEnded: opts.writesEnded,
     controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
   });
   return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
@@ -706,6 +706,30 @@ describe("screen host", () => {
   });
 });
 
+describe("a click that writes", () => {
+  it("holds what follows writes until the click ends, then says so once; a click that only reads says nothing", async () => {
+    let ended = 0;
+    const r = rig({ writesEnded: () => { ended += 1; } });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    void p.send({ type: "op", tab: "problems", op: "direct", args: null });
+    await flush();
+    assert.equal(r.host.writingAction(), false);
+    r.spawn.last.child.close(0);
+    await flush();
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    assert.equal(r.host.writingAction(), true);
+    assert.equal(ended, 0);
+    r.spawn.last.child.out('{"written":2}').close(0);
+    await flush();
+    assert.equal(r.host.writingAction(), false);
+    assert.equal(ended, 1);
+  });
+});
+
 describe("run service (contract C-C)", () => {
   function service(over: Partial<RunServiceDeps> = {}) {
     const spawn = new FakeSpawn();
@@ -721,6 +745,49 @@ describe("run service (contract C-C)", () => {
     });
     return { s, spawn, changes, checks, logs };
   }
+
+  it("a run with nothing to do puts the earlier run bar back and leaves no log or project check", async () => {
+    const { s, spawn, checks, logs } = service();
+    const first = s.start({ tab: "engines", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.close(0);
+    await first;
+    const asked = s.start({ tab: "languages", label: "Steps", script: "translate", args: ["after_run"], log: "always",
+      writesProject: true, writesLocales: "all", quietWhen: (json) => !!json });
+    spawn.last.child.out('{"runs":[]}').close(0);
+    assert.equal((await asked).ok, true);
+    assert.equal(s.state("setup")!.label, "A");
+    assert.deepEqual([logs.length, checks.length], [0, 0]);
+  });
+
+  it("marks a write whose own answer says no translation file changed", async () => {
+    const answers: [string[], string, boolean][] = [
+      [["repair", "--apply"], '{"schema":"repair-apply.v1","written":[]}', true],
+      [["repair", "--apply"], '{"schema":"repair-apply.v1","written":["r-1"]}', false],
+      [["restore"], '{"schema":"restore.v1","restored":0,"skipped":2}', true],
+      [["restore"], '{"schema":"restore.v1","restored":0,"removed_files":["a"]}', false],
+      [["import"], '{"schema":"import.v1","counts":{"record":2}}', true],
+      [["import"], '{"schema":"import.v1","counts":{"apply":1}}', false],
+      [["set"], '{"schema":"set.v1","changed":false}', true],
+      [["set", "--accept-finding", "x", "--json"], "Accepted.", true],
+      [["plural_forms"], '{"schema":"plural-forms-apply.v1","files":[]}', true],
+      [["keyscan", "remove"], "Removed.", false],
+    ];
+    for (const [args, out, nothing] of answers) {
+      const marks: (boolean | undefined)[] = [];
+      const { s, spawn } = service({ onChange: (_s, run) => marks.push(run.wroteNothing) });
+      const run = s.start({ tab: "problems", label: "W", script: "translate", args, log: "onFailure", writesProject: true, writesLocales: "all" });
+      spawn.last.child.out(out).close(0);
+      await run;
+      assert.equal(!!marks[marks.length - 1], nothing, `${args.join(" ")} ${out}`);
+    }
+    // A translation run whose own step counted no text wrote nothing.
+    const marks: (boolean | undefined)[] = [];
+    const { s, spawn } = service({ onChange: (_s, run) => marks.push(run.wroteNothing) });
+    const run = s.start({ tab: "problems", label: "T", script: "translate", args: ["run", "p"], log: "onFailure" });
+    spawn.last.child.err('saropa-progress: {"v":1,"step":"translate","label":"Translating","done":0,"total":0}\n').close(0);
+    await run;
+    assert.equal(marks[marks.length - 1], true);
+  });
 
   it("one run per screen; another screen may run at the same time", async () => {
     const { s, spawn } = service();

@@ -33,13 +33,15 @@ function store(): KeptStore & { map: Map<string, unknown> } {
 }
 
 /** The service over fakes; `answer` is what run-auto would print. */
-function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "here" | "cached" | "none" = "here") {
+function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "here" | "none" = "here") {
   const kept = store();
   const started: RunRequest[] = [];
+  // What the host says of the clicks under way, and what the next starts answer instead of `answer`.
+  const host = { acting: false, next: [] as Partial<RunOutcome>[] };
   const data: AfterRunData = { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true, log_folder: "L",
     steps, applied: false, refused: [] }, presets: [] };
-  // "here": read in this window; "cached": an earlier window's result from the check cache; "none": never read.
-  const result = list === "none" ? null : { kind: "after_run", at: "x", ok: true, data, lastGood: null, ...(list === "cached" ? { cached: true } : {}) };
+  // "here": the step list was read; "none": never read.
+  const result = list === "none" ? null : { kind: "after_run", at: "x", ok: true, data, lastGood: null };
   const service = new AfterRunAuto({
     t, kept, folder: () => FOLDER,
     check: <T>(kind: CheckKind) => (kind === "after_run" ? result as CheckResult<T> | null : null),
@@ -48,11 +50,11 @@ function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "her
       return { ok: true, code: 0, reason: "exit", log: "run.log", summary: "Finished.",
         json: { schema: "after-run-result.v1", project: "my_app", refused: [], skipped: [],
           runs: [{ name: "Upload", status: "done", exit_code: 0, result: "Done", started: "s", finished: "f", seconds: 1, log: "u.log" }] },
-        ...answer } as RunOutcome;
+        ...answer, ...host.next.shift() } as RunOutcome;
     },
-    requestCheck: () => undefined, now: () => new Date("2026-12-04T15:00:00Z"), log: () => undefined, changed: () => undefined,
+    acting: () => host.acting, requestCheck: () => undefined, now: () => new Date("2026-12-04T15:00:00Z"), log: () => undefined, changed: () => undefined,
   });
-  return { kept, started, service };
+  return { kept, started, service, host };
 }
 
 /** A translation run that ended. */
@@ -65,14 +67,25 @@ function ended(id: string, over: Partial<RunState> = {}): RunState {
 const settle = () => new Promise((r) => setImmediate(r));
 
 describe("after-run steps: the automatic runner", () => {
-  it("does nothing when no step is set to run by itself, or for a run that is not a finished translation", async () => {
-    const off = rig([step({ auto: false })]);
-    off.service.runChanged(ended("r1"));
-    const on = rig([step()]);
-    on.service.runChanged(ended("r2", { phase: "failed" }));
-    on.service.runChanged(ended("r3", { tab: "overview" as never }));
+  it("does nothing for a run that is not a finished write of translations", async () => {
+    const r = rig([step()]);
+    r.service.runChanged(ended("r1", { phase: "failed" }));
+    r.service.runChanged(ended("r2", { tab: "issues" as never }));
+    r.service.runChanged(ended("r3", { tab: "problems" as never, writesTranslations: undefined }));
+    // Fix: a write that changed nothing, or wrote only other projects, must not start an upload.
+    r.service.runChanged(ended("r4", { wroteNothing: true }));
+    r.service.runChanged(ended("r5", { wrote: ["de"], wroteIn: [{ folder: "D:\\src\\other", locales: ["de"] }] }));
     await settle();
-    assert.equal(off.started.length + on.started.length, 0);
+    assert.equal(r.started.length, 0);
+  });
+
+  it("follows writes from Problems and Overview as well as Translate and Review", async () => {
+    for (const tab of ["translate", "review", "problems", "overview"]) {
+      const r = rig([step()]);
+      r.service.runChanged(ended(tab, { tab: tab as never }));
+      await settle();
+      assert.equal(r.started.length, 1, tab);
+    }
   });
 
   it("with the automatic commit off, runs run-auto at once without a click, once per run, and keeps the outcome", async () => {
@@ -88,14 +101,54 @@ describe("after-run steps: the automatic runner", () => {
     assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "done");
   });
 
-  it("a list not read in this window (cached or never read) does not skip the steps: run-auto is asked and decides", async () => {
-    for (const list of ["cached", "none"] as const) {
+  it("asks the tool whatever the list says: a step can be turned on from a console or another window", async () => {
+    for (const list of ["here", "none"] as const) {
       const r = rig([step({ auto: false })], {}, list);
       r.service.runChanged(ended("r1"));
       await settle();
       assert.equal(r.started.length, 1, list);
       assert.equal(r.started[0].liveOutput, true, "the steps' output shows in the bar while they run");
+      // An empty answer is marked as nothing to show; one that ran steps is not.
+      assert.equal(r.started[0].quietWhen!({ schema: "after-run-result.v1", runs: [], refused: [], skipped: [] }), true);
+      assert.equal(r.started[0].quietWhen!({ schema: "after-run-result.v1", runs: [{}], refused: [], skipped: [] }), false);
     }
+  });
+
+  it("waits while a click is still writing, then starts once", async () => {
+    const r = rig([step()]);
+    r.host.acting = true;
+    r.service.runChanged(ended("r1", { tab: "problems" as never }));
+    r.service.runChanged(ended("r2", { tab: "problems" as never }));
+    await settle();
+    assert.equal(r.started.length, 0, "no step between two writes of one click");
+    r.host.acting = false;
+    r.service.startPutOff();
+    r.service.startPutOff();
+    await settle();
+    assert.equal(r.started.length, 1);
+    assert.equal(r.kept.get(afterRunKey("waiting", FOLDER)), undefined);
+  });
+
+  it("a write that ends while the steps run gets its own pass afterwards", async () => {
+    const r = rig([step()]);
+    r.service.runChanged(ended("r1"));
+    r.service.runChanged(ended("r2", { tab: "overview" as never }));
+    await settle();
+    await settle();
+    assert.equal(r.started.length, 2);
+  });
+
+  it("with Setup taken by another run, keeps the steps waiting without a failure and starts them when it ends", async () => {
+    const r = rig([step()]);
+    r.host.next.push({ ok: false, code: null, reason: "busy", json: null });
+    r.service.runChanged(ended("r1"));
+    await settle();
+    assert.equal(r.kept.get(afterRunKey("last", FOLDER)), undefined, "not reported as steps that could not start");
+    assert.equal((r.kept.get(afterRunKey("waiting", FOLDER)) as { on?: string }).on, "run");
+    r.service.runChanged(ended("s1", { tab: "engines" as never, writesTranslations: undefined }));
+    await settle();
+    assert.equal(r.started.length, 2);
+    assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "done");
   });
 
   it("a run-auto that had nothing to run leaves the last outcome as it was", async () => {
@@ -115,13 +168,6 @@ describe("after-run steps: the automatic runner", () => {
     r.service.runChanged(ended("r2"));
     await settle();
     assert.equal(r.started.length, 1, "the translation run itself is still followed");
-  });
-
-  it("a step set to run before a run does not start the run after one", async () => {
-    const r = rig([step({ when: "before" })]);
-    r.service.runChanged(ended("r1"));
-    await settle();
-    assert.equal(r.started.length, 0);
   });
 
   it("with the automatic commit on, waits for the Git step; a failed Git step stops the steps", async () => {

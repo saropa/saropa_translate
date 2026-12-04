@@ -41,6 +41,7 @@ import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf
 import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
+import { wroteNothing } from "./wroteNothing";
 import { PauseAt, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
 import type { KeptStore } from "./tab";
 
@@ -80,6 +81,12 @@ interface RunRequestBase {
    * commit hold still count them, but their end is not a translation run's end.
    */
   beforeTranslation?: boolean;
+  /**
+   * True for an answer that says there was nothing to do (run-auto with no step on). Such a run, when it ended well,
+   * leaves no trace: the section's earlier run bar comes back (with its Run Again), and no log, project check or
+   * notice follows. The screen asks the tool every time, so most of these asks must not look like work.
+   */
+  quietWhen?: (json: unknown) => boolean;
   /** Text written to the child's stdin, then closed. Never logged (a key may travel this way). */
   stdin?: string;
   log: "always" | "onFailure";
@@ -1113,6 +1120,9 @@ export class RunService {
       // The project the run writes: the one open at its start; a resumed run keeps its paused record's
       // (writing() and the paused record both read it).
       firstArgs: from?.args ?? request.args, project: from ? from.project : this.deps.project?.() ?? null };
+    // The run the bar showed until now, put back if this one turns out to have nothing to do (quietWhen).
+    const shownId = this.latest.get(section);
+    const shown = shownId && shownId !== id ? this.live.get(shownId) : undefined;
     this.live.set(id, live);
     this.latest.set(section, id);
     this.forgetOld(section, id);
@@ -1122,6 +1132,8 @@ export class RunService {
     let lastSent = 0;
     // The tool's step id under way (contract C-A): a stopped translation says how far its "translate" step got.
     let stepId = "";
+    // True while the translate step's newest count is "no texts at all" (a held text released later raises it).
+    let nothingToSend = false;
     // The speed is measured from the first finished text of this part (mark), so the model's load time
     // does not count as slow work; an earlier part's measured speed is added in.
     let mark: { at: number; done: number; words: number } | null = null;
@@ -1130,6 +1142,9 @@ export class RunService {
       // The screen shows names, never the tool's codes (style guide 3.1: languages by name).
       const item = event.item && request.itemName ? request.itemName(event.item) : event.item;
       stepId = event.step;
+      if (event.step === "translate") {
+        nothingToSend = !!event.none;
+      }
       state.step = item ? `${event.label}: ${item}` : event.label;
       // Counted on from an earlier part (base is zero for a first run); an unknown count stays unknown.
       state.done = event.done === undefined ? undefined : base.done + event.done;
@@ -1224,8 +1239,10 @@ export class RunService {
         const json = parseJson(stdout);
         const ok = reason === "exit" && code === 0;
         // The log holds everything the screen does not show; stdin is never in it.
+        // Nothing to do and it ended well: nothing of this run is kept or announced (quietWhen).
+        const quiet = ok && !!request.quietWhen?.(json);
         let log: string | null = null;
-        if (request.log === "always" || !ok) {
+        if (!quiet && (request.log === "always" || !ok)) {
           const body = [`${request.label}`, `${request.script} ${request.args.join(" ")}`, `started ${started.toISOString()}`,
             `ended ${reason} ${code ?? ""}`, "", "--- output ---", stdout, "", "--- messages ---", stderr, spawnError].join("\n");
           try {
@@ -1274,7 +1291,7 @@ export class RunService {
           live.paused = this.pausedRecord(live, request, endedAt);
           this.keepPaused(live);
         }
-        state.summary = log === null && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
+        state.summary = log === null && !quiet && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
         state.log = log || undefined;
         // Fix (review): resume() drops the paused record before the child starts, so a Resume whose child
         // could not start at all (Python missing or moved) lost the paused run and its Resume for good.
@@ -1288,14 +1305,32 @@ export class RunService {
           this.keepPaused(back);
         }
         hold?.dispose();
-        // The run's own writes were ignored, so one check now covers them all.
-        if (request.writesProject) {
+        // The run's own writes were ignored, so one check now covers them all (a quiet run wrote nothing).
+        if (request.writesProject && !quiet) {
           this.deps.requestCheck("project", "run ended");
         }
         // A resumed run has no tab waiting on its outcome, so the counts its tab shows are asked for here.
         if (from) {
           this.deps.requestCheck("flutter", "resumed run ended");
           this.deps.requestCheck("engines", "resumed run ended");
+        }
+        // Told to the steps after translation: a write that changed no translation file is not followed.
+        if (ok && state.writesTranslations
+          && wroteNothing({ args: request.args, json, causes, nothingToSend: nothingToSend && !base.done })) {
+          state.wroteNothing = true;
+        }
+        if (quiet) {
+          state.quiet = true;
+          // The earlier run bar (and its Run Again) comes back, unless another run took the section meanwhile.
+          if (this.latest.get(section) === id) {
+            if (shown && shownId) {
+              this.live.set(shownId, shown);
+              this.latest.set(section, shownId);
+            } else {
+              this.latest.delete(section);
+            }
+          }
+          this.live.delete(id);
         }
         this.deps.onChange(section, { ...state });
         // A known cause is the message a tab shows; else the tool's own last line.

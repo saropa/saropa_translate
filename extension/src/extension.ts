@@ -287,7 +287,9 @@ class Extension {
       check: (kind) => this.scheduler.get(kind) as never, requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       now: () => new Date(), log: (line) => this.log.appendLine(line),
       // A translation write under way in any section holds the commit, so no half-written file is committed.
-      writing: () => SECTION_IDS.some((s) => { const r = this.runs.state(s); return r?.phase === "running" && !!r.writesTranslations; }),
+      // Fix: between two writes of one click (a list of rows) no run is under way, yet the files are not all written.
+      writing: () => this.screens.writingAction()
+        || SECTION_IDS.some((s) => { const r = this.runs.state(s); return r?.phase === "running" && !!r.writesTranslations; }),
       // Review's newer-check list narrowed by version or check cannot speak for every held text.
       narrowed: (folder) => previewFilterArgs(filtersOf(folder)).length > 0,
       // Finish redraws with the new commit or refusal, whichever screen is open.
@@ -301,6 +303,8 @@ class Extension {
       start: (request) => this.runs.start(request),
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       now: () => new Date(), log: (line) => this.log.appendLine(line),
+      // The steps wait for a click that is still writing.
+      acting: () => this.screens.writingAction(),
       // Languages shows the waiting step or the last automatic run's outcome.
       changed: () => this.screens.sendTab("languages"),
     });
@@ -316,6 +320,8 @@ class Extension {
         lookup: new LookupService(() => this.lookupContext()),
       }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
+      // A click that wrote translations has ended: the commit and the steps that waited for it may go on.
+      writesEnded: () => { void this.autoCommit.attempt(); this.afterRun.startPutOff(); },
       // A repair write asks fresh; a frame takes the last answer, so drawing never reads the disk.
       outdated: (fresh) => (fresh ? this.checkOutdated() : this.outdated),
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
@@ -913,7 +919,8 @@ class Extension {
     }
     // runEnds is asked every time, so a run seen running is recognized when it ends.
     // A failed run is told even with the option off: a failure nobody sees is the dangerous case.
-    if (!this.runEnds.ended(run) || this.screenVisible(section) || (!this.gearOptions()["run.notifyOnEnd"] && run.phase !== "failed")) {
+    // A run that found nothing to do (quiet) is never announced.
+    if (!this.runEnds.ended(run) || run.quiet || this.screenVisible(section) || (!this.gearOptions()["run.notifyOnEnd"] && run.phase !== "failed")) {
       return;
     }
     const actions = [{ label: t("Open"), run: () => this.openScreen(run.tab) }];

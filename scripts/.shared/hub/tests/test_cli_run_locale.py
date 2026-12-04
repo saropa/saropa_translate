@@ -93,5 +93,21 @@ class MissingCountTests(unittest.TestCase):
         self.assertEqual(planned["estimate"]["skipped"]["english_only"], 1)
 
 
+class NothingToSendTests(unittest.TestCase):
+    """A real run with every text translated contacts nothing and tells a screen it wrote nothing."""
+
+    def test_an_empty_translate_step_is_reported(self):
+        """A screen skips the steps after translation on this line (extension wroteNothing.ts)."""
+        configure(locale="en")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = wp.make_project(Path(tmp), {"a": "Save"}, {"de": {"a": "Speichern"}})
+            with mock.patch.dict("os.environ", {"SAROPA_PROGRESS": "json"}):
+                code, _out, err = wp.run_cli(run_cli, ["--settings-dir", str(Path(tmp) / "hub"), str(project.root),
+                                                       "--level", "missing", "--locale", "de", "--model", "fake-model:9b"])
+            self.assertEqual(code, run_cli.EXIT_OK, err)
+            line = next(x for x in err.splitlines() if '"step":"translate"' in x)
+            self.assertIn('"total":0', line)
+
+
 if __name__ == "__main__":
     unittest.main()
