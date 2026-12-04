@@ -21,6 +21,7 @@ import { RunService } from "../../src/screens/runService";
 import { ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { TabController } from "../../src/screens/tab";
+import { causeText } from "../../src/causes";
 import { FIXTURES, t } from "./helpers";
 
 const FOLDER = "D:\\src\\my_app";
@@ -914,6 +915,20 @@ describe("overview actions", () => {
     const dev = fakeCtx(results(), { dev: true });
     await controllerWith(dev.rec).handle("checkAll", null, dev.ctx);
     assert.deepEqual(dev.rec.runs[0].args, ["scan"]);
+    assert.equal(overviewState(dev.ctx).devResult?.line, "Every project was checked.");
+  });
+
+  it("Check Every Project with every project excluded says nothing was checked, with the way to Setup > Projects", async () => {
+    // The run as the run service words it: exit 0 with the tool's notice.
+    const cause = causeText(t, { code: "none_included", facts: {} }, "overview");
+    const { ctx, rec } = fakeCtx(results(), { dev: true, outcomes: [{ cause, summary: `${cause.line} ${cause.fix}` }] });
+    await controllerWith(rec).handle("checkAll", null, ctx);
+    const result = overviewState(ctx).devResult;
+    assert.equal(result?.level, "attention");
+    assert.match(result!.line, /^Nothing was checked: every project has Background runs set to Off\./);
+    assert.deepEqual(result!.action, { label: "Open Projects", tab: "projects" });
+    // Nothing is said at the top of the screen: the line sits in the card of the button.
+    assert.equal(overviewState(ctx).result, null);
   });
 
   it("a result line can be closed on its own", async () => {

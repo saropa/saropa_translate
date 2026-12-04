@@ -467,6 +467,11 @@
       return { running: "checking", done: "ok", failed: "problem" }[phase] || "attention";
     }
 
+    /** The bar's status: its phase's, except that a run that ended well and did nothing is attention, not green. */
+    function runLevel(run) {
+      return run.phase === "done" && run.nothingDone ? "attention" : phaseLevel(run.phase);
+    }
+
     /** Words for a run: the step while it runs; the summary (or a plain default) when it ends. */
     function runWords(run) {
       if (run.phase === "running") {
@@ -681,14 +686,14 @@
       }
       runBox.hidden = false;
       runBox.className = kit.names("run-bar", "phase-" + run.phase);
-      kit.statusFrame(runBox, phaseLevel(run.phase));
+      kit.statusFrame(runBox, runLevel(run));
       const running = run.phase === "running";
       if (lastPhase !== run.id + ":" + run.phase) {
         // While running the word says so; ended, it says how it went.
         // An ended run draws no pill: the box's own border already carries its status (one signal per
         // status), and a second "OK" pill beside the card's own status said the same thing twice.
         runIcon.replaceChildren(...(run.phase === "running" ? [kit.status({ level: phaseLevel(run.phase), word: t("kit.status.running") }).node] : []));
-        kit.statusFrame(runBox, phaseLevel(run.phase));
+        kit.statusFrame(runBox, runLevel(run));
         live.textContent = running ? t("kit.run.started", { label: run.label || "" }) : runWords(run);
         // A new run resets the Stop button the last run may have left as "Stopping...".
         runStop.disabled = false;

@@ -162,6 +162,8 @@ export interface RunState {
   fix?: RunFix;
   /** The tab's own card draws that button (RunRequest.ownFix). */
   ownFix?: boolean;
+  /** The run ended well and did none of its work (causes.NOTHING_DONE_CODES): the bar is attention, not green. */
+  nothingDone?: boolean;
   /**
    * Where the screen draws this run's bar: the data-anchor of the card that owns the action. The run
    * bar (progress, failure, result, Open Log) renders inside that card, next to the button clicked,

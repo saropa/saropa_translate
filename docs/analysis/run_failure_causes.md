@@ -83,6 +83,8 @@ Meaning check: a refused connection is `ollama_not_running`. Any other failure o
 | `canceled` | Stop pressed, or Ctrl+C | Stopped. | Press the button again to continue. Texts already written are kept. | none |
 | `plural_number_held` | Texts not sent again: their same request already put a fixed number in a plural form shown for other numbers | {count} texts were not sent again: the model put a fixed number in a plural form shown for other numbers too. | Each one is listed under Problems: edit it by hand, or translate it again. | Open Problems |
 | `run_paused` | Pause or Pause After This Language pressed (`run --pause-file`; the file's first line `after-language` waits for the language under way to finish) | Paused. {written} texts written so far are kept. | Press Resume to go on. | Resume (in the run bar) |
+| `none_included` | `scan` with every registered project excluded (exit 0) | Nothing was checked: every project has Background runs set to Off. | Set Background runs to On for a project on Setup > Projects. Then try again. | Open Projects |
+| `none_registered` | `scan` with no registered project (exit 0) | Nothing was checked: no project is registered. | Open a project folder and press Allow Changes on Setup > Settings. Then try again. | Open Settings |
 | `unknown` | Any other error | The run did not finish: {detail} | Press the button again. If it fails again, open the log. | Open Log |
 
 ## Found by the extension itself

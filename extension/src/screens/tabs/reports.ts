@@ -21,7 +21,7 @@
  *
  * No vscode import: the browser opener is injected, so the tests never start one.
  */
-import { CauseCard, causeCard } from "../../causes";
+import { CauseCard, NOTHING_DONE_CODES, causeCard } from "../../causes";
 import { spawn } from "child_process";
 import * as path from "path";
 
@@ -402,6 +402,13 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   const checked = await ctx.run({ label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "onFailure" });
   if (!checked.ok) {
     ctx.memory.allNote = unsuccessful(checked, ctx);
+    ctx.refresh();
+    return;
+  }
+  // Fix: with every project excluded the check writes no file and still ends well, so the report was written
+  // from an older check and said "saved". Stop here: the check's run bar, in this card, says that nothing was
+  // checked and carries the button that clears it.
+  if (checked.cause && NOTHING_DONE_CODES.has(checked.cause.code)) {
     ctx.refresh();
     return;
   }
