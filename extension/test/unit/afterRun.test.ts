@@ -57,7 +57,8 @@ function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "her
 
 /** A translation run that ended. */
 function ended(id: string, over: Partial<RunState> = {}): RunState {
-  return { id, tab: "translate", label: "Translating", phase: "done", startedAt: "s", endedAt: "2026-12-04T14:59:00Z", ...over } as RunState;
+  return { id, tab: "translate", label: "Translating", phase: "done", startedAt: "s", endedAt: "2026-12-04T14:59:00Z",
+    writesTranslations: true, ...over } as RunState;
 }
 
 /** Let the fire-and-forget run settle. */
@@ -134,6 +135,36 @@ describe("after-run steps: the automatic runner", () => {
     r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
     r.service.runChanged(ended("r1"));
     r.service.gitStepEnded(FOLDER, "nothing");
+    await settle();
+    assert.equal(r.started.length, 1);
+    assert.equal(r.kept.get(afterRunKey("waiting", FOLDER)), undefined);
+  });
+
+  // Finish review: a read-only run of Translate or Review (reading a backup) must not start the project's steps.
+  it("ignores a run that wrote no translation file", async () => {
+    const r = rig([step()]);
+    r.service.runChanged(ended("r1", { tab: "review" as never, writesTranslations: undefined }));
+    await settle();
+    assert.equal(r.started.length, 0);
+  });
+
+  // Finish review: Finish's Commit or turning the automatic commit off settles the Git step without the
+  // automatic commit; the waiting steps were never released before.
+  it("a check after the Git step was settled by hand releases the waiting steps; a waiting or refused commit does not", async () => {
+    const r = rig([step()]);
+    r.kept.set(keptKey("settings", FOLDER), { commitAfterReview: true, pushAfterCommit: false });
+    r.kept.set(keptKey("pending", FOLDER), { endedAt: "2026-12-04T14:59:00Z" });
+    r.service.runChanged(ended("r1"));
+    const check = { kind: "git", at: "x", ok: true, data: null, lastGood: null } as unknown as CheckResult;
+    r.service.checkDone(check);
+    await settle();
+    assert.equal(r.started.length, 0, "the automatic commit still waits");
+    r.kept.set(keptKey("pending", FOLDER), { endedAt: "2026-12-04T14:59:00Z", failed: { message: "no", at: "x" } });
+    r.service.checkDone(check);
+    await settle();
+    assert.equal(r.started.length, 0, "a refused commit holds the steps");
+    r.kept.set(keptKey("pending", FOLDER), undefined);
+    r.service.checkDone(check);
     await settle();
     assert.equal(r.started.length, 1);
     assert.equal(r.kept.get(afterRunKey("waiting", FOLDER)), undefined);

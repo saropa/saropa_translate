@@ -121,6 +121,12 @@ export interface RunState {
   /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
   auto?: boolean;
   /**
+   * The run writes translation files (runService.writtenLocales is not null). Fix (finish review): the automatic
+   * commit and the steps after translation followed every ended run of Translate or Review, so a read-only run
+   * there (reading a backup, a glossary add, an approval) started the project's own steps. Absent on a read.
+   */
+  writesTranslations?: boolean;
+  /**
    * The tab shows this run's result itself (RunRequest.resultInTab): the run bar is shown only while
    * the run is under way, so an ended run's sentence is not shown twice.
    */

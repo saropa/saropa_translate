@@ -404,6 +404,14 @@ export async function undoCommit(run: GitRun, folder: string, sha: string, files
       return "pushed";
     }
   }
+  // Fix (finish review): a commit pushed to a remote branch that is not this branch's upstream (a first push
+  // under another name, a push from Source Control to a second remote) was undone as if never shared, which
+  // rewrites published history. Any remote-tracking branch that holds it counts as pushed. A failed read is
+  // treated the same way: Undo is refused rather than risk it.
+  const remote = await run(["for-each-ref", "--contains", sha, "--format=%(refname)", "refs/remotes"], folder);
+  if (remote.code !== 0 || remote.stdout.trim()) {
+    return "pushed";
+  }
   await must(run, ["reset", "--soft", "HEAD~1"], folder);
   const paths = files.filter(safePath);
   for (const batch of batches(paths)) {

@@ -1030,6 +1030,11 @@ export class RunService {
     const started = this.deps.now();
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString() };
     const pausable = isPausable(request);
+    // Only a run that writes translation files may be followed by the automatic commit and the steps after
+    // translation (autoCommit.ts, afterRunAuto.ts); set here so a resumed run, built from its request, keeps it.
+    if (writtenLocales(request) !== null) {
+      state.writesTranslations = true;
+    }
     let pauseFile: string | undefined;
     if (pausable) {
       state.pausable = true;

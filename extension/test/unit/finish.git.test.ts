@@ -172,6 +172,21 @@ describe("finish: undo and push", () => {
     assert.equal(await undoCommit(run, dir, done.sha, done.files), "pushed");
   });
 
+  // Finish review: a commit pushed under another branch name (no upstream set) was undone as if never shared.
+  it("refuses Undo for a commit any remote branch holds, even with no upstream", async () => {
+    const remote = await tempRepo({ bare: true });
+    const dir = await tempRepo();
+    await git(dir, "remote", "add", "origin", remote);
+    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
+    const done = await commitFiles(run, dir, classify((await readGitState(run, dir)).entries, RESOURCES).translation, "m");
+    // Pushed by hand to another name; fetch makes the remote-tracking branch, as Source Control's push does.
+    await git(dir, "push", "-q", "origin", "main:elsewhere");
+    await git(dir, "fetch", "-q", "origin");
+    assert.equal((await readGitState(run, dir)).upstream, null);
+    assert.equal(await undoCommit(run, dir, done.sha, done.files), "pushed");
+    assert.equal(await git(dir, "rev-parse", "HEAD"), done.sha);
+  });
+
   it("no remote means no push target", async () => {
     const dir = await tempRepo();
     assert.equal(pushTarget(await readGitState(run, dir)), null);

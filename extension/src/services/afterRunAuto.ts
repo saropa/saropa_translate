@@ -130,7 +130,9 @@ export class AfterRunAuto {
   runChanged(run: RunState): void {
     const folder = this.deps.folder();
     // Only an ended, successful translation run of this window; anything else leaves nothing to follow up.
-    if (!folder || run.phase !== "done" || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
+    // Fix (finish review): a read-only run of Translate or Review (reading a backup, a glossary add) also ended
+    // "done" and started the project's own steps; only a run that wrote translation files counts now.
+    if (!folder || run.phase !== "done" || !run.writesTranslations || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
       return;
     }
     this.seen.add(run.id);
@@ -168,6 +170,25 @@ export class AfterRunAuto {
     // Only the open project's steps run from this window; another project's wait is dropped with it.
     if (folder.toLowerCase() === (this.deps.folder() || "").toLowerCase()) {
       void this.runAuto(folder);
+    }
+  }
+
+  /**
+   * A check finished. Fix (finish review): the Git step can also be settled outside the automatic commit — Finish's
+   * Commit button, or turning the automatic commit off on Languages — and both cleared the commit's pending record
+   * without telling this service, so the steps waited forever. A waiting project whose Git step no longer waits
+   * (no pending record, or the choice is off) is released here as "ok". A refused automatic commit keeps its
+   * pending record, so it never releases the steps.
+   */
+  checkDone(_result: CheckResult): void {
+    const folder = this.deps.folder();
+    if (!folder || !readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)))) {
+      return;
+    }
+    const gitWaits = readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview
+      && !!this.deps.kept.get(keptKey("pending", folder));
+    if (!gitWaits) {
+      this.gitStepEnded(folder, "ok");
     }
   }
 
