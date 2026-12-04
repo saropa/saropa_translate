@@ -77,6 +77,8 @@ def configure(parser) -> None:
     parser.add_argument("--level", action="append", default=[], choices=LEVEL_CHOICES,
                         help=t("engine.run.opt.level"))
     parser.add_argument("--key", action="append", default=[], metavar="PATTERN", help=t("engine.run.opt.key"))
+    # One language file (its path, or the resource name): with --key it names exactly one text (Translate Again).
+    parser.add_argument("--resource", action="append", default=[], metavar="PATH", help=t("engine.run.opt.resource"))
     parser.add_argument("--limit", type=int, default=None, metavar="N", help=t("engine.run.opt.limit"))
     parser.add_argument("--model", default=None, metavar="TAG", help=t("engine.run.opt.model"))
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engine.run.opt.dry_run"))
@@ -131,7 +133,11 @@ def missing_counts(arg: str, root: Path) -> dict[str, int]:
     """
     target = _common.resolve_project(arg, root)
     project = ProjectRef.load(target.root, target.name, None, fallback=target.hub_config)
-    return runner.count_missing(project, locales=project.config.locales, skip_locales=_rule_locales(project))
+    settings = engine_settings.load(root)
+    models_dir = Path(root) / "models"
+    # The run's own model choice, so texts the run holds back (runner.held_reason) are not counted.
+    return runner.count_missing(project, locales=project.config.locales, skip_locales=_rule_locales(project),
+                                model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir))
 
 
 def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSettings, runner.RunPlan]:
@@ -155,6 +161,7 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     plan = runner.plan_run(project, locales=locales, settings=settings,
                            model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
                            levels=args.level or runner.DEFAULT_LEVELS, keys=args.key,
+                           resources=getattr(args, "resource", None) or [],
                            glossary=runner.merged_glossary(_shared(root).get("glossary") or [],
                                                            own.get("glossary") or []),
                            skip_locales=_rule_locales(project),
@@ -176,6 +183,10 @@ def _print_estimate(plan: runner.RunPlan) -> None:
                prompt_tokens=row["prompt_tokens"], output_tokens=row["output_tokens"]))
     for reason, count in sorted(est["skipped"].items()):
         _say(t("engine.run.skipped", reason=reason, count=count))
+    # Each held text by name with what to do (runner.held_reason): a count alone would not say which.
+    for row in plan.held:
+        _say(t("engine.run.held_line", resource=row["resource"], string=row["key"], locale=row["locale"],
+               model=row["model"]))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:
@@ -199,6 +210,8 @@ def run(args) -> int:
         # chosen for them yet; a reader asks the user to choose one before a real run.
         _common.print_json({"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
                             "requests": plan.request_list() + plan.unassigned, "would_create": plan.would_create(),
+                            # held (additive): texts not sent again (runner.held_reason), one row each.
+                            "held": plan.held,
                             "no_model": plan.no_model_locales()})
         return EXIT_OK
     _print_estimate(plan)
@@ -212,8 +225,24 @@ def run(args) -> int:
         _say(t("engine.run.dry_run_done"))
         return EXIT_OK
     if not plan.items:
-        _say(t("engine.run.nothing"))
-        return EXIT_OK
+        # Fix (owner-approved hardening): a project whose every remaining text is held ended here before any
+        # model step, so an updated model (same tag, new digest) never got those texts back. With held texts
+        # and both gates passed, the model step runs: it reads each model's digest from the local model list
+        # without loading it, and loads a model only to send what it releases (run_models).
+        go = _held_go(args, root) if plan.held else None
+        # Nothing held, or a gate not passed: nothing is contacted, exactly as before.
+        if go is None:
+            _report_held(plan)
+            _say(t("engine.run.nothing"))
+            return EXIT_OK
+        before = len(plan.held)
+        code = _dispatch(plan, settings, go, root, getattr(args, "pause_file", None))
+        # Every text stayed held: the run did nothing, so it says so and leaves no progress point.
+        if len(plan.held) == before:
+            _say(t("engine.run.nothing"))
+            return code
+        record_run(root, plan.project)
+        return code
     # Fix: a real run wrote translations into any registered project, approved or not (only redo
     # run asked). It now needs the owner's approval of the project (hub.write.approval), checked
     # before the go-ahead so no model is started for a run that could not write.
@@ -226,10 +255,45 @@ def run(args) -> int:
     except NoGoAhead as exc:
         _common.err(t("engine.run.no_go", error=str(exc)))
         return EXIT_USAGE
+    # The held-texts notice is reported by run_models at the end of a run that finished well (_report_held).
     code = _dispatch(plan, settings, go, root, getattr(args, "pause_file", None))
     # Every translation run leaves a progress point, a stopped one included.
     record_run(root, plan.project)
     return code
+
+
+def _held_go(args, root: Path) -> GoAhead | None:
+    """The owner go-ahead for checking held texts when nothing else is to be sent, or None to contact nothing.
+
+    Both gates of a real run apply: the project's approval and the owner's
+    go-ahead for this run. Unlike a run with texts to send, a missing gate is
+    not an error here: there was nothing to translate, so the run ends as it
+    always did ("Nothing to translate", with the held notice) instead of
+    failing a run the owner never meant as a model run.
+    """
+    # A project the owner has not approved cannot be written, so no model is checked for it.
+    if _common.write_refusal(_common.resolve_project(args.project, root), root):
+        return None
+    try:
+        return GoAhead.owner_run()
+    except NoGoAhead:
+        # No go-ahead for this run (a check, an agent, a scheduled dry look): nothing is contacted.
+        return None
+
+
+def _report_held(plan: runner.RunPlan) -> None:
+    """The held-texts cause (runner.held_reason), worded with its fix on the screen (causes.ts).
+
+    A notice of a run that ended well: reported when there is nothing to send,
+    or by ``run_models`` at the end of a run that finished, with the texts
+    that stayed held (``runner.release_held`` may have sent some after all).
+    Fix (owner-approved hardening): it was reported before the run started,
+    so a run that then failed with no cause of its own (a crash) showed this
+    notice as the reason it failed. A failed or paused run never reports it.
+    """
+    # Nothing held: nothing to say.
+    if plan.held:
+        causes.report(runner.HELD_SHARED, count=len(plan.held))
 
 
 def record_run(root: Path, project: ProjectRef) -> None:
@@ -295,6 +359,11 @@ def _item_reporter(total: int):
     done = 0
     words = 0
 
+    def grow(count: int) -> None:
+        """Add *count* texts to the total: held texts a run sends after all (runner.release_held)."""
+        nonlocal total
+        total += count
+
     def report(item: runner.WorkItem | None, outcome: str = "", detail: str | None = None) -> None:
         """With an item: print it and count it. Without: just show the starting count."""
         nonlocal done, words
@@ -308,6 +377,8 @@ def _item_reporter(total: int):
         _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate",
                          words=words)
 
+    # Reached as reporter.grow, so the one callback object carries both.
+    report.grow = grow  # type: ignore[attr-defined]
     return report
 
 
@@ -327,14 +398,32 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     # Shown before the first model loads, which can take a while.
     reporter(None)
     paused = False
+    # Fix (review): a model that ended on its own failure (Ollama down, a model that would not load) has
+    # already reported that cause and its fix. A pause pressed around the same time used to end the run
+    # as run_paused anyway, so the screen showed "Paused" and hid the failure. The failure wins.
+    failed_stop = False
     # Texts of models never reached because of a pause, for the paused line's "left" count.
     never_reached = 0
-    for model in sorted(set(plan.models.values())):
+    # Held texts released so far, counted against the run's limit (runner.release_held).
+    released_total = 0
+    # Fix (review): a model whose every text was held was never in plan.models, so it was never visited and
+    # an updated build under the same tag never got its held texts back. Such a model is visited too, but
+    # loaded only when its digest shows it changed (read from the model list, without loading it).
+    planned = set(plan.models.values())
+    for model in sorted(planned | {work.request.model for work, _digest in plan.held_work}):
         # Paused (now or during an earlier model): no further model is loaded; its texts stay to do.
         if paused or (should_pause is not None and should_pause()):
             paused = True
             never_reached += sum(1 for i in plan.items if i.request.model == model)
             continue
+        early: list[runner.WorkItem] = []
+        if model not in planned:
+            early = runner.release_held(plan, model, model, _loaded_digest(backend, model),
+                                        _room(plan, released_total))
+            # Same build as the one that parked them, or unknown: nothing to send, so the model is not loaded.
+            if not early:
+                continue
+            released_total += len(early)
         try:
             loaded = loading.prepare(backend, model, settings)
         except loading.NoModelLoaded as exc:
@@ -345,12 +434,15 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # Only the reasons: each already names its model.
             _common.err(t("engine.run.load_refused", error=str(exc)))
             code = EXIT_STOPPED
+            failed_stop = True
             continue
         except _server_errors() as exc:
             # Fix: a server that was stopped or stuck raised out of the run as a traceback, so the
             # screen said only that the run did not finish. err() here also sends its cause.
             _common.err(t("engine.run.stopped", reason=str(exc)))
             code = EXIT_STOPPED
+            # A failure of its own, like a refused load: a pause pressed meanwhile must not hide it.
+            failed_stop = True
             # Without a server no other model can load either.
             break
         # A load that succeeded only after dropping a measured size is still said.
@@ -359,8 +451,19 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         getattr(backend, "dropped", []).clear()
         if loaded.stepped_down:
             _say(t("engine.run.step_down", model=model, smaller=loaded.model))
-        items = [loading.retarget(i, loaded, settings, project_modes) for i in plan.items
-                 if i.request.model == model]
+        # Held texts of this model whose park was made by another model than the one now loaded (another tag
+        # after a step-down, or the same tag with another digest) are sent after all, after the planned ones.
+        released = early + runner.release_held(plan, model, loaded.model, _loaded_digest(backend, loaded.model),
+                                               _room(plan, released_total))
+        released_total += len(released) - len(early)
+        for item in released:
+            _say(t("engine.run.held_released", resource=item.ref.path, string=item.key, locale=item.locale,
+                   model=loaded.model))
+        # The progress total grows by them, so done never passes total.
+        if released:
+            reporter.grow(len(released))
+        items = [loading.retarget(i, loaded, settings, project_modes)
+                 for i in [*(i for i in plan.items if i.request.model == model), *released]]
         sub = runner.RunPlan(plan.project, items, {}, {i.locale: loaded.model for i in items})
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
@@ -385,21 +488,69 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         # A pause is reported once, after the loop, with the counts of every model.
         if report.stopped == runner.PAUSED:
             paused = True
+            # Fix (review): values the run-end check put back are a failure with a fix (values_restored).
+            # A paused model skipped _report_stop, so the restore was never reported and the screen said
+            # only "Paused". It is reported now, and as a failure of its own it wins over the pause.
+            if report.restored:
+                causes.report("values_restored", count=len(report.restored),
+                              written=report.counts().get(runner.WRITTEN, 0))
+                failed_stop = True
         else:
             _report_stop(report, backend)
+            # Any other stop (a transient failure) is a failure the screen must show with its fix.
+            # Fix (review): so is a model that finished with values restored (values_restored). Only a
+            # transient stop set this, so a pause before the next model ended the run as run_paused and
+            # the screen showed "Paused" instead of the restored values and their fix.
+            if report.stopped or report.restored:
+                failed_stop = True
         for name, count in report.counts().items():
             totals[name] = totals.get(name, 0) + count
         refused_why = refused_why or next((str(detail or "") for _item, outcome, detail in report.outcomes
                                            if outcome == runner.REFUSED), "")
-    if paused:
+    # Only a run that met no failure of its own ends as paused (see failed_stop above).
+    if paused and not failed_stop:
         # A pause is the owner's own stop, not a failure, but the run did not finish: exit 1 and say
         # how far it got, so the screen shows Resume and a console reader knows to run it again.
         left = totals.get(runner.NOT_SENT, 0) + never_reached
         _say(t("engine.run.paused", written=totals.get(runner.WRITTEN, 0), left=left))
         causes.report("run_paused", written=totals.get(runner.WRITTEN, 0), left=left)
         return EXIT_STOPPED
+    # The held notice only on a run that finished well (see _report_held), before a nothing-written cause,
+    # which explains a run that wrote nothing more directly and so is the last word.
+    if code == EXIT_OK:
+        _report_held(plan)
     _report_nothing_written(totals, refused_why)
     return code
+
+
+def _room(plan: runner.RunPlan, released: int) -> int | None:
+    """How many more held texts a run may release under its --limit (None: no limit).
+
+    The plan already holds up to the limit's worth of texts; released ones
+    fill only what is left, so a run never sends more than it was asked for.
+    """
+    # No limit: every released text may go.
+    if plan.limit is None:
+        return None
+    return max(0, plan.limit - len(plan.items) - released)
+
+
+def _loaded_digest(backend, model: str) -> str | None:
+    """The digest the backend reports for *model*, or None when it has none or cannot say.
+
+    The Ollama backend reads it from the same local model list a load reads
+    (``/api/tags``, read only, cached per model for the run); no model is
+    loaded for it and nothing outside the machine is contacted.
+    Unknown is never an error: held texts then stay held (``runner.held_reason``).
+    """
+    getter = getattr(backend, "model_digest", None)
+    # A backend without digests (or a server that stopped answering just now) leaves the hold by tag.
+    if getter is None:
+        return None
+    try:
+        return getter(model) or None
+    except Exception:  # noqa: BLE001 - any failure reads as "unknown", the safe side
+        return None
 
 
 def _server_errors():

@@ -219,7 +219,9 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
 # Checks each repair kind can fix. A row with any other check has more
 # wrong with it than a mechanical repair can put right.
 _PLACEHOLDER_CHECKS = frozenset({"parity.count"})
-_PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra"})
+_PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", "icu.exact_form_shared"})
+# The plural checks plural_fix acts on; a row with only icu.categories_extra has nothing it adds or swaps.
+_PLURAL_FIXED = frozenset({"icu.categories", "icu.exact_form_shared"})
 
 
 def candidate(row: Row) -> fixes.Fix:
@@ -227,7 +229,7 @@ def candidate(row: Row) -> fixes.Fix:
     english, value = row.entry.english, row.entry.value or ""
     if row.kind == kinds.PLACEHOLDER and row.checks <= _PLACEHOLDER_CHECKS:
         fix = fixes.placeholder_fix(english, value, row.ctx)
-    elif row.kind == kinds.PLURAL and "icu.categories" in row.checks and row.checks <= _PLURAL_CHECKS:
+    elif row.kind == kinds.PLURAL and row.checks & _PLURAL_FIXED and row.checks <= _PLURAL_CHECKS:
         fix = fixes.plural_fix(english, value, row.ctx)
     else:
         raise fixes.NoFix(fixes.NO_SAFE_FIX)

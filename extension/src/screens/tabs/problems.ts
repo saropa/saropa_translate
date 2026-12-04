@@ -25,6 +25,13 @@
  *   Allow This Difference  projconf change --op add-parity-exception (reason required) | add-identical-allowed
  *                                                                   (inline bar in the row; settings UI plan 4.5)
  *   Add to Glossary        projconf change --op add-glossary        (inline bar with term and translation; O-S2)
+ *   Translate Again        run <project> --locale L --key=K         (a held text once more; model run, inline confirm)
+ *   Write by Hand          set <value>                              (Edit started from the held answer minus its
+ *                                                                    fixed number; Edit's own Save and inline confirm)
+ *
+ * Held texts (run-dry.v1 `held`, read by the "flutter" check after each project check) are rows of their own
+ * group: the run does not send them again, so each row offers its fixes, Edit (by hand, `set`) and Translate
+ * Again. Nothing runs by itself; Translate Again runs only from its confirm click.
  *
  * The two projconf rows change the tool's copy of the project settings only; Save to Project on
  * Overview writes them into the project, as for Always Keep in English.
@@ -43,6 +50,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { TranslateFacts } from "../../checks/kinds/flutter";
 import { languageHealthArgs } from "../../checks/kinds/project";
 import { IssuesDoc } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
@@ -54,7 +62,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
-  buildBad, buildGroups, buildRows, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
+  buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, projconfArgs, removeArgs, removeUnusedArgs, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
@@ -81,6 +89,10 @@ const CONTROLS: ControlSpec[] = [
   { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+  // A held text sent once more on purpose (run for one named key; the hold does not apply to named keys).
+  { fn: "run.real", label: "Translate Again", gate: "model" },
+  // A held text's Edit opened with the model's answer minus its fixed number; it saves through set like Edit.
+  { fn: "set.value", label: "Write by Hand", gate: "write" },
 ];
 
 /** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
@@ -154,6 +166,8 @@ type Pending =
   | { kind: "meaning"; locales: string[] }
   | { kind: "dismissLabels" }
   | { kind: "plurals" }
+  /** Translate Again: one held text, by its row (key and language). */
+  | { kind: "retry"; row: RowView }
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approveProject"; name: string; allow: boolean };
 
@@ -275,12 +289,28 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
   const result = ctx.check<RepairsData>("repairs");
   const data = result?.ok ? result.data : result?.lastGood?.data || null;
   const found = data?.plurals;
-  // Nothing to fix, or the count is from before the fix that just ran (a newer check replaces it).
-  if (!found?.texts || (mem.pluralsDoneAt !== null && result?.at === mem.pluralsDoneAt)) {
+  const left = Math.max(0, Number(found?.left) || 0);
+  const readOnly = approvalState(ctx) === "read_only";
+  // Nothing to fix and nothing left for a hand edit.
+  if (!found || (!found.texts && !left)) {
     return null;
   }
-  return { texts: found.texts, files: found.files.map((f) => ({ file: f.resource, texts: f.texts })),
-    readOnly: approvalState(ctx) === "read_only" };
+  // The fixable counts are from before the fix that just ran (a newer check replaces them). Fix (review): the
+  // whole card went, with the sentence on the texts left for a hand edit, which the fix does not touch; that
+  // sentence stays until the newer check.
+  if (mem.pluralsDoneAt !== null && result?.at === mem.pluralsDoneAt) {
+    return left ? { texts: 0, files: [], left, readOnly } : null;
+  }
+  // Each change before and after, so the person sees what the button does before pressing it. The tool
+  // already bounds the list; an older tool sends no `values`, and the card then shows the counts alone.
+  const files = found.files.map((f) => {
+    const listed = Array.isArray(f.values);
+    const changes = listed ? f.values!.map((v) => ({ key: String(v.key), before: String(v.before), after: String(v.after) })) : [];
+    // "more" counts only texts a list left out; with no list at all there is nothing it left out.
+    const more = listed ? Math.max(0, Number(f.more) || f.texts - changes.length) : 0;
+    return { file: f.resource, locale: f.locale, texts: f.texts, changes, more };
+  });
+  return { texts: found.texts, files, left, readOnly };
 }
 
 /** Remove the doubled plural forms (the tool reads the files again), then say what changed in the card. */
@@ -360,6 +390,16 @@ export function problemsState(ctx: TabContext): ProblemsState {
   return { ...filled, status: open ? "attention" : "success", checkedAt: result.at };
 }
 
+/**
+ * The held texts of the newest run plan (the "flutter" check: run-dry.v1 `held`), or [] before it was read or
+ * when it failed. The last good plan stands in for a failed one, as the project check's last good list does.
+ */
+function heldOf(ctx: TabContext): NonNullable<TranslateFacts["held"]> {
+  const result = ctx.check<TranslateFacts>("flutter");
+  const data = result?.ok ? result.data : result?.lastGood?.data || null;
+  return data?.held || [];
+}
+
 /** Fill the counts, groups and rows of a usable check (the written rows already left out). */
 function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCheck, repairs: RepairsData | null): ProblemsState {
   const gone = new Set(mem.gone);
@@ -370,13 +410,19 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   const own = mem.language && mem.language.at === ctx.check("project")?.at ? mem.language : null;
   const listed: ProjectCheck = own?.data
     ? { ...data, problems: [...data.problems.filter((p) => p.locale !== own.locale), ...own.data.problems] } : data;
-  const all = buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
+  const held = buildHeldRows(heldOf(ctx), (file, line) => refFor(ctx, mem, file, line), ctx.translation);
+  // A held text is also a missing (or broken) text of the project check. One text is one row: the held row says why
+  // and carries both fixes, so the check's row of the same file, ID and language steps aside, like a written one.
+  const heldTexts = new Set(held.map((r) => textOf(r)));
+  const checkRows = buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
     .map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
+  checkRows.filter((r) => heldTexts.has(textOf(r))).forEach((r) => gone.add(r.id));
+  const all = [...checkRows, ...held];
   const rows = all.filter((r) => !gone.has(r.id));
-  // Rows written from each group, so a group's count drops at once and the numbers move with the rows.
+  // Rows written (or listed as held) from each group, so a group's count drops at once and the numbers move with the rows.
   const left = new Map<string, number>();
   all.filter((r) => gone.has(r.id)).forEach((r) => left.set(r.group, (left.get(r.group) || 0) + 1));
-  const groups = buildGroups(data).map((g) => ({ ...g, count: Math.max(0, g.count - (left.get(g.id) || 0)) }))
+  const groups = buildGroups(data, held.length).map((g) => ({ ...g, count: Math.max(0, g.count - (left.get(g.id) || 0)) }))
     // A group emptied by writes goes; a group the check counts but cut short of rows stays.
     .filter((g) => g.count > 0);
   const known = rows.filter((r) => r.known).length;
@@ -395,6 +441,11 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
   };
+}
+
+/** One text's identity across row kinds: language file, text ID and language (ASCII unit separators, never in a path). */
+function textOf(row: Pick<RowView, "resource" | "key" | "locale">): string {
+  return `${row.resource}${row.key}${row.locale}`;
 }
 
 /** The tab's count: broken texts, plus warnings when the gear option says so. */
@@ -810,6 +861,46 @@ async function doGlossary(ctx: TabContext, row: RowView, termArg: unknown, trans
     ctx.t("Adding {term} to the glossary", { term }), ctx.t("Added to the glossary. Not saved to the project yet."));
 }
 
+/**
+ * Translate Again, after its confirm click: one model run for exactly the held text of the row. The click is the
+ * owner go-ahead for this one run (ownerGo); a call that is not the click starts nothing. The run bar shows the
+ * run; the row's notice says how it ended. A text that is written leaves the list with the next check (the run
+ * writes the project, so the project check and the run plan after it are read again); one that is held again stays.
+ */
+async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
+  // The go-ahead belongs to a person: only the confirm click runs a model.
+  if (!ctx.clicked) {
+    ctx.refresh();
+    return;
+  }
+  // repeat "confirm": if Ollama is not running, Run Again starts exactly the run this click confirmed.
+  const outcome = await ctx.run({ label: ctx.t("Translating {id} again", { id: row.key }), script: "translate",
+    args: retryArgs(projectArg(ctx), row), ownerGo: true, repeat: "confirm", writesProject: true, log: "always" });
+  // The owner's own pause is shown by the paused run bar with Resume; no line here calls it a failure.
+  if (outcome.reason === "paused") {
+    ctx.refresh();
+    return;
+  }
+  if (!outcome.ok) {
+    setNotice(ctx, "bad", outcome.message || outcome.summary);
+    return;
+  }
+  // Fix (review): a run that ended well but wrote nothing said "Sent once more" as if the text were fixed. The
+  // run's own cause says why nothing was written; each warning names its fix (style guide 7.11).
+  const cause = outcome.cause;
+  if (cause?.code === "all_held") {
+    // The checks held the new text back again: the row's Edit button is the fix that is left.
+    setNotice(ctx, "warn", ctx.t("Not written: the checks held the new text back again. Write it with Edit."));
+    return;
+  }
+  if (cause) {
+    // Any other reason (writes refused, nothing to send): the cause's own words and fix.
+    setNotice(ctx, "warn", `${cause.line} ${cause.fix}`);
+    return;
+  }
+  setNotice(ctx, "ok", ctx.t("Sent once more. The list updates after the next check."));
+}
+
 /** Undo the last It's Fine or Keep in English. */
 async function doUndo(ctx: TabContext): Promise<void> {
   const mem = memoryOf(ctx);
@@ -906,6 +997,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     }
     case "plurals":
       await doPlurals(ctx);
+      return;
+    case "retry":
+      await doRetry(ctx, data.row);
       return;
     case "forgetBad": {
       const outcome = await ctx.run({ label: ctx.t("Removing bad saved translations"), script: "translate",
@@ -1083,13 +1177,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       const found = problemsState(ctx).plurals;
-      if (!found) {
+      // The card can stand for texts left for a hand edit alone; then the button has nothing to change.
+      if (!found || !found.texts) {
         // A plain fact with nothing to fix: neutral.
         setNotice(ctx, "neutral", t("No plural text needed a change."));
         return;
       }
-      // The card above the question lists the files, so the question does not repeat them.
-      ask(ctx, t("Remove the extra zero, one or two form in the files listed here? Nothing else changes. A backup is kept."),
+      // The card above the question lists the files and each change, so the question does not repeat them.
+      // Which form goes now depends on the language (the =N form or its keyword), so the question names neither.
+      ask(ctx, t("Make the changes listed here? Each text loses its extra plural form; nothing else changes. A backup is kept."),
         found.texts === 1 ? t("Fix 1 Plural Text") : t("Fix {count} Plural Texts", { count: found.texts }), { kind: "plurals" });
       return;
     }
@@ -1120,6 +1216,22 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC.", { languages: languageList(ctx, rows) }),
         t("Check Meaning"), { kind: "meaning", locales });
+      return;
+    }
+    case "retry": {
+      // Writes into the project like Edit, so the same approval gate comes first.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const row = rowOf(ctx, args);
+      // Only a held row offers it, and only with model runs allowed (the row then shows Edit alone).
+      if (!row || !row.actions.includes("retry")) {
+        // Nothing to fix (the row is gone or never offered it): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
+        return;
+      }
+      ask(ctx, t("Send {id} in {language} to the model once more? Files in this project change. A backup is kept.",
+        { id: row.key, language: languageList(ctx, [row]) }), t("Translate Again"), { kind: "retry", row });
       return;
     }
     case "openIssue": {
@@ -1192,7 +1304,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   checks: ["prereq", "project", "repairs"],
   // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read;
   // the issue record gives each row its issue number (both follow other checks, so neither is run here).
-  watches: ["settings", "issues"],
+  // The run plan ("flutter", run-dry.v1) lists the held texts; it follows every project check by itself.
+  watches: ["settings", "issues", "flutter"],
   controls: CONTROLS,
   state: problemsState,
   count: problemCount,
@@ -1224,6 +1337,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "remove":
       case "removeUnused":
       case "meaning":
+      case "retry":
         // One row: its own row; several (a selection): the action bar above the list.
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":

@@ -5,10 +5,12 @@ Command (``scripts/translate.py plural_forms ...``)::
     plural_forms <project> --preview --json   # plural-forms.v1
     plural_forms <project> --apply --json     # plural-forms-apply.v1
 
-``--preview`` reads only. ``--apply`` removes the ``zero``, ``one`` or ``two``
-form beside ``=0``, ``=1`` or ``=2`` in every ARB language file (never the
-English template), with a backup, and only into a registered project whose
-changes the owner approved. No model runs.
+``--preview`` reads only and lists each change before and after (bounded in
+JSON; in full on the console), plus the texts left for a hand edit.
+``--apply`` removes one form of each ``=0``/``zero``, ``=1``/``one`` or
+``=2``/``two`` pair (``write.plural_forms.pair_choice`` says which) in every
+ARB language file (never the English template), with a backup, and only into
+a registered project whose changes the owner approved. No model runs.
 
 Documents: ``docs/contracts/plural-forms.v1.md``.
 """
@@ -57,8 +59,39 @@ def _progress(done: int, total: int, item: str) -> None:
 
 
 def _files(fixes) -> list[dict]:
-    """The ``files`` rows of both documents: path, language and number of texts."""
-    return [{"resource": f.ref.path, "locale": f.ref.locale, "texts": len(f.values)} for f in fixes]
+    """The ``files`` rows of both documents: path, language and number of texts (files with a change only)."""
+    return [{"resource": f.ref.path, "locale": f.ref.locale, "texts": len(f.values)} for f in fixes if f.values]
+
+
+# Before-and-after rows a preview document carries, in all and per file. The screen shows them in a
+# collapsed list; hundreds of rows must neither swell the document nor slow the screen, and the counts
+# stay exact either way (``more`` says how many of a file's texts are not listed).
+MAX_ROWS = 400
+MAX_ROWS_PER_FILE = 100
+# Keys listed per file for the texts left for a hand edit.
+MAX_LEFT_KEYS = 50
+
+
+def _preview_files(fixes) -> list[dict]:
+    """``files`` of plural-forms.v1: each file's count and its first changes, before and after."""
+    out = []
+    budget = MAX_ROWS
+    for f in fixes:
+        # A file with only hand edits is listed in left_files, not here.
+        if not f.values:
+            continue
+        take = max(0, min(budget, MAX_ROWS_PER_FILE, len(f.values)))
+        budget -= take
+        out.append({"resource": f.ref.path, "locale": f.ref.locale, "texts": len(f.values),
+                    "values": [{"key": k, "before": b, "after": a} for k, b, a in f.values[:take]],
+                    "more": len(f.values) - take})
+    return out
+
+
+def _left_files(fixes) -> list[dict]:
+    """``left_files`` of plural-forms.v1: per file, the texts the fix leaves for a hand edit."""
+    return [{"resource": f.ref.path, "locale": f.ref.locale, "count": len(f.left), "keys": list(f.left[:MAX_LEFT_KEYS])}
+            for f in fixes if f.left]
 
 
 def run(args) -> int:
@@ -82,14 +115,30 @@ def run(args) -> int:
 def _preview(args, project: ProjectRef) -> int:
     """plural-forms.v1: what would change; writes nothing."""
     fixes = engine.scan(project, _progress)
-    files = _files(fixes)
+    files = _preview_files(fixes)
     texts = sum(f["texts"] for f in files)
+    left_files = _left_files(fixes)
+    left = sum(f["count"] for f in left_files)
     if args.json:
-        _common.print_json({"schema": PREVIEW_SCHEMA, "texts": texts, "files": files})
+        _common.print_json({"schema": PREVIEW_SCHEMA, "texts": texts, "files": files, "left": left,
+                            "left_files": left_files})
         return _common.OK
-    for row in files:
-        _say(t("plural_forms.row", file=row["resource"], count=row["texts"]))
+    # The console shows every change in full, before and after: a person reads it before --apply.
+    for fix in fixes:
+        if not fix.values:
+            continue
+        _say(t("plural_forms.row", file=fix.ref.path, count=len(fix.values)))
+        for key, before, after in fix.values:
+            # "name", not "key": t() takes the catalog key as its own first argument.
+            _say(t("plural_forms.preview.key", name=key))
+            _say(t("plural_forms.preview.before", text=before))
+            _say(t("plural_forms.preview.after", text=after))
+    for row in left_files:
+        _say(t("plural_forms.preview.left_row", file=row["resource"], count=row["count"], keys=", ".join(row["keys"])))
     _say(t("plural_forms.preview.summary", texts=texts, files=len(files)))
+    # Only when some are left: the plain sentence of what to do with them.
+    if left:
+        _say(t("plural_forms.preview.left", count=left))
     return _common.OK
 
 

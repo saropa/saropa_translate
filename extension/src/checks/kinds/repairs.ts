@@ -59,11 +59,21 @@ export interface QaView {
   queue: QaQueue;
 }
 
+/** One text the plural fix would change, as it is and as it would be (plural-forms.v1 `files[].values[]`). */
+export interface PluralChange {
+  key: string;
+  before: string;
+  after: string;
+}
+
 /** plural-forms.v1 (`plural_forms <project> --preview --json`): Flutter plural forms that replace each other. */
 export interface PluralForms {
   schema: "plural-forms.v1";
   texts: number;
-  files: { resource: string; locale: string; texts: number }[];
+  /** `values` and `more` are absent from an older tool: the card then lists counts only. */
+  files: { resource: string; locale: string; texts: number; values?: PluralChange[]; more?: number }[];
+  /** Texts with two forms in one slot that the fix leaves for a hand edit (absent from an older tool). */
+  left?: number;
 }
 
 /** bad-translations.v1 (`bad_translations --check --project PATH --json`). */

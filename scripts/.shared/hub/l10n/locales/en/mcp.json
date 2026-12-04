@@ -127,7 +127,9 @@
   "mcp.check.label.infinitive.what": "A button or label uses a form that reads oddly in this language.",
   "mcp.check.label.infinitive.fix": "Use the form the language uses for labels; a native speaker review helps.",
   "mcp.check.icu.selector_overlap.what": "A Flutter plural has =0 and zero, =1 and one, or =2 and two together, so the later text replaces the earlier one.",
-  "mcp.check.icu.selector_overlap.fix": "Remove the zero, one or two form and keep the =0, =1 or =2 form the English has.",
+  "mcp.check.icu.selector_overlap.fix": "Keep one of the two forms. Where the language uses zero, one or two only for that number, remove that form; where it uses it for more numbers (Russian one: 1, 21, 31), remove the =0, =1 or =2 form and keep the other with the number in it.",
+  "mcp.check.icu.exact_form_shared.what": "A Flutter plural has =0, =1 or =2 without the number in it, and in this language Flutter also shows that text for other numbers (Russian =1 for 21 and 31, French =1 for 0).",
+  "mcp.check.icu.exact_form_shared.fix": "Replace the =0, =1 or =2 form with the zero, one or two form, written with the number placeholder in it. Where the number is written outside the plural, remove the number from that form instead.",
   "mcp.check.icu.categories_extra.what": "The value has plural forms the language does not use.",
   "mcp.check.icu.categories_extra.fix": "Usually harmless; remove the extra forms when convenient.",
   "mcp.guard.refused": "{path} is the {locale} translation file of {project}, which Saropa Translate manages. Do not edit it by hand: a hand edit skips every check. Use the saropa-translate tools instead: preview_set_value then set_value for one value, start_translation_job to translate, remove_keys for unused keys."

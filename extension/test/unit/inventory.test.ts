@@ -277,7 +277,7 @@ describe("flags a screen passes (inventory flags)", () => {
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {
     const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
-    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model", "--pause-file"]);
+    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model", "--pause-file", "--resource"]);
     assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);

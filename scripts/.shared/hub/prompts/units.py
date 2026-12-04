@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from hub.spans import IcuBlock, Parsed, Run, Span
 from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import cldr_plurals, ordinal_forms
+from hub.validate.icu import own_number_at, written_names
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
 _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
@@ -128,15 +129,23 @@ def plan(parsed: Parsed, locale: str, language: str | None = None) -> Level:
 
 
 def _level(items: Sequence[Run | Span], path: tuple[str, ...], hint: str, locale: str,
-           language: str | None, flutter: bool) -> Level:
-    """One level: its unit (edges cut) and a plan for each ICU block in it."""
+           language: str | None, flutter: bool, written: frozenset[str] = frozenset()) -> Level:
+    """One level: its unit (edges cut) and a plan for each ICU block in it.
+
+    *written* holds the placeholder names enclosing levels write; this
+    level's own are added, so a block knows whether the message shows its
+    count outside it (``_selectors``).
+    """
     lead, inner, trail = strip_edges(items)
     unit = Unit(path, inner, lead, trail, hint)
-    blocks = tuple(_block(i, path, locale, language, flutter) for i in inner if isinstance(i, IcuBlock))
+    # The validator's own reading of "written outside", so request and check agree (one source of truth).
+    written = written | written_names(inner)
+    blocks = tuple(_block(i, path, locale, language, flutter, written) for i in inner if isinstance(i, IcuBlock))
     return Level(unit, blocks)
 
 
-def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | None, flutter: bool) -> Block:
+def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | None, flutter: bool,
+           written: frozenset[str] = frozenset()) -> Block:
     """The branches *block* gets in *locale*, with their frame segments."""
     rel = block.start
     text = block.text
@@ -157,7 +166,7 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
     english = {b.selector: b for b in block.branches}
     others = ", ".join(b.selector for b in block.branches)
     out: list[Branch] = []
-    wanted = _selectors(block, locale, flutter)
+    wanted = _selectors(block, locale, flutter, outside=block.argument in written)
     source_other = english.get("other", block.branches[-1])
     for selector in wanted:
         sub = (*path, f"{block.argument}:{selector}")
@@ -166,23 +175,73 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
             body = english[selector].body
             # The locale goes in too: an ordinal hint names the written form.
             hint = _hint(block, selector, others, added=False, locale=locale, language=language)
-            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language, flutter)))
+            # Fix (owner-approved hardening): an "=N" kept because the count is written outside the block was
+            # asked for with the plain hint, so a model could write its own "1" into it ("(1 файл)"), which
+            # the check (icu.exact_form_shared) then refused on every run. The request now says what the
+            # check wants.
+            if _kept_spread(block, selector, locale, flutter, written):
+                hint += NUMBER_OUTSIDE_HINT
+            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language, flutter, written)))
         else:
             # A category English lacks: translated from English "other" (plan 3.7 item 4).
             hint = _hint(block, selector, others, added=True, locale=locale, language=language)
-            level = _level(source_other.body.items, sub, hint, locale, language, flutter)
+            level = _level(source_other.body.items, sub, hint, locale, language, flutter, written)
             out.append(Branch(selector, f" {selector}{{", level, True))
     return Block(block, head, tuple(out), tail)
 
 
-def _selectors(block: IcuBlock, locale: str, flutter: bool) -> list[str]:
-    """Selectors of the translated block, in output order."""
+def _kept_spread(block: IcuBlock, selector: str, locale: str, flutter: bool, written: frozenset[str]) -> bool:
+    """True for an ARB ``=N`` asked for as it is although Flutter shows it for other counts too.
+
+    That is the number-outside case of ``_selectors``: the message writes
+    the count outside the block, so the ``=N`` text must hold only words.
+    The check flags any digit ``N`` written there (``icu.exact_spread``), so
+    the request names that rule (``NUMBER_OUTSIDE_HINT``).
+    """
+    # Only an ARB cardinal "=N" can be shown for other counts (gen-l10n's twins).
+    if not (flutter and locale and block.icu_type == "plural" and selector.startswith("=")):
+        return False
+    if block.argument not in written:
+        return False
+    # Fix (review): the English selectors without a keyword twin of an "=N" ("=1" with "one"), as
+    # _selectors plans them; with the twin, "=1" looked exact and its hint was left out.
+    english = [b.selector for b in block.branches]
+    twins = {name for exact, name in cldr_plurals.FLUTTER_TWINS.items() if exact in english}
+    planned = tuple(s for s in english if s not in twins)
+    return selector in cldr_plurals.flutter_exact_spread(locale, planned)
+
+
+# Added to the hint of an "=N" form kept as it is beside a count written outside the block (_kept_spread).
+NUMBER_OUTSIDE_HINT = (" The number is written outside this form and this text is also shown for other numbers:"
+                       " write only the words, with no number in digits or words.")
+
+
+def _selectors(block: IcuBlock, locale: str, flutter: bool, outside: bool = False) -> list[str]:
+    """Selectors of the translated block, in output order.
+
+    *outside* is True when the message writes the block's count outside it
+    ("{count} {count, plural, =1{file} other{files}}"): its forms are only
+    the words beside the number, so an ``=N`` form stays as English has it.
+    """
     english = [b.selector for b in block.branches]
     # ARB: an English block that itself holds "=1" and "one" is not copied into
     # the translation; the "=N" half is frame and stays, the keyword goes.
     if flutter and block.icu_type == "plural":
         twins = {name for exact, name in cldr_plurals.FLUTTER_TWINS.items() if exact in english}
         english = [s for s in english if s not in twins]
+        # ARB: an "=N" that Flutter would also show for other counts of this language (Russian "=1": 21, 31;
+        # French "=1": 0) is asked for as its keyword instead, written from English "other" with the number
+        # (icu.exact_form_shared), so the text reads right for every count it is shown for.
+        # Not when the number is written outside the block: the "=N" word then agrees with every count of
+        # its category, and the check does not flag it either.
+        spread = cldr_plurals.flutter_exact_spread(locale, tuple(english)) if locale else {}
+        if outside:
+            # Guard (same as the check, icu.exact_spread): an English "=N" text that writes its own fixed
+            # digits ("=1{(1 file)}") would carry them into the translation, where Flutter shows them for
+            # other counts too; that one is still asked for as its keyword. Every other "=N" stays.
+            bodies = {b.selector: b.body for b in block.branches}
+            spread = {s: c for s, c in spread.items() if own_number_at(bodies[s], int(s[1:]))}
+        english = [cldr_plurals.FLUTTER_TWINS[s] if s in spread else s for s in english]
     # Select keys are frame: every one is kept, none added (plan 3.7 item 6).
     if block.icu_type == "select":
         return english

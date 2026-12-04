@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -505,7 +507,8 @@ class RunPauseTests(_ProjectCase):
             return pause.exists()
 
         # Cause lines are written only for a screen (the progress variable), as the run bar sets it.
-        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE),                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-1", first_then_pause)
         self.assertEqual(code, run_cli.EXIT_STOPPED)
         self.assertEqual(len(backend.calls), 1)
@@ -534,11 +537,93 @@ class RunPauseTests(_ProjectCase):
         """A pause asked before any model loads leaves every text to do and loads no model."""
         backend = LoadingBackend()
         err = io.StringIO()
-        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE),                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-4", lambda: True)
         self.assertEqual(code, run_cli.EXIT_STOPPED)
         self.assertEqual(backend.prepared, [])
         self.assertIn(f'"left":{self.total}', err.getvalue().replace(" ", ""))
+
+    def test_a_failed_model_is_not_reported_as_a_pause(self):
+        """A model that would not load, then a pause before the next model: the failure is reported, not run_paused.
+
+        Fix (review): the run used to end as run_paused, so the screen said
+        "Paused" and hid the failed model's cause and its fix.
+        """
+        project = wp.make_project(self.tmp / "two", ENGLISH, {"de": {}, "fr": {}})
+        plan = runner.plan_run(project, locales=["de", "fr"], settings=es.resolve({}),
+                               model_for=lambda locale: MODEL if locale == "de" else SMALL)
+        # Sorted model order: the 4b model (fr) loads first and is refused; the pause comes before the 9b one.
+        backend = LoadingBackend(refuse=[SMALL])
+        err = io.StringIO()
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(plan, es.resolve({}), backend, "run-pause-5", lambda: bool(backend.prepared))
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual(backend.prepared, [SMALL])
+        self.assertNotIn('"code":"run_paused"', err.getvalue().replace(" ", ""))
+
+    def test_restored_values_of_a_paused_model_are_reported(self):
+        """A pause in a model whose run-end check put values back: values_restored is reported, not run_paused.
+
+        Fix (review): the paused model skipped the stop report, so the restore
+        was never said and the screen showed only "Paused".
+        """
+        err = io.StringIO()
+        restored = SimpleNamespace(restored=("de a: restored",))
+        with mock.patch.object(runner, "end_run", return_value=restored), \
+                mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            backend = LoadingBackend()
+            code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-6", lambda: len(backend.calls) >= 1)
+        # end_run was mocked above, so close the run for real: an open run leaks into later test files.
+        runner.end_run("run-pause-6")
+        said = err.getvalue().replace(" ", "")
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertIn('"code":"values_restored"', said)
+        self.assertNotIn('"code":"run_paused"', said)
+
+    def test_restored_values_before_a_pause_are_not_hidden(self):
+        """A model that finished with values put back, then a pause before the next model: the restore wins.
+
+        Fix (review): only a transient stop counted as the run's own failure,
+        so the pause ended the run as run_paused and hid values_restored.
+        """
+        project = wp.make_project(self.tmp / "two", ENGLISH, {"de": {}, "fr": {}})
+        plan = runner.plan_run(project, locales=["de", "fr"], settings=es.resolve({}),
+                               model_for=lambda locale: MODEL if locale == "de" else SMALL)
+        backend = LoadingBackend()
+        err = io.StringIO()
+        # The first model (4b, fr) ends with a restored value; the pause comes before the 9b one loads.
+        with mock.patch.object(runner, "end_run", return_value=SimpleNamespace(restored=("fr a: restored",))), \
+                mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(plan, es.resolve({}), backend, "run-pause-7", lambda: backend.finished >= 1)
+        # end_run was mocked above, so close the run for real: an open run leaks into later test files.
+        runner.end_run("run-pause-7")
+        said = err.getvalue().replace(" ", "")
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertEqual(backend.prepared, [SMALL])
+        self.assertIn('"code":"values_restored"', said)
+        self.assertNotIn('"code":"run_paused"', said)
+
+    def test_server_down_then_pause_is_not_reported_as_a_pause(self):
+        """The server failing to load a model ends the run as that failure even when a pause was asked meanwhile."""
+        backend = LoadingBackend()
+        asked = []
+
+        def down(model, num_ctx, keep_alive):
+            """The server stops answering while the model loads; the pause is pressed at the same time."""
+            asked.append(model)
+            raise ollama.OllamaUnavailable("connection refused")
+
+        backend.prepare = down
+        err = io.StringIO()
+        with mock_env(run_cli._common.PROGRESS_ENV, run_cli._common.PROGRESS_MODE), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = run_cli.run_models(self.plan(), es.resolve({}), backend, "run-pause-8", lambda: bool(asked))
+        self.assertEqual(code, run_cli.EXIT_STOPPED)
+        self.assertNotIn('"code":"run_paused"', err.getvalue().replace(" ", ""))
 
     def test_pause_check_reads_the_file(self):
         """pause_requested: None without a file; else true only once the file exists."""

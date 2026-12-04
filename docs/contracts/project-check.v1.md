@@ -88,7 +88,7 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 | `kind` | Checks |
 |---|---|
 | `placeholder_changed` | `parity.count` (placeholder spans), `brace.imbalance` |
-| `plural_broken` | `icu.parse`, `icu.skeleton`, `icu.categories`, `icu.hash_count`, `icu.keyword_translated`, `icu.selector_overlap`, `icu.categories_extra` (warning) |
+| `plural_broken` | `icu.parse`, `icu.skeleton`, `icu.categories`, `icu.hash_count`, `icu.keyword_translated`, `icu.selector_overlap`, `icu.exact_form_shared`, `icu.categories_extra` (warning) |
 | `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count` |
 | `english_left` | `english.leftover` (warning) |
 | `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `invented.phrase`, `known_bad`; warnings: `loop.repeat`, `length.ratio`, `label.infinitive` |

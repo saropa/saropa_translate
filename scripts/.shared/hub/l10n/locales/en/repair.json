@@ -11,6 +11,7 @@
   "repair.skip.ambiguous_position": "The place for the missing part is not certain.",
   "repair.skip.ambiguous_name": "It is not certain which name belongs where.",
   "repair.skip.still_broken": "The repaired text would still fail the checks.",
+  "repair.skip.plural_needs_words": "A copy of another plural form would give some numbers the wrong word ending. Write this form with Edit, or translate the text again.",
   "repair.skip.not_found": "This problem no longer exists.",
   "repair.refused.stale": "The text changed since the preview.",
   "repair.refused.not_approved": "Writing into this project is not approved yet.",
