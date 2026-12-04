@@ -64,6 +64,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Fixed
 
+- A step set to run after translation is no longer skipped when it was turned on from a console or another window: the tool is asked every time, and with no step on nothing is shown, logged or announced.
+- Steps set to run after translation now also follow writes from Check > Problems and Check > Overview; they start once, after the whole click has written (as does the automatic commit), not after a run that changed no translation file, and wait instead of failing while another run is under way on Setup.
 - A step set to run before translation is no longer skipped when it was turned on from a console or another window: every translation run now asks the tool, which runs nothing when no step is on; the end of those steps no longer starts the automatic commit or the steps after translation, and a run stopped by a stopped Ollama is still offered as Run Again after them.
 - On Problems, every change that can be taken back now keeps its own Undo until it is used or closed, instead of losing it to the next message; the line sits in the card of the click (above the list once the row has left it), earlier ones fold under Earlier changes, and a failed Undo keeps its button with the reason.
 - A running command that reads review states is now named "Reading review states" instead of using the internal word "levels".
