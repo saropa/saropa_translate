@@ -114,6 +114,19 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(META["default_ladder"], ["qwen3:14b", "qwen3:8b", "qwen3:4b"])
         self.assertFalse(META["digest_check"]["proven"])
 
+    def test_qwen4_is_listed_and_watched_but_never_picked(self):
+        """The released Qwen4 tag is watched and listed; no automatic choice or offer reaches it on an 8 GB card."""
+        tag = "qwen4:35b-a3b"
+        self.assertIn(tag, META["watch"])
+        # Never a default: outside the ladder, the no-card default and the old pipeline's stamped versions.
+        self.assertNotIn(tag, META["default_ladder"])
+        self.assertNotEqual(META["no_gpu_default"], tag)
+        self.assertNotIn(tag, [k.tag for k in model_pick.known_models(MODELS)])
+        # Too big for the owner's card: shown, never offered for trial or download.
+        row = {r["tag"]: r for r in status()["models"]}[tag]
+        self.assertEqual((row["too_big"], row["offer"], row["vram_source"]), (True, "none", "estimate"))
+        self.assertEqual(row["version"], "Qwen 4-35B-A3B")
+
     def test_every_model_has_a_family_and_every_version_a_need_block(self):
         """No model or version is missing the fields the upgrade check reads."""
         for model in MODELS:

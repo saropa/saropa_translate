@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12, plans/PLAN_engine_upgrade.md section 3 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file. Engine upgrade fields (PLAN_engine_upgrade.md section 5): family names the model line; replaces lists the families this one is the newer line of (qwen3.5 replaces qwen3, qwen3 replaces qwen2.5); vram_need_gb is the graphics memory a version needs with its source (measured on the owner's card, or estimate); stamp is the cache provenance stamp of a version the old pipeline can pick. list_date is the date this list was last checked; watch lists tag names that may come out later (a guess, unverified); default_ladder is the automatic choice by card size when nobody chose a model (unchanged until D7); no_gpu_default is the choice when no card is read; trial_locales are the default languages of the Engines page's sample trial (the four the Q1 and B1 measurements used); digest_check.proven stays false until one manual proof shows the registry manifest hash equals the local Ollama digest. status is plain prose about the plan and benchmarks and never states whether a model is installed: that is read from Ollama or the model store.",
+  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12, plans/PLAN_engine_upgrade.md section 3 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file. Engine upgrade fields (PLAN_engine_upgrade.md section 5): family names the model line; replaces lists the families this one is the newer line of (qwen3.5 replaces qwen3, qwen3 replaces qwen2.5); vram_need_gb is the graphics memory a version needs with its source (measured on the owner's card, or estimate); stamp is the cache provenance stamp of a version the old pipeline can pick. list_date is the date this list was last checked; watch lists tag names the online check asks ollama.com about: releases to report (qwen4:35b-a3b, on the Ollama tags page 2026-12-04) and names that may come out later (qwen4:8b, qwen4:4b: a guess, unverified); the qwen4 entry was added on 2026-12-04 without rechecking the rest of the list; default_ladder is the automatic choice by card size when nobody chose a model (unchanged until D7); no_gpu_default is the choice when no card is read; trial_locales are the default languages of the Engines page's sample trial (the four the Q1 and B1 measurements used); digest_check.proven stays false until one manual proof shows the registry manifest hash equals the local Ollama digest. status is plain prose about the plan and benchmarks and never states whether a model is installed: that is read from Ollama or the model store.",
   "list_date": "2026-11-29",
-  "watch": ["qwen4:8b", "qwen4:4b"],
+  "watch": ["qwen4:35b-a3b", "qwen4:8b", "qwen4:4b"],
   "default_ladder": ["qwen3:14b", "qwen3:8b", "qwen3:4b"],
   "no_gpu_default": "qwen3:8b",
   "trial_locales": ["de", "ar", "ja", "zh"],
@@ -304,6 +304,35 @@
       ]
     },
     {
+      "id": "qwen4",
+      "name": "Qwen4-35B-A3B",
+      "vendor": "Qwen",
+      "kind": "general chat, mixture of experts, vision (2026-12)",
+      "engine": "ollama",
+      "needs_key": false,
+      "plan_id": null,
+      "plan_rank": 11,
+      "family": "qwen4",
+      "replaces": ["qwen3.8"],
+      "locales": null,
+      "fits_gpu": "no size fits an 8 GB card (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        "date_checked": "2026-12-04",
+        "verification": "unverified",
+        "notes": "Model card names apache-2.0 (read 2026-12-04 via a fetch summary); the license text was not read."
+      },
+      "versions": [
+        {"tag": "qwen4:35b-a3b", "tag_verified": true, "quant": "Q4_K_M", "size": "37 GB", "vram_need_gb": {"value": 37.0, "source": "estimate", "note": "taken from the download size; load size never measured"}, "status": "released 2026-12-04; needs Ollama 0.40.21 or newer; does not fit an 8 GB card, and running it split between card and system memory is untested; no benchmark or language list, translation quality unverified; Hugging Face GGUF builds (not tried): https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"}
+      ]
+    },
+    {
       "id": "nllb-200",
       "name": "NLLB-200",
       "vendor": "Meta",
@@ -311,7 +340,7 @@
       "engine": "nllb",
       "needs_key": false,
       "plan_id": null,
-      "plan_rank": 11,
+      "plan_rank": 12,
       "family": "nllb",
       "replaces": [],
       "locales": null,
