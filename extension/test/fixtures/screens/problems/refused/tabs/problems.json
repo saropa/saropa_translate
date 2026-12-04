@@ -2155,9 +2155,9 @@
   },
   "notice": {
     "tone": "warn",
-    "text": "Fixes written: 1. Refused: 1. Each refused row says why; edit it or mark it as fine.",
-    "undo": false
+    "text": "Fixes written: 1. Refused: 1. Each refused row says why; edit it or mark it as fine."
   },
+  "undos": [],
   "bad": {
     "found": 2,
     "checked": 4200

@@ -1586,6 +1586,8 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
 
 /** The runs of one Undo, and what becomes of its line. */
 async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
+  // The same one action as doUndo's (stepped keeps its context), stated here since the runs are here.
+  ctx = stepped(ctx);
   const undo = entry.undo;
   // A Fix run is undone by one restore of that run (R-P13).
   if (undo.kind === "fix") {
