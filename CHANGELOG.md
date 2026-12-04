@@ -150,6 +150,10 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Review has a Language filter: Overview's Review Waiting Texts on a language row opens Review on that language alone, and the counts, the list and every button cover only the chosen language.
 - Problems: Undo after Remove Translation says "Translations put back: N." and Undo after Write Text says "Texts put back as they were: N.", instead of the Fix sentence "Fixes undone: N.".
 - Review keeps the keyboard focus: a step's Show link keeps it when the headline is redrawn, a closed question gives it back to the button that asked, and opening the page a second time no longer draws two blue buttons.
+- Problems: Remove Unused Text no longer says it removes the text from English; it removes the translations, and its line says to delete the English line by hand.
+- Problems: a second Remove Unused Text on a text only English still holds no longer says "1 unused text removed"; it writes nothing and says to delete it from the English file by hand.
+- Undo of Remove Language, Add to Settings or Add All on a project that does not allow changes now runs, as the change itself did, instead of asking to allow changes first.
+- Overview: the safe-fix result line no longer repeats "A backup is kept." above the Undo line that already says so.
 
 ### Updated
 
