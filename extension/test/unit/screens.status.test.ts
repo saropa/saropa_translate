@@ -27,7 +27,7 @@ function load(): { win: FakeWindow; kit: Kit } {
 const has = (el: FakeElement, cls: string): boolean => el.findAll((n) => n.classList.contains(cls)).length > 0;
 
 describe("status component", () => {
-  it("each level has its color class, border, icon and word, matching the extension's map", () => {
+  it("each level has its color class, icon and word, matching the extension's map", () => {
     const { kit } = load();
     for (const [level, { icon }] of Object.entries(STATUS_ICONS)) {
       const badge = kit.status({ level }).node as FakeElement;
@@ -38,7 +38,10 @@ describe("status component", () => {
       assert.ok(card.classList.contains("kit-framed") && card.classList.contains("level-" + level));
     }
     const css = fs.readFileSync(path.join(DASHBOARD, "css", "screens.css"), "utf8");
-    assert.ok(/\.kit-framed\.level-ok[\s\S]*?border-left: 3px solid var\(--status-color\)/.test(css));
+    // The level's color is on its icon only; a framed box draws no colored edge (style guide 5.4, owner:
+    // "heavy left color bars").
+    assert.ok(/\.kit-status \.codicon\s*\{\s*color:\s*var\(--status-color\)/.test(css));
+    assert.ok(!/border-left:\s*3px solid var\(--status-color\)/.test(css));
   });
 
   it("kit tones map to levels; none means no status", () => {

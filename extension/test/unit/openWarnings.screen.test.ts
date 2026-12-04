@@ -88,8 +88,12 @@ describe("header button: Expand All opens every closed section", () => {
     // A native button, so Tab reaches it and Enter or Space press it; its words come from the catalog.
     assert.equal(button.tagName, "button");
     assert.equal(button.getAttribute("type"), "button");
-    assert.equal(button.textContent, STRINGS["kit.header.expand_all"]);
-    assert.equal(button.textContent, "Expand All");
+    // VS Code's Expand All toolbar icon beside Refresh (style guide 5.2), not a boxed text button: the
+    // label is its accessible name and the hint its tooltip.
+    assert.ok(button.classList.contains("tool-btn"), "the toolbar icon look");
+    assert.ok(button.findAll((el) => el.classList.contains("codicon-expand-all")).length === 1, "the expand-all icon");
+    assert.equal(button.getAttribute("aria-label"), STRINGS["kit.header.expand_all"]);
+    assert.equal(button.getAttribute("aria-label"), "Expand All");
     assert.equal(button.getAttribute("title"), STRINGS["kit.header.expand_all_hint"]);
     button.click();
     assert.deepEqual(made.map((f) => f.isOpen()), [true, true, true, true]);

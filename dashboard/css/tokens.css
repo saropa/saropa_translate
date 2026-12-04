@@ -213,6 +213,21 @@ body.vscode-high-contrast {
  * test render in a plain browser); it is never a hand-picked color.
  */
 :root {
+  /* The one size scale of the screens (style guide 5.2, 5.3). Kept here beside the colors so every sheet
+     reads sizes from one place: four type sizes, five spacing steps, one control and one row height. Body
+     text follows the editor's own font size, as VS Code's Settings editor and Problems panel do. */
+  --text-label: 11px;
+  --text-small: 12px;
+  --text-body: var(--vscode-font-size, 13px);
+  --text-title: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --control-height: 26px;
+  --row-height: 22px;
+
   /* The state colors. Each always comes with an icon or a word on screen (color is never the only cue). */
   --state-ok: var(--vscode-testing-iconPassed, LinkText);
   --state-warn: var(--vscode-editorWarning-foreground, Mark);
@@ -274,7 +289,11 @@ body.vscode-high-contrast {
   --badge-bg: var(--vscode-badge-background, Highlight);
   --badge-fg: var(--vscode-badge-foreground, HighlightText);
 
-  /* Inputs and checkboxes. */
+  /* Inputs, drop-downs and checkboxes. Drop-downs have their own VS Code colors (the Settings editor's
+     selects), so a select no longer borrows the text box's. */
+  --dropdown-bg: var(--vscode-dropdown-background, Field);
+  --dropdown-fg: var(--vscode-dropdown-foreground, FieldText);
+  --dropdown-border: var(--vscode-dropdown-border, var(--vscode-contrastBorder, GrayText));
   --input-bg: var(--vscode-input-background, Field);
   --input-fg: var(--vscode-input-foreground, FieldText);
   --input-border: var(--vscode-input-border, var(--vscode-contrastBorder, GrayText));

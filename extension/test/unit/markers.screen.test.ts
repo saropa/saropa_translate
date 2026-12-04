@@ -169,7 +169,9 @@ describe("one marker per status (kit.settleMarkers)", () => {
     // Absolute boxes escape a scrolling list and made the page scroll far past its end.
     assert.doesNotMatch(repeat[1].replace(/\/\*[\s\S]*?\*\//g, ""), /position:\s*(absolute|fixed)/);
     assert.equal(plain.textContent, "Needs attention", "the quieted badge still holds its word");
-    assert.match(css, /\.kit-framed\.kit-quiet:is\(\.level-attention, \.level-problem\)\s*\{[^}]*border-color:\s*var\(--screen-border\)/);
+    // A status box draws no edge at all (owner: "heavy left color bars"), so there is no edge to quiet; its
+    // first status icon is its one mark.
+    assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /\.kit-framed[^{}]*\{[^}]*border/);
     assert.match(css, /\.kit-confirm\.kit-quiet\s*\{\s*background:\s*transparent/);
   });
 
@@ -204,10 +206,11 @@ describe("one marker per status: hidden parts and group levels", () => {
     assert.deepEqual(stackedMarkers(root), []);
   });
 
-  it("keeps the step chart's frame color off the waiting badges, and pads a framed section", () => {
+  it("keeps the step chart's frame color off the waiting badges, and gives a framed section no box", () => {
     const css = (name: string) => fs.readFileSync(path.join(DASHBOARD, "css", name), "utf8");
     assert.match(css("tabs/engines.css"), /\.engines-waiting\s*\{[^}]*--status-color:\s*initial/);
-    assert.match(css("screens.css"), /\.kit-fold\.kit-framed\s*\{\s*padding:/);
+    // A section with a status is a flat fold: no padding or edge of its own around the framed section.
+    assert.doesNotMatch(css("screens.css"), /\.kit-fold\.kit-framed\s*\{/);
   });
 
   it("takes a group's level from its worst warning row, and none from green or checking rows", () => {

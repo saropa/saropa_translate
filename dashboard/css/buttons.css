@@ -9,6 +9,8 @@
  *   .btn-link       text only, no fill and no edge, the theme's link color: an inline Show details / Learn more.
  *   .tool-btn       VS Code's toolbar icon look for icon-only buttons ("...", (i), x, Refresh): no fill, the
  *                   icon color, the toolbar hover. A native look like .pick and .list-btn, not a fourth .btn.
+ *   row action      a .btn inside a list row or group header (not the tab's primary) is drawn as text,
+ *                   the link look, so rows carry no boxed buttons (rule below).
  *
  * style.guards.test.ts fails on a fourth .btn look, a second rule for one look, or a raw color.
  */
@@ -51,6 +53,29 @@
 .btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
 /* High contrast gives every .btn an edge; a link stays text only. */
 body.vscode-high-contrast .btn.btn-link { border-color: transparent; }
+
+/*
+ * Row actions (style guide 5.2): inside a list row, a group header or a language row, every button that is
+ * not the tab's marked primary is a text action: no fill and no edge, the link color, underlined on hover.
+ * Fix (owner: "many bordered buttons of equal weight", "filled blue squares"): each Problems row drew four
+ * or five boxed buttons and each Review group a blue one, so a list of 50 rows held 200 buttons of the
+ * same weight as the one real next step. VS Code's own rows (Settings "Edit in settings.json", the
+ * Problems panel's quick fixes) act through text and icons. Same height as a row, not a 26 px control.
+ */
+:is(.kit-row, .kit-group-head, .ov-row) .btn:not(.btn-primary) {
+  min-height: var(--row-height);
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--screen-link);
+}
+:is(.kit-row, .kit-group-head, .ov-row) .btn:not(.btn-primary):hover:enabled {
+  background: transparent;
+  color: var(--screen-link-active);
+  text-decoration: underline;
+}
+/* High contrast gives every .btn an edge; a row action stays text, as a link does. */
+body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row) .btn.btn:not(.btn-primary) { border-color: transparent; }
 
 /* Toolbar icon look (plan 5.2): icon-only buttons were the filled blue .btn, so every (i) and x read as an
    alert. Native VS Code draws its toolbar icons with no fill: --vscode-icon-foreground, and the toolbar hover

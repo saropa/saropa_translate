@@ -5,14 +5,10 @@
 .set-tab { display: grid; gap: 12px; }
 .set-search { width: 320px; max-width: 100%; }
 .set-top { display: grid; gap: 8px; }
-.set-section {
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
-  padding: 8px 16px;
-}
-/* A section title is larger than the other collapsible headers. */
-.set-title { font-size: 14px; }
+/* A section is a flat fold (the kit draws its hairline and header); the old box with its own fill and
+   padding was a container around containers. */
+.set-section { padding: 0; }
+.set-title { font-size: var(--text-body); }
 /*
  * First check inside a section: the checking line spans the section (it was cut to "Checking for the
  * first time..." by the start-aligned body), and the kit's gray rows are hidden because they were
@@ -26,7 +22,7 @@
 .set-off { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--screen-muted); }
 .set-body { display: grid; gap: 12px; padding: 8px 0; justify-items: start; }
 .set-body > * { max-width: 100%; }
-.set-body h3 { font-size: 13px; margin: 4px 0 0; }
+.set-body h3 { font-size: var(--text-body); margin: 4px 0 0; }
 .set-field { display: grid; gap: 4px; max-width: 100%; }
 .set-label { color: var(--screen-muted); padding: 0; }
 .set-select, .set-input {
@@ -47,13 +43,14 @@
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .set-chips, .set-list, .set-lines { margin: 0; padding: 0; list-style: none; }
 .set-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+/* A removable value: the same quiet filled tag as the kit's filter chip, with no edge of its own. */
 .set-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid var(--screen-border);
+  padding: 1px 2px 1px 8px;
   border-radius: 2px;
+  background: var(--screen-selected);
 }
 .set-list { display: grid; gap: 8px; width: 100%; }
 .set-lines { display: grid; gap: 4px; }
@@ -89,20 +86,24 @@
 }
 .set-nothing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--screen-muted); }
 .set-intro { margin: 0; color: var(--screen-muted); max-width: 72ch; }
-.set-settings { display: grid; gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
+/* Setting rows as VS Code's Settings editor lists them: name and control on one line, the hover fill, a
+   hairline between rows. */
+.set-settings { display: grid; gap: 0; width: 100%; margin: 0; padding: 0; list-style: none; }
 .set-setting {
   display: grid;
   gap: 4px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--screen-border);
-  border-radius: 2px;
 }
+.set-setting:hover { background: var(--screen-hover); }
 .set-setting:last-child { border-bottom: 0; }
 .set-setting-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .set-setting-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .set-setting-label { overflow-wrap: anywhere; }
 .set-setting-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-.set-about { margin: 0; padding: 4px 8px; max-width: 72ch; border-left: 2px solid var(--state-info); color: var(--screen-fg); }
+/* The (i) explanation opens as plain muted text under the row, as a Settings editor description reads; the
+   blue left bar it had was one more colored edge. */
+.set-about { margin: 0; max-width: 72ch; color: var(--screen-muted); }
 .set-value { overflow-wrap: anywhere; }
 .set-note { margin: 0; color: var(--screen-muted); }
 .set-row-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -156,8 +157,8 @@
 .set-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .set-item-confirm:empty { display: none; }
 
-/* A job kind switch (B30-B32) stands indented under the master switch it depends on, with a guide line. */
-.set-setting-sub { margin-left: 16px; border-left: 2px solid var(--screen-border); }
+/* A job kind switch (B30-B32) stands indented under the master switch it depends on; the indent alone shows it. */
+.set-setting-sub { margin-left: 24px; }
 /* A disabled pick (a project that does not allow changes) looks inactive; its reason stands beside it. */
 .set-select:disabled { cursor: default; opacity: 0.6; }
 /* The protected folders: one line each, saropa_lints first with its lock, Remove at the end of a line. */

@@ -12,7 +12,10 @@
 .ov-failed-slot:empty { display: none; }
 .ov-slot { display: grid; gap: 8px; }
 .ov-slot:empty { display: none; }
-.ov-section-title { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+/* A slot whose only parts are empty holders (the run slot before any run) takes no room either; it added a
+   second 16 px gap under the headline. */
+.ov-slot:not(:has(> :not(:empty))) { display: none; }
+.ov-section-title { margin: 8px 0 0; font-size: var(--text-body); font-weight: 600; }
 
 /* ------------------------------------------------------------------ headline */
 
@@ -23,12 +26,10 @@
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 16px;
   row-gap: 4px;
-  padding: 12px 16px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
 }
+/* Flat (style guide 5.3): the headline is words and its one button, with no box around them. */
 .ov-head > * { grid-column: 1; }
-.ov-head .kit-headline-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 20px; }
+.ov-head .kit-headline-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .ov-head-line { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .ov-head-counts, .ov-head-unused { margin: 0; }
 .ov-head-action { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; }
@@ -49,7 +50,7 @@
 
 .ov-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .ov-card { align-content: start; }
-.ov-card h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.ov-card h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-body); }
 .ov-card-detail { margin: 0; color: var(--screen-muted); }
 .ov-card-langs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .ov-card-lang { display: flex; align-items: center; gap: 6px; }
@@ -78,15 +79,16 @@
   font: inherit;
 }
 .ov-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
-.ov-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* The language rows are a list, not a stack of boxes (owner: "boxed cards"): a hairline between rows and
+   the list hover fill, as a VS Code tree. */
+.ov-rows { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--screen-border); }
 .ov-row {
   display: grid;
   gap: 2px;
-  padding: 6px 12px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--screen-border);
 }
+.ov-row:hover { background: var(--screen-hover); }
 .ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
 /* One line on wide screens: beside the chart the row is narrower, and wrapping pushed the "..." menu
    onto a line of its own; the bar shrinks instead. Narrow screens wrap (media query below). */
@@ -102,9 +104,14 @@
 .ov-row-fix { display: inline-flex; flex: none; }
 .ov-row-fix:empty { display: none; }
 .ov-row-name { font-weight: 600; }
-.ov-row-code { color: var(--screen-muted); font-size: 11px; white-space: nowrap; }
-.ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 120px; min-width: 0; }
-.ov-row-pct { white-space: nowrap; }
+.ov-row-code { color: var(--screen-muted); font-size: var(--text-small); white-space: nowrap; }
+/* Columns that line up row to row (owner: "uneven alignment", "wasted width"): a bar of at most 320 px
+   with its percent in a fixed column, then the status, then the fix and menu at the row's end. The bar
+   used to stretch across the whole row and pushed the status to wherever the percent ended. */
+.ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 440px; min-width: 0; }
+.ov-row-pct { flex: none; min-width: 9em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-row-main > .kit-status { flex: 0 0 auto; min-width: 9em; }
+.ov-row-fix { margin-inline-start: auto; }
 /* The opened row's lines, indented under the toggle's label. */
 .ov-row-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 22px; }
 /* One plain line per count, with its causes and button after the words; no boxes inside the row. */
@@ -120,7 +127,7 @@
   display: flex;
   flex: 1 1 120px;
   min-width: 40px;
-  height: 8px;
+  height: 4px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--skeleton);
@@ -147,7 +154,7 @@
   border-radius: 8px;
   color: var(--badge-fg);
   background: var(--badge-bg);
-  font-size: 11px;
+  font-size: var(--text-label);
 }
 
 /* ------------------------------------------------------------------ chart and notes */
@@ -171,21 +178,18 @@
    nearly invisible. Bars use the "not translated" gray and blocks the widget border, both tokens. */
 .ov-skel { display: grid; gap: 16px; }
 .ov-skel .kit-skel { background: var(--state-missing); }
+/* The skeleton has the page's flat shape: no boxes, rows parted by a hairline. */
 .ov-skel-block {
   display: grid;
   gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
 }
 .ov-skel-rows { display: grid; gap: 6px; align-content: start; }
 .ov-skel-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--screen-border);
 }
 .ov-skel-title { width: 45%; height: 20px; }
 .ov-skel-line { width: 30%; height: 12px; }

@@ -139,9 +139,13 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Reports: Update README Progress Table writes on its click with no question, keeps a backup of the old README and offers Undo in its card, which puts the README back unless it changed again since.
 - Problems: Write Text and Import Corrections write on their click with no question; Write Text's result line now offers Undo too.
 - Overview: Write Safe Fixes on a language row writes on its click with no question and its result line offers Undo; Fix and Retranslate still asks, since it runs the model.
+- Every screen now looks like VS Code's own Settings editor and Problems panel: flat sections parted by a hairline instead of boxed cards, no colored left edges, one 16 px headline led by its status icon instead of a 20 px framed title, status shown as one colored icon (its word in the tooltip), and a wider content column (up to 1200 px).
+- Buttons inside list rows, group headers and language rows are quiet text actions instead of boxed or blue buttons; filter chips are plain text until chosen; the header's Expand All is an icon beside Refresh.
+- Overview's language rows are an aligned list (bar, percent, status, then the fix at the row's end) instead of a stack of boxes; flags are smaller and unframed, text IDs and state tags are muted text instead of chips, and every text box and drop-down is 26 px high.
 
 ### Internal
 
+- `docs/UI_STYLE_GUIDE.md` rewritten short: the score sheet and three-theme screenshot matrix are gone; one type, spacing and control-size scale lives in `tokens.css`, and new guard tests check flat cards, no status edges, text row actions and scale-only font sizes.
 - `coverage_report --readme --project` keeps a whole-file backup before it writes (no backup, no write: `coverage.refused.no_backup`), names `backup_run` (coverage-readme.v1) and takes `--backup-root`.
 - `issues fix --apply` records a whole-file Undo of its backup and names `backup_run` (issues-fix.v1), so `restore --run ID --apply` undoes it file by file; its run id gains a random part, so two fixes in one second no longer share a backup folder.
 - `set --json` prints a `set.v1` document naming the backup run that `restore --run ID --apply` undoes (docs/contracts/set.v1.md); `restore --apply --json` adds `refused_reason: "changed"` when every text changed after the run, and the shared Undo can pass `--include-protected` for a person's own write.

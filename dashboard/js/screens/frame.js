@@ -73,9 +73,12 @@
     }, { class: "screen-refresh" });
     // Expand All (plan 7, renamed from Open Warnings): opens every closed section of the shown tab;
     // hidden with none. Nothing opens by itself on a warning any more (plan 5.3), so the header opens all.
-    const openWarnings = kit.button({ label: t("kit.header.expand_all"), title: t("kit.header.expand_all_hint"),
-      icon: "unfold", busyOnClick: false, onClick: function () { openWarningSections(); } });
-    openWarnings.classList.add("screen-open-warnings");
+    // Drawn as VS Code's own Expand All toolbar icon beside Refresh (style guide 5.2): a boxed text button
+    // in the header was one more bordered button competing with the tab's one primary action.
+    const openWarnings = kit.iconButton("expand-all", t("kit.header.expand_all"), function () { openWarningSections(); },
+      { class: "screen-open-warnings" });
+    // The tooltip says what the click does; the accessible name stays the short label "Expand All".
+    openWarnings.setAttribute("title", t("kit.header.expand_all_hint"));
     openWarnings.hidden = true;
     const title = el("h1", { class: "screen-title" }, [
       el("span", { class: "screen-brand", text: t("kit.brand") }),

@@ -1,12 +1,13 @@
 /*
  * The editor screens (screens.html): frame, kit components and the seven states (style guide 4 to 6).
  *
- * Rules:
+ * Rules (style guide 5, "native look"):
  * - Colors only through the tokens in css/tokens.css (a test fails on any color value or --vscode-*
  *   color variable here). The only --vscode-* names used directly are the font family and size.
- * - Metrics follow VS Code: 26 px buttons with 4 px 14 px padding and 2 px radius, 1 px focus border,
- *   16 px codicons, panel-tab look for the tabs, the badge for counts.
- * - Spacing on the 4 px grid: 4, 8, 12, 16, 24, 32.
+ * - Sizes only from the scale in tokens.css: type 11 / 12 / 13 / 16 px, spacing 4 / 8 / 12 / 16 / 24,
+ *   26 px controls, 22 px list rows, 16 px codicons, panel-tab look for the tabs, the badge for counts.
+ * - Flat: no boxes. A section is a heading plus space, with a hairline between sibling sections; a
+ *   status is ONE colored icon (no colored edge, no pill, no tint).
  * - Motion: 150 ms for hover and press, 200 to 300 ms for content and numbers, at most 800 ms for a
  *   chart drawing in; ease-out entering, ease-in leaving. All of it stops under reduce motion.
  */
@@ -21,7 +22,7 @@ html, body {
 }
 body {
   font-family: var(--vscode-font-family, system-ui, sans-serif);
-  font-size: var(--vscode-font-size, 13px);
+  font-size: var(--text-body);
   line-height: 1.4;
 }
 /* Fix: screens.html declares "light dark", which follows the OS, not the VS Code theme; with Windows
@@ -29,11 +30,12 @@ body {
    VS Code's body classes name the theme kind, so native controls follow the theme instead. */
 body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
 body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
-/* The content column (style guide 5.3): at most 960 px, 20 px sides, 16 px under 600 px. */
+/* The content column (style guide 5.3): at most 1200 px, 20 px sides, 16 px under 600 px. Fix: the old
+   960 px cap left a third of a 1280 px editor empty while rows wrapped their actions onto a second line. */
 .screen, .screen-booting {
   box-sizing: border-box;
-  max-width: 960px;
-  padding: 0 20px 32px;
+  max-width: 1200px;
+  padding: 0 20px 24px;
 }
 @media (max-width: 600px) {
   .screen, .screen-booting { padding: 0 16px 24px; }
@@ -81,12 +83,14 @@ a:hover { color: var(--screen-link-active); }
   justify-content: space-between;
   gap: 4px 16px;
 }
+/* The screen's name at body size, semibold: VS Code's editors title themselves quietly; the tab's one
+   headline below is the only larger text on the page. */
 .screen-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
-  font-size: 1.15em;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .screen-section { font-weight: 400; }
@@ -197,25 +201,22 @@ a:hover { color: var(--screen-link-active); }
 /* ------------------------------------------------------------------ run bar (plan 7) */
 
 /* The paused bar (frame.paused) has the run bar's shape; its own class keeps the two apart. */
+/* The run bar is the one boxed thing on a screen (a live job, like VS Code's progress notification): one
+   plain edge on the widget fill. Its phase is the colored icon in .run-icon; the old colored left edge
+   per phase was a second mark of the same fact. */
 .run-bar,
 .run-paused {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin-top: 12px;
-  padding: 8px 12px;
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--screen-border);
-  border-left: 2px solid var(--state-info);
   border-radius: 2px;
   background: var(--screen-card);
   animation: kit-enter 250ms ease-out;
 }
-.run-bar.phase-done { border-left-color: var(--state-ok); }
-.run-bar.phase-failed { border-left-color: var(--state-bad); }
-.run-bar.phase-stopped { border-left-color: var(--state-missing); }
-/* Paused waits for the person (Resume): its attention color comes from kit.statusFrame (frame.js paintPaused)
-   alone. Fix: a second warning border here was a second marker of the same status (markers guard). */
 /* The paused bar's one plain line (what is kept, or why Resume did not start), full width. */
 .run-note {
   flex: 1 1 100%;
@@ -327,14 +328,17 @@ body.vscode-high-contrast .kit-bar {
 /* ONE native look for toggle-like choices (filter chip, Translate segment, progress legend key): VS Code's
    input-option look. Off is transparent with the input border; on (aria-pressed / .is-on) uses the
    inputOption active tokens, so the choice is not a blue action button. Not a .btn on purpose. */
+/* Fix (owner: "outlined pills", "many bordered buttons of equal weight"): every chip drew the input edge,
+   so a filter row read as a row of buttons. Off is now plain text with VS Code's hover fill, as its
+   action-bar toggles are; only the chosen one shows the option edge and fill. */
 .pick {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  min-height: 24px;
-  padding: 2px 10px;
-  border: 1px solid var(--input-border);
+  min-height: var(--row-height);
+  padding: 2px 8px;
+  border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
   color: var(--screen-fg);
@@ -373,6 +377,23 @@ body.vscode-high-contrast .kit-bar {
   gap: 8px;
   margin-top: 12px;
 }
+
+/* Text boxes and drop-downs drawn as VS Code's Settings editor draws them, all one height (owner: "mixed
+   control heights"): 26 px, the input or dropdown colors, a 2 px radius. Tab sheets only size them. */
+select,
+textarea,
+input:is([type="text"], [type="search"], [type="number"], [type="url"], :not([type])) {
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  padding: 2px 6px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
+  color: var(--input-fg);
+  font: inherit;
+}
+select { border-color: var(--dropdown-border); background: var(--dropdown-bg); color: var(--dropdown-fg); }
+:is(select, textarea, input):focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 
 /* Checkboxes drawn as VS Code's: a bordered box with a tick, and a dash when mixed. */
 input[type="checkbox"] {
@@ -566,44 +587,45 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
 .kit-skel-short { width: 40%; }
 .kit-skel-ring { width: 88px; height: 88px; border-radius: 50%; }
 
-/* Success, needs attention, failed: the headline carries the state's icon and color. */
-.kit-headline { display: grid; gap: 4px; animation: kit-enter 250ms ease-out; }
+/* Success, needs attention, failed: the headline is the tab's one 16 px line, led by its status icon.
+   Fix (owner: "huge red headlines", "heavy left color bars"): it was 20 px inside a padded box with a
+   3 px colored edge, a large icon and an icon-and-word badge, three marks of one fact. Now the colored
+   icon alone says the level (its word is read out and shown as a tooltip); the title stays the text color. */
+.kit-headline { display: grid; gap: 2px; animation: kit-enter 250ms ease-out; }
 .kit-headline-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 20px;
+  gap: 4px 8px;
+  font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.3;
 }
-/* Fix: at 380 px the status badge squeezed the headline into a narrow column; it now wraps below. */
-.kit-headline-title { flex-wrap: wrap; }
-.kit-headline-title .codicon { width: 20px; height: 20px; font-size: 20px; line-height: 20px; }
-html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25); }
-/* No colored name (plan 5.4, one marker per fact): the headline's level is its left edge plus one icon and
-   word; the title keeps the normal text color. */
 .kit-headline-detail { color: var(--screen-fg); }
-.kit-headline-time { color: var(--screen-muted); }
-/* Fix: statusFrame puts a colored border on the headline and the first-check line, and with no
-   padding the border touched the words (Problems, Reports, Translate and Review headlines). Same
-   inner spacing as a card, on the 4 px grid. */
-.kit-headline.kit-framed, .kit-first-line.kit-framed { padding: 12px 16px; }
-/* Fix: a section that carries its group's one marker has a border too; its words touched it. */
-.kit-fold.kit-framed { padding: 6px 12px 8px; }
+.kit-headline-time { color: var(--screen-muted); font-size: var(--text-small); }
 /*
  * Collapsible section header (kit.fold). Fix: the header had no styles, so screenshots showed the
  * browser's own triangle beside the kit's chevron (two open/close marks) and the count, status badge
  * and note glued to the title ("Languages and wordsOK"). The browser marker is hidden, the chevron
  * turns when open, and the parts sit on one wrapping line with a gap.
  */
+/* A section reads like a VS Code view pane: a hairline above, a 22 px header row with the chevron, the
+   semibold title, its count and status icon. No box around the section and no colored edge. */
+.kit-fold { border-top: 1px solid var(--screen-border); }
 .kit-fold-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  min-height: var(--row-height);
+  padding: var(--space-1) 0;
+  font-weight: 600;
   cursor: pointer;
   list-style: none;
 }
+/* Only the title is semibold; the note and count stay regular, as a tree item's description does. */
+.kit-fold-head > :not(.kit-fold-title) { font-weight: 400; }
+.kit-fold-body { padding: var(--space-1) 0 var(--space-3); }
 .kit-fold-head::-webkit-details-marker { display: none; }
 .kit-fold-head::marker { content: ""; }
 /* Keyboard focus stays visible on the header, which is the section's only control. */
@@ -649,32 +671,36 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
   color: var(--screen-fg);
 }
 
+/*
+ * A card is a flat section, not a box (owner: "boxed cards inside cards"). It has no edge, no fill and
+ * no inner padding; sibling sections are set apart by 16 px and one hairline, as VS Code's Settings
+ * editor and view panes are.
+ */
 .kit-card {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   justify-items: start;
-  padding: 16px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
+  padding: 0;
+  background: transparent;
   animation: kit-enter 250ms ease-out;
 }
+/* A card that is also a fold (kit.fold with class kit-card) already has the fold's hairline and header. */
+.kit-card:not(.kit-fold) + .kit-card:not(.kit-fold) { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
 /*
  * Shared look rules (single source for every screen; owner ruling).
- * 1. One container level per item: a card inside a card is drawn flat (no edge, no fill, no padding).
- *    A nested card that carries a status keeps its status edge (.kit-framed below wins by order).
+ * 1. One container level per item: a section inside a section adds no line of its own.
  * 2. A save confirmation (.kit-note, built by kit.saveNote) is small borderless text with an icon beside
  *    the control. Green fades away on its own; a refusal stays and keeps its icon in the tone color.
  * 3. A switch is named by its label and shows its state by position and aria-checked: no On/Off word.
- * 4. One signal per status: icon OR badge OR border, never stacked.
+ * 4. One signal per status: the colored icon, never an edge, pill or tint as well.
  */
-.kit-card .kit-card:not(.kit-framed) { padding: 0; border: 0; background: transparent; animation: none; }
+.kit-card .kit-card { padding-top: 0; border-top: 0; animation: none; }
 .kit-note {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-small);
   color: var(--screen-muted);
   border: 0;
   background: transparent;
@@ -687,11 +713,9 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
   99% { opacity: 0; max-height: 3em; }
   100% { opacity: 0; max-height: 0; visibility: hidden; overflow: hidden; }
 }
-.kit-card > .kit-headline-title { font-size: 14px; }
-.kit-card > .kit-headline-title .codicon { width: 16px; height: 16px; font-size: 16px; line-height: 16px; }
-html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: none; }
-.kit-failure { border-left: 2px solid var(--state-bad); }
-/* The failure title keeps the normal text color (plan 5.4: no colored name); the red edge and error icon mark it. */
+/* A card's own title is body size, semibold: only the tab's headline is larger. */
+.kit-card > .kit-headline-title { font-size: var(--text-body); }
+/* The failure title keeps the normal text color (plan 5.4: no colored name); its red error icon marks it. */
 .kit-failed { display: grid; gap: 16px; }
 .kit-last-good { display: grid; gap: 8px; }
 .kit-last-good-label { color: var(--screen-muted); font-weight: 600; }
@@ -793,18 +817,18 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
 }
 /* A group's name keeps the normal text color (plan 5.4: no colored name); its icon says the level. */
 .kit-group-detail { color: var(--screen-muted); flex: 1 1 240px; min-width: 0; }
+/* Rows are list items: hover fill, a hairline between rows, nothing around the list. */
 .kit-rows {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--screen-border);
 }
 .kit-row {
   position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--screen-border);
   transition: background-color 150ms ease-out, opacity 240ms ease-in, transform 240ms ease-in;
 }
@@ -828,11 +852,8 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   border-radius: 50%;
   animation: kit-spin 1s linear infinite;
 }
-/* A write refused: the row turns red with the reason; the rest of the list carries on. */
-.kit-row.is-error {
-  border-left: 2px solid var(--error-border);
-  background: var(--error-bg);
-}
+/* A write refused: the row's red icon and reason line say it (.kit-row-status); the rest of the list
+   carries on. Fix: the red edge plus red fill plus icon were three marks of one refusal. */
 .kit-row-status { display: flex; align-items: center; gap: 6px; color: var(--state-bad); }
 /* A row that left after a fix slides and fades (ease-in, leaving); a new row fades in. */
 .kit-row.is-leaving, .kit-group.is-leaving {
@@ -903,7 +924,7 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   justify-content: center;
   line-height: 1.1;
 }
-.kit-ring-pct { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kit-ring-pct { font-size: var(--text-title); font-weight: 600; font-variant-numeric: tabular-nums; }
 .kit-ring-sub { color: var(--screen-muted); font-size: 11px; }
 .kit-ring-label { font-weight: 600; text-align: center; overflow-wrap: anywhere; }
 
@@ -958,22 +979,29 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
   align-items: center;
   gap: 4px;
   padding: 0;
-  color: var(--screen-fg);
-  font-size: 11px;
+  color: var(--screen-muted);
+  font-size: var(--text-small);
   font-weight: 400;
   line-height: 18px;
   white-space: nowrap;
 }
 .kit-status .codicon { color: var(--status-color); }
-.kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking, .kit-framed.level-neutral {
-  /* One status edge: the colored left bar alone. A full outline on top of it was a second border
-     around the same status (owner ruling: one container, one signal). Other sides keep their width
-     but are transparent so the layout does not shift. */
-  border: 1px solid transparent;
-  border-left: 3px solid var(--status-color);
+/* The level's own word (OK, Needs attention, Problem) beside its icon is read out and is the tooltip, but
+   not drawn: VS Code's Problems panel shows the colored icon alone. A status with its own word ("Out of
+   date", "Not installed") keeps that word, in the muted color, since it says more than the level. */
+.kit-status:not(.is-custom) .kit-status-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-/* High contrast gives every control its own edge; a status edge keeps the status color. */
-body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-color); }
+/*
+ * .kit-framed (kit.statusFrame) names the element that carries a status, for the one-marker walk
+ * (kit.settleMarkers) and the tests. It draws nothing: the old 3 px colored left edge was the "heavy
+ * left color bar" the owner rejected. The element's first status icon is its one mark.
+ */
 /* The tab badge is VS Code's plain count badge (plan 5.4): no status edge or icon; the headline carries the level. */
 
 /*
@@ -982,11 +1010,6 @@ body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-co
  * that only repeats the level word is not shown. A badge with its own word, or of a lower level than
  * the box around it (.is-lower: a yellow row in a red box), keeps its word as plain muted text.
  */
-.kit-framed.kit-quiet:is(.level-attention, .level-problem) {
-  border-color: var(--screen-border);
-  border-left-width: 1px;
-}
-body.vscode-high-contrast .kit-framed.kit-quiet:is(.level-attention, .level-problem) { border-color: var(--screen-contrast); }
 /* An inline confirmation inside a marked box loses the warning tint and border (the box says it). */
 .kit-confirm.kit-quiet { background: transparent; }
 .codicon.kit-quiet { display: none; }
@@ -1011,18 +1034,20 @@ body.vscode-high-contrast .kit-framed.kit-quiet:is(.level-attention, .level-prob
 
 /* ------------------------------------------------------------------ language flags */
 
+/* Flags are small marks beside a language name, not framed pictures (owner: "flags and chips noise"):
+   16 x 12, no edge, so a list of languages reads as names first. */
 .kit-flag {
   display: inline-block;
   flex: none;
-  width: 20px;
-  height: 15px;
-  border: 1px solid var(--screen-border);
-  vertical-align: text-bottom;
+  width: 16px;
+  height: 12px;
+  border-radius: 1px;
+  vertical-align: -1px;
 }
 .kit-flag.is-fallback {
   color: var(--screen-muted);
-  font-size: 9px;
-  line-height: 15px;
+  font-size: 8px;
+  line-height: 12px;
   text-align: center;
 }
 

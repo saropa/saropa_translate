@@ -12,16 +12,14 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
 }
-/* A part of the shared card; the kit's status class draws its colored border. */
-.reports-part { display: grid; gap: 8px; min-width: 0; padding: 8px 12px; }
-.reports-subtitle { margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
+/* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
+.reports-card + .reports-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* A part of the shared card; its status is the kit's icon, so it needs no inner padding. */
+.reports-part { display: grid; gap: 8px; min-width: 0; }
+.reports-subtitle { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .reports-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.reports-title { margin: 0; font-size: 14px; font-weight: 600; }
+.reports-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .reports-card .kit-actions { margin-top: 4px; }
 
 .reports-select {
