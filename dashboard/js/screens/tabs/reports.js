@@ -210,7 +210,13 @@
     const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: primary ? "primary" : "secondary",
       disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
     const words = function (n, place) {
-      return { saved: t("reports.export.saved", { folder: folderWords(place) }), failed: t("reports.export.failed"),
+      // A report that leaves warnings out says how many and where they are, so its count never silently
+      // differs from the Warnings chip (R-P12); otherwise the plain "saved" line.
+      // One whole sentence per case (style guide 3.4: no text joined from fragments).
+      const saved = n && n.leftOut > 0
+        ? tp("reports.export.saved_left_out", n.leftOut, { folder: folderWords(place) })
+        : t("reports.export.saved", { folder: folderWords(place) });
+      return { saved: saved, failed: t("reports.export.failed"),
         opened: t("reports.export.opened"), open_failed: t("reports.export.open_failed", { folder: folderWords(place) }),
         gone: t("reports.export.gone") };
     };

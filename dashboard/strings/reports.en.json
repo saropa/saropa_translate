@@ -38,6 +38,8 @@
   "reports.export.browse": "Open Report in Browser",
   "reports.export.after_check": "Export is ready after a finished check.",
   "reports.export.saved": "Report saved in {folder}",
+  "reports.export.saved_left_out.one": "Report saved in {folder}. It leaves out {count} warning, which Problems lists.",
+  "reports.export.saved_left_out.other": "Report saved in {folder}. It leaves out {count} warnings, which Problems lists.",
   "reports.export.failed": "The report was not written.",
   "reports.export.opened": "Report opened in the browser.",
   "reports.export.open_failed": "The browser did not start. The report is in {folder}",

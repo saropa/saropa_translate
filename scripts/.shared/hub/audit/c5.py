@@ -48,7 +48,14 @@ CONFIG_FINDING_FIELDS = ("rule_id", "severity", "evidence", "detail")
 # ``config_checks``: ids of the WS06 rules that ran over the project (written
 # by ``audit --doctor``); the QA engine needs it to tell "ran and found
 # nothing" from "never ran", since only the first may close a report.
-OPTIONAL_PROJECT_FIELDS = ("key_scan", "config_checks")
+# ``old_findings`` and ``missing_texts`` (written by the project check, R-P12): the old checks'
+# warnings and the ID of each missing text, so a reader of the audit file has what the Problems
+# screen counts. Absent in audits written before them and by ``audit``.
+OPTIONAL_PROJECT_FIELDS = ("key_scan", "config_checks", "old_findings", "missing_texts")
+# One old-check warning: the text, its kind (project-check.v1 kinds) and which old check found it.
+OLD_FINDING_FIELDS = ("resource", "key", "locale", "kind", "found_by", "english", "value", "detail")
+# One missing text: where it should be and its English.
+MISSING_TEXT_FIELDS = ("resource", "key", "locale", "english")
 _STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 # Absolute path shapes: POSIX root, drive letter, UNC share.
 _ABSOLUTE = re.compile(r"^(?:/|[A-Za-z]:[\\/]|\\\\)")
@@ -141,6 +148,36 @@ def _project(project: object, where: str, names: set[str], problems: list[str]) 
         checks = project["config_checks"]
         if not isinstance(checks, list) or not all(isinstance(c, str) and c for c in checks):
             problems.append(f"{where}.config_checks: must be a list of rule ids")
+    # Optional lists: checked only when present, with the same path rule as findings.
+    for name, fields in (("old_findings", OLD_FINDING_FIELDS), ("missing_texts", MISSING_TEXT_FIELDS)):
+        if name in project:
+            _text_rows(project[name], fields, f"{where}.{name}", problems)
+
+
+def _text_rows(items: object, fields: tuple, where: str, problems: list[str]) -> None:
+    """Problems of an ``old_findings`` or ``missing_texts`` list: objects of text fields, relative paths.
+
+    Every field is text (``found_by`` names the one old check that found the warning).
+    """
+    if not isinstance(items, list):
+        problems.append(f"{where}: must be a list")
+        return
+    for i, item in enumerate(items):
+        at = f"{where}[{i}]"
+        if not isinstance(item, Mapping):
+            problems.append(f"{at}: must be an object")
+            continue
+        _fields(item, fields, (), at, problems)
+        resource = item.get("resource")
+        # Same rule as a finding: the file is project-relative, so a report can be shared.
+        if not isinstance(resource, str) or not resource or is_absolute(resource) or "\\" in resource:
+            problems.append(f"{at}.resource: must be a relative path with forward slashes")
+        for key in fields:
+            # resource has its own rule above; a missing field is already named by _fields.
+            if key == "resource" or key not in item:
+                continue
+            if not isinstance(item[key], str):
+                problems.append(f"{at}.{key}: must be text")
 
 
 def _locale(row: object, where: str, counted: dict, problems: list[str]) -> None:

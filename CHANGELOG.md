@@ -59,6 +59,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The sidebar Translate number is now what the next run translates (the same number as its tab), not every missing text summed over all languages.
 - A clicked sidebar row no longer stays highlighted after its screen opens, so only one row looks active.
 - `repair --json` and every other JSON command now print UTF-8 from any console, so an accented translation redirected to a file no longer comes out in the Windows code page.
+- Reports > Export Report no longer has fewer warnings than Problems without saying so: the check's audit file now also holds the old checks' warnings and the ID of each missing text, and the saved line names how many warnings the report leaves out, which Problems lists.
 
 ### Updated
 

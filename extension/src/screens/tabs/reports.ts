@@ -55,6 +55,17 @@ export interface Note {
   logRef?: string;
   /** For "part_failed": which optional page could not be read, so the screen names it. */
   part?: Include;
+  /**
+   * For "saved": warning texts the Problems screen counts that the written report does not show (R-P12),
+   * so the result line names the gap instead of the report silently having fewer warnings than the chip.
+   */
+  leftOut?: number;
+}
+
+/** Warning texts a report built from this check leaves out (0 for a tool version that does not say). */
+export function leftOutTexts(data: ProjectCheck | null): number {
+  // Older tool versions write no report_left_out; nothing can be named then, so nothing is claimed.
+  return (data?.report_left_out || []).reduce((sum, item) => sum + (Number.isInteger(item?.texts) ? item.texts : 0), 0);
 }
 
 /** Release readiness as the screen draws it. */
@@ -364,7 +375,7 @@ async function exportReport(ctx: TabContext, format: Format, files: IncludeFiles
     if (typeof language === "string" && pageLanguages(ctx).includes(language)) {
       extra.push("--page-locale", language);
     }
-    await finishExport(ctx, data.audit_file, data.project.name, format, folder, extra);
+    await finishExport(ctx, data.audit_file, data.project.name, format, folder, extra, leftOutTexts(data));
   } finally {
     files.clean();
   }
@@ -378,14 +389,17 @@ function partLabel(ctx: TabContext, kind: Include): string {
 
 /** The `report` run itself, after the optional pages are ready. */
 async function finishExport(ctx: TabContext, auditFile: string, projectName: string, format: Format, folder: string,
-  extra: string[]): Promise<void> {
+  extra: string[], leftOut: number): Promise<void> {
   const out = await ctx.run({
     label: ctx.t("Writing the report"), script: "translate", log: "always",
     // --audit names this project's own check; the newest file could be another project's.
     args: ["report", "--audit", auditFile, "--projects", projectName, "--format", format, "--out", folder, ...extra],
   });
   // The list's folder is where the file went (the tool's own folder for a protected project).
-  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out, ctx);
+  // leftOut only when above 0: a report that shows every warning needs no extra sentence.
+  ctx.memory.exportNote = out.ok
+    ? { code: "saved", folder: reportsData(ctx)?.folder || folder, ...(leftOut > 0 ? { leftOut } : {}) }
+    : unsuccessful(out, ctx);
   if (out.ok) {
     ctx.requestCheck("reports", "report written");
   }
