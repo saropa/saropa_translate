@@ -121,6 +121,7 @@ after the token check, and refuses a body that carries one.
 | `keyscan.preview_remove` | `project`, `keys` | |
 | `keyscan.remove` | `project`, `keys` | |
 | `jobs.queue` | `project`, `locales`, `levels` (`missing`, `failed`, `outdated`), `window` (`now`, `idle`, `overnight`) | `keys`, `priority`, `limits` (`max_strings`, `max_gpu_hours`, `max_attempts`), `expires_at` |
+| `jobs.queue_idle` | none | One idle job per registered project that is included in background runs, allows changes, has no unfinished job and has missing texts. Answer: `queued` (`project`, `locales`, `job_id`) and `skipped` (`project`, `why`: `not_included`, `changes_not_allowed`, `already_queued`, `unreadable`, `nothing_missing`) |
 | `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
 | `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |
 | `jobs.reorder` | `job_id`, `position` (whole number, 0 or more) | |

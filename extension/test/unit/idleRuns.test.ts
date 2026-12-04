@@ -1,0 +1,161 @@
+/*
+ * "Translate when the PC is idle" (src/services/idleRuns.ts) over a fake helper and a fake API: no helper
+ * is started and no job is queued.
+ *
+ * Pinned: off does nothing and reads neutral; on starts the helper once when none answers; a running helper
+ * is asked for idle jobs once, then again only after REQUEUE_MS; every reason that stops idle runs reads
+ * "blocked" (never "ready"); Check Again starts again and asks again; turning off stops only a helper this
+ * service started.
+ */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { HelperControl, HelperOutcome } from "../../src/services/helper";
+import { IdleRuns, QUEUE_IDLE, REQUEUE_MS, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
+import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
+
+/** A fake helper starter that records its calls. */
+class FakeHelper implements HelperControl {
+  starts = 0;
+  stops = 0;
+  running = false;
+  constructor(private readonly outcome: HelperOutcome = { ok: true, why: "" }) {}
+  async start(): Promise<HelperOutcome> {
+    this.starts += 1;
+    this.running = this.outcome.ok;
+    return this.outcome;
+  }
+  async stop(): Promise<HelperOutcome> {
+    this.stops += 1;
+    this.running = false;
+    return { ok: true, why: "" };
+  }
+  owned(): boolean {
+    return this.running;
+  }
+}
+
+/** A jobs.v1 document with the given rows. */
+function doc(jobs: Partial<JobRow>[] = []): StatusDoc {
+  return { schema: "jobs.v1", generated_at: "", alerts: [],
+    daemon: { state: "idle", reason: null, reason_params: {}, current: null, model: null, vram_bytes: null, last_error: null },
+    jobs: jobs.map((j) => ({ job_id: "j", project: "p", locales: ["fr"], state: "queued", done: 0, failed: 0, total: 0, ...j })) };
+}
+
+/** A service with a switch, a fake helper, a fake clock and a scripted API answer. */
+function rig(opts: { on?: boolean; helper?: FakeHelper; answer?: () => unknown } = {}) {
+  const state = { on: opts.on ?? true, now: 0, sent: [] as Action[], polls: 0 };
+  const helper = opts.helper ?? new FakeHelper();
+  const service = new IdleRuns({
+    enabled: () => state.on, helper, now: () => state.now, poll: () => { state.polls += 1; },
+    act: async (action) => {
+      state.sent.push(action);
+      return (opts.answer ?? (() => ({ queued: [{ project: "p" }], skipped: [] })))();
+    },
+  });
+  return { state, helper, service };
+}
+
+describe("IdleRuns", () => {
+  it("off: starts nothing, asks nothing and reads neutral", async () => {
+    const r = rig({ on: false });
+    await r.service.tick(null);
+    assert.equal(r.helper.starts, 0);
+    assert.deepEqual(r.state.sent, []);
+    assert.equal(r.service.view().phase, "off");
+  });
+
+  it("on with no helper: starts it once, and reads starting while this window's helper comes up", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    await r.service.tick(null);
+    assert.equal(r.helper.starts, 1);
+    assert.equal(r.service.view().phase, "starting");
+  });
+
+  it("a helper that does not start is blocked with the starter's reason, never ready", async () => {
+    const r = rig({ helper: new FakeHelper({ ok: false, why: "not_started" }) });
+    await r.service.tick(null);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "not_started"]);
+  });
+
+  it("a helper that went away after starting is blocked as down", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    r.helper.running = false;
+    await r.service.tick(null);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "helper_down"]);
+  });
+
+  it("a running helper is asked once, then again only after REQUEUE_MS", async () => {
+    const r = rig();
+    await r.service.tick(doc());
+    await r.service.tick(doc());
+    assert.deepEqual(r.state.sent, [QUEUE_IDLE]);
+    r.state.now = REQUEUE_MS;
+    await r.service.tick(doc());
+    assert.equal(r.state.sent.length, 2);
+    assert.equal(r.helper.starts, 0, "a helper that already answers is not started again");
+  });
+
+  it("ready counts the idle jobs still to run", async () => {
+    const r = rig();
+    await r.service.tick(doc([{ window: "idle" }, { window: "idle", state: "done" }, { window: "now" }]));
+    assert.deepEqual([r.service.view().phase, r.service.view().waiting], ["ready", 1]);
+  });
+
+  it("no project can take a job: blocked with each project's reason", async () => {
+    const r = rig({ answer: () => ({ queued: [], skipped: [{ project: "a", why: "not_included" }, { project: "b", why: "changes_not_allowed" }] }) });
+    await r.service.tick(doc());
+    const view = r.service.view();
+    assert.deepEqual([view.phase, view.why], ["blocked", "no_projects"]);
+    assert.deepEqual(view.skipped.map((s) => s.why), ["not_included", "changes_not_allowed"]);
+  });
+
+  it("nothing missing anywhere is ready, not blocked", async () => {
+    const r = rig({ answer: () => ({ queued: [], skipped: [{ project: "a", why: "nothing_missing" }] }) });
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("an older helper that does not know the action is blocked as old; a refusal keeps the helper's words", async () => {
+    const old = rig({ answer: () => { throw new HubError("http-400", "invalid", ["kind: unknown action 'jobs.queue_idle'"]); } });
+    await old.service.tick(doc());
+    assert.equal(old.service.view().why, "old_helper");
+    const refused = rig({ answer: () => { throw new HubError("http-409", "refused", ["owner: agent variables"]); } });
+    await refused.service.tick(doc());
+    assert.deepEqual([refused.service.view().why, refused.service.view().problems], ["refused", ["owner: agent variables"]]);
+  });
+
+  it("Check Again starts a down helper again and polls so the helper is asked again", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    r.helper.running = false;
+    await r.service.tick(null);
+    await r.service.retry();
+    assert.equal(r.helper.starts, 2);
+    assert.equal(r.state.polls, 1);
+    assert.equal(r.service.view().busy, false);
+  });
+
+  it("turning off stops only the helper this service started", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    r.state.on = false;
+    await r.service.tick(null);
+    assert.equal(r.helper.stops, 1);
+    // A helper started elsewhere answers from the start: nothing to stop when turned off.
+    const other = rig();
+    await other.service.tick(doc());
+    other.state.on = false;
+    await other.service.tick(doc());
+    assert.equal(other.helper.stops, 0);
+  });
+
+  it("parses only well-formed answer rows; counts only open idle jobs", () => {
+    assert.deepEqual(parseAnswer({ queued: [{}, {}], skipped: [{ project: "a", why: "x" }, { project: 1 }, null] }),
+      { queued: 2, skipped: [{ project: "a", why: "x" }] });
+    assert.deepEqual(parseAnswer(null), { queued: 0, skipped: [] });
+    assert.equal(waitingIdleJobs(doc([{ window: "idle", state: "paused" }, { window: "idle", state: "failed" }]).jobs), 1);
+  });
+});

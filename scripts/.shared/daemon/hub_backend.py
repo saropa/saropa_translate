@@ -12,6 +12,7 @@ so the dashboard does nothing the CLI could not:
 | ``levels.apply`` | ``hub.audit.levels.plan`` and ``apply`` (WS09), registered and approved projects only (D30); ``queue`` also queues a daemon job (task 10, ``levels_jobs``) |
 | ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview and removal through C6 (WS23) |
 | ``jobs.*`` | the daemon queue (``queue.py``) |
+| ``jobs.queue_idle`` | ``idle_jobs.plan``: one idle job per opted-in project with missing texts (UI plan 9.2) |
 | ``proposals.*`` | agent proposals (WS25 ``hub.mcp.requests``): list, approve (a job proposal becomes an owner job with this click's record; other acts run through ``hub.mcp.tools``), reject |
 
 A request from the page is a click by the person at this PC (the token
@@ -27,7 +28,7 @@ import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import api, levels_jobs, schema
+from . import api, idle_jobs, levels_jobs, schema
 from . import clock as _clock
 from . import queue as q
 from .server import ActionError
@@ -375,6 +376,8 @@ class HubBackend:
         if kind == "jobs.queue":
             job = api.job_from_queue_action(action, self._owner(), self.clock.now())
             return {"job_id": self.queue.add(job).job_id}
+        if kind == "jobs.queue_idle":
+            return self._queue_idle()
         controls = {"jobs.run_now": self.queue.run_now, "jobs.pause": self.queue.pause,
                     "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel}
         if kind == "jobs.cancel_stuck":
@@ -389,6 +392,25 @@ class HubBackend:
         else:
             entry = self.queue.reorder(action["job_id"], action["position"])
         return {"job_id": entry.job_id, "state": entry.state}
+
+
+    def _queue_idle(self) -> dict:
+        """Idle runs (UI plan 9.2): queue one idle job per opted-in project that has missing texts.
+
+        The owner's "Translate when the PC is idle" switch is the go-ahead; each job carries this
+        click's owner record like ``jobs.queue``, so a helper started from an agent session refuses it
+        (``schema.check_owner``). The answer lists every project's outcome so the screen can name the fix.
+        """
+        # A copy of the entries: the poll thread may move a job while this request reads them.
+        decided = idle_jobs.plan(self._projects(), self._idle_rows, idle_jobs.open_projects(list(self.queue.entries.values())),
+                                 self._owner(), self.clock.now())
+        queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
+                   "job_id": self.queue.add(job).job_id} for job in decided.jobs]
+        return {"queued": queued, "skipped": decided.skipped}
+
+    def _idle_rows(self, entry) -> list:
+        """One project's level rows for an idle job (replaceable in tests, like ``_rows``)."""
+        return idle_jobs.project_rows(entry)
 
 
 def _page_filters(filters: object) -> dict:

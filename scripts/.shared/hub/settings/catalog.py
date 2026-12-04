@@ -262,8 +262,9 @@ def _vscode_rows() -> list[Row]:
         row("A17", "audit.warningsAsProblems", "screens", CONTROL_TOGGLE, False),
         row("A18", "run.notifyOnEnd", "notifications", CONTROL_TOGGLE, True),
         row("A19", "run.confirmWrites", "screens", CONTROL_TOGGLE, False),
-        # Shown but disabled until owner ruling O3 (background runs when idle).
-        row("A20", "run.backgroundWhenIdle", "schedule", CONTROL_TOGGLE, False, read_only="not_available_yet"),
+        # Idle runs (UI plan 9.2, owner approved): writable, off by default. Turning it on is the owner's go-ahead for
+        # the idle jobs the extension then asks the helper to queue (daemon/idle_jobs.py).
+        row("A20", "run.backgroundWhenIdle", "schedule", CONTROL_TOGGLE, False),
         row("A21", "notifyNewProblems", "notifications", CONTROL_TOGGLE, True),
         row("A22", "writeEnvelope", "assistants", CONTROL_TOGGLE, True),
     ]

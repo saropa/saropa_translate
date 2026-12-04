@@ -32,6 +32,7 @@ import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService } from "./runService";
 import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
+import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
 import { ConfirmRequest, KeptStore, PickFileRequest, Repeat, TabContext, TabController } from "./tab";
 
@@ -98,6 +99,11 @@ export interface ScreenHostDeps {
    * tests and older hosts: the Translate tab then offers no Start button.
    */
   helper?: HelperControl;
+  /**
+   * "Translate when the PC is idle" (services/idleRuns.ts): its state and the Check Again fix, for the Settings
+   * tab. Optional so test contexts and older hosts may leave it out; the tab then draws no idle-runs card.
+   */
+  idleRuns?: IdleRunsControl;
   /**
    * Where the open or closed choice of each section is kept (extension.ts: global state, so it holds
    * after a panel or the window closes). Absent in tests and older hosts: the host keeps them itself.
@@ -1105,6 +1111,8 @@ export class ScreenHost {
       revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
       // The helper's starter, handed on as is; the tab calls it only from a click's handler.
       helper: this.deps.helper,
+      // Idle runs' state and its fix, handed on as is; Settings calls retry() only from a click's handler.
+      idleRuns: this.deps.idleRuns,
       // Saved values survive a panel reload; left out when the host has no store.
       kept: this.deps.kept,
       // VS Code's own settings (settings UI plan step 6): only offered when the host can reach them, so a

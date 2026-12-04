@@ -654,13 +654,13 @@
         "joint": null,
         "developer": false,
         "default": false,
-        "read_only": true,
+        "read_only": false,
         "confirm": null,
         "set_scope": null,
         "set_path": null,
         "label": "Translate when the PC is idle",
-        "about": "This will let jobs run while the PC is idle. It is not available yet and stays off.",
-        "read_only_reason": "Not available yet."
+        "about": "When on, the background helper starts with VS Code. It translates the missing texts of included projects while the PC is idle.",
+        "read_only_reason": null
       },
       {
         "id": "A21",

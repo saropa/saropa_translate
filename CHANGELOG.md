@@ -48,6 +48,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Import Corrections takes a filled Problems export as it is, records AI answers as machine text (`--origin ai`, never as your own and never over protected text), accepts an optional `resource` per answer, and its report lists each refused, drifted or conflicting row by text ID with a plain reason, what each write changes, and the backup run for Undo.
 - `translate.py problems_export <project>` writes every translation problem of a project into one UTF-8 file for an AI: every row with no 500-row limit, the rule-made fix or the reason there is none, instructions, the glossary, the register and an empty `overrides` list that Import Corrections reads back; it takes the Problems filters, saves no check and runs no model.
 - A project can list its own steps to run after translation finishes (`after_run` in its settings, `translate.py after_run`): each step runs only after you enable it on this PC, a changed command needs enabling again, running automatically is off until you turn it on, a step that uploads or cannot be undone asks first, a failed step stops the ones after it, and each run keeps its output, plain-word result, time and log; the Saropa Contacts upload is offered ready-made and says that it uploads without asking, deletes server files of removed languages and commits locally. The Setup > Languages section for it follows with that page.
+- "Translate when the PC is idle" now works: turning it on in Setup > Settings starts the background helper with VS Code and queues one idle job per included project with missing texts; it is off by default, and when something stops it the switch's group names the reason with Start Background Helper or Check Again beside it.
 
 ### Fixed
 
@@ -62,6 +63,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - A clicked sidebar row no longer stays highlighted after its screen opens, so only one row looks active.
 - `repair --json` and every other JSON command now print UTF-8 from any console, so an accented translation redirected to a file no longer comes out in the Windows code page.
 - Reports > Export Report no longer has fewer warnings than Problems without saying so: the check's audit file now also holds the old checks' warnings and the ID of each missing text, and the saved line names how many warnings the report leaves out, which Problems lists.
+- The "When translation runs" settings group no longer shows a green status while idle translation cannot run: off reads neutral, and blocked reads yellow with its fix.
 
 ### Updated
 
@@ -92,6 +94,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The helper card's data builder (helperView) moved to helperClick.ts so Translate and Settings draw the same card; UI style guide 2.9 and 5.2 describe the tool-wide Settings page.
 - `projconf change` gains `add-after-step` and `remove-after-step`, and `docs/contracts/after-run.v1.md` documents the new command's documents and consent rules.
 - Shared Undo for reversible actions (`extension/src/screens/undo.ts`, `kit.undoLine`): a tab offers Undo for a write's backup run in the same card, and `restore --run ID --apply` now also undoes whole-file runs (`hub.write.file_undo`), refusing when a file changed since; `manifest --json` on a write names its `backup_run`, and a manifest write without a backup is refused.
+- New helper action `jobs.queue_idle` (`daemon/idle_jobs.py`) and extension service `services/idleRuns.ts`, with focused tests; catalog row A20 is writable.
 
 ---
 

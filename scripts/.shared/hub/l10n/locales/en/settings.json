@@ -83,7 +83,7 @@
   "settings.row.a19.label": "Ask before every file change",
   "settings.row.a19.about": "When on, each change to a translation file waits for a click to confirm it. When off, an approved run writes its changes at once.",
   "settings.row.a20.label": "Translate when the PC is idle",
-  "settings.row.a20.about": "This will let jobs run while the PC is idle. It is not available yet and stays off.",
+  "settings.row.a20.about": "When on, the background helper starts with VS Code. It translates the missing texts of included projects while the PC is idle.",
   "settings.row.a21.label": "When new broken text is found",
   "settings.row.a21.about": "When on, a notification appears when a check finds broken text that was not there before. Known problems never notify again.",
   "settings.row.a22.label": "Share broken texts with other Saropa extensions",
@@ -330,7 +330,6 @@
   "settings.row.h1.label": "Ask for a rating again",
   "settings.row.h1.about": "Brings back the rating request after Don't Ask Again was clicked. Nothing else changes.",
 
-  "settings.reason.not_available_yet": "Not available yet.",
   "settings.reason.benchmark": "Written by benchmark results.",
   "settings.reason.engine_address": "The engine always runs on this PC.",
   "settings.reason.header": "Shown in the screen header.",

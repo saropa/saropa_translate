@@ -11,6 +11,7 @@ import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { HelperControl } from "../services/helper";
+import { IdleRunsControl } from "../services/idleRuns";
 import { DistributiveOmit, RunInput, RunOutcome, RunWriting } from "./runService";
 import { SectionId, TabId } from "./protocol";
 import { StatusLevel } from "./status";
@@ -183,6 +184,11 @@ export interface TabContext {
    * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
    */
   helper?: HelperControl;
+  /**
+   * "Translate when the PC is idle" (services/idleRuns.ts): its state and the Check Again fix, for the Settings
+   * tab. Optional so test contexts and older hosts may leave it out; the tab then draws no idle-runs card.
+   */
+  idleRuns?: IdleRunsControl;
   /**
    * Small values a tab keeps across panel reloads and restarts (the host backs it with VS Code's global state, the
    * store that already keeps the section folds). Plain JSON only; setting a key to undefined removes it. Optional so

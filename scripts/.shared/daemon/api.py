@@ -56,6 +56,9 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     # Job controls (plan 6.9). jobs.queue carries the job fields without an
     # owner record: the server makes the record after it checked the token.
     "jobs.queue": ("project", "locales", "levels", "window"),
+    # Idle runs (UI plan 9.2): one waiting job per opted-in project, decided by the helper (idle_jobs.py).
+    # No fields: the helper reads the registry itself. Its own kind, so an older helper refuses it as unknown.
+    "jobs.queue_idle": (),
     "jobs.run_now": ("job_id",),
     "jobs.pause": ("job_id",),
     "jobs.resume": ("job_id",),

@@ -44,7 +44,7 @@
   "config.notifyNewProblems": "Afficher une notification lorsqu'un nouveau texte rompu est détecté tant qu'aucun écran Saropa n'est visible.",
   "config.pythonPath": "Commande Python utilisée par l'extension pour exécuter l'outil. Vide : `py -3` sur Windows, `python3` ailleurs.",
   "config.repoPath": "Là où se trouve l'outil Saropa Translate lui-même (et non votre projet) : son saropa_translate téléchargé (il contient `dashboard/` et `scripts/translate.py` ; l'extension exécute Python à partir de celui-ci). La commande **Saropa Translate : Définir l'emplacement de l'outil de traduction** le configure.",
-  "config.run.backgroundWhenIdle": "Traduire en arrière-plan lorsque l'ordinateur est au repos. Non encore disponible.",
+  "config.run.backgroundWhenIdle": "Traduire en arrière-plan lorsque l'ordinateur est au repos.",
   "config.run.confirmWrites": "Demander avant chaque modification de fichier, également après son aperçu.",
   "config.run.notifyOnEnd": "Afficher une notification lorsqu'une exécution se termine alors que son écran est masqué.",
   "config.setup.checkUpdates": "Lorsque le contrôle d'installation s'exécute (avant Exécuter maintenant ou Reprendre), recherchez également les versions plus récentes de Ollama et de Python afin qu'une mise à niveau puisse être proposée. Rien n'est installé sans un clic.",

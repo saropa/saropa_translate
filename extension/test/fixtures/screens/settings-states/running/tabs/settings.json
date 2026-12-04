@@ -481,9 +481,7 @@
           }
         ],
         "level": "attention",
-        "reasons": [
-          "waits"
-        ]
+        "reasons": []
       },
       {
         "id": "limits",

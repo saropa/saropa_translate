@@ -20,6 +20,8 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "keyscan.preview_remove": ["project", "keys"],
   "keyscan.remove": ["project", "keys"],
   "jobs.queue": ["project", "locales", "levels", "window"],
+  // Idle runs (UI plan 9.2): the helper queues one idle job per opted-in project; an older helper refuses the kind.
+  "jobs.queue_idle": [],
   "jobs.run_now": ["job_id"],
   "jobs.pause": ["job_id"],
   "jobs.resume": ["job_id"],

@@ -97,6 +97,8 @@ const controls: ControlSpec[] = [
   // Re-check of an unconfirmed restart (recheckFolder): a read of Ollama's log, so the gate is read.
   { fn: "setup.verify", label: "Re-check", gate: "read" },
   { fn: "profile_storage.measure", label: "Test Drive Speed", gate: "write" },
+  // The fix of a blocked "Translate when the PC is idle": starts the helper again when it is down (plan 9.2).
+  { fn: "daemon.serve", label: "Check Again", gate: "write" },
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
   { fn: "projects.list", label: "Checked Projects", gate: "dev" },
@@ -649,8 +651,9 @@ export interface GroupView {
   label: string;
   about: string;
   developer: boolean;
-  level: StatusLevel;
-  /** Why the group is not green, as screen string codes ("override", "waits"...). */
+  /** Null is neutral: nothing to judge (idle runs switched off), so neither green nor a warning. */
+  level: StatusLevel | null;
+  /** Why the group is not green, as screen string codes ("override", "idle_blocked"...). */
   reasons: string[];
   rows: RowView[];
 }
@@ -1140,18 +1143,15 @@ function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): Ro
   });
 }
 
-/** The group's status and why: yellow for an override or a waiting feature; red for a refusal. */
-function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, rows: RowView[]): { level: StatusLevel; reasons: string[] } {
+/** The group's status and why: yellow for an override, paused actions or blocked idle runs; red for a refusal; null is neutral. */
+function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, rows: RowView[]): { level: StatusLevel | null; reasons: string[] } {
   const reasons: string[] = [];
-  let level: StatusLevel = "ok";
-  // A reason that is plain information: the group says why in words but takes no warning color. Used for
-  // states the person cannot clear from here (a warning with no control that clears it is not a warning).
-  const info = (code: string) => {
-    reasons.push(code);
-  };
+  let level: StatusLevel | null = "ok";
+  // Fix (item 17): the information-only reason helper is gone with its last users ("waits", replaced by the
+  // idle-runs state below, and "helper_stopped", moved to the Background card in item 6b).
   const add = (code: string, at: StatusLevel) => {
     reasons.push(code);
-    // Red outranks yellow; yellow never lowers a red.
+    // Red outranks yellow; yellow never lowers a red (a neutral group takes the warning's level).
     level = level === "problem" || at === "problem" ? "problem" : "attention";
   };
   if (rows.some((r) => r.outcome?.phase === "refused")) {
@@ -1170,11 +1170,17 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   }
   // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, but B2 is no longer drawn here and
   // nothing reads it when translating, so the warning had no fix on screen and no effect; it is gone.
-  // Background runs wait on owner ruling O3; the group still saves (plan 4.2 group 2).
-  // Fix: this was a permanent yellow warning with nothing on the screen that clears it (the ruling is the
-  // owner's, not a setting), so it is information only.
+  // Idle runs (plan 9.2). Fix: the group read a green "OK" while idle translation could not run at all.
+  // Now: off or still starting is neutral (nothing to judge yet), blocked is yellow with its fix in the
+  // group's idle card (Check Again or a sentence naming where), and only a working setup is green.
   if (group.id === "schedule") {
-    info("waits");
+    const idle = ctx.idleRuns?.view() ?? null;
+    if (!idle || idle.phase === "off" || idle.phase === "starting") {
+      // A host without idle runs (tests, older hosts) cannot say whether they work, so it is neutral too.
+      level = rows.some((r) => r.outcome?.phase === "refused" || r.override || r.env?.level === "attention") ? level : null;
+    } else if (idle.phase === "blocked") {
+      add("idle_blocked", "attention");
+    }
   }
   // Assistants acting on their own is the widest access, so the group says it is on. Only the level for
   // all projects (B59) counts here: its fix is in this group. The open project's own level (C8) is
@@ -1830,6 +1836,8 @@ function state(ctx: TabContext) {
       groups: data ? groups(ctx, data) : null,
       // The catalog groups with their rows and status (plan step 4); null from an older tool.
       catalog: data ? catalogView(ctx, data) : null,
+      // "Translate when the PC is idle": what runs, what stops it and its fix (plan 9.2); null without a host service.
+      idle: ctx.idleRuns ? ctx.idleRuns.view() : null,
       // The open project's own settings, drawn first; everything in `catalog` is app-wide (owner ruling).
       project: data ? projectView(ctx, data) : null,
       history: data ? history(data.history) : null,
@@ -2451,6 +2459,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (ctx.dev) {
       memory.notice = approvalStaleLine(ctx);
     }
+  } else if (op === "idleRetry") {
+    // The fix button of a blocked idle-runs card: start the helper again when it is down and ask it for
+    // jobs again. The card shows the busy state and then the new answer, so the click is never silent.
+    if (ctx.idleRuns) {
+      await ctx.idleRuns.retry();
+    } else {
+      memory.notice = ctx.t("Idle runs cannot be checked from here.");
+    }
+    ctx.refresh();
+    return;
   } else if (op === "helperStart" || op === "helperStop") {
     // The Background and idle runs card's buttons, for everyone since item 6b (it was a developer group): the
     // same click as the Translate tab (shared module), which starts no model by itself.
@@ -2641,6 +2659,9 @@ export const controller: TabController = {
         return "save";
       case "testSpeed":
         return "speed";
+      case "idleRetry":
+        // Beside the switch it fixes, so its run bar and outcome show in that row.
+        return "row:A20";
       case "build":
       case "release":
         return "section:dev";
