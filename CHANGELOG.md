@@ -53,6 +53,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 - When Ollama refuses a download because it is too old for the model, `engines pull` and the Setup download now say to update Ollama instead of showing only Ollama's error.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
+- VS Code no longer warns that Saropa Translate took a very long time and blocked other extensions: a very large answer from a background check is no longer copied again and again as it arrives, and a check that prints too much is stopped.
+- Run > Review shows Approved and Locked texts in large projects again: it asks only for the rows it displays (new `levels list --review-rows`).
 - The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
 - A language shown as Brazilian Portuguese (or another named variety) now draws that variety's flag, even when the project's code is plain pt.
 - Sidebar spinners stop: Saropa Lints rewriting its findings file no longer starts the project check again, a change in the shared `.saropa` folder during a check marks it out of date instead of queueing another, and a check spins only its own sidebar row.
