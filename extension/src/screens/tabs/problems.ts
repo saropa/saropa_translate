@@ -1961,8 +1961,14 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     }
     case "removeUnused": {
-      // One run per English file: the tool removes a text from that file and every translation of it.
+      // One run per English file: the tool removes the text from every translation of that file. Fix: this said
+      // it removed the text from the English file too; the tool never writes English (keyscan/remove.py skips
+      // every source file and lists it for a hand edit), so the result line says to delete it there by hand.
       const byFile = new Map<string, RowView[]>();
+      // The English language code: the removal preview lists the English file too, but it is never written.
+      const sourceLocale = projectData(ctx.check<ProjectCheck>("project"))?.source?.locale || "en";
+      // Texts whose translations are already all gone (only English still holds them): nothing to remove here.
+      const englishOnlyLeft: RowView[] = [];
       data.rows.forEach((r) => byFile.set(r.resource, [...(byFile.get(r.resource) || []), r]));
       startRows(ctx, mem, data.rows.map((r) => r.id));
       // Each English file is one item of the summary after Stop, named before the first run (steps.ts).
@@ -1985,7 +1991,19 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         // removal changes with its language, so only those are marked; an unreadable preview marks every one.
         const preview = await ctx.run({ label: ctx.t("Checking which files change: {count}", { count: rows.length }), script: "translate",
           args: removeUnusedPreviewArgs(projectArg(ctx), resource, keys), log: "onFailure", item: files.get(resource) });
-        const writesLocales = (preview.ok ? removalLocales(preview.json) : null) ?? "all";
+        const previewed = preview.ok ? removalLocales(preview.json) : null;
+        // The English file is in the preview but never written, so it is not declared as written either.
+        const targets = previewed ? previewed.filter((l) => l !== sourceLocale) : null;
+        // Fix: after a removal the text is still in English, so the next check lists it again with Remove. A
+        // second press wrote nothing yet said "1 unused text removed". When the preview shows no translation file
+        // to change, nothing runs and the rows end without being hidden; the line after the loop says what to do.
+        if (targets && !targets.length) {
+          englishOnlyLeft.push(...rows);
+          endRows(ctx, mem, [], {}, ids);
+          ctx.refresh();
+          continue;
+        }
+        const writesLocales = targets ?? "all";
         const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
           args: removeUnusedArgs(projectArg(ctx), resource, keys), log: "always", item: files.get(resource),
           writesProject: true, writesLocales });
@@ -2012,12 +2030,21 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // many unused texts were removed and that a backup is kept. A refused file says why in its own rows. Plan 9.8:
       // the removal runs on one click, so the line offers Undo, which puts the language files back byte for byte.
       // A removal from an older tool that names no backup run offers none.
+      // Fix: the line read as if the text were gone, but English still holds it (the tool never writes English),
+      // so it also says to delete the English line by hand.
       if (removed) {
         const rows = data.rows.filter((r) => removedIds.includes(r.id));
-        setResult(ctx, "ok", removed === 1 ? ctx.t("1 unused text removed. A backup is kept.")
-          : ctx.t("{count} unused texts removed. A backup is kept.", { count: removed }),
+        setResult(ctx, "ok", removed === 1
+          ? ctx.t("1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.")
+          : ctx.t("{count} unused texts removed from the language files. A backup is kept. Delete them from the English file by hand.", { count: removed }),
         runs.length ? { kind: "files", run: runs[runs.length - 1], what: "unused", ids: removedIds,
           locales: anyLocales ? "all" : [...removedLocales], ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
+      } else if (englishOnlyLeft.length) {
+        // Nothing removed because only English still holds these texts: a warning whose fix is the hand edit
+        // (UI style guide 7.11), never a false "removed" line.
+        setNotice(ctx, "warn", englishOnlyLeft.length === 1
+          ? ctx.t("No translation of {id} is left to remove. Delete it from the English file by hand.", { id: englishOnlyLeft[0].key })
+          : ctx.t("No translation of these {count} texts is left to remove. Delete them from the English file by hand.", { count: englishOnlyLeft.length }));
       }
       return;
     }
@@ -2223,10 +2250,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       // Only a host without one-click tokens gets here (the buttons send the token when there is one, see
       // removeUnusedToken): a plain op is not a click, and the tool takes only a click as its "yes", so it asks.
-      // Singular and plural are separate sentences, so each reads right once translated.
+      // Singular and plural are separate sentences, so each reads right once translated. Fix: they said "from
+      // English and every language file"; the tool never writes English, so they name the language files only and
+      // say the English line is deleted by hand.
       ask(ctx, rows.length === 1
-        ? t("Remove the unused text {id} from English and every language file? A backup is kept.", { id: rows[0].key })
-        : t("Remove {count} unused texts from English and every language file? A backup is kept.", { count: rows.length }),
+        ? t("Remove the unused text {id} from every language file? English keeps it for a hand edit. A backup is kept.", { id: rows[0].key })
+        : t("Remove {count} unused texts from every language file? English keeps them for a hand edit. A backup is kept.", { count: rows.length }),
       rows.length === 1 ? t("Remove 1 Unused Text") : t("Remove {count} Unused Texts", { count: rows.length }), { kind: "removeUnused", rows });
       return;
     }

@@ -54,6 +54,13 @@ export interface UndoOffer {
    * translations' Undo), so the card says it in the screen's language. Absent: the tool's own sentence.
    */
   refusals?: Record<string, string>;
+  /**
+   * Set for a write that changed only the tool's own copy of the project's settings (Overview's Remove Language,
+   * Add to Settings, Add All). That write needs no approval, and restore asks none for its run either
+   * (`file_undo.touches_project`), so Undo must not ask for one: an unapproved project would otherwise get
+   * "Allow changes first" for an Undo the tool would carry out.
+   */
+  toolCopyOnly?: true;
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -158,7 +165,9 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   // Undo writes, so the project's approval applies as to every write. Asked here first, so the line says
   // what to do (the tool's own refusal would not); the offer stays for after the approval. An Undo command of
   // the tool's own records (offer.command) writes no project file, as the write it takes back did not.
-  const approval = offer.command ? "ok_or_unknown" : approvalState(ctx);
+  // Fix: the Undo of a settings-copy change (toolCopyOnly) was refused on an unapproved or read-only project,
+  // although the change itself ran there and restore needs no approval for it.
+  const approval = offer.command || offer.toolCopyOnly ? "ok_or_unknown" : approvalState(ctx);
   if (approval !== "ok_or_unknown") {
     // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
     // Fix: the shared refusal said "Press Allow Changes at the top of this tab", a button many tabs that draw

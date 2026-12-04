@@ -941,7 +941,9 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
     mem.detailNote = { code: doc?.needs_save !== false ? "unsaved" : "fixed", number: data.number };
     const run = backupRunOf(out.json);
     if (run) {
+      // toolCopyOnly: the change wrote only the tool's settings copy (no approval asked), so its Undo asks none.
       offerTabUndo(ctx, mem, data.number, { run, project: approvalName(ctx) || folder, recheck: ["projconf", "project"],
+        toolCopyOnly: true,
         text: ctx.t("The settings before this change are kept as a backup."),
         done: ctx.t("Undone: the files are left out of the settings again.") });
     }

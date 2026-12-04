@@ -611,7 +611,8 @@ describe("Problems actions", () => {
     const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
     await controller.handle("removeUnused", { ids }, r.ctx);
     await r.click();
-    assert.deepEqual(r.runs[1].writesLocales, ["en", "de"]);
+    // English is in the preview but the tool never writes it, so only German is declared.
+    assert.deepEqual(r.runs[1].writesLocales, ["de"]);
   });
 
   // Review fix: Stop during the preview still ran the removal, and a stopped removal let the next file's start.
@@ -1309,7 +1310,23 @@ describe("Problems walk fixes", () => {
     const u = rig();
     await controller.handle("removeUnused", { ids: u.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, u.ctx);
     await u.click();
-    assert.equal(u.state().notice!.text, "1 unused text removed. A backup is kept.");
+    // The tool never writes English, so the line says the English line is deleted by hand.
+    assert.equal(u.state().notice!.text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.");
+  });
+
+  // Fix: after a removal English still holds the text, so the next check lists it with Remove again; a second press
+  // wrote nothing and still said "1 unused text removed".
+  it("Remove Unused Text with only the English file left to change writes nothing and says to delete it by hand", async () => {
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" && req.args.includes("--preview")
+      ? { json: { files: [{ path: "lib/l10n/app_en.arb", locale: "en" }] } } : {}) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.ok(!r.runs.some((x) => x.args[0] === "keyscan" && !x.args.includes("--preview")), "no removal run");
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.match(r.state().notice!.text, /Delete (it|them) from the English file by hand\./);
+    // The rows stay listed: nothing was removed.
+    assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)));
   });
 
   // Plan 9.8 (undo not confirm): Remove Unused Text ran only after a question, although the removal keeps a backup.
@@ -1328,7 +1345,7 @@ describe("Problems walk fixes", () => {
     // The click is the tool's "yes": the run carries it, and --json names the backup run.
     assert.equal(removal.clicked, true);
     assert.ok(removal.args.includes("--json"));
-    assert.equal(r.state().undos[0].text, "1 unused text removed. A backup is kept.");
+    assert.equal(r.state().undos[0].text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.");
     assert.ok(!r.state().rows.some((x) => ids.includes(x.id)));
     await controller.handle("undo", null, r.ctx);
     const undo = r.runs[r.runs.length - 1];
