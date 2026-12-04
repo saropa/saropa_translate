@@ -1054,6 +1054,21 @@ describe("overview and the project's write approval", () => {
     assert.equal(rec.runs.length, 0);
   });
 
+  // UI guide 7.11: translating can never write a read-only project, so no control on this tab offers it.
+  it("read-only offers no Translate anywhere on the tab", async () => {
+    const checks = notApproved(path.resolve("tool_reports"));
+    const state = stateOf(checks);
+    assert.notEqual(state.primary?.kind, "translate_missing");
+    assert.ok(state.languages.every((r) => !r.menu.includes("translate_missing")));
+    assert.ok(state.cards.filter((c) => c.id === "finish").every((c) => c.blocked));
+    // A click drawn earlier opens nothing.
+    const { ctx, rec } = fakeCtx(checks);
+    await controllerWith(rec).handle("translateLanguage", { locale: "de" }, ctx);
+    assert.equal(rec.runs.length, 0);
+    // Not yet allowed is different: Translate stays, since the Translate tab asks for the approval.
+    assert.ok(stateOf(notApproved()).languages.some((r) => r.menu.includes("translate_missing")));
+  });
+
   it("read-only has nothing to allow", async () => {
     const checks = notApproved(path.resolve("tool_reports"));
     assert.equal(stateOf(checks).approval, "read_only");
