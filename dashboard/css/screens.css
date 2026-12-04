@@ -127,6 +127,17 @@ a:hover { color: var(--screen-link-active); }
   overflow-wrap: anywhere;
 }
 .screen-failed-help { color: var(--screen-fg); overflow-wrap: anywhere; }
+/* The out-of-date window line (frame.outdated): one warning icon, the sentence and Reload Window. */
+.screen-outdated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* The flex rule above would otherwise show the empty line while the window is current. */
+.screen-outdated[hidden] { display: none; }
+.screen-outdated-text { overflow-wrap: anywhere; }
 
 /* Tabs: VS Code's panel tabs. A narrow window scrolls the row inside its own box, never the page. */
 .screen-tabs {

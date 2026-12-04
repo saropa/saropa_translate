@@ -39,6 +39,7 @@ import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, ex
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
+import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
 import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
@@ -118,6 +119,10 @@ class Extension {
   private readonly trend = new Trend({ get: (key) => this.context.workspaceState.get(key),
     update: (key, value) => this.context.workspaceState.update(key, value) });
   private liveBridge: Bridge | null = null;
+  /** Set while a newer version than the running one is installed (outdated.ts, R-P16). */
+  private outdated: OutdatedWindow | null = null;
+  /** When this window's extension host started; only a version installed later needs a reload. */
+  private readonly hostStartedAt = Date.now() - process.uptime() * 1000;
   private setupItems: SetupItem[] | null = null;
   private timers: NodeJS.Timeout[] = [];
   /** The activity-bar sections and their entries. */
@@ -235,6 +240,8 @@ class Extension {
         lookup: new LookupService(() => this.lookupContext()),
       }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
+      // A repair write asks fresh; a frame takes the last answer, so drawing never reads the disk.
+      outdated: (fresh) => (fresh ? this.checkOutdated() : this.outdated),
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
       flags: () => this.config().get<Record<string, string>>("flags", {}),
       openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
@@ -740,8 +747,9 @@ class Extension {
    */
   private recordTool(result: CheckResult): void {
     const found = result.kind === "prereq" && result.ok ? (result.data as PrereqData) : null;
-    // Without a usable Python or the tool files there is nothing true to write.
-    if (!found?.python.ok || !found.python.path || !found.tool.found || !found.tool.folder) {
+    // Without a usable Python or the tool files there is nothing true to write. An out-of-date window writes
+    // nothing either: it would point the commit check back at the old version's tool.
+    if (!found?.python.ok || !found.python.path || !found.tool.found || !found.tool.folder || this.checkOutdated()) {
       return;
     }
     const file = path.join(this.data(), TOOL_RECORD);
@@ -758,6 +766,36 @@ class Extension {
     } catch (err) {
       this.log.appendLine(`tool record: ${String((err as Error)?.message || err)}`);
     }
+  }
+
+  /** Look again whether a newer version is installed; the open screens are redrawn when the answer changes. */
+  private checkOutdated(): OutdatedWindow | null {
+    const running = String(this.context.extension?.packageJSON?.version || "");
+    const next = running ? outdatedWindow(this.context.extensionPath, running, this.hostStartedAt, {
+      list: (folder) => fs.readdirSync(folder),
+      read: (file) => {
+        try {
+          return fs.readFileSync(file, "utf8");
+        } catch {
+          // No list of removed folders is the normal state of a fresh extensions folder.
+          return null;
+        }
+      },
+      createdAt: (file) => {
+        try {
+          return fs.statSync(file).birthtimeMs;
+        } catch {
+          return null;
+        }
+      },
+    }) : null;
+    const changed = next?.installed !== this.outdated?.installed;
+    this.outdated = next;
+    // Stored first: the redraw asks for the new answer.
+    if (changed) {
+      this.screens.outdatedChanged();
+    }
+    return next;
   }
 
   // ---- section overflow menus ------------------------------------------------------
@@ -1307,12 +1345,17 @@ class Extension {
       { dispose: () => this.stopActivityTick() },
       // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
+      // An update installed in this window, or in another one while this was in the background (R-P16).
+      vscode.extensions.onDidChange(() => { this.checkOutdated(); }),
+      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.checkOutdated(); } }),
       ...hoverProviders(),
       { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
       { dispose: () => this.suite.dispose() });
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
     const timer = setTimeout(() => {
       this.scheduler.start();
+      // An update installed between the window's start and this activation shows at once (R-P16).
+      this.checkOutdated();
       this.suite.connectSiblings();
     }, STARTUP_DELAY_MS);
     this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });

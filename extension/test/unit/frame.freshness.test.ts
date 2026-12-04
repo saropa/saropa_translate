@@ -122,3 +122,19 @@ describe("header freshness repaint (frame.js paintFreshness)", () => {
   });
 });
 
+describe("out-of-date window line (frame.js paintOutdated)", () => {
+  const old = { text: "This window runs Saropa Translate 0.4.2; 0.4.3 is installed.",
+    fix: { label: "Reload Window", command: "workbench.action.reloadWindow" } };
+
+  it("draws the sentence with its button only while the frame carries it", () => {
+    const l = load(idle());
+    const box = () => l.fresh().parentNode!.parentNode!.parentNode!.findAll((e) => e.classList.contains("screen-outdated"))[0];
+    assert.equal(box().hidden, true);
+    l.send({ type: "frame", frame: { ...idle(), outdated: old } });
+    assert.equal(box().hidden, false);
+    assert.equal(box().textContent, old.text + old.fix.label);
+    l.send({ type: "frame", frame: idle() });
+    assert.equal(box().hidden, true);
+    assert.equal(box().textContent, "");
+  });
+});
