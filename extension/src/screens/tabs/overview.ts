@@ -47,7 +47,7 @@ import { outdatedSentence } from "../../outdated";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
-import { plan, stepped, stoppedIn } from "../steps";
+import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
@@ -268,7 +268,6 @@ type Pending =
   | { kind: "remove"; target: string; locale: string }
   | { kind: "save"; target: string }
   /** Add All: every manifest file the tool reports as left out, added to the tool's own copy of the settings. */
-  | { kind: "addAll"; target: string }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approval"; target: string; name: string; allow: boolean };
 
@@ -615,11 +614,13 @@ export function overviewState(ctx: TabContext): OverviewState {
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
-    config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
+    // Drawn through shownResult: Add to Settings from the file list keeps a backup and its line offers Undo (plan 9.8).
+    config: configView(config, null), confirmFor: m.confirmFor || null, result: shownResult(ctx, "general"),
     // Drawn through shownResult: its line can carry the button that clears it (Open Projects).
     devResult: shownResult(ctx, "dev"),
     // The save line carries its Undo (plan 9.8), so it is drawn through shownResult like a row's line.
-    saveResult: shownResult(ctx, "save"), notesResult: m.results?.notes || null,
+    // The notes card's line too: Add to Settings and Add All there offer Undo of their one change (plan 9.8).
+    saveResult: shownResult(ctx, "save"), notesResult: shownResult(ctx, "notes"),
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
@@ -825,6 +826,11 @@ function ask(ctx: TabContext, pending: Pending, text: string, action: string): v
   ctx.askConfirm({ text, action, data: pending });
 }
 
+/** How many files an add-resources value names (one per line, blanks left out), for its result sentence. */
+function resourceCount(value: string): number {
+  return value.split("\n").filter((line) => line.trim()).length;
+}
+
 /** One count in a sentence, with the singular when it is one (vscode.l10n has no plural forms). */
 function plural(ctx: TabContext, count: number, one: string, other: string, args: Record<string, string | number> = {}): string {
   return count === 1 ? ctx.t(one, { count, ...args }) : ctx.t(other, { count, ...args });
@@ -1028,14 +1034,23 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
+        // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
+        "add-resources": resourceCount(value) === 1
+          ? ctx.t("{count} file was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { count: 1 })
+          : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: resourceCount(value) }),
       };
       setResult(ctx, target, { level: "ok", line: words[op] || ctx.t("Changed. Save to the project to keep it.") });
       // An undoable change (Remove Language) names its backup run: the line offers Undo of exactly that change,
       // which puts the tool's copy back. Offered after the line, since a new line clears the target's Undo.
       if (typeof doc?.backup_run === "string" && doc.backup_run) {
+        // Each undoable change names what Undo brings back: the language (Remove Language), or the files left out
+        // of the settings again (Add to Settings and Add All, plan 9.8).
+        const resources = op === "add-resource" || op === "add-resources";
         offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
-          text: ctx.t("The language list before this change is kept as a backup."),
-          done: ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
+          text: resources ? ctx.t("The settings before this change are kept as a backup.")
+            : ctx.t("The language list before this change is kept as a backup."),
+          done: resources ? ctx.t("Undone: the files are left out of the settings again.")
+            : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
         ctx.refresh();
       }
     }
@@ -1101,57 +1116,22 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   }
 
   /**
-   * Add All: ask first (inline bar, never a dialog), naming the count. The list comes from the tool's own
-   * detection and is read again at the click, never from the screen, so a stale or forged button cannot
-   * add a file the tool did not report. One file is the per-file button's job, so fewer than two ends here
+   * Add All: every left-out file goes into the tool's settings copy on this click, in one change with Undo. The list
+   * comes from the tool's own detection and is read at the click, never from the screen, so a stale or forged button
+   * cannot add a file the tool did not report. One file is the per-file button's job, so fewer than two ends here
    * with a plain line (the click is never silent).
+   *
+   * Fix (plan 6b and 9.8): it asked first in an inline bar and then ran one change per file, so no single backup
+   * covered it. `add-resources` adds every file in one change that backs up the tool's copy first, and the line
+   * offers Undo of exactly that change. Only the tool's copy changes; Save to Project still writes the project.
    */
-  function askAddAll(ctx: TabContext): void {
-    const count = leftOut(ctx).length;
-    if (count < 2) {
+  async function askAddAll(ctx: TabContext): Promise<void> {
+    const files = leftOut(ctx);
+    if (files.length < 2) {
       setResult(ctx, "notes", { level: "neutral", line: ctx.t("Fewer than two files are left out of the settings. Use Add to Settings on the file.") });
       return;
     }
-    // Only the tool's copy changes here; the Save to Project bar still asks, and needs the project's approval, before any write.
-    ask(ctx, { kind: "addAll", target: "notes" },
-      ctx.t("Add {count} extension text files to the settings? Only the tool's copy changes; Save to Project asks before the project is written.", { count }),
-      ctx.t("Add All {count} to Settings", { count }));
-  }
-
-  /**
-   * Run the confirmed Add All: each file goes through the same add-resource change as its own button,
-   * one after the other (each change rewrites the same settings copy). The first refusal or failure stops
-   * the run and stays as the result, so nothing after it is added on top of an error.
-   */
-  async function addAll(ctx: TabContext, target: string): Promise<void> {
-    // One change per file: Stop on one file's run starts no further file's (steps.ts).
-    ctx = stepped(ctx);
-    // Read again at the click: the list may have shrunk since the question was asked.
-    const files = leftOut(ctx);
-    if (!files.length) {
-      setResult(ctx, target, { level: "neutral", line: ctx.t("Every file is already in the settings.") });
-      return;
-    }
-    let added = 0;
-    // Each file is one item of the summary after Stop, named before the first run (steps.ts).
-    plan(ctx, files.map((file) => ({ id: file, name: file })));
-    for (const file of files) {
-      await change(ctx, target, "add-resource", file);
-      // Stopped: the run bar says what was added and what not; no total line is drawn over it.
-      if (stoppedIn(ctx)) {
-        return;
-      }
-      // change() leaves a red line when the tool refused or the run failed: stop there and keep that line.
-      if (mem(ctx).results?.[target]?.level === "problem") {
-        return;
-      }
-      added += 1;
-    }
-    // One summary replaces the per-file lines (each of them said "Save to the project to keep it").
-    // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
-    setResult(ctx, target, { level: "ok", line: added === 1
-      ? ctx.t("{count} file was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { count: added })
-      : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: added }) });
+    await change(ctx, "notes", "add-resources", files.join("\n"));
   }
 
   /**
@@ -1507,10 +1487,6 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       await change(ctx, pending.target, "remove-locale", pending.locale);
       return;
     }
-    if (pending.kind === "addAll") {
-      await addAll(ctx, pending.target);
-      return;
-    }
     // Save to Project: the write needs the project's approval; a refusal says why on the bar.
     const folder = ctx.project?.folder || check?.project.folder || "";
     // A new save replaces the line's Undo: the newest write is the one to take back.
@@ -1675,7 +1651,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return;
         }
         case "addAllResources":
-          askAddAll(ctx);
+          await askAddAll(ctx);
           return;
         case "previewManifestText":
           await previewManifestText(ctx);
