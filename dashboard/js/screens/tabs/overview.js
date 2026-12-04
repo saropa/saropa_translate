@@ -408,7 +408,7 @@
       c.readOnly.hidden = !readOnly;
       // One signal per status: the icon in the title; no colored border on top of it.
       c.list.replaceChildren.apply(c.list, data.languages.map(function (l) {
-        return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale), el("span", { text: t("overview.card.language",
+        return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale, { name: l.name }), el("span", { text: t("overview.card.language",
           { language: l.name, count: kit.number(l.count) }) })]);
       }));
       c.more.hidden = !data.more;
@@ -605,9 +605,11 @@
     r.items = null;
     /** Redraw from the row's state. */
     r.update = function (row, state) {
-      if (r.flagLocale !== row.locale) {
-        r.flagLocale = row.locale;
-        r.flag.replaceChildren(kit.flag(row.locale));
+      // Redrawn on a rename too: the flag follows the shown name, which a settings change can alter.
+      const flagKey = row.locale + "|" + row.name;
+      if (r.flagKey !== flagKey) {
+        r.flagKey = flagKey;
+        r.flag.replaceChildren(kit.flag(row.locale, { name: row.name }));
       }
       r.name.textContent = row.name;
       r.meter.update(row);
@@ -1221,7 +1223,7 @@
           kit.button({ label: t("overview.settings.custom_replace"), busyOnClick: false, kind: "secondary",
             onClick: function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, replace: true }); } })]) : null;
         return el("div", { class: "ov-variety", role: "group", "aria-label": item.name }, [
-          el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })]),
+          el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale, { name: item.name }), el("span", { text: item.name })]),
           custom, el("div", { class: "ov-setting-ticks" }, ticks)]);
       })),
       // The rule in plain words, so no ticks never reads as a missing choice (not for a custom name, which says its own).
@@ -1252,7 +1254,7 @@
       return el("label", { class: "ov-setting-tick" }, [node, el("span", { text: label })]);
     };
     const blocks = s.languages.map(function (item) {
-      const parts = [el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })])];
+      const parts = [el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale, { name: item.name }), el("span", { text: item.name })])];
       // An old name on the language (Design 10): Convert for a name the tool can read, Remove Name for a
       // hand-written one, which prompts no longer read. Each note has its button beside it.
       if (item.oldName) {
@@ -1307,7 +1309,7 @@
             box.checked = Boolean(r.on);
             box.disabled = saving;
             box.addEventListener("change", function () { send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked }); });
-            return el("label", { class: "ov-setting-tick" }, [box, kit.flag(r.tag), el("span", { text: r.name })]);
+            return el("label", { class: "ov-setting-tick" }, [box, kit.flag(r.tag, { name: r.name }), el("span", { text: r.name })]);
           }))));
       }
       parts.push(el("div", { class: "ov-setting-ticks" }, [
@@ -1381,7 +1383,7 @@
         box.checked = Boolean(item.on);
         box.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
         box.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked }); });
-        return el("label", { class: "ov-setting-tick" }, [box, kit.flag(item.locale), el("span", { text: item.name })]);
+        return el("label", { class: "ov-setting-tick" }, [box, kit.flag(item.locale, { name: item.name }), el("span", { text: item.name })]);
       })),
       // The rule in plain words, so no ticks never reads as no languages.
       none ? el("p", { class: "kit-muted", text: t("overview.settings.all_languages") }) : null]);

@@ -69,6 +69,22 @@ describe("language flags", () => {
     assert.deepEqual(files.sort(), [...flags.SHIPPED].sort());
   });
 
+  it("a shown variety name decides the flag over the bare code", () => {
+    const { win, kit } = load();
+    const country = (win.SaropaFlags as { country(l: string, o?: object, n?: string): string | null }).country;
+    // The reported bug: pt named Brazilian drew Portugal.
+    assert.equal(country("pt", {}, "Brazilian Portuguese"), "br");
+    assert.equal(country("pt", {}, "European Portuguese"), "pt");
+    assert.equal(country("pt", {}, "Portuguese"), "pt");
+    assert.equal(country("zh", {}, "Traditional Chinese"), "tw");
+    // The user's own flag choice still wins; a name of another language is ignored.
+    assert.equal(country("pt", { pt: "pt" }, "Brazilian Portuguese"), "pt");
+    assert.equal(country("de", {}, "Brazilian Portuguese"), "de");
+    // Two varieties in one name: no single flag agrees with it.
+    assert.equal(country("pt", {}, "European Portuguese and Brazilian Portuguese"), null);
+    assert.equal(kit.flag("pt", { name: "Brazilian Portuguese" }).getAttribute("src"), "flags/br.svg");
+  });
+
   it("override, exact tag, region, language; unknown gets the neutral badge", () => {
     const { win, kit } = load();
     const country = (win.SaropaFlags as { country(l: string, o?: object): string | null }).country;
