@@ -63,6 +63,7 @@ and always refused for protected folders.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import re
@@ -84,7 +85,7 @@ from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 from hub.project_config import manifest_text
 from hub.project_config.schema import AFTER_RUN_KEYS, LANGUAGE_NAMES
 from hub.prompts import languages
-from hub.settings import paths, register, registry
+from hub.settings import lock, paths, register, registry
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
 from hub.variants import settings_rows
 from hub.write import file_undo
@@ -1561,31 +1562,20 @@ def run(args) -> int:
         _common.err(t("projconf.error.not_folder", folder=args.folder))
         return _common.USAGE
     try:
-        state = _load(_common.hub_root(args), folder.resolve())
-        if args.action == "show":
-            doc, code = _view(state), _common.FAILED if state.unreadable else _common.OK
-        elif args.action == "change":
-            value, shown = args.value, None
-            # A many-action whose list is "-" reads it from standard input: thousands of entries do not
-            # fit a command line, and one process then adds them all.
-            action, sep, text = value.partition(":")
-            if args.op == "english-variants" and action.strip().endswith("-many") and text == STDIN_LIST:
-                shown = value
-                # UTF-8 with or without a BOM, whatever the console's code page is.
-                value = f"{action}:" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-            # WS27: the variety list ops take LANG=- the same way (LANG=LIST otherwise).
-            lang, eq, listed = value.partition("=")
-            if args.op.endswith("-many") and args.op in _VARIETY_LISTS and eq and listed == STDIN_LIST:
-                shown = value
-                value = f"{lang}=" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-            doc, code = _change(state, args.op, value, shown, args.backup_root)
-        elif args.action == "manifest-text":
-            doc, code = _manifest_text(state, args.apply, args.expect)
-        else:
-            doc, code = _save(state, args.apply, args.backup_root)
+        hub = _common.hub_root(args)
+        # Every action but show writes: the settings are read and written back under the hub's write lock,
+        # so two changes made at once never drop each other.
+        guard = contextlib.nullcontext() if args.action == "show" else lock.writing(hub)
+        with guard:
+            state = _load(hub, folder.resolve())
+            doc, code = _act(state, args)
     except registry.RegistryError as exc:
         # The tool's own list of projects is damaged: nothing can be decided safely.
         _common.err(t("projects.damaged", detail=str(exc)))
+        return _common.USAGE
+    except lock.HubBusy as exc:
+        # Another change held the lock for the whole wait; nothing was written.
+        _common.err(str(exc))
         return _common.USAGE
     except OSError as exc:
         # A locked or read-only file; the atomic write left the old one in place.
@@ -1593,3 +1583,29 @@ def run(args) -> int:
         return _common.USAGE
     _common.print_json(doc)
     return code
+
+
+def _act(state: _State, args) -> tuple[dict, int]:
+    """One action on the loaded project: ``(document, exit code)``."""
+    if args.action == "show":
+        doc, code = _view(state), _common.FAILED if state.unreadable else _common.OK
+    elif args.action == "change":
+        value, shown = args.value, None
+        # A many-action whose list is "-" reads it from standard input: thousands of entries do not
+        # fit a command line, and one process then adds them all.
+        action, sep, text = value.partition(":")
+        if args.op == "english-variants" and action.strip().endswith("-many") and text == STDIN_LIST:
+            shown = value
+            # UTF-8 with or without a BOM, whatever the console's code page is.
+            value = f"{action}:" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+        # WS27: the variety list ops take LANG=- the same way (LANG=LIST otherwise).
+        lang, eq, listed = value.partition("=")
+        if args.op.endswith("-many") and args.op in _VARIETY_LISTS and eq and listed == STDIN_LIST:
+            shown = value
+            value = f"{lang}=" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+        doc, code = _change(state, args.op, value, shown, args.backup_root)
+    elif args.action == "manifest-text":
+        doc, code = _manifest_text(state, args.apply, args.expect)
+    else:
+        doc, code = _save(state, args.apply, args.backup_root)
+    return doc, code

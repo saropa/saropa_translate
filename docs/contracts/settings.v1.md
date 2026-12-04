@@ -101,6 +101,10 @@ UI plan 9.7. Writes the nine "Pause when the PC is busy" thresholds of one prese
 in one change at `shared.daemon.auto_pause`; the other keys saved there (the daily cap, the battery rule)
 are kept. The same catalog gate and history record as `set`; exit 0 saved or already so, 1 refused.
 
+Writers (`set`, `pause-preset`, `projects` changes, `projconf change` and `save`) take one lock per tool
+data folder (no file in it), from reading a file to writing it back. When another writer keeps it for 10
+seconds, the command writes nothing, says so and fails. Numbers must be finite.
+
 ## `translate.py settings history --json`
 
 A list, oldest first, of `{when, who, scope, path, old, new, reason}`: `who` is a role (`cli`,

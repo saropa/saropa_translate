@@ -23,6 +23,7 @@ read an engine key from an environment variable.
 from __future__ import annotations
 
 import copy
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -163,7 +164,8 @@ def _limits(value: object, where: str) -> list[str]:
         if number is None:
             continue
         ok_type = isinstance(number, int) if kind is int else isinstance(number, (int, float))
-        if isinstance(number, bool) or not ok_type or number <= 0:
+        # Infinity passes "> 0" but is not JSON: the saved file could no longer be read by the screens.
+        if isinstance(number, bool) or not ok_type or number <= 0 or not math.isfinite(number):
             problems.append(f"{where}.{key}: must be a positive {'whole number' if kind is int else 'number'}")
     return problems
 

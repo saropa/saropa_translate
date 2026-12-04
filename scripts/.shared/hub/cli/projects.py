@@ -33,7 +33,7 @@ import sys
 from hub.engines.gate import _target_paths, agent_variables
 from hub.l10n import t
 from hub.project_config.schema import LOCALE_TAG
-from hub.settings import register, registry
+from hub.settings import lock, register, registry
 
 from . import _common
 
@@ -223,5 +223,9 @@ def run(args) -> int:
             ok = _report(register.add(root, folder, args.name, hub_config=True)) and ok
     except registry.RegistryError as exc:
         _common.err(t("projects.damaged", detail=str(exc)))
+        return _common.FAILED
+    except lock.HubBusy as exc:
+        # Another change held the lock for the whole wait; nothing was written.
+        _common.err(str(exc))
         return _common.FAILED
     return _common.OK if ok else _common.FAILED

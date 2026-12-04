@@ -13,6 +13,9 @@ Two writes, both atomic JSON (``project_config._io``):
    yet. An existing config is never overwritten; it is validated and its
    problems are reported.
 
+Every registry change runs under the hub's write lock (``lock.py``), so two
+writers never drop each other's change.
+
 Nothing in the project's catalogs is read or written: detection looks at
 file names only, so this module never needs the catalog adapters.
 """
@@ -26,6 +29,7 @@ from hub.project_config import load as load_config
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 
 from . import paths, registry
+from .lock import locked
 
 # Outcomes of one ``add``.
 ADDED = "added"
@@ -81,6 +85,7 @@ def _config(folder: Path, name: str, hub_file: Path | None = None) -> tuple[str,
                             for r in data["resources"]], []
 
 
+@locked
 def set_approval(root: Path, name: str, approved: bool) -> registry.RegisteredProject:
     """Record the owner's migration approval of project *name* (ruling D30) and return the new entry.
 
@@ -108,6 +113,7 @@ def set_approval(root: Path, name: str, approved: bool) -> registry.RegisteredPr
     return entry
 
 
+@locked
 def _set_field(root: Path, name: str, field_name: str, value: object) -> registry.RegisteredProject:
     """Write one field of one registry entry, keeping every other field and entry; returns the new entry.
 
@@ -149,6 +155,7 @@ MOVE_DOWN = "down"
 MOVES = (MOVE_UP, MOVE_DOWN)
 
 
+@locked
 def move(root: Path, name: str, direction: str) -> list[registry.RegisteredProject]:
     """Move project *name* one place up or down in the owner's priority order; returns the new order.
 
@@ -187,6 +194,7 @@ def set_locales(root: Path, name: str, locales: list[str]) -> registry.Registere
     return _set_field(root, name, "locales", list(locales))
 
 
+@locked
 def add(root: Path, folder: Path, name: str | None = None, *, hub_config: bool = False) -> AddResult:
     """Register *folder* under *name* (default: the folder name) in the hub at *root*.
 
