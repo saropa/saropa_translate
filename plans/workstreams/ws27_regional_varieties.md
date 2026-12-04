@@ -6,7 +6,7 @@ values, written-in variety of existing base values, rule-row ids instead of a re
 and provenance rows in detail, fallback per format checked in code, side-by-side preview; third
 review the same day: adapted values kept from rules-only runs, same-value revalidation, formerly
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
-tasks 1-11 (see the Implementation order table and "Activation gate" below); tasks 12-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
+tasks 1-13 (see the Implementation order table and "Activation gate" below); task 14 (owner's first real run) pending. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
 `plans/history/2026.12/2026.12.03/regional_variations.md`: "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
