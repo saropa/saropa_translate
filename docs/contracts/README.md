@@ -33,6 +33,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [repair.v1.md](repair.v1.md) | `repair <project> --preview --json` | W2-12 |
 | [repair-apply.v1.md](repair-apply.v1.md) | `repair <project> --apply --select FILE --json` | W2-12 |
 | [plural-forms.v1.md](plural-forms.v1.md) | `plural_forms <project> --preview\|--apply --json` | Problems screen |
+| [problems-export.v1.md](problems-export.v1.md) | `problems_export <project> [--out FILE] [filters] --json` | Problems screen (Export for AI) |
 | [render.md](render.md) | `render --serve`, `render --json --request FILE` | W2-11 |
 | [lookup.md](lookup.md) | `lookup --serve --project <folder>` | W2-19 |
 | [project-config.v1.md](project-config.v1.md) | `projconf <folder> show --json` | W2-16 |

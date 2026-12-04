@@ -150,10 +150,17 @@ def _english_texts(folder: Path, found: list[detect.Detected]) -> list[dict]:
     return out
 
 
-def find(hub: Path, folder: Path) -> Found:
-    """Name, registration, settings and kind of the project at *folder* (a folder that exists)."""
+def find(hub: Path, folder: Path, *, register: bool = True) -> Found:
+    """Name, registration, settings and kind of the project at *folder* (a folder that exists).
+
+    *register* False reads the same settings without the silent registration:
+    ``problems_export`` is read only and must not change the tool's registry
+    as a side effect of writing a file for an AI.
+    """
     folder = Path(folder).resolve()
     entry, usable = _registered(hub, folder)
+    # Not registering is the same as a registry that cannot be written: every later step reads only.
+    usable = usable and register
     name = entry.name if entry else safe_name(folder)
     found = Found(folder, name, registered=entry is not None)
     hub_file = paths.hub_config_file(hub, name) if entry else None
