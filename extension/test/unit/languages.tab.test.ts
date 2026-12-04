@@ -378,11 +378,9 @@ describe("languages: project scripts (18b)", () => {
   });
 
   it("the tool is asked for the steps before every translation run, and a failure says why", async () => {
-    // Fix: a list showing no step before a run on (read in this window, an earlier one, or never) skipped the
+    // Fix: a list showing no step before a run on (read, or never read) skipped the
     // run; the switch can be turned on from a console, so the tool is asked whatever the list says.
-    const cachedResults = withScript({}, "after");
-    cachedResults.after_run = { ...cachedResults.after_run!, cached: true };
-    for (const known of [withScript({}, "after"), cachedResults, results()]) {
+    for (const known of [withScript({}, "after"), results()]) {
       const asked = fakeCtx(known);
       await runBeforeSteps(asked.ctx);
       assert.deepEqual(asked.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
@@ -539,11 +537,15 @@ describe("languages screen", () => {
     const base = languagesState(fakeCtx(withSteps()).ctx);
     const failed = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: false,
       last: { at: "2026-12-04T15:00:00Z", outcome: "git_failed", lines: ["hook said no"], runs: [], log: null, logRef: null } } } }));
-    assert.ok(failed.root.textContent.includes("because the automatic commit failed"));
+    assert.ok(failed.root.textContent.includes("the automatic commit failed"));
     failed.buttons("Open Finish")[0].click();
     assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "switchTab", tab: "finish" });
     const waiting = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, last: null } } }));
     assert.ok(waiting.root.textContent.includes("wait for the automatic commit after review"));
+    // Waiting for the work under way is plain information too, with no Finish to open.
+    const put = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, forRun: true, last: null } } }));
+    assert.ok(put.root.textContent.includes("start when the current work ends"));
+    assert.equal(put.buttons("Open Finish").length, 0);
   });
 
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {

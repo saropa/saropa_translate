@@ -61,7 +61,7 @@ export function readPending(value: unknown): Pending | null {
  * retranslation, their Undo). Fix: Problems and Overview were left out, so their writes were never committed.
  * Setup is left out: its after-translation steps run the project's own commands, not the tool's writes.
  */
-const WRITING_TABS = new Set(["translate", "review", "problems", "overview"]);
+export const WRITING_TABS = new Set(["translate", "review", "problems", "overview"]);
 
 /** The languages a run wrote in this project folder; null when it wrote none there. */
 export function wroteIn(run: RunState, folder: string): string[] | "all" | null {

@@ -1,55 +1,52 @@
 /*
- * The project's own steps after a translation run, started by themselves (UI plan 9.6, work item 18).
+ * The project's own steps after translations are written, started by themselves (UI plan 9.6, work item 18).
  *
- * When a translation run started from the extension (Translate, or a Review redo) ends well, the steps the owner
- * set to "Run automatically after a run" are run with `translate.py after_run <folder> run-auto --json`:
+ * When a run started from the extension writes translation files and ends well (Translate, Review, or a write from
+ * the Problems or Overview screen: the same runs the automatic commit follows), the steps the owner set to "Run
+ * automatically after a run" are run with `translate.py after_run <folder> run-auto --json`:
  *   - with the project's automatic commit after review Off, at once;
  *   - with it On, after the Git step (UI plan 9.6: "after the Git step, when one is on"): the automatic commit
  *     reports its end through gitStepEnded(). A commit (and push, when asked) that went through, or nothing to
  *     commit, lets the steps run; a refused commit or a failed push stops them, the way a failed step stops the
  *     steps after it, and the Languages page says so with the way to Finish.
+ * A run that only read, or that says it changed no translation file (RunState.wroteNothing), is not followed.
  *
- * run-auto itself runs only the steps the owner turned on (the opt-in is the consent; after-run.v1 "Consent"), so the
- * extension only decides whether to ask it. It skips asking only when the after_run check's list was read in this
- * window and shows no step set to run after a run. Fix: the list from an earlier window (the check cache) or none at
- * all (the Languages page not opened yet) used to count as "nothing on", so a step the owner had turned on was skipped
- * after the first translation run of a window. Not read here: run-auto is asked, and decides. The run is an ordinary
- * run of the Setup section (its bar, with the step's output while it runs, shows in the Languages page's "After
- * translation finishes" card and in What Is Running); its outcome is kept per project for that card, unless nothing
- * was set to run (then nothing changed worth a line).
+ * run-auto itself runs only the steps the owner turned on (the opt-in is the consent; after-run.v1 "Consent"), and it
+ * is asked every time. Fix: the screen skipped asking when the step list read in this window showed no step on, but
+ * the switch is kept in the tool's own data, which no check watches, so a step turned on from a console or another
+ * window was skipped. With no step on, the tool runs nothing and the run leaves no trace (RunRequest.quietWhen).
+ * Otherwise it is an ordinary run of the Setup section (its bar, with the step's output while it runs, shows in the
+ * Languages page's "After translation finishes" card and in What Is Running); its outcome is kept per project.
  *
- * Scope (said on the step cards too): only translation runs started in this window (Translate, a Review redo) are
- * followed. Idle runs of the background helper run without VS Code, so no step follows them.
+ * The steps never start in the middle of the work: while a click that writes is still under way (one write per row,
+ * fixes then retranslation), while earlier steps still run, or while another run holds Setup, they are kept as
+ * waiting and started when that ends, once.
+ *
+ * Scope (said on the step cards too): only writes started in this window are followed. Idle runs of the background
+ * helper run without VS Code, so no step follows them.
  *
  * No vscode import: tested with fakes, never with a real step.
  */
 import { AfterRunResult, CheckKind, CheckResult } from "../checks/types";
-import { AfterRunData } from "../checks/kinds/afterRun";
+import { WRITING_TABS, wroteIn } from "../git/autoCommit";
 import { keptKey, readSettings } from "../git/finishModel";
-import { RunState } from "../screens/protocol";
+import { RunState, sectionOf } from "../screens/protocol";
 import { RunOutcome, RunRequest } from "../screens/runService";
 import { KeptStore } from "../screens/tab";
 import { Translate } from "../types";
 
-/** The runs whose end may be followed by the project's steps: the same ones the automatic commit follows. */
-const WRITING_TABS = new Set(["translate", "review"]);
-
 /** The card on Setup > Languages that shows this run's bar. */
 export const AFTER_RUN_ANCHOR = "afterRun";
 
-/**
- * The step list as read in this window: the after_run check's data when its newest read went through here; null when
- * there is no result, only an earlier window's cached one (CheckResult.cached), or the newest read failed (a last good
- * list may be old). A caller treats null as "not known" and lets run-auto decide, never as "no step is on".
- */
-export function listReadHere(result: CheckResult<AfterRunData> | null): AfterRunData | null {
-  return result && result.ok && result.data && !result.cached ? result.data : null;
+/** True for a run-auto answer that ran, refused and skipped nothing: no step was set to run at that moment. */
+export function nothingSet(json: unknown): boolean {
+  const doc = json as AfterRunResult | null;
+  return doc?.schema === "after-run-result.v1" && !doc.runs.length && !doc.refused.length && !doc.skipped.length;
 }
 
-/** True when a run-auto answer ran, refused and skipped nothing: no step was set to run at that moment. */
+/** True when a run-auto run ended well with nothing set to run. */
 export function ranNothing(out: RunOutcome): boolean {
-  const doc = out.json as AfterRunResult | null;
-  return out.ok && doc?.schema === "after-run-result.v1" && !doc.runs.length && !doc.refused.length && !doc.skipped.length;
+  return out.ok && nothingSet(out.json);
 }
 
 /** The store key of one project's values (one key per folder, case-folded so Windows spellings agree). */
@@ -57,10 +54,11 @@ export function afterRunKey(what: "waiting" | "last", folder: string): string {
   return `afterRun.${what}:${folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 }
 
-/** A translation run whose steps wait for the Git step. */
+/** A write whose steps wait: for the Git step, or (`on: "run"`) for the work under way to end. */
 export interface AfterRunWaiting {
-  /** ISO time the translation run ended. */
+  /** ISO time the writing run ended, or the steps were put off. */
   endedAt: string;
+  on?: "run";
 }
 
 /** The outcome of the last automatic run, for the Languages card. */
@@ -102,6 +100,8 @@ export interface AfterRunAutoDeps {
   start(request: RunRequest): Promise<RunOutcome>;
   requestCheck(kind: CheckKind, reason: string): void;
   now(): Date;
+  /** True while a click that writes translation files is still under way. Absent: none is known (tests). */
+  acting?(): boolean;
   log(line: string): void;
   /** The kept values changed: redraw Languages. */
   changed(): void;
@@ -116,31 +116,26 @@ export class AfterRunAuto {
 
   constructor(private readonly deps: AfterRunAutoDeps) {}
 
-  /**
-   * False only when the list read in this window shows no step set to run after a run (an after step or a check);
-   * true when one is on, or when the list is not known here (run-auto then decides). Fix: a step set to run before a
-   * run counted too, so a project with only a before step started an empty after-run and drew "0 steps ran".
-   */
-  private mayHaveAuto(): boolean {
-    const data = listReadHere(this.deps.check<AfterRunData>("after_run"));
-    return !data || data.list.steps.some((s) => s.auto && (s.when ?? "after") !== "before");
-  }
-
-  /** A run changed: a translation run that ended well leads to the steps, now or after the Git step. */
+  /** A run changed: a write that ended well leads to the steps, now or after the Git step. */
   runChanged(run: RunState): void {
+    // Another run's end may free Setup for steps that were put off.
+    if (run.phase !== "running" && sectionOf(run.tab) === "setup") {
+      this.startPutOff();
+    }
     const folder = this.deps.folder();
-    // Only an ended, successful translation run of this window; anything else leaves nothing to follow up.
+    // Only an ended, successful run that wrote translation files; anything else leaves nothing to follow up.
     // Fix (finish review): a read-only run of Translate or Review (reading a backup, a glossary add) also ended
-    // "done" and started the project's own steps; only a run that wrote translation files counts now.
+    // "done" and started the project's own steps.
     // Fix: the steps before a translation run also end "done" here, and started the steps after translation before
     // anything had been translated; their run is marked and passed over.
+    // Fix: only Translate and Review were followed, so writes from Problems and Overview never reached the steps.
     if (!folder || run.phase !== "done" || !run.writesTranslations || run.beforeTranslation || !WRITING_TABS.has(run.tab)
       || this.seen.has(run.id)) {
       return;
     }
     this.seen.add(run.id);
-    // No step is set to run by itself (as read in this window): nothing to start and nothing to show.
-    if (!this.mayHaveAuto()) {
+    // A write that changed nothing, or only other projects, is not followed (no upload after no change).
+    if (run.wroteNothing || wroteIn(run, folder) === null) {
       return;
     }
     if (readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
@@ -150,6 +145,21 @@ export class AfterRunAuto {
       return;
     }
     void this.runAuto(folder);
+  }
+
+  /** Start the open project's steps that were put off until the work under way ended. */
+  startPutOff(): void {
+    const folder = this.deps.folder();
+    if (folder && readWaiting(this.deps.kept.get(afterRunKey("waiting", folder)))?.on === "run") {
+      this.deps.kept.set(afterRunKey("waiting", folder), undefined);
+      void this.runAuto(folder);
+    }
+  }
+
+  /** Keep the steps as waiting for the work under way; kept, so a closed window does not lose them. */
+  private putOff(folder: string): void {
+    this.deps.kept.set(afterRunKey("waiting", folder), { endedAt: this.deps.now().toISOString(), on: "run" } satisfies AfterRunWaiting);
+    this.deps.changed();
   }
 
   /**
@@ -197,11 +207,21 @@ export class AfterRunAuto {
 
   /** Run every automatic step once; the outcome is kept for the Languages card, never thrown. */
   async runAuto(folder: string): Promise<void> {
-    if (this.busy) {
+    // Fix: a write ending while earlier steps ran was dropped, and steps could start between two writes of one
+    // click (a list of rows), before the click had written everything.
+    if (this.busy || this.deps.acting?.()) {
+      this.putOff(folder);
       return;
+    }
+    // These steps cover anything put off earlier.
+    const key = afterRunKey("waiting", folder);
+    if (readWaiting(this.deps.kept.get(key))?.on === "run") {
+      this.deps.kept.set(key, undefined);
     }
     this.busy = true;
     const t = this.deps.t;
+    // Set when Setup was taken: nothing ran, so nothing is rechecked (a recheck would only ask again at once).
+    let refused = false;
     try {
       const out = await this.deps.start({ tab: "languages", label: t("Running the steps after translation"), script: "translate",
         args: ["after_run", folder, "run-auto", "--json"], log: "always", anchor: AFTER_RUN_ANCHOR,
@@ -209,17 +229,27 @@ export class AfterRunAuto {
         click: false, auto: true,
         // The steps' own output streams into the card's bar while they run (UI plan 9.6).
         liveOutput: true,
+        // With no step on, the ask leaves no bar, log or notice behind.
+        quietWhen: nothingSet,
         // A step runs the project's own command in its folder (Contacts regenerates and commits its files).
         writesProject: true, writesLocales: "all" });
-      // Nothing was set to run (asked because the list was not read in this window): the last outcome stays as it was.
-      if (!ranNothing(out)) {
+      if (out.reason === "busy") {
+        // Another run holds Setup: the steps start when it ends, rather than being reported as failed.
+        refused = true;
+        this.putOff(folder);
+      } else if (!ranNothing(out)) {
+        // Nothing set to run leaves the last outcome as it was.
         this.deps.kept.set(afterRunKey("last", folder), lastOf(out, this.deps.now()));
       }
       this.deps.log(`after_run: run-auto ended (${out.reason}, exit ${out.code})`);
     } finally {
       this.busy = false;
-      this.deps.requestCheck("after_run", "steps after translation ran");
-      this.deps.changed();
+      if (!refused) {
+        this.deps.requestCheck("after_run", "steps after translation ran");
+        this.deps.changed();
+        // A write that ended while these steps ran gets its own pass.
+        this.startPutOff();
+      }
     }
   }
 }

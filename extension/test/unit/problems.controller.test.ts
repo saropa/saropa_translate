@@ -550,7 +550,7 @@ describe("Problems actions", () => {
     const r = rig();
     await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, r.ctx);
     assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--accept-finding", "english.leftover", "--reason",
-      FINE_REASONS.name, "--", "my_app", "weatherFahrenheit", "de", "Fahrenheit"]);
+      FINE_REASONS.name, "--json", "--", "my_app", "weatherFahrenheit", "de", "Fahrenheit"]);
     const s = r.state();
     assert.equal(s.undos.length, 1);
     assert.ok(!s.rows.some((x) => x.id === "p-395ab343889d3764"));

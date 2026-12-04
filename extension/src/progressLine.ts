@@ -28,6 +28,8 @@ export interface ProgressEvent {
   done?: number;
   /** Items in all; absent means indeterminate. */
   total?: number;
+  /** The step counted its items and found none (a total of zero, which total itself leaves out). */
+  none?: true;
   /** The item being worked on (for example a language code), so the user sees it is alive. */
   item?: string;
   /** English words of the finished units (translation runs only), for the words-per-minute figure. */
@@ -86,6 +88,9 @@ export function parseProgressLine(line: string): ProgressEvent | null {
   // A total of zero cannot give a percent; it is treated as unknown.
   if (total !== undefined && total > 0) {
     event.total = total;
+  } else if (total === 0) {
+    // Kept apart from "unknown": a translation run with nothing to send wrote nothing (wroteNothing.ts).
+    event.none = true;
   }
   if (item !== undefined) {
     event.item = item;

@@ -435,6 +435,10 @@
       return kit.button({ label: t("languages.after.open_finish"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); } });
     };
+    if (a.auto.waiting && a.auto.forRun) {
+      // Plain information: the steps start by themselves when the work under way ends, so there is nothing to click.
+      return el("p", { class: "lang-note", role: "status" }, [el("span", { text: t("languages.after.waiting_run") })]);
+    }
     if (a.auto.waiting) {
       // Not a warning: the steps run once the automatic commit after review is done; Finish shows where it stands.
       return el("p", { class: "lang-note", role: "status" }, [el("span", { text: t("languages.after.waiting") }), openFinish()]);

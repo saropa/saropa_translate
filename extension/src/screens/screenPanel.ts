@@ -29,7 +29,7 @@ import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, sta
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, PauseAt, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
-import { RunOutcome, RunService } from "./runService";
+import { RunOutcome, RunService, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
@@ -64,6 +64,8 @@ export interface ScreenHostDeps {
   /** Developer functions shown (C-F setup.developerFunctions, or the open folder is the tool). */
   dev(): boolean;
   translation: boolean;
+  /** The last click that wrote translation files has ended (ScreenHost.act). Absent: nothing waits for it. */
+  writesEnded?(): void;
   /**
    * Whether this window runs an older version than the installed one (extension.ts: outdated.ts). `fresh`
    * reads the extensions folder again (before a write); otherwise the last answer is given. Absent in tests
@@ -202,6 +204,10 @@ export class ScreenHost {
   private lastWriting = "null";
   /** Callbacks waiting for a screen to have no run under way (TabContext.whenIdle), by screen. */
   private readonly idleWaits = new Map<SectionId, Array<() => void>>();
+  /** Contexts of clicks that started a write and have not ended yet (writingAction). */
+  private readonly writingActions = new Set<TabContext>();
+  /** Ended clicks, so a run a controller starts after its click returned holds nothing for good. */
+  private readonly endedActions = new WeakSet<TabContext>();
   readonly confirms: ConfirmStore;
   /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
   readonly oneClicks: OneClickStore;
@@ -589,10 +595,12 @@ export class ScreenHost {
         }
         return;
       }
-      case "op":
+      case "op": {
         // The anchor names the card that owns the control: its run bar and confirmation open there.
-        await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args)));
+        const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args));
+        await this.act(ctx, () => this.controller(m.tab).handle(m.op, m.args, ctx));
         return;
+      }
       case "confirm": {
         const controller = this.controller(m.tab);
         // The open confirm bar's id first. It was issued by this host for this tab and is used once.
@@ -600,7 +608,8 @@ export class ScreenHost {
         const request = controller.confirm ? this.confirms.take(m.tab, m.confirmId) : null;
         if (request && controller.confirm) {
           this.sendTab(m.tab);
-          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data, request.anchor ?? null, request));
+          const ctx = this.ctx(m.tab, true, request.data, request.anchor ?? null, request);
+          await this.act(ctx, () => controller.confirm!(m.confirmId, ctx));
           return;
         }
         // Else a one-click button's standing token (OneClickStore), also issued here for this tab.
@@ -621,7 +630,8 @@ export class ScreenHost {
             } else {
               // The one-click button's own card (anchor op "oneClick", args the button's key) shows the
               // run bar of its action, so Allow Changes or a row's switch reports beside itself.
-              await controller.confirm!(m.confirmId, this.ctx(m.tab, true, one.data, this.anchorOf(m.tab, "oneClick", one.key)));
+              const ctx = this.ctx(m.tab, true, one.data, this.anchorOf(m.tab, "oneClick", one.key));
+              await this.act(ctx, () => controller.confirm!(m.confirmId, ctx));
             }
           } finally {
             // Retired even when the action threw, so the button never stays busy for good.
@@ -1058,7 +1068,7 @@ export class ScreenHost {
     const memory = this.memory.get(tab) || {};
     this.memory.set(tab, memory);
     const options = this.deps.options();
-    return {
+    const context: TabContext = {
       t: this.deps.t,
       tab,
       project: this.deps.project(),
@@ -1086,6 +1096,11 @@ export class ScreenHost {
         // them was a "later" one and was never offered as Run Again.
         if (!request.beforeTranslation) {
           started += 1;
+        }
+        // A write holds what follows writes until the whole click has ended (act). The steps before a
+        // translation run are not the click's write.
+        if (!request.beforeTranslation && writtenLocales(request) !== null && !this.endedActions.has(context)) {
+          this.writingActions.add(context);
         }
         const outcome = await this.deps.runs.start({ ...request, tab, click: clicked, anchor: at });
         // A fresh preview made while asking again is not a newer run of the card: its offer stays.
@@ -1149,6 +1164,27 @@ export class ScreenHost {
       // Handed on as is; Finish calls it only from a click's handler (a read goes through the git check).
       git: this.deps.git,
     };
+    return context;
+  }
+
+  /** True while a click that writes translation files is still under way, between its runs too. */
+  writingAction(): boolean {
+    return this.writingActions.size > 0;
+  }
+
+  /**
+   * One click's work in a controller. When the last click that wrote ends, however it ends, the host is told: the
+   * automatic commit and the steps after translation waited for it (one write per row, fixes then retranslation).
+   */
+  private async act(ctx: TabContext, work: () => unknown): Promise<void> {
+    try {
+      await work();
+    } finally {
+      this.endedActions.add(ctx);
+      if (this.writingActions.delete(ctx) && !this.writingActions.size) {
+        this.deps.writesEnded?.();
+      }
+    }
   }
 
   /**

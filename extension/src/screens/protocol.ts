@@ -128,6 +128,10 @@ export interface RunState {
   writesTranslations?: boolean;
   /** The steps run ahead of a translation run: nothing that follows a translation run follows this one. */
   beforeTranslation?: boolean;
+  /** The ended run says it changed no translation file (wroteNothing.ts): no step after translation follows it. */
+  wroteNothing?: boolean;
+  /** The run found nothing to do and was taken off the run bar (RunRequest.quietWhen): no notice is shown for it. */
+  quiet?: boolean;
   /**
    * The languages whose translation files the run writes ("all": every language), so the automatic commit
    * takes only files the tool wrote. Set with writesTranslations; absent on a read.

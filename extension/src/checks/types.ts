@@ -45,11 +45,6 @@ export interface CheckResult<T = unknown> {
    * notes beside a load error). Never counts: screens read only the parts the kind documents.
    */
   partial?: T | null;
-  /**
-   * True for a result read from the check cache (an earlier window) while no check of this kind has finished in this
-   * window yet (Scheduler.get). Absent for a result made in this window.
-   */
-  cached?: boolean;
 }
 
 /** What a read-only CLI call gave. */

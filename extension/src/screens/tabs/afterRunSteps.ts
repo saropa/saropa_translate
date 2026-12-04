@@ -10,7 +10,7 @@
  * and removed, through `projconf change --op add-after-step|remove-after-step` (the tool's copy; Save to Project
  * puts a change into a project with its own settings file).
  *
- * The automatic run itself is started by services/afterRunAuto.ts when a translation run ends; this section shows
+ * The automatic run itself is started by services/afterRunAuto.ts when a run that wrote translations ends; this section shows
  * whether it waits for the Git step and how the last one went. Nothing here ever runs a step without a click.
  *
  * Project scripts (work item 18b, UI plan 9.6b): a step may be a Python file in the project with arguments, a working
@@ -113,7 +113,7 @@ export interface AfterRunView {
   /** The open question is about a step removal or another section-wide act. */
   asking: boolean;
   /** The automatic run: waiting for the Git step, or how the last one went. */
-  auto: { waiting: boolean; last: (AfterRunLast & { logRef: string | null }) | null };
+  auto: { waiting: boolean; forRun?: true; last: (AfterRunLast & { logRef: string | null }) | null };
   /** The Add or Edit Step form's kept values (18b), or null for an empty form. */
   draft: StepDraft | null;
   /** The host can open VS Code's file picker (Choose File… for a script, Browse… for a Python). */
@@ -178,7 +178,9 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   // A wait for the Git step is shown unless the list shows no step that runs after a run: the wait is recorded even
   // when the list was not read in this window (run-auto decides then), and must not claim steps that are all off.
   const afterOn = !data || data.list.steps.some((s) => s.auto && (s.when ?? "after") !== "before");
-  const auto = { waiting: !!folder && afterOn && !!readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))),
+  const wait = folder && afterOn ? readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))) : null;
+  // Waiting for the work under way is told apart from waiting for the commit: only the latter has Finish to open.
+  const auto = { waiting: !!wait, ...(wait?.on === "run" ? { forRun: true as const } : {}),
     last: last ? { ...last, logRef: last.log ? ctx.ref(last.log) : null } : null };
   const base: AfterRunView = { state: "loading", error: null, listError: null, approved: false, logFolder: null, steps: [], presets: [],
     unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto, draft: readDraft(ctx.memory[DRAFT]), canPick: !!ctx.pickFile };
@@ -554,10 +556,10 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
         return true;
       }
       // On for an irreversible step: the note first, because the opt-in is then the only consent each run gets.
-      // A step before a run asks about before; after and check steps both run after a translation run.
+      // A step before a run asks about before; after and check steps both run after translations are written.
       ask(ctx, step.name, { text: (step.when === "before"
         ? ctx.t("{note} Run {step} by itself before every translation run? If it fails, the translation does not start.", { note: step.note || "", step: step.name })
-        : ctx.t("{note} Run {step} by itself after every translation run?", { note: step.note || "", step: step.name })).trim(),
+        : ctx.t("{note} Run {step} by itself every time translations are written?", { note: step.note || "", step: step.name })).trim(),
         action: ctx.t("Turn On"), data: clickData(step, "auto"), anchor: "after:" + step.name });
       return true;
     case "afterRun":
@@ -612,7 +614,7 @@ export async function confirmAfterRun(data: unknown, ctx: TabContext): Promise<b
       await switchAct(ctx, step, ["auto", step.name, "on", ...(step.irreversible ? ["--confirm-irreversible"] : [])],
         ctx.t("Turning on the automatic run"), step.when === "before"
           ? ctx.t("{step} now runs by itself before every translation run.", { step: step.name })
-          : ctx.t("{step} now runs by itself after every translation run.", { step: step.name }));
+          : ctx.t("{step} now runs by itself every time translations are written.", { step: step.name }));
       break;
     case "run":
       await runStep(ctx, step);

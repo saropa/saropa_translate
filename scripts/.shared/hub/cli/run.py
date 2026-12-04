@@ -264,6 +264,8 @@ def run(args) -> int:
         go = _held_go(args, root) if plan.held else None
         # Nothing held, or a gate not passed: nothing is contacted, exactly as before.
         if go is None:
+            # An empty translate step: a screen then knows this run wrote nothing, so nothing follows it.
+            _common.progress(t("engine.run.progress.translate"), done=0, total=0, step="translate")
             _report_held(plan)
             _say(t("engine.run.nothing"))
             return EXIT_OK
