@@ -140,6 +140,7 @@
   "cli.levels.opt.level": "Only strings at this level (repeatable).",
   "cli.levels.opt.has_finding": "Only strings whose value has a hard finding.",
   "cli.levels.opt.source_changed": "Only strings whose English changed since their level was recorded.",
+  "cli.levels.opt.review_rows": "Print only the rows a review needs: held back, English changed, approved and locked. The counts still cover every string.",
   "cli.levels.opt.select": "JSON file listing the strings to act on: [{resource, key, locale}].",
   "cli.levels.opt.apply": "Apply the change. Without it, only the count and the skipped strings are shown.",
   "cli.levels.opt.backup_root": "Backup folder for removed values (default: the hub folder's backups).",

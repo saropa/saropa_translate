@@ -33,7 +33,7 @@ and `--ui-locale TAG` (language of messages).
 | `audit <project>` | (always) | Writes the audit JSON `audit.v1` (contract C5) into the hub data folder |
 | `findings ...` | `--format json` (`md`, `csv`) | Findings of the last audit |
 | `report <audit>` | `--format json` (`html`, `md`, `csv`) | Report data `report-data.v1`, written into `--out` |
-| `levels list` | `--format json` | Quality level per string and language (contract C12) |
+| `levels list` | `--format json`, `--review-rows` (only the rows a review needs; counts stay whole) | Quality level per string and language (contract C12) |
 | `keyscan <project>` | `--format json` | Two-way key scan (contract C17) |
 | `setup check` | `--json` | Setup items (contract C16) |
 | `run <project> --dry-run` | `--json` | Run estimate and every request; contacts no model |

@@ -258,6 +258,9 @@ export interface PreviewItem {
   key: string;
   locale: string;
   level: string;
+  /** The texts, which the levels list does not carry for a plain translated row; absent from an older tool. */
+  english?: string;
+  value?: string;
 }
 
 /** The newer-check list; null when the output is not it. */
@@ -270,7 +273,9 @@ export function parsePreview(output: unknown): PreviewItem[] | null {
   return raw.rows.map((x): PreviewItem => {
     const r = record(x) || {};
     return { project: String(r.project ?? ""), resource: String(r.resource ?? ""), key: String(r.key ?? ""),
-      locale: String(r.locale ?? ""), level: String(r.level ?? "") };
+      locale: String(r.locale ?? ""), level: String(r.level ?? ""),
+      ...(typeof r.english === "string" ? { english: r.english } : {}),
+      ...(typeof r.value === "string" ? { value: r.value } : {}) };
   });
 }
 
@@ -399,7 +404,7 @@ function levelRow(s: LevelRow, chips: ChipId[]): Row {
 
 /** Give every text the newer-check list names the "stricter" chip, adding a row for one not listed yet. */
 function addStricter(rows: Map<string, Row>, levels: readonly LevelRow[], items: readonly PreviewItem[], every: boolean): void {
-  // The preview carries no texts; the level list has the English and the translation of every text.
+  // A text the level list holds is shown from there; any other from the texts the preview row carries.
   const texts = new Map(levels.map((s) => [itemId(s), s]));
   for (const p of items) {
     const identity = { resource: p.resource, key: p.key, locale: p.locale, ...(every ? { project: p.project } : {}) };
@@ -410,7 +415,8 @@ function addStricter(rows: Map<string, Row>, levels: readonly LevelRow[], items:
       continue;
     }
     const text = texts.get(id);
-    rows.set(id, levelRow(text ?? { ...identity, level: p.level, english: "", value: null, sourceChanged: null }, ["stricter"]));
+    rows.set(id, levelRow(text ?? { ...identity, level: p.level, english: p.english ?? "", value: p.value ?? null,
+      sourceChanged: null }, ["stricter"]));
   }
 }
 
@@ -638,12 +644,19 @@ export function attentionArgs(project: string): string[] {
 }
 
 /**
+ * Asks the levels list for the rows this screen shows only (held back, English changed, approved,
+ * locked); the counts stay whole. Fix: the whole list of a large project is tens of millions of
+ * characters, which froze the extension host while it was read and never arrived whole.
+ */
+const REVIEW_ROWS_FLAG = "--review-rows";
+
+/**
  * The levels list (read only; the review check). `filters` are the Narrow the list choices: with
  * --has-finding or --source-changed the list holds only those texts, so the check reads this form a
  * second time for the approved and locked groups and keeps the whole list for everything else.
  */
 export function levelsListArgs(project: string, filters?: ReviewFilters): string[] {
-  return ["levels", "list", project, "--format", "json", ...(filters ? listFilterArgs(filters) : [])];
+  return ["levels", "list", project, "--format", "json", REVIEW_ROWS_FLAG, ...(filters ? listFilterArgs(filters) : [])];
 }
 
 /** The tool's list of projects with their approval (read only; the review check). */
@@ -818,7 +831,7 @@ export function previewArgs(project: string | null, filters?: ReviewFilters): st
 
 /** The level list of every project (read only). */
 export function levelsAllArgs(): string[] {
-  return ["levels", "list", "--all-projects", "--format", "json"];
+  return ["levels", "list", "--all-projects", "--format", "json", REVIEW_ROWS_FLAG];
 }
 
 /**

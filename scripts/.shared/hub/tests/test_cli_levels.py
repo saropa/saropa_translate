@@ -104,6 +104,15 @@ class ListTests(_Project):
         self.assertEqual(out, "No strings match.\n")
         self.assertEqual(self.records(), [])
 
+    def test_review_rows_keeps_what_a_review_shows(self):
+        """--review-rows drops missing and plain translated strings; the counts stay whole."""
+        code, out, _ = self.cli("list", "seeded_app", "--review-rows", "--format", "json")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual([(s["key"], s["locale"], s["level"]) for s in data["strings"]],
+                         [("greeting", "de", "failed"), ("title", "fr", "failed")])
+        self.assertEqual((data["counts"]["missing"], data["counts"]["translated"]), (7, 9))
+
     def test_unknown_level_and_bad_selection(self):
         """argparse refuses an unknown level (exit 2); a broken --select file is a usage error."""
         self.assertEqual(self.cli("list", "seeded_app", "--level", "good")[0], 2)

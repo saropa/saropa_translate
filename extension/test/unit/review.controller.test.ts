@@ -779,7 +779,7 @@ describe("review tab: Narrow the list (levels --since, --check, --has-finding, -
 
   it("builds the four flags and pins their controls", () => {
     assert.deepEqual(m.levelsListArgs("P", { ...NO_FILTERS, hasFinding: true, sourceChanged: true }),
-      ["levels", "list", "P", "--format", "json", "--has-finding", "--source-changed"]);
+      ["levels", "list", "P", "--format", "json", "--review-rows", "--has-finding", "--source-changed"]);
     assert.deepEqual(m.previewArgs("P", { ...NO_FILTERS, since: "3", check: "garbage" }),
       ["levels", "preview", "P", "--format", "json", "--since", "3", "--check", "garbage"]);
     // No choice, no flag: the lists the tab always read.
@@ -796,7 +796,7 @@ describe("review tab: Narrow the list (levels --since, --check, --has-finding, -
     const data = await reviewKind.run(ctx);
     assert.equal(data.narrowed, undefined);
     assert.deepEqual(calls.filter((c) => c[0] === "levels").map((c) => c.join(" ")),
-      [`levels list ${FOLDER} --format json`, `levels preview ${FOLDER} --format json`]);
+      [`levels list ${FOLDER} --format json --review-rows`, `levels preview ${FOLDER} --format json`]);
   });
 
   it("passes --since and --check to the preview, and reads a second list for the problem and English filters", async () => {
@@ -804,8 +804,8 @@ describe("review tab: Narrow the list (levels --since, --check, --has-finding, -
     const { ctx, calls } = kindCtx();
     const data = await reviewKind.run(ctx);
     const levels = calls.filter((c) => c[0] === "levels").map((c) => c.join(" "));
-    assert.deepEqual(levels, [`levels list ${FOLDER} --format json`,
-      `levels list ${FOLDER} --format json --has-finding --source-changed`,
+    assert.deepEqual(levels, [`levels list ${FOLDER} --format json --review-rows`,
+      `levels list ${FOLDER} --format json --review-rows --has-finding --source-changed`,
       `levels preview ${FOLDER} --format json --since 5 --check garbage`]);
     // The whole list stays whole; the narrowed one is kept apart for the approved and locked groups.
     assert.ok(data.levels && data.narrowed);

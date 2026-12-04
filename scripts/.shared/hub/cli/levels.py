@@ -2,7 +2,7 @@
 
 Commands::
 
-    levels list   <project> [filters] [--format md|csv|json]
+    levels list   <project> [filters] [--review-rows] [--format md|csv|json]
     levels queue|clear|approve|reject|block|unblock <project> [filters] [--reason TEXT] [--apply]
     levels detect <project> [--apply]
     levels preview <project> [--since VERSION] [--check ID ...] [--locale TAG ...]
@@ -89,6 +89,7 @@ def configure(parser) -> None:
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     listing = actions.add_parser("list", help=t("cli.levels.list.help"))
     _filters(listing)
+    listing.add_argument("--review-rows", action="store_true", help=t("cli.levels.opt.review_rows"))
     listing.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
     detect = actions.add_parser("detect", help=t("cli.levels.detect.help"))
     _project(detect)
@@ -164,16 +165,25 @@ def _print_table(columns: tuple[str, ...], cells: list[dict]) -> None:
     sys.stdout.write("\n".join(lines) + "\n")
 
 
-def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: bool) -> None:
+def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: bool,
+                review_only: bool = False) -> None:
     """``(project, row)`` pairs as Markdown (with per-level counts), CSV or JSON.
 
     The project column appears only for several projects, so the output of
-    one project (read by the extension) keeps its shape.
+    one project (read by the extension) keeps its shape. With *review_only*
+    only the rows a review screen needs are printed; the JSON counts still
+    cover every string passing the filters.
     """
+    totals = lvl.counts(row for _, row in found)
+    if review_only:
+        # Fix: the whole list of a large project is tens of millions of characters, more than the
+        # extension can take in, so its approved and locked texts never showed.
+        kept = {id(row) for row in lvl.review_rows(row for _, row in found)}
+        found = [pair for pair in found if id(pair[1]) in kept]
     rows = [row for _, row in found]
     extra = [{"project": name} if with_project else {} for name, _ in found]
     if fmt == "json":
-        _common.print_json({"counts": lvl.counts(rows),
+        _common.print_json({"counts": totals,
                             "strings": [{**more, **row.as_dict()} for more, row in zip(extra, rows)]})
         return
     columns = ("project", *COLUMNS) if with_project else COLUMNS
@@ -267,7 +277,7 @@ def run(args) -> int:
         return _common.FAILED
     if args.action == "list":
         found = [(target.name, row) for target, _, rows in loaded for row in lvl.select(rows, flt)]
-        _print_list(found, args.format, with_project=args.all_projects)
+        _print_list(found, args.format, with_project=args.all_projects, review_only=args.review_rows)
         return _common.OK
     if args.action == "detect":
         return _detect(args, root, loaded)
@@ -413,7 +423,8 @@ def _print_preview(found: list, checks: tuple[str, ...], args) -> None:
             "validator_version": VALIDATOR_VERSION, "checks": list(checks), "totals": totals,
             "rows": [{"project": name, "resource": r.resource, "key": r.key, "locale": r.locale,
                       "level": r.level, "recorded": r.recorded, "tier": r.tier or None,
-                      "checks": list(r.checks), "details": list(r.details), "effects": list(r.effects)}
+                      "checks": list(r.checks), "details": list(r.details), "effects": list(r.effects),
+                      "english": r.english, "value": r.value}
                      for name, r in found]})
         return
     total_cells = [{"total": group, "name": item, "strings": count}

@@ -191,7 +191,7 @@ describe("review model: command lines", () => {
     assert.deepEqual(m.detectArgs("P"), ["levels", "detect", "P", "--apply"]);
     assert.deepEqual(m.approveProjectArgs("my_app"), ["projects", "approve", "my_app", "--yes"]);
     assert.deepEqual(m.attentionArgs("P"), ["redo", "attention", "P", "--format", "json"]);
-    assert.deepEqual(m.levelsListArgs("P"), ["levels", "list", "P", "--format", "json"]);
+    assert.deepEqual(m.levelsListArgs("P"), ["levels", "list", "P", "--format", "json", "--review-rows"]);
   });
 
   it("reads the preview's facts line", () => {
@@ -269,6 +269,14 @@ describe("review model: newer checks, every project and restore", () => {
     const rows = m.allRows({ attention: { project: "a", total: 0, items: [] }, levels: { counts: {}, strings: [] },
       approval: { approved: true, name: "a" }, exportFolder: null, stricter: items });
     assert.deepEqual(rows.map((r) => [r.key, r.chips, r.project]), [["k", ["stricter"], undefined]]);
+  });
+
+  it("shows a newer-check row's texts from the preview when the list does not carry it", () => {
+    const items = m.parsePreview({ checks: ["dnt.count"], rows: [{ project: "a", resource: "l10n/app_de.arb", key: "k",
+      locale: "de", level: "translated", english: "Save", value: "Sichern" }] })!;
+    const rows = m.allRows({ attention: { project: "a", total: 0, items: [] }, levels: { counts: {}, strings: [] },
+      approval: { approved: true, name: "a" }, exportFolder: null, stricter: items });
+    assert.deepEqual(rows.map((r) => [r.english, r.value]), [["Save", "Sichern"]]);
   });
 
   it("every project: chips follow the levels, and two projects never share a row", () => {
