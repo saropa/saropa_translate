@@ -2585,7 +2585,16 @@ export const controller: TabController = {
   state,
   count: (ctx) => (shown(ctx.check<PcData>("pc"))?.setup ? openItems(ctx).length : null),
   // The badge takes the worst open item's level, so it is red only when a row below is red.
-  level: (ctx) => (openItems(ctx).some((i) => setupLevel(i.detail) === "problem") ? "problem" : "attention"),
+  level: (ctx) => {
+    const open = openItems(ctx);
+    // No open item (or the PC check not read yet) means no level: the sidebar takes a tab's own level
+    // whatever the count is, so answering "attention" here kept the Settings icon yellow with nothing
+    // to fix and no button that could clear it.
+    if (!open.length) {
+      return null;
+    }
+    return open.some((i) => setupLevel(i.detail) === "problem") ? "problem" : "attention";
+  },
   /**
    * The card that owns each control, so its run bar, failure and question render beside the clicked
    * control instead of at the top of the screen: a setup fix names its item (or the create-all line), a

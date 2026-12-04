@@ -452,6 +452,15 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual([closed.entries.review.count, closed.entries.problems.count, closed.badge], ["", "", null]);
   });
 
+  it("Settings has no color and no number while its tab reports no open setup item", () => {
+    // What the host sends for an all-fine setup check: count 0 and no level of the tab's own.
+    const fine = sidebarState(input({}, { tabs: [{ id: "settings" as TabId, count: 0 }] }), t).entries.settings;
+    assert.deepEqual([fine.level, fine.color, fine.count], [null, null, ""]);
+    // With open items the tab's own level still colors the row.
+    const open = sidebarState(input({}, { tabs: [{ id: "settings" as TabId, count: 2, level: "attention" as const }] }), t).entries.settings;
+    assert.deepEqual([open.level, open.count], ["attention", "2"]);
+  });
+
   it("a missing prerequisite marks Overview and Engines", () => {
     const s = sidebarState(input({ prereq: { state: "no_python" } }), t).entries;
     assert.equal(s.overview.level, "attention");

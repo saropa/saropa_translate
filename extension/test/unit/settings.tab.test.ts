@@ -527,7 +527,12 @@ describe("settings controller", () => {
   it("counts the setup items that need attention, fixable ones are yellow, not red", () => {
     assert.equal(controller.count(rig().ctx), 3);
     assert.equal(controller.level!(rig().ctx), "attention");
-    assert.equal(controller.count(rig({ results: { pc: good("pc", pcData("setup-check.ok.json")) } }).ctx), 0);
+    // With every item fine there is no level either: a level without an open item has no fix to offer.
+    const fine = rig({ results: { pc: good("pc", pcData("setup-check.ok.json")) } }).ctx;
+    assert.equal(controller.count(fine), 0);
+    assert.equal(controller.level!(fine), null);
+    // Before the PC check has answered, nothing is known to be wrong, so no color is claimed.
+    assert.equal(controller.level!(rig({ results: { pc: undefined } }).ctx), null);
   });
 });
 

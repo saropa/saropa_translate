@@ -37,6 +37,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.5.0] - Unreleased
+
+The Settings sidebar icon is yellow or red only while a setup item is open.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-0)
+
+### Fixed
+
+- The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
+
+---
+
 ## [0.4.3] - 2026-12-03
 
 Flutter plural messages whose forms silently replace each other are now caught, and each language says which of its texts are translated wrongly or may be wrong, why, and offers the fix.
