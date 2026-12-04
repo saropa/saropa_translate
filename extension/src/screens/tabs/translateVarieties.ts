@@ -26,6 +26,7 @@ import { TabContext } from "../tab";
 import { backupRunOf, clearUndo, offerUndo } from "../undo";
 import { reviewHooks } from "./review";
 import { redoRunArgs, selectionJson } from "./reviewModel";
+import { runBeforeSteps } from "./afterRunSteps";
 
 /** Rows the card shows per page (variety-preview.v1 `--limit`; the cached check keeps the first page). */
 export const VARIETY_PAGE = 20;
@@ -538,6 +539,15 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
     return;
   }
   const t = ctx.t;
+  // Work item 18b: these runs write regional translation files (a model adapts, rules remake, or texts are translated
+  // again), so the project's steps set to run before a translation run go first, as for every other translation run
+  // started in this window. A failed one stops here: its own failed bar in this card says why, with Open Log.
+  const prior = await runBeforeSteps(ctx);
+  if (!prior.ok) {
+    ctx.log?.(`regional run not started: ${prior.line}`);
+    ctx.refresh();
+    return;
+  }
   let temp: string | null = null;
   // The regional versions of some languages, as the card lists them.
   const tagsOf = (codes: readonly string[]) => (varietiesView(ctx)?.languages || []).filter((l) => codes.includes(l.locale))

@@ -382,9 +382,22 @@ describe("languages: project scripts (18b)", () => {
   });
 
   it("the steps before a translation run run only when one is on, and a failure says why", async () => {
+    // Read in this window with no before step on: nothing starts.
     const off = fakeCtx(withScript({}, "after"));
     assert.deepEqual(await runBeforeSteps(off.ctx), { ok: true });
     assert.equal(off.rec.runs.length, 0);
+    // Fix: the same list from an earlier window (the check cache) is not known here, so run-auto is asked and
+    // decides, rather than a step the owner turned on being skipped.
+    const cachedResults = withScript({}, "after");
+    cachedResults.after_run = { ...cachedResults.after_run!, cached: true };
+    const cached = fakeCtx(cachedResults);
+    await runBeforeSteps(cached.ctx);
+    assert.deepEqual(cached.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+    assert.equal(cached.rec.runs[0].liveOutput, true, "the steps' output shows in the bar while they run");
+    // No list at all (the Languages page never opened on this PC): asked too.
+    const none = fakeCtx(results());
+    await runBeforeSteps(none.ctx);
+    assert.deepEqual(none.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
     const on = fakeCtx(withScript({}, "before"));
     assert.deepEqual(await runBeforeSteps(on.ctx), { ok: false, log: "L.log",
       line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > Languages, then translate again." });

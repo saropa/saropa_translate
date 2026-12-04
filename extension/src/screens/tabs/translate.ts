@@ -1026,8 +1026,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     clearUndo(ctx, LIST_CARD);
   }
   // Work item 18b: the project's steps set to run before a translation run go first. A failed one stops the run here,
-  // shown as this card's failed result (with its log), so translating old text never happens silently.
-  if (data.kind === "translate") {
+  // shown as this card's failed result (with its log), so translating old text never happens silently. Regional
+  // writes too (fix: they skipped the before steps, so regional files were made from texts the steps had not
+  // fetched yet). The text list update is not a translation run, so no step runs before it.
+  if (data.kind === "translate" || data.kind === "regional") {
     const prior = await runBeforeSteps(ctx);
     if (!prior.ok) {
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line: prior.line, log: prior.log, locales: [], before: 0,

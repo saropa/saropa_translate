@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { AfterRunData, parseSteps } from "../../src/checks/kinds/afterRun";
 import { AfterRunStep, CheckKind, CheckResult } from "../../src/checks/types";
 import { keptKey } from "../../src/git/finishModel";
-import { asksTypedYes } from "../../src/pageGate";
+import { afterRunClickAct, asksTypedYes, childEnvFor } from "../../src/pageGate";
 import { RunState } from "../../src/screens/protocol";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { KeptStore } from "../../src/screens/tab";
@@ -33,14 +33,16 @@ function store(): KeptStore & { map: Map<string, unknown> } {
 }
 
 /** The service over fakes; `answer` is what run-auto would print. */
-function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}) {
+function rig(steps: AfterRunStep[], answer: Partial<RunOutcome> = {}, list: "here" | "cached" | "none" = "here") {
   const kept = store();
   const started: RunRequest[] = [];
   const data: AfterRunData = { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true, log_folder: "L",
     steps, applied: false, refused: [] }, presets: [] };
+  // "here": read in this window; "cached": an earlier window's result from the check cache; "none": never read.
+  const result = list === "none" ? null : { kind: "after_run", at: "x", ok: true, data, lastGood: null, ...(list === "cached" ? { cached: true } : {}) };
   const service = new AfterRunAuto({
     t, kept, folder: () => FOLDER,
-    check: <T>(kind: CheckKind) => (kind === "after_run" ? { kind, at: "x", ok: true, data: data as T, lastGood: null } as CheckResult<T> : null),
+    check: <T>(kind: CheckKind) => (kind === "after_run" ? result as CheckResult<T> | null : null),
     start: async (request) => {
       started.push(request);
       return { ok: true, code: 0, reason: "exit", log: "run.log", summary: "Finished.",
@@ -83,6 +85,31 @@ describe("after-run steps: the automatic runner", () => {
     assert.ok(!r.started[0].ownerGo);
     assert.equal(r.started[0].tab, "languages");
     assert.equal(readLastRun(r.kept.get(afterRunKey("last", FOLDER)))?.outcome, "done");
+  });
+
+  it("a list not read in this window (cached or never read) does not skip the steps: run-auto is asked and decides", async () => {
+    for (const list of ["cached", "none"] as const) {
+      const r = rig([step({ auto: false })], {}, list);
+      r.service.runChanged(ended("r1"));
+      await settle();
+      assert.equal(r.started.length, 1, list);
+      assert.equal(r.started[0].liveOutput, true, "the steps' output shows in the bar while they run");
+    }
+  });
+
+  it("a run-auto that had nothing to run leaves the last outcome as it was", async () => {
+    const r = rig([step()], { json: { schema: "after-run-result.v1", project: "my_app", refused: [], skipped: [], runs: [] } }, "none");
+    r.service.runChanged(ended("r1"));
+    await settle();
+    assert.equal(r.started.length, 1);
+    assert.equal(r.kept.get(afterRunKey("last", FOLDER)), undefined);
+  });
+
+  it("a step set to run before a run does not start the run after one", async () => {
+    const r = rig([step({ when: "before" })]);
+    r.service.runChanged(ended("r1"));
+    await settle();
+    assert.equal(r.started.length, 0);
   });
 
   it("with the automatic commit on, waits for the Git step; a failed Git step stops the steps", async () => {
@@ -141,5 +168,24 @@ describe("after-run steps: the check and the click signal", () => {
     assert.equal(asksTypedYes(["after_run", FOLDER, "auto", "Upload", "off", "--json"]), false);
     assert.equal(asksTypedYes(["after_run", FOLDER, "run-auto", "--json"]), false);
     assert.equal(asksTypedYes(["after_run", FOLDER, "list", "--json"]), false);
+    // Fix: Use This Python is the owner's act too; without the signal the tool refused it as not confirmed.
+    assert.equal(asksTypedYes(["after_run", FOLDER, "python", "Check", "C:\\Python312\\python.exe", "--json"]), true);
+  });
+
+  it("a clicked Allow Step or Run Now drops the agent markers VS Code inherited, as Allow Changes does; nothing else", () => {
+    const base = { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_TMPDIR: "D:\\t", PATH: "p" };
+    for (const args of [["after_run", FOLDER, "enable", "Upload", "--json"], ["after_run", FOLDER, "run", "Upload", "--json"],
+      ["after_run", FOLDER, "auto", "Upload", "on", "--json"], ["after_run", FOLDER, "python", "Upload", "C:\\py.exe", "--json"]]) {
+      assert.equal(afterRunClickAct(args), true, args[2]);
+      const env = childEnvFor(base, false, true, args);
+      assert.deepEqual([env.CLAUDECODE, env.CLAUDE_CODE_ENTRYPOINT, env.CLAUDE_CODE_TMPDIR], [undefined, undefined, "D:\\t"], args[2]);
+      assert.equal(env.SAROPA_TRANSLATE_CLICK, "confirmed", args[2]);
+    }
+    // Not clicked (an automatic run, a forged op): the markers stay, so the tool still refuses an agent.
+    assert.equal(childEnvFor(base, false, false, ["after_run", FOLDER, "run", "Upload", "--json"]).CLAUDECODE, "1");
+    // run-auto, even from inside a click (the steps before a translation run), keeps them: the opt-in is not a click.
+    assert.equal(afterRunClickAct(["after_run", FOLDER, "run-auto", "--when", "before", "--json"]), false);
+    assert.equal(childEnvFor(base, false, true, ["after_run", FOLDER, "run-auto", "--json"]).CLAUDECODE, "1");
+    assert.equal(childEnvFor(base, false, true, ["after_run", FOLDER, "auto", "Upload", "off", "--json"]).CLAUDECODE, "1");
   });
 });

@@ -7,7 +7,8 @@
  *   - nothing else ever carries the owner go-ahead (it is removed from every child environment);
  *   - a click on an inline confirm button counts as the typed "yes" (owner ruling O1): only the
  *     commands that ask for one get the click signal, and only on a run from that click;
- *   - a clicked approval change (`projects approve|revoke`) runs without the agent-session markers the
+ *   - a clicked approval change (`projects approve|revoke`), and a clicked after_run act (Allow Step, Run Now,
+ *     turning an automatic run on, Use This Python), runs without the agent-session markers the
  *     extension host inherited; no other command and no terminal ever has them removed, with one
  *     exception: every clicked run drops the one variable LEAKED_BY_ANOTHER_EXTENSION names.
  */
@@ -78,6 +79,27 @@ export function changesApproval(args: readonly string[]): boolean {
 }
 
 /**
+ * True for the `after_run` acts the owner's own click consents to: Allow Step (`enable`), turning on a step's
+ * automatic run (`auto STEP on`), Run Now (`run`) and Use This Python (`python STEP PATH`). args are
+ * ["after_run", folder, ACTION, STEP, ...], so the action is third. run-auto is never here: it runs from the opt-in
+ * after a translation run, without a click, so an agent session's markers stay on it and the Python guard refuses it.
+ */
+export function afterRunClickAct(args: readonly string[]): boolean {
+  const [command, , action] = args;
+  return command === "after_run" && (action === "enable" || action === "run" || action === "python" || (action === "auto" && args[4] === "on"));
+}
+
+/**
+ * True for a command whose clicked run drops every agent marker VS Code's process inherited: an approval change and
+ * the after_run click acts. The person clicked a trusted button on the screen, so the run is the owner's own act; the
+ * same rule as Allow Changes (fix: Allow Step and Run Now were refused as an agent session whenever VS Code was
+ * started from a terminal of an AI agent, with no way to run the step from the screen).
+ */
+export function ownerActOnClick(args: readonly string[]): boolean {
+  return changesApproval(args) || afterRunClickAct(args);
+}
+
+/**
  * True for the translate.py commands that need a typed "yes" (for `keys set --stdin`, a person): a
  * fixed list, so a click on any other button never hands out a confirmation. Previews never ask.
  */
@@ -97,10 +119,10 @@ export function asksTypedYes(args: readonly string[]): boolean {
     // environment variables, assistants on their own) is saved only with its confirm click. Save Changes
     // is not a confirm click, so it never carries the signal.
     || (command === "settings" && action === "set")
-    // UI plan 9.6: allowing a project's after-translation step, turning on its automatic run, and Run Now are the
-    // owner's own act (after-run.v1 "Consent"). args are ["after_run", folder, ACTION, ...], so the action is third.
-    // run-auto is never here: it runs from the opt-in after a translation run, without a click.
-    || (command === "after_run" && (args[2] === "enable" || args[2] === "run" || (args[2] === "auto" && args[4] === "on")));
+    // UI plan 9.6: allowing a project's after-translation step, turning on its automatic run, Run Now and choosing a
+    // script's Python are the owner's own act (after-run.v1 "Consent"). Fix: `python` was missing, so Use This Python
+    // never carried the click and the tool refused it as not confirmed.
+    || afterRunClickAct(args);
 }
 
 /**
@@ -133,8 +155,9 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
   }
   // Fix: the owner's own click on Allow Changes was refused as an agent session, because the
   // extension host inherited agent markers from the environment VS Code started in. For an approval
-  // change the owner clicked, and only for that, every marker the Python guard reads is removed.
-  if (clicked && changesApproval(args)) {
+  // change or an after_run click act the owner clicked, and only for those, every marker the Python
+  // guard reads is removed. Automatic runs (run-auto, clicked=false) keep them.
+  if (clicked && ownerActOnClick(args)) {
     for (const k of Object.keys(out)) {
       if (isAgentMarker(k)) {
         delete out[k];

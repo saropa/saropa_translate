@@ -148,6 +148,11 @@ export interface RunState {
   anchor?: string;
   /** The log path, shown as text only; Open Log goes through the run id, never this path. */
   log?: string;
+  /**
+   * The newest plain output lines of a run that shows its output live (RunRequest.liveOutput: an after-translation
+   * step); the run bar draws them while the run goes. Absent for every other run.
+   */
+  output?: string[];
   /** The tab's next action after the run, shown as its primary button. */
   next?: { label: string; op: string; args?: unknown };
 }

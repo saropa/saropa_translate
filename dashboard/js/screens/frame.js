@@ -98,6 +98,9 @@
     // Speed and expected end of a translation run (owner ruling: an ETA is wanted), muted like Elapsed.
     const runPace = el("span", { class: "run-elapsed run-pace", hidden: true });
     const runLog = el("span", { class: "run-log", hidden: true });
+    // The newest output lines of a run that shows its output live (run.output: an after-translation step), while it
+    // runs (UI plan 9.6: the output streams into the step's card). Focusable, so a keyboard can scroll it.
+    const runOutput = el("pre", { class: "run-output", tabindex: "0", "aria-label": t("kit.run.output"), hidden: true });
     // The run id whose Pause was clicked: "Pausing..." shows at once and stays until the run's own state
     // says so (a progress frame sent before the click arrived must not flip the button back).
     let pauseClicked = null;
@@ -164,6 +167,7 @@
     const runBox = el("div", { class: "run-bar", hidden: true }, [
       el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
       el("div", { class: "run-progress" }, [runBar.node, runElapsed, runPace]),
+      runOutput,
       runLog,
       el("div", { class: "run-actions" }, [runPause, runPauseLanguage, runKeepGoing, runStop, runFix, runOpenLog, runDismiss])
     ]);
@@ -712,6 +716,12 @@
       if (running) {
         runBar.update({ done: run.done, total: run.total, percent: run.percent });
       }
+      // A live-output run's newest lines, only while it runs (ended, the card's own result and Open Log say the rest).
+      const lines = running && Array.isArray(run.output) ? run.output : [];
+      runOutput.textContent = lines.join("\n");
+      runOutput.hidden = !lines.length;
+      // Keep the newest line in view, as a terminal does.
+      if (lines.length) { runOutput.scrollTop = runOutput.scrollHeight; }
       paintElapsed();
       // The log path is not printed: the Open Log button is the one way to the log (each fact once),
       // and the screen never needs the path itself.

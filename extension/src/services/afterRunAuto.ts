@@ -9,10 +9,17 @@
  *     commit, lets the steps run; a refused commit or a failed push stops them, the way a failed step stops the
  *     steps after it, and the Languages page says so with the way to Finish.
  *
- * Nothing runs for a project whose steps are all Off: the after_run check's list is read first, and run-auto itself
- * runs only the steps the owner turned on (the opt-in is the consent; after-run.v1 "Consent"). The run is an
- * ordinary run of the Setup section (its bar shows in the Languages page's "After translation finishes" card and
- * in What Is Running); its outcome is kept per project for that card.
+ * run-auto itself runs only the steps the owner turned on (the opt-in is the consent; after-run.v1 "Consent"), so the
+ * extension only decides whether to ask it. It skips asking only when the after_run check's list was read in this
+ * window and shows no step set to run after a run. Fix: the list from an earlier window (the check cache) or none at
+ * all (the Languages page not opened yet) used to count as "nothing on", so a step the owner had turned on was skipped
+ * after the first translation run of a window. Not read here: run-auto is asked, and decides. The run is an ordinary
+ * run of the Setup section (its bar, with the step's output while it runs, shows in the Languages page's "After
+ * translation finishes" card and in What Is Running); its outcome is kept per project for that card, unless nothing
+ * was set to run (then nothing changed worth a line).
+ *
+ * Scope (said on the step cards too): only translation runs started in this window (Translate, a Review redo) are
+ * followed. Idle runs of the background helper run without VS Code, so no step follows them.
  *
  * No vscode import: tested with fakes, never with a real step.
  */
@@ -29,6 +36,21 @@ const WRITING_TABS = new Set(["translate", "review"]);
 
 /** The card on Setup > Languages that shows this run's bar. */
 export const AFTER_RUN_ANCHOR = "afterRun";
+
+/**
+ * The step list as read in this window: the after_run check's data when its newest read went through here; null when
+ * there is no result, only an earlier window's cached one (CheckResult.cached), or the newest read failed (a last good
+ * list may be old). A caller treats null as "not known" and lets run-auto decide, never as "no step is on".
+ */
+export function listReadHere(result: CheckResult<AfterRunData> | null): AfterRunData | null {
+  return result && result.ok && result.data && !result.cached ? result.data : null;
+}
+
+/** True when a run-auto answer ran, refused and skipped nothing: no step was set to run at that moment. */
+export function ranNothing(out: RunOutcome): boolean {
+  const doc = out.json as AfterRunResult | null;
+  return out.ok && doc?.schema === "after-run-result.v1" && !doc.runs.length && !doc.refused.length && !doc.skipped.length;
+}
 
 /** The store key of one project's values (one key per folder, case-folded so Windows spellings agree). */
 export function afterRunKey(what: "waiting" | "last", folder: string): string {
@@ -94,11 +116,14 @@ export class AfterRunAuto {
 
   constructor(private readonly deps: AfterRunAutoDeps) {}
 
-  /** True when the project has at least one step set to run automatically (by the newest list read). */
-  private anyAuto(): boolean {
-    const result = this.deps.check<AfterRunData>("after_run");
-    const data = (result?.ok ? result.data : result?.lastGood?.data) ?? null;
-    return !!data && data.list.steps.some((s) => s.auto);
+  /**
+   * False only when the list read in this window shows no step set to run after a run (an after step or a check);
+   * true when one is on, or when the list is not known here (run-auto then decides). Fix: a step set to run before a
+   * run counted too, so a project with only a before step started an empty after-run and drew "0 steps ran".
+   */
+  private mayHaveAuto(): boolean {
+    const data = listReadHere(this.deps.check<AfterRunData>("after_run"));
+    return !data || data.list.steps.some((s) => s.auto && (s.when ?? "after") !== "before");
   }
 
   /** A run changed: a translation run that ended well leads to the steps, now or after the Git step. */
@@ -109,8 +134,8 @@ export class AfterRunAuto {
       return;
     }
     this.seen.add(run.id);
-    // No step is set to run by itself: nothing to start and nothing to show.
-    if (!this.anyAuto()) {
+    // No step is set to run by itself (as read in this window): nothing to start and nothing to show.
+    if (!this.mayHaveAuto()) {
       return;
     }
     if (readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
@@ -158,9 +183,14 @@ export class AfterRunAuto {
         args: ["after_run", folder, "run-auto", "--json"], log: "always", anchor: AFTER_RUN_ANCHOR,
         // No click: the owner's opt-in per step is the consent, and run-auto asks for none.
         click: false, auto: true,
+        // The steps' own output streams into the card's bar while they run (UI plan 9.6).
+        liveOutput: true,
         // A step runs the project's own command in its folder (Contacts regenerates and commits its files).
         writesProject: true, writesLocales: "all" });
-      this.deps.kept.set(afterRunKey("last", folder), lastOf(out, this.deps.now()));
+      // Nothing was set to run (asked because the list was not read in this window): the last outcome stays as it was.
+      if (!ranNothing(out)) {
+        this.deps.kept.set(afterRunKey("last", folder), lastOf(out, this.deps.now()));
+      }
       this.deps.log(`after_run: run-auto ended (${out.reason}, exit ${out.code})`);
     } finally {
       this.busy = false;

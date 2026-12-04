@@ -272,7 +272,12 @@ export class ProgressStream {
   /** The newest progress event, for a screen that opens while the run is under way. */
   latest: ProgressEvent | null = null;
 
-  constructor(private readonly onProgress: (event: ProgressEvent) => void) {
+  /**
+   * onOther (optional): called with each plain line as it arrives, so a run that shows its output live (an
+   * after-translation step's own output) can draw it while the run goes; without it the lines are only kept.
+   */
+  constructor(private readonly onProgress: (event: ProgressEvent) => void,
+              private readonly onOther?: (line: string) => void) {
     this.splitter = new LineSplitter((line) => this.line(line));
   }
 
@@ -326,7 +331,13 @@ export class ProgressStream {
     }
     // Blank lines carry nothing worth keeping.
     if (line.trim()) {
-      this.other.push(line.replace(/\r$/, ""));
+      const plain = line.replace(/\r$/, "");
+      this.other.push(plain);
+      try {
+        this.onOther?.(plain);
+      } catch {
+        // Like a progress line: a display problem must not stop the stream being read.
+      }
     }
   }
 }

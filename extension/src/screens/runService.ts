@@ -96,7 +96,16 @@ interface RunRequestBase {
    * Absent: the item shows as the tool sent it.
    */
   itemName?: (item: string) => string;
+  /**
+   * The run's plain output lines are shown in its bar while it goes (RunState.output, the newest LIVE_OUTPUT_LINES).
+   * For a command that streams another program's output on stderr (an after-translation step, UI plan 9.6: "its
+   * output streams into its card"); other runs leave it off, since their stderr lines are notes for the log.
+   */
+  liveOutput?: boolean;
 }
+
+/** Lines of a live-output run's newest output the bar shows (the whole output is in the log). */
+export const LIVE_OUTPUT_LINES = 12;
 
 /** A run that writes nothing into the project (a check, a preview, the tool's own data). */
 interface ReadsOnly {
@@ -1134,7 +1143,29 @@ export class RunService {
         lastSent = now;
         this.deps.onChange(section, { ...state });
       }
-    });
+    }, request.liveOutput ? (line) => {
+      // A live-output run: the newest lines go on the state, so the bar in the step's card shows the output while it
+      // runs. Same throttle as progress (a step printing fast must not flood the webview); the last lines before the
+      // end reach the screen with the ended state, and the whole output is in the log.
+      state.output = [...(state.output ?? []), line].slice(-LIVE_OUTPUT_LINES);
+      const now = this.deps.now().getTime();
+      if (now - lastSent >= PROGRESS_EVERY_MS) {
+        lastSent = now;
+        this.deps.onChange(section, { ...state });
+      } else if (!outputTimer) {
+        // A line inside the throttle is sent a moment later, so a step that prints once and then works quietly
+        // still shows that line (it would otherwise wait for the next line, or the end).
+        outputTimer = setTimeout(() => {
+          outputTimer = undefined;
+          if (state.phase === "running") {
+            lastSent = this.deps.now().getTime();
+            this.deps.onChange(section, { ...state });
+          }
+        }, PROGRESS_EVERY_MS);
+      }
+    } : undefined);
+    // The pending send of a throttled output line (live-output runs only); cleared when the run ends.
+    let outputTimer: NodeJS.Timeout | undefined;
     // The newest MAX_KEEP characters of each stream, joined once when the run ends (see TailBuffer).
     const outTail = new TailBuffer(MAX_KEEP);
     const errTail = new TailBuffer(MAX_KEEP);
@@ -1148,7 +1179,7 @@ export class RunService {
           return;
         }
         settled = true;
-        [timer, forced].forEach((x) => x && clearTimeout(x));
+        [timer, forced, outputTimer].forEach((x) => x && clearTimeout(x));
         progress.end();
         // The pause file has done its job (or was never made); a leftover would pause a later run.
         if (pauseFile) {
