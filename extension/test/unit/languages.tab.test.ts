@@ -462,6 +462,14 @@ describe("languages screen", () => {
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:approval" });
   });
 
+  // Regression: an open inline question (online services, a removal) drew its own blue action beside the
+  // headline's blue Translate, two primaries on one tab. The bar's action must be the only primary.
+  it("while an inline question is open, its action is the one primary and Translate steps down", () => {
+    const s = screen({ ...stateFor(), confirm: { id: "c1", text: "Remove German?", action: "Remove" }, confirmFor: "lang:de" });
+    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Remove"]);
+    assert.equal(s.buttons("Translate 48 Texts").length, 1);
+  });
+
   it("with no language yet, Add is the one primary and the list says what to do", () => {
     const s = screen(stateFor({ languages: [], missing: 0 }));
     assert.ok(s.root.textContent.includes("No language is chosen yet."));
