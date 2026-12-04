@@ -8,7 +8,7 @@ review the same day: adapted values kept from rules-only runs, same-value revali
 approved values, carried stamps, failed prunes, waiting causes with their own fixes). Built:
 tasks 1-11 (see the Implementation order table and "Activation gate" below); tasks 12-14 not built. Mode: CLOUD for tasks 1-13, LOCAL for task 14 (first real run, owner "run it" needed for the
 model pass). Requested by the owner in
-`bugs/BUG_regional variations.md` (+ `.png`): "we should do for Portuguese, Spanish, French etc. what
+`plans/history/2026.12/2026.12.03/regional_variations.md`: "we should do for Portuguese, Spanish, French etc. what
 we do for English: force a base language (e.g. US English) and then apply variations over the top".
 Precedent: WS24 (`plans/workstreams/ws24_english_variants.md`), which does this for English only.
 
