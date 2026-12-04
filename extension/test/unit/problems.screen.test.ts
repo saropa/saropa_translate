@@ -253,14 +253,40 @@ describe("Problems screen: the list", () => {
     assert.ok(!s.panel().textContent.includes("No safe fixes here"));
   });
 
-  it("has exactly one primary button, the fix with its count, which asks for the safe fixes", () => {
+  // Plan 4.7a R-P11, R-P14, R-P15: the primary names "by Rule", leaves the suggestion to check out, says what Fix
+  // does before the click, and the texts without a fix are one link away.
+  it("has exactly one primary button, Fix by Rule with its count, the line saying what Fix does, and the no-fix link", () => {
     const s = screen();
     s.show(model());
     const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
     assert.equal(primary.length, 1);
-    assert.equal(primary[0].textContent, "Fix 2 Wrong Translations");
+    assert.equal(primary[0].textContent, "Fix 1 Text by Rule");
+    assert.ok(s.panel().textContent.includes("Fix edits the text by fixed rules. It does not translate again."));
     primary[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f", "p-7690cf30b2fb2895"] } });
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f"] } });
+    // The link filters the list to the broken texts without a fix, each saying why.
+    const link = s.panel().findAll((el) => el.tagName === "button" && /^Show \d+ Without a Fix$/.test(el.textContent) && shown(el))[0];
+    assert.ok(link, "the no-fix link is shown");
+    link.click();
+    openGroups(s.panel());
+    const ids = rowIds(s.panel());
+    assert.ok(ids.length > 0 && ids.includes("p-07a8a3536d3d47fe") && !ids.includes("p-d68b22b2b420118f"));
+    assert.ok(row(s.panel(), "p-07a8a3536d3d47fe").textContent.includes("The place for the missing part is not certain."));
+  });
+
+  it("a suggestion to check says what to check and offers Accept, Edit and Reject, never Fix", () => {
+    const s = screen();
+    s.show(model());
+    openGroups(s.panel());
+    const r = row(s.panel(), "p-7690cf30b2fb2895");
+    assert.ok(r.textContent.includes("Check that each plural form has the right word for its numbers."));
+    assert.ok(!r.textContent.includes("Read before writing"));
+    assert.equal(buttons(r, "Fix").length, 0);
+    buttons(r, "Accept")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"] } });
+    buttons(r, "Reject")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "reject", args: { id: "p-7690cf30b2fb2895" } });
+    assert.equal(buttons(r, "Edit").length, 1);
   });
 
   it("chips filter by kind of problem, the search narrows, and an empty result offers Clear Filters", () => {
@@ -457,7 +483,7 @@ describe("Problems screen strings", () => {
     for (const sev of ["broken", "warning", "missing", "unused"]) {
       assert.ok(catalog[`problems.severity.${sev}`] && catalog[`problems.head.${sev}.other`], sev);
     }
-    for (const action of ["fix", "edit", "handEdit", "fine", "removeUnused", "retry"]) {
+    for (const action of ["fix", "accept", "edit", "reject", "handEdit", "fine", "removeUnused", "retry"]) {
       assert.ok(catalog[`problems.button.${action}`], action);
     }
   });

@@ -124,6 +124,13 @@
    "Fix" and the green underline of the changed part carry the meaning. */
 .pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }
 .pr-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* The instruction of a suggestion to check (plan 4.7a R-P14): plain text in the normal color, since it is the step
+   the reader takes next, not a status; Accept, Edit and Reject follow in the row's buttons. */
+.pr-check-line { margin: 2px 0 0; color: var(--screen-fg); }
+/* Why a broken row has no safe fix (R-P15): the reason reads in the normal color, the label stays muted. */
+.pr-why .pr-text { color: var(--screen-fg); }
+/* The line under the Fix by Rule button that says what Fix does before the click (R-P11). */
+.pr-explain { flex-basis: 100%; margin: 0; }
 
 /* An open edit field, with the live preview under it. */
 .pr-edit { display: grid; gap: 8px; padding: 8px 0 0; }
