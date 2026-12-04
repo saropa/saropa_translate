@@ -301,5 +301,59 @@ class RegistryFieldTests(_Folders):
         self.assertEqual(self.entry()["locales"], [])
 
 
+class OrderTests(_Folders):
+    """Owner ruling (central Setup > Projects page): ``projects move`` sets the priority order.
+
+    Why: background and idle jobs are queued in this order, so ``registry.load`` and ``projects list`` must
+    return it, a move must keep every other field, and an end of the list or an unknown name changes nothing.
+    """
+
+    def setUp(self):
+        """Register three folders: app, beta and gamma (by name before any move)."""
+        super().setUp()
+        for name in ("beta", "gamma"):
+            folder = self.project.parent / name
+            _write(folder / "lib/l10n/app_en.arb", {"@@locale": "en", "hello": "Hello"})
+            _write(folder / "lib/l10n/app_de.arb", {"@@locale": "de", "hello": "Hallo"})
+            self.assertEqual(self.cli("projects", "add", str(folder))[0], 0)
+        self.assertEqual(self.cli("projects", "add", str(self.project))[0], 0)
+
+    def names(self) -> list[str]:
+        """Names and ranks of ``projects list --json``, in list order."""
+        code, out, _ = self.cli("projects", "list", "--json")
+        self.assertEqual(code, 0)
+        rows = json.loads(out)["projects"]
+        # The rank is the list position, 1 first: the screen shows it without counting itself.
+        self.assertEqual([r["rank"] for r in rows], list(range(1, len(rows) + 1)))
+        return [r["name"] for r in rows]
+
+    def test_name_order_until_moved(self):
+        """No order yet: by name. Moving gamma up twice puts it first; the registry keeps the order."""
+        self.assertEqual(self.names(), ["app", "beta", "gamma"])
+        self.assertEqual(self.cli("projects", "move", "gamma", "up")[0], 0)
+        code, out, _ = self.cli("projects", "move", "gamma", "up")
+        self.assertEqual(code, 0)
+        self.assertIn("gamma, app, beta", out)
+        self.assertEqual([p.name for p in registry.load(self.root)], ["gamma", "app", "beta"])
+        # A move never touches the other fields.
+        self.assertEqual([p.active for p in registry.load(self.root)], [False, False, False])
+
+    def test_ends_and_unknown_names(self):
+        """Up from the top and down from the bottom change nothing; an unknown name is a usage error."""
+        self.assertEqual(self.cli("projects", "move", "app", "up")[0], 0)
+        self.assertEqual(self.cli("projects", "move", "gamma", "down")[0], 0)
+        self.assertEqual(self.names(), ["app", "beta", "gamma"])
+        self.assertEqual(self.cli("projects", "move", "nope", "up")[0], 2)
+
+    def test_stale_and_new_names(self):
+        """A listed name no longer registered is skipped; a project added later goes after the listed ones."""
+        self.cli("projects", "move", "gamma", "up")
+        target = self.root / "registry.yaml"
+        data = json.loads(target.read_text(encoding="utf-8"))
+        data["order"] = ["gone", "gamma", "beta"]
+        target.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(self.names(), ["gamma", "beta", "app"])
+
+
 if __name__ == "__main__":
     unittest.main()

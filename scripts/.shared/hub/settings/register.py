@@ -3,7 +3,7 @@
 Two writes, both atomic JSON (``project_config._io``):
 
 1. the per-machine registry (``registry.yaml``, JSON content until a YAML
-   reader is approved): an entry ``{"path", "active": true,
+   reader is approved): an entry ``{"path", "active": false,
    "migration_approved": false}``. Other entries and top-level fields are
    kept as they are. ``add`` never sets ``migration_approved``: the owner
    approves each project's migration (ruling D30) with ``projects approve``,
@@ -135,12 +135,51 @@ def _set_field(root: Path, name: str, field_name: str, value: object) -> registr
 
 
 def set_active(root: Path, name: str, active: bool) -> registry.RegisteredProject:
-    """Include or leave out project *name* in checks and background runs (settings UI plan row E1).
+    """Include or leave out project *name* in background and idle runs (row E1, edited on Setup > Projects).
 
     Only the tool's own registry is written; nothing in the project. Not an
     approval: it never lets the tool write into the project (ruling D30).
     """
     return _set_field(root, name, "active", bool(active))
+
+
+# Directions of ``move``, in one place (the CLI and the Projects page send them).
+MOVE_UP = "up"
+MOVE_DOWN = "down"
+MOVES = (MOVE_UP, MOVE_DOWN)
+
+
+def move(root: Path, name: str, direction: str) -> list[registry.RegisteredProject]:
+    """Move project *name* one place up or down in the owner's priority order; returns the new order.
+
+    Writes the full ``order`` list (every registered name), so the order is
+    explicit from the first move on. Moving the first project up, or the
+    last one down, leaves the order as it is. Only the tool's registry is
+    written, never the project. Raises LookupError when *name* is not
+    registered, ValueError for an unknown direction and
+    registry.RegistryError when the registry is damaged.
+    """
+    # Checked first so a typo never rewrites the registry.
+    if direction not in MOVES:
+        raise ValueError(direction)
+    projects = registry.load(root)
+    names = [p.name for p in projects]
+    if name not in names:
+        raise LookupError(name)
+    i = names.index(name)
+    j = i - 1 if direction == MOVE_UP else i + 1
+    # At either end there is nowhere to go; the current order is the answer.
+    if 0 <= j < len(names):
+        names[i], names[j] = names[j], names[i]
+    target = paths.registry_file(root)
+    assert target is not None  # load() found entries, so the file exists
+    try:
+        data = read_object(target, label=target.name) or {}
+    except JsonFileError as exc:
+        raise registry.RegistryError(str(exc)) from exc
+    data[registry.ORDER_KEY] = names
+    write_json_atomic(target, data)
+    return registry.load(root)
 
 
 def set_locales(root: Path, name: str, locales: list[str]) -> registry.RegisteredProject:

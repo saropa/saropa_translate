@@ -402,7 +402,16 @@ class HubBackend:
         (``schema.check_owner``). The answer lists every project's outcome so the screen can name the fix.
         """
         # A copy of the entries: the poll thread may move a job while this request reads them.
-        decided = idle_jobs.plan(self._projects(), self._idle_rows, idle_jobs.open_projects(list(self.queue.entries.values())),
+        entries = list(self.queue.entries.values())
+        projects = self._projects()
+        # Waiting idle jobs follow the owner's current project order (it may have changed since they were queued).
+        for job_id, priority in idle_jobs.reprioritize(entries, projects):
+            try:
+                self.queue.set_priority(job_id, priority)
+            except q.QueueError:
+                # The job ended since the snapshot was read: nothing left to place.
+                continue
+        decided = idle_jobs.plan(projects, self._idle_rows, idle_jobs.open_projects(entries),
                                  self._owner(), self.clock.now())
         queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
                    "job_id": self.queue.add(job).job_id} for job in decided.jobs]

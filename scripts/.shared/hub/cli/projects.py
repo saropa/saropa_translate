@@ -18,8 +18,12 @@ confirm-click signal (owner ruling O1). ``revoke NAME`` sets the approval back t
 
 ``set-active NAME on|off`` and ``set-locales NAME [TAG ...]`` (settings UI
 plan step 8, rows E1 and E3) change the tool's own registry only: whether
-the project takes part in checks and background runs, and which languages
+the project takes part in background and idle runs, and which languages
 those runs cover (no tag: every language). Neither is an approval.
+
+``move NAME up|down`` changes the owner's priority order of projects (the
+central Setup > Projects page): background and idle jobs are queued in that
+order. Only the registry is written.
 """
 from __future__ import annotations
 
@@ -63,6 +67,10 @@ def configure(parser) -> None:
     limit = actions.add_parser("set-locales", help=t("projects.set_locales.help"))
     limit.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
     limit.add_argument("locales", nargs="*", metavar="TAG", help=t("projects.opt.locales"))
+    # Owner ruling (central Projects page): one sort order of projects, the priority of unattended runs.
+    move = actions.add_parser("move", help=t("projects.move.help"))
+    move.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+    move.add_argument("direction", choices=register.MOVES, help=t("projects.opt.direction"))
 
 
 def _confirmed(args, name: str) -> bool:
@@ -137,6 +145,17 @@ def _set_locales(root, args) -> int:
     return _common.OK
 
 
+def _move(root, args) -> int:
+    """``move NAME up|down``: one place up or down in the priority order; prints the new order."""
+    entry = registry.find(registry.load(root), args.name)
+    if entry is None:
+        _common.err(t("projects.approve.unknown", name=args.name))
+        return _common.USAGE
+    order = register.move(root, entry.name, args.direction)
+    print(t("projects.move.done", names=", ".join(p.name for p in order)))
+    return _common.OK
+
+
 def _list(root, as_json: bool = False) -> int:
     """One line per registered project, or the ``projects-list.v1`` document."""
     projects = registry.load(root)
@@ -146,8 +165,10 @@ def _list(root, as_json: bool = False) -> int:
         # read-only sentence instead of an Allow Changes button that the approve command would always refuse.
         protected = _target_paths().is_protected
         _common.print_json({"schema": "projects-list.v1", "projects": [
+            # "rank": 1 is the owner's first priority; the list is already in that order (registry.load).
             {"name": p.name, "path": str(p.path), "active": p.active, "migration_approved": p.migration_approved,
-             "protected": protected(p.path), "locales": list(p.locales)} for p in projects]})
+             "protected": protected(p.path), "locales": list(p.locales), "rank": i}
+            for i, p in enumerate(projects, start=1)]})
         return _common.OK
     if not projects:
         print(t("projects.list.empty"))
@@ -187,6 +208,9 @@ def run(args) -> int:
             return _set_active(root, args)
         if args.action == "set-locales":
             return _set_locales(root, args)
+        # The owner's priority order (Setup > Projects); also only the registry.
+        if args.action == "move":
+            return _move(root, args)
         if args.name and len(args.folders) > 1:
             _common.err(t("projects.add.name_one"))
             return _common.USAGE
