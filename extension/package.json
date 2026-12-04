@@ -81,6 +81,17 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.showRunning",
+        "title": "%command.showRunning%",
+        "category": "%command.category%",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "saropaTranslate.turnAlertsOn",
+        "title": "%command.turnAlertsOn%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.runJobNow",
         "title": "%command.runJobNow%",
         "category": "%command.category%"
@@ -530,6 +541,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "saropaTranslate.showRunning",
+          "when": "view == saropaTranslate.setup || view == saropaTranslate.run || view == saropaTranslate.audit",
+          "group": "navigation@0"
+        },
         {
           "command": "saropaTranslate.setupOptions",
           "when": "view == saropaTranslate.setup",

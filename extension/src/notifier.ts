@@ -4,8 +4,10 @@
  *
  * Every notification goes through one NoticeGate: at most one is open at a time. The extension's own
  * checks and runs give only two: new broken text found while no Saropa screen is visible, and a run
- * ending while its screen is hidden. Routine results never notify. Both offer Open and "Do not show
- * again".
+ * ending while its screen is hidden. Routine results never notify. The new-broken notice offers Show
+ * These Texts only: a one-click "Do not show again" silenced every such alert in every project for good
+ * (owner report 2026-12-04), so it was removed; closing the notice dismisses this one only. A run that
+ * ended keeps "Do not show again" only when it succeeded: a failed run is always told.
  *
  * The daemon's job events keep the plan 8.2 limits, all VS Code settings (plan 8.3):
  *   - batched: at most one toast per saropaTranslate.toast.batchMinutes (default 10); the first
@@ -76,21 +78,34 @@ export class NoticeGate {
 
 // ---- new broken text ----------------------------------------------------------------
 
+/** One language's broken count, with its count per reason when the tool sends reasons. */
+export interface BrokenCount {
+  name: string;
+  broken: number;
+  /** Broken texts per problem kind; absent from an older tool, and then no reasons are named. */
+  reasons?: Record<string, number>;
+}
+
 /** Broken texts per language of one project check; null when the check read no translations. */
-export function brokenByLanguage(check: ProjectCheck | null | undefined): Record<string, { name: string; broken: number }> | null {
+export function brokenByLanguage(check: ProjectCheck | null | undefined): Record<string, BrokenCount> | null {
   // A failed or empty check has no counts to compare, so the earlier ones are kept.
   if (!check || check.state !== "ok" || !Array.isArray(check.languages)) {
     return null;
   }
-  return Object.fromEntries(check.languages.map((l) => [l.locale, { name: l.name, broken: l.broken }]));
+  return Object.fromEntries(check.languages.map((l) => {
+    // Only the broken reasons: the notice speaks of texts translated wrongly, not of warnings.
+    const reasons = Array.isArray(l.reasons)
+      ? Object.fromEntries(l.reasons.filter((r) => r.severity === "broken").map((r) => [r.kind, r.count])) : undefined;
+    return [l.locale, { name: l.name, broken: l.broken, ...(reasons ? { reasons } : {}) }];
+  }));
 }
 
 /**
  * The text for broken texts that were not there before, or null. The first check of a project says
  * nothing: its results are on the screen the user just opened, and nothing is "new" yet.
  */
-export function newBrokenText(before: Record<string, { name: string; broken: number }> | null,
-                              after: Record<string, { name: string; broken: number }> | null, t: Translate): string | null {
+export function newBrokenText(before: Record<string, BrokenCount> | null,
+                              after: Record<string, BrokenCount> | null, t: Translate): string | null {
   if (!before || !after) {
     return null;
   }
@@ -106,6 +121,114 @@ export function newBrokenText(before: Record<string, { name: string; broken: num
   }
   return count === 1 ? t("1 more text translated wrongly in {language}.", { language: grown[0].name })
     : t("{count} more texts translated wrongly in {language}.", { count, language: grown[0].name });
+}
+
+/** A run or helper job that ended, so a later notice can tell whether one ran between two checks. */
+export interface EndedWork {
+  label: string;
+  /** ISO time it ended. */
+  endedAt: string;
+}
+
+/** Everything the new-broken notice says, gathered by extension.ts. */
+export interface NoticeInput {
+  project: string;
+  before: Record<string, BrokenCount> | null;
+  after: Record<string, BrokenCount> | null;
+  /** ISO times of the earlier check and of this one. */
+  beforeAt: string | null;
+  afterAt: string;
+  /** Runs and helper jobs that ended in this window (newest last). */
+  ended: readonly EndedWork[];
+  /**
+   * Files this check read again (`incremental.reread`) and reused unchanged (`incremental.reused`), compared
+   * with the tool's last check of the project; null when unknown.
+   */
+  reread: number | null;
+  reused: number | null;
+}
+
+/** The notice: its sentence and where Show These Texts lands on Problems. */
+export interface BrokenNotice {
+  text: string;
+  focus: { severity: "broken"; locale?: string; kind?: string };
+}
+
+/** Milliseconds of an ISO time, or NaN. */
+function ms(iso: string | null | undefined): number {
+  return iso ? Date.parse(iso) : NaN;
+}
+
+/**
+ * The new-broken notification in full (owner report 2026-12-04). The old sentence ("13 more texts translated
+ * wrongly in 4 languages.") read like a translation at work while none ran. Now it says it was found by a
+ * check, since which check, what ran in between (or that nothing did, and whether the files changed), and
+ * the reasons with counts. Null when nothing grew.
+ */
+export function newBrokenNotice(input: NoticeInput, t: Translate, time: (iso: string) => string,
+                                kindWords: (kind: string) => string): BrokenNotice | null {
+  const what = newBrokenText(input.before, input.after, t);
+  if (!what || !input.before || !input.after) {
+    return null;
+  }
+  const before = input.before;
+  const grown = Object.entries(input.after).filter(([locale, now]) => now.broken > (before[locale]?.broken ?? 0));
+  // The reasons that grew, summed over the languages that grew, biggest first.
+  const kinds: Record<string, number> = {};
+  for (const [locale, now] of grown) {
+    for (const [kind, count] of Object.entries(now.reasons || {})) {
+      const more = count - (before[locale]?.reasons?.[kind] ?? 0);
+      if (more > 0) {
+        kinds[kind] = (kinds[kind] || 0) + more;
+      }
+    }
+  }
+  const top = Object.entries(kinds).sort((a, b) => b[1] - a[1]);
+  const head = input.beforeAt
+    ? t("Found by a check of {project} at {now}, compared with the check at {before}: {what}",
+      { project: input.project, now: time(input.afterAt), before: time(input.beforeAt), what })
+    : t("Found by a check of {project} at {now}: {what}", { project: input.project, now: time(input.afterAt), what });
+  const parts = [head, causeLine(input, t, time)];
+  // At most three reasons, so the notification stays one short paragraph; Problems has them all.
+  if (top.length) {
+    parts.push(t("Reasons: {list}.", { list: top.slice(0, 3).map(([kind, n]) => `${kindWords(kind)} (${n})`).join(", ") }));
+  }
+  const focus: BrokenNotice["focus"] = { severity: "broken" };
+  // One language or one reason narrows Problems to exactly those texts; several keep the wider list.
+  if (grown.length === 1) {
+    focus.locale = grown[0][0];
+  }
+  if (top.length === 1) {
+    focus.kind = top[0][0];
+  }
+  return { text: parts.join(" "), focus };
+}
+
+/** What happened between the two checks, said as known facts only. */
+function causeLine(input: NoticeInput, t: Translate, time: (iso: string) => string): string {
+  const from = ms(input.beforeAt);
+  const to = ms(input.afterAt);
+  const between = input.ended.filter((w) => {
+    const at = ms(w.endedAt);
+    return !Number.isNaN(at) && (Number.isNaN(from) || at > from) && (Number.isNaN(to) || at <= to);
+  });
+  // A run of this tool that ended in between is the first thing to look at: it is named, with its time.
+  if (between.length) {
+    const last = between[between.length - 1];
+    return t("In between, this ran in this window: {work}, ended {time}.", { work: last.label, time: time(last.endedAt) });
+  }
+  const { reread, reused } = input;
+  // Some files read again and others reused: exactly those files changed since the tool's last check.
+  if (reread !== null && reread > 0 && reused !== null && reused > 0) {
+    return t("No translation by this window or the background helper ran in between; {count} language files were changed by something else, such as a commit, a merge or another tool.",
+      { count: reread });
+  }
+  // Every file read again: the tool does that after its own update, a rule change or a cleared cache, so
+  // a change in the counts does not prove the files changed.
+  if (reread !== null && reread > 0 && reused === 0) {
+    return t("No translation by this window or the background helper ran in between. The check read every file again, as it does after a tool update, a rule change or a cleared cache, so the files themselves may be unchanged.");
+  }
+  return t("No translation by this window or the background helper ran in between.");
 }
 
 // ---- a run ended ---------------------------------------------------------------------
@@ -268,6 +391,16 @@ export class ToastLimiter {
   /** Show nothing until now + ms (the Snooze 24 h button); kept events wait for the end of the snooze. */
   snooze(ms: number): void {
     this.snoozedUntil = this.now() + ms;
+  }
+
+  /** The end of the snooze in milliseconds, or null when not snoozed: the status menu offers to end it. */
+  get snoozedTill(): number | null {
+    return this.now() < this.snoozedUntil ? this.snoozedUntil : null;
+  }
+
+  /** End a snooze now (Turn Alerts Back On); kept events may show at the next poll. */
+  unsnooze(): void {
+    this.snoozedUntil = -Infinity;
   }
 
   /** Events waiting for a summary (tests and the status menu read it). */

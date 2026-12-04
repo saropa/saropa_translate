@@ -150,8 +150,8 @@ function cut(text: string, max: number): string {
   return chars.length > max ? chars.slice(0, max).join("") + "…" : text;
 }
 
-/** The plain words of each problem kind (style guide 3.3). */
-function kindWords(kind: string, t: Translate): string {
+/** The plain words of each problem kind (style guide 3.3); also the reasons named in the new-broken notice. */
+export function kindWords(kind: string, t: Translate): string {
   const words: Record<string, string> = {
     placeholder_changed: t("Placeholder changed"),
     plural_broken: t("Plural form broken"),

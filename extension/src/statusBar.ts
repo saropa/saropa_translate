@@ -408,8 +408,11 @@ export interface BarItem {
   level: StatusLevel;
   /** The status menu's heading when this item's first tooltip line would not do (helper items). */
   heading?: string;
-  /** What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, or the tool folder picker. */
-  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure";
+  /**
+   * What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, the tool folder
+   * picker, the failed check, or What Is Running (while a check is at work).
+   */
+  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure" | "running";
 }
 
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
@@ -469,7 +472,9 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   }
   // With nothing paused the order is as before: a running check shows over the last check's counts.
   if (input.checking && !input.paused) {
-    return withWait(withActivity(item("checking", t("Saropa: checking"), t("Click to open Overview."))));
+    // Fix (owner report 2026-12-04): a check at work gave no way to see what ran, for which project, or
+    // whether a model was involved. The click opens What Is Running, which lists all of it.
+    return withWait(withActivity(item("checking", t("Saropa: checking"), t("Click to see what is running."), "running")));
   }
   // Setup needed, a failed check and problem counts: worked out once, so the paused run can rank below them.
   const project = input.folder ? projectItem(input, t, item) : null;
