@@ -107,7 +107,6 @@
     "refused": [],
     "note": null
   },
-  "pending": null,
   "confirm": null,
   "gate": {
     "state": "blocked",
