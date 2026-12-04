@@ -271,15 +271,30 @@ export interface ProblemsState {
   /** Rows with a write under way (spinner) and rows whose write was refused (red, with the reason). */
   busy: string[];
   errors: Record<string, string>;
-  /** The last action's result line, with Undo when it can be undone. */
+  /** The last action's result line (an action that can be undone has its line in `undos` instead). */
   /** `approve`: the notice says changes are not allowed yet and carries the Allow Changes button. */
   /** `approveToken`: the button's one-click token (TabContext.oneClick); its click allows at once. */
   /** `neutral`: a plain fact with nothing to fix (no warning icon, no attention); `warn` always names its fix in the text or the button. */
-  notice: { tone: "ok" | "warn" | "bad" | "neutral"; text: string; undo: boolean; approve?: boolean; approveToken?: string;
+  notice: { tone: "ok" | "warn" | "bad" | "neutral"; text: string; approve?: boolean; approveToken?: string;
     /** The card whose action made this line: the screen draws the line there, not at the top. */
     anchor?: string;
     /** The log of a failed approval change, for the notice's Open Log. */
     logRef?: string } | null;
+  /** Every reversible action that can still be taken back, newest first: its result line with its own Undo. */
+  undos: {
+    /** Sent back by the line's Undo and close buttons. */
+    id: string;
+    tone: "ok" | "warn" | "bad" | "neutral";
+    text: string;
+    /** The text (or languages) the action was done to; "" when `text` names it. */
+    subject: string;
+    /** The card whose action made the line. */
+    anchor: string;
+    /** Its Undo is running. */
+    busy?: true;
+    /** The log of a failed Undo. */
+    logRef?: string;
+  }[];
   /** Saved bad translations of the old tool, or null when unknown. */
   bad: { found: number; checked: number } | null;
   /** A row to select and a filter to apply, from another screen or the hover in code. */

@@ -115,8 +115,10 @@ describe("every tab anchors its controls to their own card", () => {
   });
 
   it("Problems: Undo and Allow Changes stay where the notice they belong to is drawn", () => {
-    const memory = { notice: { tone: "ok", text: "Done", undo: true, anchor: "row:a" } };
-    assert.equal(at(problems, "undo", null, memory), "row:a");
+    const memory = { notice: { tone: "ok", text: "Done", anchor: "row:a" }, undos: [{ id: "undo-1", anchor: "row:a" }], gone: [] };
+    assert.equal(at(problems, "undo", { id: "undo-1" }, memory), "row:a");
+    // A row that left the list has no card: its Undo runs in the action bar, where its line is.
+    assert.equal(at(problems, "undo", { id: "undo-1" }, { ...memory, gone: ["a"] }), "actions");
     assert.equal(at(problems, "oneClick", "approval", memory), "row:a");
     // No notice yet: the action bar.
     assert.equal(at(problems, "undo"), "actions");
