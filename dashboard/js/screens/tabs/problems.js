@@ -61,6 +61,12 @@
   const EXPORT_WORDS = { shown: "problems.export.scope_shown", all: "problems.export.scope_all", ai: "problems.export.origin_ai",
     person: "problems.export.origin_person" };
   const WALK_NOTES = { check: "problems.walk.note_check", hand: "problems.walk.note_hand", warning: "problems.walk.note_warning" };
+  // Kind of a text Saropa Lints found written in code (problemsModel.ts NOT_IN_CATALOG): it has no translation by
+  // nature, so its card never says "Not translated yet", and its one action opens the place in code.
+  const IN_CODE = "not_in_catalog";
+  // The compact line's own action for a suggestion to check (R-P14): it opens the row's card, where the before and
+  // after are shown beside Accept. It is no row action of the extension, so it never reaches rowAction.
+  const READ = "read";
 
   /** A plural string of this tab ("problems.x" + one/other). */
   function tp(base, count, params) {
@@ -303,11 +309,27 @@
         paged: true,
         onSelect: function (ids) {
           selection = ids;
+          openTickedSuggestions(ids);
           drawActions();
         } });
       // Before the Missing view and the saved-translations card, also when the list is rebuilt for
       // another grouping: the broken and warning texts come first, as the worst.
       parts.body.insertBefore(parts.list.node, parts.missing);
+    }
+
+    /**
+     * Open the card of every ticked suggestion to check (R-P14). Fix: Show as List and Select All ticked closed compact
+     * rows, whose line shows only the kind, and "Accept {n} Ticked" then wrote suggestions nobody saw. A ticked
+     * suggestion now shows its card (current text, suggestion, the line saying what to check); a row on a later page
+     * opens as soon as that page is drawn, so the bulk Accept never writes a suggestion drawn closed.
+     */
+    function openTickedSuggestions(ids) {
+      if (!parts.list || !state) { return; }
+      ids.forEach(function (id) {
+        const row = currentRow(id);
+        // Only suggestions need reading before Accept; other ticked rows stay as compact as the reader left them.
+        if (row && needsCheck(row)) { parts.list.openRow(id); }
+      });
     }
 
     // ------------------------------------------------------------ user choices
@@ -330,7 +352,11 @@
       draw();
     }
 
-    /** "Clear Filters": everything shows again. */
+    /**
+     * "Clear Filters": everything shows again. Fix: when only the known filter hid the rows, the button reset filters
+     * that were not on and the list stayed empty (a dead button). With nothing else left to show, the known problems
+     * are shown too, as the chip's own x would.
+     */
     function clearFilters() {
       view.severity = null;
       view.locale = null;
@@ -339,6 +365,11 @@
       view.step = null;
       view.search = "";
       parts.search.value = "";
+      // Still nothing to list after clearing, but known problems are hidden: those are what the reader asked for.
+      if (!shownRows().length && state && state.known && !view.showKnown) {
+        view.showKnown = true;
+        remember();
+      }
       draw();
     }
 
@@ -441,8 +472,10 @@
       drawLines();
       loadEverything();
       loadLanguage();
-      // Nothing to list: the green headline says so; the chips, search and list step aside.
-      const clean = status === "success";
+      // Nothing to list: the green headline says so; the chips, search and list step aside. Fix (item 9): a failed
+      // check with no earlier list drew zero chips and "No problems match. Clear Filters" under the failure, as if
+      // the filters hid something; with no rows to show, the list's parts step aside too.
+      const clean = status === "success" || (status === "failed" && !state.stale);
       parts.toolbar.hidden = clean;
       parts.tools.hidden = clean;
       parts.filters.node.hidden = clean || parts.filters.node.hidden;
@@ -478,8 +511,11 @@
       parts.body.hidden = false;
       if (status === "failed") {
         const e = state.error || {};
+        // Fix (item 9): the failure card had no way to try again in it (style guide 4, Failed: "Try Again"); it now
+        // runs the check again, the same request as the header's Refresh, shown at once by the header's spinner.
         parts.state.appendChild(kit.failure(Object.assign(kit.causeProps(e, ctx, { line: e.line, fix: e.fix }),
-          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })));
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null,
+            retry: { label: t("problems.line.try_again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
       }
       // Under a failure the rows are the last good check: said above them, so they are not taken as new.
       parts.stale.hidden = !(status === "failed" && state.stale);
@@ -491,9 +527,37 @@
 
     // ------------------------------------------------------------ the top block (plan 4.7b, 5.7)
 
-    /** The reason repair writes are off, or null: this window is older than the installed version (item 28). */
+    /**
+     * The reason repair writes are off, or null: this window is older than the installed version (item 28), or the
+     * last check failed. Fix: under a failed check the rows are the last good list, and a blue Fix wrote repairs from
+     * those stale rows; Fix and Accept now stay off, with this reason as their tip, until a check finishes.
+     */
     function writeOff() {
-      return state.outdated && state.outdated.text ? state.outdated.text : null;
+      if (isOutdated()) { return state.outdated.text; }
+      if (state.status === "failed") { return t("problems.failed.writes_off"); }
+      return null;
+    }
+
+    /** True when this window is older than the installed version (item 28): Reload Window is then the one blue button. */
+    function isOutdated() {
+      return Boolean(state.outdated && state.outdated.text);
+    }
+
+    /**
+     * True when a block's or headline's own button may be the tab's blue primary. Not in an out-of-date window (Reload
+     * Window leads) and not while a confirmation bar is open: the bar's own button is then the one primary, so two
+     * blue buttons never compete (item 8).
+     */
+    function mayLead() {
+      return !writeOff() && !state.confirm;
+    }
+
+    /**
+     * True when an open confirmation asks exactly what a button would do (the same label): the bar owns that act, so
+     * the button is left out rather than shown twice (Remove Unused drew its label in both places).
+     */
+    function confirmOwns(label) {
+      return Boolean(state.confirm && state.confirm.action === label);
     }
 
     /**
@@ -577,7 +641,8 @@
         // While rows are being written the button is off: the run bar says why and offers Stop.
         const opts = { icon: "wrench", disabled: Boolean(off) || Boolean((state.busy || []).length), title: off || t("problems.button.fix_tip") };
         const label = lead ? tp("problems.primary.fix_rule", n) : t("problems.step.start");
-        return lead && !off ? kit.primary(label, run, opts) : kit.button(Object.assign({ label: label, onClick: run }, opts));
+        // An open confirmation owns the primary (item 8): the step button turns gray meanwhile.
+        return lead && mayLead() ? kit.primary(label, run, opts) : kit.button(Object.assign({ label: label, onClick: run }, opts));
       }
       const open = function () {
         walk = { level: path.level, step: step.id, index: 0 };
@@ -588,7 +653,8 @@
       const opts = { icon: lead ? "eye" : null, busyOnClick: false,
         // Many Start buttons: each names its step to a screen reader.
         ariaLabel: lead ? null : t("problems.step.start_aria", { step: stepName(path.level, step.id) }) };
-      return lead && !off ? kit.primary(label, open, opts) : kit.button(Object.assign({ label: label, onClick: open }, opts));
+      // Gray in an out-of-date window or while a confirmation bar holds the primary (item 8).
+      return lead && mayLead() ? kit.primary(label, open, opts) : kit.button(Object.assign({ label: label, onClick: open }, opts));
     }
 
     /** One line of the step list: number, name, count, and Now, Done or its gray Start. */
@@ -623,7 +689,8 @@
 
     /**
      * Show a step as a ticked list (plan 4.7b "Show as List"): the list keeps only that step's rows, all ticked, so
-     * the bulk bar names the number ("Accept 57 Ticked"). This is the route for many texts at once.
+     * the bulk bar names the number ("Accept 57 Ticked"). This is the route for many texts at once. The ticking opens
+     * the card of every suggestion (openTickedSuggestions), so each before and after is on screen before Accept.
      */
     function showAsList(path, step) {
       const ids = {};
@@ -650,8 +717,10 @@
       walk.index = Math.max(0, Math.min(walk.index, texts.length - 1));
       const rows = texts[walk.index];
       walkIds = rows.map(function (r) { return r.id; });
-      // In an out-of-date window Reload Window is the only blue button, so no row button leads.
-      const lead = writeOff() ? null : walk.step === "check" ? "accept" : walk.step === "hand" ? "edit" : "fine";
+      // In an out-of-date window Reload Window is the only blue button, and an open confirmation bar owns the primary,
+      // so no row button leads then.
+      const lead = !mayLead() ? null : walk.step === "check" ? "accept" : walk.step === "hand" ? "edit" : "fine";
+      const main = leadRow(walk.step, rows);
       const move = function (by) {
         return function () {
           walk.index += by;
@@ -666,9 +735,28 @@
       return el("div", { class: "pr-walk" }, [
         el("p", { class: "pr-walk-title", text: t("problems.walk.position", { step: stepName(path.level, walk.step),
           index: kit.number(walk.index + 1), count: kit.number(texts.length) }) }),
-        rowContent(leadRow(walk.step, rows), { lead: lead }),
+        // Fix: every row of the text left the list (walkIds) but only the lead row was drawn here, so the text's other
+        // problems vanished from the screen. Each row is drawn; only the lead row's step action is blue.
+        el("div", { class: "pr-walk-rows" }, rows.map(function (r) { return rowContent(r, { lead: r === main ? lead : null }); })),
         nav,
-        el("p", { class: "kit-muted pr-walk-note", text: t(WALK_NOTES[path.level === "broken" ? walk.step : "warning"]) })]);
+        el("p", { class: "kit-muted pr-walk-note", text: walkNote(path, main) })]);
+    }
+
+    /**
+     * The walk-through's note under its buttons, chosen from the buttons the shown row really has. Fix: the hand and
+     * warning notes named It's Fine, which held rows and rows of some checks do not offer, so the note pointed at a
+     * button that was not there.
+     */
+    function walkNote(path, row) {
+      if (path.level === "broken" && walk.step === "check") { return t(WALK_NOTES.check); }
+      const fine = rowOffers(row, "fine");
+      const edit = rowOffers(row, "edit");
+      // Both buttons: the step's own note (Edit first on step 3, It's Fine first on a warning).
+      if (fine && edit) { return t(WALK_NOTES[path.level === "broken" ? walk.step : "warning"]); }
+      if (edit) { return t("problems.walk.note_edit"); }
+      if (fine) { return t("problems.walk.note_fine"); }
+      // Neither (a text written in code): its one action opens the place.
+      return t("problems.walk.note_open");
     }
 
     /**
@@ -701,7 +789,8 @@
         el("h2", { class: "pr-block-title" }, [el("span", { text: title }), meta]),
         // In the walk-through the step's own row button leads; the step button gives way to it.
         current && !walking ? stepButton(path, current, true) : null])];
-      if (writeOff()) { children.push(outdatedLine(false)); }
+      // Only the out-of-date window has its sentence here (the failed check never draws this block).
+      if (isOutdated()) { children.push(outdatedLine(false)); }
       if (!compact) {
         if (walking) {
           children.push(walking);
@@ -732,7 +821,8 @@
       const unused = (state.rows || []).filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
       let title = null;
       let button = null;
-      const off = Boolean(writeOff());
+      // Gray in an out-of-date window, and while a confirmation bar holds the tab's primary (item 8).
+      const off = !mayLead();
       if (totals.missing) {
         title = tp("problems.totals.missing", totals.missing, { count: kit.number(totals.missing) });
         const go = function () { ctx.command("saropaTranslate.openScreen", "translate"); };
@@ -743,7 +833,8 @@
         title = tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) });
         const remove = function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); };
         const label = tp("problems.primary.remove_unused", unused.length);
-        button = off ? kit.button({ label: label, icon: "trash", onClick: remove }) : kit.primary(label, remove, { icon: "trash" });
+        // The open question asks this very removal: its bar owns the button, so the label is not drawn twice.
+        button = confirmOwns(label) ? null : off ? kit.button({ label: label, icon: "trash", onClick: remove }) : kit.primary(label, remove, { icon: "trash" });
         blockKind = "unused";
       } else {
         return null;
@@ -751,7 +842,8 @@
       blockPrimary = true;
       const children = [el("div", { class: "pr-block-head" }, [kit.icon("warning", { tone: "warn" }),
         el("h2", { class: "pr-block-title" }, [el("span", { text: title })]), button])];
-      if (off) { children.push(outdatedLine(false)); }
+      // Only the out-of-date window has its sentence here (a failed check never draws this block).
+      if (isOutdated()) { children.push(outdatedLine(false)); }
       children.push(parts.actionsSlot);
       return kit.statusFrame(el("section", { class: "pr-block", "aria-label": title }, children), "attention");
     }
@@ -808,12 +900,67 @@
         }
         return;
       }
+      // Fix (item 4): with only held, code-only or maybe-used rows left every total is 0, and the fallback below said
+      // a yellow "Some texts are unused" with "No safe fixes here" under it. Those rows get their own headline.
+      if (!totals.broken && !totals.warnings && !totals.missing && !totals.unused && outsideHeadline(totals)) { return; }
       const worst = totals.broken ? ["broken", totals.broken] : totals.warnings ? ["warning", totals.warnings]
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
       parts.head.appendChild(kit.headline({
         // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
         tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt
       }));
+    }
+
+    /**
+     * The headline when only rows outside the chips' totals are left (item 4), branched on their kind, worst first:
+     * held texts (yellow, named, with Edit on the first one), texts written in code (yellow, named, with Open in Code
+     * on the first one), else uncertain unused texts (neutral: nothing on this tab can clear them). Each button is
+     * the tab's one primary, so the action bar adds none. Returns false when no such row is left.
+     */
+    function outsideHeadline() {
+      const rows = (state.rows || []).filter(function (r) { return view.showKnown || !r.known; });
+      const held = rows.filter(function (r) { return r.kind === HELD; });
+      const code = rows.filter(function (r) { return r.kind === IN_CODE; });
+      const maybe = rows.filter(function (r) { return r.kind === MAYBE_USED; });
+      if (held.length) {
+        const n = textCount(held);
+        const first = held[0];
+        const label = tp("problems.step.hand_first", n, { count: kit.number(n) });
+        // Edit opens the first held text's field in its card; its group starts closed, so the row is revealed too.
+        const edit = function () {
+          const row = currentRow(first.id) || first;
+          rowAction(row, "edit");
+          parts.list.reveal(row.id);
+          focusForm(row.id);
+        };
+        appendOutside(tp("problems.head.held", n, { count: kit.number(n) }), "warn",
+          mayLead() ? kit.primary(label, edit, { icon: "edit", busyOnClick: false }) : kit.button({ label: label, icon: "edit", busyOnClick: false, onClick: edit }));
+        return true;
+      }
+      if (code.length) {
+        const first = code[0];
+        const label = tp("problems.head.code_first", code.length, { count: kit.number(code.length) });
+        // The row's one action: its place in code, where the text is moved into the English translation file.
+        const open = function () { if (first.where[0]) { ctx.openRef(first.where[0].ref); } };
+        appendOutside(tp("problems.head.code", code.length, { count: kit.number(code.length) }), "warn",
+          mayLead() ? kit.primary(label, open, { icon: "go-to-file", busyOnClick: false }) : kit.button({ label: label, icon: "go-to-file", busyOnClick: false, onClick: open }));
+        return true;
+      }
+      if (maybe.length) {
+        // Neutral information (style guide 7.11): nothing here can clear it, so no warning icon and no button.
+        appendOutside(t("problems.head.maybe_used"), "info", null);
+        return true;
+      }
+      return false;
+    }
+
+    /** One outside-the-totals headline with its time, and its button beside it (the tab's one primary when blue). */
+    function appendOutside(title, tone, button) {
+      parts.head.appendChild(kit.headline({ tone: tone, title: title, checkedAt: state.checkedAt }));
+      if (button) {
+        parts.head.appendChild(el("div", { class: "kit-actions" }, [button]));
+        blockPrimary = true;
+      }
     }
 
     /** The count of one group kind the check lists outside the chips' totals (texts in code, held texts), or 0. */
@@ -846,8 +993,9 @@
         // Remove asks first, inline, with the rows it removes (the extension's own confirmation).
         const unused = (state.rows || []).filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
         lines.push(el("p", { class: "pr-total" }, [el("span", { text: tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) }) }),
-          // When only unused texts are left the action bar offers the same Remove; one button for one act.
-          unused.length && listRows().some(function (r) { return r.severity !== "unused"; }) ? kit.button({ label: tp("problems.primary.remove_unused", unused.length), icon: "trash",
+          // When the list shows only unused texts the action bar offers the same Remove (onlyUnusedShown); one button
+          // for one act.
+          unused.length && !onlyUnusedShown() ? kit.button({ label: tp("problems.primary.remove_unused", unused.length), icon: "trash",
             onClick: function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); } }) : null]));
       }
       // Kinds the check's warning total does not hold (found in code by Saropa Lints, held back by runs): listed with
@@ -897,12 +1045,31 @@
           lines.push(el("p", { class: "pr-list-line" }, [kit.button({ label: tp("problems.primary.show_no_fix", noFix), kind: "link", busyOnClick: false,
             onClick: function () { view.fix = "none"; draw(); } })]));
         }
-        // A chosen view with nothing a fix by rule or a suggestion can clear says what to do instead.
-        if (view.severity && shown.length && !shown.some(function (r) { return r.repair; })) {
+        // A chosen view with nothing a fix by rule or a suggestion can clear says what to do instead. Fix: under the
+        // Unused chip the line told to edit each text, though unused rows have no Edit (their Remove is in the action
+        // bar); the line now shows only where the rows really offer Edit and It's Fine.
+        if (view.severity && shown.length && !shown.some(function (r) { return r.repair; }) && handFixable(shown)) {
           lines.push(el("p", { class: "pr-list-line kit-muted", text: t("problems.primary.none") }));
         }
       }
       kit.append(parts.listHead, lines);
+    }
+
+    /**
+     * True when the grouped list shows rows and every one is an unused text: the action bar then carries the Remove
+     * of the shown unused texts, so the totals line does not offer it again.
+     */
+    function onlyUnusedShown() {
+      const shown = listRows();
+      return shown.length > 0 && shown.every(function (r) { return r.severity === "unused"; });
+    }
+
+    /**
+     * True when some of the rows offer both Edit and It's Fine, the two acts "No safe fixes here. Edit each text, mark
+     * it as fine or remove it." names. Held, code-only, unused and maybe-used rows lack them (items 2 and 4).
+     */
+    function handFixable(rows) {
+      return rows.some(function (r) { return r.actions.indexOf("edit") >= 0 && r.actions.indexOf("fine") >= 0; });
     }
 
     /** Rows left to show under the filters (0 means the filtered view is clean). */
@@ -925,7 +1092,8 @@
           // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
           // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
           // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
-          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "action", busyOnClick: true,
+          // Blue only while no block or headline holds the tab's primary (item 8: two blue buttons competed).
+          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: blockPrimary ? "secondary" : "action", busyOnClick: true,
             onClick: function (event) {
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
@@ -1093,7 +1261,8 @@
         // A project the tool never writes gets the way to fix it by hand instead of a button.
         children.push(found.readOnly
           ? el("p", { class: "kit-muted", text: t("problems.plurals.read_only") })
-          : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: "action",
+          // Gray while the top block holds the tab's one primary (item 8), blue as the card's own step otherwise.
+          : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: blockPrimary ? "secondary" : "action",
             onClick: function () { ctx.op("fixPlurals"); } })));
       }
       // Texts no button can fix: what to do and where, as plain information (they are rows in the list too).
@@ -1153,6 +1322,15 @@
         items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
       }
       parts.filters.update(items);
+      // Fix (item 3): the known chip's x read "Remove the filter 3 known problems hidden", which does not say that the
+      // click shows them (or leaves them out again). Its name and tooltip now say the act with a verb. The known chip
+      // is always the last one drawn.
+      if (state.known) {
+        const removes = parts.filters.node.querySelectorAll(".kit-filter-remove");
+        const x = removes[removes.length - 1];
+        const name = t(view.showKnown ? "problems.filter.known_leave_out" : "problems.filter.known_show");
+        if (x) { x.setAttribute("aria-label", name); x.setAttribute("title", name); }
+      }
     }
 
     /**
@@ -1352,8 +1530,10 @@
     /** A row's one line (item 31): flag and language, the text ID, and its problem in a few words. */
     function compactLine(row) {
       const lang = languageName(row.locale);
-      const what = row.severity === "unused" || row.kind === MAYBE_USED ? t("problems.kind." + row.kind)
-        : row.skip ? whyText(row) : row.repair ? t("problems.kind." + row.kind) : row.detail || t("problems.kind." + row.kind);
+      // Fix (item 5): rows without a fix showed the check's raw detail here (codes such as "plural_number_outside" or
+      // rule IDs). The line now says the kind in plain words, a held text why it is held, and a row without a safe
+      // fix the tool's plain reason; the raw detail stays in the open card ("Found").
+      const what = row.kind === HELD ? heldWhy(row) : row.skip ? whyText(row) : t("problems.kind." + row.kind);
       return el("span", { class: "pr-compact" }, [
         row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
         row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),
@@ -1370,18 +1550,32 @@
       if (!action) { return null; }
       const off = writeOff();
       const blocked = Boolean(off) && (action === "fix" || action === "accept");
-      const button = kit.button({ label: t("problems.button." + action), disabled: blocked, title: blocked ? off : null,
-        ariaLabel: t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) }),
+      // Fix (item 7): the compact Fix had a generic name and no tooltip; it now says what Fix is (fixed rules, no new
+      // translation, a backup), as the card's Fix does.
+      const fixTip = action === "fix" ? t("problems.button.fix_tip") : null;
+      const button = kit.button({ label: t("problems.button." + action), disabled: blocked, title: blocked ? off : fixTip,
+        ariaLabel: t("problems.button.aria", { action: fixTip || t("problems.button." + action), row: rowLabel(row) }),
         busyOnClick: action === "fix" || action === "accept" || action === "removeUnused",
-        onClick: function () { rowAction(currentRow(row.id) || row, action); } });
+        // Read Suggestion only opens the card (its Accept is there); every other action runs as on the card.
+        onClick: function () { if (action === READ) { openCard(row.id); return; } rowAction(currentRow(row.id) || row, action); } });
       button.dataset.row = row.id;
       button.dataset.act = action;
       return button;
     }
 
-    /** The id of the first action a row offers as a button, or undefined. */
+    /**
+     * The id of the first action a row offers as a button, or undefined. Fix (item 1, R-P14): a suggestion to check
+     * led with Accept on its closed line, which showed only the kind, so it could be written unseen. Its line now
+     * leads with Read Suggestion, which opens the card with the before, the after and Accept.
+     */
     function firstActionId(row) {
+      if (needsCheck(row)) { return READ; }
       return ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); })[0];
+    }
+
+    /** Why a held text is held, in the screen's own words (its detail is the tool's stable code, not a sentence). */
+    function heldWhy(row) {
+      return row.model ? t("problems.held.why", { model: row.model }) : t("problems.held.why_unnamed");
     }
 
     /**
@@ -1391,6 +1585,15 @@
      */
     function openCard(id) {
       if (parts.list) { parts.list.openRow(id); }
+    }
+
+    /**
+     * The look of "Save on Overview" beside a project-list change. Fix (item 8): it was always blue, a second primary
+     * beside the top block's; it is gray while the block holds the tab's primary. Its label says where the save
+     * happens (item 12): the click only opens Overview, whose Save to Project bar writes.
+     */
+    function saveKind() {
+      return blockPrimary ? "secondary" : "action";
     }
 
     /** The row's name for its checkbox ("German: appTitleCount"). */
@@ -1610,15 +1813,24 @@
       if (row.severity !== "unused") {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.english") }),
           el("span", { class: "pr-text", lang: "en", text: row.english })]));
-        const value = row.value === null ? el("span", { class: "pr-text kit-muted", text: t("problems.row.not_translated") })
-          : row.repair ? marked(row.value, row.repair.highlight.before) : el("span", { class: "pr-text", text: row.value });
-        // The translation is marked with its language, so a screen reader reads it in that language.
-        if (row.value !== null) { value.setAttribute("lang", row.locale); }
-        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: lang }), value]));
+        // Fix (item 14): a text written in code has no translation by nature (it is not in a translation file yet),
+        // so its card said "Not translated yet" wrongly; that line is left out for it.
+        if (row.kind !== IN_CODE) {
+          const value = row.value === null ? el("span", { class: "pr-text kit-muted", text: t("problems.row.not_translated") })
+            : row.repair ? marked(row.value, row.repair.highlight.before) : el("span", { class: "pr-text", text: row.value });
+          // The translation is marked with its language, so a screen reader reads it in that language.
+          if (row.value !== null) { value.setAttribute("lang", row.locale); }
+          lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: lang }), value]));
+        }
         if (row.repair) {
           const fix = marked(row.repair.after, row.repair.highlight.after);
           fix.setAttribute("lang", row.locale);
           lines.push(el("div", { class: "pr-line pr-fix" }, [el("span", { class: "pr-label", text: t("problems.row.fix") }), fix]));
+          // Item 7: the compact line carries this row's Fix, so the card has no Fix button; it says what Fix is here,
+          // as the button's tooltip does.
+          if (opts && opts.skip === "fix") {
+            lines.push(el("p", { class: "kit-muted pr-explain", text: t("problems.button.fix_tip") }));
+          }
           // Fix (owner feedback, plan 4.7b): the tag "Read before writing" gave no instruction and no action. A
           // suggestion to check now says what to check, and its row offers Accept, Edit and Reject (R-P14).
           if (needsCheck(row)) {
@@ -1656,8 +1868,7 @@
       if (row.kind === HELD) {
         // Why this text is held, in the screen's own words (detail is the tool's stable code, not a sentence).
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.why") }),
-          el("span", { class: "pr-text kit-muted", text: row.model ? t("problems.held.why", { model: row.model })
-            : t("problems.held.why_unnamed") })]));
+          el("span", { class: "pr-text kit-muted", text: heldWhy(row) })]));
       } else if (row.file && row.detail) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
           el("span", { class: "pr-text kit-muted", lang: "en", text: row.detail })]));
@@ -1702,7 +1913,7 @@
         el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row), barFor(row),
         // The change is only in the tool's copy of the project until saved: the button that saves sits in the line.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
-          kit.button({ label: t("problems.note.save"), kind: "action", busyOnClick: false,
+          kit.button({ label: t("problems.note.save"), kind: saveKind(), busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and result line appear here, under the button that was clicked.
@@ -1762,8 +1973,9 @@
       const leadPrimary = !state.confirm && !listRows().length && !blockPrimary;
       const next = el("p", { class: "pr-miss-next" }, [
         el("span", { text: t("problems.missing.next") }),
-        // The recheck shows in the screen header (spinner and step); the button turns busy at once.
-        kit.button({ label: t("problems.missing.check_again"), kind: "action", icon: "refresh", busyOnClick: true,
+        // The recheck shows in the screen header (spinner and step); the button turns busy at once. Fix (item 8): it
+        // was blue beside the tab's primary; it is a gray secondary step now, named without "Check" (style guide 7.1).
+        kit.button({ label: t("problems.missing.check_again"), kind: "secondary", icon: "refresh", busyOnClick: true,
           onClick: function () { ctx.send({ type: "refresh" }); } })
       ]);
       const list = el("ul", { class: "pr-miss-langs", role: "list" }, langs.map(function (l, i) {
@@ -1786,7 +1998,7 @@
     }
 
     /**
-     * One language of the Missing view: the count line (the one status mark, on the outer element),
+     * One language of the Missing view: the count line (with the gray not-translated icon),
      * Translate These, the Show Texts toggle and, when open, its listed texts.
      */
     function missingLanguage(lang, primary) {
@@ -1804,11 +2016,11 @@
         el("div", { class: "pr-miss-head" }, [
           kit.flag(lang.locale, { name: lang.name }),
           el("span", { class: "pr-miss-count", text: tp("problems.missing.language", lang.count, { language: lang.name, count: kit.number(lang.count) }) }),
-          kit.status({ level: kit.level("missing"), compact: true }).node,
+          // Fix (item 20): the line drew the yellow "Needs attention" status and frame; not translated is the gray
+          // missing look (style guide 5.1), one plain icon, with Translate These beside it as its next step.
+          kit.icon("circle-outline", { tone: "missing" }),
           translate, toggle]),
         area]);
-      // The language's one status mark: the border of its own line, never one per text under it.
-      kit.statusFrame(item, "missing");
       setLanguageOpen(lang, area, toggle, Boolean(missingOpen[lang.locale]));
       return item;
     }
@@ -1896,7 +2108,7 @@
         editorFor(row), pickerFor(row), barFor(row),
         // A project-list change went through: its green line, with the button that saves it.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
-          kit.button({ label: t("problems.note.save"), kind: "action", busyOnClick: false,
+          kit.button({ label: t("problems.note.save"), kind: saveKind(), busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok") : null,
         // A refused write says why in the row that asked.
         (state.errors || {})[row.id] ? el("p", { class: "pr-miss-error", role: "status", text: state.errors[row.id] }) : null,
@@ -2096,6 +2308,8 @@
         parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));
         return;
       }
+      // A failed check with no earlier list has nothing to act on or export: the failure card holds Try Again (item 9).
+      if (state.status === "failed" && !state.stale) { return; }
       const rows = state.rows || [];
       const chosen = rows.filter(function (r) { return selection.indexOf(r.id) >= 0; });
       if (chosen.length) {
@@ -2109,6 +2323,11 @@
       const unused = shownRows().filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
       const items = [];
       const off = writeOff();
+      // Item 9: under a failed check the rows are the last good list; the bar says why Fix is off, in plain words.
+      if (state.status === "failed" && fixable.length) {
+        items.push(el("p", { class: "kit-muted", text: t("problems.failed.writes_off") }));
+      }
+      const removeLabel = tp("problems.primary.remove_unused", unused.length);
       if (blockPrimary) {
         // The top block holds the path's button (plan 4.7b). A filtered view's own fixes by rule keep a gray button
         // here, naming their number, so a chosen chip or step still has its fix.
@@ -2116,6 +2335,13 @@
           items.push(kit.button({ label: tp("problems.bulk.fix", textCount(fixable)), icon: "wrench", title: off || t("problems.button.fix_tip"),
             disabled: Boolean(off) || Boolean((state.busy || []).length),
             onClick: function () { ctx.op("fix", { ids: fixable.map(function (r) { return r.id; }) }); } }));
+        }
+        // Fix (item 2): under the Unused chip, with broken or doubtful texts holding the block, the totals line left out
+        // its Remove (the bar was to offer it) and the bar offered none, so the shown unused texts had no way out. A
+        // gray Remove names their number here; the one-step Unused block already holds it as its primary.
+        if (unused.length && onlyUnusedShown() && blockKind !== "unused" && !confirmOwns(removeLabel)) {
+          items.push(kit.button({ label: removeLabel, icon: "trash",
+            onClick: function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); } }));
         }
       } else if (fixable.length || toCheck.length) {
         if (fixable.length) {
@@ -2144,12 +2370,13 @@
       // Fix: with only unused texts left the headline asked attention but the bar said "No safe fixes here";
       // the Remove button now shows whenever every listed text is an unused one, not only under the Unused chip.
       } else if ((view.severity === "unused" || listRows().every(function (r) { return r.severity === "unused"; })) && unused.length) {
-        items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {
+        items.push(kit.primary(removeLabel, function () {
           ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
         }, { icon: "trash" }));
-      } else if (listRows().length) {
+      } else if (handFixable(listRows())) {
         // Only for the grouped list: the Missing view has its own next step (Translate These), so a
-        // screen of missing texts alone is not told "No safe fixes here".
+        // screen of missing texts alone is not told "No safe fixes here". Fix (item 4): held, code-only and maybe-used
+        // rows have no Edit and It's Fine pair, so the line shows only where the rows offer what it names.
         items.push(el("p", { class: "kit-muted", text: t("problems.primary.none") }));
       }
       // Hide Known Problems is a quiet secondary choice beside the primary (plan 7.5).
@@ -2221,11 +2448,41 @@
       const refused = state.importRefused || [];
       if (refused.length) {
         // Each left-out row with the tool's reason: the reason says what to change before importing it again.
+        // R-P10 (item 10): a refused row that is on the problem list gets Edit, which opens that text's field.
         out.push(el("ul", { class: "pr-import-refused", "aria-label": t("problems.export.refused") }, refused.map(function (r) {
-          return el("li", {}, [el("code", { text: r.label }), el("span", { text: " " + r.reason })]);
+          const row = r.id ? currentRow(r.id) : null;
+          return el("li", {}, [el("code", { text: r.label }), el("span", { text: " " + r.reason }),
+            row ? kit.button({ label: t("problems.button.edit"), icon: "edit", busyOnClick: false,
+              ariaLabel: t("problems.button.aria", { action: t("problems.button.edit"), row: rowLabel(row) }),
+              onClick: function () { editRefused(row.id); } }) : null]);
         })));
       }
       return out;
+    }
+
+    /**
+     * Edit on a row an import left out (R-P10): every filter that could hide the row is cleared, its field opens in
+     * its card, and its group opens at the page that holds it, so the reader writes the text where it is listed.
+     */
+    function editRefused(id) {
+      const row = currentRow(id);
+      if (!row) { return; }
+      view.severity = null;
+      view.locale = null;
+      view.kind = null;
+      view.fix = null;
+      view.step = null;
+      view.search = "";
+      parts.search.value = "";
+      // A known problem stays hidden behind the known filter unless it is shown.
+      if (row.known && !view.showKnown) { view.showKnown = true; remember(); }
+      // A missing text lives in the Missing view: its language opens at the page that holds it.
+      if (isMissing(row)) { missingFocus = row.id; }
+      rowAction(row, "edit");
+      // The cleared filters change the chips, the header and the list: the whole tab is drawn again.
+      draw();
+      if (!isMissing(row)) { parts.list.reveal(row.id); }
+      focusForm(row.id);
     }
 
     /** Actions for the selected rows: the first one that applies is the primary. */
@@ -2233,8 +2490,9 @@
       const ids = function (list) { return list.map(function (r) { return r.id; }); };
       const has = function (action) { return chosen.filter(function (r) { return r.actions.indexOf(action) >= 0; }); };
       const specs = [];
-      // A fix by rule and an accepted suggestion are separate buttons (R-P14): the ticked suggestions are on screen
-      // with their before and after, so accepting the ticked ones is a reading, never a blind write.
+      // A fix by rule and an accepted suggestion are separate buttons (R-P14). Fix of the comment: ticked rows used to
+      // be closed compact lines showing only the kind, so this was not true; ticking a suggestion now opens its card
+      // (openTickedSuggestions), so every ticked suggestion's before and after is drawn when Accept is pressed.
       const fix = has("fix").filter(byRule);
       const accept = chosen.filter(needsCheck);
       const fine = has("fine");
@@ -2243,10 +2501,13 @@
       // Named, so the out-of-date gate below can tell the two repair writes from the other bulk actions.
       const writeFix = function () { ctx.op("fix", { ids: ids(fix) }); };
       const writeAccept = function () { ctx.op("accept", { ids: ids(accept) }); };
-      if (fix.length) { specs.push([tp("problems.bulk.fix", fix.length), "wrench", writeFix]); }
-      if (accept.length) { specs.push([tp("problems.bulk.accept", accept.length), "check", writeAccept]); }
+      // Fix: these counted rows, while the labels and the list speak of texts (a text with two problems is two rows).
+      // They count texts now (textCount), the unit the group headers and the path use.
+      if (fix.length) { specs.push([tp("problems.bulk.fix", textCount(fix)), "wrench", writeFix]); }
+      if (accept.length) { specs.push([tp("problems.bulk.accept", textCount(accept)), "check", writeAccept]); }
       if (fine.length) { specs.push([tp("problems.bulk.fine", fine.length), "check", function () { ctx.op("fine", { ids: ids(fine), reason: FINE_REASONS[0] }); }]); }
-      if (remove.length) { specs.push([tp("problems.bulk.remove", remove.length), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
+      // One translation per text and language: the removal count is a text count too.
+      if (remove.length) { specs.push([tp("problems.bulk.remove", textCount(remove)), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
       if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { ctx.op("removeUnused", { ids: ids(unused) }); }]); }
       const off = writeOff();
       const buttons = specs.map(function (spec, i) {
