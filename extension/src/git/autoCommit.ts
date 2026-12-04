@@ -130,7 +130,9 @@ export class AutoCommit {
     // Only an ended, successful run of a tab that writes translations; anything else leaves nothing new to commit.
     // Fix (finish review): a read-only run there (an approval, reading a backup) also marked the project pending;
     // the Git step then settled "nothing" and released the steps after translation. Only a write counts now.
-    if (!folder || run.phase !== "done" || !run.writesTranslations || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
+    // Fix: the end of the steps before a translation run is not a translation run's end, so nothing is committed on it.
+    if (!folder || run.phase !== "done" || !run.writesTranslations || run.beforeTranslation || !WRITING_TABS.has(run.tab)
+      || this.seen.has(run.id)) {
       return;
     }
     this.seen.add(run.id);

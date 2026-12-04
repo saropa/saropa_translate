@@ -106,6 +106,17 @@ describe("after-run steps: the automatic runner", () => {
     assert.equal(r.kept.get(afterRunKey("last", FOLDER)), undefined);
   });
 
+  // Fix: the steps before a translation run end "done" on the Translate screen and started the steps after it.
+  it("the end of the steps before a translation run does not start the run after one", async () => {
+    const r = rig([step()]);
+    r.service.runChanged(ended("r1", { beforeTranslation: true }));
+    await settle();
+    assert.equal(r.started.length, 0);
+    r.service.runChanged(ended("r2"));
+    await settle();
+    assert.equal(r.started.length, 1, "the translation run itself is still followed");
+  });
+
   it("a step set to run before a run does not start the run after one", async () => {
     const r = rig([step({ when: "before" })]);
     r.service.runChanged(ended("r1"));

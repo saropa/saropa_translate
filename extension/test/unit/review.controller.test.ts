@@ -53,8 +53,10 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
   // The summaries a stopped action put on its run bar (TabContext.stopNote, steps.ts).
   const notes: Array<[string, string]> = [];
   let refreshes = 0;
-  // The step list read in this window with no step on, so a redo starts no step before it (a test that needs one sets
-  // its own after_run result).
+  // The tool is asked for the steps before every redo. Unless a test answers that run itself, it ran nothing (as
+  // with no step on) and is kept apart, so `runs` holds the runs a test is about.
+  const befores: Started[] = [];
+  // The step list read in this window with no step on (a test that needs one sets its own after_run result).
   const checks: Partial<Record<CheckKind, CheckResult>> = { prereq: PREREQ, engines: ENGINES, review: ok("review", reviewData()),
     after_run: ok("after_run", NO_STEPS), ...(opts.checks || {}) };
   const make = (clicked: boolean, data: unknown): TabContext => ({
@@ -64,8 +66,14 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
     requestCheck: (kind) => { requested.push(kind); },
     run: async (request) => {
       const started = { ...request, click: clicked };
+      const answer = opts.answer?.(started) || {};
+      const done = { ok: true, code: 0, reason: "exit" as const, json: null, log: "D:\\logs\\run.log", summary: "Finished." };
+      if (started.args[2] === "run-auto" && !Object.keys(answer).length) {
+        befores.push(started);
+        return { ...done, json: { schema: "after-run-result.v1", project: "my_app", runs: [], refused: [], skipped: [] } };
+      }
       runs.push(started);
-      return { ok: true, code: 0, reason: "exit", json: null, log: "D:\\logs\\run.log", summary: "Finished.", ...(opts.answer?.(started) || {}) };
+      return { ...done, ...answer };
     },
     askConfirm: (request) => { confirms.push(request); return `c${confirms.length}`; },
     confirmData: () => (clicked ? data : null),
@@ -82,7 +90,7 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
   const oneClicks: Record<string, unknown> = {};
   const staleKeys = new Set<string>();
   return {
-    runs, confirms, requested, checks, ctx: make(false, null), staleKeys, notes,
+    runs, befores, confirms, requested, checks, ctx: make(false, null), staleKeys, notes,
     refreshes: () => refreshes,
     view: () => controller.state(make(false, null)) as ReviewView,
     /** The click on the newest confirmation bar. */
@@ -248,6 +256,8 @@ describe("review tab: redo", () => {
     assert.equal(r.confirms[0].action, "Redo 3 Texts");
     await r.click();
     const run = r.runs[1];
+    // Fix: the list shows no step before a run, and the tool is still asked before the redo.
+    assert.deepEqual(r.befores.map((x) => x.args), [["after_run", FOLDER, "run-auto", "--when", "before", "--json"]]);
     assert.equal(run.args[1], "run");
     assert.equal(run.ownerGo, true);
     assert.equal(run.click, true);

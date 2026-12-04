@@ -26,7 +26,7 @@
 import { AfterRunData } from "../../checks/kinds/afterRun";
 import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, AfterRunWhen,
   ProjectConfigChange } from "../../checks/types";
-import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, listReadHere, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
+import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 
 /** The result line of one click, in the card of the step (or the section) it belongs to. */
@@ -653,8 +653,9 @@ async function choosePython(ctx: TabContext, step: AfterRunStep, choice: string)
 export type BeforeOutcome = { ok: true } | { ok: false; line: string; log: string | null };
 
 /**
- * Run the project's steps set to run automatically before a translation run (18b, `run-auto --when before`). Nothing
- * runs, and no child starts, when no such step is on. A failed or refused one stops the translation run: that is what
+ * Run the project's steps set to run automatically before a translation run (18b, `run-auto --when before`). The tool
+ * is asked before every translation run; with no such step on it runs nothing and exits at once (after-run.v1
+ * "Consent"). A failed or refused one stops the translation run: that is what
  * a step before a run is for (fetching the newest texts, say), and translating without it would translate old text.
  */
 export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
@@ -662,21 +663,17 @@ export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
   if (!folder) {
     return { ok: true };
   }
-  // Skipped only when the list read in this window has no step before a run turned on: such a project starts no
-  // extra child and shows no extra bar. Fix: a list not read yet here (the Languages page not opened in this window,
-  // or only an earlier window's cached list) counted as "none on", so a step the owner turned on was skipped and old
-  // text was translated. Not known here: run-auto is asked, and it runs only the steps that are on (same rule as the
-  // automatic run after translation, services/afterRunAuto.ts).
-  const data = listReadHere(ctx.check<AfterRunData>("after_run"));
-  if (data && !data.list.steps.some((s) => s.when === "before" && s.auto)) {
-    return { ok: true };
-  }
+  // Fix: the run was skipped when the step list in this window showed none on. The switch is kept in the tool's own
+  // data, which no check watches, so a step turned on from a console or another window was skipped and old text was
+  // translated. The tool alone knows what is on, so it is always asked.
   const out = await ctx.run({ label: ctx.t("Running the steps before translation"), script: "translate",
     args: ["after_run", folder, "run-auto", "--when", "before", "--json"], log: "always", auto: true,
     // The steps' own output streams into the bar while they run (UI plan 9.6).
     liveOutput: true,
     // A step runs the project's own command in its folder, so it may change any file there.
-    writesProject: true, writesLocales: "all" });
+    writesProject: true, writesLocales: "all",
+    // Its end is not the end of a translation run: neither the automatic commit nor the steps after one follow it.
+    beforeTranslation: true });
   // The list is read now, so the next run in this window knows whether any step before a run is on.
   ctx.requestCheck("after_run", "steps before translation ran");
   const doc = out.json as AfterRunResult | null;

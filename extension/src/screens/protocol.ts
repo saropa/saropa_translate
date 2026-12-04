@@ -126,6 +126,8 @@ export interface RunState {
    * there (reading a backup, a glossary add, an approval) started the project's own steps. Absent on a read.
    */
   writesTranslations?: boolean;
+  /** The steps run ahead of a translation run: nothing that follows a translation run follows this one. */
+  beforeTranslation?: boolean;
   /**
    * The tab shows this run's result itself (RunRequest.resultInTab): the run bar is shown only while
    * the run is under way, so an ended run's sentence is not shown twice.
