@@ -651,6 +651,8 @@ function issueUndo(ctx: TabContext, mem: Memory): IssuesState["undo"] {
  * lines the tool planned), and the issue's card offers Undo of exactly that run (applyFix).
  */
 async function askFix(ctx: TabContext, args: unknown): Promise<void> {
+  // A preview, then the write: Stop on the preview keeps the write from starting (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const d = detailOf(ctx, args);
   const wanted = record(args).choice;

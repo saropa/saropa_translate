@@ -25,6 +25,7 @@ import { ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { TAB_IDS } from "../protocol";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { stepped } from "../steps";
 import { OverviewState, controller as overview, overviewState, translatedShare } from "./overview";
 import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
@@ -289,6 +290,8 @@ export const controller: TabController = {
     }
   },
   async handle(op, args, ctx) {
+    // The steps' section and the rest of the page both run from here: one click is one action (steps.ts).
+    ctx = stepped(ctx);
     // The steps after translation (ops starting with "after"): afterRunSteps.ts.
     if (await handleAfterRun(op, args, ctx)) {
       return;
@@ -385,6 +388,8 @@ export const controller: TabController = {
     return overview.repeat ? overview.repeat(request, ctx, blocked) : undefined;
   },
   async confirm(id, ctx) {
+    // One answer is one action, whichever part of the page asked: a Stop starts no further run (steps.ts).
+    ctx = stepped(ctx);
     const data = ctx.confirmData() as { kind?: unknown } | null;
     // A step after translation: allowed, turned on, run or removed only by the owner's click.
     if (await confirmAfterRun(data, ctx)) {

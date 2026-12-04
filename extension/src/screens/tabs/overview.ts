@@ -842,6 +842,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
 
   /** Preview the safe fixes for some languages and ask to write them; `then` retranslates the rest after. */
   async function previewRepairs(ctx: TabContext, target: string, locales: string[], then: boolean): Promise<void> {
+    // A preview, then (safe fixes alone) the write on the same click: Stop on the preview keeps the write out (steps.ts).
+    ctx = stepped(ctx);
     const check = checkOf(ctx);
     const args = ["repair", projectArg(check, ctx), "--preview", "--json", ...locales.flatMap((l) => ["--locale", l])];
     const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "onFailure" });

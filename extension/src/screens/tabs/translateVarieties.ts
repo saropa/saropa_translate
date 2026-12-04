@@ -24,6 +24,7 @@ import { approvalState } from "../approval";
 import { localesOf } from "../runService";
 import { TabContext } from "../tab";
 import { backupRunOf, clearUndo, offerUndo } from "../undo";
+import { stepped } from "../steps";
 import { reviewHooks } from "./review";
 import { redoRunArgs, selectionJson } from "./reviewModel";
 import { runBeforeSteps } from "./afterRunSteps";
@@ -533,6 +534,8 @@ export function varietyRunArgs(project: string, data: VarietyRunData, selectFile
 
 /** Start the run behind a clicked variety confirm bar. The approval was checked again by the caller. */
 export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Promise<void> {
+  // The steps before translation, then the regional run: once Stop ended the steps, no run starts (steps.ts).
+  ctx = stepped(ctx);
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();

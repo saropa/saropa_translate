@@ -1049,6 +1049,8 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
  * the write on the same click, with a backup and Undo on its result line (plan 6b).
  */
 async function importCorrections(ctx: TabContext, args: unknown): Promise<void> {
+  // The file check, then the write on the same click: Stop on the check keeps the write from starting (steps.ts).
+  ctx = stepped(ctx);
   // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
   const origin: ImportOrigin = record(args).origin === "person" ? "person" : "ai";
   const plan = await prepareImport(ctx, projectArg(ctx), (line) => {

@@ -534,6 +534,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     },
 
     async handle(op, args, ctx) {
+      // The ops below hand ctx to helpers that run: one click is one action, so a Stop ends all of it (steps.ts).
+      ctx = stepped(ctx);
       // The trial card works from the engine status alone, so a missing comparison result never blocks it.
       if (op.startsWith("trial")) {
         if (await trialHandle(op, args, ctx)) {
