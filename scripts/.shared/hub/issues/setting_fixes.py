@@ -286,7 +286,8 @@ def _record_undo(root: Path, backup: RunBackup, writes: dict[str, bytes]) -> Non
     """
     try:
         file_undo.finish(file_undo.FileRun(backup, Path(root), tuple(writes)))
-    except BackupError:
+    except (BackupError, OSError):
+        # OSError too: a written file that cannot be read back for its hash must not fail a fix already done.
         return
 
 
