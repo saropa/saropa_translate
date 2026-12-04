@@ -65,6 +65,49 @@ class Thresholds:
     require_ac: bool = True
 
 
+# The "Pause when the PC is busy" choice of Setup > Settings (UI plan 9.7): one word sets the nine busy
+# thresholds together (catalog rows B19-B27). The daily cap and the battery rule are their own settings,
+# so no preset touches them. "Pause sooner" yields to the person's own work earlier (longer idle wait,
+# more memory kept free, lower load limits, a shorter averaging window that notices load sooner);
+# "Pause later" lets a background run keep going under more load. "recommended" is the plan 6.4 default,
+# read from Thresholds itself so the two can never differ.
+PRESET_SOONER, PRESET_RECOMMENDED, PRESET_LATER = "sooner", "recommended", "later"
+PRESETS: tuple[str, ...] = (PRESET_SOONER, PRESET_RECOMMENDED, PRESET_LATER)
+PRESET_FIELDS: tuple[str, ...] = ("idle_seconds", "vram_margin_bytes", "gpu_util_pct", "gpu_quiet_seconds",
+                                  "other_gpu_process_bytes", "free_ram_bytes", "offload_ram_extra_bytes",
+                                  "cpu_pct", "cpu_window_seconds")
+_PRESET_VALUES: dict[str, dict[str, float | int]] = {
+    PRESET_SOONER: {"idle_seconds": 600.0, "vram_margin_bytes": GIB, "gpu_util_pct": 5.0,
+                    "gpu_quiet_seconds": 300.0, "other_gpu_process_bytes": GIB // 2, "free_ram_bytes": 12 * GB,
+                    "offload_ram_extra_bytes": 8 * GB, "cpu_pct": 25.0, "cpu_window_seconds": 120.0},
+    PRESET_LATER: {"idle_seconds": 120.0, "vram_margin_bytes": GIB // 4, "gpu_util_pct": 30.0,
+                   "gpu_quiet_seconds": 60.0, "other_gpu_process_bytes": 2 * GIB, "free_ram_bytes": 4 * GB,
+                   "offload_ram_extra_bytes": 4 * GB, "cpu_pct": 60.0, "cpu_window_seconds": 600.0},
+}
+
+
+def preset(name: str) -> dict[str, float | int]:
+    """The nine busy thresholds of one preset word; KeyError for a word that is not a preset."""
+    # The recommended set is the dataclass default, so a change to a default moves the preset with it.
+    if name == PRESET_RECOMMENDED:
+        defaults = Thresholds()
+        return {key: getattr(defaults, key) for key in PRESET_FIELDS}
+    return dict(_PRESET_VALUES[name])
+
+
+def preset_of(values: dict) -> str | None:
+    """The preset word whose nine values *values* holds (a missing key counts as its default); None: custom."""
+    defaults = Thresholds()
+    current = {key: values.get(key, getattr(defaults, key)) for key in PRESET_FIELDS}
+    try:
+        # Compared as numbers: 300 saved by hand equals the 300.0 default.
+        return next((name for name in PRESETS
+                     if all(float(current[k]) == float(v) for k, v in preset(name).items())), None)
+    except (TypeError, ValueError):
+        # A value edited by hand into something that is not a number matches no preset.
+        return None
+
+
 @dataclass(frozen=True)
 class Context:
     """What admission needs to know about the job and the daemon besides the signals.

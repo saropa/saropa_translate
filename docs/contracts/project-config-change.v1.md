@@ -13,6 +13,8 @@ Changes the copy held in the tool's data folder. The project is not written.
 | `add-resource` | a manifest file from `detected.unlisted`; it is added with every language of the settings |
 | `set-language-name` | `TAG=Name` (a listed language, a name on one line of at most 60 characters); `TAG=` removes it |
 | `set-register` | `TAG=formal` or `TAG=informal` (a listed language); `TAG=` is Not set. Rules written by hand stay |
+| `set-register-all` | UI plan 9.4. `formal`, `informal`, or empty for Not set: the tone of the whole project, kept as the first rule with no scope, so each `set-register` language is an exception to it |
+| `use-default-languages` | UI plan 9.5. Any value: keeps the list a new project started from the default languages (`config.locales_from_defaults`). Refused when that list is empty; a project with its own list is left as it is |
 | `english-variants` | `enable`, `disable`, or `add-keep:`, `remove-keep:`, `add-phrase:`, `remove-phrase:` then the pattern or phrase; or `add-keep-many:` / `add-phrase-many:` then a list (one per line, else comma separated; deduplicated), or `-` to read the list from standard input (thousands of entries, one call) |
 | `add-parity-exception` | JSON `{"key", "reason", "resource"?, "locales"?}`; the reason is required and the tool writes `approved_on` (today) |
 | `add-identical-allowed` | JSON `{"key", "resource"?, "locales"?}` |

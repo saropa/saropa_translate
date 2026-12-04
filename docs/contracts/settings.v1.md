@@ -16,6 +16,7 @@ changes nothing. Read only. Exit `0`; `1` a damaged settings file (nothing on st
 | `catalog` | `{groups, rows}`: every setting a person can change, from `hub/settings/catalog.py` (added for the settings UI plan, step 1; additive) |
 | `effective` | `{<row id>: {value, source}}` for each tool-side shared row (`B1`-`B59`); `source` is `saved`, `default` or `environment` (additive) |
 | `overrides` | list of `{id, name, value, hidden, settings, beats, level, fix}`: each PC environment variable of the catalog that is set (settings UI plan step 2; additive) |
+| `pause_preset` | `"sooner"`, `"recommended"` or `"later"` when the nine saved busy thresholds (`shared.daemon.auto_pause`, rows B19-B27) equal that preset of `daemon/admission.py`, else null (set one by one). UI plan 9.7; additive |
 
 `catalog.groups[]`, in screen order: `{id, place, developer, label, about}`. `place` is `settings`,
 `settings_developer`, `engines`, `audit_overview`, `audit_problems` or `run_translate`. `label` and
@@ -93,6 +94,12 @@ project section still needs the approval and otherwise returns a change set.
 `projects[].settings`: `locales`, `glossary`, `do_not_translate`, `parity_exceptions`,
 `allow_cloud_engines` (boolean), `tm` (`{share, locales}`). `editable_reason` is null or
 `"migration not approved"`. `config_findings`: `{rule_id, severity, detail}` (plus fields a rule adds).
+
+## `translate.py settings pause-preset sooner|recommended|later [--reason text]`
+
+UI plan 9.7. Writes the nine "Pause when the PC is busy" thresholds of one preset (`daemon.admission.preset`)
+in one change at `shared.daemon.auto_pause`; the other keys saved there (the daily cap, the battery rule)
+are kept. The same catalog gate and history record as `set`; exit 0 saved or already so, 1 refused.
 
 ## `translate.py settings history --json`
 

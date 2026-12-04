@@ -242,6 +242,7 @@ class ChangeTests(_Case):
         code, doc = self.change("add-locale", "fr")
         self.assertEqual((code, doc["view"]["config"]["locales"]), (0, ["fr"]))
 
+
     def test_disk_only_language_added_without_touching_the_project(self):
         """Audit > Overview's Add to Project Languages: offered with no approval, so it must never write the project.
 
@@ -276,6 +277,66 @@ class ChangeTests(_Case):
         self.cli("change", "--op", "add-dnt", "--value", "Two", "--json", folder=other)
         self.assertEqual([p.name for p in registry.load(self.hub)], ["my_app", "my_app_2"])
         self.assertEqual(self.show()["config"]["dnt_terms"], ["One"])
+
+
+class DefaultLanguagesTests(_Case):
+    """UI plan 9.5: a new project's language list starts from the default languages (settings row B2).
+
+    Why: B2 used to be read by nothing a run does. A project with nothing saved and no translation
+    file but English must show the defaults as its starting list, a change must keep them with it,
+    and a project with any list of its own must never be touched by them.
+    """
+
+    def setUp(self):
+        """English only on disk, and the defaults German and Spanish."""
+        super().setUp()
+        (self.l10n / "app_de.arb").unlink()
+        (self.l10n / "app_pt_BR.arb").unlink()
+        from hub import settings as hub_settings  # noqa: PLC0415 - the shared settings writer
+
+        result = hub_settings.apply_change({"scope": "shared", "path": "shared.languages",
+                                            "value": ["de", "es"]}, self.hub)
+        self.assertEqual(result.status, hub_settings.APPLIED, result.problems)
+
+    def test_view_starts_from_the_defaults_and_writes_nothing(self):
+        """Show proposes the defaults and says where they came from."""
+        before = _snapshot(self.project)
+        config = self.show()["config"]
+        self.assertEqual((config["locales"], config["locales_from_defaults"]), (["de", "es"], True))
+        self.assertEqual(_snapshot(self.project), before)
+        self.assertFalse(self.copy_file().exists())
+
+    def test_keep_and_change_keep_the_defaults(self):
+        """use-default-languages keeps the list; a later add starts from it, not from nothing."""
+        code, doc = self.change("use-default-languages", "")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        self.assertEqual((doc["view"]["config"]["locales"], doc["view"]["config"]["locales_from_defaults"]),
+                         (["de", "es"], False))
+        self.assertTrue(self.copy_file().is_file())
+        # Kept already: a second keep changes nothing and is not refused.
+        code, doc = self.change("use-default-languages", "")
+        self.assertEqual((code, doc["applied"]), (0, False))
+        self.assertEqual(self.change("add-locale", "fr")[1]["view"]["config"]["locales"], ["de", "es", "fr"])
+
+    def test_first_remove_keeps_the_other_defaults(self):
+        """Removing one default on a new project saves the rest as the project's list."""
+        code, doc = self.change("remove-locale", "es")
+        self.assertEqual((code, doc["applied"], doc["view"]["config"]["locales"]), (0, True, ["de"]))
+
+    def test_a_project_list_of_its_own_wins(self):
+        """Languages found in the files are the project's list; the defaults are not added."""
+        _write(self.l10n / "app_fr.arb", {"@@locale": "fr", "hello": "Bonjour"})
+        config = self.show()["config"]
+        self.assertEqual((config["locales"], config["locales_from_defaults"]), (["fr"], False))
+
+    def test_no_defaults_keeps_an_empty_list(self):
+        """With no default language the list stays empty and keeping it is refused."""
+        from hub import settings as hub_settings  # noqa: PLC0415
+
+        hub_settings.apply_change({"scope": "shared", "path": "shared.languages", "value": []}, self.hub)
+        self.assertEqual(self.show()["config"]["locales_from_defaults"], False)
+        code, doc = self.change("use-default-languages", "")
+        self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "projconf.refused.invalid_value"))
 
 
 class SaveTests(_Case):
@@ -403,6 +464,28 @@ class ChoiceTests(_Case):
         self.assertEqual(self.show()["config"]["register_all"], "informal")
         self.assertEqual(self.save()[0], 0)
         self.assertEqual(self.settings()["register"], "informal")
+
+    def test_project_wide_tone_with_language_exceptions(self):
+        """UI plan 9.4: one tone for the project, per-language picks as exceptions, and the run reads both."""
+        self.assertEqual(self.change("set-register", "de=informal")[0], 0)
+        code, doc = self.change("set-register-all", "formal")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        config = doc["view"]["config"]
+        self.assertEqual((config["register_all"], config["register"]), ("formal", {"de": "informal"}))
+        # The run's prompt reads the tone per text: German keeps its exception, the rest takes the project's.
+        loaded = project_config.parse(json.loads(self.copy_file().read_text(encoding="utf-8")), "my_app")
+        self.assertEqual((loaded.register_for("app", "hello", "de"), loaded.register_for("app", "hello", "pt-BR")),
+                         ("informal", "formal"))
+        # A second project-wide tone replaces the first instead of adding a hidden one.
+        self.change("set-register-all", "informal")
+        self.assertEqual(self.show()["config"]["register_all"], "informal")
+        # Not set removes only the project tone; the exception stays.
+        self.change("set-register-all", "")
+        config = self.show()["config"]
+        self.assertEqual((config["register_all"], config["register"]), (None, {"de": "informal"}))
+        # A tone no screen offers is refused.
+        self.assertEqual(self.change("set-register-all", "casual")[1]["refused"][0]["reason_key"],
+                         "projconf.refused.invalid_value")
 
     def test_many_us_spelling_entries_in_one_call(self):
         """A list (lines, commas, or standard input) is added in one call, deduplicated, with counts."""
