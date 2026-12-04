@@ -41,10 +41,18 @@
 .is-search { flex: 1 1 160px; min-width: 0; }
 .is-area { width: 100%; resize: vertical; }
 
-/* Groups: a plain heading, then the expanders. */
+/* The top block (plan 5.7): the headline, with its one button beside the title; the button wraps under it
+   at narrow widths. */
+.is-critical { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.is-critical > .kit-headline { flex: 1 1 280px; min-width: 0; }
+
+/* Groups are the kit's grouped list. Its row only holds an expander here, which brings its own padding and
+   hover, so the row adds none. */
 .is-groups { display: grid; gap: 12px; min-width: 0; }
-.is-group { display: grid; gap: 4px; min-width: 0; }
-.is-group-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
+.is-groups .kit-row { padding: 0; }
+.is-groups .kit-row:hover { background: transparent; }
+/* The fix buttons sit in the card's one action line; their holder only lets that line lay them out. */
+.is-fixes { display: contents; }
 .is-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .is-item { min-width: 0; }
 
