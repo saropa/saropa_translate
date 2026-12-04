@@ -40,6 +40,7 @@ import { ApprovalSwitch, approvalOpLine, approvalRefusal, approvalStaleFor, appr
 import { StatusLevel } from "../status";
 import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from "../tab";
 import { nextStep, plan, skipped, stepped } from "../steps";
+import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { ProjectWrites, RunOutcome, StepItem, WritesLocales, localesOf } from "../runService";
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
@@ -184,6 +185,11 @@ export interface ReviewView {
   narrow: { since: string; check: string; hasFinding: boolean; sourceChanged: boolean; checks: string[]; on: boolean };
   /** Rows whose Add to Glossary went through: the green line shown in that row, by row id. */
   notes: Record<string, string>;
+  /**
+   * The shared Undo (plan 6b and 9.8) of the newest reversible write of this tab (Save Text, Import
+   * Corrections): the line, and the card (run slot anchor) it shows in. Null when there is nothing to show.
+   */
+  undo: { anchor: string; line: UndoLine } | null;
 }
 
 // ---- hooks (the one VS Code call, and the clock and files for the tests) --------------------------
@@ -426,7 +432,69 @@ function state(ctx: TabContext): ReviewView {
     glossary: actionSettings(settingsData(ctx)).glossary,
     narrow: narrowView(ctx),
     notes: { ...m.notes },
+    undo: undoView(ctx, shown),
   };
+}
+
+// ---- Undo (plan 6b and 9.8) -------------------------------------------------------------------------
+
+/** The ctx.memory key of the card whose Undo this tab shows: only the newest write's Undo is offered. */
+const UNDO_CARD = "reviewUndoCard";
+
+/** The card of the newest offered Undo, or null. */
+function undoCardOf(ctx: TabContext): string | null {
+  const card = ctx.memory[UNDO_CARD];
+  return typeof card === "string" ? card : null;
+}
+
+/**
+ * Offer Undo of a write that kept a backup, in `card`. One Undo per tab: a write's Undo replaces the one of
+ * an earlier write in another card, since two Undo lines in two cards would leave the person guessing which
+ * write each takes back (the older one is still reachable through Restore From Backup).
+ */
+function offerReviewUndo(ctx: TabContext, card: string, offer: Parameters<typeof offerUndo>[2]): void {
+  const previous = undoCardOf(ctx);
+  // The older card's line goes, so only one Undo shows on the tab.
+  if (previous && previous !== card) {
+    clearUndo(ctx, previous);
+  }
+  ctx.memory[UNDO_CARD] = card;
+  offerUndo(ctx, card, offer);
+}
+
+/**
+ * Where the Undo line shows: the card of the write, or the action bar when that card is a row no longer on
+ * screen (a saved text often leaves its group, and an Undo in a hidden row could not be clicked).
+ */
+function undoAnchor(card: string, shown: readonly Row[]): string {
+  // A row's card exists only while the row is listed.
+  if (card.startsWith("row:") && !shown.some((r) => "row:" + r.id === card)) {
+    return "actions";
+  }
+  return card;
+}
+
+/** The Undo line of the newest write and its card, or null. */
+function undoView(ctx: TabContext, shown: readonly Row[]): ReviewView["undo"] {
+  const card = undoCardOf(ctx);
+  const line = card ? undoLine(ctx, card) : null;
+  // The every-project view lists other projects' texts; an Undo of this project's write is not shown there.
+  if (!card || !line || mem(ctx).scope === "every") {
+    return null;
+  }
+  return { anchor: undoAnchor(card, shown), line };
+}
+
+/** The run id of a real import (import.v1 `run_id`), which restore --run undoes; null for none. */
+function importRunOf(json: unknown): string | null {
+  const run = (json as { run_id?: unknown } | null)?.run_id;
+  return typeof run === "string" && run ? run : null;
+}
+
+/** How many texts a real import wrote (import.v1 `changes`), or null when the document does not say. */
+function importChangesOf(json: unknown): number | null {
+  const changes = (json as { changes?: unknown } | null)?.changes;
+  return Array.isArray(changes) ? changes.length : null;
 }
 
 /** The newest settings check data (watched: read once any screen ran it), or null. */
@@ -633,7 +701,17 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
         return;
       }
-      await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writes: [row.locale] });
+      const outcome = await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writes: [row.locale] });
+      // Plan 6b and 9.8: the save kept a backup (set.v1 backup_run), so the row offers Undo of exactly it.
+      // No backup run (the same text again, nothing changed) means nothing to take back, so no Undo.
+      const run = outcome.ok ? backupRunOf(outcome.json) : null;
+      if (run) {
+        const where = { key: row.key, language: reviewHooks.languageName(row.locale) };
+        offerReviewUndo(ctx, "row:" + row.id, { run, project: name!, includeProtected: true, recheck: ["review"],
+          text: t("Saved {key} ({language}). The old text is kept as a backup.", where),
+          done: t("Undone: {key} ({language}) is back as it was before the save.", where) });
+        ctx.refresh();
+      }
       return;
     }
     case "keepAsIs": {
@@ -675,13 +753,26 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         { writes: levelWrites("queue", chosen), temp });
       return;
     }
-    case "import":
-      await runFor(ctx, [], pl(a.count, t("Importing 1 correction"), t("Importing {count} corrections", { count: a.count })),
+    case "import": {
+      const outcome = await runFor(ctx, [], pl(a.count, t("Importing 1 correction"), t("Importing {count} corrections", { count: a.count })),
         importArgs(name!, a.file, false),
         // Hardening: every language was marked. The corrections name their languages; an action from an
         // older confirm (no list) still marks every language.
         { writes: a.locales?.length ? a.locales : "all", temp: a.file });
+      // Plan 6b and 9.8 (R-P10): the import kept a backup under its run id, so the more-actions card offers
+      // Undo of exactly that run. Exit 1 only says some rows need a person; the written part still has its
+      // backup. An import that wrote nothing has nothing to take back.
+      const run = outcome.code === 0 || outcome.code === 1 ? importRunOf(outcome.json) : null;
+      const written = importChangesOf(outcome.json) ?? a.count;
+      if (run && written > 0) {
+        offerReviewUndo(ctx, "more", { run, project: name!, includeProtected: true, recheck: ["review"],
+          text: pl(written, t("Wrote 1 corrected text. The old text is kept as a backup."),
+            t("Wrote {count} corrected texts. The old texts are kept as a backup.", { count: written })),
+          done: t("Undone: the corrected texts are back as they were before the import.") });
+        ctx.refresh();
+      }
       return;
+    }
     case "approveProject": {
       // Fix: a refused approval said nothing on this tab (no row to mark), only the run bar's
       // "did not finish". The notice now says what changed, or the tool's own reason.
@@ -1219,7 +1310,10 @@ async function importCorrections(ctx: TabContext): Promise<void> {
   if (!plan) {
     return;
   }
-  ctx.askConfirm({ text: plan.ask, action: plan.action, data: { op: "import", file: plan.file, count: plan.count, locales: plan.locales } });
+  // Plan 6b (R-P10): the check above read the file and found what it will change; the write keeps a backup
+  // and offers Undo, so it runs on this click. Fix: it asked first although the import can be taken back.
+  // The gear option "Ask before every file change" still asks, as for every other write of this tab.
+  await maybeAsk(ctx, plan.ask, plan.action, { op: "import", file: plan.file, count: plan.count, locales: plan.locales });
 }
 
 /** Export for a Translator: the chip's rows (or the chosen ones) as a spreadsheet in reports\. */
@@ -1535,9 +1629,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 
 /** The click on the confirmation bar: run what it asked about. */
 async function confirm(_id: string, ctx: TabContext): Promise<void> {
-  const data = ctx.confirmData() as Action | null;
+  const data = ctx.confirmData() as Action | UndoData | null;
   if (!data || typeof data !== "object") {
     ctx.refresh();
+    return;
+  }
+  // The Undo button of the newest write (screens/undo.ts): restore of exactly that run.
+  if (isUndoData(data)) {
+    await runUndo(ctx, data);
     return;
   }
   await perform(ctx, data);
@@ -1668,8 +1767,15 @@ export const controller: TabController = {
         return "approval";
       case "dismissNotice":
         return mem(ctx).notice?.anchor ?? null;
-      case "oneClick":
+      case "oneClick": {
+        // The Undo button's run bar shows in the card its line is in (the row, or the action bar for a row
+        // that left the list).
+        const card = undoCardOf(ctx);
+        if (card && args === undoKey(card)) {
+          return undoAnchor(card, shownRows(rowsNow(ctx).rows));
+        }
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+      }
       default:
         return null;
     }

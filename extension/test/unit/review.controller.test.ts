@@ -372,7 +372,42 @@ describe("review tab: other actions", () => {
     const r = rig();
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
     assert.deepEqual(r.runs[0].args.slice(-5), ["--", "my_app", "greetingName", "fr", "Bon retour, {name}"]);
+    assert.ok(r.runs[0].args.includes("--json"));
     assert.equal(r.runs[0].writesProject, true);
+    // No backup run in the answer (nothing changed): nothing to take back, so no Undo.
+    assert.equal(r.view().undo, null);
+  });
+
+  // Plan 6b and 9.8: Save Text keeps a backup, so the row offers Undo of exactly that run.
+  it("Save Text offers Undo of its backup run; Undo restores that run and says so", async () => {
+    const r = rig({ answer: (s) => (s.args[0] === "set" ? { json: { schema: "set.v1", backup_run: "set-r1", summary: "Wrote." } }
+      : { json: { schema: "restore.v1", restored: 1, summary: "Restored 1 values." } }) });
+    const id = idOf("greetingName", "fr");
+    await controller.handle("edit", { id, value: "Bon retour, {name}" }, r.ctx);
+    const undo = r.view().undo!;
+    // The row is still listed in the fixture, so the line stays in its own card.
+    assert.equal(undo.anchor, "row:" + id);
+    assert.equal(undo.line.text, "Saved greetingName (French). The old text is kept as a backup.");
+    assert.equal(undo.line.token, `tok:undo:row:${id}`);
+    await r.clickOneClick(`undo:row:${id}`);
+    assert.deepEqual(r.runs[1].args, ["restore", "my_app", "--run", "set-r1", "--apply", "--include-protected", "--json"]);
+    assert.equal(r.runs[1].writesProject, true);
+    assert.equal(r.view().undo!.line.text, "Undone: greetingName (French) is back as it was before the save.");
+    assert.ok(r.requested.includes("review"));
+  });
+
+  it("a newer write's Undo replaces the older one; a refused Undo says why and withdraws the button", async () => {
+    const r = rig({ answer: (s) => (s.args[0] === "set" ? { json: { schema: "set.v1", backup_run: `set-${s.args.at(-1)}`, summary: "Wrote." } }
+      : { ok: false, code: 1, json: { schema: "restore.v1", restored: 0, refused_reason: "changed", summary: "Not undone: changed later." } }) });
+    const first = idOf("greetingName", "fr");
+    await controller.handle("edit", { id: first, value: "a" }, r.ctx);
+    await controller.handle("edit", { id: first, value: "b" }, r.ctx);
+    assert.equal(r.view().undo!.line.token, `tok:undo:row:${first}`);
+    // A token of a run the card no longer offers changes nothing (the newest write is the one to take back).
+    await r.clickOneClick(`undo:row:${first}`);
+    assert.deepEqual(r.runs[2].args.slice(0, 4), ["restore", "my_app", "--run", "set-b"]);
+    const line = r.view().undo!.line;
+    assert.deepEqual([line.text, line.tone, line.token], ["Not undone: changed later.", "bad", null]);
   });
 
   // WS27 Design 5: an outdated text is kept as it is by the owner's set of the same text, revalidated.
@@ -446,10 +481,11 @@ describe("review tab: other actions", () => {
     assert.deepEqual([...new Set(r.runs.map((x) => x.args[1]))].sort(), ["dismiss", "keep"]);
   });
 
-  it("Import Corrections: picker, preview, question, then the import", async () => {
-    const r = rig({ answer: (s) => (s.args.includes("--dry-run")
-      ? { json: { schema: "import.v1", project: "my_app", dry_run: true, counts: { apply: 2, drift: 1 }, problems: [{ status: "drift" }] } }
-      : { json: { schema: "import.v1", counts: { done: 2 } } }) });
+  it("Import Corrections: picker, preview, then the import with Undo (no question)", async () => {
+    const r = rig({ answer: (s) => (s.args[0] === "restore" ? { json: { schema: "restore.v1", restored: 2, summary: "Restored 2 values." } }
+      : s.args.includes("--dry-run")
+        ? { json: { schema: "import.v1", project: "my_app", dry_run: true, counts: { apply: 2, drift: 1 }, problems: [{ status: "drift" }] } }
+        : { code: 1, ok: false, json: { schema: "import.v1", counts: { done: 2 }, changes: [{}, {}], run_id: "import-r1" } }) });
     // A path in the host's own form, as the picker returns it: the name is cut at path.sep.
     files.pick = path.join(path.sep, "Users", "me", "back.csv");
     files.texts.set(files.pick, "a,b,c,d,e,f,g\nde,German,buttonSave,Save,Speichern,Sichern,x\nfr,French,labelNew,New,,Nouveau,y\n");
@@ -458,11 +494,33 @@ describe("review tab: other actions", () => {
     assert.ok(r.runs[0].args.includes("--dry-run"));
     const sent = JSON.parse([...files.temp.values()][0]);
     assert.equal(sent.overrides.length, 2);
-    assert.match(r.confirms[0].text, /Write 2 corrected texts from back\.csv\? A backup is kept\. 1 row is left out/);
-    await r.click();
+    // Plan 6b: the write keeps a backup and offers Undo, so it runs on the same click without a question.
+    assert.equal(r.confirms.length, 0);
     assert.ok(!r.runs[1].args.includes("--dry-run"));
     assert.deepEqual(r.runs[1].args.slice(0, 2), ["import_overrides", "my_app"]);
     assert.equal(r.runs[1].writesProject, true);
+    // Exit 1 (some rows need a person) still wrote the rest: Undo of that run is offered in the more-actions card.
+    const undo = r.view().undo!;
+    assert.equal(undo.anchor, "more");
+    assert.equal(undo.line.text, "Wrote 2 corrected texts. The old texts are kept as a backup.");
+    assert.equal(controller.anchor!("oneClick", "undo:more", r.ctx), "more");
+    await r.clickOneClick("undo:more");
+    assert.deepEqual(r.runs[2].args, ["restore", "my_app", "--run", "import-r1", "--apply", "--include-protected", "--json"]);
+    assert.deepEqual(r.view().undo!.line, { text: "Undone: the corrected texts are back as they were before the import.", tone: "ok", token: null });
+  });
+
+  it("Import Corrections still asks first when the gear option asks before every file change", async () => {
+    const r = rig({ options: { "run.confirmWrites": true }, answer: (s) => (s.args.includes("--dry-run")
+      ? { json: { schema: "import.v1", project: "my_app", dry_run: true, counts: { apply: 2, drift: 1 }, problems: [{ status: "drift" }] } }
+      : { json: { schema: "import.v1", counts: { done: 2 } } }) });
+    files.pick = path.join(path.sep, "Users", "me", "back.csv");
+    files.texts.set(files.pick, "a,b,c,d,e,f,g\nde,German,buttonSave,Save,Speichern,Sichern,x\nfr,French,labelNew,New,,Nouveau,y\n");
+    await controller.handle("import", null, r.ctx);
+    assert.match(r.confirms[0].text, /Write 2 corrected texts from back\.csv\? A backup is kept\. 1 row is left out/);
+    await r.click();
+    assert.ok(!r.runs[1].args.includes("--dry-run"));
+    // A document without a run id names no backup, so no Undo is offered.
+    assert.equal(r.view().undo, null);
   });
 
   it("Import Corrections: a closed picker changes nothing; a wrong file says how to make a right one", async () => {

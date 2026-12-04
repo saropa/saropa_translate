@@ -27,7 +27,9 @@ sentence saying why `--apply` would be refused, or null.
 
 `{"schema": "restore.v1", "project", "run", "restore_run", "restored": n, "skipped": n,
 "refused": [{"key", "locale", "reason"}], "verify": [], "summary": "one sentence"}`. With nothing to
-restore, only `restored`, `skipped` and `summary`.
+restore, only `restored`, `skipped` and `summary`. When nothing was restored because every text changed after
+the run (each skipped item is `changed` or `gone`), the document adds `"refused_reason": "changed"` and the
+summary says that Undo never overwrites a later change (the screens' shared Undo then withdraws its button).
 
 ## Whole-file runs (`kind: "files"`)
 
