@@ -260,8 +260,8 @@ def run(args) -> int:
         later = [i for i in skipped if i.status in (restore.CHANGED, restore.GONE)]
         all_later = (not outcome.restored and not removed and not outcome.refused and bool(later)
                      and len(later) == len(skipped))
-        summary = t("write.undo.changed", files=", ".join(sorted({i.resource for i in later})), run=args.run_id) \
-            if all_later else done
+        summary = (t("write.undo.changed", files=", ".join(sorted({i.resource for i in later})), run=args.run_id)
+                   if all_later else done)
         # A created file that stays is named in the sentence, so the screen says why the file is still there.
         if kept and not all_later:
             summary = f"{summary} {t('write.restore.kept_file', path=', '.join(kept))}"

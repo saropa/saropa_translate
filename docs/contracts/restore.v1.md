@@ -51,5 +51,7 @@ project, the tool's copy of the settings: `files` and `changed` name it by its f
 
 `refused_reason`: null (done, or the preview found nothing in the way), `changed` (a file differs from what the
 run left; `changed` lists them; nothing is written), `already` (this run was undone before), `bad_backup` (a
-copy is missing or unreadable; nothing is written). Exit 1 when `refused_reason` is set; 2 for a refused write
+copy is missing or unreadable; nothing is written). A file that already holds its state from before the run (an Undo that
+failed part-way) is not counted as `changed`, so trying again completes the Undo. A path in the record that leaves
+the project folder is refused (exit 2). Exit 1 when `refused_reason` is set; 2 for a refused write
 gate on `--apply` (nothing on stdout).
