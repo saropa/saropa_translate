@@ -258,7 +258,9 @@ class CallersOfTheSave(unittest.TestCase):
     def test_project_purge_reports_the_held_file(self) -> None:
         """bad_translations --project --purge: one message on stderr and a failure code."""
         judged = bad_translations.Judged(1, [], ["key"], {"key": "value"})
-        args = argparse.Namespace(project="p", settings_dir=None, purge=True, json=False)
+        # Built by hand, so it carries every attribute main()'s parser gives run_project; undo=None is the
+        # no --undo case (the field came with the purge Undo and this Namespace had not been updated).
+        args = argparse.Namespace(project="p", settings_dir=None, purge=True, json=False, undo=None)
         err = io.StringIO()
         with mock.patch.object(project_mode, "open_project", return_value=argparse.Namespace(name="p")), \
                 mock.patch.object(project_mode, "locale_files", return_value=[]), \

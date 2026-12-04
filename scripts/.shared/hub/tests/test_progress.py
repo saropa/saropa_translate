@@ -121,7 +121,9 @@ class RecordTests(_Project):
 
     def test_scan_of_one_language_records_that_language(self):
         """A filtered scan never writes zeros for the languages it left out."""
-        self.assertEqual(self.cli("scan", "--locale", "de")[0], 0)
+        # Named with --project: registered projects start excluded from unnamed scans (registry "active"
+        # defaults to false), so a bare scan checked nothing and recorded no point.
+        self.assertEqual(self.cli("scan", "--project", NAME, "--locale", "de")[0], 0)
         (point,) = history.read_history(self.hub, NAME)
         self.assertEqual(list(point["locales"]), ["de"])
 
