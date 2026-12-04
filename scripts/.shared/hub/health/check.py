@@ -153,7 +153,7 @@ def _manifest_notes(found: project.Found) -> list[dict]:
     sources = [r.cfg.get("source") for r in found.config.resources]
     return [{"rule_id": MANIFEST_NOT_LISTED, "severity": "high", "evidence": d.source,
              "detail": t("health.settings.manifest_not_listed", folder=str(found.folder), file=d.source)}
-            for d in detect.unlisted(detect.detect(found.folder), sources)]
+            for d in detect.unlisted(files.detected(found.folder), sources)]
 
 
 def _with_fixes(notes: list[dict]) -> list[dict]:
@@ -177,12 +177,18 @@ def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[
     """
     # The settings' name when there are settings, so audit references match; else the folder's name.
     name = found.config.name if found.config is not None else found.name
+    # One session for the findings, the list of rules that ran and the manifest
+    # note: they share the tree walk, the file texts and the catalog detection.
+    with files.session():
+        return _settings_session(found, name)
+
+
+def _settings_session(found: project.Found, name: str) -> tuple[list[dict], list[dict], list[str] | None]:
+    """The body of :func:`_settings_notes`, run inside its shared session."""
     failures: list[tuple[str, str]] = []
     try:
-        # One shared tree walk for the findings and the list of rules that ran.
-        with files.session():
-            items = configcheck.run(found.folder, name, failures=failures)
-            checked = configcheck.checked_rules(found.folder, failures=failures)
+        items = configcheck.run(found.folder, name, failures=failures)
+        checked = configcheck.checked_rules(found.folder, failures=failures)
     except Exception as exc:  # noqa: BLE001 - a broken walk must not hide the rest of the check
         # Fix: one crash here used to end the whole check; now it is one note and the rest goes on.
         return _with_fixes([_failed_note(t("health.settings.all_failed", error=f"{type(exc).__name__}: {exc}"))]), [], None

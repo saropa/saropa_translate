@@ -1339,7 +1339,10 @@ A 7-minute check is the root of the endless spinners even after item 1. Making `
 - Changes (same output): one key scan per equal set of scan options (`hub/health/unused.py`); the span parser searches ahead for each pattern's next match instead of matching every pattern at every position (`hub/spans/parser.py`); the settings check builds each `code_files` list once per session and runs the line pattern before the comment test (`hub/configcheck/files.py`, `rules_locales.py`).
 - After: 479 s without the profiler (45% less); 956 s under cProfile: settings check 329 s, unused-text scan 305 s (one scan, still two lexer passes per file), translation files 251 s (span parser 95 s).
 - Same result: the before and after JSON documents of back-to-back runs were byte-equal apart from `generated_at` and `audit_file` (a profiled pair differed only where another session edited contacts files between the runs). Tests: `scripts/.shared/hub/tests/test_health_speed.py`.
-- Left: the key scan lexes each file twice by design (holding the tokens of 166 MB of Dart is not affordable), and the settings check walks the whole tree; running the unused scan less often than the counts is still open.
+- Second round (same command, back to back, 2026-12-04): 553 s before, 466 s after (16% less; one run each on a shared PC). Before and after JSON documents were byte-equal apart from `generated_at` and `audit_file`, and the audit files apart from their time stamps.
+  - The Dart scan lexes each file once: reads through a derived accessor are noted as integers per file and decided after the last file (`keyscan/dart.py` `DerivedReads`). Scan alone: 161.9 s to 101.0 s, peak memory 0.96 GB to 0.93 GB, output byte-equal (69,449,347 bytes).
+  - Walks: the sources are globbed once for the source list and the generated files; the settings walk reads each entry's kind from the listing (`os.scandir`, same 25,940 paths in the same order); one session detects the catalog sets once.
+- Left: the settings check and the unused scan still list `lib/` separately (different skip rules; the key scan's own globs are a small part of its time); running the unused scan less often than the counts is still open.
 
 ---
 

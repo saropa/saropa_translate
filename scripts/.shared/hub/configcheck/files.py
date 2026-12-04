@@ -16,9 +16,12 @@ from __future__ import annotations
 import contextlib
 import fnmatch
 import itertools
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+
+from hub.project_config import detect
 
 # Folders never walked: dependencies, build output, tool caches and VCS data
 # are not the project's own configuration, and walking them would make a run
@@ -128,25 +131,53 @@ def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[P
     while stack:
         current = stack.pop()
         try:
-            children = sorted(current.iterdir(), key=lambda p: p.name, reverse=True)
+            # scandir reports each entry's kind with the listing. Fix: iterdir made the walk
+            # ask the disk twice more per entry (is it a link, is it a folder).
+            with os.scandir(current) as listing:
+                children = sorted(listing, key=lambda e: e.name, reverse=True)
         except OSError:
             # An unreadable folder is skipped rather than failing the whole run;
             # the check reports what it can read.
             continue
-        for child in children:
+        for entry in children:
             # Links are skipped entirely (see docstring).
-            if child.is_symlink():
+            if entry.is_symlink():
                 continue
-            if child.is_dir():
-                if not _skipped_dir(child.name):
-                    stack.append(child)
+            if _is_folder(entry):
+                if not _skipped_dir(entry.name):
+                    stack.append(current / entry.name)
                 continue
-            if is_protected(child.name):
+            if is_protected(entry.name):
                 continue
+            child = current / entry.name
             # A suffix filter, when given, keeps the walk to the file kinds a rule reads.
             if suffixes is not None and child.suffix.lower() not in suffixes:
                 continue
             yield child
+
+
+def _is_folder(entry: os.DirEntry) -> bool:
+    """True when *entry* is a folder; an entry the disk refuses to describe is not one."""
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def detected(root: Path) -> list[detect.Detected]:
+    """The catalog sets under *root* (``detect.detect``), walked once per :func:`session`.
+
+    Fix: detection walks the tree itself, and the settings check ran it again
+    for each rule and note that needs the sets. Callers only read the result.
+    """
+    # Outside a session the disk is read as it is now.
+    if _SESSION is None:
+        return detect.detect(root)
+    cache = _SESSION.setdefault("detected", {})
+    key = str(root)
+    if key not in cache:
+        cache[key] = detect.detect(root)
+    return cache[key]
 
 
 def read_text(path: Path) -> str | None:

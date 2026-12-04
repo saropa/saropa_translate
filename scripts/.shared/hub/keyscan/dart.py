@@ -44,10 +44,18 @@ string, such as ``lookup('key')``); adjacent string literals
 Generated files are excluded by default (``app_localizations*.dart``,
 ``*.g.dart``): they declare every getter and would mark every key used. The
 localization ones are still read, for their class and function names only.
+
+Each file is lexed once. Reads through a derived accessor depend on names
+that are known only after every file was seen, so the one pass notes each
+place that could be such a read as a few integers (:class:`DerivedReads`)
+and decides them at the end. Keeping the tokens instead is not affordable
+(contacts has 166 MB of Dart), and lexing every file a second time was the
+largest duplicated cost of the project check.
 """
 from __future__ import annotations
 
 import re
+from array import array
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -89,6 +97,11 @@ _CLASS_DECL = re.compile(r"\bclass\s+([A-Za-z$][\w$]*)")
 _FUNC_DECL = re.compile(r"\b([A-Za-z_$][\w$]*)\??\s+([A-Za-z_$][\w$]*)\s*\(")
 # Statement ends after which an accessor expression is complete.
 _EXPR_END = frozenset({";", ",", ")", "}", "]"})
+# Token texts, besides identifiers and call parentheses, that "( <accessors> )" can hold at its top
+# level. TYPE_ACCESSORS is included because that rule compares the member after a type by text only.
+_PAREN_PARTS = frozenset({".", "?.", "!", "?"}) | TYPE_ACCESSORS
+# Integers per noted place in DerivedReads: what it depends on, the member, the line.
+_RECORD = 3
 
 
 def _accessor_patterns(names: Sequence[str]) -> list[tuple[list[str], bool]]:
@@ -350,22 +363,17 @@ def l10n_types(root: Path, generated: Iterable[str]) -> frozenset[str]:
     return frozenset(types)
 
 
-def _generated_texts(root: Path, sources: Sequence[str], exclude: Sequence[str]) -> list[str]:
-    """Text of the generated localization files under the source globs (read for declarations only)."""
-    found: set[str] = set()
-    for pattern in sources:
-        try:
-            rel = base.relative_path(pattern, "key_scan.sources")
-        except base.AdapterConfigError as exc:  # absolute path or "..": outside the project
-            raise KeyScanError(str(exc)) from exc
-        for path in Path(root).glob(rel):
-            posix = path.relative_to(root).as_posix()
-            # Only generated localization files, and not ones the project excluded outright.
-            if path.is_file() and _scanner._excluded(posix, L10N_GENERATED) \
-                    and not _scanner._excluded(posix, exclude):
-                found.add(posix)
+def _generated_texts(root: Path, paths: Iterable[str], exclude: Sequence[str]) -> list[str]:
+    """Text of the generated localization files among *paths* (read for declarations only).
+
+    *paths*: what the source globs matched (:func:`_scanner.source_paths`),
+    shared with the source list so the tree is not globbed a second time.
+    """
     texts = []
-    for posix in sorted(found):
+    for posix in paths:
+        # Only generated localization files, and not ones the project excluded outright.
+        if not _scanner._excluded(posix, L10N_GENERATED) or _scanner._excluded(posix, exclude):
+            continue
         try:
             # Declarations only: a bad byte must not stop the scan or hide the class names.
             texts.append((Path(root) / posix).read_text(encoding="utf-8-sig", errors="replace"))
@@ -395,67 +403,177 @@ def derived_accessors(typed: set[str], candidates: Sequence[tuple[str, list[_lex
     return names - types
 
 
-def derived_uses(file: _scanner.SourceFile, code: Sequence[_lex.Token], types: frozenset[str],
-                 names: set[str]) -> list[KeyUse]:
-    """Keys read through a derived accessor or a localizations type in one file (``inferred`` uses)."""
-    uses: list[KeyUse] = []
+def _call_ends(code: Sequence[_lex.Token]) -> dict[int, int]:
+    """Index of each "(" -> index after its ")", as :func:`_skip_parens` gives it; unclosed ones are absent.
+
+    One pass for the whole file: asking :func:`_skip_parens` at every call
+    would re-walk nested widget trees once per level.
+    """
+    ends: dict[int, int] = {}
+    stack: list[int] = []
     for i, tok in enumerate(code):
-        # "(l ?? AppLocalizationsEn()).key": a parenthesized object, then the member.
-        if tok.text == "(" and tok.kind == _lex.PUNCT:
-            end = _paren_object_end(code, i, types, names)
-            member = _member_after(code, end) if end >= 0 else None
+        if tok.text == "(":
+            stack.append(i)
+        # A stray ")" closes nothing.
+        elif tok.text == ")" and stack:
+            ends[stack.pop()] = i + 1
+    return ends
+
+
+def _paren_shape(code: Sequence[_lex.Token], i: int, ends: dict[int, int]) -> tuple[tuple[str, str], ...] | None:
+    """``(kind, text)`` of ``( ... )`` at *i* with call arguments dropped, or None when it cannot be accessors.
+
+    Holds everything :func:`_paren_object_end` looks at, so the question can
+    be answered after the file's tokens are gone, once per distinct shape.
+    """
+    close = ends[i]
+    # An accessor expression starts with an identifier.
+    if close - i < 3 or code[i + 1].kind != _lex.IDENT:
+        return None
+    shape = [(code[i].kind, code[i].text)]
+    j = i + 1
+    while j < close - 1:
+        tok = code[j]
+        if tok.text == "(":
+            # A call inside: only that it is a balanced call matters, never its arguments.
+            after = ends.get(j)
+            if after is None:
+                return None
+            shape.append((tok.kind, tok.text))
+            shape.append((code[after - 1].kind, code[after - 1].text))
+            j = after
+            continue
+        # An operator, literal or bracket: not an accessor expression.
+        if tok.kind != _lex.IDENT and tok.text not in _PAREN_PARTS:
+            return None
+        shape.append((tok.kind, tok.text))
+        j += 1
+    shape.append((code[close - 1].kind, code[close - 1].text))
+    return tuple(shape)
+
+
+class DerivedReads:
+    """Reads through a derived accessor or a localizations type, noted per file and decided later.
+
+    :meth:`note` runs while a file's tokens exist; :meth:`uses` runs once the
+    accessor names of the whole project are known. A noted place is three
+    integers: 0 (a read whatever the names are), a name's number (a read if
+    that name is an accessor) or minus a shape's number (a read if that
+    parenthesized expression is only accessors); then the member and the line.
+    """
+
+    def __init__(self, types: frozenset[str]) -> None:
+        """Start with empty tables for the localizations *types*."""
+        self.types = types
+        # Number 0 is "no condition", so no name or shape may take it.
+        self._words: dict[str, int] = {"": 0}
+        self._shapes: dict[tuple[tuple[str, str], ...], int] = {(): 0}
+
+    def _word(self, text: str) -> int:
+        """The number of identifier *text*."""
+        return self._words.setdefault(text, len(self._words))
+
+    def note(self, code: Sequence[_lex.Token]) -> array:
+        """Every place in one file's *code* that is, or may turn out to be, a derived read."""
+        records = array("i")
+        ends = _call_ends(code)
+
+        def add(needs: int, end: int) -> None:
+            """Note the member read at *end*, if one is there."""
+            member = _member_after(code, end)
             if member is not None:
-                uses.append(KeyUse(member[0], file.path, member[1], inferred=True))
-            continue
-        # Only identifiers can start an accessor.
-        if tok.kind != _lex.IDENT:
-            continue
-        end = _type_accessor_end(code, i, types)
-        # A derived name, called or not: "l.key", "boardL10n(context).key".
-        if end < 0 and tok.text in names:
+                records.extend((needs, self._word(member[0]), member[1]))
+
+        for i, tok in enumerate(code):
+            # "(l ?? AppLocalizationsEn()).key": a parenthesized object, then the member.
+            if tok.text == "(" and tok.kind == _lex.PUNCT:
+                close = ends.get(i)
+                # Without a member after ")" nothing can be read, whatever is inside.
+                if close is None or _member_after(code, close) is None:
+                    continue
+                shape = _paren_shape(code, i, ends)
+                if shape is not None:
+                    add(-self._shapes.setdefault(shape, len(self._shapes)), close)
+                continue
+            # Only identifiers can start an accessor.
+            if tok.kind != _lex.IDENT:
+                continue
+            end = _type_accessor_end(code, i, self.types)
+            # A localizations type form reads a key whatever names the project derives.
+            if end >= 0:
+                add(0, end)
+                continue
+            # Otherwise a read only if this identifier is a derived name, called or not:
+            # "l.key", "boardL10n(context).key".
             end = i + 1
             if end < len(code) and code[end].text == "(":
-                end = _skip_parens(code, end)
-        # Not an accessor here.
-        if end < 0:
-            continue
-        member = _member_after(code, end)
-        if member is not None:
-            uses.append(KeyUse(member[0], file.path, member[1], inferred=True))
-    return uses
+                end = ends.get(end, -1)
+            # An unclosed call, or no member: never a read.
+            if end < 0 or _member_after(code, end) is None:
+                continue
+            add(self._word(tok.text), end)
+        return records
+
+    def decide(self, names: set[str]) -> tuple[set[int], list[str]]:
+        """``(conditions that hold, identifier by number)`` for the project's accessor *names*."""
+        holds = {0} | {number for text, number in self._words.items() if text in names}
+        for shape, number in self._shapes.items():
+            # The empty placeholder at number 0 is not an expression.
+            if not shape:
+                continue
+            tokens = [_lex.Token(kind, text, 0, 0, 0) for kind, text in shape]
+            if _paren_object_end(tokens, 0, self.types, names) >= 0:
+                holds.add(-number)
+        return holds, list(self._words)
+
+    @staticmethod
+    def uses(path: str, records: array, decided: tuple[set[int], list[str]]) -> list[KeyUse]:
+        """The noted places of one file that are reads (``inferred`` uses), in file order."""
+        holds, words = decided
+        return [KeyUse(words[records[k + 1]], path, records[k + 2], inferred=True)
+                for k in range(0, len(records), _RECORD) if records[k] in holds]
 
 
 def scan(root: Path, options: _scanner.ScanOptions, adapter: str = "") -> SourceScan:
     """Getter reads (configured and derived accessors) and configured lookup calls in the Dart files."""
     sources = options.sources or DEFAULT_SOURCES
-    files = _scanner.source_files(root, sources, DEFAULT_EXCLUDE + options.exclude)
+    # One glob of the sources serves the source list and the generated files.
+    paths = _scanner.source_paths(root, sources)
+    files = _scanner.source_files(root, sources, DEFAULT_EXCLUDE + options.exclude, paths)
     result = SourceScan(files=len(files))
     accessors = DEFAULT_ACCESSORS + options.accessors
-    generated = _generated_texts(root, sources, _scanner.DEFAULT_EXCLUDE + options.exclude)
+    generated = _generated_texts(root, paths, _scanner.DEFAULT_EXCLUDE + options.exclude)
     types = l10n_types(root, generated)
-    # Pass 1: declarations and assignments only, so no file's tokens stay in memory.
+    # The one pass: everything is taken from a file while its tokens exist, so
+    # no file is lexed twice and no file's tokens stay in memory.
     typed: set[str] = set()
     candidates: list[tuple[str, list[_lex.Token]]] = []
-    for file in files:
-        code = _scanner.without_comments(_scanner.tokens_of(file, _lex.DART))
-        typed |= _typed_names(code, types)
-        candidates.extend(alias_candidates(code))
-    names = derived_accessors(typed, candidates, types, generated)
-    # Pass 2: uses through configured and derived accessors (the lexer runs again per file).
+    derived = DerivedReads(types)
+    # Per file: (path, configured-accessor reads, noted derived places, lookup-call reads).
+    per_file: list[tuple[str, list[KeyUse], array, list[KeyUse]]] = []
     for file in files:
         tokens = _scanner.tokens_of(file, _lex.DART)
         code = _scanner.without_comments(tokens)
-        result.uses.extend(getter_uses(file, code, accessors))
-        result.uses.extend(derived_uses(file, code, types, names))
+        typed |= _typed_names(code, types)
+        candidates.extend(alias_candidates(code))
         # Names for the removal safety net: a read this scanner does not
         # understand ("(cond ? a : b).key") still names the key.
         _scanner.add_references(result, file, tokens)
+        called: list[KeyUse] = []
         # Lookup helpers exist only when the project names them.
         if options.functions:
-            uses, dynamic = _scanner.classify_calls(file, _scanner.find_calls(tokens, options.functions),
-                                                    adjacent=True)
-            result.uses.extend(uses)
+            called, dynamic = _scanner.classify_calls(file, _scanner.find_calls(tokens, options.functions),
+                                                      adjacent=True)
             result.dynamic.extend(dynamic)
+        per_file.append((file.path, getter_uses(file, code, accessors), derived.note(code), called))
+    # Every file was seen: the accessor names are final and the noted places can be decided.
+    decided = derived.decide(derived_accessors(typed, candidates, types, generated))
+    for path, configured, records, called in per_file:
+        # Same order as the reads are listed per file: configured, derived, lookup calls
+        # (the "where used" lists keep the first places).
+        result.uses.extend(configured)
+        result.uses.extend(derived.uses(path, records, decided))
+        result.uses.extend(called)
     # Tests read keys too (jupiter-tablet: setupSampleData only in test/); they
     # never make a key used, but removing a key a test reads breaks the test.
     _scanner.add_text_references(result, root, REFERENCE_ONLY_SOURCES, DEFAULT_EXCLUDE + options.exclude,
