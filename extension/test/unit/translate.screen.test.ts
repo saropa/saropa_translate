@@ -531,3 +531,63 @@ describe("translate screen: language handed over from Problems", () => {
     assert.ok(!l.panel.textContent.includes("Language set from Problems"));
   });
 });
+
+describe("translate screen: regional varieties and Regional differences (WS27)", () => {
+  const regional = { locales: ["en-GB", "pt-PT"], writes: 3, create: [], changes: [], errors: 0, off: [], otherLanguages: true,
+    names: { "en-GB": "English (UK)", "pt-PT": "Portuguese (Portugal)" } };
+  const note = (id: string, count: number, fixes: Record<string, unknown>[], over: Record<string, unknown> = {}) =>
+    ({ id, level: "attention", count, fixes, allowFirst: false, ...over });
+  const row = { key: "bus", english: "Bus", base: "ônibus", result: "autocarro", current: "ônibus", madeBy: "local_model", action: "write",
+    refusal: null, diff: [{ text: "ônibus", change: "removed" }, { text: "autocarro", change: "added" }] };
+  const varieties = (preview: Record<string, unknown> | null) => ({ adapt: null, languages: [{ locale: "pt", name: "Portuguese", base: "pt-BR",
+    baseName: "Portuguese (Brazil)", adapt: false,
+    notes: [note("written_in_unset", 4, [{ fix: "writtenIn", tag: "pt-BR", name: "Portuguese (Brazil)" }, { fix: "writtenIn", tag: "pt-PT", name: "Portuguese (Portugal)" }])],
+    tags: [{ tag: "pt-PT", name: "Portuguese (Portugal)", kind: "region", writes: 3, copies: 0, removals: 0, postEdits: 0,
+      notes: [note("outdated_adapted", 2, [], { allowFirst: true }), note("same_as_base", 9, [], { level: "neutral" })] }] }],
+    preview });
+  const ready = { status: "ready", picked: "pt-PT", log: null, logRef: null, loading: false,
+    tags: [{ tag: "pt-PT", name: "Portuguese (Portugal)", baseName: "Portuguese (Brazil)", kind: "region", total: 30, adaptNotPreviewed: false,
+      copies: 0, rows: [row], more: true }, { tag: "es-MX", name: "Spanish (Mexico)", baseName: "Spanish (Spain)", kind: "region", total: 0,
+      adaptNotPreviewed: true, copies: 0, rows: [], more: false }] };
+
+  it("the card is Create Regional Varieties; each warning shows its fix or where to allow changes", () => {
+    const l = show("ready", { regional, varieties: varieties(ready) });
+    assert.match(l.panel.textContent, /Regional Varieties/);
+    assert.match(l.panel.textContent, /4 texts wait until you say what the existing Portuguese texts were written in\./);
+    button(l.panel, "Written in Portuguese (Portugal)").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyFix",
+      args: { fix: "writtenIn", locale: "pt", tag: "pt-PT" } });
+    // The fix needs Allow Changes: the note says where it is instead of a button.
+    assert.match(l.panel.textContent, /2 adapted texts are outdated[^]*Press Allow Changes at the top of this tab first\./);
+    assert.match(l.panel.textContent, /9 texts are the same as the base\./);
+    button(l.panel, "Create Regional Varieties");
+  });
+
+  it("Regional differences draws base against variety with struck and underlined words, Now and Show more", () => {
+    const l = show("ready", { regional, varieties: varieties(ready) });
+    assert.match(l.panel.textContent, /Regional differences/);
+    assert.match(l.panel.textContent, /Portuguese \(Brazil\) \(base\)/);
+    const del = l.panel.querySelectorAll("del")[0];
+    const ins = l.panel.querySelectorAll("ins")[0];
+    assert.equal(del.textContent, "ônibus");
+    assert.equal(ins.textContent, "autocarro");
+    assert.equal(ins.getAttribute("aria-label"), "Added: autocarro");
+    assert.match(l.panel.textContent, /Now: ônibus \(made by the engines\)/);
+    button(l.panel, "Show more").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyMore", args: { tag: "pt-PT" } });
+    // One pick per version; a pick sends varietyPick.
+    const pick = l.panel.querySelectorAll("button.kit-chip").filter((b) => (b.textContent || "").includes("es-MX"))[0];
+    pick.click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyPick", args: { tag: "es-MX" } });
+  });
+
+  it("no differences is a success line; a failed preview shows its log; the first check shows skeleton rows", () => {
+    const none = show("ready", { regional, varieties: varieties({ ...ready, tags: [{ ...ready.tags[1] }], picked: "es-MX" }) });
+    assert.match(none.panel.textContent, /No differences: every text matches the base/);
+    const failed = show("ready", { regional, varieties: varieties({ status: "failed", tags: [], picked: null, log: "D:/logs/x.log", logRef: "ref:1", loading: false }) });
+    assert.match(failed.panel.textContent, /The regional differences could not be read\./);
+    button(failed.panel, "Open Log");
+    const checking = show("ready", { regional, varieties: varieties({ status: "checking", tags: [], picked: null, log: null, logRef: null, loading: false }) });
+    assert.ok(checking.panel.querySelectorAll(".kit-skeleton").length > 0);
+  });
+});

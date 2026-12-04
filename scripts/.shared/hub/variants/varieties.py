@@ -63,6 +63,9 @@ class Language:
     code: str
     default_base: str
     varieties: tuple[str, ...]
+    # The variety names the old projconf picker offered for the bare tag (moved here from
+    # ``projconf.VARIETIES`` in task 12, so the table is the one place); empty for English.
+    offered_names: tuple[str, ...] = ()
 
     def canonical(self, tag: str) -> str | None:
         """The table's spelling of *tag* (``pt_pt`` -> ``pt-PT``) when it is a known variety, else None."""
@@ -101,7 +104,11 @@ def table() -> Mapping[str, Language]:
         base = row.get("default_base")
         if base not in varieties or any(language_of(v) != code for v in varieties):
             raise VarietiesDataError(f"{DATA_PATH.name}: languages.{code} has a bad default_base or variety")
-        out[code] = Language(code, base, varieties)
+        names = row.get("offered_names", [])
+        # Names are prompt text: a list of non-empty strings, or the row is refused (no silent default).
+        if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+            raise VarietiesDataError(f"{DATA_PATH.name}: languages.{code}.offered_names must list names")
+        out[code] = Language(code, base, varieties, tuple(names))
     return out
 
 

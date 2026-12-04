@@ -42,7 +42,7 @@ import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from 
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
-  chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows,
+  chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows, keepAsIsArgs,
   exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
@@ -144,6 +144,12 @@ export interface ReviewView {
   translation: boolean;
   chips: { id: ChipId; count: number }[];
   defaultChip: ChipId | null;
+  /**
+   * A group another tab asked to show (Translate's regional Review fix opens English changed), with a
+   * sequence number that grows per request, so the screen switches to it once and the person's later
+   * choice stands. Null when none was asked.
+   */
+  focusChip: { chip: ChipId; seq: number } | null;
   /** Texts waiting for a person (the tab count). */
   total: number;
   rows: RowView[];
@@ -401,6 +407,7 @@ function state(ctx: TabContext): ReviewView {
     approvalSwitch: sw,
     translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
+    focusChip: (ctx.memory.focusChip as ReviewView["focusChip"] | undefined) || null,
     total: waiting(rows), rows: shown.map(rowView), hidden,
     models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
@@ -548,6 +555,8 @@ async function maybeAsk(ctx: TabContext, text: string, action: string, data: Act
 type Action =
   | { op: "level"; what: "approve" | "block" | "unblock" | "clear"; ids: string[] }
   | { op: "edit"; id: string; value: string }
+  /** WS27: keep an outdated text as it is (set --keep-as-is of the same text). */
+  | { op: "keepAsIs"; id: string }
   | { op: "detect" }
   | { op: "restore"; ids: string[] }
   // `before` holds each chosen text as it was when asked (rowStamp), so Run Again can leave out the done ones.
@@ -575,8 +584,9 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
   // (fix: they sent the folder, which the tool refuses for a write). The level and redo ops keep their
   // answers as before: redo checks the approval in its preview, the level commands report per project.
   const byName = a.op === "level" || a.op === "detect" || a.op === "restore" || a.op === "redo" || a.op === "queue"
-    || a.op === "edit" || a.op === "import";
-  const name = a.op === "edit" || a.op === "import" ? approvedNameOf(ctx) : byName ? writeNameOf(ctx) : null;
+    || a.op === "edit" || a.op === "import" || a.op === "keepAsIs";
+  // Keep As Is is a `set` like Edit, so it also needs changes allowed.
+  const name = a.op === "edit" || a.op === "import" || a.op === "keepAsIs" ? approvedNameOf(ctx) : byName ? writeNameOf(ctx) : null;
   if (byName && !name) {
     // A corrections file waiting for this click is not needed any more.
     if (a.op === "import") {
@@ -605,6 +615,16 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         return;
       }
       await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writesProject: true });
+      return;
+    }
+    case "keepAsIs": {
+      const row = byIds([a.id])[0];
+      // The row left the list, or holds no text to keep, while the bar was open: nothing is saved.
+      if (!row || row.value === null) {
+        notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
+        return;
+      }
+      await runFor(ctx, [row], t("Keeping the text as it is"), keepAsIsArgs(name!, row, row.value), { writesProject: true });
       return;
     }
     case "detect":
@@ -1311,6 +1331,21 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await maybeAsk(ctx, t("Save the new text? A backup is kept."), t("Save Text"), { op: "edit", id, value });
       return;
     }
+    case "keepAsIs": {
+      // The row menu sends the row in `ids` (one row); `id` is taken too.
+      const id = typeof a.id === "string" ? a.id : Array.isArray(a.ids) && typeof a.ids[0] === "string" ? a.ids[0] as string : "";
+      const row = id ? pick(rowsNow(ctx).rows, null, [id])[0] : undefined;
+      // Only a row with a text can be kept; a save the tool would refuse never gets a bar (the notice says why).
+      if (!row || row.value === null) {
+        ctx.refresh();
+        return;
+      }
+      if (!approvedNameOf(ctx)) {
+        return;
+      }
+      await maybeAsk(ctx, t("Keep this text as it is? It is marked current again. A backup is kept."), t("Keep As Is"), { op: "keepAsIs", id });
+      return;
+    }
     case "markChanged": {
       const n = unmarkedEnglishChanged(rowsNow(ctx).data?.levels ?? null);
       await maybeAsk(ctx, pl(n, t("Mark 1 text whose English changed as needing a new translation?"),
@@ -1383,6 +1418,7 @@ const controls: ControlSpec[] = [
   // The Earlier Redos card: a read, asked for by opening it or changing its run or decision.
   { fn: "redo.review", label: "Earlier Redos", gate: "auto" },
   { fn: "set.value", label: "Edit", gate: "write" },
+  // WS27: Keep As Is is set --keep-as-is of the same text (pinned as a flag of set.value).
   { fn: "levels.approve", label: "Approve", gate: "write" },
   { fn: "levels.block", label: "Lock", gate: "write" },
   { fn: "levels.unblock", label: "Unlock", gate: "write" },
@@ -1445,6 +1481,7 @@ export const controller: TabController = {
       case "restore":
       case "redo":
       case "edit":
+      case "keepAsIs":
       case "glossary":
         // The link under the list (a whole group at once) is in the more-actions section.
         if (a.from === "more") {
@@ -1472,4 +1509,16 @@ export const controller: TabController = {
   },
   handle,
   confirm,
+  /**
+   * Land on one group (Translate's regional Review fix hands over {chip: "english_changed"}). Selection
+   * only: nothing is changed. The value comes from another tab, so only a known chip id is kept.
+   */
+  focus(args, ctx) {
+    const chip = (args as { chip?: unknown } | null)?.chip;
+    if (typeof chip === "string" && (CHIPS as readonly string[]).includes(chip)) {
+      const seq = ((ctx.memory.focusChip as { seq: number } | undefined)?.seq || 0) + 1;
+      ctx.memory.focusChip = { chip: chip as ChipId, seq };
+    }
+    ctx.refresh();
+  },
 };

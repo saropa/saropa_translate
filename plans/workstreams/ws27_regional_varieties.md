@@ -771,8 +771,8 @@ WS24's), so no regional spelling sits in a `.py` file (US spelling gate).
 | 9 | **Built.** Engines skip base-covered tags by `(resource, tag)` (never script-variety tags); base variety named in prompts (bare-tag `language_names` ignored); zh-TW/zh-HK post-edit with `rule_rows` (Design 3a) | `hub/cli/run.py`, `redo.py`, `doctor.py`, `hub/translate/runner.py`, `hub/translate/jobs.py`, `i18n/rule_locales.py`, `i18n/generate_locales.py` | CLOUD |
 | 10 | **Built.** Adapt pass, prompt, two checks, tier `adapted` | new `hub/variants/adapt.py`, `hub/prompts/`, `hub/validate/`, `provenance.py` | CLOUD |
 | 11 | **Built.** CLI: `variants` flags (incl. `--remake-adapted`) and document fields (`waiting_for_base` by cause); `projconf` actions; catalog strings; coverage and Issues count missing keys in "only differences" files | `hub/cli/variants.py`, `hub/cli/projconf.py`, `hub/l10n/locales/en/*.json`, coverage / issues modules | CLOUD |
-| 12 | UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
-| 13 | Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |
+| 12 | **Built.** UI: Overview base pick, written-in choice, region ticks, adapt switch, fallback choice, migration Convert; Translate tab card; inventory rows; every warning with its fix | `dashboard/js/screens/tabs/overview.js`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/projectSettings.ts`, `translate.ts`, `checks/kinds/flutter.ts`, `inventory.ts`, string catalogs | CLOUD |
+| 13 | **Built.** Preview: `variety_preview` subcommand and `variety-preview.v1`; "Regional differences" card | new `hub/cli/variety_preview.py`, `scripts/translate.py` (one `Command` row), `hub/variants/generate.py` (plan rows), `checks/kinds/flutter.ts`, `dashboard/js/screens/tabs/translate.js`, `extension/src/screens/tabs/translate.ts`, `inventory.ts`, catalogs | CLOUD |
 | 14 | First real run on one project: preview, then rules, then (owner "run it") adapt on a small sample | `bugs/human/WS27_REGIONAL_VARIETIES_FIRST_RUN.md` | LOCAL |
 
 Activation gate (tasks 7-9): stamping (`commit_value`), derivation (`variants`), the engines' skip
@@ -810,5 +810,13 @@ its report (7.11).
    are only as good as the rule tables.
 7. Human values in variety catalogs written before WS27 carry no `base_hash`, so base changes do not
    mark them outdated until they are rewritten.
-8. Review's Keep As Is (owner `set` of the same text) is named by Design 9 but not checked in code;
-   task 12 confirms the Review action exists or adds it with its inventory row.
+8. Resolved in task 12: Review had no Keep As Is (its Keep only dismissed a redo). Task 12 added
+   `set --keep-as-is` (the owner's `set` of the same text through `commit_value(revalidate=True)`,
+   refused when the file holds another text) and the Review row menu item on English changed, pinned
+   as a `set.value` flag in the inventory.
+9. Task 12 notes: Convert (`projconf change --op convert-language-name`) and the offered names
+   (`varieties.json` `offered_names`, read by `projconf.VARIETIES`) are built; `set-variety-enabled`
+   now needs Allow Changes and, when a base was switched while the language was off, writes the
+   outdate rows on re-enable. Translate Again from the regional notes redoes only the texts the preview
+   names (`fix_lists`, at most 500 per list); a larger set needs a second click after the next check.
+   The Overview and Translate drawing is unverified visually (fake-DOM tests only).

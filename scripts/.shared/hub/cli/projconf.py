@@ -77,10 +77,14 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # WS27 task 11 (Design 8): regional varieties of every language.
               "set-variety-base", "set-variety-adapt", "set-variety-enabled", "set-variety-written-in",
               "set-variety-fallback", "add-keep-base", "remove-keep-base", "add-keep-base-many",
-              "add-variety-phrase", "remove-variety-phrase", "add-variety-phrase-many")
+              "add-variety-phrase", "remove-variety-phrase", "add-variety-phrase-many",
+              # WS27 task 12 (Design 10): turn an old variety name on a bare tag into variety settings.
+              "convert-language-name")
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
-# write outdate_variety level rows when they take effect (Design 6, 6b).
-VARIETY_SWITCH_OPS = ("set-variety-base", "set-variety-written-in")
+# write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
+# set-variety-enabled, because turning a language back on puts a base switched while it was off into
+# force (the rows are written then), and convert-language-name, which sets the base and written_in.
+VARIETY_SWITCH_OPS = ("set-variety-base", "set-variety-written-in", "set-variety-enabled", "convert-language-name")
 # Variety list ops -> (list name in the varieties block, add or remove, many).
 _VARIETY_LISTS = {
     "add-keep-base": ("keep_base_keys", "add", False), "remove-keep-base": ("keep_base_keys", "remove", False),
@@ -102,14 +106,22 @@ VARIANT_ACTIONS = ("enable", "disable", "add-keep", "remove-keep", "add-phrase",
 STDIN_LIST = "-"
 # Longest single entry a many-action keeps; a longer line is skipped and counted, not stored.
 _MAX_ENTRY = 200
-# Languages whose bare tag does not say which variety the project means (plan 4.5 "Which Portuguese,
-# Chinese..."), each with the English names a screen offers. One place; projconf show sends them.
-VARIETIES = {
-    "pt": ("Brazilian Portuguese", "European Portuguese"),
-    "zh": ("Simplified Chinese", "Traditional Chinese"),
-    "es": ("European Spanish", "Latin American Spanish"),
-    "fr": ("European French", "Canadian French"),
-}
+
+
+def _offered_names() -> dict[str, tuple[str, ...]]:
+    """Languages whose bare tag does not say which variety, with the names the old picker offered.
+
+    Task 12 moved the table into ``hub/variants/varieties.json`` (``offered_names``), the one place
+    the variety data lives; ``projconf show`` still sends it as ``config.varieties`` and Convert
+    (Design 10) reads it to recognize an old name.
+    """
+    from hub.variants import varieties  # noqa: PLC0415 - the one table of varieties
+
+    return {code: row.offered_names for code, row in varieties.table().items() if row.offered_names}
+
+
+# Kept as a module name for readers of the old table; filled from varieties.json at import.
+VARIETIES = _offered_names()
 # Longest language name a screen or the CLI may store (it goes inside the prompt's first sentence).
 _MAX_NAME = 60
 
@@ -367,7 +379,9 @@ def _variety_settings_view(folder: Path, name: str, data: Mapping) -> dict:
                 "keep_base_keys": list(block.get("keep_base_keys", [])),
                 "protected_phrases": list(block.get("protected_phrases", [])),
                 "written_in": {"configured": block.get("written_in"), "value": block.get("written_in"),
-                               "result": None, "source": None, "name": None, "evidence": {}}}
+                               "result": None, "source": None, "name": None, "evidence": {}},
+                # Task 12 (Design 10): an old variety name on the bare tag, with what Convert would write.
+                "name": name_conversion(data, code)}
         # Detection needs parsed settings and a bare catalog; without them the evidence stays empty.
         if project is not None and view["bare_listed"]:
             found = varieties.detect_written_in(project, code)
@@ -949,6 +963,63 @@ def _variety_list(data: dict, op: str, value: str) -> dict | None:
     return None
 
 
+def name_conversion(data: Mapping, code: str) -> dict | None:
+    """What an old variety name on language *code*'s bare tag means (Design 10), or None without a name.
+
+    ``{tag, text, kind, convert}``: *kind* is ``single`` (one variety name the old picker offered),
+    ``joined`` (several joined with " and ") or ``custom`` (hand-written; prompts ignore it once the
+    base is set, Design 3, so its fix is Remove Name). *convert* (single and joined only) is what
+    Convert writes: ``{base, written_in, add_locales}``. A name whose variety cannot be the base
+    (Traditional Chinese on ``zh``, Design 1) keeps the default base and adds that variety's tag, so
+    the bare texts are marked outdated and rewritten in the base.
+    """
+    from hub.variants import varieties  # noqa: PLC0415
+
+    row = varieties.language(code)
+    names = data.get("language_names") or {}
+    tag = next((t for t in names if fold(t) == code), None) if isinstance(names, Mapping) else None
+    # No row (English, no varieties) or no name on the bare tag: nothing to convert.
+    if row is None or row.code == varieties.ENGLISH or tag is None:
+        return None
+    text = str(names[tag])
+    known = varieties._name_tags(row)
+    parts = [part.strip().lower() for part in text.split(" and ")]
+    # A hand-written name is not ours to rewrite: the screen offers Remove Name instead.
+    if not parts or not all(part in known for part in parts):
+        return {"tag": tag, "text": text, "kind": "custom", "convert": None}
+    tags = list(dict.fromkeys(known[part] for part in parts))
+    allowed = row.allowed_bases()
+    # The first named variety that may be a base wins; none (Traditional only) keeps the default.
+    base = next((t for t in tags if t in allowed), row.default_base)
+    listed = {fold(x) for x in data.get("locales", [])}
+    add = [t for t in tags if t != base and fold(t) not in listed]
+    # One name says what the bare texts were asked for; a joined name says they are mixed, so
+    # detection and the person decide (as set-variety-base does with such a name).
+    written = tags[0] if len(tags) == 1 else None
+    return {"tag": tag, "text": text, "kind": "single" if len(parts) == 1 else "joined",
+            "convert": {"base": base, "written_in": written, "add_locales": add}}
+
+
+def _convert_language_name(data: dict, value: str, found: list[detect.Detected]) -> None:
+    """``LANG``: write the variety settings an old name on the bare tag stood for, then drop the name."""
+    code = _variety_language(value)
+    plan = name_conversion(data, code)
+    # No name, or a hand-written one: nothing Convert may do (Remove Name is set-language-name TAG=).
+    if plan is None or plan["convert"] is None:
+        raise _Invalid(value)
+    convert = plan["convert"]
+    for tag in convert["add_locales"]:
+        # The same path as Add Language, so the region file gets the project's own file naming.
+        _add_locale(data, tag, found)
+    block = _variety_block(data, code)
+    block["base"] = convert["base"]
+    # A written_in the person already chose is theirs; Convert only fills an absent one.
+    if convert["written_in"] and not block.get("written_in"):
+        block["written_in"] = convert["written_in"]
+    names = {k: v for k, v in (data.get("language_names") or {}).items() if k != plan["tag"]}
+    data["language_names"] = names
+
+
 def _variety_project(folder: Path, data: Mapping | None, name: str):
     """A read-only ``(root, config)`` view of *data* for the varieties module, or None when it does not parse."""
     from types import SimpleNamespace  # noqa: PLC0415
@@ -1035,14 +1106,23 @@ def outdate_variety_rows(folder: Path, name: str, before: Mapping | None, after:
         old_written = old_settings.written_in if old_settings is not None else None
         new_written = new.config.varieties[code].written_in
         base_switched = was_active and old_base != new_base
+        # Fix (task 12): a base switched while the language was off (enabled: false) wrote no rows, since
+        # only an active language is judged, and turning it back on wrote none either, because it was not
+        # active before. Texts stamped with another variety then stayed "translated" and Translate never
+        # picked them. Becoming active now marks every text stamped with a variety other than the base;
+        # a first activation has no stamps (only active languages are stamped), so it marks nothing here.
+        reactivated = not was_active
         written_moved = bool(new_written) and new_written != old_written and new_written != new_base
-        # Neither change: the bare texts keep their standing.
-        if not (base_switched or written_moved):
+        # None of the three changes: the bare texts keep their standing.
+        if not (base_switched or written_moved or reactivated):
             continue
         for sid, value, rec in list(_bare_values(new, code)):
             stamp = _stamp(value, rec)
             if base_switched and stamp != new_base:
                 before_tag = stamp or old_written or old_base or "unknown"
+            elif reactivated and stamp is not None and stamp != new_base:
+                # A text written for the base in force before the language was turned off.
+                before_tag = stamp
             elif written_moved and stamp is None:
                 before_tag = new_written
             else:
@@ -1076,6 +1156,9 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         return None
     if op in _VARIETY_LISTS:
         return _variety_list(data, op, value)
+    if op == "convert-language-name":
+        _convert_language_name(data, value, found)
+        return None
     # Settings UI plan step 8: the project choices placed where they are used.
     if op == "set-language-name":
         _set_language_name(data, value)

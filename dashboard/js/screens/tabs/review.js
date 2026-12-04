@@ -120,6 +120,8 @@
     let ctx = null;
     let state = null;
     let chip = null;
+    // The last focus request applied (state.focusChip.seq), so each request switches the group once.
+    let focusSeq = 0;
     let model = null;
     // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
     let madeShared = {};
@@ -841,6 +843,8 @@
       const allItems = [
         { id: "keep", label: t("review.row.keep"), hidden: every() || row.redone || !redoChip },
         { id: "edit", label: t("review.row.edit"), hidden: every() || locked },
+        // WS27: an outdated text (its English or its base changed) can be kept as it is; it asks first.
+        { id: "keepAsIs", label: t("review.row.keep_as_is"), hidden: every() || locked || chip !== "english_changed" || row.value === null },
         { id: "redo", label: state.translation && !every() ? t("review.row.redo") : t("review.row.queue"), hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
         { id: "keepNew", label: t("review.row.keep_new"), hidden: !row.redone },
         { id: "restore", label: t("review.row.restore"), hidden: !row.redone },
@@ -1105,6 +1109,12 @@
       const saved = ctx.ui.get();
       if (!chip && saved && saved.chip && counts[saved.chip]) {
         chip = saved.chip;
+      }
+      // A group another tab asked for (Translate's regional Review fix) wins once per request.
+      const focus = state.focusChip;
+      if (focus && focus.seq !== focusSeq && counts[focus.chip] !== undefined) {
+        focusSeq = focus.seq;
+        chip = focus.chip;
       }
       // A chip the current view does not have (old engine over every project) gives way to the default.
       if (!chip || counts[chip] === undefined) {
