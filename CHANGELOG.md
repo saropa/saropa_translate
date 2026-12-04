@@ -39,7 +39,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.5.0] - Unreleased
 
-The Settings sidebar icon is yellow or red only while a setup item is open.
+Saropa Translate is reorganized around the job (set up, translate, check) with a native VS Code look and new Projects and Languages setup pages; Problems reaches every text, with a guided fix path and an export for AI help; many changes now run on one click with Undo; translating while the PC is idle works; a project can commit its translation files and run its own steps after a run; new checks catch more damaged translations; and the project check is faster.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-0)
 
 ### Added
@@ -71,7 +71,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - On Problems, every change that can be taken back now keeps its own Undo until it is used or closed, instead of losing it to the next message; the line sits in the card of the click (above the list once the row has left it), earlier ones fold under Earlier changes, and a failed Undo keeps its button with the reason.
 - A running command that reads review states is now named "Reading review states" instead of using the internal word "levels".
 - The "more texts translated wrongly" notification says a check found them, since which check, what ran or changed in between and the reasons with counts, and offers Show These Texts instead of a "Do not show again" that silenced these alerts in every project for good; failed runs always notify; an alert that is off is marked on Setup > Settings and Turn Alerts Back On is in the status menu; the new What Is Running list (sidebar pulse button, status menu, or the status bar while a check runs) shows this window's checks and runs, the background helper and its jobs, and the tool's and models' processes from every window, with project, done of total and time spent, and says whether any model or translation is running.
-- Packaging the install file works again, and the Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
+- The Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
 - When Ollama refuses a download because it is too old for the model, `engines pull`, the Setup download and the old pipeline's automatic download now say to update Ollama instead of showing only Ollama's error; on Setup > Engine the refused download's card then looks up the newest Ollama by itself and offers Update Ollama right there, or says what to do when no newer release is out, this PC has no update command, or the lookup got no answer (Look Again), and `engines pull` at the console prints the update command after the same lookup.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
 - VS Code no longer warns that Saropa Translate took a very long time and blocked other extensions: a very large answer from a background check is no longer copied again and again as it arrives, and a check that prints too much is stopped.
@@ -231,6 +231,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The levels list contract documents the `--made-by` fields; the settings screen fixture is regenerated from the catalog.
 - Backup paths that carry a drive letter are refused, so a copy or restore cannot leave the run folder or the project.
 - The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
+- Packaging the install file works again: the after-translation presets no longer carry one PC's paths, which the package leak check refuses.
 
 ---
 
