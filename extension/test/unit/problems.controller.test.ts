@@ -1168,7 +1168,9 @@ describe("Problems export for AI and import", () => {
       assert.equal(r.runs[1].writesProject, true);
       assert.deepEqual(removed, ["CORR.json"]);
       const s = r.state();
-      assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export." }]);
+      // Item 10: each left-out row names the listed problem row of the same text and language, when one is listed.
+      const listed = s.rows.find((x) => x.locale === "fr" && x.key === "appTitle" && x.actions.includes("edit"));
+      assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export.", id: listed ? listed.id : null }]);
       assert.equal(s.undos.length, 1);
       assert.match(s.undos[0].text, /Corrections imported: 1\. Not imported: 1/);
     } finally {
@@ -1234,6 +1236,70 @@ describe("Problems uncut list", () => {
       assert.equal(r.runs.length, 2);
     } finally {
       Object.assign(problemsFiles, saved);
+    }
+  });
+});
+
+// The Problems walk (handover items 10, 13, 17, 18, 21): plain result lines, Problems' own import wording, the
+// left-out rows of an import check that wrote nothing, and Check Meaning naming where it is turned on.
+describe("Problems walk fixes", () => {
+  it("Remove and Remove Unused end with one plain result line", async () => {
+    const r = rig();
+    await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    await r.click();
+    assert.equal(r.state().notice!.text, "1 translation removed. A backup is kept.");
+    const u = rig();
+    await controller.handle("removeUnused", { ids: u.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, u.ctx);
+    await u.click();
+    assert.equal(u.state().notice!.text, "1 unused text removed. A backup is kept.");
+  });
+
+  it("an export of one problem reads in the singular", async () => {
+    const r = rig({ outcome: () => ({ json: { schema: "problems-export-result.v1", file: "D:/my_app/reports/p.json", problems: 1 } }) });
+    await controller.handle("export", {}, r.ctx);
+    assert.equal(r.state().exported!.text, "Exported 1 problem (all problems) to p.json.");
+  });
+
+  it("Check Meaning with Model is offered only where it can run, and its refusal names the place to turn it on", async () => {
+    // A build without model runs never offers it, even with developer functions on.
+    assert.ok(!rig({ dev: true, translation: false }).state().rows[0].actions.includes("meaning"));
+    const plain = rig();
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, plain.ctx);
+    assert.match(plain.state().notice!.text, /Turn on Show tool developer functions in the Setup gear menu/);
+    const dev = rig({ dev: true });
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, dev.ctx);
+    assert.equal(dev.confirms[0].action, "Check Meaning with Model");
+  });
+
+  it("without cross-tab opening, Translate These names the Translate screen", async () => {
+    const r = rig();
+    r.ctx.open = undefined;
+    const lang = r.state().languages.find((l) => l.missing > 0)!;
+    await controller.handle("translateMissing", { locale: lang.locale }, r.ctx);
+    assert.equal(r.state().notice!.text, "Open Translate, then press Translate.");
+  });
+
+  it("Import Corrections from Problems uses its own wording and lists left-out rows when nothing is written", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      reviewHooks.pickFile = async () => "D:/answers.json";
+      reviewHooks.writeTemp = () => "CORR.json";
+      reviewHooks.removeTemp = () => undefined;
+      // Not a corrections file: the line names Export for AI, never Review's spreadsheet column.
+      reviewHooks.readText = () => JSON.stringify({ problems: [] });
+      const r = rig();
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      assert.match(r.state().notice!.text, /Use Export for AI, fill its overrides list/);
+      assert.doesNotMatch(r.state().notice!.text, /Translator|Corrected translation column/);
+      // A file whose every row is refused: nothing is written, and each left-out row is listed by ID with its reason.
+      reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "de", key: "greetingName", from_value: "x", new_value: "y" }] });
+      const n = rig({ outcome: () => ({ json: { schema: "import.v1", dry_run: true, counts: { apply: 0 },
+        problems: [{ status: "drift", locale: "de", key: "greetingName", reason: "The text changed since the export." }] } }) });
+      await controller.handle("importCorrections", { origin: "ai" }, n.ctx);
+      assert.equal(n.runs.length, 1, "only the read-only check ran");
+      assert.deepEqual(n.state().importRefused, [{ label: "de · greetingName", reason: "The text changed since the export.", id: "p-07a8a3536d3d47fe" }]);
+    } finally {
+      Object.assign(reviewHooks, saved);
     }
   });
 });

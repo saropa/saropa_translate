@@ -2213,7 +2213,7 @@
   },
   "error": {
     "line": "The check did not finish: a translation file cannot be read.",
-    "fix": "Save the translation file again, or use Refresh, to check again.",
+    "fix": "Save the translation file again, or use Try Again.",
     "log": "D:\\src\\my_app\\reports\\20261130_140500_saropa_translate.log",
     "logRef": "ref24"
   }
