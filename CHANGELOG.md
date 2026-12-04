@@ -60,6 +60,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Check > Overview notes English texts whose placeholders list a name the text no longer uses, with the file, line and the edit that fixes it.
 - Setup > Compare Models has a "Try a Model" card: "Try {model} on 20 Texts" (moved from Setup > Engine) compares one model with the default on the sample texts, and "Try on This Project's Texts" previews the first 10, 20 or 50 texts of the open project with that model and writes nothing until "Use These {n} Translations", which keeps a backup and offers Undo in the same card; both trials offer "Use {model} as Default".
 - `translate.py run <project> --preview` translates the planned texts (with `--limit N` the first N) and keeps the answers in the tool's data folder without writing anything into the project, not even a held-text record; `run <project> --accept-preview ID` writes the kept answers with a backup that `restore --run` undoes, skipping any whose English or text changed since the preview (contract `docs/contracts/run-preview.v1.md`).
+- Translate > Review: when two or more groups wait (held back, English changed, redone and so on), the headline lists one step per group with its fix, marks the group on screen and offers Show for the others.
 
 ### Fixed
 
@@ -85,6 +86,9 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - A click that arrives outdated on a project that already allows changes now says changes are allowed, as plain information, instead of naming a "Disallow Changes" button no screen draws.
 - Problems: Undo of an import of a person's answers put nothing back, because the import protects the texts it writes; it now takes back exactly the texts that import wrote.
 - Translations no longer write a line break as the two characters backslash and n, letters of another alphabet (Bengali in Hindi, Devanagari in Urdu, Gurmukhi in Arabic) or made-up tags: a typed line break that matches the English is made a real one, the rest are refused and translated again, the project check reports texts already written this way, and Repair turns their typed line breaks into real ones.
+- Setup > Languages showed two blue buttons while a question (online services, removing a language) was open; the question's own action is now the only one, and Translate {n} Texts turns gray until it is answered.
+- Translate > Review: the headline's button lost the keyboard focus whenever the counts changed after a click; it keeps it now.
+- Translate > Finish: a commit check refused because changes are not allowed showed that warning twice; only the line with Allow Changes remains.
 
 ### Updated
 
@@ -142,6 +146,9 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Every screen now looks like VS Code's own Settings editor and Problems panel: flat sections parted by a hairline instead of boxed cards, no colored left edges, one 16 px headline led by its status icon instead of a 20 px framed title, status shown as one colored icon (its word in the tooltip), and a wider content column (up to 1200 px).
 - Buttons inside list rows, group headers and language rows are quiet text actions instead of boxed or blue buttons; filter chips are plain text until chosen; the header's Expand All is an icon beside Refresh.
 - Overview's language rows are an aligned list (bar, percent, status, then the fix at the row's end) instead of a stack of boxes; flags are smaller and unframed, text IDs and state tags are muted text instead of chips, and every text box and drop-down is 26 px high.
+- Setup > Settings: the overnight window (start, stop and days) moved from the closed "When translation runs" group to the "Background and idle runs" card, beside the idle switch and the background helper it times.
+- Setup > Compare Models: the "Try a Model" card's two trials are parted as their own sections and the project preview table fits the card, with long texts wrapping.
+- The browser dashboard has the same native look as the editor screens: each status is one colored mark before its word, with no colored edges, tinted boxes or framed badges.
 
 ### Internal
 
