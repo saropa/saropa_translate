@@ -469,6 +469,44 @@ describe("Fix All Mechanical Issues", () => {
   });
 });
 
+describe("Issues: history, logs, notes and Undo", () => {
+  const one = () => ({ json: fixture("issues.one.json") });
+
+  it("a linked card, the top block's button and a new issue read the history themselves", async () => {
+    const linked = rig({ outcome: one });
+    controller.focus({ number: 3 }, linked.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(linked.runs.map((r) => r.args), [oneIssueArgs(FOLDER, 3)]);
+    assert.equal(linked.state().details[0].fullHistory, true);
+    const added = rig({ outcome: (run) => ({ json: fixture(run.args[1] === "add" ? "issues-change.add.json" : "issues.one.json") }) });
+    await controller.handle("add", { locale: "fr", file: "lib/l10n/app_fr.arb", key: "hello", title: "Odd", note: "" }, added.ctx);
+    assert.deepEqual(added.runs[1].args, oneIssueArgs(FOLDER, 7));
+  });
+
+  it("a failed change carries its log; Save Note can clear a saved note", async () => {
+    const r = rig({ outcome: () => ({ ok: false, code: 1, log: "L.log", summary: "It stopped." }) });
+    await controller.handle("note", { number: 6, text: "Words" }, r.ctx);
+    assert.ok(r.state().notes.detail!.logRef);
+    const doc = fixture("issues.ok.json") as IssuesDoc;
+    const noted = rig({ checks: { issues: passed("issues", { ...doc, issues: doc.issues.map((i) => (i.number === 6 ? { ...i, note: "Old" } : i)) }) } });
+    await controller.handle("note", { number: 6, text: "  " }, noted.ctx);
+    assert.deepEqual(noted.runs[0].args, noteArgs(FOLDER, 6, ""));
+  });
+
+  it("Undo takes the fix's result with it, and a refusal for approval says what to do", async () => {
+    const doc = fixture("issues.ok.json") as IssuesDoc;
+    const list = passed("issues", { ...doc, issues: doc.issues.map((i) => (i.number === 1 ? { ...i, fix_choices: ["apply"] } : i)) });
+    const r = rig({ checks: { issues: list }, outcome: (run) => ({ json: run.args[0] === "restore" ? { refused_reason: null }
+      : { schema: "issues-fix.v1", ok: true, reason: null, applied: run.args.includes("--apply"), number: 1, choice: "apply", backup: null,
+        digest: "abc", changes: [{ file: "a", line: 1, before: "x", after: "y" }], backup_run: "r1" } }) });
+    r.ctx.memory.open = [1];
+    await controller.handle("applyFix", { number: 1, choice: "apply" }, r.ctx);
+    assert.ok(r.state().undo);
+    await r.clickOneClick("undo:issue-1");
+    assert.equal(r.state().notes.detail, null);
+  });
+});
+
 describe("Issues developer card (reported bugs, moved from Problems)", () => {
   it("is shown only with developer functions", () => {
     assert.equal(rig().state().qa, null);
