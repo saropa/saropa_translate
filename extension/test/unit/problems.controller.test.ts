@@ -563,8 +563,8 @@ describe("Problems actions", () => {
   it("a refused write turns its row red with the reason and the rest carry on", async () => {
     const r = rig({ outcome: (req) => (req.args.includes("greetingName") ? { ok: false, code: 1, summary: "The value still loses {name}." } : {}) });
     await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe", "p-49665fd5d8e4caa7"] }, r.ctx);
-    assert.equal(r.confirms[0].action, "Remove 2 Translations");
-    await r.click();
+    // Plan 9.8: each removal keeps a backup run, so there is no question first.
+    assert.equal(r.confirms.length, 0);
     // Two writes, then the known list is shrunk (this project keeps one).
     assert.deepEqual(r.runs.map((x) => x.args[0]), ["set", "set", "catalog_check"]);
     assert.deepEqual(r.runs[0].args.slice(0, 5), ["set", "--resource", "lib/l10n/app_de.arb", "--remove", "--reason"]);
@@ -644,7 +644,8 @@ describe("Problems actions", () => {
     const r = rig({ checks: { repairs: passed("repairs", repairsData({ plurals })) },
       outcome: (req) => (req.args.includes("--preview") ? { json: fresh } : {}) });
     await controller.handle("fixPlurals", null, r.ctx);
-    await r.click();
+    // Plan 9.8: the apply is a whole-file run Undo can restore, so there is no question first.
+    assert.equal(r.confirms.length, 0);
     assert.deepEqual(r.runs[0].args, ["plural_forms", "--preview", "--json", "--", "my_app"]);
     assert.equal(r.runs[0].writesProject, undefined, "the preview only reads");
     assert.deepEqual([r.runs[1].args[1], r.runs[1].writesLocales], ["--apply", ["de"]]);
@@ -658,7 +659,6 @@ describe("Problems actions", () => {
       const r = rig({ checks: { repairs: passed("repairs", repairsData({ plurals })) },
         outcome: (req) => (req.args.includes("--preview") ? answer : {}) });
       await controller.handle("fixPlurals", null, r.ctx);
-      await r.click();
       assert.equal(r.runs.length, runs, JSON.stringify(answer));
       // An unreadable preview still writes, marking every language rather than none.
       if (runs === 2) {
@@ -673,19 +673,46 @@ describe("Problems actions", () => {
     const rows = r.state().rows.filter((x) => x.actions.includes("remove")).slice(0, 2);
     assert.equal(rows.length, 2);
     await controller.handle("remove", { ids: rows.map((x) => x.id) }, r.ctx);
-    await r.click();
     assert.equal(r.runs.length, 1, "the second row and the known-list update are not started");
     assert.deepEqual(r.state().busy, []);
   });
 
-  it("Hide Known Problems: confirm first, then one run", async () => {
+  // Plan 9.8 (undo, not confirm): the first known-problems list is a whole-file run, so it is written on its click.
+  it("Hide Known Problems writes on its click and offers Undo, which says why when the list changed since", async () => {
     const r = rig({ checks: { project: passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"),
-      problems: fixture<ProjectCheck>("project-check.ok.json").problems.map((p) => ({ ...p, known: false })) }) } });
+      problems: fixture<ProjectCheck>("project-check.ok.json").problems.map((p) => ({ ...p, known: false })) }) },
+    outcome: (req) => (req.args[0] === "catalog_check"
+      ? { json: { schema: "catalog-check.v1", action: { type: "init", count: 9, backup_run: "known-problems-r1" } } }
+      : { ok: false, code: 1, json: { schema: "restore.v1", kind: "files", restored: 0, refused_reason: "changed",
+        summary: "Not undone: baseline.json changed after this run. To change it now, run the action again or edit the file." } }) });
     assert.equal(r.state().canHideKnown, true);
     await controller.handle("hideKnown", null, r.ctx);
-    assert.equal(r.confirms[0].action, "Hide 9 Known Problems");
-    await r.click();
+    assert.equal(r.confirms.length, 0);
     assert.deepEqual(r.runs[0].args, ["catalog_check", "--init-baseline", "--format", "json", "--", "my_app"]);
+    assert.equal(r.state().undos.length, 1);
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[1].args, ["restore", "my_app", "--run=known-problems-r1", "--apply", "--json"]);
+    // A later change owns the list: the warning names its fix and the button goes (it would only refuse again).
+    assert.equal(r.state().undos.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.match(r.state().notice!.text, /run the action again or edit the file/);
+  });
+
+  it("Fix Plural Texts offers Undo of its whole-file run", async () => {
+    const plurals = { schema: "plural-forms.v1" as const, texts: 1, files: [{ resource: "lib/l10n/app_de.arb", locale: "de", texts: 1 }] };
+    const r = rig({ checks: { repairs: passed("repairs", repairsData({ plurals })) },
+      outcome: (req) => (req.args.includes("--preview") ? { json: plurals }
+        : req.args.includes("--apply") && req.args[0] === "plural_forms"
+          ? { json: { schema: "plural-forms-apply.v1", texts: 1, files: [{ resource: "lib/l10n/app_de.arb", texts: 1 }], failed: [],
+            refused: null, backup: "D:/b/app/plural-forms-r1", backup_run: "plural-forms-r1" } }
+          : req.args[0] === "restore" ? { json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" } } : {}) });
+    await controller.handle("fixPlurals", null, r.ctx);
+    assert.equal(r.state().undos.length, 1);
+    await controller.handle("undo", null, r.ctx);
+    const undo = r.runs.find((x) => x.args[0] === "restore")!;
+    assert.deepEqual(undo.args, ["restore", "my_app", "--run=plural-forms-r1", "--apply", "--json"]);
+    assert.deepEqual(undo.writesLocales, ["de"]);
+    assert.equal(r.state().notice!.text, "Undone: the plural texts are back as they were.");
   });
 
   // Plan 9.8 (undo, not confirm): the purge journals what it removes, so it runs on its click and offers Undo.
@@ -832,7 +859,6 @@ describe("Problems actions", () => {
     const r = rig({ checks: { project: passed("project", labelCheck()) },
       outcome: () => ({ json: { schema: "dismiss.v1", items: [] } }) });
     await controller.handle("dismissLabels", {}, r.ctx);
-    await r.click();
     assert.equal(r.runs[0].args[r.runs[0].args.length - 1], "my_app");
   });
 
@@ -936,12 +962,11 @@ describe("Problems: suspicious short labels", () => {
     assert.equal(r.state().notice!.text, "Undone.");
   });
 
-  it("the whole group asks first, then runs once with --all", async () => {
+  // Plan 9.8 (undo, not confirm): the dismissals can be taken back, so the whole group runs on its click.
+  it("the whole group runs once with --all on its click and offers Undo", async () => {
     const r = rig({ checks: checks(), outcome: () => answer(["ok", "go", "more"]) });
     await controller.handle("dismissLabels", {}, r.ctx);
-    assert.equal(r.runs.length, 0);
-    assert.equal(r.confirms[0].action, "Dismiss 3 Warnings");
-    await r.click();
+    assert.equal(r.confirms.length, 0);
     assert.equal(r.runs.length, 1);
     assert.deepEqual(r.runs[0].args.slice(0, 3), ["findings", "accept", "--all"]);
     assert.equal(r.state().undos.length, 1);
@@ -1264,11 +1289,22 @@ describe("Problems uncut list", () => {
 // The Problems walk (handover items 10, 13, 17, 18, 21): plain result lines, Problems' own import wording, the
 // left-out rows of an import check that wrote nothing, and Check Meaning naming where it is turned on.
 describe("Problems walk fixes", () => {
-  it("Remove and Remove Unused end with one plain result line", async () => {
-    const r = rig();
-    await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
-    await r.click();
-    assert.equal(r.state().notice!.text, "1 translation removed. A backup is kept.");
+  it("Remove and Remove Unused end with one plain result line; Remove offers Undo of every row's run", async () => {
+    // Without a backup run (an older tool) the line is a plain notice.
+    const plain = rig();
+    await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe"] }, plain.ctx);
+    assert.equal(plain.state().notice!.text, "1 translation removed. A backup is kept.");
+    let n = 0;
+    const r = rig({ outcome: (req) => (req.args[0] === "set" ? { json: { schema: "set.v1", backup_run: `set-r${++n}` } }
+      : req.args[0] === "restore" ? { json: { schema: "restore.v1", restored: 1, skipped: 0 } } : {}) });
+    await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe", "p-49665fd5d8e4caa7"] }, r.ctx);
+    assert.ok(r.runs[0].args.includes("--json"), "the answer names the backup run");
+    assert.equal(r.state().undos[0].text, "2 translations removed. A backup is kept.");
+    await controller.handle("undo", null, r.ctx);
+    // Newest first, each run restored once.
+    assert.deepEqual(r.runs.filter((x) => x.args[0] === "restore").map((x) => x.args[2]), ["--run=set-r2", "--run=set-r1"]);
+    assert.equal(r.state().undos.length, 0);
+    assert.equal(r.state().notice!.text, "Fixes undone: 2.");
     const u = rig();
     await controller.handle("removeUnused", { ids: u.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, u.ctx);
     await u.click();

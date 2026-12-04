@@ -979,7 +979,7 @@ export function pluralApplyArgs(project: string): string[] {
 
 /** What a plural-forms-apply.v1 document says, or null for anything else. */
 export function pluralApplyResult(json: unknown): { texts: number; files: number; failed: { resource: string; reason: string }[];
-  refused: string | null; backup: string | null } | null {
+  refused: string | null; backup: string | null; backupRun: string | null } | null {
   const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
   // Any other shape means the run did not get as far as an answer.
   if (doc?.schema !== "plural-forms-apply.v1") {
@@ -987,7 +987,9 @@ export function pluralApplyResult(json: unknown): { texts: number; files: number
   }
   const failed = Array.isArray(doc.failed) ? doc.failed as { resource: string; reason: string }[] : [];
   return { texts: Number(doc.texts) || 0, files: Array.isArray(doc.files) ? doc.files.length : 0, failed,
-    refused: typeof doc.refused === "string" ? doc.refused : null, backup: typeof doc.backup === "string" ? doc.backup : null };
+    refused: typeof doc.refused === "string" ? doc.refused : null, backup: typeof doc.backup === "string" ? doc.backup : null,
+    // The whole-file run Undo restores; absent from an older tool, which then offers no Undo.
+    backupRun: typeof doc.backup_run === "string" && doc.backup_run ? doc.backup_run : null };
 }
 
 /** `repair <project> --apply --select FILE --json` (repair-apply.v1). */
@@ -1002,9 +1004,11 @@ export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale
   return ["set", "--resource", row.resource, "--json", "--", project, row.key, row.locale, value];
 }
 
-/** `set ... --remove --reason R`: remove a translation, so the app shows English. */
+/** `set ... --remove --reason R --json`: remove a translation, so the app shows English. */
 export function removeArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, reason: string): string[] {
-  return ["set", "--resource", row.resource, "--remove", "--reason", reason, "--", project, row.key, row.locale];
+  // --json (set.v1): the answer names the backup run Undo restores (plan 9.8: Remove runs on its click). Before
+  // "--", since everything after it is the text id.
+  return ["set", "--resource", row.resource, "--remove", "--reason", reason, "--json", "--", project, row.key, row.locale];
 }
 
 /** `set ... <value> --accept-finding ID --reason R`: "It's fine" for one check of the current value. */
@@ -1142,6 +1146,14 @@ export function fixUndoArgs(project: string, run: string, includeProtected = fal
   // the texts that run wrote and still hold its value, so including them is safe (--include-protected).
   return ["restore", project, `--run=${run}`, "--apply", ...(includeProtected ? ["--include-protected"] : []),
     "--reason", FIX_UNDO_REASON, "--json"];
+}
+
+/**
+ * `restore <project> --run=ID --apply --json` of a whole-file run (the plural fix, the first known-problems list):
+ * restore puts the files back, or refuses when one changed since (restore.v1 `kind: "files"`).
+ */
+export function fileUndoArgs(project: string, run: string): string[] {
+  return ["restore", project, `--run=${run}`, "--apply", "--json"];
 }
 
 /**
