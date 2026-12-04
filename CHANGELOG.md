@@ -124,6 +124,9 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translations for locales that name their script, Pakistani Punjabi, and single Greek symbols are no longer refused as letters of another script.
 - Steps set to run automatically before or after a translation run are no longer refused as an agent session just because another VS Code extension is installed.
 - `translate.py scan` with every project excluded no longer says no projects are registered; it names the projects and how to include one.
+- "After review, commit the translation files" now also follows writes from Check > Problems and Check > Overview (safe fixes and their Undo included), and commits only the files of the languages the tool wrote; a write that ends while a commit is under way is committed next instead of being dropped.
+- Translate in the background when the PC is idle no longer reads "starting" forever when the background helper never answers: after one minute Setup > Settings says so and offers Restart Background Helper.
+- Translate in the background when the PC is idle is now a user setting only, so a workspace value can no longer make two windows queue and cancel the same idle jobs.
 
 ### Updated
 
