@@ -134,6 +134,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Ignore and Stop Ignoring: a known, accepted issue leaves the open count but stays on the list.
   control("issues.ignore", "issues"),
   control("issues.unignore", "issues"),
+  // Undo on the line of Mark Fixed or Ignore: takes back that status change while it is still the newest.
+  control("issues.undo", "issues"),
   control("issues.fix", "issues"),
   // Fix All Mechanical Issues: the same fixes as one previewed change.
   control("issues.fix_all", "issues"),
@@ -314,6 +316,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("models.fetch_license", "engines"),
   control("models.choose", "engines"),
   control("models.clear_locale", "engines"),
+  // Undo on the line of a per-language model choice: puts the language's earlier choice back.
+  control("models.locale_undo", "engines"),
   auto("keys.list", "engines", { by: "checks/kinds/keys.ts" }),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),
