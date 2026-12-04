@@ -76,6 +76,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The model list records each model's minimum Ollama version (`min_ollama`, set to 0.40.21 for Qwen4-35B-A3B from Ollama's release notes), marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
+- The screens' shared grouped list gained summary rows (name, count with its unit, one status, one fix button, optional start-closed), paging inside a group (50 a page, "Showing X–Y of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and Select All {n} across pages; no screen uses paging or compact rows yet.
 
 ---
 

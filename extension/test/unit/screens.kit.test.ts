@@ -884,6 +884,109 @@ describe("kit: grouped list", () => {
   });
 });
 
+describe("kit: grouped list summary rows, paging and compact rows (plan 5.3, 4.7b)", () => {
+  /** n rows named r0..r(n-1). */
+  const many = (n: number, extra: Record<string, unknown> = {}) =>
+    Array.from({ length: n }, (_v, i) => ({ id: "r" + i, label: "row" + i, ...extra }));
+  /** The ids of the rows on screen in a list, in order. */
+  const shown = (node: FakeElement) => byClass(node, "kit-row").map((r) => r.getAttribute("data-id"));
+  /** The pager's buttons by their label. */
+  const pagerButton = (node: FakeElement, label: string) =>
+    node.findAll((el) => el.tagName === "button" && el.textContent === label)[0];
+
+  it("a closed list starts every group closed; the summary row keeps its count unit, status and one fix", () => {
+    const { kit } = load();
+    const fixes: string[] = [];
+    const g = kit.groupedList({ closed: true, groups: [{ id: "g", title: "German", tone: "warn", count: 120,
+      countLabel: "120 texts", fix: { label: "Fix 120 Texts", onClick: () => fixes.push("fix") }, rows: many(3) }] });
+    const node = g.node as FakeElement;
+    assert.equal(one(node, "kit-group-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(one(node, "kit-group-head").findAll((el) => el.classList.contains("kit-count"))[0].getAttribute("title"), "120 texts");
+    const fix = one(node, "kit-group-action").children[0] as FakeElement;
+    assert.ok(fix.classList.contains("btn") && !fix.classList.contains("btn-secondary"), "the fix is the blue action kind");
+    fix.click();
+    assert.deepEqual(fixes, ["fix"]);
+    // A redraw with the same label keeps the same button, so its busy look and focus survive.
+    g.update([{ id: "g", title: "German", tone: "warn", count: 120, fix: { label: "Fix 120 Texts", onClick: () => fixes.push("again") }, rows: many(3) }]);
+    assert.equal(one(node, "kit-group-action").children[0], fix);
+  });
+
+  it("pages a group of 120 by 50: Showing, Show 50 More, Next, Previous, and steps back when rows leave", () => {
+    const { kit } = load();
+    const g = kit.groupedList({ paged: true, selectable: true, groups: [{ id: "g", title: "German", rows: many(120) }] });
+    const node = g.node as FakeElement;
+    assert.equal(byClass(node, "kit-row").length, 50, "only one page of rows is built");
+    assert.ok(one(node, "kit-pager-range").textContent.includes("Showing 1–50 of 120"));
+    assert.equal(one(node, "kit-pager-page").textContent, "Page 1 of 3");
+    assert.ok(pagerButton(node, "Previous").disabled);
+    pagerButton(node, "Show 50 More").click();
+    assert.equal(byClass(node, "kit-row").length, 100);
+    assert.ok(one(node, "kit-pager-range").textContent.includes("Showing 1–100 of 120"));
+    // The last step names only the rows it adds.
+    assert.ok(pagerButton(node, "Show 20 More"));
+    pagerButton(node, "Next").click();
+    assert.deepEqual(shown(node), many(20).map((_r, i) => "r" + (100 + i)));
+    assert.equal(one(node, "kit-pager-page").textContent, "Page 3 of 3");
+    assert.ok(pagerButton(node, "Next").disabled);
+    pagerButton(node, "Previous").click();
+    assert.equal(shown(node)[0], "r50");
+    // The group shrinks below the page shown: it steps back to its last page.
+    g.update([{ id: "g", title: "German", rows: many(30) }]);
+    assert.ok(one(node, "kit-pager").hidden, "one page needs no pager");
+    assert.deepEqual(shown(node).filter((id) => !node.findAll((el) => el.getAttribute("data-id") === id)[0].classList.contains("is-leaving")).length, 30);
+  });
+
+  it("Select All {n} in This Group reaches rows on every page; a refusal on another page moves the page to it", () => {
+    const { kit } = load();
+    const reports: string[][] = [];
+    const g = kit.groupedList({ paged: true, selectable: true, onSelect: (ids: string[]) => reports.push(ids),
+      groups: [{ id: "g", title: "German", rows: many(120) }] });
+    const node = g.node as FakeElement;
+    assert.ok(one(node, "kit-group-box").hidden, "a paged group names its reach on the line instead");
+    const line = one(node, "kit-group-all");
+    assert.equal(line.hidden, false);
+    assert.ok(line.textContent.includes("Select All 120 in This Group"));
+    const all = one(node, "kit-group-all-box");
+    all.checked = true;
+    all.dispatch("change");
+    assert.equal(g.selected().length, 120);
+    assert.equal(reports.at(-1)?.length, 120);
+    // A row first drawn on a later page takes its ticked state from the selection.
+    pagerButton(node, "Next").click();
+    assert.ok(byClass(node, "kit-row-box").every((b) => b.checked));
+    g.selectAll(false);
+    assert.equal(g.selected().length, 0);
+    g.selectAll();
+    assert.equal(g.selected().length, g.total());
+    // A refused write on page 3 while page 2 is shown.
+    g.setRowError("r110", "The file is read-only.");
+    assert.ok(shown(node).includes("r110"));
+    assert.ok(node.textContent.includes("The file is read-only."));
+  });
+
+  it("a compact row is one line with its first action; a click opens its full card, built only then", () => {
+    const { kit } = load();
+    let built = 0;
+    const toggled: Array<[string, boolean]> = [];
+    const act = kit.button({ label: "It's Fine" });
+    const g = kit.groupedList({ onRowToggle: (id: string, open: boolean) => toggled.push([id, open]), groups: [{ id: "g", title: "German",
+      rows: [{ id: "a", label: "avatarArtAstronaut", compact: "DE German avatarArtAstronaut", action: act,
+        content: () => { built += 1; return kit.el("p", { text: "Full card" }); } }] }] });
+    const node = g.node as FakeElement;
+    const toggle = one(node, "kit-row-open");
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(built, 0, "a closed card is not built");
+    assert.ok(one(node, "kit-row-action").children.includes(act));
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(built, 1);
+    assert.ok(node.textContent.includes("Full card"));
+    assert.deepEqual(toggled, [["a", true]]);
+    toggle.click();
+    assert.ok(one(node, "kit-row-card").hidden);
+  });
+});
+
 describe("files: strings and guards", () => {
   const read = (rel: string) => fs.readFileSync(path.join(DASHBOARD, rel), "utf8");
   const screenJs = () => {

@@ -83,6 +83,12 @@
   "kit.chip.remove": "Remove the filter {label}",
   "kit.list.select_row": "Select {row}",
   "kit.list.select_group": "Select every row in {group}",
+  "kit.list.select_all_group": "Select All {count} in This Group",
+  "kit.list.showing": "Showing {from}–{to} of {total}",
+  "kit.list.show_more": "Show {count} More",
+  "kit.list.previous": "Previous",
+  "kit.list.next": "Next",
+  "kit.list.page": "Page {page} of {pages}",
   "kit.ring.clean": "clean",
   "kit.ring.none": "no texts",
   "kit.ring.aria": "{language}: {pct} clean, {broken} translated wrongly, {warnings} may be wrong, {missing} not translated yet"

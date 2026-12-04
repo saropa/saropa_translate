@@ -814,6 +814,33 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   pointer-events: none;
 }
 .kit-row.is-entering { opacity: 0; transform: translateY(-4px); }
+/* A paged group's "Select All {n} in This Group" line, above its rows (plan 4.7b). */
+.kit-group-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+/* A compact row is one line (plan 4.7b): its toggle takes the width, its first action sits at the end. */
+.kit-row.is-compact { padding: 2px 8px; align-items: center; }
+.kit-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The toggle is a .list-btn (native list look); only its layout is set here. One line, cut with an ellipsis. */
+.kit-row-open { flex: 1 1 auto; min-width: 0; gap: 4px; justify-content: flex-start; text-align: start; }
+.kit-row-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-row.is-open .kit-chevron { transform: rotate(90deg); }
+.kit-row-action { flex: 0 0 auto; }
+/* The opened card sits under the line, indented past the chevron so it reads as the row's own. */
+.kit-row-card { padding-block: 4px 8px; padding-inline-start: 20px; }
+/* The pager under a paged group: where the reader is, Show More, then Previous, page, Next. */
+.kit-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px;
+}
+.kit-pager-range, .kit-pager-page { color: var(--screen-muted); }
+.kit-pager-steps { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 
 /* ------------------------------------------------------------------ the ring */
 
