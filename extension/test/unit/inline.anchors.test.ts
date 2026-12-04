@@ -124,6 +124,10 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(review, "redo", { chip: "held_back", ids: [] }), "actions");
     // The links under the list (a whole group at once) live in the more-actions section.
     assert.equal(at(review, "useEnglish", { chip: "held_back", ids: [], from: "more" }), "more");
+    // Plan 4.5: the headline's primary answers in the headline; a group's own fix, even for one text,
+    // answers above the list instead of inside its closed group.
+    assert.equal(at(review, "redo", { chip: "held_back", ids: [], from: "head" }), "head");
+    assert.equal(at(review, "approve", { chip: "english_changed", ids: ["r1"], from: "group" }), "actions");
     for (const op of ["markChanged", "import", "export"]) {
       assert.equal(at(review, op, { chip: "held_back", ids: [] }), "more", op);
     }

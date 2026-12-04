@@ -89,13 +89,17 @@ const shown = (el: FakeElement) => {
 };
 const buttons = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
 const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+/** Open every closed language group (plan 5.3: they all start closed), as a user's clicks would. */
+const openGroups = (root: FakeElement) => byClass(root, "kit-group-toggle")
+  .filter((b) => b.getAttribute("aria-expanded") !== "true").forEach((b) => b.click());
 
 describe("review screen", () => {
   it("draws the chips with counts, opens on the largest group, and has one primary button", () => {
     const s = load();
     s.tab(viewOf(READY));
     const chips = byClass(s.screen, "kit-chip");
-    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1", "Fails a newer check0",
+    // Plan 4.5: the empty "Fails a newer check" chip waits behind the Show Other Groups (0) toggle.
+    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1",
       "Approved2", "Locked1"]);
     assert.equal(chips[2].getAttribute("aria-pressed"), "true");
     const primary = primaries(s.screen);
@@ -104,6 +108,59 @@ describe("review screen", () => {
     assert.ok(s.screen.textContent.includes("4 texts need a look"));
     assert.ok(s.screen.textContent.includes("Made by Qwen, version unknown"));
     assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
+  it("the empty chips open from one toggle, and chips carry no color (plan 4.5, 5.7)", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const toggle = buttons(s.screen, "Show Other Groups (0)")[0];
+    toggle.click();
+    assert.ok(byClass(s.screen, "kit-chip").some((c) => c.textContent === "Fails a newer check0"));
+    assert.equal(buttons(s.screen, "Hide Other Groups").length, 1);
+    // No chip is status-framed: the headline carries the level once.
+    assert.equal(byClass(s.screen, "kit-chip").filter((c) => c.classList.contains("kit-framed")).length, 0);
+  });
+
+  it("the primary sits in the headline and sends from there", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const head = byClass(s.screen, "kit-headline")[0];
+    assert.equal(primaries(head).length, 1);
+    primaries(head)[0].click();
+    const op = s.ops().pop()!;
+    assert.equal((op.args as { from: string }).from, "head");
+  });
+
+  it("each closed group shows its own fix, with no tone, pill or status word (plan 4.5, 5.3)", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const groups = byClass(s.screen, "kit-group");
+    assert.ok(groups.length > 0);
+    for (const g of groups) {
+      // Closed, uncolored, and its fix sits on the summary row.
+      assert.ok(g.classList.contains("is-collapsed"));
+      assert.ok(!g.classList.contains("kit-framed"));
+      assert.equal(byClass(g, "kit-group-action")[0].textContent.startsWith("Approve "), true);
+    }
+    // The old-engine group's fix approves exactly that group's texts, answered above the list.
+    byClass(groups[0], "kit-group-action")[0].findAll((el) => el.tagName === "button")[0].click();
+    const op = s.ops().pop()!;
+    assert.equal(op.op, "approve");
+    assert.equal((op.args as { from: string }).from, "group");
+    assert.ok((op.args as { ids: string[] }).ids.length > 0);
+    // A held-back group is redone, not approved.
+    byClass(s.screen, "kit-chip")[0].click();
+    assert.ok(byClass(s.screen, "kit-group-action").some((a) => a.textContent.startsWith("Redo 1 ")));
+    // Rows carry no status of their own.
+    assert.equal(byClass(s.screen, "kit-row").filter((r) => r.classList.contains("kit-framed")).length, 0);
+  });
+
+  it("an unknown maker says nothing (no Maker not recorded)", () => {
+    const s = load();
+    const v = viewOf(READY) as { rows: Record<string, unknown>[] };
+    s.tab({ ...v, rows: v.rows.map((r) => ({ ...r, madeBy: null })) });
+    assert.ok(!s.screen.textContent.includes("not recorded"));
+    assert.equal(byClass(s.screen, "review-made").length, 0);
   });
 
   it("the model picker opens on the current default and the redo sends the choice", () => {
@@ -119,7 +176,7 @@ describe("review screen", () => {
     primaries(s.screen)[0].click();
     const op = s.ops().pop()!;
     assert.equal(op.op, "redo");
-    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b", oldModel: "", source: "" });
+    assert.deepEqual(op.args, { chip: "old_engine", ids: [], from: "head", model: "qwen3:8b", oldModel: "", source: "" });
   });
 
   it("a chip switches the list, the button and the picker; redone texts show old and new", () => {
@@ -132,9 +189,11 @@ describe("review screen", () => {
     assert.equal(compare.length, 1);
     assert.ok(compare[0].textContent.includes("家"));
     assert.ok(compare[0].textContent.includes("ホーム"));
+    openGroups(s.screen);
     buttons(s.screen, "Restore Old")[0].click();
     assert.equal(s.ops().pop()!.op, "restore");
-    byClass(s.screen, "kit-chip")[6].click();
+    // The empty chip is not drawn, so Locked is the sixth.
+    byClass(s.screen, "kit-chip")[5].click();
     assert.equal(primaries(s.screen)[0].textContent, "Unlock 1 Text");
   });
 
@@ -158,6 +217,7 @@ describe("review screen", () => {
     byClass(s.screen, "kit-chip")[0].click();
     // Rows of the old chip slide out first.
     s.win.advance(1000);
+    openGroups(s.screen);
     buttons(s.screen, "Edit")[0].click();
     const box = byClass(s.screen, "review-edit-box")[0];
     assert.equal(box.value, "{anzahl} Kontakte");
@@ -307,7 +367,21 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     const s = load();
     s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
       refused: "not approved", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
-    assert.ok(s.screen.textContent.includes("Use Allow Changes at the top of this tab first."));
+    // The refusal line carries its fix: Allow Changes in the card, or the sentence saying where it is.
+    const card = byClass(s.screen, "review-restore-status")[0];
+    assert.ok(card.textContent.includes("nothing can be put back"));
+    const button = card.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length;
+    assert.ok(button === 1 || card.textContent.includes("Use Allow Changes at the top of this tab first."));
+  });
+
+  it("a refused restore on a project that blocks changes offers Allow Changes in the restore card (plan 6)", () => {
+    const s = load();
+    const notApproved = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), approval: { approved: false, name: "my_app" } }) };
+    s.tab({ ...(viewOf(notApproved) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
+      refused: "not approved", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
+    const card = byClass(s.screen, "review-restore-status")[0];
+    // The section is closed, so the button is looked for in the card itself rather than on screen.
+    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 1);
   });
 
   it("a failed earlier-redos read offers Read Redos Again, and an undecided redo is gray", () => {
@@ -330,6 +404,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     const s = load();
     const view = fixture("settings.ok.json");
     s.tab(viewOf({ ...READY, settings: ok("settings", { view, history: null, projects: null }) }));
+    openGroups(s.screen);
     const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
     holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
     s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
@@ -360,6 +435,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     // A row of the chip the tab opens on, so the line is on screen.
     const id = v.rows.find((r) => r.chips.includes(v.defaultChip))!.id;
     s.tab({ ...v, notes: { [id]: "Added to the glossary. Not saved to the project yet." } });
+    openGroups(s.screen);
     const note = byClass(s.screen, "review-note").find((n) => shown(n))!;
     assert.ok(note.textContent.includes("Added to the glossary."));
     assert.ok(note.classList.contains("level-ok"));

@@ -42,6 +42,19 @@
   gap: 8px;
 }
 
+/* The headline's primary row (plan 4.5): under the title and its one line, on the 4 px grid. */
+.review-head-actions {
+  padding-top: 4px;
+}
+
+/* The chips that hold texts, with the "Show Other Groups (0)" toggle at their end. */
+.review-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .review-bulk {
   display: flex;
   flex-wrap: wrap;

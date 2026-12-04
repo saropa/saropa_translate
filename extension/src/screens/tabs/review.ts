@@ -1603,6 +1603,16 @@ export const controller: TabController = {
         if (a.from === "more") {
           return "more";
         }
+        // Plan 4.5: the tab-wide primary sits in the headline, so its run bar and question answer there,
+        // beside the button, not above the list.
+        if (a.from === "head") {
+          return "head";
+        }
+        // A language group's own fix: even a group of one text answers above the list, since the row's
+        // own slot sits inside the group, which is usually closed.
+        if (a.from === "group") {
+          return "actions";
+        }
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "markChanged":
       case "import":

@@ -91,6 +91,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The background helper has its own Settings section, "Background and idle runs", with Start/Stop Background Helper for every user instead of a Developer-only drawer.
 - Update Flutter Text List runs on its first click with no question first; it keeps a backup of the old list, and the list card offers Undo, which puts the old list back unless the list changed again since (then it says so and changes nothing).
 - Setup > Engines is now Setup > Engine: its headline says "Engine ready" or "Setup is not finished" and carries the next step's button; Models, sign-in start, online services and "Folders and disk" are closed sections that keep a warning's fix under their header; Choose New Folder is no longer blue.
+- Review: the tab-wide Redo sits in the headline, which says how many texts a check stopped; only chips with texts show (empty ones behind "Show Other Groups (0)") and none is colored; every language group starts closed with its own fix ("Redo 54 French Texts", "Approve 54 French Texts", "Keep 3 New Japanese Texts") and no red edge, name or pill; rows carry no status word; "Maker not recorded" is gone; the Model and "Old text found in" pickers moved into "Narrow the list", which now shows again.
 
 ### Internal
 

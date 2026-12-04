@@ -7,12 +7,17 @@
  *   the "Projects" picker (this project is the default; "Every project" offers only level changes);
  *   Restore From Backup below the list (the preview loads when it is opened); for developers, a
  *   warning when the project's old generator would undo texts;
- *   the headline (what waits, when it was checked) or the first-check skeleton, the failure card or
+ *   the headline (what waits, when it was checked, and the tab's one primary button beside it: Redo
+ *   {n} Texts for a group that waits, plan 4.5 and 5.7) or the first-check skeleton, the failure card or
  *   the not-available card; the approval line when writes to the project are not approved; a notice
- *   line; the inline confirmation bar; the chips with counts; the action bar (model picker, the one
- *   primary button, bulk buttons for ticked rows); the list grouped by language (tick a row or a whole
- *   language); the other actions as links (Mark English Changed, Import Corrections, Export for a
- *   Translator).
+ *   line; the inline confirmation bar; "Narrow the list" (its filters plus the redo's model, made-by and
+ *   found-in pickers, plan 4.5); the chips that hold texts, with counts and no color (empty ones behind
+ *   one "Show Other Groups (0)" toggle); the bulk buttons for ticked rows; the list grouped by language,
+ *   every group a closed summary row with its own fix ("Redo 54 French Texts", "Approve 54 French
+ *   Texts", plan 5.3); the other actions in a closed section.
+ *
+ * One marker per fact (plan 5.4, 5.7): the level is the headline's edge and badge only. Chips, groups and
+ * rows carry no color, pill or status word, and a text whose maker is unknown says nothing about it.
  *
  * Nothing is redrawn whole: the parts are made once in mount() and moved in update(), and row content
  * is reused while a row is unchanged, so a text being edited keeps its caret and the kit's rows slide
@@ -60,11 +65,16 @@
     return p.size ? t("review.model.name_size", { name: p.name, size: p.size }) : p.name;
   }
 
-  /** "Made by ..." for a row (old records that only say "qwen" read "Qwen, version unknown"). */
+  /**
+   * "Made by ..." for a row (old records that only say "qwen" read "Qwen, version unknown"), or null
+   * when the maker is not known.
+   */
   function madeByText(m) {
-    // "Made by unknown" read as an error; a record without a maker says exactly that.
+    // Fix (plan 4.5, 6): "Maker not recorded" stood on every group of a project whose records lack the
+    // engine. Nobody can fix that from the screen, so it was a note with no action; an unknown maker now
+    // shows nothing at all.
     if (!m) {
-      return t("review.made.not_recorded");
+      return null;
     }
     if (m.kind === "qwen_unknown") {
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
@@ -74,7 +84,8 @@
       return t("review.made.by", { who: modelName(m.model && m.model.size ? Object.assign({}, m.model, { size: "" }) : m.model) });
     }
     const key = "review.engine." + m.engine;
-    return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : t("review.made.not_recorded");
+    // An engine the record calls "unknown", or one this catalog has no name for, is not a known maker.
+    return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : null;
   }
 
   /**
@@ -98,22 +109,13 @@
     return names;
   }
 
-  /** The status level and word of a row within the chip on screen. */
-  function rowLevel(chip) {
-    if (chip === "held_back") { return { level: "problem", word: t("review.word.held_back") }; }
-    if (chip === "approved") { return { level: "ok", word: t("review.word.approved") }; }
-    if (chip === "locked") { return { level: "ok", word: t("review.word.locked") }; }
-    return { level: "attention", word: t("review.word." + chip) };
-  }
+  // Fix (plan 1 step 7, 5.7): the chip's level was drawn on the headline, its badge, the tab badge, the
+  // chip, and each group's edge, name and pill: red stamped seven times for one fact. The headline now
+  // carries the level alone, so the per-chip tone and per-row status word helpers (chipTone, rowLevel)
+  // are gone.
 
-  /** The status tone of a chip: red for held-back texts, yellow for others waiting, none otherwise. */
-  function chipTone(id, count) {
-    // An empty group is not a result: a row of green "OK" chips hid which groups held texts.
-    if (ACTION_CHIPS.indexOf(id) < 0 || !count) {
-      return null;
-    }
-    return id === "held_back" ? "bad" : "warn";
-  }
+  // The chips whose texts a check stops: a group of them is fixed by a redo, never by approving it as is.
+  const STOPPED_CHIPS = ["held_back", "stricter"];
 
   /** The tab, made once per mount. */
   function create() {
@@ -125,6 +127,10 @@
     let model = null;
     // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
     let madeShared = {};
+    // True while the empty chips are shown (the "Show Other Groups (0)" toggle); off on every opening.
+    let showEmpty = false;
+    // True while "Narrow the list" has its own filters to show (set by drawNarrow, read by drawModels).
+    let narrowOn = false;
     // The redo's optional filters: the old model that made the texts ("" for any) and where their old
     // text was found ("" for anywhere). Both only narrow the texts already chosen.
     let oldModel = "";
@@ -217,7 +223,13 @@
         drawList(true);
         drawActions();
       } });
-      buildNarrow();
+      // Plan 4.5: only chips with texts are shown; the empty ones wait behind one toggle, so five "0"
+      // chips no longer look like five things to press.
+      p.otherChips = kit.button({ label: t("review.chips.show_other"), kind: "link", busyOnClick: false, onClick: function () {
+        showEmpty = !showEmpty;
+        drawChips();
+      } });
+      p.chipRow = el("div", { class: "review-chip-row" }, [p.chips.node, p.otherChips]);
       p.modelBox = el("label", { class: "review-model", hidden: true });
       p.modelSelect = el("select", { class: "review-model-select" });
       p.modelSelect.addEventListener("change", function () { model = p.modelSelect.value || null; });
@@ -230,9 +242,16 @@
       p.narrowBox = el("div", { class: "review-narrow", hidden: true }, [
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.made_by") }), p.oldSelect]),
         el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.found_in") }), p.sourceSelect])]);
+      // Made after the model and redo pickers: "Narrow the list" holds them too (plan 4.5).
+      buildNarrow();
       p.primary = kit.primary("", function () { primaryClick(); });
+      // The headline's own row for the primary button, and the slot its run bar and question appear in,
+      // so a redo asked from the headline answers in the headline (anchor "head", review.ts).
+      p.headActions = el("div", { class: "kit-actions review-head-actions", hidden: true });
+      p.headSlot = kit.runSlot("head");
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
-      p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.narrowBox, p.primary, p.bulk]);
+      // The primary sits here only for Approved and Locked, which are not a to-do (drawActions).
+      p.actions = el("div", { class: "kit-actions review-actions" }, [p.primary, p.bulk]);
       // One line saying what the group on screen holds, so "Locked" and the rest need no documentation.
       p.hint = el("p", { class: "kit-muted review-chip-hint" });
       p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
@@ -247,7 +266,9 @@
         }
       } });
       p.empty = el("div", { class: "kit-empty", role: "status" }, [p.emptyText, p.emptyLink]);
-      p.list = kit.groupedList({ label: t("review.list.label"), selectable: true, groups: [], empty: p.empty,
+      // Plan 5.3: every language group starts closed; its summary row shows the count and its own fix, so
+      // nothing needs opening to act. The user's open or closed choice is remembered per group (foldId).
+      p.list = kit.groupedList({ label: t("review.list.label"), selectable: true, closed: true, groups: [], empty: p.empty,
         foldId: "review", onSelect: function () { drawActions(); } });
       p.more = el("div", { class: "review-more" });
       // Every project: the whole group at once, for the changes that are not the primary button.
@@ -261,7 +282,7 @@
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
-      kit.append(p.body, [p.narrow.node, p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
+      kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
@@ -454,6 +475,16 @@
         say("ok", t("review.restore.empty"));
       } else if (r.refused) {
         say("attention", t("review.restore.refused"));
+        // Plan 6 (style guide 7.11): the refusal carries its fix in this card, Allow Changes, blue without
+        // the tab's primary marker. Where the button cannot show (an allowed switch, an older host), the
+        // sentence says where the control is instead.
+        const allow = kit.allowButton({ state: "needed", primary: false, switch: state.approvalSwitch || null,
+          onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject", null); } });
+        if (allow) {
+          p.restoreStatus.appendChild(allow);
+        } else {
+          p.restoreStatus.appendChild(el("span", { text: t("review.restore.refused_where") }));
+        }
       }
       // The list is made again on each state; the keyboard goes back to the same box afterwards.
       const active = root.document.activeElement;
@@ -503,18 +534,40 @@
 
     // ---------------------------------------------------------------- the top: the seven states
 
+    /**
+     * Put nodes in parent, in order, touching the page only when they differ from what it holds. The
+     * headline now carries the primary button: replacing it on every state took the keyboard focus off
+     * that button after each click.
+     */
+    function setChildren(parent, nodes) {
+      const want = nodes.filter(Boolean);
+      const have = Array.prototype.slice.call(parent.children || []);
+      const same = have.length === want.length && want.every(function (node, i) { return have[i] === node; });
+      if (!same) {
+        parent.replaceChildren.apply(parent, want);
+      }
+    }
+
+    /** Append node to parent unless it is already there (moving it again would drop its focus). */
+    function ensureIn(parent, node) {
+      if (node.parentNode !== parent) {
+        parent.appendChild(node);
+      }
+    }
+
     /** The top area for the state: skeleton, not available, failure, or the headline. */
     function drawTop() {
-      p.top.replaceChildren();
       if (state.status === "not_checked") {
         p.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
-        p.top.appendChild(p.first.node);
+        p.top.replaceChildren(p.first.node);
+        p.headline = null;
         return;
       }
       p.first = null;
       if (state.status === "unavailable") {
         const noFolder = state.prereq === "no_folder";
-        p.top.appendChild(kit.unavailable({
+        p.headline = null;
+        p.top.replaceChildren(kit.unavailable({
           title: t("review.unavailable.title"),
           why: t(noFolder ? "review.unavailable.no_folder" : "review.unavailable.prereq"),
           action: { label: t(noFolder ? "review.unavailable.open_folder" : "review.unavailable.open_overview"),
@@ -522,31 +575,46 @@
         }));
         return;
       }
+      const nodes = [];
       if (state.failure) {
         // "The list below" is only said when there is one.
-        p.top.appendChild(kit.failure(Object.assign(kit.causeProps(state.failure, ctx, { line: state.failure.line,
+        nodes.push(kit.failure(Object.assign(kit.causeProps(state.failure, ctx, { line: state.failure.line,
           fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none") }), { log: state.failure.log,
           // The check can be run again from the card itself, not only from the header's refresh icon.
           retry: { label: t("kit.failure.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
           onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null })));
       }
       if (state.status !== "ready") {
+        p.headline = null;
+        setChildren(p.top, nodes);
         return;
       }
       if (state.lastGood) {
-        p.top.appendChild(el("p", { class: "kit-last-good-label review-last-good" },
+        nodes.push(el("p", { class: "kit-last-good-label review-last-good" },
           kit.relTime(state.checkedAt, "kit.state.last_good")));
       }
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
-      p.headline = state.total
-        ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total),
-          // No how-to paragraph: the hint under the chips says what the button does for the group on screen.
-          checkedAt: state.lastGood ? null : state.checkedAt })
-        : kit.headline({ tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"),
-          checkedAt: state.lastGood ? null : state.checkedAt });
-      p.top.appendChild(p.headline);
+      const checkedAt = state.lastGood ? null : state.checkedAt;
+      // Plan 5.7: held-back texts are the critical fact, so the headline says how many a check stopped,
+      // once, in plain words; the chips and groups below stay uncolored.
+      const spec = state.total
+        ? { tone: tone, title: tp("review.head.waiting", state.total),
+          detail: heldBack ? t("review.head.held_back", { count: kit.number(heldBack) }) : null, checkedAt: checkedAt }
+        : { tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"), checkedAt: checkedAt };
+      // The same headline is kept while it says the same, so the primary button inside it keeps its focus.
+      const key = JSON.stringify(spec);
+      if (!p.headline || p.headKey !== key) {
+        p.headline = kit.headline(spec);
+        p.headKey = key;
+      }
+      // Plan 4.5: the tab-wide Redo sits in the headline with its run bar and question, not in a row of
+      // its own above the list.
+      ensureIn(p.headline, p.headActions);
+      ensureIn(p.headline, p.headSlot);
+      nodes.push(p.headline);
+      setChildren(p.top, nodes);
     }
 
     /**
@@ -571,8 +639,9 @@
       p.approval.replaceChildren(kit.approvalLine({ state: allowed ? "ok" : "needed", text: t("review.approval.text"),
         primary: !state.confirm, switch: sw, onSwitch: function (token) { ctx.confirm(token); },
         onAllow: function () { ctx.op("approveProject", null); } }), p.approvalSlot);
-      // Inside the headline card, so the approval does not add a fourth card above the fold.
-      p.headline.appendChild(p.approval);
+      // Inside the headline card, so the approval does not add a fourth card above the fold. Appended only
+      // once per headline: the headline is kept over redraws now, and moving the line would drop its focus.
+      ensureIn(p.headline, p.approval);
     }
 
     /**
@@ -593,21 +662,29 @@
       p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
       p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
       p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", busyOnClick: false, onClick: function () { send("clear", true); } });
-      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
+      // The list's own filters, in one part that hides when the view has none (every project).
+      p.narrowFilters = el("div", { class: "review-narrow-filters" }, [
         el("p", { class: "kit-muted", text: t("review.narrow.body") }),
         el("div", { class: "review-narrow-row" }, [p.nFinding.node, p.nChanged.node]),
         el("div", { class: "review-narrow-row" }, [
           el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.since") }), p.nSince]),
           el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.check") }), p.nCheck])]),
-        p.nClear] });
+        p.nClear]);
+      // Plan 4.5: the redo's Model and "Old text found in" pickers moved here from the row above the list,
+      // which no longer stands between the chips and the groups.
+      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
+        p.narrowFilters, el("div", { class: "review-narrow-row" }, [p.modelBox, p.narrowBox])] });
       p.narrow.node.hidden = true;
     }
 
     /** Show the choices made; hidden for every project (it lists by level only). */
     function drawNarrow() {
       const n = state.narrow;
-      p.narrow.node.hidden = !(state.status === "ready" && n && state.scope !== "every");
-      if (p.narrow.node.hidden) { return; }
+      narrowOn = Boolean(state.status === "ready" && n && state.scope !== "every");
+      p.narrowFilters.hidden = !narrowOn;
+      // The part also shows for the redo pickers alone; drawModels settles that once the chip is known.
+      p.narrow.node.hidden = !narrowOn;
+      if (!narrowOn) { return; }
       p.nFinding.box.checked = Boolean(n.hasFinding);
       p.nChanged.box.checked = Boolean(n.sourceChanged);
       // A box being typed in keeps its text; the change event sends it.
@@ -681,11 +758,21 @@
 
     // ---------------------------------------------------------------- chips, actions, list
 
-    /** The chips with their counts, the one on screen pressed. */
+    /**
+     * The chips with their counts, the one on screen pressed. Plan 4.5 and 5.7: a chip is a filter, not a
+     * status, so it has no color; only chips that hold texts show, plus the one on screen (a pressed chip
+     * must stay visible). The rest sit behind the "Show Other Groups (0)" toggle.
+     */
     function drawChips() {
-      p.chips.update(state.chips.map(function (c) {
-        return { id: c.id, label: t("review.chip." + c.id), count: c.count, tone: chipTone(c.id, c.count) };
+      const empty = state.chips.filter(function (c) { return !c.count && c.id !== chip; });
+      const shown = state.chips.filter(function (c) { return showEmpty || c.count || c.id === chip; });
+      p.chips.update(shown.map(function (c) {
+        return { id: c.id, label: t("review.chip." + c.id), count: c.count, tone: null };
       }), chip);
+      // No toggle when no chip is empty; its words follow what it will do next.
+      p.otherChips.hidden = !empty.length;
+      p.otherChips.querySelectorAll(".btn-label")[0].textContent = t(showEmpty ? "review.chips.hide_other" : "review.chips.show_other");
+      p.otherChips.setAttribute("aria-expanded", String(showEmpty));
     }
 
     /** What the primary button does for the chip on screen, or null when it has no rows. */
@@ -710,13 +797,20 @@
       return { model: model, oldModel: oldModel, source: source };
     }
 
+    /** True when the primary button sits in the headline: the chip on screen is a group that waits. */
+    function primaryInHead() {
+      return ACTION_CHIPS.indexOf(chip) >= 0;
+    }
+
     /** The primary click: the op of the chip, with the model for a redo. */
     function primaryClick() {
       const spec = primarySpec();
       if (!spec) {
         return;
       }
-      act(spec.op, null, spec.op === "redo" ? redoExtra() : null);
+      // From the headline the run bar and question answer in the headline's slot (anchor "head").
+      const from = primaryInHead() ? { from: "head" } : null;
+      act(spec.op, null, Object.assign({}, from, spec.op === "redo" ? redoExtra() : null));
     }
 
     /** The model picker: installed models, the current default first and selected (handover item 6). */
@@ -742,11 +836,17 @@
       });
       p.modelSelect.value = keep;
       model = keep || null;
-      drawNarrow(show);
+      drawRedoFilters(show);
+      // "Narrow the list" shows for its own filters or for the redo pickers it now holds (plan 4.5).
+      p.narrow.node.hidden = !(narrowOn || show);
     }
 
-    /** The "Made by" and "Found in" filters; shown where the model picker is, with "Any" first. */
-    function drawNarrow(show) {
+    /**
+     * The "Made by" and "Found in" filters; shown where the model picker is, with "Any" first.
+     * Fix: this was a second function named drawNarrow, which replaced the list filters' drawNarrow, so
+     * "Narrow the list" was never drawn and stayed hidden. It has its own name now.
+     */
+    function drawRedoFilters(show) {
       p.narrowBox.hidden = !show;
       const makers = state.oldModels || [];
       // A maker that left the list is no longer chosen.
@@ -772,6 +872,15 @@
       // With nothing waiting, locking or unlocking is optional: the button must not look like a to-do.
       p.primary.classList.toggle("btn-primary", Boolean(state.total));
       p.primary.classList.toggle("btn-secondary", !state.total);
+      // Plan 4.5: for a group that waits, the primary moves up into the headline beside the count it
+      // clears. Approved and Locked are looking back, not a to-do, so their button stays above the list.
+      const inHead = primaryInHead();
+      if (inHead) {
+        ensureIn(p.headActions, p.primary);
+      } else if (p.primary.parentNode !== p.actions) {
+        p.actions.insertBefore(p.primary, p.bulk);
+      }
+      p.headActions.hidden = !inHead || p.primary.hidden;
       p.hint.textContent = t("review.hint." + chip);
       p.stricterUnknown.hidden = !(chip === "stricter" && state.stricterUnknown);
       if (spec) {
@@ -794,6 +903,9 @@
         add("review.bulk.english", "useEnglish", every() && (chip === "held_back" || chip === "stricter"));
       }
       p.bulk.hidden = !n;
+      // The row above the list holds only the bulk buttons now (and the primary of Approved and Locked):
+      // with neither, it takes no room.
+      p.actions.hidden = p.bulk.hidden && (inHead || p.primary.hidden);
       p.mark.hidden = !state.markChanged;
       p.mark.querySelectorAll(".btn-label")[0].textContent = tp("review.more.mark", state.markChanged || 0);
       p.exportBtn.hidden = !chipCount() || every();
@@ -994,8 +1106,9 @@
       const head = el("div", { class: "review-row-head" }, [
         // The group header already names the language; the flag keeps the name for screen readers.
         kit.flag(row.locale, { label: languageName(row.locale) }),
-        // When every row of the group has the same maker, the group header says it once instead.
-        madeShared[row.id] ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
+        // When every row of the group has the same maker, the group header says it once instead. An
+        // unknown maker says nothing (plan 4.5: no "Maker not recorded").
+        madeShared[row.id] || !madeByText(row.madeBy) ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
       ]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),
         el("span", { class: "review-text", dir: "auto", text: row.english })]);
@@ -1044,12 +1157,39 @@
       return node;
     }
 
+    /**
+     * A language group's own fix on its summary row (plan 4.5, 5.3), or null when the group needs none:
+     * texts a check stopped are redone ("Redo 54 French Texts"; "Mark ... for Redo" where no model runs
+     * from this view); redone texts are kept; the other waiting groups are approved as they are, which is
+     * the clear Approve the tab lacked. Approved and Locked are looking back, not a to-do: no fix. While
+     * writes to the project are not allowed, the headline's Allow Changes is the fix, so groups offer none.
+     */
+    function groupFix(rows, locale) {
+      if (ACTION_CHIPS.indexOf(chip) < 0 || (state.approved === false && !every())) {
+        return null;
+      }
+      const ids = rows.map(function (r) { return r.id; });
+      const n = ids.length;
+      const params = { language: languageName(locale) };
+      // "group": the run bar and question answer above the list (review.ts anchor), not in a closed row.
+      const from = { from: "group" };
+      if (STOPPED_CHIPS.indexOf(chip) >= 0) {
+        // Over every project, or without the translation feature, a redo only marks the texts.
+        const runs = state.translation && !every();
+        return { label: tp(runs ? "review.group.redo" : "review.group.queue", n, params),
+          onClick: function () { act("redo", ids, Object.assign({}, from, redoExtra())); } };
+      }
+      if (chip === "redone") {
+        return { label: tp("review.group.keep_new", n, params), onClick: function () { act("keepNew", ids, from); } };
+      }
+      return { label: tp("review.group.approve", n, params), onClick: function () { act("approve", ids, from); } };
+    }
+
     /** The list of the chip on screen, grouped by language (a group's box ticks the whole language). */
     function drawList(chipChanged) {
       const rows = chipRows();
       const byLang = {};
       const order = [];
-      const word = rowLevel(chip);
       const busy = state.busy || [];
       const errors = state.errors || {};
       const locales = {};
@@ -1077,18 +1217,21 @@
           byLang[key] = [];
           order.push(key);
         }
-        byLang[key].push({ id: row.id, label: row.english, content: contentOf(row), level: word.level, word: word.word,
+        // No level or word on the row (plan 5.4, 5.7): the chip on screen already names what the rows
+        // are, and the headline carries the level once.
+        byLang[key].push({ id: row.id, label: row.english, content: contentOf(row), level: null,
           busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null });
       });
       order.sort(function (a, b) {
         return languageName(locales[a]).localeCompare(languageName(locales[b]), lang()) || a.localeCompare(b);
       });
-      const tone = chipTone(chip, rows.length) === "bad" ? "bad" : ACTION_CHIPS.indexOf(chip) >= 0 ? "warn" : null;
-      // The first language starts open and the rest closed; each header keeps its count and status.
-      p.list.update(order.map(function (code, i) {
+      // Every group is a closed summary row (plan 5.3): name, count with its unit, and its own fix. No
+      // tone, so no red edge, name or pill (plan 4.5); the headline is the one marker.
+      p.list.update(order.map(function (code) {
         const made = makers[code] && byLang[code].length > 1 ? makers[code] : null;
-        return { id: code, title: languageName(locales[code]), detail: (projects[code] || locales[code]) + (made ? " · " + made : ""), tone: tone, collapsed: i > 0,
-          rows: byLang[code] };
+        const n = byLang[code].length;
+        return { id: code, title: languageName(locales[code]), detail: (projects[code] || locales[code]) + (made ? " · " + made : ""), tone: null,
+          count: n, countLabel: tp("review.group.count", n), fix: groupFix(byLang[code], locales[code]), rows: byLang[code] };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.
       if (chipChanged) {
