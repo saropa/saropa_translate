@@ -98,6 +98,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - `projconf change` gains `add-after-step` and `remove-after-step`, and `docs/contracts/after-run.v1.md` documents the new command's documents and consent rules.
 - Shared Undo for reversible actions (`extension/src/screens/undo.ts`, `kit.undoLine`): a tab offers Undo for a write's backup run in the same card, and `restore --run ID --apply` now also undoes whole-file runs (`hub.write.file_undo`), refusing when a file changed since; `manifest --json` on a write names its `backup_run`, and a manifest write without a backup is refused.
 - New helper action `jobs.queue_idle` (`daemon/idle_jobs.py`) and extension service `services/idleRuns.ts`, with focused tests; catalog row A20 is writable.
+- The problems export strings file is listed in the hub's own translation config, so audits cover it.
 
 ---
 
