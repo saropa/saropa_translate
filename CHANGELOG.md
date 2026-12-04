@@ -44,7 +44,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Added
 
-- Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 37 GB, so an 8 GB card shows it as too big and does not offer it, its translation quality is unverified, and it is never chosen or downloaded automatically.
+- Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 37 GB, so an 8 GB card shows it as too big and does not offer it, a card with room is offered it as a download, its translation quality is unverified, and it is never chosen or downloaded automatically.
 
 ### Fixed
 
