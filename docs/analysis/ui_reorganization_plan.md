@@ -1,0 +1,992 @@
+# Extension UI: new-user walkthrough and reorganization plan
+
+Written 2026-12-04. Read from the code, the owner's four screenshots, and a read-only list of the tool's running
+processes and file times in `D:\src\contacts`. The UI was **not rendered** and nothing was run. Anything not
+confirmed in code is marked **unverified**.
+
+The pieces exist and work. The problem is order, weight and noise. Every proposal below moves, merges, renames,
+re-ranks, collapses, restyles or removes an existing element. The few items that need new behavior are listed
+separately in section 9.
+
+---
+
+## 0. Straight answers first
+
+**Where are the target languages chosen today?** In three places on screen, backed by three different stores, with no single home:
+
+1. **The project's own list.** This is `.saropa-translate/config.yaml` > `locales`, which lists 23 languages in contacts.
+   - Its only editor is **Audit > Overview**: "Add {language}" (`extension/src/screens/tabs/overview.ts:1461-1470`, via `change(ctx, "general", "add-locale", …)`), plus the language row menu's "Remove Language" and "Add to Project Languages".
+   - **Setup > Settings > This project** shows a "Languages" row whose only button is "Open Overview" (`dashboard/js/screens/tabs/settings.js` ~893-956).
+2. **An app-wide list.** This is **Setup > Settings > App-wide settings > "Languages and words"**, setting B2 (`scripts/.shared/hub/settings/catalog.py:313`). Its help text reads "Choose which languages every project is translated into."
+   - How B2 and the project's own list combine is **unverified**.
+3. **Per run.** The "Languages" ticks on **Run > Translate** (`extension/src/screens/tabs/translate.ts:315-345`). The section is closed by default (`dashboard/js/screens/tabs/translate.js:1070, 242`).
+
+On the command line the same choice is `run --locale X`.
+
+**How the lists combine (verified by search):**
+- The app-wide list B2 (`shared.languages`, default `["fr"]`, `scripts/.shared/hub/l10n/picker.py:12-15, 34`) is read only by the settings and picker code.
+- A search of `scripts/.shared` (tests excluded) found no run, plan or health code that reads it. **So ticking a language in Settings > "Languages and words" changes nothing a translation does.**
+- What runs use is the project's list.
+  - Its home is the project's own `.saropa-translate/config.yaml` once changes to the project are allowed.
+  - While they are not allowed, the tool keeps a copy on its own side (`scripts/.shared/hub/settings/store.py:18-22, 425-430`, ruling O-S2).
+- Each run then narrows that list with the Translate ticks.
+
+**Owner ruling (settled):** exactly one language setup page, "Setup > Languages". It replaces all three places. See 4.3a.
+
+The app-wide list is **made to work, not dropped** (owner ruling: dead controls are made to work). It becomes "Default languages for new projects". It fills a new project's list on the Languages page, where that list stays editable. This is new behavior (9.5).
+
+**Where can a translation be started today?** From eight buttons on four tabs:
+
+- Run > Translate "Translate {n} Texts". This is the only one that uses the language ticks and model choice.
+- Seven buttons on Audit that start a run directly and bypass the Translate tab:
+  - Overview language row "Translate {n} Texts"
+  - Overview row menu "Translate Missing Texts"
+  - Overview row menu "Retranslate Wrong Translations"
+  - Overview "Repair {n} Texts" (row and card)
+  - Overview Suggestions card "Translate {n} Texts"
+  - Problems row "Translate Again"
+  - Issues card "Translate {n} Texts"
+
+  Code: `overview.ts:793-868, 972-979`; `problems.ts:1382-1395`; `issues.ts:844-872`.
+- Three more "Translate" buttons only switch to Run > Translate: the Overview headline, Problems "Translate These", and the Reports next step.
+
+**What makes "Translate when the PC is idle" work?** Nothing on screen. The switch is hard-disabled:
+- The catalog row is `read_only="not_available_yet"` (`catalog.py:265-266`).
+- The gear option is disabled with "Not available yet" (`extension/src/sidebarModel.ts:356`).
+- Both wait on open owner ruling O3.
+
+The real mechanism is the background helper's job queue. A queued job waits for 300 seconds of PC idle time (`scripts/.shared/daemon/admission.py`). No extension control creates such a job (unverified end to end). Its section still shows a green "OK".
+
+**Is there a Git step?** No. The tool writes translation files and leaves them uncommitted. The only Git-related pieces are:
+- the "Check Before Every Commit" hook on Reports (`extension/src/screens/tabs/reports.ts:133-136`);
+- read-only git calls (`scripts/.shared/hub/write/arb_manifest.py:66-88`).
+
+There is no list of changed files, no diff and no commit. This is the one real workflow gap (section 9).
+
+---
+
+## 1. Walkthrough: a new user, as built today
+
+### Step 1: Install and open the sidebar
+
+What the user sees in the sidebar (`extension/src/sidebarModel.ts:32-51`, `package.json` views):
+
+| Section | Entries |
+|---|---|
+| Setup | Engines, Settings |
+| Audit | Overview (with a blue "start here" dot), Problems, Issues, Reports |
+| Run | Translate, Review, Benchmark |
+
+That is nine entries in three sections. Where the user gets stuck:
+
+- The order does not match the job. The job is: set up, choose languages, translate, review, finish. The sidebar puts checking before translating, and nothing finishes the job.
+- The blue dot says "start here" on **Overview** (`sidebarModel.ts:270`), not on Setup.
+- **"Audit" is a banned word** in our own style guide (3.3: "audit … say instead: check"). It is used as a section name (`sidebarModel.ts:38`, `screens/registry.ts:42`).
+- The **Settings icon is always yellow**. This is a bug, explained in section 2.1.
+- **Spinners never stop.** This is a bug too, explained in section 2.2.
+- Numbers sit beside entries with no unit. Translate "190,740", Problems "7,199", Review "9,712" and Issues "93" each count a different thing (section 2.3).
+- **Two rows look selected at once.** Each of the three tree views keeps its own selection, and `extension/src/sidebar.ts` never clears it.
+- The "Get Started" walkthrough is hidden in the Run section's "…" menu (`sidebarModel.ts:391`). It lists Overview, Engines, Translate, Review, which is yet another order.
+
+### Step 2: Setup > Engines
+
+Top to bottom (`dashboard/js/screens/tabs/engines.js:1455-1475`):
+
+1. A disk line: "Unused Ollama files have not been looked for yet." It has a "Find Unused Ollama Files" button. Housekeeping comes before setup.
+2. "Setup steps": 1 Ollama, 2 Model, 3 Translation files, 4 Ready.
+   - Without Ollama, the primary is "Install Ollama" (good, `engines.ts:445-449`).
+3. "Start Ollama when this PC signs in".
+4. Upgrade card and notices (when they apply).
+5. "Engines" group (closed). Keys and hidden engines.
+6. Model folder card: "Change folder".
+7. "Models" (open), "Too big for this card" (closed), "Other models" (closed).
+8. "About the model list" (closed). It shows green "OK" unless the lookup failed.
+9. "Ollama program folder" (Windows): **"Choose New Folder…"**.
+10. "Free up disk space": "Find Unused Ollama Files" again.
+
+Where the user gets stuck:
+
+- Once setup is complete, the Ready card has no button. **"Choose New Folder…" is then the only blue text button on the tab.**
+  - It is drawn with `kind: "action"` whenever no move is ready (`engines.js:1076-1077`).
+  - So the optional "move Ollama's program" step outranks everything.
+- Other blue controls on the tab:
+  - every "…" menu on a model row;
+  - every (i) icon;
+  - every close "×";
+  - the header Refresh.
+
+  All are blue because `kit.iconButton` is the filled blue button (`dashboard/js/screens/kit.js:410-414`). Style guide 5.2 orders this.
+- "Find Unused Ollama Files" appears twice, at the top and the bottom.
+- Some parts are fixed cards and some fold. The rule is per card, not per kind of content (section 2.6).
+- Ready says "Run > Translate starts a translation." It is a sentence, not a button.
+
+### Step 3: Setup > Settings
+
+Top to bottom (`dashboard/js/screens/tabs/settings.js:1483-1629`):
+
+1. A search box "Find a setting" and a "Needs attention" checkbox.
+2. "This project: {name}" (open):
+   - the approval line with "Stop Allowing Changes" or "Allow Changes";
+   - "Languages" with only "Open Overview";
+   - "What assistants may do in this project".
+3. "App-wide settings" (closed), holding 14 closed groups. In order:
+   - Languages and words
+   - When translation runs
+   - Limits for each run
+   - Notifications
+   - Folders
+   - Ollama
+   - Assistants and other Saropa tools
+   - Screens and checks
+   - Updates and developer tools
+   - Automatic actions
+   - Set on this PC
+   - This PC
+   - Setup check
+   - Change History
+   - developer groups after these
+
+Where the user gets stuck:
+
+- **(i) icons look like alerts.**
+  - Each row's name has a filled blue (i) button (`settings.js:251-256`, class `btn is-icon set-info`, CSS `dashboard/css/buttons.css:23-26`).
+  - Dozens of filled squares on one page read as markers, not help.
+  - The opened help text also gets a colored left edge, `--state-info` (`dashboard/css/tabs/settings.css:105`).
+- **"Not changed on this screen yet."** appears on 15 rows, 12 of them in "When translation runs" (`extension/src/screens/tabs/settings.ts:728-740`, strings `settings.where.later` and `settings.where.project`).
+  - It is a developer note ("this setting has no control here yet") shown to users as row text.
+- **Idle translation**:
+  - "Translate when the PC is idle" is a dimmed switch with "Not available yet."
+  - The section header is green "OK", with the note "Background runs not available yet" (`settings.ts:1170-1171`).
+  - The one setting that needs explaining gets a green tick and no way forward.
+- Languages appear twice with different meanings: the app-wide "Languages and words" and the project's "Languages" (which only links away).
+- Settings duplicates the sidebar gear menus. Rows A13 to A20 are the same options as the Setup, Audit and Run gears (`catalog.py:255-266` against `sidebarModel.ts:338-358`).
+- When everything is fine there is **no primary button and no headline**. The only filled blue control left is an (i) icon.
+
+### Step 4: Audit > Overview (where the user is told to start)
+
+Top to bottom (`dashboard/js/screens/tabs/overview.js:1487-1490`; owner screenshots 3 and 4):
+
+1. Headline: "23 languages, 26,520 texts each", a red "Problem" pill, three counts and a change line.
+   - The primary is **"Open 7,199 Wrong Translations"**. It goes to Problems, but the label does not say so.
+   - Below it, the approval line with a **blue "Disallow Changes"**. With changes allowed, these are the two most prominent buttons on the page.
+2. "Languages" (open): one card per language, **always fully open, no collapse** (`overview.js:580-603`).
+   - Each card has three count lines and up to a dozen bordered gray buttons:
+     - cause counts ("Plural forms broken: 1", "Formatting broken: 126", …), which look exactly like actions;
+     - "Repair 131 Texts", "Review 1,520 Texts", "Show Texts", "Translate 11,730 Texts";
+     - a blue "…".
+   - With 23 languages this is hundreds of buttons.
+3. "Progress over time": a chart with 23 language chips, beside the list.
+4. Project settings, Translation file settings, Suggestions, settings notes, Developer (all folds).
+
+The header says "Checking again: Looking for unused text" with a spinner. That is the only sign of what the tool is doing.
+
+Where the user gets stuck:
+
+- Translating is possible from here (row "Translate 11,730 Texts"), but it **bypasses** the Translate tab's language and model choice. This is why the owner "can only translate from the audit screen".
+- "Review 1,520 Texts" goes to **Problems** filtered to warnings, not to Run > Review (`overview.js:517-535`). Two different things are both called "Review".
+- In one state the headline translate button disappears (`overview.js:349-362`). That happens when any language is at least 90% done and others are not. The page then has **no blue button**, and the remaining "Translate" sits in the closed "Suggestions" fold.
+- Red "Problem" shows on the headline pill, the "Languages" section pill, the left edge of both, and the tab badge. That is one fact shown five times.
+- This is where languages are added, and nothing says so.
+
+### Step 5: Audit > Problems, Issues, Reports
+
+- **Problems:** a headline (no counts), chips, search and grouped lists.
+  - The primary changes with the state; there is often none (`dashboard/js/screens/tabs/problems.js:1384-1457`).
+  - It has its own "Translate Again" and "Translate These".
+- **Issues:** the same project problems shown again as tracked issues, with seven blue "action" buttons per card.
+  - It has no single primary button (`dashboard/js/screens/tabs/issues.js:696-838`).
+  - Its "Translate {n} Texts" starts a run with no model and no limit (`issues.ts:870`).
+- **Reports:** "Release readiness", "Past reports and logs", and "Keep the project in step".
+  - The commit hook lives here, far from where commits happen.
+
+### Step 6: Run > Translate
+
+Top to bottom (`translate.js:1091-1094`):
+
+1. Headline: "{count} texts are waiting to be translated", then the approval line with **blue "Disallow Changes" first**.
+2. Last run's result card (after a run).
+3. **"Translate {count} Texts"** (primary), "Preview Texts", "Try a small batch first", "Model for this run".
+4. Engine (fold), **Languages (closed)**, Regional English or Varieties, Regional differences, Flutter text list, **Background helper (open when stopped)**, Project settings.
+
+Where the user gets stuck:
+
+- Two blue buttons, and Disallow comes first.
+- The language list, which decides what the button does, is closed. Only the status line "Covers {n} languages." says what is ticked.
+- The tab badge (499 in screenshot 1) and the sidebar count (190,740 in screenshot 2) use different sources:
+  - the tab badge is the run plan's missing + changed + broken (`translate.ts:1034`);
+  - the sidebar is the health check's "missing" (`sidebarModel.ts:244-245`).
+
+  They count different things under the same name.
+- The Background helper card opens itself as a warning when the helper is stopped (`translate.js:806-813`).
+  - Its only purpose is background jobs, which the user cannot create from the UI.
+  - So a warning appears for a feature the user cannot use.
+- "Choose Folder…", "Choose File…" and "Find Them Automatically" (project file setup) are buried at the bottom.
+
+### Step 7: Run > Review (owner screenshot 1)
+
+Top to bottom (`dashboard/js/screens/tabs/review.js:264-265`):
+
+1. Red headline "116 texts need a look" with a red "Problem" pill, then the approval line with **blue "Disallow Changes"**.
+2. "Projects: This project".
+3. Seven filter chips. Five of them show "0" and still look like buttons: English changed, Made by an old engine, Redone not accepted, Fails a newer check, Approved, Locked.
+4. Hint line, Model picker, "Old text found in", then **"Redo 116 Texts"**, detached from the rows.
+5. Language groups. Each shows a red bar, a red name, the count, "zh · **Maker not recorded**" and a red **"Problem"** pill.
+6. "More actions 2" (closed), "Restore From Backup", "Earlier redos".
+
+Where the user gets stuck:
+
+- **Red stamped seven times for one fact.** The chip's level is computed once (`review.js:1082`, `rowLevel` at 101-107) and then drawn on:
+  - the headline and its pill;
+  - the tab badge;
+  - the chip;
+  - each group's edge bar, name and pill.
+- **The "Problem" pill on a group has no fix on the row.** The fixes exist only inside an expanded text:
+  - inline: Keep, Edit, Redo;
+  - menu: Keep As Is, Approve, Lock, Unlock, Use English Instead, Add to Glossary.
+
+  Code: `review.js:809-868`. A closed group shows a problem and no action, which breaks style guide 7.11.
+- **"Maker not recorded"** on every group:
+  - `madeByText` returns it whenever the record's engine is "unknown" (`review.js:64-78`);
+  - it is shown once per group when all rows share it (`review.js:1085-1086`);
+  - it is a missing-data note that nobody can fix from the screen.
+- **No button says "Approve".** The primary is "Redo 116 Texts" (`review.js:687-701`). Approve is only in each text's menu, or in a bulk button that appears after ticking rows.
+- **"Open Warnings"** at the top right is a header button that expands collapsed sections (`dashboard/js/screens/frame.js:65-68`). Its label reads as "open the warnings", not "expand sections".
+- "Save to Project" after a glossary change switches to **Overview** (`review.js:1021-1022`), another tab.
+
+### Step 8: Repeat runs and idle runs
+
+- A repeat run is the same Translate button. The paused bar offers Resume (good).
+- Idle or overnight runs cannot be set up from the UI (Step 3). The Background helper card asks the user to start a helper that has no jobs to run.
+
+### Step 9: Finish the job
+
+There is no step 9. The translated files sit uncommitted in the project. Nothing lists them, shows the diff, or commits them.
+
+---
+
+## 2. Root causes, verified in code
+
+### 2.1 The Settings sidebar icon is always yellow (bug)
+
+- `extension/src/screens/tabs/settings.ts:2588`:
+  `level: (ctx) => (openItems(ctx).some(... "problem") ? "problem" : "attention")`.
+  It returns **"attention" even when there are no open items**.
+- The host puts that level in every frame (`extension/src/screens/screenPanel.ts:848-858`).
+- The sidebar takes a tab's own level whatever the count is (`sidebarModel.ts:259-262`: `if (own?.level) judged = …`).
+- So Settings is yellow for as long as the setup list is readable, even with zero open items.
+- The screen's own tab badge hides at zero (`frame.js:224-228`), so the page looks green while the sidebar is yellow.
+- **Fix:** return `null` when `openItems` is empty (as `engines.ts:1349-1352` does).
+
+### 2.2 Sidebar spinners never stop (bug)
+
+A spinner means "a check of this row's kind is running" (`sidebarModel.ts:267`). The rows map to checks in `ENTRY_CHECKS` (`sidebarModel.ts:71-81`):
+
+| Sidebar rows | Check they follow |
+|---|---|
+| Overview, Problems, Translate | the same `project` check |
+| Translate | also `flutter` |
+| Reports | `reports` |
+| Review | `review` |
+
+Observed on contacts, read-only, at 8:28 to 8:36 AM:
+
+- The project check (`translate.py health d:\src\contacts --json --incremental --doctor`) ran from **8:28:02 to about 8:35:01, about 7 minutes**. A new one started at **8:35:02**.
+- At the same moment, `run --dry-run`, `levels preview`, `repair --preview`, `coverage_report` and `bad_translations` checks were all running.
+- `.saropa/diagnostics/lints.json` was rewritten at **8:31:48** and again at **8:36:07**, both while a project check was running.
+- `lints.json` is a trigger of the project check (`extension/src/checks/kinds/project.ts:27`).
+- A trigger during a run sets "run once more" (`extension/src/checks/scheduler.ts:228-230`), which runs at the end (`scheduler.ts:456-458`).
+- So each 7-minute check queues the next, and the spinners never stop.
+- Every project success also starts `flutter`, `history`, `issues`, `repairs`, `reports` and `review` (their `after: ["project"]` triggers). `reports` also goes stale after 15 seconds (`extension/src/checks/kinds/reports.ts:137`).
+
+Contributing causes:
+
+- **The extension writes into the same folder after every project check.** `.saropa/diagnostics/translate.json` is written by `suiteHost.ts:203-231`. Its file time (8:28:02, 8:35:03) matches each project check's end and start.
+  - Whether Saropa Lints rewrites `lints.json` in response, closing a loop between the two extensions, is **unverified**.
+- A background run, or a run in a terminal or another window, writes `.arb` files without suspending the watch. Only runs started by this extension suspend it (`extension/src/screens/runService.ts:1088`, `extension/src/checks/watch.ts:141-144`). That also re-triggers the 7-minute check.
+- The two spinner colors: the icon is `loading~spin` in `progressBar.background` (`extension/src/screens/status.ts:66`). In a selected row VS Code draws it in the selection color (VS Code behavior, unverified).
+
+**Fix (first work item):**
+- Drop `lints.json` from the trigger list. Read it at the next natural check instead.
+- Make a file change during a running check mark the kind stale rather than queue a rerun when the change is only to `.saropa/`.
+- Spin only the row whose own check is running (one kind per row), and show the step in one place (section 5.6).
+
+### 2.3 What the sidebar numbers mean
+
+| Entry | Source | What it counts |
+|---|---|---|
+| Problems 7,199 | health `totals.broken` (+ warnings if the gear option is on), `sidebarModel.ts:237` | Texts translated wrongly |
+| Translate 190,740 | health `totals.missing`, `sidebarModel.ts:244-245` | Missing translations summed over all 23 languages (26,520 texts × 23 languages = 609,960 slots) |
+| Translate tab badge 499 | run plan missing + changed + broken, `translate.ts:1034` | What the next run would do (a different number from the sidebar) |
+| Review 9,712 / 116 | `waiting()` over five review groups, `extension/src/screens/tabs/reviewModel.ts:473-475` | Texts waiting for a person. The screenshots are two projects: contacts and jupiter-tablet |
+| Issues 93 | issues summary | Tracked open issues |
+
+Nothing on screen says which unit each number is.
+
+### 2.4 Why "Disallow Changes" is the most prominent button
+
+- `kit.approvalLine` draws "Disallow Changes" as `kind: "action"`, which is blue (`kit.js:1487-1496`). Its comment reads: "Owner ruling: Stop Allowing Changes is a real action and stays blue."
+- Style guide 5.2 also lists "Stop Allowing Changes on a project row" as a blue button.
+- The line is placed in the **headline card** of Overview, Translate, Review and Problems (`translate.js:259-264, 303`; `review.js:556-571`). So it sits above every real action.
+- The owner's new ruling removes it from those headers (section 4).
+
+### 2.5 Why "Choose New Folder…" is the most prominent button on Engines
+
+- `engines.js:1076-1077`: `programButton(ctx, p.choose, p.move ? "secondary" : "action")`. It is blue whenever no move is pending, which is nearly always.
+- The Ready card has no button (`engines.ts`, flow step 4), so nothing outranks it.
+
+### 2.6 Why some sections collapse and others do not
+
+- There is no rule. Each tab decides per card.
+- Engines mixes fixed cards (disk row, setup steps, sign-in, model folder, program folder, disk cleanup) with folds (Engines, Models, About), per card.
+- Settings folds every group, nested two deep ("App-wide settings" > group > "N things are fine").
+- Overview language cards never fold. Review and Problems groups fold, with the first open (`review.js:1086`).
+- Folds open by themselves on warnings (Engines `engines.js:1384-1390`, Translate Background helper, Settings "Setup check"). So the same section is open on one visit and closed on the next.
+
+### 2.7 Why info icons read as errors
+
+- `kit.iconButton` is the filled blue `.btn` (`kit.js:410-414`). Style guide 5.2 says icon-only buttons are blue.
+- A filled colored square at the end of every row name is the same weight as an alert badge.
+- Native VS Code draws toolbar and info icons with no fill (memory ruling "Native VS Code look").
+
+### 2.8 Where "Not changed…" comes from
+
+- `settings.ts:728-740`, `whereOf()`. Rows with no control on this screen get `settings.where.later` ("Not changed on this screen yet."), or `settings.where.project`.
+- 15 rows (by the Settings trace):
+  - the glossary;
+  - the overnight start, stop and days;
+  - the nine "Pause when the PC is busy" thresholds;
+  - two translation-memory rows.
+
+### 2.9 Why idle translation is disabled and shows green
+
+- It is disabled by catalog row A20, `read_only="not_available_yet"` (`catalog.py:265-266`), pending owner ruling O3.
+- Its group's status ignores read-only rows. The group reads "OK" with the note "Background runs not available yet" (`settings.ts:1170-1171`).
+- What actually runs idle work: background-helper jobs, admitted after 300 seconds idle (`daemon/admission.py`).
+  - Jobs are created by the helper's own browser page or by assistants (`daemon/service.py:277-285`).
+  - No extension control creates one. Review's "Mark for the Next Run" records a review mark, not a job (`hub/cli/levels.py:34-35`).
+
+---
+
+## 3. Where the style guide and earlier rulings cause the problems
+
+| Rule | What it causes | Proposed change |
+|---|---|---|
+| Style guide 2.1 and 2.2: three screens Setup, Audit, Run | Checking comes before translating. "Audit" breaks the guide's own banned-word rule (3.3) | Order by the job (section 4.1). Rename Audit to Check |
+| Style guide 5.2: icon-only buttons are blue; "Stop Allowing Changes" is blue; memory "every button uses blue" | Dozens of blue squares; Disallow outranks the work | Icon buttons use VS Code's toolbar look (no fill). Allow/Disallow becomes a switch in Settings |
+| Style guide 5.4 and memory "status colors everywhere": border **and** icon **and** word | One fact is drawn as edge + pill + icon + colored name at every level | Use memory "one container, one signal": one marker per fact, on the outermost element only |
+| Memory "setup is tooling only" (no Project page) | Languages and permission live on Overview headers and row menus | Superseded by owner ruling: one Setup > Languages page holds the project's languages, permission and file setup (4.3a). The memory ruling needs updating |
+| Style guide 7.1: checks run by themselves | With a 7-minute check and file triggers, "by itself" means "forever" | Keep auto-checks. Cap reruns and spin only the row being worked on |
+| Kit fold default "open on warning" | Layout changes on every visit | One collapse rule (section 5.3) |
+
+---
+
+## 4. The corrected order
+
+### 4.1 Sidebar
+
+**Rules.** One section per stage of the job, in job order. The blue dot sits on the first stage that is not done. One number per row, always the same unit, named in the tooltip.
+
+| # | Section | Entries, in order | Was |
+|---|---|---|---|
+| 1 | **Setup** | Engine, Languages, Compare Models (optional), Settings | Setup: Engines, Settings. Languages is new as a page but merges existing controls (4.3a). Compare Models is the Benchmark tab, moved |
+| 2 | **Translate** | Translate, Review, Finish | Run: Translate, Review (+ Finish, new, section 9) |
+| 3 | **Check** | Overview, Problems, Issues, Reports | Audit: same four |
+
+**Why Benchmark moves to Setup.** Verified in code:
+- It compares models on this PC ("Run Comparison").
+- Its one lasting effect is "Send Results to Engines", which runs `models quality-import` (`extension/src/screens/tabs/benchmark.ts:388, 417`).
+- That stores measured quality, which Engines and reports then show beside each model (`scripts/.shared/hub/models/models_cli.py:182-200`, `scripts/.shared/hub/cli/engines.py:394`).
+- No code found sets the default model from it. Choosing the model stays a click on Engines ("Make {version} the Default").
+- So the comparison is a setup step: optional, after a model is installed and languages are chosen, and before the first translation.
+- Its result screen gets one forward button, "Use {model} as Default". That button reuses the Engines action that already exists, so no new behavior is needed.
+- The tab is removed from Run.
+
+- **Counts:**
+  - Translate: texts the next run would translate (the tab's number), tooltip "{n} texts to translate in {k} languages".
+  - Review: texts waiting.
+  - Problems: wrong translations.
+  - Issues: open issues.
+  - Nothing else gets a number.
+- **Colors:**
+  - Yellow or red only when the row's own tab shows the same level with its fix.
+  - Settings is yellow only with open setup items (bug 2.1).
+- **Spinners:** only on the row whose own check or run is going. One kind per row: Overview "project", Translate "flutter", Review "review", Reports "reports".
+- **Selection:** after a click, clear the row's selection (reveal-then-refresh), so only one row looks active.
+- Move "Get Started" from the Run "…" menu to the Setup "…" menu. Reorder its steps to Engine, Languages, Compare Models (optional), Translate, Review, Finish.
+
+### 4.2 Setup > Engine (renamed from "Engines")
+
+| Order | Section | Shape | Primary |
+|---|---|---|---|
+| 1 | Headline: "Engine ready" / "Setup is not finished" | Fixed | The next unfinished step's button ("Install Ollama", "Download Qwen 3.5 9B, 6.6 GB", "Start Ollama"). When all are done: **"Choose Languages"** (opens Setup > Languages) |
+| 2 | Setup steps 1 to 3 (Ollama, Model, Translation files) | Fixed card, steps as rows | |
+| 3 | Models | Fold, closed when ready | |
+| 4 | Start Ollama when this PC signs in | Fold, closed | |
+| 5 | Online engines and keys | Fold, closed | |
+| 6 | Folders and disk | Fold, closed. Merges: model folder card, "Ollama program folder", "Free up disk space", the top disk line, "About the model list" | |
+
+- Remove the top disk line. It merges into section 6, so it appears once.
+- Step 4 "Ready to translate" becomes the headline's state. Its sentence becomes the primary button.
+- "Choose New Folder…" becomes **secondary** and moves into the closed "Folders and disk" section.
+- All icon buttons ("…", (i), ×, Refresh) use the no-fill toolbar look.
+
+### 4.3a Setup > Languages (the one language page; owner ruling)
+
+This page holds the project's setup. It is not a tool setting. It sits second in Setup, after Engine and before Compare Models and Translate.
+
+| Order | Section | Shape | Contents |
+|---|---|---|---|
+| 1 | Headline: "{project}: translated into {k} languages" | Fixed | Primary when no language is chosen: **"Add a Language"**. Primary when done: **"Translate {n} Texts"** (goes to Translate) |
+| 2 | **Languages** | Fixed list, one row per language: flag, name, code, completeness %, remove × | "Add a Language" pick list. Moved from: Overview "Add {language}"; row menu "Remove Language" and "Add to Project Languages"; Settings "Languages" row; Translate "Languages" ticks |
+| 3 | **Changes to this project's files** | Fixed card | A native switch "Allowed" / "Not allowed", with "Every change keeps a backup." Moved from the approval line in the Overview, Translate, Review and Problems headers, and from Settings > This project |
+| 4 | **Translation files** | Fold, open only when no file is found | "Choose File…", "Choose Folder…", "Find Them Automatically", "Use This File", "Add to Settings". Moved from Translate's Project settings card and Overview's "Translation file settings" |
+| 5 | Regional English and varieties | Fold, closed | Which regional versions are made. Moved from Translate. The "Create …" run buttons stay on Translate |
+| 6 | How this project is translated | Fold, closed, no status pill | Tone per language, Online services, Reuse translations (and per language), Include in background runs. Moved from Translate's "How this project is translated" card |
+
+| 7 | **Git** | Fixed card | "After review, commit the translation files: Off / On" (default Off) and "Push after committing: Off / On" (default Off). See 9.1 |
+| 8 | **After translation finishes** | Fixed card | The project's own after-run steps (9.6), each with its command, "Run automatically after a run: Off / On" (default Off) and "Run Now" |
+
+Behavior:
+- This page writes the project's own list, through the existing project-config change (`add-locale` and its remove). While changes are not allowed, it writes the tool-side copy (`store.py:425-430`).
+- A project with no list of its own starts from "Default languages for new projects" (B2, made to work, 9.5). B2 is edited in Settings > App-wide > "Languages and words", which says what it is for.
+- Each language row has "Include in runs: On / Off". This keeps the per-run choice of which languages translate (today the Translate ticks) inside the one page, so the feature is kept and not dropped.
+- **Other screens show the selection read-only and link here:**
+  - Translate: one line under the headline, "French, German and 21 more · Change Languages".
+  - Overview: the headline's language count links to this page.
+  - Settings: no language row.
+- The per-run ticks on Translate are removed (owner ruling).
+  - A one-off "only this language" run from an Overview or Problems row stays a scope of that one run. It shows as "This run: French only · Translate All Languages" and changes nothing here.
+- **Allow / Disallow appears on no screen header.** A screen whose action is blocked shows "Allow Changes" inline, in the blocked card, as its fix (7.11). That button is the same one-click act as this page's switch.
+
+### 4.3 Setup > Settings (tool-wide only)
+
+| Order | Section | Shape | Contents |
+|---|---|---|---|
+| 1 | **This project: {name}** | Fixed card | Only "What assistants may do in this project". Languages, approval and files move to Setup > Languages |
+| 2 | **Background and idle runs** | Fixed card | "Translate when the PC is idle: Off / On" (owner approved: make it work, 9.2), the overnight window, and the Background helper switch, moved from Translate's card. Off is neutral, not green |
+| 3 | App-wide settings | Fold, closed | The 13 remaining groups, each a fold, closed. "Languages and words" keeps words and glossary, and B2 renamed "Default languages for new projects" (9.5) |
+
+- The 15 rows that say "Not changed on this screen yet." get real controls, so the note goes away because the row now works (owner ruling: make it work):
+  - glossary: a list editor;
+  - overnight start, stop and days: time and day pickers;
+  - the nine pause thresholds: the existing "Sooner / Recommended / Later" segments, which need their word-to-number match fixed (`settings.ts:714-716`);
+  - translation-memory file and sharing: "Change…" with the path.
+
+  This is new behavior (9.7).
+- Remove the duplicate gear options from the sidebar gear menus (rows A13 to A20 already live here). The gear opens Settings instead (decision D4).
+- With all green, the headline reads "Settings are complete" with no primary. That is correct (nothing to do), and the (i) icons no longer look like actions.
+
+### 4.4 Translate > Translate
+
+| Order | Section | Shape | Primary |
+|---|---|---|---|
+| 1 | Headline: "{n} texts to translate in {k} languages" | Fixed | **"Translate {n} Texts"** |
+| 2 | Languages, read-only: "French, German and 21 more · Change Languages" | One line, with each language's count in its tooltip | "Change Languages" goes to Setup > Languages |
+| 3 | Model in use: "Qwen 3.5 9B (French: Gemma 3 12B) · Change Model" | One read-only line | "Change Model" goes to Setup > Engine. The per-run model pick and "Try a small batch first" leave this tab (4.8). "Preview Texts" stays |
+| 4 | Last run | Fixed after a run | "Review {n} Held Back" becomes primary only after a run |
+| 5 | Regional English or Varieties, Regional differences, Flutter text list | Folds, closed | |
+| 6 | Engine | Fold. Opens only when it blocks, and then its fix is the primary | |
+
+- Remove the approval line, including "Disallow Changes", from the headline (owner ruling). When writes are blocked, the primary becomes "Allow Changes", in place, with one sentence.
+- The Background helper card moves to Settings 4.3 section 2.
+- The project file card and the regional-variety choices move to Setup > Languages.
+
+### 4.4b Translate: further findings from owner screenshots 5 and 6
+
+| Seen | Verified cause | Change |
+|---|---|---|
+| Screen title "Run" while the sidebar has no "Run" | Header uses the section label (`registry.ts:41-44`, `frame.js:72`); sidebar title from `sidebarModel.ts:45` | Screen titles equal the sidebar section names: Setup, Translate, Check (owner ruling) |
+| Language rows "61 missing · 2 broken" with no fix | The row is a tick plus counts (`translate.js:165-226`) | Ticks go away (one language page). Each row with broken texts gets "Fix 2 Broken Texts", which opens Problems filtered to that language (the existing Problems focus hand-over) |
+| "Update Flutter Text List" and "Start Background Helper" gray beside a yellow warning | Both drawn secondary unless picked as the tab primary (`translate.js` pickPrimary 982-996) | Rule 5.1: the safe button that clears a card's warning is blue. "Update Flutter Text List" asks first and writes only the text list file, with no model (`translate.ts:799-813`), so it qualifies. The Background helper card moves to Settings, where its Start button is that card's blue fix |
+| "How this project is translated" green OK while every Tone is "Not set" | The card is "ok" unless a save was refused (`translate.js:961`) | Choices that are not set or turned off are neutral: no pill. A card gets a level only from a state with a fix |
+| "Online services may receive this project's texts" off, section green | Same cause | Same: off is neutral |
+| Tone has only per-language picks | The project file has only `register` per language (`projectSettings.ts:474-476`, `set-register`) | One project-wide tone with per-language exceptions is **new behavior** (9.4). Until then the picks move to Setup > Languages, one per language row |
+| "Reuse per language: Same as above" | Option string `translate.settings.reuse.same` (`translate.js:926`) | Rename to "Same as Reuse Translations From Other Projects" |
+| (i) icons filled blue | `kit.iconButton` (2.7) | Rule 5.2: borderless toolbar look |
+| "They are shown on the Translate screen, beside the run they change." while on that screen | Hub string `settings.group.project_run.about` (`scripts/.shared/hub/l10n/locales/en/settings.json:45`), shown on Translate and Settings | Remove the sentence. The choices move to Setup > Languages, so nothing needs to point elsewhere |
+| "Regional languages are added on Overview." | `translate.regional.none` (`dashboard/strings/translate.en.json:129`) | Regional languages are added on Setup > Languages. The line becomes "Add Regional English on Languages" (a link) |
+| "Found automatically" without the path | `translate.list.place.auto` (`translate.en.json:153`) shown instead of the found folder and file | Show the found path, and use "Found automatically" as its muted note |
+| Brazilian Portuguese with the Portugal flag | The project's language is `pt`, named "Brazilian Portuguese". The flag table maps `pt` to Portugal and only `pt-BR` to Brazil (`dashboard/js/screens/flags.js:25`) | Bug: take the flag from the displayed variety. Simplest fix: a `pt` named Brazilian gets `br`. The real fix is the tag (`pt-BR`) on the language page |
+
+### 4.4c Translate: no detours, and paths shown
+
+- **No translation task sends the user to Check** (owner ruling). Today Translate sends users away:
+  - "Open Overview" (`translate.js`, regional card);
+  - "Regional languages are added on Overview.";
+  - "Save to Project" switching to Overview from Review (`review.js:1021-1022`).
+
+  Each is done in place, or on Setup > Languages, which is part of the setup flow, not Check.
+- **Text list place (owner screenshot).** Today it shows "Translation files folder: Found automatically [Choose Folder…]" and "English file: Found automatically [Choose File…]".
+  - It becomes: "Translation files folder: `lib/l10n` (found automatically). Used to build the Flutter text list. [Change…]".
+  - The English file row works the same way.
+  - The path comes from the flutter check facts, which already know the folder and file (`translate.ts:637-640, 710`; the found value is unverified for every project kind).
+  - These rows move to Setup > Languages, "Translation files".
+
+### 4.8 One model choice for runs and comparisons; small batch
+
+**Verified today. The model is chosen in four places:**
+1. Engines: the default model, and "Use {version} for one language" (settings B3 and B4, `catalog.py:316-317`).
+2. Translate: "Model for this run", which narrows one run (`translate.ts:158-161`; `run --model`). The empty choice means "each language's own".
+3. Review: a Model picker for Redo (`review.js:719-742`).
+4. Benchmark: its own model selection, "Size" plus chosen models (`dashboard/js/screens/tabs/benchmark.js`). Its results do not set the default; they only store quality scores (`models quality-import`).
+
+Engines also has "Try {version} on 20 Texts". It runs `engines trial --size 20`, compares against the default, and saves nothing to any project (`engines.ts:996-1000, 1153-1155`).
+
+**Verified today. "Try a small batch first"** is `run --limit N` (`translate.ts:18, 742, 1116`). It is a real translation of the first N texts and **writes them into the project**. It is not a comparison, so it does not match Benchmark exactly. Its purpose, seeing real output before a long run, overlaps with "Try on 20 Texts".
+
+**Merged design:**
+- **One model setting, on Setup > Engine:** the default model plus per-language exceptions (B3 and B4). Translate, Review's Redo, idle runs and Compare Models all read it.
+  - Translate and Review show it read-only, with "Change Model".
+  - The per-run model pick is not lost. "Use another model for one language" is the per-language exception. "Try another model" is Compare Models.
+- **Setup > Compare Models** holds every trial:
+  - the Benchmark comparison;
+  - Engines' "Try {version} on 20 Texts", moved here;
+  - "Try on This Project's Texts", which is the small batch: "Translate the first {n} texts of this project with {model}", writing them with a backup and Undo (section 6b).
+  - The result offers "Use {model} as Default", which writes the one model setting.
+- Benchmark's "Size", variants and speed settings stay inside Compare Models as the comparison's own options. They describe what to compare, not which model runs.
+
+### 4.5 Translate > Review
+
+| Order | Section | Shape |
+|---|---|---|
+| 1 | Headline: "{n} texts need a look" | Fixed, **one** status marker (the left edge). No pill |
+| 2 | Group chips | Only chips with a count above 0. Empty chips go under one "Other groups (0)" link |
+| 3 | Language groups | Collapsed rows (section 5.3) |
+| 4 | More actions, Restore From Backup, Earlier redos | Folds, closed |
+
+Each **closed** language group row shows:
+- name, count and a plain icon;
+- the group's own fix as one button on the row: "Redo 54 French Texts" (held back) or "Approve 54 French Texts" (other groups);
+- the "…" menu for the rest.
+
+Inside, each text keeps Keep, Edit, Redo and its menu.
+
+- The tab-wide **"Redo 116 Texts"** stays as the headline primary. It moves up beside the headline and loses the detached action row.
+- "Model" and "Old text found in" move into "Narrow the list".
+- Remove "Maker not recorded". When the maker is unknown, say nothing.
+- Remove the per-group red pill, the red name and the red bar.
+- Rename the header "Open Warnings" to "Expand All". It is neutral and shown only when something is folded.
+- Remove the approval line (Settings owns it).
+
+### 4.6 Check > Overview
+
+| Order | Section | Shape | Primary |
+|---|---|---|---|
+| 1 | Headline: "23 languages, 26,520 texts each", three counts | Fixed, one marker | The next job step, named with its destination: "Translate 190,740 Missing Texts" (goes to Translate), "Fix 7,199 Wrong Translations in Problems", "Review 116 Waiting Texts" |
+| 2 | Languages | **Collapsed rows** | |
+| 3 | Progress over time | Fold, closed, below the list (not beside it). Chart shows the 3 worst languages by default | |
+| 4 | Suggestions, project settings notes, developer | Folds, closed | |
+
+Each closed language row: flag, name, completeness bar and %, one plain status icon and word, and one fix button: "Repair 131 Texts" or "Translate 11,730 Texts".
+
+Opened, the row shows:
+- the three count lines, with cause counts as **plain text links** ("Formatting broken: 126"), not bordered buttons;
+- the actions;
+- the "…" menu.
+
+Button changes:
+- **Split by type (owner approved):**
+  - Plain translating of missing texts hands over to Translate with that one language as this run's scope (Translate's hand-over exists, `translate.ts:329-336`). This covers the row's "Translate {n} Texts", Suggestions "Translate {n} Texts" and Issues "Translate {n} Texts".
+  - Fixes of existing texts stay where the problem is shown, as direct runs that name their language and the model in use. These are "Retranslate Wrong Translations", "Repair {n} Texts" and Problems "Translate Again".
+- "Review 1,520 Texts" becomes "Show 1,520 Doubtful Texts". It opens Problems, so the word "Review" stays with the Review tab.
+
+### 4.7 Check > Problems, Issues, Reports
+
+- **Problems:** lists collapse by group (rule 5.3). Cause chips become filter chips (`.pick`), not buttons. The primary is always named: "Fix {n} Texts" or "Nothing to Fix".
+- **Issues:** "Translate {n} Texts" is handled like Overview's (D5). Of the seven blue "action" buttons per issue card, only the issue's fix stays blue; the rest become gray.
+- **Reports:** "Check Before Every Commit" moves to Translate > Finish (section 9.1). It is a commit step.
+
+---
+
+## 5. One rule set
+
+### 5.1 One blue button per tab
+
+The blue button is the next step of the job on that tab, labeled verb + count + where it goes when it leaves the tab.
+
+- A card may have one "action" (blue, no marker) only when it is the card's own fix and the card is the one asking.
+- **The safe button that clears a warning is blue** (owner ruling). "Safe" means: no model run, no download, nothing written without its inline confirm.
+  - This fits one-primary-per-tab: the tab keeps one marked primary, the next job step at the top.
+  - Each warning card's own fix is the blue "action" kind, which carries no primary marker (`kit.js:379-383`). That is exactly what that kind is for.
+- Everything else is gray or a link.
+- "Allow Changes" is blue only where a write is blocked. "Disallow" is a switch in Settings, never a button in a header.
+
+### 5.2 Icon buttons
+
+"…", (i), ×, Refresh and fold toggles use VS Code's toolbar icon look: no fill, `--vscode-icon-foreground`, hover `--vscode-toolbar-hoverBackground`. This changes style guide 5.2 and `kit.iconButton`.
+
+### 5.3 One collapse rule
+
+- **The tab's main task is a fixed card, always open:**
+  - Translate: headline + languages;
+  - Review: headline + chips;
+  - Overview: headline;
+  - Settings: This project;
+  - Engine: setup steps.
+- **Every list of like items** (languages, review groups, problem groups, issues, settings groups, models) is a list of **collapsed summary rows**. Each row shows name, count, status and its own one fix button. All rows start closed. The user's open/closed choice is remembered per item.
+- **Everything else** (advanced, history, housekeeping) is a fold, closed.
+- **Nothing opens by itself on a warning.** The warning and its fix sit on the closed row (7.11 holds without opening it).
+- One level of nesting only: no fold inside a fold.
+
+### 5.4 Status: one marker per fact
+
+- **The screen's level** is shown once: the headline's left edge plus one icon and word in the headline.
+- **The tab badge** shows the count with no color. The headline carries the level.
+- **Rows** show a plain icon (pass, warning, error) and their fix button. No pill, no colored name, no colored edge inside a colored card.
+- **Red** means broken and a person must act. It is never shown for a state nothing on screen can fix.
+- **Neutral gray** for "not recorded", "not available yet" and "unknown".
+- **Green** only for something checked and fine. Never for a disabled or unavailable feature, an option turned off, or a choice not set.
+
+### 5.5 Labels
+
+- A button says what happens, and where if it leaves the tab: "Fix 7,199 Wrong Translations in Problems", not "Open 7,199 Wrong Translations".
+- One word, one meaning: "Review" is the Review tab only. "Check" replaces "Audit".
+- Developer notes ("Not changed on this screen yet.") never show to users.
+
+### 5.6 Activity: one place says what is running
+
+- The screen header's line becomes the single activity line: "Checking: Looking for unused text (3 of 7) · 2 min". It names the check, shows X of N, and the elapsed time.
+- The status bar item (`extension/src/statusBar.ts`) shows the same line when no screen is open.
+- A sidebar row spins only for its own kind.
+- Every spinner ends in "Checked {time}" or a failure line with its fix.
+
+---
+
+## 6. Warning inventory per screen (style guide 7.11)
+
+"Fix shown" means a control in the same card today. Every "none" breaks 7.11 and is fixed by the change named.
+
+| Screen | Warning or problem marker today | Fix shown today | After this plan |
+|---|---|---|---|
+| Sidebar | Settings yellow with nothing open | none (bug) | No color (2.1) |
+| Sidebar | Endless spinners | none (bug) | Spin only while that row's check runs (2.2) |
+| Sidebar | "Set the translation tool location" (warning icon) | Opens picker | Unchanged |
+| Engine | Setup steps yellow (Ollama missing, model missing, files missing) | Step button | Unchanged; step button becomes the headline primary |
+| Engine | "About the model list" lookup failed | "Look Online Now" | Unchanged |
+| Engine | Service row "key missing" (yellow) | "Store Service Key" | Unchanged |
+| Engine | Model row "too big" / "not installed" (yellow) | Row "Download" or menu | Too big becomes neutral (nothing can fix it on this PC) |
+| Engine | Low disk on model folder (yellow) | Help forced open, no button | "Change Folder" on the card |
+| Settings | Setup check open items | "Fix", named fixes | Unchanged |
+| Settings | "Translate when the PC is idle", read-only, under green OK | none | Working switch; off is neutral (9.2) |
+| Settings | Paused automatic actions | "Resume Automatic Actions" | Unchanged |
+| Settings | Approval "Changes not allowed" | "Allow Changes" | Becomes a switch |
+| Overview | Headline red pill + section pill + edges + tab badge | Headline primary only | One marker; primary named with its destination |
+| Overview | Language row "Needs repair" | Row buttons (open card only) | Fix button on the closed row |
+| Overview | "Two sets of English files were found" | Only on the other file | "Use This File" on both rows |
+| Overview | Read-only row badge | Sentence only | Neutral (nothing can clear it) |
+| Overview | Approval needed | "Allow Changes" | Unchanged where blocked |
+| Problems | Broken rows with no safe fix | Per-row buttons, sentence in action bar | Unchanged; the group row gets "Edit First Text" |
+| Problems | "Not translated yet" section | "Translate These" | Unchanged |
+| Issues | Issue cards | Seven blue actions | One blue fix, rest gray |
+| Issues | Translate card under read-only project | none | "Allow Changes" in the card |
+| Reports | Blocker rows | One next step for all | Unchanged |
+| Reports | "Past reports and logs" red after a failed run | "Open" only | Neutral list; the failure belongs to its run card |
+| Translate | Tab badge yellow (499) | Translate button | Count without color |
+| Translate | Background helper stopped (opens itself, yellow) | "Start Background Helper" | Moves to Settings; neutral while no jobs exist |
+| Translate | Regional and list cards needing approval | Sentence "Press Allow Changes at the top" | "Allow Changes" in the card |
+| Translate | Memory warning | Sentence + "Check Again" | Unchanged |
+| Review | Headline red + pill, tab badge red, chip red, group bars/names/pills red | "Redo 116 Texts" (detached) | One marker; fix button on each group row |
+| Review | "Maker not recorded" on each group | none | Removed (neutral, says nothing) |
+| Review | Restore refused "Use Allow Changes at the top of this tab first." | none | "Allow Changes" in the restore card |
+| Review | Zero-count chips | none needed | Hidden under "Other groups (0)" |
+| Benchmark | "These results could not be read." | Sentence | Unchanged (sentence names the fix) |
+| Benchmark | Failure card "Press Refresh to read the details again." | none | "Read Again" button in the card |
+
+### 6b. Every confirmation in the UI: which become backup + Undo
+
+**Owner ruling:** a reversible action runs on its click, keeps a backup, and offers "Undo" in the same card. Only what cannot be undone keeps an inline confirm.
+
+There are about 80 confirm calls in the extension, counted by `askConfirm`/`ask`/`maybeAsk`:
+
+| File | Confirm calls |
+|---|---|
+| review | 16 |
+| overview | 12 |
+| problems | 12 |
+| settings | 12 |
+| issues | 8 |
+| translateVarieties | 4 |
+| benchmark + speed | 5 |
+| translate | 3 |
+| engines + program + settings | 4 |
+| reports | 2 |
+| projectSettings | 1 |
+| screenPanel | 1 |
+| tab | 1 |
+
+Grouped by what they do:
+
+| Becomes run + backup + "Undo" (no confirm) | Where |
+|---|---|
+| Update Flutter Text List | Translate (`translate.ts:799-813`) |
+| Fix / Write Safe Fixes, Fix Plural Texts, Remove Unused Texts, Remove Bad Translations, Remember known problems, Edit / Save Text, It's Fine, Allow This Difference, Keep in English, Add to Glossary | Problems, Overview |
+| Keep, Keep As Is, Approve, Lock, Unlock, Mark for Redo, Use English, Restore Old, Keep New, Import Corrections | Review |
+| Mark Fixed, Ignore Issue, Add to Settings, Apply Fix, Add Ignore Lines | Issues |
+| Use This File, Use This Folder, Add to Settings, Add Language, Remove Language | Overview, Translate, Settings → Setup > Languages |
+| Remake / Replace With Rules (regional files) | Translate varieties |
+| Add / Remove Commit Check, Write Progress Table | Reports |
+| Setting changes (switches, picks, Protect This Folder, Turn On/Off sign-in entry, Use for {language}, Use the Default) | Settings, Engine |
+| Allow / Disallow Changes | Already one click; unchanged |
+
+| Keeps its inline confirm (cannot be undone, costs time or leaves the PC) | Why |
+|---|---|
+| Translate {n} Texts, Redo, Retranslate, Repair (model part), Translate Again, Adapt with the Model, Try {version}, Send {n} Requests, Check Meaning | Model runs: they take time and load the graphics card. The click is the owner go-ahead (style guide 7.4). The texts they write still get Undo through the backup |
+| Download model, Install / Update Ollama, Move Ollama (downloads) | Network and gigabytes; cannot be taken back |
+| Remove Model, Delete Key, delete unused Ollama files | No backup exists |
+| Move Here (model files), Move Ollama, Finish Recovery | Moves of many gigabytes; reversing costs the same again |
+| Push, after-run steps that upload (9.1, 9.6) | They leave the PC |
+| Commit | Stays a click on its own button (no extra confirm). Undo = "Undo Commit" while not pushed |
+
+Undo is partly in place today: Problems shows "Undo" after a fix, and Review has "Restore From Backup". A shared Undo for every action in the first table is **new behavior** (9.8).
+
+### 6c. Removals rechecked: none may drop a feature
+
+| Earlier proposal | Feature at risk | Now |
+|---|---|---|
+| Remove app-wide language list B2 | Default languages | Made to work: fills new projects (9.5) |
+| Remove "Not changed on this screen yet." | The 15 settings with no control | Controls added (9.7) |
+| Remove Translate language ticks | Choosing which languages a run covers | "Include in runs" per language on Setup > Languages |
+| Remove per-run model pick | Using another model | Per-language model exception, plus Compare Models trials (4.8) |
+| Remove "Maker not recorded" | Knowing who made a text | Made to work: when the review record has no engine, read it from the language's history file, `.saropa-translate/provenance/<lang>.jsonl` (written by runs). Whether that file holds the maker for these rows is unverified. Shown only when known (9.9) |
+| Remove sidebar gear menus | Quick options | Gear kept; it opens Settings at that section |
+| Remove duplicate disk line, empty chips, duplicate pills | None (duplicates of shown facts) | Removed |
+
+---
+
+## 7. Map of every current element to its new place
+
+The controls each tab declares (`controls` in each controller, checked against `extension/src/inventory.ts` by the inventory test) move with their card. No control is deleted except the duplicates marked "removed". The command-line reachability rule therefore still holds, and the inventory test proves it after each move.
+
+| Current place | Element | New place |
+|---|---|---|
+| Sidebar Setup | Engines | Setup > Engine (renamed) |
+| Sidebar Setup | Settings | Setup > Settings |
+| Sidebar Setup | "Set the translation tool location" | Unchanged, last in Setup |
+| Sidebar Audit | Overview, Problems, Issues, Reports | Section renamed **Check**, moved third |
+| Sidebar Run | Translate, Review | Section renamed **Translate**, moved second |
+| Sidebar Run | Benchmark | Setup > Compare Models (third in Setup, optional) |
+| (new page from existing controls) | Languages | Setup > Languages (second in Setup) |
+| Sidebar gears | Setup, Audit and Run options (A13-A20) | Settings only; gear opens Settings (D4) |
+| Sidebar "…" menus | Refresh, Open Tool Logs, Open Data Folder, Choose tool location | Unchanged (Setup) |
+| Sidebar "…" menus | Open Report, Open Logs | Unchanged (Check) |
+| Sidebar "…" menus | Stop, Pause, Pause After Language, Keep Going, Resume, Open Last Log | Unchanged (Translate) |
+| Sidebar "…" menus | Get Started | Setup "…" |
+| Engines | Disk line at top | Removed (duplicate); lives in "Folders and disk" |
+| Engines | Setup steps 1-3 | Unchanged |
+| Engines | Step 4 Ready | Becomes the headline state and its primary "Choose Languages" |
+| Engines | Sign-in card | Fold, closed |
+| Engines | Upgrade card, default-changed notice, after-change fold | Unchanged, under the headline |
+| Engines | Engines group (keys, NLLB) | "Online engines and keys" fold |
+| Engines | Model folder card, Program folder card ("Choose New Folder…", Move, Finish Recovery), Free up disk space, About the model list | "Folders and disk" fold; buttons gray |
+| Engines | Models, Too big, Other models, per-language picker | "Models" fold |
+| Settings | Search, Needs attention | Unchanged |
+| Settings | This project: approval line | Setup > Languages, "Changes to this project's files" switch |
+| Settings | This project: Languages "Open Overview" | Removed; Setup > Languages is the one place |
+| Settings | This project: assistants rows | Unchanged |
+| Settings | When translation runs: idle switch, overnight rows, pause thresholds | Idle switch to "Background and idle runs"; others stay in the app-wide group |
+| Settings | Languages and words: B2 language list | Kept, renamed "Default languages for new projects", and made to work (9.5) |
+| Settings | 15 rows with "Not changed on this screen yet." | Get real controls (9.7) |
+| Settings | All other app-wide groups, developer groups | Unchanged |
+| Overview | Headline primary "Open N Wrong Translations" | Renamed with its destination (4.6) |
+| Overview | Headline approval line | Removed; switch on Setup > Languages; "Allow Changes" inline only when blocked |
+| Overview | Language cards | Collapsed rows (4.6) |
+| Overview | Row "Translate {n} Texts" | Opens Translate with that language ticked |
+| Overview | Row "Review {n} Texts" | Renamed "Show {n} Doubtful Texts" |
+| Overview | Row menu: Add to Project Languages, Remove Language | Setup > Languages (row menu item becomes "Change Languages", a link) |
+| Overview | "Add {language}" | Setup > Languages "Add a Language" |
+| Overview | Translation file settings fold | Setup > Languages "Translation files" |
+| Overview | Progress over time | Fold, closed, below the list |
+| Overview | Suggestions, settings notes, Developer | Unchanged folds |
+| Problems | All | Unchanged; groups collapsed; cause chips as filter chips |
+| Issues | All | Unchanged; one blue fix per card |
+| Reports | Check Before Every Commit / Remove Commit Check | Translate > Finish (9.1) |
+| Reports | All else | Unchanged |
+| Translate | Approval line with "Disallow Changes" | Removed (Setup > Languages) |
+| Translate | Languages fold with ticks | Read-only line with "Change Languages" |
+| Translate | Background helper card | Settings "Background and idle runs" |
+| Translate | Project settings card (Choose Folder…, Choose File…, Find Them Automatically) | Setup > Languages "Translation files" |
+| Translate | Regional English or Varieties choices | Setup > Languages; the "Create …" run buttons stay on Translate |
+| Translate | Engine, Regional differences, Flutter text list | Folds below; "Update Flutter Text List" blue when the list is out of date |
+| Translate | "How this project is translated" card | Setup > Languages, section 6 |
+| Review | Approval line | Removed (Setup > Languages) |
+| Review | Zero-count chips | Under "Other groups (0)" |
+| Review | Model, Old text found in | Into "Narrow the list" |
+| Review | "Redo {n} Texts" | Headline primary |
+| Review | Group "Problem" pill, red name and bar | Removed (duplicates) |
+| Review | "Maker not recorded" | Maker read from the history file; shown only when known (9.9) |
+| Review | Model picker for Redo | Read-only "Model in use · Change Model" (4.8) |
+| Translate | "Model for this run", "Try a small batch first" | Setup > Engine (one model setting) and Setup > Compare Models (trial on project texts) |
+| Engines | "Try {version} on 20 Texts" | Setup > Compare Models |
+| (new) | Git card, After-translation steps card | Setup > Languages sections 7 and 8 |
+| (new) | Source Control page | Translate > Finish (9.1) |
+| Review | Group rows | Gain their own fix button |
+| Review | Header "Open Warnings" | Renamed "Expand All" (all screens) |
+| Benchmark | Whole tab | Setup > Compare Models; results gain "Use {model} as Default" (the existing Engines action) |
+
+---
+
+## 8. Implementation work items, in order
+
+**Rules for every agent brief:**
+- Read `docs/UI_STYLE_GUIDE.md` (7.11) and list every warning on a touched screen with its fix.
+- Nothing in `scripts/` root.
+- Comments on every change.
+- Focused tests only, listed by path.
+- Changelog: user-facing items under Fixed or Updated; tooling under Internal.
+- Own files only.
+- Worktrees: install dependencies on creation, remove after merge.
+- Branches and worktrees the agent created may be deleted without asking.
+
+| # | Item | Files | Parallel? |
+|---|---|---|---|
+| 1 | **Bug: endless check reruns.** Drop `lints.json` from the project triggers (read it at the next check); a `.saropa/**` change during a run marks stale, not rerun; one kind per sidebar row in `ENTRY_CHECKS` | `extension/src/checks/kinds/project.ts`, `extension/src/checks/scheduler.ts`, `extension/src/sidebarModel.ts`, their tests | First, alone |
+| 2 | **Bug: Settings always yellow.** `level` returns null with no open items | `extension/src/screens/tabs/settings.ts`, sidebar test | Parallel with 1 |
+| 3 | Sidebar order, section rename (Check, Translate), counts and tooltips, clear selection after click, Get Started move, dot on first unfinished stage | `extension/src/sidebarModel.ts`, `extension/src/sidebar.ts`, `extension/package.json`, `extension/package.nls*.json`, `extension/src/screens/protocol.ts` (SECTION_TABS), `extension/src/screens/registry.ts`, walkthrough md | After 1 |
+| 4 | Style rules in the kit: toolbar-look icon buttons; one-marker status (drop nested pills and colored names); approval line removed from headers, "Allow Changes" inline only when blocked; "Open Warnings" renamed "Expand All" | `dashboard/js/screens/kit.js`, `dashboard/js/screens/frame.js`, `dashboard/css/buttons.css`, `dashboard/css/screens.css`, `dashboard/css/status.css`, `dashboard/strings/kit.en.json`, `docs/UI_STYLE_GUIDE.md` 5.2, 5.4 and the `style.guards` test | Parallel with 3 |
+| 5 | Collapsed-row list component (summary row with name, count, status, one fix button; remembered state) in the kit | `dashboard/js/screens/kit.js`, `dashboard/css/components.css` | After 4 |
+| 6a | **Setup > Languages page** from existing controls: language list (add-locale and remove), approval switch, translation files, regional choices, project translation choices. A new tab id and controller that reuses the moved handlers from overview.ts, translate.ts and projectSettings.ts | new `extension/src/screens/tabs/languages.ts`, new `dashboard/js/screens/tabs/languages.js`, its strings and CSS; `extension/src/screens/protocol.ts`, `registry.ts`, `extension/src/inventory.ts` (controls move) | After 4 |
+| 6b | Settings: tool-wide only; Background and idle runs card; remove B2 from the screen and the "Not changed" notes | `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/tabs/settings.js`, `dashboard/strings/settings.en.json`, `scripts/.shared/hub/l10n/locales/en/settings.json` | Parallel with 6a |
+| 6c | Bug: Brazilian Portuguese draws the Portugal flag | `dashboard/js/screens/flags.js` | Any time |
+| 6d | Screen titles equal sidebar section names | `extension/src/screens/registry.ts`, `dashboard/strings/kit.en.json` | With 3 |
+| 7 | Engine: headline primary, merge folder and disk cards, Choose New Folder gray | `extension/src/screens/tabs/engines.ts`, `extension/src/screens/tabs/enginesProgram.ts`, `extension/src/screens/tabs/enginesBlobs.ts`, `dashboard/js/screens/tabs/engines.js`, `dashboard/strings/engines.en.json` | Parallel with 6 (different files) |
+| 8 | Translate: languages fixed and open, helper and project-file cards removed (moved in 6) | `extension/src/screens/tabs/translate.ts`, `dashboard/js/screens/tabs/translate.js`, `dashboard/css/tabs/translate.css`, `dashboard/strings/translate.en.json` | After 6 |
+| 9 | Review: chips with counts only, group rows with fixes, Redo in headline, remove "Maker not recorded" and group pills | `extension/src/screens/tabs/review.ts`, `dashboard/js/screens/tabs/review.js`, `dashboard/css/tabs/review.css`, `dashboard/strings/review.en.json` | After 5; parallel with 7 and 8 |
+| 10 | Overview: collapsed language rows, cause counts as text links, chart below and closed, labels with destinations, row Translate hands over to Translate, language controls moved | `extension/src/screens/tabs/overview.ts`, `dashboard/js/screens/tabs/overview.js`, `dashboard/css/tabs/overview.css`, `dashboard/strings/overview.en.json` | After 5 and 6; parallel with 9 |
+| 11 | Problems and Issues: collapsed groups, filter chips, one blue per issue card | `problems.ts`, `problems.js`, `issues.ts`, `issues.js`, their strings and CSS | After 5; parallel with 9 and 10 |
+| 12 | Benchmark becomes Setup > Compare Models (third in Setup); results gain "Use {model} as Default" (the existing Engines default action) | `extension/src/screens/tabs/benchmark.ts`, `benchmarkSpeed.ts`, `dashboard/js/screens/tabs/benchmark.js`, `extension/src/screens/protocol.ts`, `registry.ts`, `extension/src/sidebarModel.ts` | With 3 |
+| 13 | Header activity line (check name, X of N, elapsed) shared with the status bar | `dashboard/js/screens/frame.js`, `extension/src/statusBar.ts`, `extension/src/extension.ts` | After 1; parallel with 3 onward |
+| 14 | Finish tab and Git setup card: list, diff, commit by path, auto-commit after review (opt-in), push (new, 9.1); CLAUDE.md rule wording | new controller + renderer under `extension/src/screens/tabs/` and `dashboard/js/screens/tabs/`, `extension/src/screens/registry.ts`, `protocol.ts`, `CLAUDE.md` | After 6a; needs D7 |
+| 16 | One model setting read by Translate, Review, idle runs, Compare Models; trials moved into Compare Models (4.8) | `translate.ts`, `translate.js`, `review.ts`, `review.js`, `engines.ts`, `engines.js`, `benchmark.ts`, `benchmark.js` | After 12 |
+| 17 | Idle translation made to work: A20 writable, helper autostart, job creation (9.2) | `scripts/.shared/hub/settings/catalog.py`, `extension/src/services/helper.ts`, `extension/src/extension.ts`, `scripts/.shared/daemon/*` (job creation) | After 6b |
+| 18 | After-translation steps per project (9.6) | project-config field in `scripts/.shared/hub/project_config/`, new runner in `scripts/.shared/`, Languages page section | After 6a |
+| 19 | Shared Undo and removal of reversible confirms (6b, 9.8) | `extension/src/screens/confirm.ts`, `runService.ts`, each tab in 6b | After 4 |
+| 20 | B2 default languages (9.5), 15 setting controls (9.7), maker from history (9.9), project-wide tone (9.4) | `scripts/.shared/hub/settings/*`, `scripts/.shared/hub/project_config/*`, `settings.ts`, `settings.js`, `review.ts` | Parallel, after 6a and 6b |
+| 21 | Text list paths shown with "Change…" (4.4c) | `translate.ts`, `translate.js`, `dashboard/strings/translate.en.json` (moves with 6a) | With 6a |
+| 15 | Real screenshots of every changed tab against the score sheet, before the owner sees them | `docs/SCREEN_SCORE_SHEET.md` | After each tab |
+
+---
+
+## 9. Needs new behavior (cannot be fixed by moving things)
+
+### 9.1 Finish: see, compare and commit the translation files (new)
+
+Today nothing lists the files a run changed, shows the diff, or commits. Design using VS Code's own Git:
+
+- **Where:** a new tab **Translate > Finish**, shown after a run that wrote files. The last-run card on Translate also gets the button "Review Changes in {n} Files".
+- **List:** the translation files that `git status --porcelain -- <paths>` reports changed.
+  - Paths come only from the project's resources (`config.yaml` `resources[].pattern`) and the files the run service recorded as written. This is the run's `writes` list, kept in `runService.ts`.
+  - The tool's own `.saropa-translate/` files are listed separately (decision D8).
+- **Diff:** each row has "Show Changes". It opens VS Code's built-in diff with `HEAD` (git extension API `repository.diffWithHEAD` / the `git.openChange` command). No new diff screen.
+- **Commit by hand:** one button **"Commit {n} Translation Files"**.
+  - The message is prefilled and editable in the card, for example "Translate 574 texts (French)".
+  - It commits only those paths: `git commit -m <message> -- <path> …`. This leaves anything else staged untouched.
+  - The git extension API's `commit()` takes no paths, so the explicit-path command is the safe choice.
+  - "Undo Commit" stays offered until the commit is pushed.
+- **Commit automatically (owner ruling: a setup choice).**
+  - Setup > Languages > Git: "After review, commit the translation files" (default **Off**). When On, the same commit runs by itself once a run has finished and **Review has nothing waiting for that run's texts**.
+  - The Finish page shows what was committed, with Undo Commit.
+- **Push lives:**
+  1. on Finish as "Push to {remote}/{branch}", shown after a commit;
+  2. in setup as "Push after committing" (default Off). It only applies when automatic commit is On, and it pushes the commit the tool just made.
+  - A push failure shows in the Finish card with the git message and "Push Again".
+- **Commit check:** "Check Before Every Commit" moves here from Reports.
+- "Open Source Control" opens VS Code's own view for anything beyond this.
+- **CLAUDE.md rule change.** "The hub does not auto-commit translations" becomes:
+  - "The hub commits translations only when the project's setup has 'commit after review' turned on (default off), only after review has nothing waiting, and only the translation files it wrote, by explicit path. Otherwise a person commits from Finish."
+  - Proposed wording only; CLAUDE.md is not edited in this task.
+
+### 9.2 Idle translation (owner approved: make it work)
+
+- Setup > Settings > "Background and idle runs" gets a working switch, "Translate when the PC is idle: Off / On". Each project opts in on Setup > Languages ("Include this project in background runs" already exists on the Translate card, `translate.js:940`).
+- When on, the extension:
+  - starts the background helper (existing `daemon serve`, `services/helper.ts`) at VS Code start;
+  - queues a translate job for each opted-in project's missing texts in the helper's job queue.
+- The helper already waits for 300 seconds of idle time and checks power and the graphics card before it starts a job (`daemon/admission.py`).
+- Progress shows in the one activity line (5.6) and the status bar. Pause, Resume and Stop already exist.
+- New: the switch's effect (catalog row A20 loses `read_only`), the job creation from the extension, and the helper autostart.
+- The owner go-ahead for these runs is the opt-in switch. That is the "job the owner schedules" case the project CLAUDE.md already allows.
+
+### 9.5 Default languages for new projects (B2, made to work)
+
+- B2 (`shared.languages`) gets one job: when a project has no language list yet, Setup > Languages starts it from B2, shown as "From your default languages" and editable there.
+- Today nothing reads B2 when translating (section 0), so this is new behavior in the project-config setup path.
+
+### 9.6 After translation finishes: the project's own steps (new)
+
+- **Per project, on Setup > Languages > "After translation finishes".** A list of steps, each with:
+  - a name;
+  - a command line, run in the project folder;
+  - "Run automatically after a run: Off / On" (default **Off**);
+  - "Run Now".
+- **When a step runs** (automatically or by click):
+  - its output streams into its card, with done/failed, the exit result in plain words, the time, and "Open Log";
+  - the log goes in the project's `reports\` folder.
+- **When it runs automatically:** after the Git step, when one is on. A failed step stops the steps after it.
+- It never runs without that project's opt-in or a click on "Run Now".
+- **Saropa Contacts, found read-only:**
+  - No batch file pushes translations: only `gradlew.bat`, `configurator.bat` and `toggle_flutter_daemon_cleanup.bat` exist.
+  - The upload to the server is Python: `scripts/l10n/setup_arb_translate.py`, whose session runners in `scripts/.shared/l10n/setup/sessions.py` (lines 208, 244, 505, 590) call `publish_arbs_to_r2` in `scripts/.shared/l10n/setup/l10n_cloudflare_publish.py`. That encrypts the translation files and uploads them to Cloudflare R2 with `aws s3 sync`.
+  - `scripts/.shared/l10n/setup/l10n_scoped_publish.py` uploads chosen languages only.
+  - The exact command line for "publish only" (its run mode) is unverified. Nothing was run and nothing in that project was edited.
+
+### 9.7 Controls for the 15 settings that have none (new)
+
+Glossary list editor, overnight time and day pickers, the pause threshold presets (fix the word-to-number match, `settings.ts:714-716`), and translation-memory "Change…". These replace "Not changed on this screen yet."
+
+### 9.8 Shared Undo for reversible actions (new)
+
+- Every action in the first table of 6b keeps its backup and shows "Undo" in its card until the next change to the same files.
+- The pieces exist (run backups; Review "Restore From Backup"; Problems "Undo"). One shared Undo across tabs is new.
+
+### 9.9 Maker of a text (made to work)
+
+- Review fills the maker from the language's history file when the review record lacks it.
+- Rows with no maker anywhere show nothing (no "Maker not recorded").
+- Unverified that the history file carries the maker for those rows.
+
+### 9.4 One project-wide tone with per-language exceptions (new)
+
+- Today the project file keeps only a per-language `register` map (`projectSettings.ts:20, 474-476`). There is no project-level tone key.
+- The plan:
+  - a project-wide "Tone: Formal / Informal / Not set" on Setup > Languages;
+  - each language row shows "Same as project" or its own exception.
+- This needs a new project-config field and its use in the run's prompt.
+
+### 9.3 Cheaper project check
+
+A 7-minute check is the root of the endless spinners even after item 1. Making `health` faster on 23 × 26,520 texts is tool work, not layout. Its "Looking for unused text" step (source scan) could run less often than the translation-file counts. Unverified which step dominates.
+
+---
+
+## 10. Decisions for the owner
+
+Settled by the owner during this work, so not asked again:
+- one language page (Setup > Languages);
+- Allow/Disallow only in setup, inline "Allow Changes" only where blocked;
+- Benchmark in Setup before the first translation;
+- screen titles equal sidebar names;
+- the safe fix button of a warning is blue;
+- (i) icons quiet.
+
+Setup > Languages is a project page. That supersedes the memory ruling "setup is tooling only, no Project page", which should be updated to match.
+
+Also settled:
+- the app-wide language list is made to work (9.5);
+- Audit run buttons are split by type (4.6);
+- idle translation is made to work (9.2);
+- Git is a setup choice plus a Finish page (9.1);
+- after-run steps are configured per project (9.6);
+- reversible actions use backup and Undo (6b);
+- no translation task detours to Check (4.4c).
+
+Still open:
+- **D7. Branch for commits.** Recommended: the current branch. Alternative: a "Commit to a New Branch" option on Finish.
+- **D8. The tool's own files** (`.saropa-translate/levels.jsonl` at 21 MB, `provenance/*.jsonl`). Recommended: listed separately in Finish and unticked by default. Alternative: always committed with the translations.
+- **D9. Style guide changes.** Recommended:
+  - icon buttons lose the blue fill (5.2);
+  - one marker per status replaces "border and icon and word" (5.4);
+  - "Disallow" becomes a switch.
+
+  These reverse the earlier ruling "Stop Allowing Changes stays blue".
+- **D10. Contacts upload step.** No batch file exists. Recommended: register `setup_arb_translate.py`'s publish-only mode as Contacts' after-run step, once its exact command is confirmed. Alternative: the owner names the file meant.
+- **D11. "Try on This Project's Texts" writes real translations.** It is the old small batch. Recommended: keep it in Compare Models, with backup and Undo. Alternative: make it a preview that writes nothing, which would change what it does today.
