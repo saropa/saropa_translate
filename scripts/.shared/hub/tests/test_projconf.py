@@ -112,6 +112,15 @@ class _Case(unittest.TestCase):
 class ShowTests(_Case):
     """``show`` reads only."""
 
+    def test_file_spellings_skip_malformed_settings(self):
+        """Hand-edited settings with a broken resource list still give a view, with only real spellings."""
+        from hub.cli import projconf
+        # A non-list resource list: nothing to read, no crash.
+        self.assertEqual(projconf._file_spellings({"resources": None}), {})
+        # A non-mapping entry and an empty file tag are skipped; a real spelling stays.
+        data = {"resources": ["junk", {"file_tags": {"pt-BR": "", "zh-TW": "zh_TW", "de": "de"}}]}
+        self.assertEqual(projconf._file_spellings(data), {"zh-TW": ["zh_TW"]})
+
     def test_detected_view_writes_nothing(self):
         """Nothing saved: the view is what is on disk, and neither folder changes."""
         before = _snapshot(self.project)

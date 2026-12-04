@@ -598,13 +598,22 @@ def _view(state: _State) -> dict:
 def _file_spellings(data: Mapping) -> dict[str, list[str]]:
     """``{hub tag: [file tags]}`` from every resource's ``file_tags``, only where the two differ."""
     found: dict[str, set[str]] = {}
-    for resource in data.get("resources", []):
+    resources = data.get("resources")
+    # Fix: hand-edited settings can hold a non-list here; the view must still answer, and the
+    # settings check reports the damage, so nothing is read from it.
+    if not isinstance(resources, list):
+        return {}
+    for resource in resources:
+        # A non-mapping entry has no file_tags to read (and no .get): the settings check reports it.
+        if not isinstance(resource, Mapping):
+            continue
         tags = resource.get("file_tags")
         # A malformed file_tags is the adapter's error to report; nothing to read here.
         if not isinstance(tags, Mapping):
             continue
         for hub, tag in tags.items():
-            if isinstance(tag, str) and tag != hub:
+            # Only a real, different spelling: an empty file tag names no file, and the same tag adds nothing.
+            if isinstance(tag, str) and tag and tag != hub:
                 found.setdefault(str(hub), set()).add(tag)
     return {hub: sorted(tags) for hub, tags in sorted(found.items())}
 
