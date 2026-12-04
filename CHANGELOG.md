@@ -121,6 +121,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - A settings fix no longer reports an error after it has already been applied when its Undo record cannot be made.
 - Garble warnings no longer flag correct doubled words, Indic words that differ by a vowel sign, grammar and list commas, abbreviations or quoted names in brackets, or lower-case acronyms written in capitals.
 - Translations for locales that name their script, Pakistani Punjabi, and single Greek symbols are no longer refused as letters of another script.
+- Steps set to run automatically before or after a translation run are no longer refused as an agent session just because another VS Code extension is installed.
+- `translate.py scan` with every project excluded no longer says no projects are registered; it names the projects and how to include one.
 
 ### Updated
 
@@ -217,6 +219,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Whole-file Undo refuses record paths that leave the project folder; import files are capped at 50 MiB and deeply nested JSON is a clean file error; accepting a preview takes only the fields a preview run makes.
 - New helper action `jobs.cancel_idle`, job field `origin` and a per-data-folder write lock (`hub/settings/lock.py`).
 - The levels list contract documents the `--made-by` fields; the settings screen fixture is regenerated from the catalog.
+- Backup paths that carry a drive letter are refused, so a copy or restore cannot leave the run folder or the project.
+- The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
 
 ---
 
