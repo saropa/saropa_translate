@@ -46,6 +46,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 - The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
 
+### Updated
+
 ---
 
 ## [0.4.3] - 2026-12-03
