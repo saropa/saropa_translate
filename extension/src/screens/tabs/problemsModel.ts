@@ -318,8 +318,11 @@ export interface ProblemsState {
   outdated?: { text: string } | null;
   /** The last Export for AI's result line (R-P3): its sentence and the file's token for Open File. */
   exported?: { text: string; ref: string } | null;
-  /** The rows the last import left out, each with the tool's reason (R-P10). */
-  importRefused?: { label: string; reason: string }[];
+  /**
+   * The rows the last import (or its check, when nothing could be written) left out, each with the tool's reason, and
+   * the id of the problem row of the same text and language when one is listed, so the row offers Edit (R-P10).
+   */
+  importRefused?: { label: string; reason: string; id?: string | null }[];
   /**
    * The uncut list (plan 4.7b requirement 3) while the check's own list was cut: "loading" while it is read, "failed"
    * with `snapshotFailed` when it could not be, null when not needed or read (then `truncated` is false).
@@ -520,7 +523,9 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     const repair = byProblem.get(p.id) || null;
     // A row with a fix never carries a reason for having none.
     const skip = repair ? null : skipped.get(p.id) || null;
-    const actions = problemActions(p, repair, dev);
+    // Check Meaning runs a model: offered only with developer functions on and in a build that runs models. Fix
+    // (item 17): with model runs off the menu still offered it and the click only said it could not run.
+    const actions = problemActions(p, repair, dev && translation);
     // D8: a plural form that needs new words can be sent to the model once more, as a gray next step beside Edit.
     // Only with model runs allowed, and never twice (a held row has it already).
     if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {

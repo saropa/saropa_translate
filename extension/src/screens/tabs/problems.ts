@@ -26,7 +26,7 @@
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
  *   Fix Plural Texts       plural_forms --apply                     (inline confirm, backup)
- *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
+ *   Check Meaning with Model semantic_check                         (developer only; model run, inline confirm)
  *   Issue N                opens Audit > Issues at the row's issue (nothing runs)
  *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
  *                                                                    project are not allowed yet; inline confirm)
@@ -84,7 +84,7 @@ import {
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs } from "./reviewModel";
-import { prepareImport, reviewHooks } from "./review";
+import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow } from "./issuesModel";
 import { modelLabel } from "./reviewModel";
 
@@ -109,7 +109,7 @@ const CONTROLS: ControlSpec[] = [
   { fn: "projconf.change", label: "Add to Glossary", gate: "write" },
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
-  { fn: "semantic_check", label: "Check Meaning", gate: "model" },
+  { fn: "semantic_check", label: "Check Meaning with Model", gate: "model" },
   // The doubled plural form card: one press, every language file.
   { fn: "plural_forms.apply", label: "Fix Plural Texts", gate: "write" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
@@ -208,8 +208,11 @@ interface Memory {
   pathTotals: { broken: number; warning: number };
   /** The last export for an AI (R-P3): its result line, kept until another export or a new folder. */
   exported: ProblemsState["exported"];
-  /** The rows the last import left out, each with the tool's reason (R-P10), shown in the action bar card. */
-  importRefused: NonNullable<ProblemsState["importRefused"]>;
+  /**
+   * The rows the last import left out, each with the tool's reason (R-P10), shown in the action bar card. The language
+   * and text ID are kept so the view can name the listed problem row of the same text (its Edit).
+   */
+  importRefused: RefusedRow[];
   /**
    * The uncut list for the project check it belongs to (`at`): `problems` null while it is read or after a failed
    * read (`failed`, with its log), so a failure does not start again by itself.
@@ -488,7 +491,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     // The same sentence as the screen header (outdated.ts); the screen hides the header line on this tab.
     outdated: outdatedView(ctx),
     exported: mem.exported,
-    importRefused: mem.importRefused.slice(),
+    // Without listed rows (before the first check) no left-out row can name its Edit; filled below once rows exist.
+    importRefused: refusedView(mem, []),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -505,13 +509,16 @@ export function problemsState(ctx: TabContext): ProblemsState {
   }
   const failedLine = !result.ok ? result.error?.line || ctx.t("The check did not finish.")
     : data?.state === "failed" ? (data as ProjectCheck & { error?: { line?: string } }).error?.line || ctx.t("The check did not finish.") : null;
-  const filled = data && data.state !== "failed" ? fill(ctx, mem, base, data, repairs) : base;
+  const fresh = data && data.state !== "failed" ? fill(ctx, mem, base, data, repairs) : base;
+  // The import's left-out rows name the listed row of the same text, so each offers Edit (R-P10, item 10).
+  const filled = { ...fresh, importRefused: refusedView(mem, fresh.rows) };
   if (failedLine) {
     const log = result.error?.log || null;
     return {
       ...filled, status: "failed", stale: filled.rows.length > 0 || filled.groups.length > 0,
       checkedAt: result.lastGood?.at || null,
-      error: { line: failedLine, fix: ctx.t("Save the translation file again, or use Refresh, to check again."), log,
+      // The failure card holds Try Again (item 9), so its fix line names that button.
+      error: { line: failedLine, fix: ctx.t("Save the translation file again, or use Try Again."), log,
         logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
     };
   }
@@ -1038,7 +1045,10 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   }
   const count = typeof json.problems === "number" ? json.problems : 0;
   const words: Record<string, string> = { all: ctx.t("all problems"), shown: ctx.t("shown problems"), selected: ctx.t("selected problems") };
-  mem.exported = { text: ctx.t("Exported {count} problems ({scope}) to {file}.", { count, scope: words[scope], file: path.basename(json.file) }),
+  // Item 18: one problem reads in the singular ("Exported 1 problem"), not "1 problems".
+  const exportParams = { count, scope: words[scope], file: path.basename(json.file) };
+  mem.exported = { text: count === 1 ? ctx.t("Exported 1 problem ({scope}) to {file}.", exportParams)
+    : ctx.t("Exported {count} problems ({scope}) to {file}.", exportParams),
     ref: ctx.ref(json.file) };
   mem.notice = null;
   ctx.refresh();
@@ -1059,7 +1069,7 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
     } else {
       setNotice(ctx, "neutral", ctx.t("Checking the corrections file."));
     }
-  }, origin);
+  }, origin, importOptions(ctx));
   if (!plan) {
     return;
   }
@@ -1069,11 +1079,44 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
   await confirmed(ctx, { kind: "import", file: plan.file, count: plan.count, locales: plan.locales, origin });
 }
 
-/** A row the import left out, as the screen lists it: language and text ID, then the tool's plain reason. */
-function refusedRows(json: unknown): { label: string; reason: string }[] {
+/** A row the import left out: its label (language and text ID), the tool's plain reason, and its language and ID. */
+interface RefusedRow {
+  label: string;
+  reason: string;
+  locale: string;
+  key: string;
+}
+
+/** The rows an import (or its read-only check) left out, as the screen lists them, from import.v1 `problems`. */
+function refusedRows(json: unknown): RefusedRow[] {
   const problems = record(json).problems;
   return (Array.isArray(problems) ? problems : []).map((p) => record(p))
-    .map((p) => ({ label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || "") }));
+    .map((p) => ({ label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || ""),
+      locale: String(p.locale || ""), key: String(p.key || "") }));
+}
+
+/**
+ * The left-out rows as the screen draws them (R-P10): each names the listed problem row of the same language and text
+ * ID, when there is one, so the line offers Edit on it; otherwise only the reason is shown.
+ */
+function refusedView(mem: Memory, rows: readonly RowView[]): NonNullable<ProblemsState["importRefused"]> {
+  return mem.importRefused.map((r) => ({ label: r.label, reason: r.reason,
+    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null }));
+}
+
+/**
+ * Import Corrections from Problems: the wording of the shared handler's refusals for this flow (Export for AI fills
+ * an `overrides` list; Review's spreadsheet column is not on this flow), and the left-out rows of a check that found
+ * nothing to write, so they are listed by ID with their reason too (item 10).
+ */
+function importOptions(ctx: TabContext): ImportOptions {
+  return {
+    notFile: (file) => ctx.t("{file} is not a corrections file. Use Export for AI, fill its overrides list, then import it.", { file }),
+    empty: (file) => ctx.t("{file} has no corrected texts. Fill its overrides list, then import it again.", { file }),
+    checked: (json) => {
+      memoryOf(ctx).importRefused = refusedRows(json);
+    },
+  };
 }
 
 /**
@@ -1693,6 +1736,10 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // After Stop the tidy's run is skipped by the stepped context.
       if (written.length) {
         await shrinkKnown(ctx);
+        // Fix (item 21): the rows left the list with no line saying what happened; one plain result line now says
+        // how many translations were removed and that a backup is kept.
+        setNotice(ctx, "ok", written.length === 1 ? ctx.t("1 translation removed. A backup is kept.")
+          : ctx.t("{count} translations removed. A backup is kept.", { count: written.length }));
       }
       return;
     }
@@ -1704,6 +1751,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // Each English file is one item of the summary after Stop, named before the first run (steps.ts).
       const files = fileItems([...byFile.keys()]);
       plan(ctx, [...files.values()]);
+      // The texts every file's removal went through, for the one result line at the end (item 21).
+      let removed = 0;
       // After Stop on any preview or removal, the later files' runs are skipped (stepped): their rows end below
       // without an error, as rows never reached.
       for (const [resource, rows] of byFile) {
@@ -1720,7 +1769,16 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         // A stopped or skipped removal is not a refusal: its rows end without an error (the run bar says Stop).
         const errors = outcome.ok || outcome.reason === "cancel" ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)]));
         endRows(ctx, mem, outcome.ok ? ids : [], errors, ids);
+        if (outcome.ok) {
+          removed += ids.length;
+        }
         ctx.refresh();
+      }
+      // Fix (item 21): the texts left the list with no line saying what happened; one plain result line now says how
+      // many unused texts were removed and that a backup is kept. A refused file says why in its own rows.
+      if (removed) {
+        setNotice(ctx, "ok", removed === 1 ? ctx.t("1 unused text removed. A backup is kept.")
+          : ctx.t("{count} unused texts removed. A backup is kept.", { count: removed }));
       }
       return;
     }
@@ -1992,8 +2050,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "meaning": {
       // Developer only, and a model run: refused without both, with a line saying why.
       if (!ctx.dev || !ctx.translation) {
-        // No button on this tab can turn those on, so this is neutral info rather than a warning with no fix.
-        setNotice(ctx, "neutral", t("Check Meaning is a developer function and needs model runs turned on."));
+        // No button on this tab can turn those on, so this is neutral info rather than a warning with no fix. Fix
+        // (item 17): the line named no place; it names the Setup gear option now. A build without model runs never
+        // offers the action (problemsModel buildRows), so a forged click there gets the second line.
+        setNotice(ctx, "neutral", !ctx.dev
+          ? t("Check Meaning with Model is a developer function. Turn on Show tool developer functions in the Setup gear menu.")
+          : t("This build of Saropa Translate runs no models, so Check Meaning with Model is not offered."));
         return;
       }
       const rows = rowsOf(ctx, args);
@@ -2003,8 +2065,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
+      // The button says that a model runs (style guide 7.4), as the row menu's entry does.
       ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC.", { languages: languageList(ctx, rows) }),
-        t("Check Meaning"), { kind: "meaning", locales });
+        t("Check Meaning with Model"), { kind: "meaning", locales });
       return;
     }
     case "retry": {
@@ -2077,7 +2140,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const known = problemsState(ctx).languages.find((l) => l.locale === locale && l.missing > 0);
       if (!known) {
         // The screen showed a language that is done by now (a stale list): the line names its fix, a new check.
-        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Check Again to update the list."));
+        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Read List Again to update the list."));
         return;
       }
       if (ctx.open) {
@@ -2085,7 +2148,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       // A host without cross-tab opening still gives the click a visible outcome with the way there.
-      setNotice(ctx, "warn", t("Open Run, then Translate, to translate {language}.", { language: known.name }));
+      // Fix (item 13): the line named the old screens (Run, then Translate); the screen is Translate now.
+      setNotice(ctx, "warn", t("Open Translate, then press Translate."));
       return;
     }
     case "loadAll":
