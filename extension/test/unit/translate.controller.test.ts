@@ -1001,7 +1001,7 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   it("Remake with Rules and Replace With Rules ask first and run variants for one version, without the go-ahead", async () => {
     const r = await rig({ facts: () => withVarieties({ outdated_adapted: 2, unknown_origin: 3 }) });
     await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
-    assert.match(r.state().confirm!.text, /2 outdated texts/);
+    assert.match(r.state().confirm!.text, /every model-adapted text[^]*2 are outdated/);
     await r.confirm();
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--remake-adapted"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
@@ -1038,7 +1038,9 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.equal(r.state().confirm!.action, "Translate Again");
     await r.confirm();
     const args = r.spawn.last.args.slice(1);
-    assert.deepEqual(args.slice(0, 4), ["redo", "run", "proj", "--select"]);
+    assert.deepEqual(args.slice(0, 3), ["redo", "run", "proj"]);
+    // redo run requires --engine (review fix): every engine is named, then the temporary list.
+    assert.ok(args.includes("--engine") && args.includes("--select"));
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
     r.spawn.last.child.close(0);
     await flush(60);
@@ -1053,6 +1055,16 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.deepEqual(notes.find((n) => n.id === "outdated_human")!.fixes.map((f) => f.fix), ["review"]);
     await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
     assert.ok(!r.state().confirm);
+  });
+
+  it("a read-only project shows every note as neutral information with no button", async () => {
+    const r = await rig({ review: () => reviewOf(false, "D:/elsewhere/reports"), facts: () => withVarieties({ outdated_adapted: 2,
+      waiting_for_base: { base_not_translated: 1 } }) });
+    assert.equal(r.state().approval, "read_only");
+    const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
+    for (const n of [...pt.notes, ...pt.tags[0].notes]) {
+      assert.deepEqual([n.level, n.fixes, n.allowFirst], ["neutral", [], false], n.id);
+    }
   });
 
   it("Regional differences fills itself from the check; Show more reads the next rows read-only", async () => {

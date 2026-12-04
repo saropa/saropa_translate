@@ -1258,7 +1258,9 @@
         const fix = kit.button({ label: convert ? t("overview.regional.convert") : t("overview.regional.remove_name"), kind: "secondary",
           busyOnClick: false, onClick: function () { send({ act: convert ? "convert" : "removeName", locale: item.locale }); } });
         fix.disabled = saving || (convert && locked);
-        parts.push(el("div", { class: "set-row ov-setting-note" }, [kit.icon("warning", { tone: "attention" }), el("span", { text: text }), fix]));
+        // A read-only project can never change it: plain information, no warning icon (UI guide 7.11).
+        parts.push(el("div", { class: "set-row ov-setting-note" }, [s.allow === "read_only" ? null : kit.icon("warning", { tone: "attention" }),
+          el("span", { text: text }), s.allow === "read_only" ? null : fix]));
       }
       // Not made yet: the base pick below is the default; one button puts it in force (neutral, not a warning).
       if (!item.explicit) {
@@ -1308,8 +1310,10 @@
           : t("overview.regional.no_evidence");
         if (w.warn) {
           // other or mixed with nothing chosen: the texts wait until the person says which; the two buttons are the fix.
-          parts.push(el("div", { class: "set-row ov-setting-note" }, [kit.icon("warning", { tone: "attention" }),
-            el("span", { text: t("overview.regional.written_unsure", { language: item.name, evidence: evidence }) })].concat(w.buttons.map(function (b) {
+          // A read-only project can never answer it: plain information without the icon or the buttons.
+          const readOnly = s.allow === "read_only";
+          parts.push(el("div", { class: "set-row ov-setting-note" }, [readOnly ? null : kit.icon("warning", { tone: "attention" }),
+            el("span", { text: t("overview.regional.written_unsure", { language: item.name, evidence: evidence }) })].concat(readOnly ? [] : w.buttons.map(function (b) {
             const btn = kit.button({ label: t("overview.regional.written_in", { name: b.name }), kind: "secondary", busyOnClick: false,
               onClick: function () { send({ act: "writtenIn", locale: item.locale, tag: b.tag }); } });
             btn.disabled = saving || locked;
