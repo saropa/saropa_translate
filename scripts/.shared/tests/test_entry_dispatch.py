@@ -112,6 +112,8 @@ class TranslateTableTests(unittest.TestCase):
                 "plural_forms",
                 # The tool's per-project issue database (docs/contracts/issues.v1.md).
                 "issues",
+                # The Problems list as one file for an AI (docs/contracts/problems-export.v1.md).
+                "problems_export",
                 }
 
     def test_commands_present_once(self):

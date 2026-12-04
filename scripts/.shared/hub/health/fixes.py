@@ -36,31 +36,8 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
     if not wanted:
         return ""
     try:
-        # Imported late: the repair engine imports this package's kinds and the whole write path.
-        from hub.memory.known_bad import KnownBadStore  # noqa: PLC0415
-        from hub.repair import engine  # noqa: PLC0415
-        from hub.write.commit import ProjectRef  # noqa: PLC0415
-
-        project = ProjectRef(config.name, Path(root), config, None)
-        known_bad = KnownBadStore.for_project(project.root)
-        resources = {res.name: res for res in config.resources}
-        # Which pair judged each text. Fix: this used to keep one pair per (language file, language),
-        # but a language file serves every English file of its resource (one html_tm TM for all
-        # catalogs), so a text from any but the last catalog was not found (StopIteration).
-        # The first pair holding the text wins, as in engine.scan, which reads each text once.
-        texts: dict[tuple[str, str, str], tuple] = {}
-        for pair in judged.pairs:
-            for item in pair.result["findings"]:
-                texts.setdefault((pair.path, pair.locale, item["key"]), (pair, item))
-        # One engine pass per text, however many rows it has.
-        found: list = []
-        for marker in sorted({(r["resource"], r["locale"], r["key"]) for same in wanted.values() for r in same}):
-            pair, item = texts[marker]
-            key = marker[2]
-            entry = base.Entry(key, item["english"], item["value"], item["profile"], {})
-            found += engine._rows(project, resources[pair.resource], pair.ref, entry,  # noqa: SLF001
-                                  known_bad)
-        for repair in engine.plan(found).repairs:
+        markers = {(r["resource"], r["locale"], r["key"]) for same in wanted.values() for r in same}
+        for repair in plan(markers, judged, root, config).repairs:
             # A repair of a row that was cut from the list has no row to mark.
             for row in wanted.get(repair.row.problem_id, []):
                 row["fix"] = {"available": True, "id": repair.id}
@@ -68,3 +45,41 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
         # The rows offer no fix, and the log says why.
         return f"repairs: {type(exc).__name__}: {exc}"
     return ""
+
+
+def plan(markers, judged: Catalogs, root: Path, config):
+    """The repair engine's plan (``engine.Plan``) for the texts *markers* names, from the judged files.
+
+    *markers* are ``(language file, locale, key)`` of texts with a finding.
+    Built from the values this check already read, so the repairs and skip
+    reasons belong to the same read of the files as the rows (``fill`` and
+    ``problems_export`` share this one path). Raises what the engine raises
+    (a damaged known-bad store); each caller decides what that means.
+    """
+    # Imported late: the repair engine imports this package's kinds and the whole write path.
+    from hub.memory.known_bad import KnownBadStore  # noqa: PLC0415
+    from hub.repair import engine  # noqa: PLC0415
+    from hub.write.commit import ProjectRef  # noqa: PLC0415
+
+    project = ProjectRef(config.name, Path(root), config, None)
+    known_bad = KnownBadStore.for_project(project.root)
+    resources = {res.name: res for res in config.resources}
+    # Which pair judged each text. Fix: this used to keep one pair per (language file, language),
+    # but a language file serves every English file of its resource (one html_tm TM for all
+    # catalogs), so a text from any but the last catalog was not found (StopIteration).
+    # The first pair holding the text wins, as in engine.scan, which reads each text once.
+    texts: dict[tuple[str, str, str], tuple] = {}
+    for pair in judged.pairs:
+        for item in pair.result["findings"]:
+            texts.setdefault((pair.path, pair.locale, item["key"]), (pair, item))
+    # One engine pass per text, however many rows it has.
+    found: list = []
+    for marker in sorted(markers):
+        # A text with no validator finding (an old-check row) has nothing the engine could repair.
+        if marker not in texts:
+            continue
+        pair, item = texts[marker]
+        entry = base.Entry(marker[2], item["english"], item["value"], item["profile"], {})
+        found += engine._rows(project, resources[pair.resource], pair.ref, entry,  # noqa: SLF001
+                              known_bad)
+    return engine.plan(found)

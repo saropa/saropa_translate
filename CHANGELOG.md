@@ -47,6 +47,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 43 GB of graphics card memory (an estimate over its 37 GB download), so an 8 GB card shows it as too big and does not offer it, a card with room is offered it as a download, its translation quality is unverified, and it is never chosen or downloaded automatically.
 - A model that needs a newer Ollama than this PC has shows Update Ollama in place of Download or Update Model, on its row, the upgrade card, the Model step and a failed trial's comparison model, with the version it needs and the confirmation in the same card; where no update command exists here, a sentence says to install the newest Ollama from ollama.com/download. `engines pull`, the Setup download and the translation run's own pull refuse it before downloading, with the same fix, and the upgrade suggestion lines name the Ollama version a model needs.
 - Import Corrections takes a filled Problems export as it is, records AI answers as machine text (`--origin ai`, never as your own and never over protected text), accepts an optional `resource` per answer, and its report lists each refused, drifted or conflicting row by text ID with a plain reason, what each write changes, and the backup run for Undo.
+- `translate.py problems_export <project>` writes every translation problem of a project into one UTF-8 file for an AI: every row with no 500-row limit, the rule-made fix or the reason there is none, instructions, the glossary, the register and an empty `overrides` list that Import Corrections reads back; it takes the Problems filters, saves no check and runs no model.
 
 ### Fixed
 
@@ -57,6 +58,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Sidebar spinners stop: Saropa Lints rewriting its findings file no longer starts the project check again, a change in the shared `.saropa` folder during a check marks it out of date instead of queueing another, and a check spins only its own sidebar row.
 - The sidebar Translate number is now what the next run translates (the same number as its tab), not every missing text summed over all languages.
 - A clicked sidebar row no longer stays highlighted after its screen opens, so only one row looks active.
+- `repair --json` and every other JSON command now print UTF-8 from any console, so an accented translation redirected to a file no longer comes out in the Windows code page.
 
 ### Updated
 

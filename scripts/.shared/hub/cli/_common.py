@@ -136,7 +136,17 @@ def err(message: str) -> None:
 
 
 def print_json(data: object) -> None:
-    """JSON to stdout, UTF-8, two-space indent (the form tests snapshot)."""
+    """JSON to stdout, UTF-8, two-space indent (the form tests snapshot).
+
+    Fix: only ``health`` switched stdout to UTF-8, so ``repair --json`` sent
+    to a file from a console without PYTHONIOENCODING was written in the
+    Windows code page (a French accent broke the decode). Every JSON command
+    prints through here, so the switch is made here, once, for all of them.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    # A replaced stdout (a test's StringIO) has no encoding to switch and is text already.
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8")
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 

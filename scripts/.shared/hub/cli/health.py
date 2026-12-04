@@ -15,7 +15,6 @@ still printed); 2 when *folder* is not a folder (nothing on stdout).
 """
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from hub import causes, health
@@ -151,12 +150,7 @@ def run(args) -> int:
     for note in outcome.notes:
         _common.err(t("health.note.not_saved", detail=note))
     if args.json:
-        # Fix: run from a console without PYTHONIOENCODING, stdout used the
-        # Windows code page and the first non-Latin translation crashed the
-        # print after the whole check had run. The contract says stdout is UTF-8.
-        reconfigure = getattr(sys.stdout, "reconfigure", None)
-        if reconfigure is not None:
-            reconfigure(encoding="utf-8")
+        # stdout is UTF-8 by contract; print_json switches it (it used to be done only here).
         _common.print_json(doc)
     else:
         _summary(doc, doctor=args.doctor)

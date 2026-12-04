@@ -103,6 +103,63 @@ def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: s
             "where": [dict(p) for p in where.get((pair.resource, key), [])], "file": pair.path, "line": line}
 
 
+def all_rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
+    """Every problem row in contract order, uncut: the path ``problems_export`` reads.
+
+    The document keeps at most ROW_LIMIT rows per severity for the screens; a
+    file handed to an AI must hold every row (bug report on the Problems
+    export, R-P4), so this path never cuts. Same rows, same order as the
+    document, only without the limit.
+    """
+    return sort_rows(_rows(catalogs, baseline, where))
+
+
+def sort_rows(rows: list[dict]) -> list[dict]:
+    """*rows* sorted in place in contract order (severity, kind, locale, file, key); returned for chaining.
+
+    One sort for the document and the export, so a row is never in one order
+    on the screen and in another in the file.
+    """
+    rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
+    sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
+    rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
+    return rows
+
+
+def text_counts(catalogs: Catalogs, kept: set[str] | None = None) -> dict[str, int]:
+    """Texts per severity (``broken``, ``warning``, ``missing``), counted as ``totals`` counts them.
+
+    With *kept* None this equals ``totals.broken``, ``totals.warnings`` and
+    ``totals.missing`` (the Problems chips): the same per-file key sets as
+    ``_languages``, English left in place taken out, a text with a broken and
+    a warning row counted as broken. With *kept* (problem ids) only texts with
+    a kept row of that severity count, and a text keeps its worst severity
+    over all its rows, so a filtered count is always a part of the chip.
+    """
+    out = {K.BROKEN: 0, K.WARNING: 0, K.MISSING: 0}
+
+    def keep(pair, key: str, kind: str) -> bool:
+        """True when the row of this text and kind is in the export (every row when nothing was filtered)."""
+        return kept is None or K.problem_id(pair.path, key, pair.locale, kind) in kept
+
+    for pair in catalogs.pairs:
+        r = pair.result
+        fallback = set(r["fallback"])
+        # Worst severity over every row of the text, before any filter.
+        hard_all = {f["key"] for f in r["findings"] if f["severity"] == HARD} - fallback
+        hard = {f["key"] for f in r["findings"]
+                if f["severity"] == HARD and keep(pair, f["key"], K.kind_of(f["check_id"], f.get("span_kind")))}
+        out[K.BROKEN] += len(hard - fallback)
+        # A warning row is any validator row that is not hard, or any old-check row.
+        soft = {f["key"] for f in r["findings"]
+                if f["severity"] != HARD and keep(pair, f["key"], K.kind_of(f["check_id"], f.get("span_kind")))}
+        soft |= {f["key"] for f in r["old_findings"] if keep(pair, f["key"], f["kind"])}
+        # A text with any hard finding is a broken text, never also a warning (as in _languages).
+        out[K.WARNING] += len(soft - hard_all - fallback)
+        out[K.MISSING] += sum(1 for key, _english in r["missing"] if keep(pair, key, K.MISSING))
+    return out
+
+
 def _sort_and_cut(rows: list[dict], locale: str | None = None) -> tuple[list[dict], bool]:
     """Rows in contract order, at most ROW_LIMIT per severity; True when any were left out.
 
@@ -112,9 +169,7 @@ def _sort_and_cut(rows: list[dict], locale: str | None = None) -> tuple[list[dic
     """
     if locale is not None:
         rows = [row for row in rows if row["locale"] == locale]
-    rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
-    sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
-    rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
+    sort_rows(rows)
     chosen: set[int] = set()
     per: dict[tuple[str, bool], int] = {}
     # Validator rows take their places first, so old-check warnings never push one out.

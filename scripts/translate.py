@@ -201,6 +201,10 @@ COMMANDS: tuple[Command, ...] = (
     # WS08: reports from an audit file; writes report files into --out only.
     Command("report", "hub", "report",
             "Report from an audit file: html, md, csv or json", "none; writes into --out only", "projects"),
+    # The Problems screen's "Export for AI": every problem with its fix or why none (problems-export.v1).
+    Command("problems_export", "hub", "problems_export",
+            "Every translation problem of a project in one file for an AI, with fixes and instructions",
+            "none; no model; writes only the export file, never a translation file", "projects"),
     Command("keyscan", "hub", "keyscan",
             "Two-way key scan of a project; remove unused keys after a preview",
             "remove writes through C6 after a typed yes", "projects"),
