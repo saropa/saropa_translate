@@ -301,8 +301,8 @@ describe("engines view: models and the upgrade", () => {
     const dl = view("download").upgrade!;
     assert.equal(dl.step.op, "download");
     assert.equal(dl.command, "ollama pull qwen3.5:9b");
-    // With Ollama fine, the upgrade is the one primary.
-    assert.equal(view("download").primary?.op, "download");
+    // The upgrade is optional: with setup done it never takes the primary from Choose Languages (UI plan 4.2).
+    assert.equal(view("download").primary, null);
   });
 
   it("an optional upgrade is neutral: not a warning on the step, the screen or the tab count", () => {
@@ -853,6 +853,39 @@ describe("engines per-step check time", () => {
     // Every click, accepted or refused, sends the state again so the button's busy spinner always ends
     // (a check that cannot start emits no result, and nothing else would redraw the card).
     assert.equal(c.refreshed(), 3);
+  });
+});
+
+describe("engines: headline primary and anchors", () => {
+  it("a failed key check is read again by its own row's button", async () => {
+    const c = context("current");
+    c.checks.set("keys", { kind: "keys", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
+    const row = (controller.state(c.ctx) as EnginesView).engines.find((e) => e.id === "services")!;
+    assert.equal(row.detail, "engines.engine.services.failed");
+    await controller.handle(row.actions![0].op, row.actions![0].args, c.ctx);
+    assert.deepEqual(c.requested, ["keys"]);
+  });
+
+  it("a blocking step with nothing to run gives its own control to the headline", () => {
+    const base = fixtureData("current");
+    /** The view with the engine check's command-line facts patched. */
+    const viewWith = (cli: Record<string, unknown>) => {
+      const c = context("current");
+      c.checks.set("engines", { kind: "engines", at: AT, ok: true, lastGood: null, data: { ...base, cli: { ...base.cli, ...cli } } as unknown as EnginesData });
+      return controller.state(c.ctx) as EnginesView;
+    };
+    const stopped = viewWith({ ollama: { ...base.cli.ollama, state: "not_running" }, ollama_commands: null });
+    assert.deepEqual([stopped.primary?.op, stopped.primary?.label], ["recheckCard", "engines.action.recheck"]);
+    const missing = viewWith({ ollama: { ...base.cli.ollama, state: "not_installed" }, ollama_commands: null });
+    assert.deepEqual([missing.primary?.op, missing.primary?.url], ["link", "https://ollama.com/download"]);
+    assert.equal(viewWith({ default: { ...base.cli.default, state: "too_big" } }).primary?.label, "engines.action.choose_model");
+  });
+
+  it("Remove asks in the Models section unless the follow-up section was clicked", () => {
+    const c = context("changed");
+    assert.ok((controller.state(c.ctx) as EnginesView).followUps);
+    assert.equal(controller.anchor!("remove", { tag: "qwen3:8b" }, c.ctx), "table");
+    assert.equal(controller.anchor!("remove", { tag: "qwen3:8b", from: "follow" }, c.ctx), "follow");
   });
 });
 

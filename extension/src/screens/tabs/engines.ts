@@ -54,6 +54,8 @@ export interface ViewAction {
   commandArg?: string;
   /** The click scrolls to this part of the tab (a warning whose fix is the list further down). */
   scrollTo?: string;
+  /** A page the action opens in the browser; drawn as a link (the only way a webview opens one). */
+  url?: string;
 }
 
 /** The out-of-date block of a node or row (owner ruling): command with Copy, run button, Re-check. */
@@ -404,9 +406,10 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   }
   const actions: ViewAction[] = [];
   const params = { version: r.version, size: r.download_text || "" };
-  // Not on this PC: Download (a download; the click is the go-ahead).
+  // Not on this PC: Download (a download; the click is the go-ahead). The row already names the model, so its
+  // label carries only the size.
   if (r.installed === false && !r.too_big) {
-    actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_size" : "engines.action.download",
+    actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_row_size" : "engines.action.download_row",
       params, gate: "download" });
   }
   // On this PC and not the default: it can become the default (Use This Model) or be removed.
@@ -509,6 +512,19 @@ function ollamaNode(data: EnginesData): FlowNode {
 const RECHECK_LOCAL: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "engines" } };
 /** The same local re-check for the project's files step (its own check kind, not the engines one). */
 const RECHECK_FILES: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "project" } };
+/**
+ * Reads the stored service keys again. Fix: the failed keys row used RECHECK_LOCAL (the engines check), so
+ * the check that had failed was never run again and the row stayed red whatever the user clicked.
+ */
+const RECHECK_KEYS: ViewAction = { op: "recheckCard", label: "engines.action.recheck", args: { kind: "keys" } };
+/** The check kinds a card's re-check may ask for: local, read-only ones only. */
+const CARD_CHECKS = ["engines", "project", "keys"] as const;
+
+/**
+ * A step's own copy of a re-check. The step name makes it differ from the same re-check drawn elsewhere (a model
+ * row, the too-old card): without it, promoting it to the headline would draw each of those as primary too.
+ */
+const stepCheck = (action: ViewAction, step: FlowNode["id"]): ViewAction => ({ ...action, args: { ...action.args, step } });
 
 /**
  * Give a warning card the control that clears it. A node that is yellow or red but has no step of its own
@@ -526,7 +542,7 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
   let clear: ViewAction | null = null;
   if (n.id === "ollama") {
     // Not read yet: reading again is the way out.
-    clear = RECHECK_LOCAL;
+    clear = stepCheck(RECHECK_LOCAL, n.id);
   } else if (n.id === "models") {
     if (n.word === "engines.node.models.too_big") {
       // The fix is another model; the table of models below has the choice.
@@ -536,14 +552,14 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
       clear = upgradeDismissed ? { op: "showUpgrade", label: "engines.action.show_upgrade" }
         : { op: "scroll", label: "engines.action.go_to_suggestion", scrollTo: "upgrade" };
     } else {
-      clear = RECHECK_LOCAL;
+      clear = stepCheck(RECHECK_LOCAL, n.id);
     }
   } else if (n.id === "files") {
     if (n.word === "engines.node.files.no_folder") {
       clear = { op: "command", label: "engines.action.open_folder", command: "vscode.openFolder" };
     } else if (n.word === "engines.node.files.failed") {
       // The files step reads the project, so its re-check is the project check.
-      clear = RECHECK_FILES;
+      clear = stepCheck(RECHECK_FILES, n.id);
     } else {
       // No files, or only the source language: the Overview tab points at the files.
       clear = { op: "command", label: "engines.action.open_overview", command: "saropaTranslate.openScreen", commandArg: "overview" };
@@ -621,6 +637,20 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
     return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params };
   }
   return { ...base, level: "ok", word: "engines.node.files.found", detail: "engines.node.files.found_detail", params };
+}
+
+/**
+ * The headline's button when no step has a next step to run: the clearing control of the first step that stops the
+ * chain, or of the "No folder open" step. Fix: a model too big, missing or unreadable files, a stopped or missing
+ * Ollama with no command, and a closed folder left the headline with no button (or offered "Choose Languages").
+ */
+function blockerAction(flow: FlowNode[]): ViewAction | null {
+  const stop = flow.find((n) => n.level !== "waiting" && (n.blocks || n.word === "engines.node.files.no_folder"));
+  if (!stop) {
+    return null;
+  }
+  // Ollama missing with no install command has only its download page, so the page is the step's action.
+  return stop.clear || (stop.link ? { op: "link", label: stop.link.label, url: stop.link.url } : null);
 }
 
 /** Mark nodes after a broken one as waiting (owner ruling); the last node says whether all is ready. */
@@ -701,7 +731,8 @@ function followUps(data: EnginesData): FollowUps | null {
   const goBack = cli.rollback?.available && prev
     ? { op: "goBack", label: "engines.action.go_back", params: { version: versionOf(cli, prev) }, gate: "write" as const } : null;
   const remove = (cli.removable || []).map((r) => ({
-    action: { op: "remove", args: { tag: r.tag }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
+    // "from" tells the anchor this click came from the follow-up section; a model row's menu sends none.
+    action: { op: "remove", args: { tag: r.tag, from: "follow" }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
       params: { version: versionOf(cli, r.tag), size: r.frees_text || "" }, gate: "delete" as const },
     endsGoBack: r.ends_rollback,
   }));
@@ -736,9 +767,11 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
   let note: string | null = null;
   if (!keyData) {
     rows.push({ id: "services", name: "", level: keys && !keys.ok ? "problem" : "checking",
-      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false,
+      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking",
+      // Fix: a failed read kept the "Checking which service keys are stored." sentence, as if still running.
+      detail: keys && !keys.ok ? "engines.engine.services.failed" : "engines.engine.services.checking", params: {}, key: null, devOnly: false,
       // A failed key check is red: the row carries the control that reads the keys again (a checking row needs none).
-      ...(keys && !keys.ok ? { actions: [RECHECK_LOCAL] } : {}),
+      ...(keys && !keys.ok ? { actions: [RECHECK_KEYS] } : {}),
       ...NO_MODEL });
   } else if (!keyData.available) {
     note = "engines.keys.unavailable";
@@ -839,9 +872,10 @@ export function buildView(input: ViewInput): EnginesView {
     };
   });
   const upgrade = upgradeCard(data, models, input.dismissed);
-  // One primary: the first node's next step in chain order, else the upgrade card's step.
+  // One primary: the first step with something to run in chain order. Fix: the upgrade card's step used to be the
+  // fallback, so an optional offer replaced "Choose Languages" (UI plan 4.2) once setup was done.
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
-  const primary = firstStep || upgrade?.step || null;
+  const primary = firstStep || blockerAction(flow);
   const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote);
   // Low disk space is an attention state of its own (diskfolder). An upgrade offer is not: it is optional
   // and blocks nothing, so it no longer raises the screen to attention.
@@ -1313,7 +1347,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
   { fn: "engines.ollama_signin", label: "Start Ollama at Sign-In", gate: "write" },
   { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
-  { fn: "engines.online", label: "Re-check", gate: "read" },
+  { fn: "engines.online", label: "Check Again", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
@@ -1497,8 +1531,11 @@ export const controller: TabController = {
         }
         return tag && tag === current ? "models" : "table";
       case "goBack":
-      case "remove":
         return view.followUps ? "follow" : "table";
+      case "remove":
+        // Fix: a model row's menu anchored its question to the follow-up section, a closed fold, so the question
+        // was hidden. Only a click made in that section asks there; a row's click asks in the Models section.
+        return view.followUps && str(args, "from") === "follow" ? "follow" : "table";
       case "useForLanguage":
       case "defaultForLanguage":
       case "license":
@@ -1607,8 +1644,8 @@ export const controller: TabController = {
     // Card Recheck: one step's own read-only check, nothing else. The kind is whitelisted because it comes from
     // the page; no online lookup, download, Ollama start or translation is reachable from here.
     if (op === "recheckCard") {
-      const kind = str(args, "kind");
-      if (kind === "engines" || kind === "project") {
+      const kind = CARD_CHECKS.find((k) => k === str(args, "kind"));
+      if (kind) {
         ctx.requestCheck(kind, "card re-check");
       }
       // Always send the tab's state again: the scheduler answers with a result only when the check runs to an
