@@ -486,7 +486,8 @@ export function translateSettingsView(ctx: TabContext): TranslateSettingsView | 
     cloud: c5 && entry ? { ...base(ctx, c5), on: shownSwitch(ctx, c5.id, entry.settings.allow_cloud_engines === true), off } : null,
     reuse: c6 && entry ? { ...base(ctx, c6), value: share, off } : null,
     reuseLocales: c7 && entry && listed.length ? { ...base(ctx, c7), items: listed.map((l) => ({ ...l, value: reuseOf(l.locale) })), off } : null,
-    active: e1 && entry ? { ...base(ctx, e1), on: shownSwitch(ctx, e1.id, entry.active !== false) } : null,
+    // Only an explicit true shows on: a project is out of background runs until the owner includes it.
+    active: e1 && entry ? { ...base(ctx, e1), on: shownSwitch(ctx, e1.id, entry.active === true) } : null,
     confirmId: (ctx.memory["projectSettings.confirmId"] as string | undefined) || null,
   };
   return view;

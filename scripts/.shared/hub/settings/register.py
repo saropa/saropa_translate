@@ -175,6 +175,8 @@ def add(root: Path, folder: Path, name: str | None = None, *, hub_config: bool =
         data = read_object(target, label=target.name) or {"schema": registry.SCHEMA, "projects": {}}
     except JsonFileError as exc:
         raise registry.RegistryError(str(exc)) from exc
-    data.setdefault("projects", {})[name] = {"path": str(folder), "active": True, "migration_approved": False}
+    # Registered projects start excluded from background and idle runs: registering
+    # (often silent, on the first check) is not the owner's choice to run it unattended.
+    data.setdefault("projects", {})[name] = {"path": str(folder), "active": False, "migration_approved": False}
     write_json_atomic(target, data)
     return AddResult(ADDED, name, folder, status, resources, problems)

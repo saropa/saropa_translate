@@ -466,7 +466,8 @@ def _project_rows() -> list[Row]:
         Row("D11", d, "english_variants.protected_phrases", "project_overview", "list", [], schema_src,
             joint="us_spelling"),
         Row("D12", d, "english_variants.enabled", "project_overview", CONTROL_TOGGLE, True, schema_src),
-        Row("E1", e, "active", "project_run", CONTROL_TOGGLE, True, registry_src),
+        # E1 defaults off: projects join background and idle runs only when the owner includes them.
+        Row("E1", e, "active", "project_run", CONTROL_TOGGLE, False, registry_src),
         Row("E2", e, "migration_approved", "checked_projects", "button", False, registry_src, developer=True),
         Row("E3", e, "locales", "project_overview", "checklist", [], registry_src),
     ]

@@ -66,7 +66,7 @@ class _HubFolder(unittest.TestCase):
 class ScanTests(_HubFolder):
     """Active seeded project plus an inactive unreadable one."""
 
-    projects: ClassVar[dict] = {"seeded_app": {"path": str(AUDIT / "seeded")},
+    projects: ClassVar[dict] = {"seeded_app": {"path": str(AUDIT / "seeded"), "active": True},
                 "unreadable_app": {"path": str(AUDIT / "unreadable"), "active": False}}
 
     def test_scans_active_projects_into_one_c5_file(self):

@@ -5,7 +5,7 @@ This module reads it; ``hub.settings.register`` adds entries (``projects add``).
 Schema (JSON until a YAML reader is approved)::
 
     {"schema": "registry.v1",
-     "projects": {"saropa_lints": {"path": "d:\\\\src\\\\saropa_lints", "active": true,
+     "projects": {"saropa_lints": {"path": "d:\\\\src\\\\saropa_lints", "active": false,
                                    "migration_approved": false, "locales": ["de"]}},
      "schedule": {...}}
 
@@ -43,7 +43,8 @@ class RegisteredProject:
     Fields:
         name: registry key, also the project name in C5 and C15.
         path: project root on this machine (never written to C5).
-        active: whether the project takes part in scans and runs.
+        active: whether the project is included in background and idle runs (and the
+            every-project commands); off unless the owner turns it on.
         migration_approved: owner approval of this project's migration (D30).
         locales: locales the registry limits runs to, empty for "all".
     """
@@ -103,7 +104,9 @@ def _entry(label: str, name: str, raw: object) -> RegisteredProject:
         locales = []
     if not isinstance(locales, list) or not all(isinstance(x, str) and x for x in locales):
         raise RegistryError(f"{label}: project {name!r}: locales must be a list of tags or \"all\"")
-    return RegisteredProject(name=name, path=Path(root), active=raw.get("active", True),
+    # Off when absent: a project joins background and idle runs only when the owner
+    # includes it (owner ruling: single-project focus by default), never by registering.
+    return RegisteredProject(name=name, path=Path(root), active=raw.get("active", False),
                              migration_approved=raw.get("migration_approved", False),
                              locales=tuple(locales))
 
