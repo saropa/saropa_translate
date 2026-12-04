@@ -115,6 +115,8 @@ export interface IssueNote {
     | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
+  /** A failed run's log, as a token for the line's Open Log; absent when the run wrote none. */
+  logRef?: string;
 }
 
 /** One language the Report an Issue form offers, with the translation file it fills in for it. */
