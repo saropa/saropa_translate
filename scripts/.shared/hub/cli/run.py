@@ -9,7 +9,14 @@ Command (``scripts/translate.py run ...``)::
 
     run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
                   [--limit N] [--model TAG] [--dry-run] [--json] [--backup-root DIR]
-                  [--pause-file PATH]
+                  [--pause-file PATH] [--preview | --accept-preview ID]
+
+Preview (UI plan 4.8, owner ruling): ``--preview`` runs the model on the
+planned texts (usually with ``--limit N``) and keeps the answers in the
+tool's data folder; nothing is written into the project, not even a park
+record. ``--accept-preview ID`` writes the kept answers of that preview
+through the write path with a backup, so ``restore <project> --run ID
+--apply`` undoes them. See ``hub.translate.preview``.
 
 Pause and resume: with ``--pause-file PATH``, the run checks after each
 answered request whether PATH exists. When it does, the answers already in
@@ -51,6 +58,7 @@ approval or go-ahead refusal.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -64,7 +72,7 @@ from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.translate import loading, runner
+from hub.translate import loading, preview, runner
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef
@@ -100,6 +108,13 @@ def configure(parser) -> None:
     # cleanly, and a file also works from a console (create it to pause).
     parser.add_argument("--pause-file", dest="pause_file", metavar="PATH", type=Path, default=None,
                         help=t("engine.run.opt.pause_file"))
+    # UI plan 4.8 (owner ruling): "Try on This Project's Texts" shows translations and writes nothing to the
+    # project until the person accepts them. --preview keeps the answers in the tool's data folder; the accept
+    # step writes them with a backup, so the screens' shared Undo can take them back (hub.translate.preview).
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true", help=t("engine.run.opt.preview"))
+    mode.add_argument("--accept-preview", dest="accept_preview", metavar="ID", default=None,
+                      help=t("engine.run.opt.accept_preview"))
 
 
 def new_run_id() -> str:
@@ -208,6 +223,9 @@ def _print_estimate(plan: runner.RunPlan) -> None:
 def run(args) -> int:
     """Run ``translate``; returns the exit code."""
     root = _common.hub_root(args)
+    # Accepting a preview sends nothing to a model and plans nothing: it writes the kept answers.
+    if getattr(args, "accept_preview", None):
+        return accept_preview(args, root)
     plan_progress()
     try:
         project, settings, plan = build_plan(args, root)
@@ -225,6 +243,9 @@ def run(args) -> int:
                             "held": plan.held,
                             "no_model": plan.no_model_locales()})
         return EXIT_OK
+    # A preview (UI plan 4.8) runs the model but writes nothing to the project; it has its own path below.
+    if getattr(args, "preview", False) and not args.dry_run:
+        return run_preview(args, root, plan, settings)
     _print_estimate(plan)
     if args.dry_run:
         for line in plan.request_list():
@@ -273,6 +294,110 @@ def run(args) -> int:
     return code
 
 
+def new_preview_id() -> str:
+    """A preview id: the run id's form with a ``preview-`` prefix, so the two are never confused."""
+    return "preview-" + new_run_id()[len("run-"):]
+
+
+def run_preview(args, root: Path, plan: runner.RunPlan, settings: engine_settings.EngineSettings) -> int:
+    """``run --preview``: translate the planned texts and keep the answers; nothing is written to the project.
+
+    Owner ruling (UI plan 4.8): the small batch is preview only. The model
+    still runs, so the owner's go-ahead for this run is checked exactly as for
+    a real run; the project's approval is not, because nothing is written
+    into it. The answers go to the tool's data folder (hub.translate.preview),
+    and ``--accept-preview ID`` writes them later with a backup and Undo.
+
+    With ``--json`` the preview document (run-preview.v1) is the only thing on
+    stdout: the per-text lines a run prints go to stderr meanwhile, so the
+    screen reads one document.
+    """
+    out = sys.stderr if args.json else sys.stdout
+    with contextlib.redirect_stdout(out):
+        _print_estimate(plan)
+        try:
+            go = GoAhead.owner_run()
+        except NoGoAhead as exc:
+            _common.err(t("engine.run.no_go", error=str(exc)))
+            return EXIT_USAGE
+        kept: list[dict] = []
+        # Nothing planned and nothing held: no model is loaded for an empty preview.
+        code = _dispatch(plan, settings, go, root, None, keep=kept) if (plan.items or plan.held) else EXIT_OK
+    preview_id = new_preview_id()
+    document = preview.document(plan.project.name, preview_id, kept, "stopped" if code != EXIT_OK else None)
+    ok = document["counts"]["ok"]
+    if ok:
+        preview.save(root, document)
+    else:
+        # Nothing to accept: an older preview must not stay acceptable behind a newer empty one.
+        preview.discard(root, plan.project.name)
+        document["preview"] = None
+    summary = t("engine.run.preview.done", ok=ok, held=document["counts"]["held"])
+    if args.json:
+        _common.print_json({**document, "summary": summary})
+        return code
+    for row in kept:
+        _say(t("engine.run.preview.item", string=row["key"], locale=row["locale"],
+               value=row["value"] if row["status"] == runner.PREVIEW_OK else t("engine.run.preview.held",
+                                                                                reason=row["reason"] or "")))
+    _say(summary)
+    if ok:
+        _say(t("engine.run.preview.accept_hint", project=plan.project.name, preview=preview_id))
+    return code
+
+
+def accept_preview(args, root: Path) -> int:
+    """``run --accept-preview ID``: write the kept answers of that preview, with a backup (hub.translate.preview).
+
+    No model is contacted, so no go-ahead applies; the write does need the
+    project's approval, as every write does. The document names
+    ``backup_run``, the run ``restore --run ID --apply`` undoes (the screens'
+    shared Undo). Exit 0 when the answers were written or skipped for a
+    reason the document names; 1 when the run-end check had to put a value
+    back; 2 when there is no such preview, no approval or no backup.
+    """
+    try:
+        target = _common.resolve_project(args.project, root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
+    except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError) as exc:
+        _common.err(t("engine.run.error", error=str(exc)))
+        return EXIT_USAGE
+    refusal = _common.write_refusal(target, root)
+    if refusal:
+        _common.err(refusal)
+        return EXIT_USAGE
+    try:
+        data = preview.load(root, project.name, args.accept_preview)
+    except preview.PreviewError as exc:
+        _common.err(t("engine.run.preview.not_kept", error=str(exc)))
+        return EXIT_USAGE
+    run_id = new_run_id()
+    try:
+        result = preview.accept(project, data, run_id)
+    except BackupError as exc:
+        _common.err(t("engine.run.backup_error", error=str(exc)))
+        return EXIT_USAGE
+    # Accepted once: the same answers are never written a second time over whatever comes next.
+    preview.discard(root, project.name)
+    # Texts went into the project: its progress point is recorded as after any run.
+    if result.written:
+        record_run(root, project)
+    document = result.as_json(project.name, args.accept_preview)
+    counts = document["counts"]
+    summary = t("engine.run.preview.accepted", written=counts["written"], refused=counts["refused"],
+                stale=counts["stale"])
+    if args.json:
+        _common.print_json({**document, "summary": summary})
+    else:
+        _say(summary)
+        for line in result.restored:
+            _say(t("engine.run.restored", line=line))
+        # The run id is what restore needs to undo the accepted texts.
+        if document["backup_run"]:
+            _say(t("engine.run.preview.undo_hint", project=project.name, run=run_id))
+    return EXIT_STOPPED if result.restored else EXIT_OK
+
+
 def _held_go(args, root: Path) -> GoAhead | None:
     """The owner go-ahead for checking held texts when nothing else is to be sent, or None to contact nothing.
 
@@ -315,8 +440,11 @@ def record_run(root: Path, project: ProjectRef) -> None:
 
 
 def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead,
-              root: Path | None = None, pause_file: Path | None = None) -> int:
-    """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only."""
+              root: Path | None = None, pause_file: Path | None = None, keep: list[dict] | None = None) -> int:
+    """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only.
+
+    *keep* makes it a preview (run_preview): answers are kept there and nothing is written.
+    """
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import (  # noqa: PLC0415
         OllamaBackend,
@@ -329,7 +457,7 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
                             stall_seconds=float(settings.stall_seconds),
                             sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
     return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file),
-                      pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE))
+                      pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE), keep=keep)
 
 
 def plan_progress() -> None:
@@ -490,8 +618,13 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None):
 
 
 def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str,
-               should_pause=None, pause_at_language=None) -> int:
+               should_pause=None, pause_at_language=None, keep: list[dict] | None = None) -> int:
     """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend.
+
+    *keep* (``run --preview``, UI plan 4.8) receives every answer instead of
+    the project: ``runner.execute`` writes and parks nothing then, and the
+    end-of-run notices about written or held texts are not given, since a
+    preview wrote nothing by design.
 
     *should_pause* (``pause_requested``) ends the run cleanly between requests;
     the next model is then not loaded at all, and the run reports ``run_paused``.
@@ -602,7 +735,7 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
             # above were already passed, and protected projects are refused inside commit_value.
             report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
                                     batch_size=int(settings.batch_size), create_missing=True,
-                                    should_pause=should_pause, pause_at_language=pause_at_language)
+                                    should_pause=should_pause, pause_at_language=pause_at_language, keep=keep)
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE
@@ -650,6 +783,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         return EXIT_STOPPED
     # The held notice only on a run that finished well (see _report_held), before a nothing-written cause,
     # which explains a run that wrote nothing more directly and so is the last word.
+    # A preview writes nothing on purpose: "nothing written" and the held notice would misstate it.
+    if keep is not None:
+        return code
     if code == EXIT_OK:
         _report_held(plan)
     _report_nothing_written(totals, refused_why)
