@@ -1,0 +1,484 @@
+/*
+ * Translate > Finish: what Git says about the project, which changed files are translation files, and the
+ * three writes the tab offers (UI plan 9.1, work item 14):
+ *   - commit only the listed files, by explicit path, on the current branch (owner ruling D7), leaving
+ *     anything else the person staged untouched;
+ *   - undo that commit while it is not pushed (the files keep their new text, only the commit goes);
+ *   - push it to the branch's remote, on its own click.
+ *
+ * Which files are listed: only files Git reports changed that match a translation file pattern of the
+ * project (`resources[].pattern`, `{file_tag}` standing for the language), never the English source file.
+ * The tool's own history files under `.saropa-translate/` (levels.jsonl, provenance/*.jsonl) are a separate
+ * list, unticked by default: they are committed only when the person ticks them.
+ *
+ * The per-project choices "After review, commit the translation files" and "Push after committing" (both
+ * Off by default) and the last commit the tab made are kept in the extension's own store, keyed by the
+ * project folder, so nothing is written into the project to remember them.
+ *
+ * No vscode import: tested against temporary repositories.
+ */
+import { DetectedResource } from "../checks/types";
+import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
+
+/** How Git sees one changed file. */
+export type Change = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
+
+/** One changed file, its path relative to the project folder with forward slashes. */
+export interface GitEntry {
+  path: string;
+  change: Change;
+}
+
+/** The answer of the "git" check (checks/kinds/git.ts). */
+export interface GitData {
+  /**
+   * ok: a repository; no_repo: the project folder is not in a Git repository; no_git: the git program was
+   * not found. The two last are states with their own sentence, not failures.
+   */
+  state: "ok" | "no_repo" | "no_git";
+  /** The project folder relative to the repository root ("" at the root, "app/" in a sub-folder). */
+  prefix: string;
+  /** The current branch, or null when no branch is checked out (detached). */
+  branch: string | null;
+  /** The commit checked out, or null in a repository with no commit yet. */
+  head: string | null;
+  /** The branch's upstream, split into remote and branch, or null when it has none. */
+  upstream: { remote: string; branch: string } | null;
+  /** Commits on this branch that the upstream does not have; null without an upstream. */
+  ahead: number | null;
+  /** The repository's remotes ("origin"), for a first push of a branch with no upstream. */
+  remotes: string[];
+  /** Every changed file inside the project folder. */
+  entries: GitEntry[];
+}
+
+/** The tool's own folder in a project (project.ts CONFIG_DIR; repeated here to keep this module free of it). */
+export const HISTORY_DIR = ".saropa-translate";
+
+/** A file the Finish tab lists, with the language its name holds (translation files only). */
+export interface FinishFile extends GitEntry {
+  /** The language tag from the file name ({file_tag}), as written there; null for a history file. */
+  tag: string | null;
+}
+
+/** The changed files sorted into the two lists the tab shows. */
+export interface FinishFiles {
+  translation: FinishFile[];
+  history: FinishFile[];
+}
+
+/** Characters with a meaning in a regular expression, escaped in a pattern's literal parts. */
+const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * A matcher for one translation file pattern: `lib/l10n/app_{file_tag}.arb` matches `lib/l10n/app_fr.arb` and
+ * gives "fr". Case-insensitive, because Windows and macOS treat file names that way and Git reports them as
+ * they are on disk. Null for a pattern without `{file_tag}` (it names one file, which is the source).
+ */
+export function patternMatcher(pattern: string): ((file: string) => string | null) | null {
+  const clean = pattern.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!clean.includes("{file_tag}")) {
+    return null;
+  }
+  const source = clean.split("{file_tag}").map((part) => part.replace(REGEX_SPECIAL, "\\$&")).join("([^/]+)");
+  const re = new RegExp(`^${source}$`, "i");
+  return (file) => {
+    const m = re.exec(file);
+    // Every {file_tag} in a pattern names the same language; the first is enough.
+    return m ? m[1] : null;
+  };
+}
+
+/** True for one of the tool's history files: levels.jsonl, or a provenance/*.jsonl file. */
+export function isHistoryFile(file: string): boolean {
+  const lower = file.toLowerCase();
+  const dir = HISTORY_DIR + "/";
+  if (!lower.startsWith(dir)) {
+    return false;
+  }
+  const rest = lower.slice(dir.length);
+  return rest === "levels.jsonl" || (rest.startsWith("provenance/") && rest.endsWith(".jsonl") && !rest.slice(11).includes("/"));
+}
+
+/**
+ * Sort the changed files into translation files and history files; anything else is left out (the person's
+ * own code changes are never offered for a translation commit). The English source file is left out too: the
+ * tool never writes it, so a change there is the person's.
+ */
+export function classify(entries: readonly GitEntry[], resources: readonly DetectedResource[]): FinishFiles {
+  const matchers = resources.map((r) => ({ match: patternMatcher(r.pattern),
+    source: r.source.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() }));
+  const translation: FinishFile[] = [];
+  const history: FinishFile[] = [];
+  for (const e of entries) {
+    if (isHistoryFile(e.path)) {
+      history.push({ ...e, tag: null });
+      continue;
+    }
+    for (const m of matchers) {
+      const tag = m.match && e.path.toLowerCase() !== m.source ? m.match(e.path) : null;
+      if (tag) {
+        translation.push({ ...e, tag });
+        break;
+      }
+    }
+  }
+  const byPath = (a: FinishFile, b: FinishFile) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { translation: translation.sort(byPath), history: history.sort(byPath) };
+}
+
+/** A language tag in one spelling, so "pt_BR" in a file name and "pt-BR" in the tool's lists compare equal. */
+export function sameTag(tag: string): string {
+  return tag.replace(/_/g, "-").toLowerCase();
+}
+
+// ---- reading -------------------------------------------------------------------------------------
+
+/** The kind of a change from the two status letters of porcelain v2 (index, then work tree). */
+function changeOf(xy: string): Change {
+  if (xy.includes("D")) {
+    return "deleted";
+  }
+  if (xy.includes("R") || xy.includes("C")) {
+    return "renamed";
+  }
+  if (xy.includes("A")) {
+    return "added";
+  }
+  return "modified";
+}
+
+/** The first `count` space-separated fields of a record, then the rest (a path may hold spaces). */
+function fields(record: string, count: number): { head: string[]; rest: string } {
+  const head: string[] = [];
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const next = record.indexOf(" ", at);
+    // A record shorter than its kind's shape is not one git writes; the caller skips it.
+    if (next < 0) {
+      return { head, rest: "" };
+    }
+    head.push(record.slice(at, next));
+    at = next + 1;
+  }
+  return { head, rest: record.slice(at) };
+}
+
+/**
+ * Read `git status --porcelain=v2 --branch -z`: the branch headers and every changed file. Paths are made
+ * relative to the project folder by removing `prefix`; a file outside the folder (the repository is larger
+ * than the project) is left out.
+ */
+export function parseStatus(text: string, prefix: string, remotes: readonly string[] = []): Omit<GitData, "state" | "prefix" | "remotes"> {
+  const records = text.split("\0");
+  const out: Omit<GitData, "state" | "prefix" | "remotes"> = { branch: null, head: null, upstream: null, ahead: null, entries: [] };
+  let upstream: string | null = null;
+  const lowerPrefix = prefix.toLowerCase();
+  const add = (repoPath: string, change: Change) => {
+    // Git reports paths from the repository root; only those inside the project folder belong to it.
+    if (lowerPrefix && !repoPath.toLowerCase().startsWith(lowerPrefix)) {
+      return;
+    }
+    out.entries.push({ path: repoPath.slice(prefix.length), change });
+  };
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    if (!r) {
+      continue;
+    }
+    if (r.startsWith("# branch.oid ")) {
+      const oid = r.slice(13).trim();
+      // "(initial)": a repository with no commit yet has no HEAD to compare or undo.
+      out.head = oid === "(initial)" ? null : oid;
+    } else if (r.startsWith("# branch.head ")) {
+      const head = r.slice(14).trim();
+      out.branch = head === "(detached)" ? null : head;
+    } else if (r.startsWith("# branch.upstream ")) {
+      upstream = r.slice(18).trim();
+    } else if (r.startsWith("# branch.ab ")) {
+      const m = /^\+(\d+) -(\d+)$/.exec(r.slice(12).trim());
+      out.ahead = m ? Number(m[1]) : null;
+    } else if (r.startsWith("1 ")) {
+      const f = fields(r, 8);
+      if (f.rest) {
+        add(f.rest, changeOf(f.head[1]));
+      }
+    } else if (r.startsWith("2 ")) {
+      const f = fields(r, 9);
+      if (f.rest) {
+        add(f.rest, "renamed");
+      }
+      // A rename record is followed by its old path, which is not a change of its own.
+      i += 1;
+    } else if (r.startsWith("u ")) {
+      const f = fields(r, 10);
+      if (f.rest) {
+        add(f.rest, "conflict");
+      }
+    } else if (r.startsWith("? ")) {
+      add(r.slice(2), "untracked");
+    }
+  }
+  // The remote list tells "my/remote/main" apart (remote "my/remote", branch "main").
+  out.upstream = upstream ? splitUpstream(upstream, remotes) : null;
+  return out;
+}
+
+/**
+ * "origin/main" into remote and branch. A remote's name may hold a slash, so a known remote that starts the
+ * text wins; otherwise the text is split at its first slash.
+ */
+export function splitUpstream(upstream: string, remotes: readonly string[]): { remote: string; branch: string } {
+  const known = remotes.filter((r) => upstream.startsWith(r + "/")).sort((a, b) => b.length - a.length)[0];
+  if (known) {
+    return { remote: known, branch: upstream.slice(known.length + 1) };
+  }
+  const slash = upstream.indexOf("/");
+  return slash > 0 ? { remote: upstream.slice(0, slash), branch: upstream.slice(slash + 1) } : { remote: upstream, branch: "" };
+}
+
+/** Thrown when git answered with an error; `line` is git's own last words, for the screen. */
+export class GitFailed extends Error {
+  constructor(readonly line: string, readonly result?: GitResult) {
+    super(line);
+    this.name = "GitFailed";
+  }
+}
+
+/** The useful part of git's error output: its last non-empty lines, bounded, never empty. */
+export function gitMessage(r: GitResult): string {
+  if (r.reason === "missing") {
+    return "Git was not found on this PC.";
+  }
+  if (r.reason === "timeout") {
+    return "Git did not answer in time.";
+  }
+  const lines = (r.stderr || r.stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // "hint:" lines are git's advice for terminal users; the error itself is what the person needs.
+  const real = lines.filter((l) => !/^hint:/i.test(l));
+  const text = (real.length ? real : lines).slice(-3).join(" ");
+  return text.length > 400 ? text.slice(0, 397) + "..." : text || "Git ended with an error.";
+}
+
+/** Read the state of the project's repository: two quick reads, nothing written (no index lock either). */
+export async function readGitState(run: GitRun, folder: string): Promise<GitData> {
+  const empty: GitData = { state: "ok", prefix: "", branch: null, head: null, upstream: null, ahead: null, remotes: [], entries: [] };
+  const where = await run(["rev-parse", "--show-prefix"], folder);
+  if (where.reason === "missing") {
+    return { ...empty, state: "no_git" };
+  }
+  // Not a repository (or a folder Git refuses, such as one owned by another user): a state, with its sentence.
+  if (where.code !== 0) {
+    if (/not a git repository/i.test(where.stderr)) {
+      return { ...empty, state: "no_repo" };
+    }
+    throw new GitFailed(gitMessage(where), where);
+  }
+  const prefix = where.stdout.trim().replace(/\\/g, "/");
+  const status = await run(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--", "."], folder);
+  if (status.code !== 0) {
+    throw new GitFailed(gitMessage(status), status);
+  }
+  const remotesOut = await run(["remote"], folder);
+  // Without the remote list a push of a new branch has nowhere to go; the rest of the state still holds.
+  const remotes = remotesOut.code === 0 ? remotesOut.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+  return { ...parseStatus(status.stdout, prefix, remotes), state: "ok", prefix, remotes };
+}
+
+// ---- writing -------------------------------------------------------------------------------------
+
+/**
+ * A path the commit may name: relative, inside the project, no parent steps. The paths come from the tab's
+ * own list, so this is a second guard, never the only one.
+ */
+export function safePath(file: string): boolean {
+  return !!file && !file.startsWith("/") && !/^[A-Za-z]:/.test(file) && !file.split("/").includes("..") && !file.includes("\0");
+}
+
+/** The commit's outcome: its id and the files it holds. */
+export interface CommitDone {
+  sha: string;
+  files: string[];
+}
+
+/** Longest command line kept under Windows' limit; longer path lists go to git on its standard input. */
+const MAX_ARGS_CHARS = 24_000;
+
+/** Run git and throw its message when it fails. */
+async function must(run: GitRun, args: string[], folder: string, timeoutMs?: number): Promise<GitResult> {
+  const r = await run(args, folder, timeoutMs ? { timeoutMs } : undefined);
+  if (r.code !== 0) {
+    throw new GitFailed(gitMessage(r), r);
+  }
+  return r;
+}
+
+/**
+ * Commit exactly these files with this message on the current branch. New files are added first (git can
+ * only commit a file it tracks); `--only` then commits these paths as they are on disk and leaves whatever
+ * else is staged as it was. `--literal-pathspecs`: a file name holding `*` or `[` is that file, not a pattern.
+ * Hooks run as for any commit (the project's own commit check included); a refusal comes back as its message.
+ */
+export async function commitFiles(run: GitRun, folder: string, files: readonly FinishFile[], message: string): Promise<CommitDone> {
+  const paths = files.map((f) => f.path);
+  if (!paths.length || !paths.every(safePath)) {
+    throw new GitFailed("No files to commit.");
+  }
+  if (!message.trim()) {
+    throw new GitFailed("The commit message is empty.");
+  }
+  // `--only` needs every path on one command line, which Windows limits; refused before anything is staged,
+  // so a refusal changes nothing. A translation run never writes this many files, so this is a guard.
+  if (paths.join(" ").length > MAX_ARGS_CHARS) {
+    throw new GitFailed("Too many files for one commit. Commit them from Source Control.");
+  }
+  // New files first: git commits only files it tracks.
+  const added = files.filter((f) => f.change === "untracked").map((f) => f.path);
+  for (const batch of batches(added)) {
+    await must(run, ["--literal-pathspecs", "add", "--", ...batch], folder);
+  }
+  const before = await run(["rev-parse", "--verify", "-q", "HEAD"], folder);
+  try {
+    await must(run, ["--literal-pathspecs", "commit", "--only", "-m", message, "--", ...paths], folder);
+  } catch (err) {
+    // A refused commit (a hook said no) must leave the index as it was: the new files added above are
+    // unstaged again, so the person's next commit does not carry them by surprise. `rm --cached` works in a
+    // repository with no commit yet, where `reset` has no HEAD to read.
+    for (const batch of batches(added)) {
+      await run(["--literal-pathspecs", "rm", "-q", "--cached", "--", ...batch], folder);
+    }
+    throw err;
+  }
+  const after = await must(run, ["rev-parse", "HEAD"], folder);
+  const sha = after.stdout.trim();
+  // The same commit as before means git committed nothing (for example a hook that changed its mind).
+  if (before.code === 0 && before.stdout.trim() === sha) {
+    throw new GitFailed("Git made no commit.");
+  }
+  return { sha, files: paths };
+}
+
+/** Split a path list into command lines that stay under the Windows limit. */
+function batches(paths: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let current: string[] = [];
+  let size = 0;
+  for (const p of paths) {
+    if (current.length && size + p.length + 1 > MAX_ARGS_CHARS) {
+      out.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(p);
+    size += p.length + 1;
+  }
+  if (current.length) {
+    out.push(current);
+  }
+  return out;
+}
+
+/** Why an Undo Commit cannot run, in the tab's words (the controller turns the key into a sentence). */
+export type UndoRefusal = "moved" | "first" | "pushed";
+
+/**
+ * Undo the tab's last commit while it is still the newest one and not pushed: the branch steps back one
+ * commit and the files are unstaged again, so their new text stays on disk as before the commit and nothing
+ * else the person staged changes. Returns a refusal key instead of acting when the commit moved on, was
+ * the first commit of the repository, or is already on the remote (undoing it then would rewrite history).
+ */
+export async function undoCommit(run: GitRun, folder: string, sha: string, files: readonly string[]): Promise<UndoRefusal | null> {
+  const head = await must(run, ["rev-parse", "HEAD"], folder);
+  if (head.stdout.trim() !== sha) {
+    return "moved";
+  }
+  const parent = await run(["rev-parse", "--verify", "-q", `${sha}^`], folder);
+  if (parent.code !== 0) {
+    return "first";
+  }
+  const upstream = await run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], folder);
+  if (upstream.code === 0) {
+    // Exit 0: the commit is already in the upstream branch, so it was pushed.
+    const pushed = await run(["merge-base", "--is-ancestor", sha, "@{u}"], folder);
+    if (pushed.code === 0) {
+      return "pushed";
+    }
+  }
+  await must(run, ["reset", "--soft", "HEAD~1"], folder);
+  const paths = files.filter(safePath);
+  for (const batch of batches(paths)) {
+    // -q: reset says "Unstaged changes after reset" otherwise, which is not an error.
+    await must(run, ["--literal-pathspecs", "reset", "-q", "HEAD", "--", ...batch], folder);
+  }
+  return null;
+}
+
+/** A remote or branch name git itself gave; refused when it could be read as an option. */
+function safeRef(name: string): boolean {
+  return !!name && !name.startsWith("-") && !/\s/.test(name);
+}
+
+/**
+ * Push the current branch: to its upstream when it has one, else to `remote` under the same name, setting
+ * it as the upstream so the next push needs no choice. Runs only from the person's click (or the project's
+ * own "Push after committing" choice); no force, ever.
+ */
+export async function pushBranch(run: GitRun, folder: string, branch: string, target: { remote: string; branch: string },
+  setUpstream: boolean): Promise<void> {
+  if (!safeRef(branch) || !safeRef(target.remote) || !safeRef(target.branch)) {
+    throw new GitFailed("The branch or remote name is not one this tab can push.");
+  }
+  const args = ["push", ...(setUpstream ? ["-u"] : []), target.remote, `${branch}:${target.branch}`];
+  await must(run, args, folder, PUSH_TIMEOUT_MS);
+}
+
+/** Where a push of this state goes: the upstream, else origin (or the only remote) under the same name. */
+export function pushTarget(data: GitData): { remote: string; branch: string; setUpstream: boolean } | null {
+  if (!data.branch) {
+    return null;
+  }
+  if (data.upstream && data.upstream.branch) {
+    return { ...data.upstream, setUpstream: false };
+  }
+  const remote = data.remotes.includes("origin") ? "origin" : data.remotes.length === 1 ? data.remotes[0] : null;
+  return remote ? { remote, branch: data.branch, setUpstream: true } : null;
+}
+
+// ---- what the extension keeps per project --------------------------------------------------------
+
+/** The two per-project choices; both Off unless the person turns them on (owner ruling). */
+export interface FinishSettings {
+  commitAfterReview: boolean;
+  pushAfterCommit: boolean;
+}
+
+/** The last commit the tab (or the automatic commit) made in a project, kept for Undo Commit and Push. */
+export interface LastCommit {
+  sha: string;
+  files: string[];
+  message: string;
+  /** ISO time of the commit. */
+  at: string;
+  /** True when the project's "commit after review" choice made it, not a click. */
+  auto: boolean;
+  /** The push after it: done, or failed with git's message; absent while not pushed. */
+  push?: { state: "pushed" | "failed"; message?: string; at: string };
+}
+
+/** The store key of a project's values (one key per folder, case-folded so Windows spellings agree). */
+export function keptKey(what: "settings" | "last" | "pending", folder: string): string {
+  return `finish.${what}:${folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
+}
+
+/** The saved choices of a project; anything unreadable is Off, the safe default. */
+export function readSettings(value: unknown): FinishSettings {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  return { commitAfterReview: v.commitAfterReview === true, pushAfterCommit: v.pushAfterCommit === true };
+}
+
+/** The saved last commit, or null when none or damaged. */
+export function readLast(value: unknown): LastCommit | null {
+  const v = value as LastCommit | null;
+  return v && typeof v === "object" && typeof v.sha === "string" && Array.isArray(v.files) && typeof v.message === "string"
+    ? v : null;
+}

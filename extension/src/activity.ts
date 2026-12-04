@@ -28,6 +28,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     bench: t("Model comparisons"),
     review_all: t("Texts to review in all projects"),
     issues: t("Reported issues"),
+    git: t("Changed files in Git"),
   };
   return names[kind];
 }
@@ -37,6 +38,8 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   prereq: "overview", project: "overview", history: "overview", repairs: "problems", projconf: "overview",
   engines: "engines", keys: "engines", pc: "settings", settings: "settings", review: "review",
   flutter: "translate", reports: "reports", bench: "benchmark", review_all: "review", issues: "issues",
+  // The Git state is shown on Translate > Finish, so a failed read is fixed there.
+  git: "finish",
 };
 
 /** What the scheduler is asked about running checks. */

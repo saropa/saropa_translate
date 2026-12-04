@@ -1,0 +1,306 @@
+/*
+ * Translate > Finish tab (UI plan 9.1, work item 14): the translation files Git reports changed, VS Code's own
+ * diff per file, one commit by explicit path, Undo Commit until pushed, Push as its own click, and the
+ * project's two choices for the automatic commit after review. The view model is built by
+ * extension/src/screens/tabs/finish.ts (FinishView).
+ *
+ * Each part has its own slot and is redrawn only when its own data changes, so the commit message being typed
+ * and the focused button survive a redraw. Every warning carries its fix in the same card (style guide 7.11).
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  const t = root.SaropaI18n.t;
+  const tp = kit.tp;
+
+  /** A holder that redraws only when the data it shows changes. */
+  function slot(className) {
+    const node = el("div", { class: className });
+    let shown = null;
+    return {
+      node: node,
+      draw: function (data, build) {
+        const key = JSON.stringify(data);
+        if (key === shown) { return; }
+        shown = key;
+        node.replaceChildren();
+        kit.append(node, build());
+      }
+    };
+  }
+
+  /** A card with its title; the slots inside it are drawn separately. */
+  function card(title, children) {
+    return el("section", { class: "finish-card", "aria-label": title }, [el("h3", { class: "finish-title", text: title }), children]);
+  }
+
+  /** One status line: a plain icon and word, the sentence, and the button that clears it (style guide 7.11). */
+  function noteLine(level, text, action) {
+    return el("p", { class: "finish-note", role: "status" }, [
+      level ? kit.status({ level: level, compact: true }).node : null,
+      el("span", { text: text }),
+      action || null
+    ]);
+  }
+
+  /** Opens VS Code's own Source Control view (allowed screen command), for anything beyond this tab. */
+  function scmButton(ctx, kind) {
+    return kit.button({ label: t("finish.scm"), icon: "source-control", kind: kind || "secondary", busyOnClick: false,
+      onClick: function () { ctx.command("workbench.view.scm"); } });
+  }
+
+  /** The ticked paths of both lists, as the commit will name them. */
+  function tickedPaths(state) {
+    return state.files.concat(state.history).filter(function (f) { return f.ticked; }).map(function (f) { return f.path; });
+  }
+
+  /** One file row: its tick, path, language, change and Show Changes. */
+  function fileRow(f, state, ctx) {
+    const busy = Boolean(state.busy);
+    const box = el("input", { type: "checkbox", "aria-label": t("finish.files.tick_name", { file: f.path }) });
+    box.checked = f.ticked;
+    box.disabled = busy;
+    box.addEventListener("change", function () { ctx.op("tick", { path: f.path, on: box.checked }); });
+    return el("li", { class: "finish-row" }, [
+      el("label", { class: "finish-file" }, [box, el("span", { class: "finish-path", text: f.path })]),
+      f.language ? el("span", { text: f.language }) : null,
+      el("span", { class: "kit-muted", text: t("finish.change." + f.change) }),
+      // A removed file has no new text to compare, but its committed text still opens.
+      kit.button({ label: t("finish.files.show"), icon: "diff", kind: "secondary", busyOnClick: false,
+        ariaLabel: t("finish.files.show_name", { file: f.path }), onClick: function () { ctx.op("diff", { path: f.path }); } })
+    ]);
+  }
+
+  /** The words of a result line from its code (git's own message goes in {message}). */
+  function noteWords(n) {
+    if (n.code === "undo_refused") { return t("finish.note.undo_refused." + (n.why || "moved")); }
+    if (n.code === "pushed") { return t("finish.note.pushed", { target: n.text || "" }); }
+    return t("finish.note." + n.code, { message: n.text || "" });
+  }
+
+  /** The level of a result line: a success is green, a refusal yellow (each with its fix beside it). */
+  function noteLevel(code) {
+    return ["committed", "undone", "pushed"].indexOf(code) >= 0 ? "ok" : "attention";
+  }
+
+  /**
+   * The message box: prefilled with the tool's message for the ticked files, kept as typed while the person
+   * edits it. A new prefill (other files ticked) replaces it only while the person has not typed.
+   */
+  let typed = null;
+  let message = null;
+  function messageBox(state) {
+    const area = el("textarea", { class: "finish-message", rows: "2", spellcheck: "true" });
+    area.value = typed !== null ? typed : state.message;
+    area.disabled = Boolean(state.busy);
+    message = area;
+    area.addEventListener("input", function () { typed = area.value; });
+    return el("label", { class: "finish-message-label" }, [el("span", { text: t("finish.message.label") }), area]);
+  }
+
+  /** The automatic commit's line, in the files card it is about: waiting for review, or refused. */
+  function autoLine(state, ctx) {
+    const a = state.auto;
+    if (!a) { return null; }
+    if (a.failed) {
+      // The fix is the Commit button of this card (or whatever Git says to do first).
+      return [noteLine("attention", t("finish.auto.failed", { message: a.failed })),
+        el("p", { class: "kit-muted", text: t("finish.auto.failed_fix") })];
+    }
+    if (a.waiting) {
+      // Not a warning: the commit is waiting for the person's review, and Open Review is the way there.
+      return noteLine(null, tp("finish.auto.waiting", a.waiting.count, { languages: a.waiting.languages.join(", ") }),
+        kit.button({ label: t("finish.auto.open_review"), kind: "action", busyOnClick: false,
+          onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } }));
+    }
+    return null;
+  }
+
+  /** The files card: headline, both lists, the message, Commit and the result line. */
+  function filesCard(state, ctx) {
+    const ticked = tickedPaths(state);
+    const n = state.files.length;
+    const head = n
+      ? kit.headline({ tone: "info", title: tp("finish.files.headline", n), checkedAt: state.checkedAt,
+        detail: state.branch ? t("finish.files.detail", { branch: state.branch }) : t("finish.files.detail_detached") })
+      : kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail"), checkedAt: state.checkedAt });
+    const history = state.history.length ? kit.fold({ id: "finish.history", title: t("finish.history.title"), count: state.history.length,
+      class: "finish-history", children: [el("p", { class: "kit-muted", text: t("finish.history.body") }),
+        el("ul", { class: "finish-list" }, state.history.map(function (f) { return fileRow(f, state, ctx); }))] }).node : null;
+    // Commit is the tab's one primary while files wait; with no branch checked out there is nowhere to commit.
+    const canCommit = ticked.length > 0 && Boolean(state.branch) && !state.busy;
+    const commit = n || ticked.length ? kit.button({
+      label: state.busy === "commit" ? t("finish.commit.busy") : tp("finish.commit.button", ticked.length),
+      kind: "primary", icon: "git-commit", disabled: !canCommit, busyOnClick: true,
+      onClick: function () {
+        ctx.op("commit", { message: message ? message.value : state.message, paths: ticked });
+        typed = null;
+      } }) : null;
+    const n2 = state.note;
+    const own = n2 && ["committed", "commit_failed", "diff_failed", "stale"].indexOf(n2.code) >= 0;
+    return [
+      head,
+      n ? el("ul", { class: "finish-list" }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
+      history,
+      autoLine(state, ctx),
+      n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
+      n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
+      el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]),
+      own ? noteLine(noteLevel(n2.code), noteWords(n2)) : null,
+      own && n2.code === "commit_failed" ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null
+    ];
+  }
+
+  /** The last commit and Push: Undo Commit until pushed, Push to {remote}/{branch}, a failed push with Push Again. */
+  function lastCard(state, ctx) {
+    const l = state.last;
+    const p = state.push;
+    if (!l && !p) { return null; }
+    const busy = Boolean(state.busy);
+    // Push is the forward step once nothing is left to commit; otherwise Commit keeps the one primary.
+    const pushKind = state.files.length ? "action" : "primary";
+    const pushButton = function (label) {
+      return kit.button({ label: state.busy === "push" ? t("finish.push.busy") : label, kind: pushKind, icon: "cloud-upload",
+        disabled: busy, busyOnClick: true, onClick: function () { ctx.op("push"); } });
+    };
+    const n = state.note;
+    const own = n && ["undone", "undo_refused", "undo_failed", "pushed", "push_failed"].indexOf(n.code) >= 0;
+    const pushFailed = l && l.pushError !== null && !(own && n.code === "push_failed");
+    return card(t("finish.last.title"), [
+      l ? [
+        el("p", { text: l.message }),
+        el("p", { class: "kit-muted" }, [tp("finish.last.detail", l.files, { sha: l.sha }), " ", kit.relTime(l.at)]),
+        l.auto ? el("p", { class: "kit-muted", text: t("finish.last.auto") }) : null,
+        el("p", { class: "kit-muted", text: t(l.pushed ? "finish.last.pushed" : "finish.last.not_pushed") }),
+        l.canUndo ? el("p", { class: "kit-muted", text: t("finish.undo.about") }) : null
+      ] : null,
+      // A push the automatic commit tried and git refused: its words, and the button that tries again.
+      pushFailed ? noteLine("attention", t("finish.push.failed", { message: l.pushError }), p && p.target ? pushButton(t("finish.push.again")) : null) : null,
+      p && p.ahead ? el("p", { class: "kit-muted", text: tp("finish.push.waiting", p.ahead) }) : null,
+      // No remote: neutral, with the place that can add one.
+      p && !p.target ? noteLine(null, t("finish.push.no_remote"), scmButton(ctx)) : null,
+      el("div", { class: "kit-actions" }, [
+        p && p.target && !pushFailed ? pushButton(t("finish.push.button", { target: p.target })) : null,
+        l && l.canUndo ? kit.button({ label: state.busy === "undo" ? t("finish.undo.busy") : t("finish.undo"), icon: "discard",
+          kind: "secondary", disabled: busy, busyOnClick: true, onClick: function () { ctx.op("undo"); } }) : null
+      ]),
+      own ? noteLine(noteLevel(n.code), noteWords(n),
+        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : null) : null
+    ]);
+  }
+
+  /** One of the two choices as a switch that saves on one click. */
+  function switchRow(id, on, label, about, disabled, ctx) {
+    const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
+    sw.disabled = Boolean(disabled);
+    const words = el("span", { class: "kit-muted", role: "status" });
+    sw.addEventListener("click", function () {
+      // The switch flips and says Saving at once; the redraw shows the saved value.
+      sw.setAttribute("aria-checked", String(!on));
+      sw.disabled = true;
+      words.textContent = t("finish.settings.saving");
+      ctx.op("setting", { key: id, on: !on });
+    });
+    return el("div", { class: "finish-setting" }, [
+      el("div", { class: "finish-setting-text" }, [el("span", { text: label }), el("span", { class: "kit-muted", text: about })]),
+      el("span", {}, [words, sw])
+    ]);
+  }
+
+  /** The project's two choices (until Setup > Languages has its Git card). */
+  function settingsCard(state, ctx) {
+    const s = state.settings;
+    const n = state.note;
+    return card(t("finish.settings.title"), [
+      switchRow("commitAfterReview", s.commitAfterReview, t("finish.settings.commit"), t("finish.settings.commit_about"), !s.canSave, ctx),
+      switchRow("pushAfterCommit", s.pushAfterCommit, t("finish.settings.push"),
+        s.commitAfterReview ? t("finish.settings.push_about") : t("finish.settings.push_needs_commit"), !s.canSave, ctx),
+      // Neutral: nothing on screen can make this window save; the values are shown as they are.
+      s.canSave ? null : el("p", { class: "kit-muted", text: t("finish.settings.values_only") }),
+      n && n.code === "save_failed" ? noteLine(null, t("finish.note.save_failed")) : null
+    ]);
+  }
+
+  /** Every state that replaces the lists: no project, no Git, no repository, a failed first read. */
+  function blocked(state, ctx) {
+    switch (state.status) {
+      case "no_folder":
+        return kit.unavailable({ title: t("finish.unavailable.title"), why: t("finish.unavailable.why"),
+          action: { label: t("finish.unavailable.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } } });
+      case "no_host":
+        return kit.unavailable({ title: t("finish.no_host.title"), why: t("finish.no_host.why"),
+          action: { label: t("finish.scm"), onClick: function () { ctx.command("workbench.view.scm"); } } });
+      case "no_git":
+        // Neutral info: the fix is outside VS Code (install Git), said in plain words.
+        return card(t("finish.no_git.title"), el("p", { text: t("finish.no_git.body") }));
+      case "no_repo":
+        return card(t("finish.no_repo.title"), [el("p", { text: t("finish.no_repo.body") }),
+          el("div", { class: "kit-actions" }, scmButton(ctx, "primary"))]);
+      case "failed":
+        return kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
+          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
+          onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null });
+      default:
+        return null;
+    }
+  }
+
+  let holder = null;
+  let slots = null;
+  let first = null;
+
+  root.SaropaScreen.register("finish", {
+    /** Called once: skeleton rows until the first state arrives. */
+    mount: function (node, ctx) {
+      holder = el("div", { class: "kit-tab finish-tab" });
+      node.appendChild(holder);
+      first = kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking);
+      holder.appendChild(first.node);
+      slots = null;
+      typed = null;
+    },
+    /** A new view model: redraw only the parts that changed. */
+    update: function (state, ctx) {
+      if (state.status === "loading") {
+        // Still the first read: the skeleton stays.
+        return;
+      }
+      first = null;
+      if (!slots) {
+        slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot") };
+        slots.filesCard = card(t("finish.files.title"), slots.files.node);
+        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.settings.node);
+      }
+      const off = state.status !== "ok";
+      slots.blocked.draw(off ? [state.status, state.error] : null, function () { return off ? blocked(state, ctx) : null; });
+      slots.filesCard.hidden = off;
+      slots.last.node.hidden = off;
+      if (off) {
+        // The project's choices stay reachable while Git cannot be read (they wait for the next run).
+        slots.settings.draw([state.settings, state.note], function () { return settingsCard(state, ctx); });
+        return;
+      }
+      // A failed recheck keeps the last good lists under the failure line with Try Again.
+      const files = [state.files, state.history, state.branch, state.busy, state.note, state.auto, state.checkedAt, state.message];
+      slots.files.draw(files, function () {
+        return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
+          retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null, filesCard(state, ctx)];
+      });
+      slots.last.draw([state.last, state.push, state.busy, state.note, state.files.length], function () { return lastCard(state, ctx); });
+      slots.settings.draw([state.settings, state.note], function () { return settingsCard(state, ctx); });
+    },
+    /** Only the first-check words follow the frame; results are redrawn by update(). */
+    frame: function (frameState) {
+      if (first) { first.update(frameState && frameState.rechecking); }
+    },
+    destroy: function () {
+      if (holder) { holder.remove(); }
+      holder = null;
+      slots = null;
+      first = null;
+    }
+  });
+})(typeof window !== "undefined" ? window : globalThis);

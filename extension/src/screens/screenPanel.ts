@@ -34,7 +34,7 @@ import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
-import { ConfirmRequest, KeptStore, PickFileRequest, Repeat, TabContext, TabController } from "./tab";
+import { ConfirmRequest, FinishGit, KeptStore, PickFileRequest, Repeat, TabContext, TabController } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -125,6 +125,11 @@ export interface ScreenHostDeps {
    * the store the gear menus write (owner ruling O-S1). Undefined removes the saved value.
    */
   writeSetting?(key: string, value: unknown): Promise<void>;
+  /**
+   * The project's Git for Translate > Finish (extension.ts: the git program and diff of VS Code's Git extension),
+   * for TabContext.git. Absent in tests and older hosts: Finish then says Git is not available.
+   */
+  git?: FinishGit;
 }
 
 /** The remembered open (true) or closed (false) sections. */
@@ -1130,6 +1135,8 @@ export class ScreenHost {
       // tab never draws a control whose save would go nowhere.
       setting: this.deps.readSetting ? (key) => this.deps.readSetting!(key) : undefined,
       updateSetting: this.deps.writeSetting ? (key, value) => this.deps.writeSetting!(key, value) : undefined,
+      // Handed on as is; Finish calls it only from a click's handler (a read goes through the git check).
+      git: this.deps.git,
     };
   }
 

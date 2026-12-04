@@ -1,0 +1,42 @@
+/*
+ * Translate > Finish tab styles (UI plan 9.1). Colors only through the tokens in css/tokens.css; no raw color
+ * values (a test checks every file in this folder). Spacing on the 4 px grid (style guide 5.3).
+ */
+.finish-tab { display: grid; gap: 16px; }
+.finish-slot { display: grid; gap: 8px; min-width: 0; }
+.finish-slot:empty { display: none; }
+
+.finish-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.finish-title { margin: 0; font-size: 14px; font-weight: 600; }
+.finish-card .kit-actions { margin-top: 4px; }
+
+.finish-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+/* Rows wrap at 380 px: the tick and the file first, then the language, the change and Show Changes. */
+.finish-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px; }
+.finish-file { display: inline-flex; flex: 1 1 220px; align-items: center; gap: 8px; min-width: 0; }
+/* A file path reads as code and breaks anywhere, so a long path never scrolls the page sideways. */
+.finish-path { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+
+.finish-message-label { display: grid; gap: 4px; }
+.finish-message {
+  min-height: 52px;
+  padding: 4px 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
+  color: var(--input-fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.finish-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.finish-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.finish-setting-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; }

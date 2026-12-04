@@ -10,6 +10,8 @@ import { OutdatedWindow } from "../outdated";
 import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
+import type { Change } from "../git/finishModel";
+import type { GitRun } from "../git/gitCli";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
 import { DistributiveOmit, RunInput, RunOutcome, RunWriting } from "./runService";
@@ -210,6 +212,19 @@ export interface TabContext {
    * saved value so the default applies again. Rejects when VS Code refuses the key or the value.
    */
   updateSetting?(key: string, value: unknown): Promise<void>;
+  /**
+   * Additive (UI plan 9.1, Translate > Finish): the project's Git. `run` runs the git program VS Code's Git
+   * extension uses; `openChange` opens VS Code's own diff of one file against HEAD. Optional so test contexts
+   * and older hosts may leave it out: Finish then says Git is not available instead of drawing dead buttons.
+   */
+  git?: FinishGit;
+}
+
+/** The Git a tab may use (TabContext.git); extension.ts backs it with VS Code's Git extension. */
+export interface FinishGit {
+  run: GitRun;
+  /** Open VS Code's diff of one project file against HEAD (a new file opens as it is); false when it could not. */
+  openChange(file: string, change: Change): Promise<boolean>;
 }
 
 /** The shape of VS Code's Memento that a tab needs, without importing vscode (TabContext.kept). */

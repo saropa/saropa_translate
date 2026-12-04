@@ -49,6 +49,9 @@ export function sections(t: Translate): Section[] {
     { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
+      // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). No number: the
+      // sidebar counts only Translate, Review, Problems and Issues (style guide 2.2).
+      { tab: "finish", icon: "git-commit", label: t("Finish") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       { tab: "overview", icon: "dashboard", label: t("Overview") },
@@ -95,6 +98,7 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
   reports: "reports",
   translate: "flutter",
   review: "review",
+  finish: "git",
   benchmark: "bench",
 };
 

@@ -14,7 +14,9 @@ import { ProgressEvent } from "../progressLine";
 /** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
 export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf", "engines", "keys", "pc", "settings",
   "review", "flutter", "reports", "bench",
-  "review_all", "issues"] as const;
+  "review_all", "issues",
+  // Translate > Finish: what the project's Git says changed (checks/kinds/git.ts).
+  "git"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
