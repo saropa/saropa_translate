@@ -78,6 +78,10 @@ def folder_key(folder: Path) -> str:
 
 def command_text(step: AfterRunStep) -> str:
     """The step's command as one line a person reads (a list of arguments is quoted the Windows way)."""
+    # A project script (18b) is shown as "python <script> <args>": the Python is chosen on this PC and shown
+    # beside it on the card, so the settings' part of what runs is what this line says.
+    if step.script is not None:
+        return subprocess.list2cmdline(["python", step.script, *step.args])
     # A command line is shown exactly as written; a list is joined so the card shows what runs.
     if isinstance(step.command, str):
         return step.command
@@ -85,16 +89,22 @@ def command_text(step: AfterRunStep) -> str:
 
 
 def digest(folder: Path, step: AfterRunStep) -> str:
-    """What the owner enabled, as one digest: command, folder and the irreversible mark.
+    """What the owner enabled, as one digest: command, folder and the irreversible mark (and 18b's fields when set).
 
     The mark is included because removing it would drop the inline confirm of
     an upload; the folder because the same file copied elsewhere is another
     place to run in. The note and exit-code words are not: they change what
     the card says, never what runs.
     """
-    command = step.command if isinstance(step.command, str) else list(step.command)
-    payload = json.dumps({"command": command, "folder": folder_key(folder), "irreversible": step.irreversible},
-                         sort_keys=True, ensure_ascii=True)
+    command = step.command if isinstance(step.command, str) or step.command is None else list(step.command)
+    fields: dict = {"command": command, "folder": folder_key(folder), "irreversible": step.irreversible}
+    # Work item 18b's fields join the digest only when set, so a step enabled before them keeps its digest and
+    # stays enabled. Each changes what runs (the script, its arguments, its folder) or when it runs by itself
+    # (when), so a change needs enabling again. requires_python is left out: it can only stop a run.
+    extra = {"script": step.script, "args": list(step.args), "cwd": step.cwd,
+             "when": step.when if step.when != "after" else None}
+    fields.update({k: v for k, v in extra.items() if v})
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
