@@ -157,6 +157,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Remove Unused Texts run from a terminal with `--json` shows the removal and the "yes" question again (on stderr) before anything is removed, and keeps stdout to the one JSON result.
 - Undo of a per-language model change: a damaged list of recent changes now stops the change before it is made, and Undo says the saved choices could not be read instead of stopping with an error.
 - Undo of a saved-translations purge refuses a damaged undo record with a message, before anything is put back.
+- Issues: Stop during Report an Issue or the top block's fix now ends the whole action; the issue's history is no longer read afterward and no "Stopped." appears as a history failure in the card.
 
 ### Updated
 
@@ -268,6 +269,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
 - The .vsix now ships the compiled `out/src/git` folder (Finish and the automatic commit), `package.nls.fr.json` and the flag pictures' MIT notice, and the package check accepts the Windows and Python install folders the bundled tool names while the contacts source path in `garble.py` is written as a project name, so the 0.5.0 package step no longer stops.
 - Release test fixes: the kept run preview file moves to `hub/translate/preview_store.py` so the module that imports the catalog adapters writes no file, the after-run records join the source scan's list of non-catalog writers, and four tests catch up with intended behavior (projects start excluded from unnamed scans, `variants --json` is a real run with Undo, `catalog_check --init-baseline` names `backup_run` and now backs up into the test's temp folder, `bad_translations --project` reads `--undo`).
+- Extension release test fixes: the Problems Undo loops state the stepped context where their runs are, and three tests catch up with intended behavior (Fix Plural Texts writes on one click with Undo, the apply result carries its backup run, Setup > Projects is a deep-linkable tab); a bug report records that focused runs miss sibling test files and source-scanning guards.
 
 ---
 

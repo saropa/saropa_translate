@@ -1319,6 +1319,9 @@ function newerWriteStands(ctx: TabContext, entry: UndoEntry, ids: readonly strin
  * the next check, which the run service starts after the write, is the truth.
  */
 async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
+  // One restore per run is one action. Its caller (runEntry) is already stepped, so this hands the same context
+  // back; it is stated here, where the loop of runs is, so a future caller cannot chain restores past a Stop.
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const runs = undo.runs?.length ? undo.runs : [undo.run];
   const result = { restored: 0, skipped: 0 };
@@ -1386,6 +1389,9 @@ function fixUndoneLine(ctx: TabContext, what: Extract<Undo, { kind: "fix" }>["wh
  * refuses when one changed since, so a later save or tidy is never overwritten.
  */
 async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "files" }>): Promise<void> {
+  // The restores of every run are one action. runEntry, the caller, is already stepped, so this hands the same
+  // context back; it is stated here, where the loop is, so a future caller cannot chain restores past a Stop.
+  ctx = stepped(ctx);
   // One run for most actions; Remove Unused Texts may leave one per English file, undone newest first so a later
   // run's copy of a shared file is never put back over an earlier one's.
   const runs = undo.runs?.length ? undo.runs : [undo.run];
@@ -2538,7 +2544,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         // A row without an issue says so in its own row.
         return ids.length === 1 ? "row:" + ids[0] : null;
       case "fixPlurals":
-        // The question, the run bar, Allow Changes and the result all stay in the plural card.
+        // The run bar, Allow Changes and the result line with its Undo all stay in the plural card.
         return "plurals";
       case "forgetBad":
         return "bad";

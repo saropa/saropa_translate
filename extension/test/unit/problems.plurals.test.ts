@@ -55,11 +55,25 @@ describe("Problems: doubled plural forms", () => {
     assert.equal(r.runs.length, 0);
   });
 
-  it("writes only after the inline confirmation, and keeps the question in the card", async () => {
-    const r = rig({ checks: checks() });
+  // Plan 9.8 (undo, not confirm): the question was replaced by one click with Undo. The consent that remains is
+  // Allow Changes (the next test: nothing runs without it) and the click itself: the only write is the apply run
+  // that click starts, after a read-only preview, and its result line offers Undo of exactly that run.
+  it("writes on its click once changes are allowed, after a read-only preview, and offers Undo in the card", async () => {
+    const r = rig({ checks: checks(), outcome: (req) => (req.args.includes("--preview") ? { json: PLURALS }
+      : { json: { schema: "plural-forms-apply.v1", texts: 3, files: [{}, {}], failed: [], refused: null, backup: "D:/b/plural-forms-r1",
+        backup_run: "plural-forms-r1" } }) });
     await controller.handle("fixPlurals", {}, r.ctx);
-    assert.equal(r.runs.length, 0);
-    assert.equal(r.confirms.length, 1);
+    // No question: the click is the consent.
+    assert.equal(r.confirms.length, 0);
+    // The first run reads only; the first write is the plural apply after it. Later writes belong to the same click
+    // (the known-problems tidy of the fixed texts), never to anything before it.
+    assert.deepEqual(r.runs.map((run) => [run.args.includes("--preview") ? "preview" : run.args[0], !!run.writesProject]).slice(0, 2),
+      [["preview", false], ["plural_forms", true]]);
+    assert.ok(r.runs[1].args.includes("--apply"));
+    // The result line and its Undo stay in the plural card.
+    const undos = r.state().undos;
+    assert.equal(undos.length, 1);
+    assert.match(undos[0].text, /Plural texts fixed: 3/);
     assert.equal(controller.anchor!("fixPlurals", {}, r.ctx), "plurals");
   });
 
@@ -73,7 +87,11 @@ describe("Problems: doubled plural forms", () => {
 
   it("reads the apply document and nothing else", () => {
     assert.equal(pluralApplyResult({ schema: "repair-apply.v1" }), null);
+    // An older tool names no backup run: no Undo can be offered (backupRun null), the rest still reads.
     assert.deepEqual(pluralApplyResult({ schema: "plural-forms-apply.v1", texts: 3, files: [{}, {}], failed: [], refused: null, backup: "B" }),
-      { texts: 3, files: 2, failed: [], refused: null, backup: "B" });
+      { texts: 3, files: 2, failed: [], refused: null, backup: "B", backupRun: null });
+    // The backup run is what the result line's Undo restores (plan 9.8).
+    assert.equal(pluralApplyResult({ schema: "plural-forms-apply.v1", texts: 1, files: [{}], failed: [], refused: null, backup: "B",
+      backup_run: "plural-forms-r1" })!.backupRun, "plural-forms-r1");
   });
 });
