@@ -40,8 +40,23 @@ PROBE_SECONDS = 10
 # What the probe prints: the version, whether it is the free-threaded build, and the executable it really is.
 _PROBE = ("import json,sys,sysconfig;print(json.dumps({'version':list(sys.version_info[:3]),"
           "'free_threaded':bool(sysconfig.get_config_var('Py_GIL_DISABLED')),'executable':sys.executable}))")
-# Folder names that hold one Python each ("Python314", "3.12.1"); anything else in a root is skipped.
-_VERSION_FOLDER = re.compile(r"^(python|\d)", re.IGNORECASE)
+# Folder names that hold one Python each ("Python314", "Python314t", "3.12.1", "python3.13"); anything else in a
+# root is skipped. Fix (review): the old pattern took any name starting with "python" or a digit ("PythonTools",
+# "1stuff"), and every hit is started to ask its version; a version is now required in the name, so fewer folders
+# a person never meant as a Python are ever started.
+_VERSION_FOLDER = re.compile(r"^(python)?\d[\w.\-]*$", re.IGNORECASE)
+# The file names a Python interpreter has: python, python3, python3.14, python3.14t, pythonw (with .exe on
+# Windows). Fix (review): probe() starts the file it is given, and "python STEP PATH" takes any path, so a path to
+# cmd.exe or a project's own program was started (with -I -c) before any check. A file not named like a Python
+# is now refused without being started.
+_PYTHON_NAME = re.compile(r"^pythonw?(\d+(\.\d+)*)?t?(\.exe)?$", re.IGNORECASE)
+
+
+def looks_like_python(path: str) -> bool:
+    """True when *path* names an existing file called like a Python interpreter (nothing is started)."""
+    candidate = Path(path)
+    # The name first: it costs nothing and keeps a non-Python program from ever being started by probe().
+    return bool(_PYTHON_NAME.match(candidate.name)) and candidate.is_file()
 
 
 @dataclass(frozen=True)
@@ -70,11 +85,16 @@ _probed: dict[str, Install] = {}
 
 def probe(path: str, runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> Install:
     """Ask the Python at *path* its version; a missing file or a failed answer is said in ``problem``."""
+    # Absolute first, so the cache and the kept choice never depend on the folder this process was started in.
+    path = os.path.abspath(path)
     key = os.path.normcase(path)
     if key in _probed:
         return _probed[key]
     if not Path(path).is_file():
         found = Install(path, None, False, "not_found")
+    elif not looks_like_python(path):
+        # Not named like a Python: refused without being started (see _PYTHON_NAME).
+        found = Install(path, None, False, "not_python")
     else:
         try:
             # -I: no site packages, no user folder, no PYTHON* variables, so a broken setting cannot change the answer.
@@ -84,13 +104,31 @@ def probe(path: str, runner: Callable[..., subprocess.CompletedProcess] = subpro
             info = json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 and done.stdout else None
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
             info = None
-        if not isinstance(info, dict) or not isinstance(info.get("version"), list):
+        version = _version_of(info)
+        if version is None:
             # Not a Python, or one that cannot start (a Store alias without an install, a damaged folder).
             found = Install(path, None, False, "not_python")
         else:
-            found = Install(path, tuple(int(n) for n in info["version"]), bool(info.get("free_threaded")))
+            found = Install(path, version, bool(info.get("free_threaded")))
     _probed[key] = found
     return found
+
+
+def _version_of(info: object) -> tuple[int, ...] | None:
+    """The version a probe answered, as whole numbers; None when the answer is not a Python's.
+
+    Fix (review): the answer was turned into numbers outside any check, so a
+    program printing ``{"version": ["x"]}`` (or a bool) crashed ``list`` with a
+    ValueError instead of reading as "not a Python".
+    """
+    # A Python prints a dict whose version is a list of 3 whole numbers; anything else is refused.
+    if not isinstance(info, dict) or not isinstance(info.get("version"), list):
+        return None
+    parts = info["version"]
+    # bool is an int subclass in Python, so it is refused by name; at least major and minor are needed to compare.
+    if len(parts) < 2 or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in parts):
+        return None
+    return tuple(parts)
 
 
 def forget_probes() -> None:
@@ -125,12 +163,16 @@ def _candidates(which: Callable[[str], str | None], roots: Iterable[Path]) -> li
             found.append(hit)
     for root in roots:
         found.append(str(root / exe))
+        # A drive root (C:\) holds every program folder of the PC: only "Python..." folders count there, never a
+        # bare number, so a folder such as C:\1Password is not started to ask its version.
+        is_drive_root = Path(root).parent == Path(root)
         try:
             children = sorted(os.listdir(root))
         except OSError:
             # A missing or unreadable root is simply not a place with installs.
             continue
-        found.extend(str(root / child / exe) for child in children if _VERSION_FOLDER.match(child))
+        found.extend(str(root / child / exe) for child in children if _VERSION_FOLDER.match(child)
+                     and not (is_drive_root and not child.lower().startswith("python")))
     seen: set[str] = set()
     out: list[str] = []
     for path in found:

@@ -59,6 +59,8 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     # Idle runs (UI plan 9.2): one waiting job per opted-in project, decided by the helper (idle_jobs.py).
     # No fields: the helper reads the registry itself. Its own kind, so an older helper refuses it as unknown.
     "jobs.queue_idle": (),
+    # The idle switch turned off: cancel the jobs it queued (idle_jobs.py). No fields.
+    "jobs.cancel_idle": (),
     "jobs.run_now": ("job_id",),
     "jobs.pause": ("job_id",),
     "jobs.resume": ("job_id",),

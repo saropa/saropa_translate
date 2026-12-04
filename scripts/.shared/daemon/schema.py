@@ -17,6 +17,9 @@ Shape::
      "limits": {"max_strings": null, "max_gpu_hours": null, "max_attempts": 3},
      "expires_at": null}
 
+A job the "Translate when the PC is idle" switch queued also carries
+``"origin": "idle_switch"`` (``idle_jobs.py`` says when such a job is dropped).
+
 Owner record (ruling D1; how the daemon proves a job is owner-queued is
 open, so this is the WS11 proposal in the plan's "Open items found"): a job
 runs only when its owner record says a person created it interactively,
@@ -67,6 +70,10 @@ WINDOW_NOW = "now"
 WINDOW_IDLE = "idle"
 WINDOW_OVERNIGHT = "overnight"
 WINDOWS = (WINDOW_NOW, WINDOW_IDLE, WINDOW_OVERNIGHT)
+# ``origin`` of a job the "Translate when the PC is idle" switch queued (idle_jobs.py). Such a job lives only
+# while that switch's go-ahead holds, so it must be told apart from an idle-window run the person queued.
+ORIGIN_IDLE_SWITCH = "idle_switch"
+ORIGINS = (ORIGIN_IDLE_SWITCH,)
 # Levels a job may queue (contract C12 and task 10): only strings that need a
 # translation. ``blocked`` never enters a job; approved values are not redone.
 QUEUEABLE_LEVELS = ("missing", "failed", "outdated")
@@ -124,8 +131,12 @@ def owner_record(surface: str, now: datetime, *, agent_env: Iterable[str] = (),
 def new_job(owner: Mapping, project: str, locales: Iterable[str], now: datetime, *,
             levels: Iterable[str] = ("missing",), keys: Iterable[str] = (), priority: int = 0,
             window: str = WINDOW_IDLE, limits: Mapping | None = None,
-            expires_at: datetime | None = None, agent_level: str | None = None) -> dict:
-    """Build and check a job record; raises ``JobRefused`` with every problem."""
+            expires_at: datetime | None = None, agent_level: str | None = None,
+            origin: str | None = None) -> dict:
+    """Build and check a job record; raises ``JobRefused`` with every problem.
+
+    *origin* is set only for jobs a standing switch queued (``ORIGINS``).
+    """
     merged = {"max_strings": None, "max_gpu_hours": None, "max_attempts": DEFAULT_MAX_ATTEMPTS}
     merged.update(dict(limits or {}))
     job = {"schema": SCHEMA, "job_id": new_job_id(), "created_at": clock.stamp(now),
@@ -134,6 +145,9 @@ def new_job(owner: Mapping, project: str, locales: Iterable[str], now: datetime,
                      "keys": list(keys)},
            "priority": priority, "window": window, "limits": merged,
            "expires_at": clock.stamp(expires_at) if expires_at else None}
+    # Written only when set, so records of every other job keep their old shape.
+    if origin is not None:
+        job["origin"] = origin
     problems = check_job(job, agent_level=agent_level)
     if problems:
         raise JobRefused(problems)
@@ -291,6 +305,9 @@ def check_job(job: object, *, agent_level: str | None = None) -> list[str]:
         problems.append("priority: must be a whole number of 0 or more (lower runs first)")
     if job.get("window") not in WINDOWS:
         problems.append(f"window: must be one of {', '.join(WINDOWS)}")
+    # An unknown origin could dodge, or wrongly get, the rules of a switch-queued job.
+    if "origin" in job and job["origin"] not in ORIGINS:
+        problems.append(f"origin: must be absent or one of {', '.join(ORIGINS)}")
     problems.extend(_limit_problems(job.get("limits")))
     expires = job.get("expires_at")
     if expires is not None and not clock.is_stamp(expires):

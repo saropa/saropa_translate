@@ -13,6 +13,7 @@ so the dashboard does nothing the CLI could not:
 | ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview and removal through C6 (WS23) |
 | ``jobs.*`` | the daemon queue (``queue.py``) |
 | ``jobs.queue_idle`` | ``idle_jobs.plan``: one idle job per opted-in project with missing texts (UI plan 9.2) |
+| ``jobs.cancel_idle`` | cancel the unfinished jobs the idle switch queued (switch turned off) |
 | ``proposals.*`` | agent proposals (WS25 ``hub.mcp.requests``): list, approve (a job proposal becomes an owner job with this click's record; other acts run through ``hub.mcp.tools``), reject |
 
 A request from the page is a click by the person at this PC (the token
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -58,6 +60,8 @@ class HubBackend:
         self.agent_env = agent_env
         # The service's conditional cancel; it alone holds the readings the condition needs.
         self.cancel_stuck = cancel_stuck
+        # Two windows may ask for idle jobs at once (the server is threaded); one ask at a time.
+        self._idle_lock = threading.Lock()
 
     # ---- pages ---------------------------------------------------------
 
@@ -319,7 +323,12 @@ class HubBackend:
                 return self._jobs(kind, action)
             if kind == "settings.change":
                 from hub import settings  # noqa: PLC0415
-                res = settings.apply_change(action["request"], self.root, actor="dashboard")
+                from hub.settings import lock  # noqa: PLC0415
+                try:
+                    res = settings.apply_change(action["request"], self.root, actor="dashboard")
+                except lock.HubBusy as exc:
+                    # Another change is being saved: the page shows the sentence, which says to try again.
+                    raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
                 return {"status": res.status, "problems": list(res.problems)}
             if kind == "keys.set":
                 self._store().set(action["engine"], action["value"])
@@ -377,7 +386,13 @@ class HubBackend:
             job = api.job_from_queue_action(action, self._owner(), self.clock.now())
             return {"job_id": self.queue.add(job).job_id}
         if kind == "jobs.queue_idle":
-            return self._queue_idle()
+            with self._idle_lock:
+                return self._queue_idle()
+        if kind == "jobs.cancel_idle":
+            # Under the same lock, so an ask in flight cannot add a job right after the switch went off.
+            with self._idle_lock:
+                ids = [e.job_id for e in idle_jobs.switch_jobs(list(self.queue.entries.values()))]
+                return {"canceled": idle_jobs.cancel(self.queue, ids)}
         controls = {"jobs.run_now": self.queue.run_now, "jobs.pause": self.queue.pause,
                     "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel}
         if kind == "jobs.cancel_stuck":
@@ -401,9 +416,11 @@ class HubBackend:
         click's owner record like ``jobs.queue``, so a helper started from an agent session refuses it
         (``schema.check_owner``). The answer lists every project's outcome so the screen can name the fix.
         """
+        projects = self._projects()
+        # Jobs of projects the owner has since left out go first, so they do not count as already queued.
+        idle_jobs.cancel(self.queue, idle_jobs.uncovered(list(self.queue.entries.values()), projects))
         # A copy of the entries: the poll thread may move a job while this request reads them.
         entries = list(self.queue.entries.values())
-        projects = self._projects()
         # Waiting idle jobs follow the owner's current project order (it may have changed since they were queued).
         for job_id, priority in idle_jobs.reprioritize(entries, projects):
             try:

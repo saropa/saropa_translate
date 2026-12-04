@@ -19,8 +19,15 @@ against ``requires_python``. Any step may run in a ``cwd`` inside the project.
 
 The child gets no console input (stdin is closed): a step that would ask a
 question cannot wait forever for an answer nobody sees. It does not inherit
-the owner go-ahead or the click signal, so a step can never start a
-translation or a confirmed action on the strength of this run.
+the owner go-ahead, the click signal or the machine-translation switch, so a
+step can never start a translation or a confirmed action on the strength of
+this run.
+
+Limits (review): a step is stopped, with every process it started, after
+``STEP_TIMEOUT_SECONDS``; an output line is read in pieces of at most
+``MAX_LINE_BYTES``; a log keeps at most ``MAX_LOG_BYTES``. The folder lock
+names its holder (PID and start time), so a lock left by a crash is taken
+over as soon as its holder is gone.
 """
 from __future__ import annotations
 
@@ -28,11 +35,14 @@ import collections
 import contextlib
 import datetime as _dt
 import hashlib
+import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -44,12 +54,30 @@ from . import steps as _steps
 
 # Lines of output a result document carries; the whole output is in the log.
 TAIL_LINES = 200
-# A lock older than this was left by a run that ended without removing it (a crash, a killed window).
+# The longest output line kept as one line: a step that writes without line breaks (a progress bar redrawn with
+# carriage returns) is cut into pieces of this size instead of being held in memory whole.
+MAX_LINE_BYTES = 64 * 1024
+# The most output one log keeps; past it the output is still read (so the step never blocks on a full pipe) and
+# still streamed, but not written, and the log says so. Keeps a runaway step from filling the disk.
+MAX_LOG_BYTES = 50 * 1024 * 1024
+# A step still running after this long is stopped with every process it started: no setting can raise it, so a
+# hung step (a prompt nobody sees, a stuck network call) never holds the folder's lock for good.
+STEP_TIMEOUT_SECONDS = 3 * 60 * 60
+# A lock whose holder cannot be identified (an empty or unreadable file, or a holder whose start time could not
+# be read) is taken over after this long; a lock whose holder process is gone is taken over at once.
 STALE_LOCK_SECONDS = 6 * 60 * 60
 # The project's own folder for logs (plan 9.6: "the log goes in the project's reports folder").
 PROJECT_LOG_FOLDER = ("reports", "after_run")
-# Variables a step must never inherit: the owner go-ahead and the confirm click of this run.
-_NOT_INHERITED = ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_CLICK")
+# Variables a step must never inherit: the owner go-ahead and the confirm click of this run, the test-isolation
+# target and the machine-translation switch (the same list the extension drops, extension/src/pageGate.ts DROPPED).
+# Fix (review): only the first two were dropped, so a step that calls the i18n tools inherited the switch that
+# turns machine translation on.
+_NOT_INHERITED = frozenset({"SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_CLICK", "SAROPA_TRANSLATE_TARGET",
+                            "SAROPA_I18N_MACHINE_TRANSLATE"})
+# Appended to a PowerShell command line (on its own lines, so a trailing comment in the command cannot swallow it).
+# Fix (review): "powershell -Command" ends with 1 whenever the last command failed, so a step's exit_codes words
+# (2 "lock held", ...) never matched a command line on Windows. This exits with the failed program's own code.
+_PS_EXIT = "\n\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }"
 # Status words of a result document (stable ids; the screens word them).
 DONE, FAILED, NOT_STARTED = "done", "failed", "not_started"
 
@@ -71,14 +99,17 @@ def shell_argv(command: str | tuple[str, ...], *, os_name: str | None = None,
     if (os_name or os.name) == "nt":
         # pwsh first (PowerShell 7), then the Windows PowerShell every Windows has.
         exe = which("pwsh") or which("powershell") or "powershell"
-        # No profile: a person's profile script must not change what the step does.
-        return [exe, "-NoProfile", "-NonInteractive", "-Command", command]
+        # No profile: a person's profile script must not change what the step does. The command text is passed
+        # as one argument; Popen quotes it, and PowerShell reads it back unchanged (pinned by a test), so what runs
+        # is what the owner enabled. The tool's exit line follows it (_PS_EXIT).
+        return [exe, "-NoProfile", "-NonInteractive", "-Command", command + _PS_EXIT]
     return ["/bin/sh", "-c", command]
 
 
 def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     """The step's environment: this one, without the go-ahead and click signal, with UTF-8 output asked for."""
-    env = {k: v for k, v in (os.environ if environ is None else environ).items() if k not in _NOT_INHERITED}
+    # Compared in upper case: Windows variable names ignore case, so "saropa_translate_owner_go" is the go-ahead too.
+    env = {k: v for k, v in (os.environ if environ is None else environ).items() if k.upper() not in _NOT_INHERITED}
     # A Python step writes UTF-8, so its output reads back the same on every code page; the step's own
     # choice wins when it already set one.
     env.setdefault("PYTHONIOENCODING", "utf-8")
@@ -153,6 +184,9 @@ def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
     # Imported on use, like in _holder_alive: the start stamp defeats a reused process id.
     from hub.engines import blobs  # noqa: PLC0415
 
+    # Process id and start stamp (0 when it cannot be read): the next run asks whether this one still runs,
+    # and the release below compares against it so only this run's own lock is ever removed.
+    mine = f"{os.getpid()} {blobs._process_stamp(os.getpid()) or 0}"
     # Two tries: the second follows the removal of a stale lock.
     for attempt in range(2):
         try:
@@ -169,13 +203,16 @@ def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
                 continue
             raise Busy(str(path)) from None
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            # Process id and start stamp (0 when it cannot be read): the next run asks whether this one still runs.
-            out.write(f"{os.getpid()} {blobs._process_stamp(os.getpid()) or 0}\n")
+            out.write(mine + "\n")
         break
     try:
         yield
     finally:
-        path.unlink(missing_ok=True)
+        # Only our own lock is removed: if it was judged stale and taken over (a run past the time limit), the
+        # new holder keeps its lock.
+        with contextlib.suppress(OSError):
+            if path.read_text(encoding="utf-8", errors="replace").strip() == mine:
+                path.unlink()
 
 
 def _now() -> _dt.datetime:
@@ -203,6 +240,27 @@ def python_problem_words(info: dict) -> str:
     return t(key, path=info["path"], version=info["version"], requires=info.get("requires", ""))
 
 
+def _inside(folder: Path, path: Path) -> bool:
+    """True when *path*, with every link followed, is *folder* or inside it.
+
+    Fix (review): ``cwd`` and ``script`` were joined to the project folder
+    as written, so a junction or symbolic link in the project (``tools`` ->
+    ``C:\\``) ran the step in, or started a script from, a folder outside the
+    project. A ``:`` in a part (an alternate data stream on Windows) is
+    refused too: it names a hidden stream, not a file a person can read.
+    """
+    try:
+        real, base = path.resolve(strict=True), folder.resolve(strict=True)
+    except OSError:
+        # Cannot be followed (a broken link, no access): not known to be inside, so refused.
+        return False
+    relative = path.relative_to(folder) if path.is_relative_to(folder) else None
+    # Every part the settings named is checked for a stream name; the drive of the project itself is not a part.
+    if relative is None or any(":" in part for part in relative.parts):
+        return False
+    return real == base or real.is_relative_to(base)
+
+
 def plan(hub: Path, project: _steps.Project, step: AfterRunStep) -> tuple[list[str] | None, Path, str | None]:
     """``(argv, working folder, None)``, or ``(None, folder, words)`` when the step cannot start, said with the fix.
 
@@ -213,11 +271,18 @@ def plan(hub: Path, project: _steps.Project, step: AfterRunStep) -> tuple[list[s
     cwd = project.folder.joinpath(*step.cwd.split("/")) if step.cwd else project.folder
     if not cwd.is_dir():
         return None, project.folder, t("after_run.result.no_folder", folder=step.cwd)
+    # The settings check refused "..", drives and absolute paths; a link inside the project (a junction or a
+    # symbolic link) can still lead out of it, so the real folder is checked here, where it is used.
+    if not _inside(project.folder, cwd):
+        return None, project.folder, t("after_run.result.outside", path=step.cwd)
     if step.script is None:
         return shell_argv(step.command), cwd, None
     script = project.folder.joinpath(*step.script.split("/"))
     if not script.is_file():
         return None, cwd, t("after_run.result.no_script", script=step.script)
+    # Same check for the script file: it must really be in the project the owner enabled the step for.
+    if not _inside(project.folder, script):
+        return None, cwd, t("after_run.result.outside", path=step.script)
     # Imported on use: python.py imports this package's steps and presets, never the runner.
     from . import python as _python  # noqa: PLC0415
 
@@ -228,12 +293,40 @@ def plan(hub: Path, project: _steps.Project, step: AfterRunStep) -> tuple[list[s
     return [info["path"], "-u", str(script), *step.args], cwd, None
 
 
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Stop *proc* and every process it started (a command line's PowerShell and the program it runs).
+
+    Windows: ``taskkill /T /F`` walks the children of the PID. POSIX: the step
+    leads its own process group (``start_new_session``), which is killed whole.
+    The process itself is always killed last, as a fallback, so a step stops
+    even when the tree could not be walked.
+    """
+    # Already ended: nothing to stop, and its PID may now belong to another process.
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            # The full path: the project folder must never supply a taskkill of its own.
+            exe = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([str(exe), "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        # The tree could not be walked (taskkill missing, the group already gone): the process itself still goes.
+        pass
+    with contextlib.suppress(OSError):
+        proc.kill()
+
+
 def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Callable[[str], None],
-             environ: Mapping[str, str] | None = None) -> dict:
+             environ: Mapping[str, str] | None = None, timeout: float = STEP_TIMEOUT_SECONDS) -> dict:
     """Run *step* once and return its result document; every output line also goes to *sink*.
 
     The result is kept as the step's last result on this PC. The caller holds
-    ``folder_lock``.
+    ``folder_lock``. A step still running after *timeout* seconds is stopped
+    with every process it started.
     """
     started = _now()
     folder = log_folder(hub, project)
@@ -255,9 +348,11 @@ def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Calla
                 raise _Blocked(blocked)
             # CREATE_NO_WINDOW: when the extension starts this, no console window flashes up on Windows.
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            # start_new_session (POSIX): the step leads its own process group, so stopping it reaches every
+            # process it started (kill_tree); on Windows the tree is found by taskkill instead.
             proc = subprocess.Popen(argv, cwd=str(cwd), stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=child_env(environ),
-                                    creationflags=flags)
+                                    creationflags=flags, start_new_session=os.name != "nt")
         except _Blocked as exc:
             status, words = NOT_STARTED, str(exc)
             out.write(f"# {words}\n")
@@ -266,22 +361,56 @@ def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Calla
             status, words = NOT_STARTED, t("after_run.result.not_started", detail=exc.strerror or type(exc).__name__)
             out.write(f"# {words}\n")
         else:
+            # The time limit: a timer stops the step and everything it started; the read below then ends.
+            timed_out = threading.Event()
+
+            def _stop() -> None:
+                """Called by the timer when the step is past STEP_TIMEOUT_SECONDS."""
+                timed_out.set()
+                kill_tree(proc)
+
+            timer = threading.Timer(timeout, _stop)
+            timer.daemon = True
+            timer.start()
             try:
                 assert proc.stdout is not None  # stdout=PIPE above
-                for raw in proc.stdout:
+                written = 0
+                capped = False
+                # readline with a limit: a step that never writes a line break is read in pieces, not whole.
+                for raw in iter(lambda: proc.stdout.readline(MAX_LINE_BYTES), b""):
                     # Bytes, decoded here: a step's code page is unknown, and a bad byte must not stop the read.
                     line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                    out.write(line + "\n")
-                    out.flush()
                     tail.append(line)
                     sink(line)
+                    # Past the log's size limit the output is still read and streamed, only no longer kept.
+                    # Once capped, nothing more is kept: a short line after a long one would leave a gap unsaid.
+                    if not capped and written + len(raw) <= MAX_LOG_BYTES:
+                        out.write(line + "\n")
+                        out.flush()
+                        written += len(raw)
+                    elif not capped:
+                        capped = True
+                        out.write(f"# {t('after_run.result.log_capped', mb=MAX_LOG_BYTES // (1024 * 1024))}\n")
                 code = proc.wait()
-                status, words = (DONE if code == 0 else FAILED), result_words(step, code)
+                if timed_out.is_set():
+                    # Stopped by the time limit: a failure in plain words, whatever code the kill left.
+                    status, words = FAILED, t("after_run.result.timed_out", hours=round(timeout / 3600, 1))
+                else:
+                    status, words = (DONE if code == 0 else FAILED), result_words(step, code)
             except KeyboardInterrupt:
-                # Ctrl+C at the console: the step is stopped too, and the result says so.
-                proc.kill()
+                # Ctrl+C at the console: the step is stopped too, with every process it started, and the result
+                # says so. Fix (review): only the first process was killed, so a command line's PowerShell died
+                # and the program it started kept running (an upload, unseen, with nothing waiting for it).
+                kill_tree(proc)
                 code = proc.wait()
                 status, words = FAILED, t("after_run.result.interrupted")
+            except BaseException:
+                # Anything else that ends the read (the console sink's stdout closed, a full disk for the log):
+                # the step must not keep running unseen after this process gives up on it.
+                kill_tree(proc)
+                raise
+            finally:
+                timer.cancel()
             out.write(f"# {words}\n")
     finished = _now()
     result = {"name": step.name, "status": status, "exit_code": code, "result": words,
