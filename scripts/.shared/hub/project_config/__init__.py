@@ -9,6 +9,7 @@ error per run. See ``schema`` for the fields.
 from __future__ import annotations
 
 from .schema import (
+    AfterRunStep,
     CONFIG_DIR,
     CONFIG_NAMES,
     RESERVED_KEYS,
@@ -26,7 +27,8 @@ from .schema import (
 )
 
 # VarietySettings (WS27) is exported beside EnglishVariants: callers read one language's block.
+# AfterRunStep (UI plan 9.6) is exported for the after-run runner (hub.after_run).
 __all__ = [
-    "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "EnglishVariants", "IdenticalAllowed", "ParityException",
+    "AfterRunStep", "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "EnglishVariants", "IdenticalAllowed", "ParityException",
     "ProjectConfig", "Resource", "VarietySettings", "config_path", "load", "parse",
 ]

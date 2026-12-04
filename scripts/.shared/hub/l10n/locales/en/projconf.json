@@ -6,7 +6,7 @@
   "projconf.change.help": "change the copy held by the tool; the project is not written",
   "projconf.save.help": "write the settings into the project, after a preview",
   "projconf.opt.op": "what to change",
-  "projconf.opt.value": "the language, word, text or file; TAG=NAME for set-language-name, TAG=formal|informal for set-register, enable, disable or add-keep:PATTERN for english-variants, a JSON object for the add-parity-exception, add-identical-allowed and add-glossary ops; LANG=TAG for set-variety-base and set-variety-written-in, LANG=on|off for set-variety-adapt and set-variety-enabled, RESOURCE=full|base for set-variety-fallback, LANG=TEXT for add-keep-base, remove-keep-base, add-variety-phrase and remove-variety-phrase (LANG=LIST or LANG=- for the -many forms)",
+  "projconf.opt.value": "the language, word, text or file; TAG=NAME for set-language-name, TAG=formal|informal for set-register, enable, disable or add-keep:PATTERN for english-variants, a JSON object for the add-parity-exception, add-identical-allowed and add-glossary ops; LANG=TAG for set-variety-base and set-variety-written-in, LANG=on|off for set-variety-adapt and set-variety-enabled, RESOURCE=full|base for set-variety-fallback, LANG=TEXT for add-keep-base, remove-keep-base, add-variety-phrase and remove-variety-phrase (LANG=LIST or LANG=- for the -many forms); a JSON step for add-after-step and the step's name for remove-after-step",
   "projconf.opt.preview": "show what would change; write nothing",
   "projconf.opt.apply": "write into the project",
   "projconf.refused.not_approved": "Writing into this project is not approved yet.",

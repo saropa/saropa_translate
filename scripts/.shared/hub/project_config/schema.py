@@ -27,7 +27,11 @@ Fields (``schema`` and ``resources`` are required)::
      "varieties": {"pt": {"base": "pt-BR",            # optional (WS27), per language
                           "adapt": false, "enabled": true,
                           "keep_base_keys": ["brand_*"], "protected_phrases": [],
-                          "written_in": "pt-BR"}}}
+                          "written_in": "pt-BR"}},
+     "after_run": [{"name": "Upload translations",         # optional (UI plan 9.6)
+                    "command": ["python", "scripts/upload.py"],  # or one command line (text)
+                    "irreversible": true,                  # uploads or cannot be undone
+                    "note": "...", "exit_codes": {"2": "Lock held"}}]}
     A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
 
 Why the rules:
@@ -67,6 +71,15 @@ Why the rules:
 * A resource's ``variety_fallback`` says how its region files are filled:
   ``full`` (every text) or ``base`` (only texts that differ; the app falls
   back to the base language). Absent means the adapter's default, ``full``.
+* ``after_run`` (UI plan 9.6) lists the project's own steps after a
+  translation run: a unique ``name``, a ``command`` (a list of arguments
+  run without a shell, or one command line run by the platform shell), in
+  the project folder. ``irreversible`` marks a step that uploads or cannot
+  be undone (a manual run then confirms inline); ``note`` is what the step
+  card says about it; ``exit_codes`` words the step's own exit codes. The
+  file only lists steps: a step never runs until the owner enables it on
+  this PC (``hub.after_run.steps``), because a settings file is not proof
+  of the owner's consent.
 * Resource keys besides ``name``, ``adapter``, ``locales``, ``profile`` and
   ``variety_fallback`` go to the adapter as they are; the adapter (contract
   C4) validates them.
@@ -91,11 +104,16 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only", "varieties")
+              "english_only", "varieties", "after_run")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
 VARIETY_KEYS = ("base", "adapt", "enabled", "keep_base_keys", "protected_phrases", "written_in")
+# Keys of one ``after_run`` step (UI plan 9.6); others are refused as typos.
+AFTER_RUN_KEYS = ("name", "command", "irreversible", "note", "exit_codes")
+# Longest step name and note: a name is a card title, a note a few sentences on the card.
+_MAX_STEP_NAME = 80
+_MAX_STEP_NOTE = 2000
 # Keys the hub plan names for later phases (sections 8.3 and 11): accepted
 # and kept in ``extra`` without checks, so a config written for a later
 # phase still loads now.
@@ -275,6 +293,23 @@ class VarietySettings:
 
 
 @dataclass(frozen=True)
+class AfterRunStep:
+    """One of the project's own steps after a translation run (UI plan 9.6).
+
+    ``command`` is a tuple of arguments (run without a shell) or one command
+    line (run by the platform shell). ``exit_codes`` maps an exit code to the
+    step's own words for it. Listing a step here never runs it: the owner
+    enables it on this PC first (``hub.after_run.steps``).
+    """
+
+    name: str
+    command: str | tuple[str, ...]
+    irreversible: bool = False
+    note: str = ""
+    exit_codes: Mapping[int, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     """A validated project config."""
 
@@ -295,6 +330,8 @@ class ProjectConfig:
     # WS27: the ``varieties`` blocks the project wrote, by lower-case language code. Languages
     # without a block use the defaults (hub.variants.varieties).
     varieties: Mapping[str, VarietySettings] = field(default_factory=dict)
+    # UI plan 9.6: the project's own steps after a translation run, in run order.
+    after_run: tuple[AfterRunStep, ...] = ()
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -395,6 +432,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
             problems.append("varieties.en: english_variants is also set; keep one of them")
         # Read as the WS24 setting, so every English-variant reader keeps working unchanged.
         variants = EnglishVariants(english.keep_base_keys, english.protected_phrases, english.enabled)
+    after_run = _after_run(data.get("after_run", []), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -402,7 +440,8 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          parity_exceptions=tuple(parity), identical_allowed=tuple(identical),
                          dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants,
                          register_rules=tuple(rules), language_names=names,
-                         english_only=tuple(english_only), varieties=variety_blocks)
+                         english_only=tuple(english_only), varieties=variety_blocks,
+                         after_run=tuple(after_run))
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -756,3 +795,82 @@ def _check_listed_beside_file_base(fixed: dict, resources: list[Resource], probl
             if clash:
                 problems.append(f"resources.{res.name}.locales: {clash} is listed beside {code}, whose file is "
                                 f"already named for {variety}; remove {clash}")
+
+
+def _one_line(value: object) -> bool:
+    """True for non-empty text on one line (a step name, a command line, an exit-code meaning)."""
+    return isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
+
+
+def _after_run(raw: object, problems: list[str]) -> list[AfterRunStep]:
+    """The optional ``after_run`` list (UI plan 9.6); problems are appended, never raised.
+
+    Strict on purpose: these entries become commands that run on the PC, so a
+    typo must be refused rather than read as something else.
+    """
+    where = "after_run"
+    if not isinstance(raw, list):
+        problems.append(f"{where}: must be a list of steps")
+        return []
+    out: list[AfterRunStep] = []
+    seen: set[str] = set()
+    for i, item in enumerate(raw):
+        here = f"{where}[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{here}: must be an object")
+            continue
+        for key in item:
+            # A typo (irreversable) would silently drop the inline confirm of an upload.
+            if key not in AFTER_RUN_KEYS:
+                problems.append(f"{here}.{key}: unknown key; one of {', '.join(AFTER_RUN_KEYS)}")
+        name = item.get("name")
+        if not _one_line(name) or len(name) > _MAX_STEP_NAME:
+            problems.append(f"{here}.name: must be text on one line, at most {_MAX_STEP_NAME} characters")
+            name = None
+        elif name.strip().casefold() in seen:
+            # The owner's enabling on this PC is kept by step name, so two steps must never share one.
+            problems.append(f"{here}.name: {name!r} is used twice")
+            name = None
+        else:
+            name = name.strip()
+            seen.add(name.casefold())
+        command = _step_command(item.get("command"), f"{here}.command", problems)
+        irreversible = _flag(item, "irreversible", False, here, problems)
+        note = item.get("note", "")
+        # A note is shown as is on the step card; a very long one is a mistake, not a description.
+        if not isinstance(note, str) or len(note) > _MAX_STEP_NOTE:
+            problems.append(f"{here}.note: must be text, at most {_MAX_STEP_NOTE} characters")
+            note = ""
+        codes = _exit_codes(item.get("exit_codes", {}), f"{here}.exit_codes", problems)
+        # Only a complete step is kept, so a half-valid one can never be enabled or run.
+        if name is not None and command is not None:
+            out.append(AfterRunStep(name, command, irreversible, note.strip(), codes))
+    return out
+
+
+def _step_command(raw: object, where: str, problems: list[str]) -> str | tuple[str, ...] | None:
+    """A step's command: one command line, or a non-empty list of arguments."""
+    # One line only: a line break would hide a second command after the one a screen shows.
+    if _one_line(raw):
+        return raw.strip()
+    if isinstance(raw, list) and raw and all(_one_line(arg) for arg in raw):
+        return tuple(raw)
+    problems.append(f"{where}: must be one command line, or a list of arguments (text, one line each)")
+    return None
+
+
+def _exit_codes(raw: object, where: str, problems: list[str]) -> dict[int, str]:
+    """``{"2": "Another upload holds the lock"}``: a step's own words for its exit codes."""
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object of exit code to its meaning")
+        return {}
+    out: dict[int, str] = {}
+    for code, meaning in raw.items():
+        # JSON keys are text, so the code is written as digits (a minus for the rare negative code).
+        if not isinstance(code, str) or not re.fullmatch(r"-?\d{1,10}", code.strip()):
+            problems.append(f"{where}: {code!r} is not an exit code such as '2'")
+        elif not _one_line(meaning):
+            problems.append(f"{where}.{code}: must be text on one line")
+        else:
+            out[int(code)] = meaning.strip()
+    return out

@@ -1,0 +1,366 @@
+"""``after_run``: the project's own steps after a translation run (UI plan 9.6, work item 18).
+
+Why: these steps run commands from a project's settings file, which anyone
+who can write the project can change. The rules pinned here are the safety
+of the feature: a listed step never runs until the owner enables it on this
+PC; a changed command needs enabling again; enabling and running need the
+owner's click (or a typed yes), never an agent session; a step that uploads
+confirms inline; a failed automatic step stops the ones after it.
+
+Every command run here is a harmless fixture (this Python printing a line,
+or exiting with a code) in a temporary folder; no real project command runs.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from hub import cli, project_config  # noqa: E402
+from hub.after_run import presets, runner, steps  # noqa: E402
+from hub.cli import _common  # noqa: E402
+from hub.engines.gate import agent_variables  # noqa: E402
+
+SETTINGS = ".saropa-translate/config.yaml"
+# A harmless step: this Python prints one line.
+HELLO = [sys.executable, "-c", "print('hello from the step')"]
+
+
+def _config(after_run: list) -> dict:
+    """A valid project settings object with *after_run* steps."""
+    return {"schema": project_config.SCHEMA, "name": "fixture", "locales": ["de"],
+            "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                           "pattern": "lib/l10n/app_{file_tag}.arb"}],
+            "after_run": after_run}
+
+
+def _exit_with(code: int) -> list[str]:
+    """A harmless step that prints a line and exits with *code*."""
+    return [sys.executable, "-c", f"import sys; print('exiting {code}'); sys.exit({code})"]
+
+
+class SchemaTests(unittest.TestCase):
+    """The ``after_run`` field is strict: its entries become commands."""
+
+    def test_valid_steps_parse(self):
+        """A list command, a command line, the irreversible mark, a note and exit-code words are kept."""
+        cfg = project_config.parse(_config([
+            {"name": "One", "command": HELLO},
+            {"name": "Two", "command": "Write-Output hi", "irreversible": True, "note": "Uploads.",
+             "exit_codes": {"2": "lock held"}}]), "fixture")
+        self.assertEqual([s.name for s in cfg.after_run], ["One", "Two"])
+        self.assertEqual(cfg.after_run[0].command, tuple(HELLO))
+        self.assertTrue(cfg.after_run[1].irreversible)
+        self.assertEqual(cfg.after_run[1].exit_codes, {2: "lock held"})
+
+    def test_mistakes_are_refused(self):
+        """A typo'd key, a repeated name, a two-line command and a bad exit code are each refused."""
+        bad = [{"name": "A", "command": HELLO, "irreversable": True},
+               {"name": "a", "command": HELLO},
+               {"name": "B", "command": "first\nsecond"},
+               {"name": "C", "command": HELLO, "exit_codes": {"x": "no"}},
+               {"name": "D", "command": HELLO, "irreversible": "true"}]
+        with self.assertRaises(project_config.ConfigError) as caught:
+            project_config.parse(_config(bad), "fixture")
+        text = " | ".join(caught.exception.problems)
+        for part in ("irreversable", "used twice", "after_run[2].command", "'x'", "after_run[4].irreversible"):
+            self.assertIn(part, text)
+
+    def test_no_steps_by_default(self):
+        """Settings without the field have no steps."""
+        data = _config([])
+        del data["after_run"]
+        self.assertEqual(project_config.parse(data, "fixture").after_run, ())
+
+
+class _Base(unittest.TestCase):
+    """A temporary project folder and tool data folder; real processes allowed for the fixture steps."""
+
+    def setUp(self):
+        # Registered first: the fixture steps are real (harmless) processes, which _hub_env blocks by default.
+        real = mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN)
+        real.start()
+        self.addCleanup(real.stop)
+        tmp = tempfile.TemporaryDirectory(prefix="saropa after run ", ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.hub = self.tmp / "data"
+        self.folder = self.tmp / "project"
+        self.folder.mkdir()
+        # The tests stand in for the owner: the agent-session variables of the shell running them are removed.
+        clean = {k: v for k, v in os.environ.items() if k not in agent_variables(os.environ)}
+        clean.pop(_common.CLICK_ENV, None)
+        env = mock.patch.dict(os.environ, clean, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        # No console: only the click counts as consent.
+        stdin = mock.patch.object(sys, "stdin", io.StringIO(""))
+        stdin.start()
+        self.addCleanup(stdin.stop)
+
+    def settings(self, after_run: list) -> None:
+        """Write the project's own settings file with these steps."""
+        path = self.folder / SETTINGS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(_config(after_run)), encoding="utf-8")
+
+    def cli(self, *argv: str, click: bool = False, env: dict | None = None) -> tuple[int, dict | str, str]:
+        """Run ``after_run <folder> argv``; the JSON document (or the text) and stderr."""
+        extra = dict(env or {})
+        # The click signal is set for this one call, as the extension does for the child it starts.
+        if click:
+            extra[_common.CLICK_ENV] = _common.CLICK_VALUE
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, extra), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--settings-dir", str(self.hub), "after_run", str(self.folder), *argv])
+        text = out.getvalue()
+        try:
+            return code, json.loads(text), err.getvalue()
+        except json.JSONDecodeError:
+            return code, text, err.getvalue()
+
+
+class EnableTests(_Base):
+    """Listing never enables; enabling is the owner's act; a change needs enabling again."""
+
+    def test_listed_step_is_not_enabled(self):
+        """A step in the settings is shown, off, with its command."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        code, doc, _ = self.cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["schema"], "after-run-steps.v1")
+        row = doc["steps"][0]
+        self.assertEqual((row["enabled"], row["changed"], row["auto"], row["last"]), (False, False, False, None))
+        self.assertIn("print", row["command"])
+
+    def test_enable_needs_the_click(self):
+        """Without the click and without a console, enabling is refused."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        code, doc, _ = self.cli("enable", "Hello")
+        self.assertEqual(code, 1)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.no_consent")
+        self.assertFalse(doc["steps"][0]["enabled"])
+
+    def test_agent_session_never_enables(self):
+        """An agent session is refused even with the click signal."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        code, doc, _ = self.cli("enable", "Hello", click=True, env={"CLAUDECODE": "1"})
+        self.assertEqual(code, 1)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.agent")
+
+    def test_changed_command_needs_enabling_again(self):
+        """Enabled, then the settings change the command: the step reads as changed and will not run."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.assertEqual(self.cli("enable", "Hello", click=True)[0], 0)
+        self.settings([{"name": "Hello", "command": _exit_with(0)}])
+        code, doc, _ = self.cli("list")
+        self.assertEqual((doc["steps"][0]["enabled"], doc["steps"][0]["changed"]), (False, True))
+        code, doc, _ = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual(code, 1)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.changed")
+        self.assertEqual(doc["runs"], [])
+
+    def test_removing_the_irreversible_mark_counts_as_a_change(self):
+        """Dropping the mark would drop the inline confirm, so it needs enabling again."""
+        self.settings([{"name": "Up", "command": HELLO, "irreversible": True}])
+        self.cli("enable", "Up", click=True)
+        self.settings([{"name": "Up", "command": HELLO}])
+        self.assertTrue(self.cli("list")[1]["steps"][0]["changed"])
+
+    def test_disable_needs_no_click(self):
+        """Turning a step off is always allowed."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        code, doc, _ = self.cli("disable", "Hello")
+        self.assertEqual((code, doc["applied"], doc["steps"][0]["enabled"]), (0, True, False))
+
+
+class RunTests(_Base):
+    """Run Now: output, log, result words, the inline confirm and the lock."""
+
+    def test_run_now_streams_logs_and_records(self):
+        """An enabled step runs in the project folder; output, log and last result are kept."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        code, doc, err = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual(code, 0)
+        run = doc["runs"][0]
+        self.assertEqual((run["status"], run["exit_code"], run["result"]), ("done", 0, "Done"))
+        self.assertIn("hello from the step", run["tail"])
+        # With --json the output goes to stderr, so stdout held only the document.
+        self.assertIn("hello from the step", err)
+        log = Path(run["log"])
+        self.assertTrue(log.is_file())
+        # The project is not approved, so the log stays in the tool's data folder.
+        self.assertTrue(log.is_relative_to(self.hub))
+        self.assertIn("hello from the step", log.read_text(encoding="utf-8"))
+        self.assertEqual(self.cli("list")[1]["steps"][0]["last"]["status"], "done")
+
+    def test_run_needs_enabling_and_the_click(self):
+        """Not enabled: refused; enabled without the click: refused; nothing ran either time."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        code, doc, _ = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.not_enabled")
+        self.cli("enable", "Hello", click=True)
+        code, doc, _ = self.cli("run", "Hello", "--json")
+        self.assertEqual((code, doc["refused"][0]["reason_key"], doc["runs"]),
+                         (1, "after_run.refused.no_consent", []))
+
+    def test_irreversible_step_confirms_inline(self):
+        """A step that uploads needs --confirm-irreversible on a manual run and to run automatically."""
+        self.settings([{"name": "Up", "command": HELLO, "irreversible": True, "note": "Uploads."}])
+        self.cli("enable", "Up", click=True)
+        code, doc, _ = self.cli("run", "Up", "--json", click=True)
+        self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "after_run.refused.needs_confirm"))
+        code, doc, _ = self.cli("auto", "Up", "on", click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.needs_confirm")
+        code, doc, _ = self.cli("run", "Up", "--confirm-irreversible", "--json", click=True)
+        self.assertEqual((code, doc["runs"][0]["status"]), (0, "done"))
+
+    def test_exit_code_words(self):
+        """A failed step says its own meaning of the code, or the code in plain words."""
+        self.settings([{"name": "Lock", "command": _exit_with(2), "exit_codes": {"2": "lock held"}},
+                       {"name": "Bad", "command": _exit_with(5)}])
+        self.cli("enable", "Lock", click=True)
+        self.cli("enable", "Bad", click=True)
+        code, doc, _ = self.cli("run", "Lock", "--json", click=True)
+        self.assertEqual((code, doc["runs"][0]["status"], doc["runs"][0]["result"]),
+                         (1, "failed", "Exit code 2: lock held"))
+        doc = self.cli("run", "Bad", "--json", click=True)[1]
+        self.assertEqual(doc["runs"][0]["result"], "Failed with exit code 5")
+
+    def test_missing_program_is_said_not_raised(self):
+        """A program that does not exist gives a not-started result."""
+        self.settings([{"name": "Gone", "command": [str(self.tmp / "no_such_program.exe")]}])
+        self.cli("enable", "Gone", click=True)
+        code, doc, _ = self.cli("run", "Gone", "--json", click=True)
+        self.assertEqual((code, doc["runs"][0]["status"]), (1, "not_started"))
+
+    def test_second_run_in_the_folder_is_refused(self):
+        """While the folder's lock is held, another run is refused as busy."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        project = steps.load_project(self.hub, self.folder)
+        with runner.folder_lock(self.hub, project):
+            code, doc, _ = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "after_run.refused.busy"))
+
+    def test_child_does_not_inherit_the_go_ahead(self):
+        """The owner go-ahead and the click signal never reach a step."""
+        env = runner.child_env({"SAROPA_TRANSLATE_OWNER_GO": "run-it", "SAROPA_TRANSLATE_CLICK": "confirmed",
+                                "PATH": "x"})
+        self.assertEqual(set(env), {"PATH", "PYTHONIOENCODING"})
+
+    def test_command_line_uses_the_platform_shell(self):
+        """A command line runs through PowerShell on Windows and sh elsewhere; a list runs as is."""
+        self.assertEqual(runner.shell_argv("a b", os_name="nt", which=lambda n: "pwsh.exe" if n == "pwsh" else None),
+                         ["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command", "a b"])
+        self.assertEqual(runner.shell_argv("a b", os_name="posix"), ["/bin/sh", "-c", "a b"])
+        self.assertEqual(runner.shell_argv(("x", "y")), ["x", "y"])
+
+
+class AutoTests(_Base):
+    """Run automatically: off by default, the owner's opt-in, in order, stopped by a failure."""
+
+    def test_nothing_runs_by_default(self):
+        """Enabled steps do not run automatically until turned on."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        code, doc, _ = self.cli("run-auto", "--json")
+        self.assertEqual((code, doc["runs"], doc["skipped"]), (0, [], []))
+
+    def test_failure_stops_the_rest(self):
+        """The chain runs in settings order; after a failure the later steps are listed as not run."""
+        self.settings([{"name": "First", "command": HELLO}, {"name": "Fails", "command": _exit_with(1)},
+                       {"name": "Last", "command": HELLO}])
+        for name in ("First", "Fails", "Last"):
+            self.cli("enable", name, click=True)
+            self.assertEqual(self.cli("auto", name, "on", click=True)[0], 0)
+        code, doc, _ = self.cli("run-auto", "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual([r["name"] for r in doc["runs"]], ["First", "Fails"])
+        self.assertEqual([(s["name"], s["reason_key"]) for s in doc["skipped"]],
+                         [("Last", "after_run.skipped.after_failure")])
+
+    def test_changed_auto_step_stops_the_chain(self):
+        """A step set to run automatically whose command changed does not run, and stops the ones after it."""
+        self.settings([{"name": "A", "command": HELLO}, {"name": "B", "command": HELLO}])
+        for name in ("A", "B"):
+            self.cli("enable", name, click=True)
+            self.cli("auto", name, "on", click=True)
+        self.settings([{"name": "A", "command": _exit_with(0)}, {"name": "B", "command": HELLO}])
+        code, doc, _ = self.cli("run-auto", "--json")
+        self.assertEqual((code, doc["runs"]), (1, []))
+        self.assertEqual([s["reason_key"] for s in doc["skipped"]],
+                         ["after_run.refused.changed", "after_run.skipped.after_failure"])
+
+    def test_agent_session_never_runs_the_chain(self):
+        """run-auto is refused in an agent session even though it needs no click."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        self.cli("auto", "Hello", "on", click=True)
+        code, doc, _ = self.cli("run-auto", "--json", env={"CLAUDECODE": "1"})
+        self.assertEqual((code, doc["refused"][0]["reason_key"], doc["runs"]), (1, "after_run.refused.agent", []))
+
+
+class ProjconfAndPresetTests(_Base):
+    """Steps are added to the tool's copy through projconf; presets are valid steps."""
+
+    def projconf(self, op: str, value: str) -> dict:
+        """``projconf <folder> change --op OP --value VALUE``."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["--settings-dir", str(self.hub), "projconf", str(self.folder), "change", "--op", op,
+                      "--value", value])
+        return json.loads(out.getvalue())
+
+    def test_add_replace_and_remove(self):
+        """add-after-step adds, the same name replaces in place, remove-after-step removes."""
+        self.settings([])
+        doc = self.projconf("add-after-step", json.dumps({"name": "Hello", "command": HELLO}))
+        self.assertTrue(doc["applied"])
+        self.projconf("add-after-step", json.dumps({"name": "Second", "command": HELLO}))
+        self.projconf("add-after-step", json.dumps({"name": "hello", "command": _exit_with(0)}))
+        held = json.loads(next((self.hub / "project_configs").glob("*.json")).read_text(encoding="utf-8"))
+        self.assertEqual([s["name"] for s in held["after_run"]], ["hello", "Second"])
+        self.projconf("remove-after-step", "SECOND")
+        held = json.loads(next((self.hub / "project_configs").glob("*.json")).read_text(encoding="utf-8"))
+        self.assertEqual([s["name"] for s in held["after_run"]], ["hello"])
+
+    def test_bad_step_is_refused(self):
+        """A step the schema would refuse is never stored."""
+        self.settings([])
+        doc = self.projconf("add-after-step", json.dumps({"name": "X", "command": HELLO, "uploads": True}))
+        self.assertFalse(doc["applied"])
+        self.assertEqual(doc["refused"][0]["reason_key"], "projconf.refused.invalid_value")
+
+    def test_contacts_preset(self):
+        """Suggested only for a Contacts-like folder; its steps pass the schema; the upload is irreversible."""
+        found = presets.presets(self.folder)
+        self.assertFalse(found[0]["suggested"])
+        marker = self.folder / "scripts" / "l10n" / "setup_arb_translate.py"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("", encoding="utf-8")
+        found = presets.presets(self.folder)
+        self.assertTrue(found[0]["suggested"])
+        cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
+        self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
+        self.assertIn("publish", cfg.after_run[1].command)
+
+
+if __name__ == "__main__":
+    unittest.main()

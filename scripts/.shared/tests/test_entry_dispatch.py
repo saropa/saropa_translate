@@ -114,6 +114,8 @@ class TranslateTableTests(unittest.TestCase):
                 "issues",
                 # The Problems list as one file for an AI (docs/contracts/problems-export.v1.md).
                 "problems_export",
+                # UI plan 9.6: the project's own steps after a translation run.
+                "after_run",
                 }
 
     def test_commands_present_once(self):

@@ -217,6 +217,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("projconf", "hub", "projconf",
             "Translation settings of a project: show, change, save",
             "change writes the tool's data folder; save --apply needs an approved project", "projects"),
+    # UI plan 9.6 (work item 18): the project's own steps after a translation run. Steps run only
+    # after the owner enables them on this PC; enable and run need a confirm click or a typed yes.
+    Command("after_run", "hub", "after_run",
+            "The project's own steps after a translation run: list, enable, run automatically, run now",
+            "enable/run: owner's click or typed yes, never an agent; runs only steps enabled on this PC",
+            "projects"),
     Command("lookup", "hub", "lookup",
             "One text in every language of a project, for hover in code", "none (read only)", "projects"),
     # --- writes: commands that write translated values.

@@ -1,0 +1,340 @@
+"""``after_run <folder>``: the project's own steps after a translation run (UI plan 9.6, work item 18).
+
+Commands (``scripts/translate.py after_run ...``)::
+
+    after_run <folder> list [--json]
+    after_run <folder> presets [--json]
+    after_run <folder> enable STEP
+    after_run <folder> disable STEP
+    after_run <folder> auto STEP on|off [--confirm-irreversible]
+    after_run <folder> run STEP [--confirm-irreversible] [--json]
+    after_run <folder> run-auto [--json]
+
+The steps are listed in the project's settings (``after_run``; added with
+``projconf <folder> change --op add-after-step``). A settings file is not the
+owner's consent, so:
+
+* a step runs only after the owner enables it on this PC (``enable``), and a
+  change to its command, folder or irreversible mark needs enabling again;
+* ``enable``, ``auto ... on`` and ``run`` need the owner's own act: the
+  confirm click (``SAROPA_TRANSLATE_CLICK``) or a typed yes at a console;
+* an agent session is refused for every action that can lead to a run, even
+  ``run-auto``, whatever it sets;
+* a step marked ``irreversible`` (it uploads or cannot be undone) also needs
+  ``--confirm-irreversible``: the screen's inline confirm, which shows the
+  step's note first. Turning on "run automatically" for such a step needs
+  the same flag, because the opt-in is then the only consent each run gets.
+
+``run-auto`` runs, in settings order, every step the owner set to run
+automatically after a run; a failed step stops the steps after it. Off by
+default: a step never runs by itself until the owner turns it on.
+
+``list``, ``presets``, ``enable``, ``disable`` and ``auto`` print JSON
+(``after-run-steps.v1``; ``--json`` is accepted for the screens' command
+lines). ``run`` and ``run-auto`` stream the step's output to the console,
+or to stderr with ``--json`` so stdout holds only the result document
+(``after-run-result.v1``). Every run writes a log (``hub.after_run.runner``).
+
+Exit codes: 0 done; 1 refused, or a step failed; 2 not a folder, or the
+tool's own records are damaged.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from hub.after_run import presets as _presets
+from hub.after_run import runner, steps
+from hub.engines.gate import _target_paths, agent_variables
+from hub.l10n import t
+from hub.project_config._io import JsonFileError
+from hub.settings import registry
+
+from . import _common
+
+NAME = "after_run"
+HELP = "after_run.help"
+LIST_SCHEMA = "after-run-steps.v1"
+RESULT_SCHEMA = "after-run-result.v1"
+PRESETS_SCHEMA = "after-run-presets.v1"
+# Refusal ids (stable; their English text is in after_run.json). Each text says what to do.
+AGENT = "after_run.refused.agent"
+NO_CONSENT = "after_run.refused.no_consent"
+NOT_ENABLED = "after_run.refused.not_enabled"
+CHANGED = "after_run.refused.changed"
+NEEDS_CONFIRM = "after_run.refused.needs_confirm"
+UNKNOWN_STEP = "after_run.refused.unknown_step"
+PROTECTED = "after_run.refused.protected"
+BUSY = "after_run.refused.busy"
+UNREADABLE = "after_run.refused.unreadable"
+DAMAGED = "after_run.refused.damaged_record"
+# Why a step of run-auto did not run.
+AFTER_FAILURE = "after_run.skipped.after_failure"
+ON_OFF = ("on", "off")
+
+
+def configure(parser) -> None:
+    """The folder, then one action."""
+    parser.add_argument("folder", help=t("after_run.opt.folder"))
+    actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
+    listing = actions.add_parser("list", help=t("after_run.list.help"))
+    listing.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    offered = actions.add_parser("presets", help=t("after_run.presets.help"))
+    offered.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    enable = actions.add_parser("enable", help=t("after_run.enable.help"))
+    enable.add_argument("step", help=t("after_run.opt.step"))
+    enable.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    disable = actions.add_parser("disable", help=t("after_run.disable.help"))
+    disable.add_argument("step", help=t("after_run.opt.step"))
+    disable.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    auto = actions.add_parser("auto", help=t("after_run.auto.help"))
+    auto.add_argument("step", help=t("after_run.opt.step"))
+    auto.add_argument("state", choices=ON_OFF, help=t("after_run.opt.state"))
+    auto.add_argument("--confirm-irreversible", dest="confirm_irreversible", action="store_true",
+                      help=t("after_run.opt.confirm_irreversible"))
+    auto.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    run_one = actions.add_parser("run", help=t("after_run.run.help"))
+    run_one.add_argument("step", help=t("after_run.opt.step"))
+    run_one.add_argument("--confirm-irreversible", dest="confirm_irreversible", action="store_true",
+                         help=t("after_run.opt.confirm_irreversible"))
+    run_one.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    run_auto = actions.add_parser("run-auto", help=t("after_run.run_auto.help"))
+    run_auto.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+
+
+def _reason(key: str, **values) -> dict:
+    """One refusal: the stable id and its text (which says what to do)."""
+    return {"reason_key": key, "reason": t(key, **values)}
+
+
+def _step_view(hub: Path, project: steps.Project, step, last: dict) -> dict:
+    """One step as the card shows it: what runs, the switches on this PC and the last result."""
+    return {"name": step.name, "command": steps.command_text(step), "irreversible": step.irreversible,
+            "note": step.note, "exit_codes": {str(code): words for code, words in step.exit_codes.items()},
+            **steps.state(hub, project, step), "last": last.get(step.name.casefold())}
+
+
+def _view(hub: Path, project: steps.Project) -> dict:
+    """The ``after-run-steps.v1`` document; a damaged record on this PC is reported, never guessed around."""
+    doc: dict = {"schema": LIST_SCHEMA, "project": project.name, "error": None, "approved": project.approved,
+                 "log_folder": str(runner.log_folder(hub, project)), "steps": [], "applied": False, "refused": []}
+    # Settings the tool cannot read offer no step; the reason names the problem so it can be fixed.
+    if project.error is not None:
+        doc["error"] = {**_reason(UNREADABLE), "detail": project.error}
+        return doc
+    try:
+        last = steps.last_results(hub, project.folder)
+        doc["steps"] = [_step_view(hub, project, step, last) for step in project.steps]
+    except JsonFileError:
+        # The enabled record is damaged: nothing is shown as enabled, and the reason says how to reset it.
+        doc["error"] = _reason(DAMAGED, path=str(steps.data_folder(hub) / steps.ENABLED_FILE))
+    return doc
+
+
+def _consent(prompt_key: str, step_name: str) -> dict | None:
+    """None when the owner confirmed this act (the confirm click or a typed yes); else the refusal.
+
+    An agent session never counts, whatever it sets (``click_confirmed`` and
+    the check before it both say so).
+    """
+    found = agent_variables(dict(os.environ))
+    # The owner's act only: an agent may list steps but never enable or run one.
+    if found:
+        return _reason(AGENT, names=", ".join(found))
+    if _common.click_confirmed():
+        return None
+    # Without the click only a person at a console can confirm; a pipe never does.
+    if not sys.stdin.isatty():
+        return _reason(NO_CONSENT)
+    try:
+        answer = input(t(prompt_key, step=step_name))
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    return None if answer.strip().lower() == "yes" else _reason(NO_CONSENT)
+
+
+def _find(project: steps.Project, name: str) -> tuple[object | None, dict | None]:
+    """``(step, None)``, or ``(None, refusal)`` when the settings are unreadable or name no such step."""
+    if project.error is not None:
+        return None, _reason(UNREADABLE)
+    step = project.step(name)
+    # A name the settings do not list (a typo, or a step removed since the screen drew it).
+    if step is None:
+        return None, _reason(UNKNOWN_STEP, step=name)
+    return step, None
+
+
+def _protected(project: steps.Project) -> dict | None:
+    """The refusal for a protected folder (saropa_lints): the tool never runs anything there."""
+    return _reason(PROTECTED) if _target_paths().is_protected(project.folder) else None
+
+
+def _switch(hub: Path, project: steps.Project, args) -> tuple[dict, int]:
+    """``enable``, ``disable`` and ``auto``: change this PC's record, then show the steps."""
+    refused: dict | None = None
+    applied = False
+    if args.action == "disable":
+        # Turning a step off needs no consent: it can only stop something from running.
+        applied = steps.disable(hub, project, args.step)
+    else:
+        step, refused = _find(project, args.step)
+        refused = refused or _protected(project)
+        if refused is None and args.action == "auto" and args.state == "off":
+            # Off needs no consent either; a step that is not enabled is already off.
+            applied = steps.set_auto(hub, project, step, False)
+        elif refused is None and args.action == "auto":
+            current = steps.state(hub, project, step)
+            # Automatic runs cover the command the owner enabled; a changed or never-enabled step must be enabled first.
+            if not current["enabled"]:
+                refused = _reason(CHANGED if current["changed"] else NOT_ENABLED, step=step.name)
+            elif step.irreversible and not args.confirm_irreversible:
+                # The opt-in is the only consent an automatic upload gets, so it is confirmed like a manual one.
+                refused = _reason(NEEDS_CONFIRM, step=step.name)
+            else:
+                refused = _consent("after_run.prompt.auto", step.name)
+                if refused is None:
+                    applied = steps.set_auto(hub, project, step, True)
+        elif refused is None:
+            refused = _consent("after_run.prompt.enable", step.name)
+            if refused is None:
+                steps.enable(hub, project, step)
+                applied = True
+    doc = _view(hub, project)
+    doc["applied"] = applied
+    doc["refused"] = [refused] if refused else []
+    return doc, _common.FAILED if refused else _common.OK
+
+
+def _result_doc(project: steps.Project, runs: list[dict], refused: list[dict], skipped: list[dict]) -> dict:
+    """The ``after-run-result.v1`` document."""
+    return {"schema": RESULT_SCHEMA, "project": project.name, "runs": runs, "refused": refused, "skipped": skipped}
+
+
+def _run_one(hub: Path, project: steps.Project, args, sink) -> tuple[dict, int]:
+    """``run STEP``: the manual "Run Now" of one enabled step."""
+    step, refused = _find(project, args.step)
+    refused = refused or _protected(project)
+    if refused is None:
+        current = steps.state(hub, project, step)
+        # Only the command the owner enabled on this PC runs; a changed one is shown for enabling again.
+        if not current["enabled"]:
+            refused = _reason(CHANGED if current["changed"] else NOT_ENABLED, step=step.name)
+        elif step.irreversible and not args.confirm_irreversible:
+            # The inline confirm comes first: the screen shows the note, then runs again with the flag.
+            refused = _reason(NEEDS_CONFIRM, step=step.name)
+        else:
+            refused = _consent("after_run.prompt.run", step.name)
+    if refused is not None:
+        return _result_doc(project, [], [refused], []), _common.FAILED
+    try:
+        with runner.folder_lock(hub, project):
+            result = runner.run_step(hub, project, step, sink)
+    except runner.Busy:
+        return _result_doc(project, [], [_reason(BUSY)], []), _common.FAILED
+    return _result_doc(project, [result], [], []), _common.OK if result["status"] == runner.DONE else _common.FAILED
+
+
+def _run_auto(hub: Path, project: steps.Project, sink) -> tuple[dict, int]:
+    """``run-auto``: every step set to run automatically, in order; a failure stops the rest.
+
+    The owner's opt-in per step is the consent, so no click is asked for; an
+    agent session is still refused. A step that was set to run automatically
+    but whose command changed since counts as a failure: the steps after it
+    may depend on it (Contacts' publish reads what the regeneration wrote).
+    """
+    found = agent_variables(dict(os.environ))
+    if found:
+        return _result_doc(project, [], [_reason(AGENT, names=", ".join(found))], []), _common.FAILED
+    refused = _reason(UNREADABLE) if project.error is not None else _protected(project)
+    if refused is not None:
+        return _result_doc(project, [], [refused], []), _common.FAILED
+    record = steps.enabled_record(hub, project.folder)
+    chain = []
+    for step in project.steps:
+        kept = record.get(step.name.casefold())
+        # Set to run automatically at some point; whether it still may is decided when its turn comes.
+        if isinstance(kept, dict) and kept.get("auto") is True:
+            chain.append(step)
+    runs: list[dict] = []
+    skipped: list[dict] = []
+    code = _common.OK
+    try:
+        with runner.folder_lock(hub, project):
+            for index, step in enumerate(chain):
+                # After a failure, every later step is listed as not run, with the reason.
+                if code != _common.OK:
+                    skipped.append({"name": step.name, **_reason(AFTER_FAILURE)})
+                    continue
+                if not steps.state(hub, project, step)["auto"]:
+                    skipped.append({"name": step.name, **_reason(CHANGED, step=step.name)})
+                    code = _common.FAILED
+                    continue
+                _common.progress(t("after_run.progress", step=step.name), done=index, total=len(chain),
+                                 step="after_run")
+                result = runner.run_step(hub, project, step, sink)
+                runs.append(result)
+                if result["status"] != runner.DONE:
+                    code = _common.FAILED
+    except runner.Busy:
+        return _result_doc(project, runs, [_reason(BUSY)], skipped), _common.FAILED
+    return _result_doc(project, runs, [], skipped), code
+
+
+def _print_runs(doc: dict) -> None:
+    """The console's closing lines: each run's result, time and log; each refusal or skip with its reason."""
+    for item in doc["refused"]:
+        _common.err(item["reason"])
+    for run in doc["runs"]:
+        print(t("after_run.done_line", step=run["name"], result=run["result"], seconds=run["seconds"],
+                log=run["log"]))
+    for item in doc["skipped"]:
+        print(t("after_run.skipped_line", step=item["name"], reason=item["reason"]))
+    # run-auto with nothing set to run automatically: say so rather than print nothing.
+    if not (doc["refused"] or doc["runs"] or doc["skipped"]):
+        print(t("after_run.nothing_auto"))
+
+
+def run(args) -> int:
+    """0 done, 1 refused or a step failed (document printed), 2 not a folder or damaged records."""
+    folder = Path(args.folder)
+    if not folder.is_dir():
+        _common.err(t("after_run.error.not_folder", folder=args.folder))
+        return _common.USAGE
+    hub = _common.hub_root(args)
+    try:
+        project = steps.load_project(hub, folder)
+        if args.action == "presets":
+            _common.print_json({"schema": PRESETS_SCHEMA, "presets": _presets.presets(project.folder)})
+            return _common.OK
+        if args.action == "list":
+            doc = _view(hub, project)
+            _common.print_json(doc)
+            return _common.FAILED if doc["error"] else _common.OK
+        if args.action in ("enable", "disable", "auto"):
+            doc, code = _switch(hub, project, args)
+            _common.print_json(doc)
+            return code
+        # The output goes to stderr with --json, so stdout holds only the result document.
+        sink = runner.stderr_sink if args.json else runner.console_sink
+        if args.action == "run":
+            doc, code = _run_one(hub, project, args, sink)
+        else:
+            doc, code = _run_auto(hub, project, sink)
+    except registry.RegistryError as exc:
+        # The tool's own list of projects is damaged: nothing can be decided safely.
+        _common.err(t("projects.damaged", detail=str(exc)))
+        return _common.USAGE
+    except JsonFileError:
+        # The record of enabled steps is damaged: no step may run until it is reset.
+        _common.err(t(DAMAGED, path=str(steps.data_folder(hub) / steps.ENABLED_FILE)))
+        return _common.USAGE
+    except OSError as exc:
+        # A locked or read-only record or log file; the atomic write left the old record in place.
+        _common.err(t("after_run.error.write", detail=exc.strerror or type(exc).__name__))
+        return _common.USAGE
+    if args.json:
+        _common.print_json(doc)
+    else:
+        _print_runs(doc)
+    return code
