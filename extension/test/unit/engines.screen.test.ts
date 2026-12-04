@@ -417,28 +417,23 @@ describe("engines screen: collapsed sections", () => {
       rows: byClass(node, "kit-row").map((el) => el.getAttribute("data-id")) } : null;
   };
 
-  it("keeps models of no use here in closed groups and the one in use in view", () => {
+  it("lists every model in the one Models fold, usable first, with no closed group inside it (plan 5.3)", () => {
     // Both lists are declared up front: the state is read and written through one type, so no second cast is needed.
     const state = stateOf("current") as { models: Record<string, unknown>[] };
     const base = state.models[0];
     const model = (tag: string, extra: Record<string, unknown>) => ({ ...base, tag, level: null, word: null, role: "other", inUse: false,
       installed: false, fits: null, brokenPct: null, goodPct: null, actions: [], ...extra });
-    state.models = [model("used:9b", { inUse: true, role: "current", installed: true, fits: true }),
-      model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {})];
+    // Listed worst first, so the order on screen is the screen's own.
+    state.models = [model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {}),
+      model("used:9b", { inUse: true, role: "current", installed: true, fits: true })];
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
-    assert.deepEqual(group(l, "models")!.rows, ["used:9b"]);
+    assert.deepEqual(group(l, "models")!.rows, ["used:9b", "unknown:7b", "big:27b"]);
     assert.equal(group(l, "models")!.open, true);
-    assert.deepEqual([group(l, "too_big")!.rows, group(l, "too_big")!.open], [["big:27b"], false]);
-    assert.deepEqual([group(l, "other")!.rows, group(l, "other")!.open], [["unknown:7b"], false]);
-    assert.ok(group(l, "too_big")!.head.textContent.includes("Too big for this card"));
+    assert.deepEqual([group(l, "too_big"), group(l, "other")], [null, null]);
+    assert.ok(!/Too big for this card|Other models/.test(l.screen.textContent));
     assert.equal(isOpen(l, "models"), false, "the Models section is closed once setup is finished");
-    // Opening a group is sent to the extension and survives the next state.
-    byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "too_big")!.findAll((el) => el.classList.contains("kit-group-toggle"))[0].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "fold").pop(), { type: "fold", id: "engines.modelgroups:too_big", open: true });
-    l.send({ type: "tab", tab: "engines", state, version: 2 });
-    assert.equal(group(l, "too_big")!.open, true);
   });
 });
 
@@ -491,9 +486,9 @@ describe("engines screen: the confirmation and the comparison-model offer render
     // Too big is said with the estimate; the row offers no download a card this size cannot use.
     assert.ok(row.textContent.includes("43"), row.textContent);
     assert.equal(row.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")).length, 0);
-    // Its group is the closed "Too big for this card" one.
-    const group = byClass(l.screen, "kit-group").find((g) => g.textContent.includes("Too big for this card") && g.textContent.includes("Qwen 4-35B-A3B"));
-    assert.ok(group, "listed under Too big for this card");
+    // It is in the one models list, reachable by opening Models alone.
+    const group = byClass(l.screen, "kit-group").find((g) => g.getAttribute("data-id") === "models")!;
+    assert.ok(group.textContent.includes("Qwen 4-35B-A3B"), "listed in the Models list");
     // Get License Text is in the row's menu, aimed at the plain license file.
     const view = stateOf("download", {}, addQwen4) as { models: { tag: string; role: string; actions: { op: string }[] }[] };
     const q = view.models.find((m) => m.tag === "qwen4:35b-a3b")!;

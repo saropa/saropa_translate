@@ -114,6 +114,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Settings gains controls for settings that had none: the fixed-translation list (add and remove terms), the overnight start, stop and days, and "Pause when the PC is busy" (Pause sooner, Recommended, Pause later) in place of nine separate numbers.
 - Review works on the open project only; "Every project" needs "Show tool developer functions". The developer list of checked projects on Setup > Settings no longer allows or stops changes for other projects: it links to Setup > Projects, and each project does that on its own Languages page.
 - Setup > Languages has a Git card with the two switches "After review, commit the translation files" and "Push after committing" (both Off), moved from Translate > Finish, which now shows them read-only with Change in Languages; "Check Before Every Commit" moved from Check > Reports to Finish, with its preview, inline confirm, Allow Changes and Check Again.
+- Setup > Engine lists every model in the one Models section, usable ones first; the closed "Too big for this card" and "Other models" groups inside it are gone, and a model in use that is too big is plain information on its row, with the setup step saying to pick a smaller one.
 
 ### Internal
 

@@ -407,7 +407,9 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
     const s = cli.default.state;
     // "old" gets no status here: the upgrade is flagged once, on the suggested row; this row just says in use.
     if (s !== "old") {
-      level = s === "current" ? "ok" : s === "unknown" ? "attention" : setupLevel(`models.${s}`);
+      // Too big is neutral on the row (UI plan section 6): nothing on this PC can make the card larger. The
+      // setup step above carries the one warning and says to pick a smaller model.
+      level = s === "current" ? "ok" : s === "unknown" ? "attention" : s === "too_big" ? "neutral" : setupLevel(`models.${s}`);
       word = `engines.model.state.${s}`;
     }
   } else if (role === "suggested") {
@@ -446,14 +448,13 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   let fix: ViewAction | null = null;
   let fixText: string | null = null;
   // The neutral suggested row is not a warning, so it draws no fix; the upgrade card above it is the action.
-  if (level === "attention" || level === "problem") {
-    if (cli.default.state === "too_big") {
-      // The fix is another model, which no button on this row can pick: say where to look.
-      fixText = "engines.model.fix.too_big";
-    } else {
-      // Not on this PC: its Download. Fit not known: read the PC again.
-      fix = actions.find((a) => a.op === "download") || RECHECK_LOCAL;
-    }
+  if (r.is_default && cli.default.state === "too_big") {
+    // Neutral, but the model in use still cannot run: the row keeps the plain sentence saying where to look.
+    // No button on the row can pick another model.
+    fixText = "engines.model.fix.too_big";
+  } else if (level === "attention" || level === "problem") {
+    // Not on this PC: its Download. Fit not known: read the PC again.
+    fix = actions.find((a) => a.op === "download") || RECHECK_LOCAL;
   }
   return {
     tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,

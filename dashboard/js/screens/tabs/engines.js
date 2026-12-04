@@ -723,7 +723,7 @@
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
     if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
-    // A too-big model sits in the "Too big for this card" group and the Graphics card line says it, so no chip.
+    // A too-big model gets no chip: its graphics card column says "too big", and the row is dimmed.
     const box = el("div", { class: kit.names("engines-model", m.role === "too_big" && "is-dim") }, [
       el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
         tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),
@@ -747,24 +747,16 @@
   }
 
   /**
-   * Which model group a row belongs to. The model in use and the suggestion always stay in the main
-   * list; a model this card cannot run, or one that is not on this PC and has no known fit or test
-   * result, is of no use here and goes to a closed group.
+   * Where a row stands in the one models list (lower comes first). The model in use, the suggestion and
+   * every usable model lead; a model not on this PC with no known fit or test result follows; a model
+   * this card cannot run is last. Order only: the Models section is the one fold (UI plan 5.3), so no
+   * row is put away in a closed group of its own.
    */
-  function modelGroup(m) {
-    if (m.inUse || m.role === "suggested") { return "models"; }
-    if (m.role === "too_big" || m.fits === false) { return "too_big"; }
+  function modelRank(m) {
+    if (m.inUse || m.role === "suggested") { return 0; }
+    if (m.role === "too_big" || m.fits === false) { return 2; }
     const untested = m.brokenPct === null && m.goodPct === null;
-    return m.installed !== true && (untested || m.fits === null) ? "other" : "models";
-  }
-
-  /** The tone of a group header: its worst row, so a closed group never hides a warning or an error. */
-  function worstLevel(rows) {
-    // Neutral rows (a fact, not a status) come last, so they never lift a group's tone.
-    const found = ["problem", "attention", "checking", "ok", "neutral"].find(function (level) {
-      return rows.some(function (r) { return r.level === level; });
-    });
-    return found || null;
+    return m.installed !== true && (untested || m.fits === null) ? 1 : 0;
   }
 
   // ------------------------------------------------------------------ the tab
@@ -1584,7 +1576,8 @@
       // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
       redraw("diskFolder", view.machine.storePath ? { low: view.machine.lowDisk, source: view.machine.storeSource } : null,
         function (d) { return diskFolder(ctx, d); });
-      // Useful models first and open; the ones of no use here in closed groups with their count.
+      // One list inside the Models fold, usable models first (UI plan 5.3: no fold inside a fold; the two
+      // closed side groups this replaces hid rows two clicks deep).
       const settings = view.settings || null;
       const toRow = function (m) {
         // The row carries its own settings, so the cached content is made again when they change.
@@ -1593,19 +1586,12 @@
         return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
           content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
-      const modelGroups = [
-        // The main group's header is hidden by the stylesheet: the "Models" section header is its title.
-        { id: "models", title: ctx.t("engines.models.title") },
-        { id: "too_big", title: ctx.t("engines.models.too_big_group"), collapsed: true },
-        { id: "other", title: ctx.t("engines.models.other_group"), collapsed: true }
-      ].map(function (group) {
-        const mine = view.models.filter(function (m) { return modelGroup(m) === group.id; });
-        // A low disk is not a group's tone: its fix is under "Folders and disk". The main group is marked by
-        // the section's own header, so only the closed side groups carry a tone.
-        return Object.assign(group, { count: mine.length, tone: group.id === "models" ? null : worstLevel(mine), rows: mine.map(toRow) });
-      });
-      // An empty group is left out, so no header says zero.
-      models.update(modelGroups.filter(function (group) { return group.rows.length; }));
+      // The sort is stable, so rows of one rank keep the order the tool listed them in.
+      const ordered = view.models.slice().sort(function (x, y) { return modelRank(x) - modelRank(y); });
+      // A single group whose header the stylesheet hides: the "Models" section header is its title. It
+      // carries no tone, since the section's own header is marked. No models: no group, so nothing says zero.
+      models.update(ordered.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: ordered.length, tone: null,
+        rows: ordered.map(toRow) }] : []);
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
