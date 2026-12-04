@@ -152,7 +152,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // The jobs file is written only by the background helper, which no screen can start yet.
   without("report.jobs", "reports", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
   // UI plan 9.6 (work item 18): the project's own steps after a translation run, on Setup > Languages
-  // ("After translation finishes"). run-auto is started by services/afterRunAuto.ts when a translation run ends.
+  // ("After translation finishes"). run-auto is started by services/afterRunAuto.ts when a translation run ends, and
+  // with --when before by the Translate tab before it translates (18b). interpreters is read by the after_run check;
+  // python is each script card's Python list.
   control("after_run", "languages", { note: "a step runs only after the owner's click or opt-in" }),
   control("coverage_report.readme", "reports"),
   // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.

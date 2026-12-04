@@ -16,7 +16,10 @@
  *      (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
  *   8. After translation finishes (UI plan 9.6): the project's own steps, each with its command, Allow Step,
  *      "Run automatically after a run: Off / On" (Off by default), Run Now, its last result and Open Log; Add a
- *      preset (Saropa Contacts' upload) or a step by name and command; Remove asks first.
+ *      preset (Saropa Contacts' upload) or a step by name and command; Remove asks first. Project scripts (18b):
+ *      a step may be a Python file in the project with its inputs, a working folder, the Python version it needs and
+ *      when it runs (after, before, as a check, only when clicked); each has a Python list (installs found with
+ *      their versions, the default, Browse…). Edit fills the form with a step.
  *
  * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
  * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
@@ -33,7 +36,8 @@
  *   - a Git choice that could not be saved in this window: neutral, said in the Git card (nothing here clears it);
  *   - steps after translation: a failed read or a list problem has Check Again; a step changed since it was allowed
  *     has Allow Step; the last automatic run failed: Run Now on the step (or Open Finish for a failed Git step);
- *     a step change waiting for Save to Project is neutral and names the save bar above.
+ *     a step change waiting for Save to Project is neutral and names the save bar above; a script's Python that is
+ *     gone or does not meet its version need: the script's Python list beside the line (choose another, or Browse…).
  */
 (function (root) {
   "use strict";
@@ -338,10 +342,45 @@
       else if (step.autoToken) { ctx.confirm(step.autoToken); }
       else { ctx.op("afterAuto", { name: step.name, on: true }); }
     });
+    // 18b: a step set to run before a translation run says before; after and check steps both run after one.
+    const before = step.when === "before";
+    sw.setAttribute("aria-label", t(before ? "languages.after.auto_before_name" : "languages.after.auto_name", { step: step.name }));
     return el("div", { class: "set-setting-head lang-git-row" }, [
-      el("span", { class: "lang-git-text" }, [el("span", { text: t("languages.after.auto") }),
+      el("span", { class: "lang-git-text" }, [el("span", { text: t(before ? "languages.after.auto_before" : "languages.after.auto") }),
         el("span", { class: "kit-muted", text: t(step.auto ? "languages.after.auto_on" : "languages.after.auto_off") })]),
       el("span", { class: "set-setting-control" }, sw)]);
+  }
+
+  /**
+   * A project script's Python (18b): a native list of the installs found (version and path), the default and
+   * Browse…, then the version problem with its fix, which is this same list. Picking a path asks first in the card.
+   */
+  function pythonRow(step, state, ctx) {
+    if (step.kind !== "script" || !step.python) { return null; }
+    const pick = el("select", { class: "lang-select", "aria-label": t("languages.after.python_name", { step: step.name }) },
+      step.pythons.map(function (o) { return el("option", { value: o.value, text: o.label }); }));
+    const chosen = step.pythons.filter(function (o) { return o.selected; })[0];
+    pick.value = chosen ? chosen.value : "default";
+    pick.disabled = Boolean(state.busy) || (step.asking && Boolean(state.confirm));
+    pick.addEventListener("change", function () {
+      const value = pick.value;
+      pick.disabled = true;
+      ctx.op("afterPython", { name: step.name, choice: value });
+    });
+    const p = step.python;
+    return [
+      el("label", { class: "lang-field" }, [el("span", { text: t("languages.after.python") }), pick]),
+      // Only a problem is marked; its fix is the list just above (choose another Python).
+      !p.ok ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: "attention", compact: true }).node,
+        el("span", { text: p.problem_text || t("languages.after.python_problem") })]) : null,
+      step.requiresPython ? el("p", { class: "kit-muted", text: t("languages.after.python_needs", { requires: step.requiresPython }) }) : null
+    ];
+  }
+
+  /** When the step runs by itself, and in which folder, as plain text (they are edited with Edit Step). */
+  function whenLine(step) {
+    const where = step.cwd ? t("languages.after.in_folder", { folder: step.cwd }) : null;
+    return el("p", { class: "kit-muted" }, [t("languages.after.when." + (step.when || "after")), where ? " " + where : null]);
   }
 
   /** One step: its command, whether it may run here, its automatic switch, Run Now, the last result and Remove. */
@@ -359,12 +398,16 @@
     const node = el("li", { class: "lang-step", dataset: { step: step.name } }, [
       el("div", { class: "lang-row-main" }, [el("span", { class: "lang-name", text: step.name }),
         step.irreversible ? el("span", { class: "kit-muted", text: t("languages.after.irreversible") }) : null,
+        kit.iconButton("edit", t("languages.after.edit", { step: step.name }), function () { ctx.op("afterEdit", { name: step.name }); }),
         kit.iconButton("close", t("languages.after.remove", { step: step.name }), function () { ctx.op("afterRemove", { name: step.name }); })]),
       el("code", { class: "kit-path lang-command", text: step.command }),
+      whenLine(step),
+      pythonRow(step, state, ctx),
       step.irreversible && step.note ? el("p", { class: "kit-muted", text: step.note }) : null,
       !step.enabled ? el("p", { class: "lang-note" }, [step.changed ? kit.status({ level: "attention", compact: true }).node : null,
         el("span", { text: t(step.changed ? "languages.after.changed" : "languages.after.not_allowed") })]) : null,
-      step.enabled ? autoSwitch(step, state, ctx) : null,
+      // A step that runs only when clicked has no automatic switch; the line above already says so.
+      step.enabled && step.when !== "manual" ? autoSwitch(step, state, ctx) : null,
       last ? el("p", { class: "kit-muted lang-note" }, [
         el("span", { text: t("languages.after.last", { result: last.result, seconds: Math.round(last.seconds * 10) / 10 }) }), " ",
         kit.relTime(last.finished),
@@ -408,19 +451,86 @@
     ]);
   }
 
-  /** The add form: a name, a command, and whether it uploads or cannot be undone. Closed until opened. */
+  /** One labelled field of the step form (the label is the field's accessible name too). */
+  function field(label, control) {
+    control.setAttribute("aria-label", label);
+    return el("label", { class: "lang-field" }, [el("span", { text: label }), control]);
+  }
+
+  /**
+   * The Add or Edit Step form, closed until opened (open while editing or holding typed values). A step is a command
+   * line, or (18b) a Python script in the project with its inputs one per line, the Python version it needs, a working
+   * folder and when it runs. Choose File… picks the script inside the project; what was typed is sent along so it
+   * stays. Edit fills it from a step, and saving replaces that step in place.
+   */
   function addForm(state, ctx) {
-    const name = el("input", { type: "text", class: "lang-input", "aria-label": t("languages.after.add_name"), maxlength: "80",
-      placeholder: t("languages.after.add_name") });
-    const command = el("input", { type: "text", class: "lang-input", "aria-label": t("languages.after.add_command"), maxlength: "2000",
-      placeholder: t("languages.after.add_command") });
+    const a = state.afterRun;
+    const d = a.draft || { kind: "command", name: "", command: "", script: "", args: "", cwd: "", requires: "", when: "after",
+      irreversible: false, editing: null };
+    const input = function (value, max) {
+      const node = el("input", { type: "text", class: "lang-input", maxlength: String(max) });
+      node.value = value || "";
+      return node;
+    };
+    const kind = el("select", { class: "lang-select" }, ["command", "script"].map(function (k) {
+      return el("option", { value: k, text: t("languages.after.kind." + k) });
+    }));
+    kind.value = d.kind;
+    const name = input(d.name, 80);
+    const command = input(d.command, 2000);
+    const script = input(d.script, 500);
+    const args = el("textarea", { class: "lang-input lang-area", rows: "3" });
+    args.value = d.args || "";
+    const requires = input(d.requires, 40);
+    requires.setAttribute("placeholder", t("languages.after.requires_hint"));
+    const cwd = input(d.cwd, 500);
+    const when = el("select", { class: "lang-select" }, ["after", "before", "check", "manual"].map(function (w) {
+      return el("option", { value: w, text: t("languages.after.when_pick." + w) });
+    }));
+    when.value = d.when || "after";
     const box = el("input", { type: "checkbox" });
-    return kit.fold({ id: "languages.after.add", title: t("languages.after.add_title"), class: "lang-add", children: [
-      el("p", { class: "kit-muted", text: t("languages.after.add_about") }), name, command,
-      el("label", { class: "lang-tick" }, [box, el("span", { text: t("languages.after.add_irreversible") })]),
-      el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.add"), kind: "secondary", disabled: Boolean(state.busy),
-        onClick: function () { ctx.op("afterAdd", { name: name.value, command: command.value, irreversible: box.checked }); } }))
-    ] }).node;
+    box.checked = Boolean(d.irreversible);
+    // Everything typed, as the controller keeps it (a pick or a refusal never loses it).
+    const values = function () {
+      return { kind: kind.value, name: name.value, command: command.value, script: script.value, args: args.value, cwd: cwd.value,
+        requires: requires.value, when: when.value, irreversible: box.checked, editing: d.editing };
+    };
+    const commandPart = el("div", { class: "lang-form-part" }, field(t("languages.after.add_command"), command));
+    const pickScript = a.canPick ? kit.button({ label: t("languages.after.choose_script"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op("afterPickScript", { draft: values() }); } }) : null;
+    const scriptPart = el("div", { class: "lang-form-part" }, [
+      el("div", { class: "lang-field-row" }, [field(t("languages.after.script"), script), pickScript]),
+      field(t("languages.after.inputs"), args),
+      field(t("languages.after.requires"), requires),
+      el("p", { class: "kit-muted", text: t("languages.after.script_about") })]);
+    // Only the fields of the chosen kind are shown; switching keeps what was typed in the other.
+    const showKind = function () {
+      commandPart.hidden = kind.value !== "command";
+      scriptPart.hidden = kind.value !== "script";
+    };
+    kind.addEventListener("change", showKind);
+    showKind();
+    const editing = Boolean(d.editing);
+    const typed = Boolean(a.draft);
+    const form = kit.fold({ id: "languages.after.add", title: t(editing ? "languages.after.edit_title" : "languages.after.add_title"),
+      class: "lang-add", open: typed, children: [
+        el("p", { class: "kit-muted", text: t("languages.after.add_about") }),
+        field(t("languages.after.add_name"), name),
+        field(t("languages.after.kind"), kind),
+        commandPart, scriptPart,
+        field(t("languages.after.cwd"), cwd),
+        field(t("languages.after.when"), when),
+        el("label", { class: "lang-tick" }, [box, el("span", { text: t("languages.after.add_irreversible") })]),
+        el("div", { class: "kit-actions" }, [
+          kit.button({ label: t(editing ? "languages.after.save" : "languages.after.add"), kind: "secondary", disabled: Boolean(state.busy),
+            onClick: function () { ctx.op("afterAdd", values()); } }),
+          // Cancel an Edit, or clear a half-typed step; nothing is written either way.
+          typed ? kit.button({ label: t(editing ? "languages.after.cancel_edit" : "languages.after.clear"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.op("afterEditCancel"); } }) : null])
+      ] });
+    // Edit, a pick or a refusal keeps values in the form: it is opened even if it was closed by hand before.
+    if (typed) { form.setOpen(true); }
+    return form.node;
   }
 
   /**
@@ -437,7 +547,7 @@
       fix: t("languages.after.failed_fix"), retry: { label: t("languages.after.recheck"), onClick: function () { ctx.op("afterRecheck"); } },
       onOpenLog: a.error && a.error.logRef ? function () { ctx.openRef(a.error.logRef); } : null }) : null;
     const warn = Boolean(failed) || Boolean(a.listError) || Boolean(a.auto.last && ["failed", "refused", "git_failed", "not_started"].indexOf(a.auto.last.outcome) >= 0)
-      || a.steps.some(function (s) { return s.changed; });
+      || a.steps.some(function (s) { return s.changed || (s.python && !s.python.ok); });
     const presets = a.presets.filter(function (p) { return !p.added; });
     return card(t("languages.after.title"), warn ? "attention" : null, [
       el("p", { class: "kit-muted", text: t("languages.after.about") }),

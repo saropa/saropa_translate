@@ -37,6 +37,7 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
+import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
 import { VARIETY_ANCHOR, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, pickVariety, startVarietyRun,
@@ -991,6 +992,18 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       ...(place.template ? ["--template", place.template] : []), "--json"];
     // A new update replaces the card's Undo: the newest write is the one to take back.
     clearUndo(ctx, LIST_CARD);
+  }
+  // Work item 18b: the project's steps set to run before a translation run go first. A failed one stops the run here,
+  // shown as this card's failed result (with its log), so translating old text never happens silently.
+  if (data.kind === "translate") {
+    const prior = await runBeforeSteps(ctx);
+    if (!prior.ok) {
+      ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line: prior.line, log: prior.log, locales: [], before: 0,
+        view: { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: prior.line, log: prior.log,
+          logRef: prior.log ? ctx.ref(prior.log) : null } } as Ended;
+      ctx.refresh();
+      return;
+    }
   }
   // A new run replaces the last result; its rows show it while it goes.
   delete ctx.memory.ended;
