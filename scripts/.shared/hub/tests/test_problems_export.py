@@ -238,6 +238,18 @@ class ReadOnlyTests(_Base):
         self.assertTrue(target.name.startswith("problems-for-ai-"))
         self.assertEqual(result["problems"], len(json.loads(target.read_text(encoding="utf-8"))["problems"]))
 
+    def test_two_exports_in_one_second_keep_both_files(self):
+        """Fix: a second export in the same second overwrote the first default file."""
+        from hub.cli import problems_export as cli_pe  # noqa: PLC0415
+
+        stamp = "2026-12-04T10:00:00Z"
+        first = cli_pe._target(None, self.project, stamp)
+        first.parent.mkdir(parents=True, exist_ok=True)
+        first.write_text("{}", encoding="utf-8")
+        second = cli_pe._target(None, self.project, stamp)
+        self.assertNotEqual(first, second)
+        self.assertEqual(second.name, first.stem + "-2.json")
+
     def test_unknown_project_is_a_usage_error(self):
         """Neither a registered name nor a folder: exit 2 and no file."""
         code, out, err = self.cli("problems_export", "no_such_project", "--out", str(self.out))

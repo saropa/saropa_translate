@@ -83,7 +83,15 @@ def _target(out: str | None, folder: Path, stamp: str) -> Path:
         return Path(tp.redirect_output(Path(out)))
     reports = Path(tp.redirect_output(folder / REPORTS_FOLDER))
     # Same stamp form as audit file names: sorts by time, no character Windows refuses.
-    return reports / (FILE_PREFIX + stamp.replace("-", "").replace(":", "") + ".json")
+    base = FILE_PREFIX + stamp.replace("-", "").replace(":", "")
+    target = reports / (base + ".json")
+    # Fix: the stamp has whole seconds, so two exports in one second (two clicks, two filters) wrote the same
+    # file and the first was lost although "every export is kept". A taken name gets a counter instead.
+    number = 2
+    while target.exists():
+        target = reports / f"{base}-{number}.json"
+        number += 1
+    return target
 
 
 def _filters(args) -> pe.Filters:
