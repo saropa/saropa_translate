@@ -44,6 +44,7 @@ Flutter plural messages whose forms silently replace each other are now caught, 
 
 ### Added
 
+- French translations of the tool, dashboard and extension texts, and the first Arabic dashboard texts.
 - Checks find Flutter ARB plurals holding `=0` and `zero`, `=1` and `one`, or `=2` and `two` together, nested ones too, where the later text silently replaces the earlier: such a translation is broken and is not written, and the settings check reports the same in the English template with file and line.
 - Problems rows for this open the language file at the text's line, and the commit check's text report names `file:line`.
 - Setup > Engines has a "Start Ollama when this PC signs in" switch (Windows, your account only, off by default): it starts Ollama with no window, shows what sign-in does now, reports anything else that already starts Ollama (startup entry, scheduled task or service) instead of adding a second one, says when tasks or services could not be read, asks before changing anything, loads no model, and removes only its own entry and files; the same is `engines ollama-signin status|on|off`.
