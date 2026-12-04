@@ -14,6 +14,9 @@
  *      on the tool-wide Projects page).
  *   7. Git: "After review, commit the translation files" and "Push after committing", both Off by default
  *      (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
+ *   8. After translation finishes (UI plan 9.6): the project's own steps, each with its command, Allow Step,
+ *      "Run automatically after a run: Off / On" (Off by default), Run Now, its last result and Open Log; Add a
+ *      preset (Saropa Contacts' upload) or a step by name and command; Remove asks first.
  *
  * The add pick list, the file choice, the save bar and the regional choices are Overview's builders
  * (root.SaropaOverviewParts); the run choices are Translate's (root.SaropaTranslateParts). Their ops reach
@@ -27,7 +30,10 @@
  *   - two English file sets: Use This File; a file left out: Add to Settings;
  *   - unsaved list changes: Save to Project, or Allow Changes inside the bar (Overview's save bar);
  *   - Python or the tool missing: the card's own button (Open Folder or Open Settings);
- *   - a Git choice that could not be saved in this window: neutral, said in the Git card (nothing here clears it).
+ *   - a Git choice that could not be saved in this window: neutral, said in the Git card (nothing here clears it);
+ *   - steps after translation: a failed read or a list problem has Check Again; a step changed since it was allowed
+ *     has Allow Step; the last automatic run failed: Run Now on the step (or Open Finish for a failed Git step);
+ *     a step change waiting for Save to Project is neutral and names the save bar above.
  */
 (function (root) {
   "use strict";
@@ -303,6 +309,160 @@
     ]);
   }
 
+  /** One result line with its marker, and Open Log when the act left one. */
+  function afterNote(n, ctx) {
+    if (!n) { return null; }
+    return el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
+      n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.openRef(n.logRef); } }) : null]);
+  }
+
+  /** The open question's bar, in the card that asked it. */
+  function afterBar(state, asking, ctx) {
+    const c = state.confirm;
+    return asking && c ? ctx.confirmBar({ id: c.id, text: c.text, label: c.action }) : null;
+  }
+
+  /**
+   * One step's switch "Run automatically after a run". On -> Off needs no click consent (an op). Off -> On uses the
+   * step's one-click token when it can be undone, else asks first (the controller shows the note).
+   */
+  function autoSwitch(step, state, ctx) {
+    const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(step.auto),
+      "aria-label": t("languages.after.auto_name", { step: step.name }) },
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
+    sw.disabled = Boolean(state.busy);
+    sw.addEventListener("click", function () {
+      sw.disabled = true;
+      if (step.auto) { ctx.op("afterAuto", { name: step.name, on: false }); }
+      else if (step.autoToken) { ctx.confirm(step.autoToken); }
+      else { ctx.op("afterAuto", { name: step.name, on: true }); }
+    });
+    return el("div", { class: "set-setting-head lang-git-row" }, [
+      el("span", { class: "lang-git-text" }, [el("span", { text: t("languages.after.auto") }),
+        el("span", { class: "kit-muted", text: t(step.auto ? "languages.after.auto_on" : "languages.after.auto_off") })]),
+      el("span", { class: "set-setting-control" }, sw)]);
+  }
+
+  /** One step: its command, whether it may run here, its automatic switch, Run Now, the last result and Remove. */
+  function stepCard(step, state, ctx) {
+    const a = state.afterRun;
+    const asking = step.asking && Boolean(state.confirm);
+    // Not allowed (or changed since): the one fix is Allow Step, in this card.
+    const allow = !step.enabled ? kit.button({ label: t("languages.after.allow"), kind: "action", disabled: asking,
+      onClick: function () { ctx.op("afterAllow", { name: step.name }); } }) : null;
+    const runNow = step.enabled ? kit.button({ label: t("languages.after.run"), icon: "play", kind: "secondary", disabled: asking,
+      onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } }) : null;
+    const stop = step.enabled ? kit.button({ label: t("languages.after.disallow"), kind: "secondary", disabled: asking,
+      onClick: function () { ctx.op("afterDisallow", { name: step.name }); } }) : null;
+    const last = step.last;
+    const node = el("li", { class: "lang-step", dataset: { step: step.name } }, [
+      el("div", { class: "lang-row-main" }, [el("span", { class: "lang-name", text: step.name }),
+        step.irreversible ? el("span", { class: "kit-muted", text: t("languages.after.irreversible") }) : null,
+        kit.iconButton("close", t("languages.after.remove", { step: step.name }), function () { ctx.op("afterRemove", { name: step.name }); })]),
+      el("code", { class: "kit-path lang-command", text: step.command }),
+      step.irreversible && step.note ? el("p", { class: "kit-muted", text: step.note }) : null,
+      !step.enabled ? el("p", { class: "lang-note" }, [step.changed ? kit.status({ level: "attention", compact: true }).node : null,
+        el("span", { text: t(step.changed ? "languages.after.changed" : "languages.after.not_allowed") })]) : null,
+      step.enabled ? autoSwitch(step, state, ctx) : null,
+      last ? el("p", { class: "kit-muted lang-note" }, [
+        el("span", { text: t("languages.after.last", { result: last.result, seconds: Math.round(last.seconds * 10) / 10 }) }), " ",
+        kit.relTime(last.finished),
+        kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(last.logRef); } })]) : null,
+      el("div", { class: "kit-actions" }, [allow, runNow, stop]),
+      afterBar(state, asking, ctx),
+      kit.runSlot("after:" + step.name),
+      afterNote(step.result, ctx),
+      // The output of a Run Now, closed: the whole output is in the log.
+      step.result && step.result.tail && step.result.tail.length ? kit.fold({ id: "languages.after.output", title: t("languages.after.output"),
+        class: "lang-output", children: [el("pre", { class: "lang-pre", tabindex: "0", text: step.result.tail.join("\n") })] }).node : null
+    ]);
+    return a ? node : null;
+  }
+
+  /** The automatic run: waiting for the Git step, or how the last one went, each with what to do. */
+  function autoLines(a, ctx) {
+    const openFinish = function () {
+      return kit.button({ label: t("languages.after.open_finish"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); } });
+    };
+    if (a.auto.waiting) {
+      // Not a warning: the steps run once the automatic commit after review is done; Finish shows where it stands.
+      return el("p", { class: "lang-note", role: "status" }, [el("span", { text: t("languages.after.waiting") }), openFinish()]);
+    }
+    const l = a.auto.last;
+    if (!l) { return null; }
+    const log = l.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.openRef(l.logRef); } }) : null;
+    const head = l.outcome === "done" ? tp("languages.after.auto_done", l.runs.length)
+      : l.outcome === "git_failed" ? t("languages.after.auto_git_failed")
+        : l.outcome === "refused" ? t("languages.after.auto_refused")
+          : l.outcome === "not_started" ? t("languages.after.auto_not_started") : t("languages.after.auto_failed");
+    // Each failure names its fix: Finish for the Git step; Run Now on the step (below) for the rest.
+    const fix = l.outcome === "git_failed" ? openFinish() : null;
+    return el("div", { class: "lang-defaults" }, [
+      el("p", { class: "lang-note", role: "status" }, [kit.status({ level: l.outcome === "done" ? "ok" : "attention", compact: true }).node,
+        el("span", { text: head }), " ", kit.relTime(l.at), fix, log]),
+      l.lines.map(function (line) { return el("p", { class: "kit-muted", text: line }); }),
+      l.outcome === "failed" || l.outcome === "not_started" ? el("p", { class: "kit-muted", text: t("languages.after.auto_fix") }) : null
+    ]);
+  }
+
+  /** The add form: a name, a command, and whether it uploads or cannot be undone. Closed until opened. */
+  function addForm(state, ctx) {
+    const name = el("input", { type: "text", class: "lang-input", "aria-label": t("languages.after.add_name"), maxlength: "80",
+      placeholder: t("languages.after.add_name") });
+    const command = el("input", { type: "text", class: "lang-input", "aria-label": t("languages.after.add_command"), maxlength: "2000",
+      placeholder: t("languages.after.add_command") });
+    const box = el("input", { type: "checkbox" });
+    return kit.fold({ id: "languages.after.add", title: t("languages.after.add_title"), class: "lang-add", children: [
+      el("p", { class: "kit-muted", text: t("languages.after.add_about") }), name, command,
+      el("label", { class: "lang-tick" }, [box, el("span", { text: t("languages.after.add_irreversible") })]),
+      el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.add"), kind: "secondary", disabled: Boolean(state.busy),
+        onClick: function () { ctx.op("afterAdd", { name: name.value, command: command.value, irreversible: box.checked }); } }))
+    ] }).node;
+  }
+
+  /**
+   * After translation finishes (UI plan 4.3a section 8, 9.6): the project's own steps. A failed read carries Check
+   * Again; the list's own problem says what to do with Check Again; nothing here runs a step without a click.
+   */
+  function afterRunPart(state, ctx) {
+    const a = state.afterRun;
+    if (!a) { return null; }
+    if (a.state === "loading") { return card(t("languages.after.title"), null, [kit.skeleton("list", 1)]); }
+    const recheck = el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.recheck"), kind: "action",
+      onClick: function () { ctx.op("afterRecheck"); } }));
+    const failed = a.state === "failed" || a.error ? kit.failure({ line: (a.error && a.error.line) || t("languages.after.failed"),
+      fix: t("languages.after.failed_fix"), retry: { label: t("languages.after.recheck"), onClick: function () { ctx.op("afterRecheck"); } },
+      onOpenLog: a.error && a.error.logRef ? function () { ctx.openRef(a.error.logRef); } : null }) : null;
+    const warn = Boolean(failed) || Boolean(a.listError) || Boolean(a.auto.last && ["failed", "refused", "git_failed", "not_started"].indexOf(a.auto.last.outcome) >= 0)
+      || a.steps.some(function (s) { return s.changed; });
+    const presets = a.presets.filter(function (p) { return !p.added; });
+    return card(t("languages.after.title"), warn ? "attention" : null, [
+      el("p", { class: "kit-muted", text: t("languages.after.about") }),
+      failed,
+      a.listError ? [afterNote({ level: "attention", line: a.listError.reason }, ctx),
+        a.listError.detail ? el("p", { class: "kit-muted", text: a.listError.detail }) : null, recheck] : null,
+      autoLines(a, ctx),
+      a.steps.length ? el("ul", { class: "lang-list lang-steps" }, a.steps.map(function (s) { return stepCard(s, state, ctx); }))
+        : a.state === "ready" && !a.listError ? el("p", { text: t("languages.after.none") }) : null,
+      // Neutral: Save to Project (the save bar in Languages above) puts a step change into the project's own settings.
+      a.unsaved ? el("p", { class: "kit-muted", text: t("languages.after.unsaved") }) : null,
+      a.logFolder ? el("p", { class: "kit-muted" }, [t(a.approved ? "languages.after.logs" : "languages.after.logs_tool"), " ",
+        el("code", { class: "kit-path", text: a.logFolder })]) : null,
+      presets.length ? el("div", { class: "kit-actions" }, presets.map(function (p) {
+        return kit.button({ label: t("languages.after.add_preset", { name: p.name }), kind: "secondary",
+          title: p.suggested ? t("languages.after.suggested") : undefined, onClick: function () { ctx.op("afterAddPreset", { id: p.id }); } });
+      })) : null,
+      presets.some(function (p) { return p.suggested; }) ? el("p", { class: "kit-muted", text: t("languages.after.suggested") }) : null,
+      addForm(state, ctx),
+      afterBar(state, a.asking, ctx),
+      kit.runSlot("afterRun"),
+      afterNote(a.result, ctx)
+    ]);
+  }
+
   /** The whole page for one state. */
   function draw(state, ctx) {
     if (state.view === "first_check") {
@@ -320,7 +480,8 @@
       filesPart(state, ctx),
       regionalPart(state, ctx),
       runPart(state, ctx),
-      gitPart(state, ctx)
+      gitPart(state, ctx),
+      afterRunPart(state, ctx)
     ];
   }
 

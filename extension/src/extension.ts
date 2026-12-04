@@ -76,6 +76,7 @@ import { buildScreenHtml, makeNonce } from "./webviewHtml";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
+import { AfterRunAuto } from "./services/afterRunAuto";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
 import { KeptStore } from "./screens/tab";
@@ -163,6 +164,8 @@ class Extension {
   private readonly idleRuns: IdleRuns;
   /** Commits the translation files after review for a project that turned it on (UI plan 9.1). */
   private readonly autoCommit: AutoCommit;
+  /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
+  private readonly afterRun: AfterRunAuto;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -282,6 +285,17 @@ class Extension {
       now: () => new Date(), log: (line) => this.log.appendLine(line),
       // Finish redraws with the new commit or refusal, whichever screen is open.
       changed: () => this.screens.sendTab("finish"),
+      // The Git step settled: the project's automatic steps after translation may run now (or are stopped).
+      ended: (folder, outcome, why) => this.afterRun.gitStepEnded(folder, outcome, why),
+    });
+    this.afterRun = new AfterRunAuto({
+      t, kept: screenKept, folder: () => this.projectFolder(),
+      check: (kind) => this.scheduler.get(kind) as never,
+      start: (request) => this.runs.start(request),
+      requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
+      now: () => new Date(), log: (line) => this.log.appendLine(line),
+      // Languages shows the waiting step or the last automatic run's outcome.
+      changed: () => this.screens.sendTab("languages"),
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
@@ -879,6 +893,8 @@ class Extension {
     this.suite.runChanged(run);
     // A translation run that ended well may leave files to commit after review (only if the project asked).
     this.autoCommit.runChanged(run);
+    // After it (the Git step comes first): the project's own steps after translation, when the owner turned any on.
+    this.afterRun.runChanged(run);
     this.queueView();
     // Before the return below: a successful run counts whether or not its screen is visible. Not
     // awaited, and it never rejects, so it cannot delay or change what follows.

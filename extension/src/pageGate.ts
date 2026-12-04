@@ -96,7 +96,11 @@ export function asksTypedYes(args: readonly string[]): boolean {
     // Settings UI plan step 3: a change that widens what the tool may do (sending texts online, keys from
     // environment variables, assistants on their own) is saved only with its confirm click. Save Changes
     // is not a confirm click, so it never carries the signal.
-    || (command === "settings" && action === "set");
+    || (command === "settings" && action === "set")
+    // UI plan 9.6: allowing a project's after-translation step, turning on its automatic run, and Run Now are the
+    // owner's own act (after-run.v1 "Consent"). args are ["after_run", folder, ACTION, ...], so the action is third.
+    // run-auto is never here: it runs from the opt-in after a translation run, without a click.
+    || (command === "after_run" && (args[2] === "enable" || args[2] === "run" || (args[2] === "auto" && args[4] === "on")));
 }
 
 /**

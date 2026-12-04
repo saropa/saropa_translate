@@ -54,6 +54,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Per-project choices "After review, commit the translation files" and "Push after committing" (both Off): when on, a translation run's changed translation files are committed by path once Review has nothing waiting in their languages, and pushed if asked; a refused commit or push shows on Finish with Git's own words and its fix.
 - Setup > Languages, second in Setup: the project's languages with their share translated, Add a Language and remove, the "Changes to this project's files" switch, the translation files with the Flutter text list folder and English file shown ("found automatically") and Change…, Regional English, and how the project is translated, with its languages in background runs; whether the project takes part in background runs is shown read-only (set on Setup > Projects).
 - Setup > Engine's headline offers "Choose Languages" (opens Setup > Languages) once every engine step is done.
+- Setup > Languages has "After translation finishes": the project's own steps after a run, each with its command, Allow Step, "Run automatically after a run" (Off by default), Run Now with its result, time, output and Open Log, and Remove; steps marked as uploads ask with their note first; Add Saropa Contacts upload (suggested in that project) or any step by name and command. When a translation run ends, the steps set to run automatically run by themselves, after the automatic commit when that is on; a failed commit stops them.
 
 ### Fixed
 

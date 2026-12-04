@@ -25,6 +25,22 @@
 .lang-defaults { display: flex; flex-direction: column; gap: 4px; }
 .lang-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 
+/* After translation finishes: one step per row, its command and output wrap or scroll inside the card. */
+.lang-steps { gap: 12px; }
+.lang-step { display: flex; flex-direction: column; gap: 4px; }
+.lang-command { overflow-wrap: anywhere; }
+.lang-input { width: 100%; box-sizing: border-box; }
+.lang-tick { display: inline-flex; align-items: center; gap: 6px; }
+.lang-pre {
+  max-width: 100%;
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  background: var(--screen-code-bg);
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
 /* The Git card's switch rows: the label and its sentence stack, the switch stays at the end and wraps under on a
    narrow panel. */
 .lang-git-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }

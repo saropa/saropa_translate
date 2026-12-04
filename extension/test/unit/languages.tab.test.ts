@@ -209,6 +209,88 @@ describe("languages controller", () => {
   });
 });
 
+/** The after_run check with one reversible and one irreversible step (UI plan 9.6). */
+function withSteps(over: Record<string, unknown> = {}): Partial<Record<CheckKind, CheckResult>> {
+  const step = (name: string, irreversible: boolean) => ({ name, command: `python ${name}.py`, irreversible,
+    note: irreversible ? "Uploads without asking." : null, exit_codes: {}, enabled: true, changed: false, auto: false, last: null });
+  return { ...results(), after_run: passed("after_run", { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true,
+    log_folder: "D:\\src\\my_app\\reports\\after_run", steps: [step("regen", false), step("publish", true)], applied: false, refused: [], ...over },
+  presets: [{ id: "saropa_contacts_upload", name: "Saropa Contacts upload", suggested: true,
+    steps: [{ name: "regen", command: ["python", "regen.py"] }, { name: "publish", command: ["python", "publish.py"], irreversible: true }] },
+  { id: "other", name: "Other", suggested: false, steps: [{ name: "x", command: "x" }] }] }) };
+}
+
+describe("languages: after translation finishes", () => {
+  it("lists the steps with one-click tokens only for a step that can be undone, and marks a preset already added", () => {
+    const s = languagesState(fakeCtx(withSteps()).ctx).afterRun;
+    assert.equal(s.state, "ready");
+    assert.deepEqual(s.steps.map((x) => [x.name, x.runToken, x.autoToken]),
+      [["regen", "tok:afterRun:run:regen", "tok:afterRun:auto:regen"], ["publish", null, null]]);
+    assert.deepEqual(s.presets.map((p) => [p.id, p.added]), [["saropa_contacts_upload", true], ["other", false]]);
+  });
+
+  it("Allow Step asks in the step's card and runs enable only on the confirm click", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(withSteps(), { memory });
+    await controller.handle("afterAllow", { name: "regen" }, ctx);
+    assert.equal(rec.runs.length, 0);
+    assert.equal(rec.confirms[0].action, "Allow Step");
+    assert.equal(rec.confirms[0].anchor, "after:regen");
+    assert.match(rec.confirms[0].text, /python regen\.py/);
+    const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
+    await controller.confirm!("c1", click.ctx);
+    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "enable", "regen", "--json"]);
+    // Not a click: nothing runs.
+    const noClick = fakeCtx(withSteps(), { memory, rec: { runs: [], confirms: [], opened: [], refreshes: 0 }, clicked: false });
+    await controller.confirm!("c1", noClick.ctx);
+    assert.equal(noClick.rec.runs.length, 0);
+  });
+
+  it("an irreversible step asks with its note and runs with --confirm-irreversible; a changed command is not run", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(withSteps(), { memory });
+    await controller.handle("afterRun", { name: "publish" }, ctx);
+    assert.match(rec.confirms[0].text, /^Uploads without asking\./);
+    const click = fakeCtx(withSteps(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
+    await controller.confirm!("c1", click.ctx);
+    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "run", "publish", "--confirm-irreversible", "--json"]);
+    assert.equal(rec.runs[0].writesProject, true);
+    assert.ok(!rec.runs[0].ownerGo);
+    const stale = fakeCtx(withSteps(), { memory, clicked: true,
+      confirmData: { kind: "afterRun", action: "run", name: "publish", command: "python other.py" } });
+    await controller.confirm!("c2", stale.ctx);
+    assert.equal(stale.rec.runs.length, 0);
+    assert.match(languagesState(stale.ctx).afterRun.steps[1].result?.line || "", /changed since it was shown/);
+  });
+
+  it("turning the automatic run off needs no question; on for an irreversible step asks first", async () => {
+    const { ctx, rec } = fakeCtx(withSteps());
+    await controller.handle("afterAuto", { name: "regen", on: false }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "auto", "regen", "off", "--json"]);
+    await controller.handle("afterAuto", { name: "publish", on: true }, ctx);
+    assert.equal(rec.runs.length, 1);
+    assert.equal(rec.confirms[0].action, "Turn On");
+  });
+
+  it("adds a preset's steps and a typed step through projconf, and says what is missing", async () => {
+    const { ctx, rec } = fakeCtx(withSteps());
+    await controller.handle("afterAddPreset", { id: "other" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-after-step", "--value", "{\"name\":\"x\",\"command\":\"x\"}", "--json"]);
+    await controller.handle("afterAdd", { name: "", command: "x" }, ctx);
+    assert.equal(rec.runs.length, 1);
+    assert.match(languagesState(ctx).afterRun.result?.line || "", /Type a name and a command/);
+    await controller.handle("afterAdd", { name: "Zip", command: "zip -r out.zip l10n", irreversible: true }, ctx);
+    assert.equal(JSON.parse(rec.runs[1].args[6]).irreversible, true);
+  });
+
+  it("an unknown step name runs nothing and reads the list again", async () => {
+    const { ctx, rec } = fakeCtx(withSteps());
+    await controller.handle("afterRun", { name: "rm -rf" }, ctx);
+    await controller.handle("afterRemove", { name: "nope" }, ctx);
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+  });
+});
+
 /** Draw the Languages screen for a state in a fake window. */
 function screen(state: unknown) {
   const win = new FakeWindow();
@@ -299,6 +381,36 @@ describe("languages screen", () => {
     s.buttons("Keep")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "keepDefaults", args: null });
     assert.equal(screen(stateFor()).buttons("Keep").length, 0);
+  });
+
+  it("After translation finishes: Allow Step, Run Now by token, the switch and a preset send their own messages", () => {
+    const base = languagesState(fakeCtx(withSteps()).ctx);
+    const steps = base.afterRun.steps.map((x, i) => (i === 0 ? x : { ...x, enabled: false, changed: true }));
+    const s = screen(stateFor({ afterRun: { ...base.afterRun, steps } }));
+    assert.deepEqual(s.errors, []);
+    assert.ok(s.root.textContent.includes("After translation finishes"));
+    assert.ok(s.root.textContent.includes("Changed since it was allowed."));
+    s.buttons("Run Now")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:afterRun:run:regen" });
+    s.buttons("Allow Step")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAllow", args: { name: "publish" } });
+    const sw = s.root.findAll((e) => e.getAttribute("aria-label") === "Run regen automatically after a run")[0];
+    sw.click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:afterRun:auto:regen" });
+    s.buttons("Add Other")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "afterAddPreset", args: { id: "other" } });
+    assert.ok(!/languages\.after\./.test(s.root.textContent));
+  });
+
+  it("the last automatic run's failed Git step says so with Open Finish; waiting is plain info", () => {
+    const base = languagesState(fakeCtx(withSteps()).ctx);
+    const failed = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: false,
+      last: { at: "2026-12-04T15:00:00Z", outcome: "git_failed", lines: ["hook said no"], runs: [], log: null, logRef: null } } } }));
+    assert.ok(failed.root.textContent.includes("because the automatic commit failed"));
+    failed.buttons("Open Finish")[0].click();
+    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "switchTab", tab: "finish" });
+    const waiting = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, last: null } } }));
+    assert.ok(waiting.root.textContent.includes("wait for the automatic commit after review"));
   });
 
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {

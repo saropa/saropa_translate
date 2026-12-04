@@ -13,7 +13,6 @@ that does not declare it, or when the table below and the inventory disagree.
 | `nllb_status.probe` | Setup > Engines | Not offered: runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `levels.reject` | Run > Review | Blocked: what reject records is not decided | The quality-level ruling |
 | `report.jobs` | Audit > Reports | Blocked: the jobs file is written only by the background helper | The background-run ruling (O3) |
-| `after_run` | Setup > Languages | Blocked: its section "After translation finishes" goes on the Languages page, which is not built yet (work item 6a) | The Languages page; then work item 18 adds the section |
 
 ## Choices the removed pages had and no screen has
 
