@@ -28,7 +28,10 @@ from typing import Literal
 # 6: ARB "=N" texts Flutter also shows for other counts of the language, without
 #    the number in them, are hard (icu.exact_form_shared); such an English "=N"
 #    may be written as its keyword with the number instead
-VALIDATOR_VERSION: str = "6"
+# 7: broken encoding (encoding.mojibake), chat replies (leak.commentary) and
+#    invented code (leak.code) are hard; five soft garble checks ported from
+#    the contacts value gate (garble.py)
+VALIDATOR_VERSION: str = "7"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -46,6 +49,8 @@ HARD_IDS: tuple[str, ...] = (
     # Appended last so the order of the older ids in stored verdicts does not change.
     "script.variant", "script.foreign_letters", "invented.phrase",
     "icu.selector_overlap", "icu.exact_form_shared",
+    # Ported from the contacts value gate (garble.py); appended for the same reason.
+    "encoding.mojibake", "leak.commentary", "leak.code",
 )
 # Hard check id -> the validator version that added or last tightened it, so
 # ``levels preview --since`` can pick the checks stored values have not met.
@@ -65,6 +70,8 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     "icu.selector_overlap": "5",
     # Added in 6: stored values it fails show up in "levels preview" (default --since 5) for retranslation.
     "icu.exact_form_shared": "6",
+    # Added in 7 (garble.py): stored values they fail show up in "levels preview" for retranslation.
+    "encoding.mojibake": "7", "leak.commentary": "7", "leak.code": "7",
 }
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.
@@ -72,6 +79,8 @@ SOFT_IDS: tuple[str, ...] = (
     "length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
     # Appended last, like new hard ids, so older ids keep their order.
     "icu.categories_extra",
+    # Ported from the contacts value gate (garble.py), appended last like the others.
+    "loop.doubled", "label.sentence", "label.alternatives", "english.bracketed", "english.word_kept",
 )
 # Check id -> severity. The one place a severity is decided, so a finding
 # can never carry a severity that disagrees with its id.

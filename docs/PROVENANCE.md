@@ -171,6 +171,17 @@ input for the hub's planned shared translation memory.
 | Lints plans/bugs about `l10n()` key diagnostics (`audit-scope-picker-i18n`, `l10n-checker-and-type-resolution-fixes`, `fix-l10n-param-extraction-regex`, `l10n-diagnostic-test-exclusion`, `fix-l10n-opaque-params-false-positive`, `remove-orphaned-config-suggestions-l10n-keys`, `infra_check_l10n_keys_dead_key_report_overcounts_...`) | Concern the lints extension's key checker, not translation. |
 | Lints plans about locale-related Dart lint rules (`require_number_format_locale...`, `avoid_hardcoded_locale...`, `prefer_l10n_yaml_config...`, US spelling rule plans) | Lint rules for user code, not translation. |
 
+## Ported from Saropa Contacts (2026-12-04)
+
+Source repository: `D:\src\contacts`, commit `7bed49cc7923d72162facb9884fff4cf4a00289c`, read only (nothing run there; the four source files were clean against that commit). Patterns and thresholds were copied and the code rewritten for the hub's validator contract; no file was copied whole. The full inventory, with what was left out and why, is `docs/analysis/contacts_l10n_checks.md`.
+
+| Hub file | Contacts source | What was taken | Adaptation |
+|---|---|---|---|
+| `scripts/.shared/hub/validate/garble.py` | `scripts/.shared/l10n/mt_value_gate.py` (V7/V12, V13, V14, V15, V16, V17) | Mojibake lead and continuation sets, doubled-phrase and adjacent-word rules, short-label sentence rule, comma-alternatives rule, bracketed-English rule with its name-gloss exception, one-word English rule | Soft except mojibake; no allow-list file (do-not-translate terms and "It's fine" instead); judged on translatable text runs; plural values left out of the word-count checks; English that is itself a repeat skips the doubled check |
+| `scripts/.shared/hub/validate/garble.py` | `scripts/.shared/l10n/mt_output_validator.py` | Markdown bold and chat-opening patterns | Hard only when the English lacks them |
+| `scripts/.shared/hub/validate/garble.py` | `scripts/audit/ci/ci_guard_l10n_icu_syntax.py` | Code-artifact and stray-fragment patterns | One check, `leak.code`, hard only when the English lacks them |
+| `scripts/.shared/hub/configcheck/rules_catalogs.py` (`arb.template_placeholder_unused`) | `scripts/l10n/tools/sync_arb_placeholders.py` | Declared placeholder names versus names in the template text | Reported with a fix sentence instead of rewritten, because removing a name changes the generated code and its callers |
+
 ## Third-party packages shipped in the install file
 
 | Package | Version | Source | License | Shipped files |
