@@ -13,6 +13,7 @@
  * No vscode import: the file system is injected, so the tests need no real extensions folder.
  */
 import * as path from "path";
+import { Translate } from "./types";
 
 /** The command that clears the state: VS Code restarts the window and loads the installed version. */
 export const RELOAD_COMMAND = "workbench.action.reloadWindow";
@@ -26,6 +27,14 @@ const OBSOLETE_FILE = ".obsolete";
 export interface OutdatedWindow {
   running: string;
   installed: string;
+}
+
+/**
+ * The one sentence for an out-of-date window. The screen header, a refused repair and the Problems critical block
+ * say the same words, so they live here once (single source).
+ */
+export function outdatedSentence(t: Translate, old: OutdatedWindow): string {
+  return t("This window runs Saropa Translate {old}; {new} is installed.", { old: old.running, new: old.installed });
 }
 
 /** What the check reads. */

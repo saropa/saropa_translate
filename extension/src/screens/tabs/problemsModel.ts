@@ -285,6 +285,16 @@ export interface ProblemsState {
   settings: ActionSettings;
   /** Rows whose Allow This Difference or Add to Glossary went through: the green line shown in that row. */
   notes: Record<string, string>;
+  /**
+   * The guided path of the top block (plan 4.7b): broken texts first; warnings once nothing is broken; null when
+   * neither is left (the block then offers the one step for missing or unused texts, or the clean headline).
+   */
+  path?: PathView | null;
+  /**
+   * Set while this window runs an older Saropa Translate than the installed one (item 28): the block shows the
+   * sentence with Reload Window, and every repair write is off with this as its reason.
+   */
+  outdated?: { text: string } | null;
 }
 
 /** Where to land when the tab is opened from elsewhere (openScreen("problems", args)). */
@@ -566,6 +576,121 @@ export function withoutRejected(rows: readonly RowView[], rejected: ReadonlySet<
   }
   return rows.map((r) => (r.repair && rejected.has(r.repair.id)
     ? { ...r, repair: null, actions: r.actions.filter((a) => a !== "fix"), skip: { reasonKey: REJECTED, reason: null } } : r));
+}
+
+/** One text's identity across its rows: language file, text ID and language (unit separators never occur in them). */
+export function textKeyOf(row: Pick<RowView, "resource" | "key" | "locale">): string {
+  return `${row.resource}\u001f${row.key}\u001f${row.locale}`;
+}
+
+/**
+ * One step of the guided path (plan 4.7b requirement 2). `id` is "rule", "check" or "hand" on the broken path, a
+ * warning kind or "other" on the warnings path. `texts` counts texts in a language, `ids` are all rows of those texts.
+ */
+export interface PathStep {
+  id: string;
+  texts: number;
+  ids: string[];
+}
+
+/**
+ * The guided path of the top block: the steps whose counts add up to what is left, progress as done of total, and
+ * the texts the check counted but did not list (`unlisted`, outside every step until the list is uncut, item 31).
+ */
+export interface PathView {
+  level: "broken" | "warning";
+  total: number;
+  done: number;
+  left: number;
+  steps: PathStep[];
+  unlisted: number;
+}
+
+/** Warning kinds outside the check's warning total (said on their own lines), so never a step of the warnings path. */
+const OUTSIDE_WARNINGS: readonly string[] = [NOT_IN_CATALOG, HELD, MAYBE_USED];
+
+/** True for a row the warnings path counts: a warning inside the check's warning total. */
+export function onWarningPath(row: Pick<RowView, "severity" | "kind">): boolean {
+  return row.severity === "warning" && !OUTSIDE_WARNINGS.includes(row.kind);
+}
+
+/** The rows of each text, in the order the texts first appear (the check's order, worst first). */
+function rowsByText(rows: readonly RowView[]): RowView[][] {
+  const byText = new Map<string, RowView[]>();
+  for (const r of rows) {
+    const key = textKeyOf(r);
+    const list = byText.get(key);
+    // A text seen before takes its further rows (a second problem of the same text).
+    if (list) {
+      list.push(r);
+    } else {
+      byText.set(key, [r]);
+    }
+  }
+  return [...byText.values()];
+}
+
+/**
+ * The broken path's three steps: each broken text in exactly one, the first that can finish it, so the counts add up
+ * to the broken texts listed. Rule: every broken row of the text has a fix that needs no check. Hand: any row has no
+ * fix (a rejected suggestion included, since Reject takes the fix off). Check: the rest, fixes with a plural
+ * suggestion a person reads first.
+ */
+export function brokenSteps(rows: readonly RowView[]): PathStep[] {
+  const steps: Record<string, RowView[][]> = { rule: [], check: [], hand: [] };
+  for (const text of rowsByText(rows.filter((r) => r.severity === "broken"))) {
+    // The order of the tests is the step order backwards: no fix wins over a suggestion to check.
+    const id = text.some((r) => !r.repair) ? "hand" : text.some((r) => r.repair!.needsReview) ? "check" : "rule";
+    steps[id].push(text);
+  }
+  return ["rule", "check", "hand"].map((id) => ({ id, texts: steps[id].length, ids: steps[id].flat().map((r) => r.id) }));
+}
+
+/** At most this many warning steps: the two biggest kinds, then one step for the rest. */
+const WARNING_STEPS = 3;
+
+/**
+ * The warnings path's steps: the warning kinds by text count, biggest first, each text in the first step that holds
+ * it (so the counts add up); past three kinds, the smaller ones are one "other" step.
+ */
+export function warningSteps(rows: readonly RowView[]): PathStep[] {
+  const texts = rowsByText(rows.filter(onWarningPath));
+  // Texts per kind, to order the kinds by size; a text with two kinds counts in both here, only once below.
+  const size = new Map<string, number>();
+  for (const text of texts) {
+    for (const kind of new Set(text.map((r) => r.kind))) {
+      size.set(kind, (size.get(kind) || 0) + 1);
+    }
+  }
+  // Ties keep the check's kind order (Map order), so the steps do not jump between redraws.
+  const kinds = [...size.keys()].sort((a, b) => (size.get(b) || 0) - (size.get(a) || 0));
+  const named = kinds.length > WARNING_STEPS ? kinds.slice(0, WARNING_STEPS - 1) : kinds;
+  const steps: Record<string, RowView[][]> = {};
+  for (const text of texts) {
+    // The first (biggest) named kind the text has, else the rest step.
+    const id = named.find((k) => text.some((r) => r.kind === k)) || "other";
+    steps[id] = [...(steps[id] || []), text];
+  }
+  const order = kinds.length > WARNING_STEPS ? [...named, "other"] : named;
+  return order.filter((id) => steps[id]?.length).map((id) => ({ id, texts: steps[id].length, ids: steps[id].flat().map((r) => r.id) }));
+}
+
+/** How many distinct texts some rows are. */
+export function countTexts(rows: readonly Pick<RowView, "resource" | "key" | "locale">[]): number {
+  return new Set(rows.map(textKeyOf)).size;
+}
+
+/**
+ * The path view from its steps: `left` is what the steps hold plus the unlisted texts, `total` the larger of the
+ * remembered total and what is left (a check that finds more raises it). Null when nothing is left.
+ */
+export function pathView(level: PathView["level"], steps: PathStep[], unlisted: number, remembered: number): PathView | null {
+  const left = unlisted + steps.reduce((n, s) => n + s.texts, 0);
+  if (!left) {
+    return null;
+  }
+  const total = Math.max(remembered, left);
+  return { level, total, done: total - left, left, steps, unlisted };
 }
 
 /** Example text IDs kept on a "maybe still used" summary row. */

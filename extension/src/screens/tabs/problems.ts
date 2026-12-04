@@ -73,7 +73,9 @@ import {
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
+  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps,
 } from "./problemsModel";
+import { outdatedSentence } from "../../outdated";
 import { issueOfRow } from "./issuesModel";
 import { modelLabel } from "./reviewModel";
 
@@ -168,6 +170,11 @@ interface Memory {
    * same suggestion for the same text keeps its id, so it is not offered again; a new suggestion has a new id.
    */
   rejected: string[];
+  /**
+   * The guided path's total per level (plan 4.7b): the most texts left since the path appeared, so progress reads
+   * "done of total" across writes and checks. Back to 0 once nothing of that level is left.
+   */
+  pathTotals: { broken: number; warning: number };
 }
 
 /** How the last undoable action is undone. */
@@ -212,6 +219,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.language ??= null;
   m.pluralsDoneAt ??= null;
   m.rejected ??= [];
+  m.pathTotals ??= { broken: 0, warning: 0 };
   return m as Memory;
 }
 
@@ -410,6 +418,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     settings: actionSettings(settingsData(ctx)),
     notes: { ...mem.notes },
     plurals: pluralsView(ctx, mem),
+    // The same sentence as the screen header (outdated.ts); the screen hides the header line on this tab.
+    outdated: outdatedView(ctx),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -494,9 +504,34 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name,
       missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length) })),
     groups, rows, known,
+    path: pathOf(mem, data, checkRows, rows),
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
   };
+}
+
+/** The out-of-date window's sentence for the block, or null while this window runs the installed version. */
+function outdatedView(ctx: TabContext): ProblemsState["outdated"] {
+  const old = ctx.outdated?.() ?? null;
+  return old ? { text: outdatedSentence(ctx.t, old) } : null;
+}
+
+/**
+ * The guided path (plan 4.7b): broken texts while any is left, else the warnings. `listed` are every row the check
+ * listed (written ones included), so `unlisted` is only what the check counted but did not list. The remembered total
+ * keeps progress across writes; it resets once a level has nothing left.
+ */
+function pathOf(mem: Memory, data: ProjectCheck, listed: RowView[], rows: RowView[]): PathView | null {
+  const brokenListed = countTexts(listed.filter((r) => r.severity === "broken"));
+  const broken = pathView("broken", brokenSteps(rows), Math.max(0, data.totals.broken - brokenListed), mem.pathTotals.broken);
+  mem.pathTotals.broken = broken ? broken.total : 0;
+  if (broken) {
+    return broken;
+  }
+  const warnListed = countTexts(listed.filter(onWarningPath));
+  const warning = pathView("warning", warningSteps(rows), Math.max(0, data.totals.warnings - warnListed), mem.pathTotals.warning);
+  mem.pathTotals.warning = warning ? warning.total : 0;
+  return warning;
 }
 
 /** One text's identity across row kinds: language file, text ID and language (ASCII unit separators, never in a path). */
@@ -685,13 +720,16 @@ async function fixByRule(ctx: TabContext, rows: RowView[]): Promise<void> {
  * rule. Only rows whose suggestion is flagged for review are taken; others have their own Fix.
  */
 async function acceptSuggestions(ctx: TabContext, rows: RowView[]): Promise<void> {
-  const { review } = splitFixes(rows);
+  const { byRule, review } = splitFixes(rows);
   if (!review.length) {
     // Nothing to accept (the row is gone, or its suggestion was turned down): a plain fact.
     setNotice(ctx, "neutral", ctx.t("That text is no longer on the list."));
     return;
   }
-  await doFix(ctx, review);
+  // The guided path's Accept names every row of the text it shows (plan 4.7b step 2): a fix by rule of the same text
+  // is written with the suggestion, so the text leaves the path whole. Rows of other texts are never taken along.
+  const texts = new Set(review.map(textOf));
+  await doFix(ctx, [...review, ...byRule.filter((r) => texts.has(textOf(r)))]);
 }
 
 /**
@@ -737,6 +775,19 @@ function writeBlocked(ctx: TabContext): boolean {
   }
   // "here": the notice carries its own Allow Changes button (approve = true), so the line points at it.
   setNotice(ctx, "warn", approvalRefusal(ctx, state, "here"), null, true);
+  return true;
+}
+
+/**
+ * True (with a notice) while this window is older than the installed version (item 28). The host refuses such a
+ * repair write anyway; saying it here, with the way out, keeps a stale click from running a refused write.
+ */
+function outdatedRefused(ctx: TabContext): boolean {
+  const old = ctx.outdated?.() ?? null;
+  if (!old) {
+    return false;
+  }
+  setNotice(ctx, "warn", ctx.t("{sentence} Use Reload Window at the top of this tab, then fix again.", { sentence: outdatedSentence(ctx.t, old) }));
   return true;
 }
 
@@ -1314,6 +1365,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const mem = memoryOf(ctx);
   switch (op) {
     case "fix":
+      // An older window would write with rules the installed version knows are wrong (item 28): the screen has these
+      // buttons off, so only a stale click gets here, and it is told the fix in the same line.
+      if (outdatedRefused(ctx)) {
+        return;
+      }
       // Each write below into the project's own files first asks whether changes are allowed (writeBlocked).
       if (writeBlocked(ctx)) {
         return;
@@ -1322,6 +1378,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await fixByRule(ctx, rowsOf(ctx, args));
       return;
     case "accept":
+      // Accept is a repair write too: the same out-of-date gate as Fix.
+      if (outdatedRefused(ctx)) {
+        return;
+      }
       // The same write gate as Fix: Accept writes the suggestion into the project's files.
       if (writeBlocked(ctx)) {
         return;

@@ -15,7 +15,7 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { RunOutcome } from "../../src/screens/runService";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
-import { keepWords, parseFocus, unusedId } from "../../src/screens/tabs/problemsModel";
+import { RowView, brokenSteps, keepWords, parseFocus, pathView, unusedId, warningSteps } from "../../src/screens/tabs/problemsModel";
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 import { flush } from "./fakeChild";
 
@@ -882,5 +882,77 @@ describe("Problems: Run Again of a blocked meaning check", () => {
     await r.click();
     assert.deepEqual(r.runs[1].args, r.runs[0].args);
     assert.equal(r.runs[1].ownerGo, true);
+  });
+});
+
+/** A bare row for the path tests: only the fields the steps read. */
+function pathRow(id: string, key: string, over: Partial<RowView> = {}): RowView {
+  return { id, group: "g", severity: "broken", kind: "plural_broken", key, locale: "de", resource: "app", english: "", value: "",
+    detail: "", known: false, where: [], repair: null, dynamic: false, words: [], allow: null, actions: [], issue: null, ...over } as RowView;
+}
+
+/** A repair for pathRow: by rule (no check) or a suggestion to check. */
+const fixOf = (needsReview: boolean): RowView["repair"] =>
+  ({ id: "r", kind: "plural", before: "", after: "", highlight: { before: [], after: [] }, needsReview } as unknown as RowView["repair"]);
+
+// Plan 4.7b requirement 2: each broken text in exactly one step, the first that can finish it, so the counts add up.
+describe("Problems guided path", () => {
+  it("puts each broken text in one step: rule, check, or hand when any row has no fix", () => {
+    const steps = brokenSteps([
+      pathRow("a1", "a", { repair: fixOf(false) }),
+      pathRow("b1", "b", { repair: fixOf(true) }), pathRow("b2", "b", { repair: fixOf(false) }),
+      pathRow("c1", "c", { repair: fixOf(true) }), pathRow("c2", "c"),
+      pathRow("w1", "w", { severity: "warning" }),
+    ]);
+    assert.deepEqual(steps.map((s) => [s.id, s.texts, s.ids]), [["rule", 1, ["a1"]], ["check", 1, ["b1", "b2"]], ["hand", 1, ["c1", "c2"]]]);
+  });
+
+  it("orders warning steps by size, counts each text once, and folds past three kinds into Other", () => {
+    const rows = [
+      pathRow("e1", "e1", { severity: "warning", kind: "english_left" }), pathRow("e2", "e2", { severity: "warning", kind: "english_left" }),
+      pathRow("e3", "e3", { severity: "warning", kind: "english_left" }), pathRow("e3b", "e3", { severity: "warning", kind: "brand_changed" }),
+      pathRow("b1", "b1", { severity: "warning", kind: "brand_changed" }), pathRow("b2", "b2", { severity: "warning", kind: "brand_changed" }),
+      pathRow("s1", "s1", { severity: "warning", kind: "script_wrong" }), pathRow("g1", "g1", { severity: "warning", kind: "garbage" }),
+      // Outside the warning total: never a step.
+      pathRow("h1", "h1", { severity: "warning", kind: "plural_held" }),
+    ];
+    assert.deepEqual(warningSteps(rows).map((s) => [s.id, s.texts]), [["english_left", 3], ["brand_changed", 2], ["other", 2]]);
+  });
+
+  it("keeps the total of a path while texts are written, and has no path when nothing is left", () => {
+    assert.deepEqual(pathView("broken", [{ id: "rule", texts: 2, ids: [] }], 1, 9), { level: "broken", total: 9, done: 6, left: 3,
+      steps: [{ id: "rule", texts: 2, ids: [] }], unlisted: 1 });
+    assert.equal(pathView("broken", [{ id: "rule", texts: 0, ids: [] }], 0, 9), null);
+  });
+
+  it("the tab's path counts every broken text, and progress moves when a fix by rule is written", async () => {
+    const sel = captureSelect();
+    try {
+      const r = rig({ outcome: () => ({ json: { schema: "repair-apply.v1", written: ["r-cf02e30e93e799a2"], refused: [], backup: "B/repair-x" } }) });
+      const before = r.state().path!;
+      assert.equal(before.level, "broken");
+      assert.equal(before.steps.reduce((n, s) => n + s.texts, 0) + before.unlisted, r.state().totals.broken);
+      assert.deepEqual([before.done, before.total], [0, before.left]);
+      const rule = before.steps.find((s) => s.id === "rule")!;
+      await controller.handle("fix", { ids: rule.ids }, r.ctx);
+      const after = r.state().path!;
+      assert.deepEqual([after.done, after.total, after.left], [1, before.total, before.left - 1]);
+      assert.equal(after.steps.find((s) => s.id === "rule")!.texts, 0);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  // Item 28: an older window would write with rules the installed version knows are wrong. The state carries the
+  // sentence for the block, and a stale Fix or Accept click runs nothing and says what to do.
+  it("in an out-of-date window the state carries the sentence and Fix and Accept run nothing", async () => {
+    const r = rig();
+    r.ctx.outdated = () => ({ running: "0.4.2", installed: "0.4.3" });
+    assert.equal(r.state().outdated!.text, "This window runs Saropa Translate 0.4.2; 0.4.3 is installed.");
+    await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
+    await controller.handle("accept", { ids: ["p-7690cf30b2fb2895"] }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.match(r.state().notice!.text, /0\.4\.3 is installed\. Use Reload Window/);
   });
 });
