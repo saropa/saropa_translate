@@ -40,6 +40,7 @@ import { projectEntry } from "./projectSettings";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
+import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 
@@ -963,6 +964,8 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
 async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData>): Promise<void> {
+  // The steps before translation, then the run: once Stop ended the steps, no translation starts (steps.ts).
+  ctx = stepped(ctx);
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();

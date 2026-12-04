@@ -28,6 +28,7 @@ import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterR
   ProjectConfigChange } from "../../checks/types";
 import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
+import { plan, stepped } from "../steps";
 
 /** The result line of one click, in the card of the step (or the section) it belongs to. */
 export interface StepNote {
@@ -395,12 +396,21 @@ async function runStep(ctx: TabContext, step: AfterRunStep): Promise<void> {
   ctx.refresh();
 }
 
-/** One projconf change (add-after-step, remove-after-step); its line goes in the section. */
-async function changeSteps(ctx: TabContext, op: "add-after-step" | "remove-after-step", values: string[], done: string): Promise<boolean> {
+/**
+ * One projconf change (add-after-step, remove-after-step); its line goes in the section. `names` are the steps the
+ * values stand for, in order, given when there are several (a preset), so a Stop can say which were not added.
+ */
+async function changeSteps(ctx: TabContext, op: "add-after-step" | "remove-after-step", values: string[], done: string,
+  names: readonly string[] = []): Promise<boolean> {
+  // One run per value: Stop on one starts no later one (steps.ts).
+  ctx = stepped(ctx);
+  // Declared before the first run, so values never reached after a Stop are still listed as not done.
+  const items = names.map((name) => ({ id: name, name }));
+  plan(ctx, items);
   const folder = ctx.project!.folder;
-  for (const value of values) {
+  for (const [index, value] of values.entries()) {
     const out = await ctx.run({ label: op === "add-after-step" ? ctx.t("Adding a step after translation") : ctx.t("Removing a step after translation"),
-      script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure" });
+      script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", item: items[index] });
     const refused = (out.json as ProjectConfigChange | null)?.refused;
     if (refused?.length || !out.ok) {
       setNote(ctx, GENERAL, out.reason === "cancel" ? null : { level: refused?.length ? "attention" : "problem",
@@ -431,6 +441,8 @@ const MAX_COMMAND = 2000;
 
 /** Every op of the section. True when the op was this section's. */
 export async function handleAfterRun(op: string, args: unknown, ctx: TabContext): Promise<boolean> {
+  // Saving a renamed step is two writes (add, then remove the old name): Stop on the first keeps the second from starting.
+  ctx = stepped(ctx);
   if (!op.startsWith("after")) {
     return false;
   }
@@ -454,7 +466,8 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
     }
     // Adding only lists the steps: each still needs Allow on this PC before it can run.
     await changeSteps(ctx, "add-after-step", preset.steps.map((s) => JSON.stringify(s)),
-      ctx.t("{name} was added. Allow each step on this PC before it can run.", { name: preset.name }));
+      ctx.t("{name} was added. Allow each step on this PC before it can run.", { name: preset.name }),
+      preset.steps.map((s) => s.name));
     return true;
   }
   if (op === "afterAdd") {

@@ -1307,6 +1307,9 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
 
 /** Import Corrections on Review: the shared handler, then Review's own inline question. */
 async function importCorrections(ctx: TabContext): Promise<void> {
+  // The file check, then (unless the gear option asks first) the write on the same click: Stop on the check keeps
+  // the write from starting (steps.ts).
+  ctx = stepped(ctx);
   // Asked before the picker: an import the tool would refuse (no name, or changes not allowed yet) is not
   // offered at all, and the notice says what to do instead of a picker leading to a dead button.
   const project = approvedNameOf(ctx);
