@@ -45,13 +45,12 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 ### Added
 
 - Qwen4-35B-A3B (`qwen4:35b-a3b`) is in the model list and the online check reports it as out; it needs Ollama 0.40.21 or newer and about 43 GB of graphics card memory (an estimate over its 37 GB download), so an 8 GB card shows it as too big and does not offer it, a card with room is offered it as a download, its translation quality is unverified, and it is never chosen or downloaded automatically.
-- A model that needs a newer Ollama than this PC has shows Update Ollama in place of Download or Update Model, on its row, the upgrade card, the Model step and a failed trial's comparison model, with the version it needs and the confirmation in the same card; where no update command exists here, a sentence says to install the newest Ollama from ollama.com/download. `engines pull`, the Setup download and the translation run's own pull refuse it before downloading, with the same fix, and the upgrade suggestion lines name the Ollama version a model needs.
 - Import Corrections takes a filled Problems export as it is, records AI answers as machine text (`--origin ai`, never as your own and never over protected text), accepts an optional `resource` per answer, and its report lists each refused, drifted or conflicting row by text ID with a plain reason, what each write changes, and the backup run for Undo.
 - `translate.py problems_export <project>` writes every translation problem of a project into one UTF-8 file for an AI: every row with no 500-row limit, the rule-made fix or the reason there is none, instructions, the glossary, the register and an empty `overrides` list that Import Corrections reads back; it takes the Problems filters, saves no check and runs no model.
 
 ### Fixed
 
-- When Ollama refuses a download because it is too old for the model, the message now says to update Ollama instead of showing only Ollama's error.
+- When Ollama refuses a download because it is too old for the model, `engines pull` and the Setup download now say to update Ollama instead of showing only Ollama's error.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
 - The Settings icon in the sidebar is no longer yellow when no setup item needs anything.
 - A language shown as Brazilian Portuguese (or another named variety) now draws that variety's flag, even when the project's code is plain pt.
@@ -77,7 +76,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Internal
 
-- The model list records each model's minimum Ollama version (`min_ollama`, set to 0.40.21 for Qwen4-35B-A3B from Ollama's release notes), marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
+- The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
 - The screens' shared grouped list gained summary rows (name, count with its unit, one status, one fix button, optional start-closed), paging inside a group (50 a page, "Showing X–Y of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and Select All {n} across pages; no screen uses paging or compact rows yet.
