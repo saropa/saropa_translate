@@ -26,7 +26,7 @@
 import { AfterRunData } from "../../checks/kinds/afterRun";
 import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, AfterRunWhen,
   ProjectConfigChange } from "../../checks/types";
-import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
+import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, nothingSet, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 import { plan, stepped } from "../steps";
 
@@ -665,7 +665,8 @@ async function choosePython(ctx: TabContext, step: AfterRunStep, choice: string)
 }
 
 /** What the steps before a translation run left: ok to translate, or the line that says why not, with its log. */
-export type BeforeOutcome = { ok: true } | { ok: false; line: string; log: string | null };
+/** `stopped`: the person pressed Stop on the steps; the run bar says so and the caller adds no line of its own. */
+export type BeforeOutcome = { ok: true } | { ok: false; stopped?: true; line: string; log: string | null };
 
 /**
  * Run the project's steps set to run automatically before a translation run (18b, `run-auto --when before`). The tool
@@ -688,9 +689,20 @@ export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
     // A step runs the project's own command in its folder, so it may change any file there.
     writesProject: true, writesLocales: "all",
     // Its end is not the end of a translation run: neither the automatic commit nor the steps after one follow it.
-    beforeTranslation: true });
-  // The list is read now, so the next run in this window knows whether any step before a run is on.
-  ctx.requestCheck("after_run", "steps before translation ran");
+    beforeTranslation: true,
+    // Fix: the tool is now asked before every translation run, and with no step on each ask left a log file and
+    // flashed its own bar. With nothing set to run it leaves no trace, as the automatic run after translation does.
+    quietWhen: nothingSet });
+  // Only an ask that ran something can have changed the steps' state; a quiet one needs no new read.
+  if (!ranNothing(out)) {
+    ctx.requestCheck("after_run", "steps before translation ran");
+  }
+  // Stopped by the person (on the steps' run bar): the bar already says so, and the translation does not start.
+  // Fix: a Stop was reported as "a step before translation did not finish (Stopped.)", a problem with a fix to look
+  // for when there was none.
+  if (out.reason === "cancel") {
+    return { ok: false, stopped: true, line: "", log: null };
+  }
   const doc = out.json as AfterRunResult | null;
   if (ranNothing(out) || (out.ok && doc?.schema === "after-run-result.v1" && doc.runs.every((r) => r.status === "done"))) {
     return { ok: true };

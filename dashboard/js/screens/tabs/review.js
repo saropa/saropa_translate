@@ -149,6 +149,11 @@
     let pastAsked = null;
     const contents = {};
     const p = {};
+    // The open question's opener (the button that gets the focus back when it closes), or null.
+    let question = null;
+    // True from a click on the primary until a question opens: a redo reads a preview first, and by the time its
+    // question arrives the primary may no longer hold the focus.
+    let askedByPrimary = false;
 
     /** Remember the chip on screen, so the tab opens on it next time. */
     function remember() {
@@ -200,6 +205,12 @@
       p.scope.addEventListener("change", function () { editing = null; chip = null; ctx.op("scope", { scope: p.scope.value }); });
       p.scopeBox = el("label", { class: "review-pick review-scope", hidden: true },
         [el("span", { class: "review-model-label", text: t("review.scope.label") }), p.scope]);
+      // Which language's texts: every language by default, or one (Overview's Review Waiting Texts on a
+      // language row chooses it). The extension narrows the counts, the list and every action to it.
+      p.language = el("select", { class: "review-pick-select review-language-select" });
+      p.language.addEventListener("change", function () { editing = null; ctx.op("language", { language: p.language.value }); });
+      p.languageBox = el("label", { class: "review-pick review-language", hidden: true },
+        [el("span", { class: "review-model-label", text: t("review.language.label") }), p.language]);
       p.generator = el("div", { class: "review-notice review-generator", role: "status", hidden: true });
       p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
       p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
@@ -259,6 +270,9 @@
       // one step per waiting group, shown only when two or more groups wait. Made once and kept, like the
       // primary, so a redraw does not move it and drop the keyboard focus of a step's Show link.
       p.steps = el("ol", { class: "review-steps", hidden: true, "aria-label": t("review.steps.label") });
+      // One Show link per group, kept for the whole mount: a list that is rewritten moves the same button, so
+      // the focus can go back to it and the host does not see the focused control vanish.
+      p.stepLinks = {};
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
       // The primary sits here only for Approved and Locked, which are not a to-do (drawActions).
       p.actions = el("div", { class: "kit-actions review-actions" }, [p.primary, p.bulk]);
@@ -293,7 +307,7 @@
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
       kit.append(p.body, [p.narrow.node, p.chipRow, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.languageBox, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
 
@@ -713,6 +727,7 @@
       // Every project is a developer tool (UI plan 4.3b P7): without the option there is no picker at all.
       p.scopeBox.hidden = !ready || !state.scopePicker;
       p.scope.value = state.scope || "this";
+      drawLanguage(ready);
       drawNarrow();
       const files = ready ? state.oldGenerator : null;
       p.generator.hidden = !files;
@@ -726,6 +741,27 @@
       if (!p.loading.hidden) {
         kit.append(p.loading, [kit.status({ level: "checking" }).node, el("span", { text: t("review.scope.loading") })]);
       }
+    }
+
+    /**
+     * The Language picker: "Every language" and each language that has texts listed, by its name. Shown only
+     * when there is a choice (two or more languages), or while one is chosen so it can be put back.
+     */
+    function drawLanguage(ready) {
+      const codes = state.languages || [];
+      const chosen = state.language || "";
+      p.languageBox.hidden = !ready || Boolean(state.everyLoading) || !(codes.length > 1 || chosen);
+      if (p.languageBox.hidden) { return; }
+      // Rebuilt only when the offer changes: rebuilding the options under an open or focused picker would close
+      // it or drop its focus on every new state.
+      const key = JSON.stringify([codes, lang()]);
+      if (p.languageKey !== key) {
+        p.languageKey = key;
+        p.language.replaceChildren.apply(p.language, [el("option", { value: "", text: t("review.language.every") })].concat(
+          codes.slice().sort(function (a, b) { return languageName(a).localeCompare(languageName(b), lang()); })
+            .map(function (code) { return el("option", { value: code, text: languageName(code) }); })));
+      }
+      p.language.value = chosen;
     }
 
     /** A line that is not a run: a refused start, a saved export, nothing to do. */
@@ -844,6 +880,8 @@
       if (!spec) {
         return;
       }
+      // Remembered so the focus can come back here after the question this click asks for.
+      askedByPrimary = true;
       // From the headline the run bar and question answer in the headline's slot (anchor "head").
       const from = primaryInHead() ? { from: "head" } : null;
       act(spec.op, null, Object.assign({}, from, spec.op === "redo" ? redoExtra() : null));
@@ -978,19 +1016,101 @@
         const current = c.id === chip;
         const words = t("review.steps.item", { group: t("review.chip." + c.id), action: groupAction(c.id, c.count) });
         // The group on screen needs no link: its fix is the headline button below. The others switch the list.
-        const go = current ? el("span", { class: "kit-muted", text: t("review.steps.current") })
-          : kit.button({ label: t("review.steps.show"), kind: "link", busyOnClick: false,
-            ariaLabel: t("review.steps.show_name", { group: t("review.chip." + c.id) }), onClick: function () {
-              chip = c.id;
-              remember();
-              editing = null;
-              drawList(true);
-              // drawActions redraws this list too, with the new group marked.
-              drawActions();
-            } });
+        const go = current ? el("span", { class: "kit-muted", text: t("review.steps.current") }) : stepLink(c.id);
         return el("li", { class: "review-step" + (current ? " is-current" : ""), "aria-current": current ? "step" : null },
           [el("span", { text: words }), go]);
       }));
+    }
+
+    /** The Show link of one group's step, made once per mount (see p.stepLinks). */
+    function stepLink(id) {
+      if (p.stepLinks[id]) { return p.stepLinks[id]; }
+      const link = kit.button({ label: t("review.steps.show"), kind: "link", busyOnClick: false,
+        ariaLabel: t("review.steps.show_name", { group: t("review.chip." + id) }), onClick: function () {
+          const focused = root.document.activeElement === link;
+          chip = id;
+          remember();
+          editing = null;
+          drawList(true);
+          // drawActions redraws this list too, with the new group marked.
+          drawActions();
+          // The pressed link is gone (its group is now on screen), which left a keyboard user on the page body:
+          // the focus goes to that group's fix.
+          if (focused) { giveBack(null); }
+        } });
+      link.dataset.step = id;
+      p.stepLinks[id] = link;
+      return link;
+    }
+
+    // ---------------------------------------------------------------- keyboard focus
+
+    /** True when node is a control of this tab that can take the focus now: drawn, enabled, nothing hiding it. */
+    function usable(node) {
+      if (!node || !p.holder.contains(node) || node.disabled) { return false; }
+      for (let at = node; at && at !== p.holder; at = at.parentNode) {
+        if (at.hidden) { return false; }
+      }
+      return true;
+    }
+
+    /**
+     * Put a lost focus on `target`, or on the primary when the target cannot take it. Runs at once, inside
+     * the redraw: the host only moves the focus to the tab panel when the redraw left it nowhere in the panel
+     * (host.js deliver), so a focus given back here wins without waiting a frame. A focus the user holds
+     * somewhere else is never taken.
+     */
+    function giveBack(target) {
+      // An open question focuses its own action, which must win.
+      if (state && state.confirm) { return; }
+      const at = root.document.activeElement;
+      // Lost: on the page body, on the tab panel, outside the page, or on a control of this tab that is gone
+      // or hidden now. A focus anywhere else was put there by the user and stays.
+      const lost = !at || at === root.document.body || at === p.holder.parentNode || !root.document.body.contains(at)
+        || (p.holder.contains(at) && !usable(at));
+      if (!lost) { return; }
+      const to = usable(target) ? target : usable(p.primary) ? p.primary : null;
+      if (to) { to.focus(); }
+    }
+
+    /** What has the focus before a new state redraws the tab. */
+    function focusNow() {
+      const active = root.document.activeElement;
+      const step = active && p.steps.contains(active) ? active.dataset.step : null;
+      return { active: active, primary: active === p.primary, step: step || null };
+    }
+
+    /** The button that opened the question now appearing: the focused one, else the clicked primary. */
+    function openerOf(active) {
+      const pressed = active && p.holder.contains(active) && String(active.tagName).toLowerCase() === "button";
+      return pressed ? active : askedByPrimary ? p.primary : null;
+    }
+
+    /** After a redraw: give the focus back where the redraw, or a question that closed, took it from. */
+    function keepFocus(before) {
+      if (state.confirm) {
+        // The question focuses its own action, which must win; only its opener is remembered.
+        if (!question) {
+          question = { opener: openerOf(before.active) };
+          askedByPrimary = false;
+        }
+        return;
+      }
+      if (question) {
+        // The question closed: its buttons are gone, so without this the focus ends on the tab panel.
+        const opener = question.opener;
+        question = null;
+        if (opener) { giveBack(opener); }
+        return;
+      }
+      // Fix (headline button focus): when the counts change the headline is made anew and the kept primary is
+      // moved into it; moving a focused node drops its focus, so a keyboard user landed on the page body.
+      if (before.primary && root.document.activeElement !== p.primary && usable(p.primary)) { p.primary.focus(); }
+      if (before.step) {
+        // The same loss for a step's Show link; when its group no longer has a link, the primary takes over.
+        const link = p.stepLinks[before.step];
+        if (usable(link)) { link.focus(); } else { giveBack(null); }
+      }
     }
 
     /** One row's buttons: the common ones inline, every one in its menu. */
@@ -1341,51 +1461,73 @@
       }
     }
 
+    /** Draw every part of the tab from the state. */
+    function render() {
+      drawTop();
+      const ready = state.status === "ready";
+      // While every project is still being read there is no list to show, only the spinner.
+      p.body.hidden = !ready || Boolean(state.everyLoading);
+      drawApproval();
+      drawScope();
+      drawNotice();
+      drawUndo();
+      drawRestore();
+      drawPast();
+      if (!ready || state.everyLoading) {
+        placeNotice();
+        placeUndo();
+        drawConfirm();
+        return;
+      }
+      chooseChip();
+      drawList(false);
+      drawActions();
+      // The cards' slots exist now: the notice and the question go to the card that owns them.
+      placeNotice();
+      placeUndo();
+      drawConfirm();
+    }
+
+    /**
+     * Forget everything tied to the nodes of an earlier mount (a second "init" mounts the tab again on this
+     * same object). Fix: the kept headline of the old page was reused, so the new page drew two primary
+     * buttons and no steps list.
+     */
+    function resetMount() {
+      state = null;
+      p.headline = null;
+      p.headKey = null;
+      p.stepsKey = null;
+      // The new page's Language picker starts with no options, so its offer must be drawn again.
+      p.languageKey = null;
+      question = null;
+      askedByPrimary = false;
+      // Row nodes and "already asked" marks belong to the old page and its old reads.
+      Object.keys(contents).forEach(function (id) { delete contents[id]; });
+      // An open editor or glossary bar holds nodes of the old page (glossing.node), so they close too.
+      editing = null;
+      glossing = null;
+      restoreAsked = null;
+      pastAsked = null;
+    }
+
     return {
-      /** Called once, when the tab is first shown. */
+      /** Called each time the tab is first shown on a page (again after a new "init"). */
       mount: function (node, context) {
         ctx = context;
+        resetMount();
         build(node);
         p.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
         p.top.appendChild(p.first.node);
       },
-      /** A new view model: move every part to it. */
+      /** A new view model: move every part to it, keeping the keyboard focus where the user had it. */
       update: function (next, context) {
         ctx = context;
         state = next || {};
         state.chips = state.chips || [];
-        // Fix (item 9 open point, headline button focus): when the counts change the headline is made anew and
-        // the kept primary is moved into it; moving a focused node drops its focus, so a keyboard user who
-        // pressed Redo landed on the page body. Remember whether it had the focus and give it back below.
-        const primaryFocused = Boolean(p.primary) && root.document.activeElement === p.primary;
-        drawTop();
-        const ready = state.status === "ready";
-        // While every project is still being read there is no list to show, only the spinner.
-        p.body.hidden = !ready || Boolean(state.everyLoading);
-        drawApproval();
-        drawScope();
-        drawNotice();
-        drawUndo();
-        drawRestore();
-        drawPast();
-        if (!ready || state.everyLoading) {
-          placeNotice();
-          placeUndo();
-          drawConfirm();
-          return;
-        }
-        chooseChip();
-        drawList(false);
-        drawActions();
-        // The cards' slots exist now: the notice and the question go to the card that owns them.
-        placeNotice();
-        placeUndo();
-        drawConfirm();
-        // Only while the button is still shown and nothing else took the focus (an opened question focuses its
-        // own action, which must win): the focus never jumps to the button from somewhere the user moved it.
-        // primaryFocused already says the user was on the button when this state came in, so any other focus now
-        // was caused by the move above, not by the user.
-        if (primaryFocused && root.document.activeElement !== p.primary && !p.primary.hidden && !state.confirm) { p.primary.focus(); }
+        const before = focusNow();
+        render();
+        keepFocus(before);
       },
       /** The frame changed: only the first-check words follow it. */
       frame: function (frameState) {

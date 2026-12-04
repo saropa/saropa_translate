@@ -62,7 +62,7 @@ const button = (panel: FakeElement, label: string) => {
 /** The single primary's label in each state; null for none. */
 const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
-  better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Translate 114 Texts",
+  better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Create Regional English",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
   failed: "Open Log", not_available: "Open Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
@@ -242,7 +242,7 @@ describe("translate screen states", () => {
     button(l.panel, "Change Model").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
     button(l.panel, "Change in Projects").click();
-    assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "projects" });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "projects" });
     // None of them is the tab's primary: Translate stays the one primary.
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
   });
@@ -251,11 +251,11 @@ describe("translate screen states", () => {
     const base = json(path.join(STATES, "finished_held", "tabs", "translate.json"));
     const l = show("finished_held", { changedFiles: 3 });
     assert.ok(base.result.written > 0);
-    button(l.panel, "Review Changes in 3 Files").click();
+    button(l.panel, "See Changes in 3 Files").click();
     assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "finish" });
     // Without changed files there is nothing to review on Finish.
     const none = show("finished_held", { changedFiles: 0 });
-    assert.equal(none.panel.querySelectorAll("button").filter((b) => /Review Changes/.test(b.textContent)).length, 0);
+    assert.equal(none.panel.querySelectorAll("button").filter((b) => /See Changes/.test(b.textContent)).length, 0);
   });
 
   it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
@@ -331,9 +331,9 @@ describe("translate screen: regional ticks and the text list place", () => {
       found: { folder: "lib/l10n", template: "lib/l10n/app_en.arb" }, ...over } });
     const auto = show("ready", place({}));
     // UI plan 4.4c: the path, with "(found automatically)" as its note, never the note alone.
-    assert.match(auto.panel.textContent, /Translation files folder:lib\/l10n\(found automatically\)Change…/);
-    assert.match(auto.panel.textContent, /English file:lib\/l10n\/app_en\.arb\(found automatically\)Change…/);
-    const changes = auto.panel.querySelectorAll("button").filter((b) => b.textContent === "Change…");
+    assert.match(auto.panel.textContent, /Translation files folder:lib\/l10n\(found automatically\)Change Folder…/);
+    assert.match(auto.panel.textContent, /English file:lib\/l10n\/app_en\.arb\(found automatically\)Change File…/);
+    const changes = auto.panel.querySelectorAll("button").filter((b) => b.textContent === "Change Folder…" || b.textContent === "Change File…");
     changes[0].click();
     assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestFolder", args: null });
     changes[1].click();
@@ -527,7 +527,7 @@ describe("translate screen: language handed over from Problems", () => {
       const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
       const lang = base.languages[0];
       const l = show("ready", { focus: { locale: lang.locale, name: lang.name, seq: 1 } });
-      assert.ok(l.panel.textContent.includes("Only " + lang.name + " is in the next run, set from Problems."));
+      assert.ok(l.panel.textContent.includes("Only " + lang.name + " is in the next run."));
       // Its way back sits beside it: the note is never a state without its fix.
       button(l.panel, "Translate All Languages").click();
       assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "allLanguages", args: null });
@@ -547,7 +547,7 @@ describe("translate screen: language handed over from Problems", () => {
 
   it("shows no note without a focus", () => {
     const l = show("ready");
-    assert.ok(!l.panel.textContent.includes("set from Problems"));
+    assert.ok(!l.panel.textContent.includes("is in the next run"));
   });
 });
 
@@ -573,7 +573,7 @@ describe("translate screen: regional varieties and Regional differences (WS27)",
     const l = show("ready", { regional, varieties: varieties(ready) });
     assert.match(l.panel.textContent, /Regional Varieties/);
     assert.match(l.panel.textContent, /4 texts wait until you say what the existing Portuguese texts were written in\./);
-    button(l.panel, "Written in Portuguese (Portugal)").click();
+    button(l.panel, "Mark as Portuguese (Portugal)").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "varietyFix",
       args: { fix: "writtenIn", locale: "pt", tag: "pt-PT" } });
     // The fix needs Allow Changes: the note says where it is instead of a button.
@@ -608,5 +608,119 @@ describe("translate screen: regional varieties and Regional differences (WS27)",
     button(failed.panel, "Open Log");
     const checking = show("ready", { regional, varieties: varieties({ status: "checking", tags: [], picked: null, log: null, logRef: null, loading: false }) });
     assert.ok(checking.panel.querySelectorAll(".kit-skeleton").length > 0);
+  });
+});
+
+describe("translate screen: handover walk fixes", () => {
+  const stateOf = (name: string) => json(path.join(STATES, name, "tabs", "translate.json"));
+  const frameOf = (name: string, over: Record<string, unknown> = {}) => ({ ...json(path.join(STATES, name, "frame.json")), tabs: [], ...over });
+  const labels = (panel: FakeElement) => primaries(panel).map((b) => b.textContent);
+
+  it("ticked preview texts name the button's count, and the engine check under way offers no disabled primary", () => {
+    assert.ok(button(show("preview", { run: { picked: 2 } }).panel, "Translate 2 Texts"));
+    const base = stateOf("ready");
+    const l = show("ready", { engine: { ...base.engine, level: "checking", items: [{ id: "checking", level: "checking" }] } });
+    assert.match(l.panel.textContent, /The engine is being checked\./);
+    assert.doesNotMatch(l.panel.textContent, /Finish (the engine|this) checklist/);
+    assert.ok(!primaries(l.panel).some((b) => b.disabled));
+  });
+
+  it("an engine that could not be checked offers Check Again in its card", () => {
+    const base = stateOf("ready");
+    const l = show("ready", { engine: { ...base.engine, level: "problem", items: [{ id: "unreadable", level: "problem" }] } });
+    button(l.panel, "Check Again").click();
+    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+  });
+
+  it("a paused run demotes Translate, and the question says the paused run is replaced", () => {
+    const l = show("ready", { confirm: null });
+    const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z" };
+    l.send({ type: "frame", frame: frameOf("ready", { paused }) });
+    assert.ok(!labels(l.panel).includes("Translate 114 Texts"));
+    l.send({ type: "tab", tab: "translate", version: 2, state: { ...stateOf("ready"), confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } } });
+    assert.match(l.panel.textContent, /Translate 114 texts\? The paused run is replaced and cannot be resumed\./);
+  });
+
+  it("a handed-over language with nothing left makes Translate All Languages the primary", () => {
+    const base = stateOf("ready");
+    const l = show("ready", { focus: { locale: "de", name: "German", seq: 1 }, selected: { texts: 0, languages: 0 }, languages: base.languages });
+    assert.deepEqual(labels(l.panel), ["Translate All Languages"]);
+    assert.match(l.panel.textContent, /Nothing is left to translate in the chosen languages\./);
+  });
+
+  it("a finished run with nothing left makes Finish the primary and drops Nothing to do here", () => {
+    const result = { ...stateOf("finished_held").result, level: "ok", written: 1, left: 0 };
+    const l = show("nothing_to_do", { result, changedFiles: 2, regional: null, manifest: null });
+    assert.deepEqual(labels(l.panel), ["See Changes in 2 Files"]);
+    assert.doesNotMatch(l.panel.textContent, /Nothing to do here\./);
+    assert.match(l.panel.textContent, /1 text written\./);
+  });
+
+  it("a run whose texts could not be counted says so; a refusal with its own fix adds no retry sentence", () => {
+    const base = stateOf("stopped");
+    const lost = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", written: 0, left: 0, uncounted: true, log: null, logRef: null } });
+    assert.match(lost.panel.textContent, /The run did not finish\. The texts could not be counted\./);
+    assert.doesNotMatch(lost.panel.textContent, /Nothing ran\./);
+    button(lost.panel, "Count Again");
+    const refused = show("stopped", { result: { ...base.result, phase: "failed", level: "attention", written: 0, left: 0, fixInLine: true,
+      line: "Click the button again.", log: null, logRef: null } });
+    assert.doesNotMatch(refused.panel.textContent, /Press the button again to finish/);
+  });
+
+  it("a failed count keeps the run slot, labels the old rows and turns Translate off", () => {
+    const l = show("ready", { status: "failed", error: { log: null, logRef: null } });
+    assert.ok(button(l.panel, "Translate 114 Texts").disabled);
+    assert.match(l.panel.textContent, /These counts are from the last good check\./);
+    const slot = l.panel.querySelectorAll(".run-slot").filter((x) => x.dataset.anchor === "translate")[0];
+    const empty = show("failed", { total: 0, languages: [] });
+    const kept = empty.panel.querySelectorAll(".run-slot").filter((x) => x.dataset.anchor === "translate")[0];
+    assert.ok(slot && kept && visible(kept, empty.panel));
+  });
+
+  it("a read-only project has no yellow headline and no engine primary", () => {
+    const missing = stateOf("engine_missing").engine;
+    const l = show("read_only", { engine: missing });
+    assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);
+    assert.ok(!labels(l.panel).includes("Start Ollama"));
+  });
+
+  it("a frame update leaves Create Regional off with nothing ticked", () => {
+    const regional = { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0, names: {}, off: ["en-GB", "en-AU"] };
+    const l = show("ready", { regional });
+    l.send({ type: "frame", frame: frameOf("ready") });
+    assert.equal(button(l.panel, "Create Regional English").disabled, true);
+  });
+
+  it("the first check's step text follows the frame", () => {
+    const l = show("not_checked");
+    l.send({ type: "frame", frame: frameOf("not_checked", { rechecking: { label: "Reading texts", done: 1, total: 3 } }) });
+    assert.match(l.panel.textContent, /Reading texts/);
+  });
+
+  it("Create Regional Varieties' result is named for it, and a refused Translate shows the engine's fix there", () => {
+    const base = stateOf("ready");
+    const regional = { ...base.regional, otherLanguages: true };
+    const result = { kind: "regional", level: "ok", phase: "finished", written: 2, left: 0, line: "", log: null, logRef: null };
+    assert.match(show("ready", { regional, result }).panel.textContent, /Regional varieties written\./);
+    const l = show("ready", { regional, varietyRefusal: { name: "Portuguese", item: { id: "model_missing", level: "problem", model: "Q" } } });
+    assert.match(l.panel.textContent, /Portuguese cannot be translated yet\.The chosen model is not downloaded/);
+    button(l.panel, "Open Engine").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  });
+
+  it("Adapt with the Model is drawn once when a note offers it", () => {
+    const regional = { ...stateOf("ready").regional, otherLanguages: true };
+    const varieties = { adapt: { locales: ["pt"], candidates: 1 }, preview: null, languages: [{ locale: "pt", name: "Portuguese", base: "pt-BR",
+      baseName: "Portuguese (Brazil)", adapt: true, notes: [], tags: [{ tag: "pt-PT", name: "Portuguese (Portugal)", kind: "region", writes: 0,
+        copies: 0, removals: 0, postEdits: 0, notes: [{ id: "outdated_adapted", level: "attention", count: 1, fixes: [{ fix: "adapt" }], allowFirst: false }] }] }] };
+    const l = show("ready", { regional, varieties });
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Adapt with the Model").length, 1);
+  });
+
+  it("the Python card names the setting and its button names where it opens", () => {
+    const l = show("not_available", { unavailable: "no_python" });
+    assert.match(l.panel.textContent, /Saropa Translate: Python Path/);
+    button(l.panel, "Open VS Code Settings").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "workbench.action.openSettings" });
   });
 });

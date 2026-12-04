@@ -13,7 +13,7 @@ asked) missing or extra keys (document printed); `2` cannot judge (nothing on st
 | `staged` | boolean | `--staged` was given |
 | `checked` | integer | Language files checked (0 with `--staged` when nothing relevant is staged) |
 | `baseline` | object | `exists` (boolean), `entries` (integer, known problems on file) |
-| `action` | object or null | `{type: "init"\|"shrink", count}` with `--init-baseline` or `--shrink-baseline` |
+| `action` | object or null | `{type: "init"\|"shrink", count}` with `--init-baseline` or `--shrink-baseline`. `init` adds `backup_run`: the whole-file run Undo restores (`restore <project> --run ID --apply` removes the new list, refused once it changed); null when the record could not be kept. `--backup-root DIR` sets where that backup goes |
 | `counts` | object | `failing`, `missing`, `orphans`, `repeated` |
 | `failing` | list | `{resource, key, locale, check_id, detail, file, line}` |
 | `missing` | list | `{resource, key, locale, file, line}`; `[]` unless `--fail-on-missing`; `line` is always null (the key is not in the file) |

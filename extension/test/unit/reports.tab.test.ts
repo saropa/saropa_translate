@@ -224,6 +224,16 @@ describe("reports: export and browser", () => {
     assert.deepEqual(browserCommand("a.html", "linux"), ["xdg-open", ["a.html"]]);
   });
 
+  it("writes no all-projects report from an older check when the check chose no project", async () => {
+    // Exit 0 with the tool's notice: no check file was written, so a report would read the one before it.
+    const cause = { code: "none_included", line: "Nothing was checked.", fix: "Set one to On." };
+    const r = rig({}, [{ ok: true, code: 0, cause }]);
+    (r.ctx as { dev: boolean }).dev = true;
+    await r.op("exportAll");
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["scan"]);
+    assert.equal(r.view().export.allNote, null);
+  });
+
   it("writes the all-projects report only for a developer, into the tool's folder", async () => {
     const r = rig();
     await r.op("exportAll");
@@ -318,7 +328,7 @@ function screen(state: unknown) {
 }
 
 const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "failed", "unavailable", "empty",
-  "refused", "confirm-readme"];
+  "refused"];
 
 describe("reports: screen", () => {
   it("draws every screenshot state with at most one primary button and no missing string", () => {
@@ -337,7 +347,7 @@ describe("reports: screen", () => {
   it("makes the fix the primary button while blocked, and Export Report when ready", () => {
     const s = screen({ ...rig().view(), confirm: null });
     assert.deepEqual(s.primaries().map((x) => x.textContent), [s.primaries()[0].textContent]);
-    assert.match(s.primaries()[0].textContent, /^Fix \d+ Wrong Translations?$/);
+    assert.match(s.primaries()[0].textContent, /^Fix \d+ in Problems$/);
     s.primaries()[0].click();
     s.button("Export Report")!.click();
     assert.equal(s.button("Check Before Every Commit"), undefined, "the commit check is on Finish now");
@@ -418,11 +428,92 @@ describe("reports: screen", () => {
     const find = (s: ReturnType<typeof screen>) => s.root.findAll((n) => n.tagName === "button" && n.textContent === "Allow Changes")[0];
     const none = screen(doc);
     assert.doesNotMatch(none.root.textContent, /Open Review/);
+    // One warning per fact: the approval line says it, so the tool's own "not approved" reason is left out.
+    assert.doesNotMatch(none.root.textContent, /Writing into this project is not approved yet/);
+    assert.ok(none.root.textContent.includes("Add a README.md to the project, then check again."));
     find(none).click();
     assert.equal(none.posted[none.posted.length - 1].op, "approveProject");
     const token = screen({ ...doc, approvalSwitch: { allowed: false, token: "t1" } });
     find(token).click();
     assert.deepEqual(token.posted[token.posted.length - 1], { type: "confirm", tab: "reports", confirmId: "t1" });
+  });
+});
+
+describe("reports: handover walk fixes", () => {
+  const base = () => ({ ...rig().view(), confirm: null }) as unknown as Record<string, unknown> & ReportsView;
+
+  it("shows the new README table in a closed part beside Update while it is out of date", () => {
+    const s = screen(base());
+    assert.ok(s.root.textContent.includes("New table"));
+    assert.deepEqual(s.root.findAll((n) => n.classList.contains("reports-preview")).map((n) => n.textContent), [base().readme.after]);
+  });
+
+  it("says a protected folder neutrally, with no Check Again and no approval button", () => {
+    const v = base();
+    const s = screen({ ...v, readme: { ...v.readme, state: "refused",
+      refused: [{ reason_key: "coverage.refused.protected", reason: "This folder is protected from changes." }] } });
+    assert.ok(s.root.textContent.includes("This folder is protected from changes."));
+    assert.equal(s.buttons().filter((b) => b.textContent === "Check Again").length, 0);
+    assert.equal(s.root.findAll((n) => n.tagName === "button" && n.textContent === "Allow Changes").length, 0);
+  });
+
+  it("counts the blockers in the headline, and a block with no rows says how to list them", () => {
+    const v = base();
+    const total = v.release.blockers.reduce((n, b) => n + b.count, 0);
+    assert.ok(screen(v).root.textContent.includes(`${total} things block a release`));
+    const none = screen({ ...v, release: { ...v.release, blockers: [] } });
+    assert.ok(none.root.textContent.includes("Check again to list what blocks it."));
+  });
+
+  it("only English offers Choose Languages, which opens Setup > Languages", () => {
+    const v = base();
+    const s = screen({ ...v, release: { ...v.release, state: "only_english", blockers: [] } });
+    s.button("Choose Languages")!.click();
+    assert.deepEqual(s.posted.find((m) => m.type === "command"),
+      { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+  });
+
+  it("says why Export is off with no files, and that a failed check exports the last good one", () => {
+    const v = base();
+    const none = screen({ ...v, release: { ...v.release, state: "no_files", blockers: [] }, export: { ...v.export, ready: false } });
+    assert.ok(none.root.textContent.includes("There are no translation files to report on."));
+    const failed = screen({ ...v, release: { ...v.release, state: "failed", blockers: [], logRef: null } });
+    assert.ok(failed.root.textContent.includes("Exports the last good check."));
+    assert.ok(failed.root.textContent.includes("Fix the cause, then check again."));
+  });
+
+  it("lists old runs neutrally and never says a failed check twice", () => {
+    const v = base();
+    const row = (outcome: "failed" | "check_failed") => ({ id: outcome, name: outcome, type: "log" as const, at: AT, outcome, label: null, ref: "r" });
+    const s = screen({ ...v, files: { ...v.files, rows: [row("failed"), row("check_failed")], total: 2 } });
+    const rows = s.root.findAll((n) => n.tagName === "li" && n.textContent.includes("A check that did not finish"));
+    assert.equal(rows.length, 1);
+    assert.ok(!rows[0].textContent.includes("Failed"));
+    assert.equal(s.root.findAll((n) => n.classList.contains("level-problem") && n.tagName === "details").length, 0);
+  });
+
+  it("names report languages and gives the developer buttons their own labels", () => {
+    const v = base();
+    const s = screen({ ...v, export: { ...v.export, pageLanguages: ["de"], dev: true, allNote: { code: "saved", browse: true } } });
+    assert.ok(s.root.findAll((n) => n.tagName === "option" && n.textContent === "German").length === 1);
+    assert.ok(s.button("Export All Projects Report"));
+    assert.ok(s.button("Open All Projects Report"));
+  });
+
+  it("an Allow Changes op without a token asks for the check that brings the button", async () => {
+    const r = rig();
+    await r.op("approveProject");
+    assert.deepEqual(r.rechecks, ["review"]);
+  });
+
+  it("waits for a gate result made under the ticked rules", async () => {
+    setGateOptions(PROJECT, { everyProblem: false, missing: false, orphans: false });
+    const r = rig();
+    await r.op("gate", { option: "missing", on: true });
+    assert.deepEqual([r.view().gate.state, r.view().gate.options.missing], ["loading", true]);
+    r.results.reports = { kind: "reports", at: AT, ok: false, data: null, lastGood: { at: AT, data: reportsData() } };
+    assert.equal(r.view().gate.state, "unknown");
+    setGateOptions(PROJECT, { everyProblem: false, missing: false, orphans: false });
   });
 });
 
@@ -555,7 +646,7 @@ describe("reports: release check rules (catalog_check --fail-on any, --fail-on-m
     // Three pages, then three rules.
     assert.equal(boxes.length, 6);
     assert.ok(s.root.textContent.includes("Release check rules"));
-    assert.ok(s.root.textContent.includes("Nothing would block"));
+    assert.ok(s.root.textContent.includes("Passes the ticked rules"));
   });
 });
 

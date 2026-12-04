@@ -40,7 +40,9 @@
 
   /** True when two actions are the same step (the primary is drawn where it lives, once). */
   function same(a, b) {
-    return Boolean(a && b) && a.op === b.op && sig(a.args) === sig(b.args);
+    // The target counts too: "Open Folder" and "Open Overview" share the op "command" and have no args.
+    const target = function (x) { return sig([x.args, x.command, x.commandArg, x.scrollTo, x.url]); };
+    return Boolean(a && b) && a.op === b.op && target(a) === target(b);
   }
 
   /** The label of an action: its string with its params, then what the click does (style guide 7.4, 7.5). */
@@ -54,6 +56,8 @@
     const gateTitle = action.gate ? ctx.t("engines.gate." + action.gate) : null;
     return kit.button({
       label: actionLabel(ctx, action), kind: isPrimary ? "primary" : (kind || "secondary"), title: gateTitle,
+      // Fix: a click that only scrolls or runs a VS Code command sends no state back, so its busy spinner never ended.
+      busyOnClick: !(action.command || action.scrollTo),
       icon: action.gate === "download" ? "cloud-download" : action.gate === "model" ? "play" : action.gate === "online" ? "globe" : null,
       onClick: function () {
         // A warning's inline fix may live outside this card: a host command, or the list further down.
@@ -74,6 +78,16 @@
       if (at.engineReveal) { at.engineReveal(); }
     }
     if (part.scrollIntoView) { part.scrollIntoView({ block: "start" }); }
+  }
+
+  /** Write text to the clipboard; *failed* runs where there is no clipboard or the webview refuses it. */
+  function copyText(text, done, failed) {
+    const clip = root.navigator && root.navigator.clipboard;
+    if (clip && typeof clip.writeText === "function") {
+      clip.writeText(text).then(done, failed);
+    } else {
+      failed();
+    }
   }
 
   /**
@@ -99,12 +113,7 @@
             selection.addRange(range);
           }
         };
-        const clip = root.navigator && root.navigator.clipboard;
-        if (clip && typeof clip.writeText === "function") {
-          clip.writeText(line).then(done, select);
-        } else {
-          select();
-        }
+        copyText(line, done, select);
       } });
     return el("div", { class: "engines-command" }, [code, copy]);
   }
@@ -126,6 +135,12 @@
   /** A link that opens a page in the browser (VS Code opens https links from a webview outside it). */
   function pageLink(ctx, label, url) {
     return el("a", { class: "engines-link", href: url, title: url }, [kit.icon("link-external"), el("span", { text: ctx.t(label) })]);
+  }
+
+  /** The primary step that opens a page: a link with the primary button's look (a webview opens pages only from links). */
+  function primaryLink(ctx, action) {
+    return el("a", { class: "btn btn-primary engines-primary-link", href: action.url, title: action.url },
+      [kit.icon("link-external"), el("span", { class: "btn-label", text: actionLabel(ctx, action) })]);
   }
 
   /** The status badge of a level, with "waiting" as a neutral word (a step before it is broken). */
@@ -192,9 +207,10 @@
       asking ? null : el("div", { class: "kit-actions" }, [
         // The tab's primary step is drawn once, in the headline; the step keeps its command and other controls.
         node.next && !same(node.next, view.primary) ? actionButton(ctx, view, node.next) : null,
-        node.link ? pageLink(ctx, node.link.label, node.link.url) : null,
-        // The inline control of a warning that has no step of its own (always a secondary button).
-        node.clear ? actionButton(ctx, view, node.clear, "secondary") : null
+        // A page link promoted to the headline is drawn there only.
+        node.link && !(view.primary && view.primary.url === node.link.url) ? pageLink(ctx, node.link.label, node.link.url) : null,
+        // The inline control of a warning that has no step of its own; drawn in the headline when it is the primary.
+        node.clear && !same(node.clear, view.primary) ? actionButton(ctx, view, node.clear, "secondary") : null
       ])];
   }
 
@@ -227,8 +243,10 @@
     const kids = [el("p", { class: "kit-muted engines-node-fact" }, kit.relTime(node.checkedAt, template))];
     const again = node.recheckCard;
     // The button is offered only with the line it clears; kit.button shows the usual busy spinner on click
-    // and the card is redrawn with a fresh time (or the failure card) when the check ends.
-    if (again) {
+    // and the card is redrawn with a fresh time (or the failure card) when the check ends. A step that already
+    // offers a re-check (its own control, or the out-of-date block) gets no second "Check Again".
+    const offered = Boolean(node.outdated) || Boolean(node.clear && node.clear.op === "recheckCard");
+    if (again && !offered) {
       kids.push(el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(again.label), kind: "secondary",
         onClick: function () { ctx.op(again.op, again.args || null); } })]));
     }
@@ -308,7 +326,9 @@
   function headlinePrimary(view) {
     if (!view.primary) { return false; }
     return stepNodes(view).some(function (n) {
-      return n.level !== "waiting" && (same(n.next, view.primary) || Boolean(n.outdated && same(n.outdated.run, view.primary)));
+      // A step's clearing control or page link is the primary when the step has nothing to run.
+      return n.level !== "waiting" && (same(n.next, view.primary) || same(n.clear, view.primary)
+        || Boolean(n.link && view.primary.url === n.link.url) || Boolean(n.outdated && same(n.outdated.run, view.primary)));
     });
   }
 
@@ -340,7 +360,7 @@
       view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
       // With no button to press, the Ready step's sentence says what to do next ("Fix this step first: ...").
       !button && ready && !checking && !failed ? detailLine(ctx, ready) : null,
-      button ? el("div", { class: "kit-actions" }, [actionButton(ctx, view, view.primary)]) : null,
+      button ? el("div", { class: "kit-actions" }, [view.primary.url ? primaryLink(ctx, view.primary) : actionButton(ctx, view, view.primary)]) : null,
       next ? el("div", { class: "kit-actions" }, next) : null,
       slot("flow")
     ]);
@@ -472,7 +492,8 @@
     if (f.oldTexts) {
       parts.push(el("p", {}, [el("span", { text: kit.tp("engines.follow.old_texts", f.oldTexts) }), " ",
         kit.button({ label: ctx.t("engines.follow.open_review"), kind: "link", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen"); } })]));
+          // Fix: with no target the command opened Check > Overview, not Review.
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "review"); } })]));
     }
     const actions = [];
     if (f.goBack) { actions.push(actionButton(ctx, view, f.goBack)); }
@@ -493,13 +514,21 @@
     const engine = row.id.slice(4);
     const input = el("input", { type: "password", class: "engines-key-input", autocomplete: "off", spellcheck: "false",
       "aria-label": ctx.t("engines.key.field", { service: engine }), placeholder: ctx.t("engines.key.placeholder") });
-    const store = kit.button({ label: ctx.t("engines.action.key_set"), onClick: function () {
+    const empty = el("p", { class: "kit-muted engines-key-empty", role: "alert", hidden: true, text: ctx.t("engines.key.empty") });
+    // Busy is set by hand: an empty field sends nothing, so no new state would ever end an automatic spinner.
+    const store = kit.button({ label: ctx.t("engines.action.key_set"), busyOnClick: false, onClick: function () {
       const value = input.value;
+      // Fix: an empty field only redrew the tab, so the click looked ignored.
+      empty.hidden = Boolean(String(value || "").trim());
+      if (!empty.hidden) { input.focus(); return; }
       // The field is emptied at once: the key must not stay in the page.
       input.value = "";
+      kit.setBusy(store, true);
       ctx.op("keySet", { engine: engine, key: value });
     } });
-    const form = el("div", { class: "engines-key", hidden: true }, [input, store]);
+    // Typing answers the line, so it goes.
+    input.addEventListener("input", function () { empty.hidden = true; });
+    const form = el("div", { class: "engines-key", hidden: true }, [input, store, empty]);
     const open = kit.button({ label: ctx.t("engines.action.key_open"), kind: "secondary", busyOnClick: false,
       onClick: function () { form.hidden = !form.hidden; if (!form.hidden) { input.focus(); } } });
     return el("div", { class: "engines-key-actions" }, [
@@ -587,6 +616,33 @@
       el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, [status, node])]), name.about]);
   }
 
+  /**
+   * How to clear a pinned model. Fix: the tool's sentence was drawn in a code box with "Copy the command", although
+   * it is not a command. It is plain text, with the restart it needs and a button that copies the variable's name.
+   */
+  function pinnedFix(ctx, p) {
+    const note = el("div", { class: "engines-copy-note", role: "status", hidden: true });
+    const copy = kit.button({ label: ctx.t("engines.settings.copy_name"), icon: "copy", busyOnClick: false,
+      onClick: function () { copyWithNote(ctx, note, p.name); } });
+    return el("div", { class: "engines-pinned-fix" }, [el("p", { text: p.fix }), el("p", { text: ctx.t("engines.settings.pinned_restart") }),
+      el("div", { class: "kit-actions" }, [copy]), note]);
+  }
+
+  /**
+   * Copy text and say what happened in *note*: "Copied" for a moment, or, with no clipboard, the text itself as a
+   * selectable line with its own Copy (which selects it).
+   */
+  function copyWithNote(ctx, note, text) {
+    copyText(text, function () {
+      note.replaceChildren(el("span", { class: "kit-muted", text: ctx.t("engines.copied") }));
+      note.hidden = false;
+      kit.later(COPIED_MS, function () { note.hidden = true; });
+    }, function () {
+      note.replaceChildren(commandBox(ctx, text));
+      note.hidden = false;
+    });
+  }
+
   /** The yellow banners: a fixed model replaces the table; a PC variable pins the model. */
   function settingBanners(ctx, s) {
     const out = [];
@@ -606,7 +662,7 @@
         el("p", { text: s.pinned.model ? ctx.t("engines.settings.pinned", { name: s.pinned.name, model: s.pinned.model })
           : ctx.t("engines.settings.pinned_hidden", { name: s.pinned.name }) }),
         // The banner is a warning, so it always says how to clear it: the exact text when the tool has it, else one sentence.
-        s.pinned.fix ? commandBox(ctx, s.pinned.fix) : el("p", { text: ctx.t("engines.settings.pinned_fix_none", { name: s.pinned.name }) })]), "attention"));
+        s.pinned.fix ? pinnedFix(ctx, s.pinned) : el("p", { text: ctx.t("engines.settings.pinned_fix_none", { name: s.pinned.name }) })]), "attention"));
     }
     return out.length ? out : null;
   }
@@ -689,6 +745,8 @@
       const fix = m.fix;
       return el("div", { class: "kit-actions" }, [kit.button({ label: actionLabel(ctx, fix), kind: "secondary", title: fix.gate ? ctx.t("engines.gate." + fix.gate) : null,
         icon: fix.gate === "download" ? "cloud-download" : null,
+        // A scroll-only fix gets no state back, so it must not turn busy.
+        busyOnClick: !fix.scrollTo,
         onClick: function () {
           // Scroll fixes only move the view; the rest send the same op the menu sends.
           if (fix.scrollTo) { scrollToPart(fix.scrollTo); return; }
@@ -719,8 +777,12 @@
       // Fallbacks and main memory for an installed model (settings UI plan 4.4).
       modelSettings(ctx, m)
     ]);
+    // Where the menu's Copy Download Command says what it did.
+    const note = el("div", { class: "engines-copy-note", role: "status", hidden: true });
+    box.appendChild(note);
     const menu = menuFor(m);
     if (menu) {
+      menu.route.note = note;
       box.appendChild(menu.button);
       menu.attach(box);
     }
@@ -931,7 +993,8 @@
         out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(out.logRef); } }) : null,
         out.actions.length ? el("span", { class: "kit-actions" }, out.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
-        out.say ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.say) }) : null,
+        // The generic retry line offers the log only when this row has one.
+        out.say ? el("p", { class: "kit-muted", text: out.say.key === "engines.blobs.retry" && !out.logRef ? ctx.t("engines.blobs.retry_no_log") : blobsSay(ctx, out.say) }) : null,
         // What a button costs (unsaved work, no undo), as plain text beside it.
         out.caution ? el("p", { class: "kit-muted", text: blobsSay(ctx, out.caution) }) : null]) : null]);
   }
@@ -959,6 +1022,8 @@
     // Undo Move sits right under the Move's verdict, in this same card: one secondary button that confirms in place
     // like every other button here. It is absent once used or replaced by the next Move (the host drops it).
     if (b.undo) { children.push(el("div", { class: "kit-actions" }, [blobsButton(ctx, b.undo, "secondary")])); }
+    // Undo of the last Ignore or Use, under that action's line in this same card (both run on one click).
+    if (b.undoSetting) { children.push(el("div", { class: "kit-actions" }, [blobsButton(ctx, b.undoSetting, "secondary")])); }
     if (r) {
       // The store in use: its unused blobs (count and size said once), why they cannot change, their actions.
       children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
@@ -1004,11 +1069,14 @@
     // A failed scan or change said what went wrong above; this says what to do, so the warning never
     // stands without its fix (UI style guide 7.11). The Find button is in this same card.
     // An Undo Move refusal (outcome.fixed) already says what to do and where in its own sentence, so no second line.
-    if (b.outcome && !b.outcome.ok && !b.outcome.fixed) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.retry") })); }
+    // With no log there is nothing to open, so the line does not offer it.
+    if (b.outcome && !b.outcome.ok && !b.outcome.fixed) {
+      children.push(el("p", { class: "kit-muted", text: ctx.t(b.outcome.logRef ? "engines.blobs.retry" : "engines.blobs.retry_no_log") }));
+    }
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.blobs.title") }, children);
     // One marker for the whole part, and only once there is something to report. The level is "ok"
     // (green) unless a scan is blocked or failed, so the idle card is never drawn as a warning.
-    const card = r || b.outcome || b.undo ? kit.statusFrame(box, b.level) : box;
+    const card = r || b.outcome || b.undo || b.undoSetting ? kit.statusFrame(box, b.level) : box;
     // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
     // card would be a second box.
     // tabindex -1: the heading is not a tab stop, but links to the cleanup move focus here (focusBlobs).
@@ -1096,9 +1164,12 @@
     // Move Ollama is the card's forward step; Choose New Folder stays beside it. Both step aside while the bar asks.
     // Fix: Choose New Folder was blue whenever no move was ready, so an optional step outranked the whole tab.
     // An unfinished move hides them too: Finish Recovery comes first, and a new check would only refuse.
-    if (!asked && !p.busy && !p.unfinished) {
+    // Fix: a refused folder showed "Choose Another Folder…" and "Choose New Folder…", two buttons for one act.
+    const another = [].concat(p.check ? p.check.fixes : [], p.outcome ? p.outcome.fixes : [])
+      .some(function (b) { return b.op === p.choose.op; });
+    if (!asked && !p.busy && !p.unfinished && (p.move || !another)) {
       children.push(el("div", { class: "kit-actions" }, [p.move ? programButton(ctx, p.move, "action") : null,
-        programButton(ctx, p.choose, "secondary")]));
+        another ? null : programButton(ctx, p.choose, "secondary")]));
     }
     children.push(slot("program"));
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.program.section") }, children);
@@ -1182,9 +1253,13 @@
   function signinFixes(ctx, s) {
     if (!s || !warns(s.level)) { return []; }
     const b = s.buttons[0];
-    return [{ level: s.level, text: ctx.t(s.line), key: s.buttons,
+    // Fix: with sign-in on and a failed last start, the line said "Ollama starts when you sign in", not the problem.
+    const text = s.lastIsCause ? ctx.t(s.last.line, { time: signinTime(s.last.time), seconds: s.last.seconds }) : ctx.t(s.line);
+    // A failed start with no Start button says where to go; Turn Off (the first button then) is not its fix.
+    const fixless = !b || (s.lastIsCause && !b.token);
+    return [{ level: s.level, text: text, key: [s.buttons, text],
       // A state no button clears already says what to do and where in its sentence.
-      control: !b ? null : function (open) {
+      control: fixless ? null : function (open) {
         // A token button (Start Ollama) is the kit's own, with its trusted-click gate.
         if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
         return closedButton(ctx.t(b.label), "action", function () { ctx.op(b.op, b.args || null); })(open);
@@ -1236,8 +1311,9 @@
     }
     if (view.machine.storePath && view.machine.lowDisk) {
       // The how-to is always open while the disk is low, so the button only has to bring it into view.
+      // The button only opens the steps (Ollama's folder is changed by the person), so it says that.
       out.push({ level: "attention", text: ctx.t("engines.folder.low_short"), key: "disk",
-        control: closedButton(ctx.t("engines.folder.change"), "action", function () { scrollToPart("diskFolder"); }) });
+        control: closedButton(ctx.t("engines.folder.show_steps"), "action", function () { scrollToPart("diskFolder"); }) });
     }
     const online = view.online;
     if (online.state === "failed" || online.state === "offline") {
@@ -1344,10 +1420,8 @@
         menu.update(items);
         // The choice reads this row's newest actions, not the ones the menu was made with.
         menu.route.select = function (id) {
-          if (id === "copy") {
-            if (root.navigator && root.navigator.clipboard) { root.navigator.clipboard.writeText(m.command).then(null, function () {}); }
-            return;
-          }
+          // Fix: the copy gave no feedback, and did nothing at all without a clipboard.
+          if (id === "copy") { copyWithNote(ctx, menu.route.note, m.command); return; }
           const action = m.actions[Number(id)];
           if (!action) { return; }
           // "Use for One Language" opens the inline language picker instead of asking a question.
@@ -1491,9 +1565,13 @@
       // A failed check: the failure on top; the last good result stays drawn below it (plan 4A.3).
       // The line is the screen's own plain sentence, never Python's raw words (visual pass 1 showed
       // "Python" and a file name), and Open Log opens the log the path names.
-      redraw("error", view.error, function (e) {
-        return [kit.failure(Object.assign(kit.causeProps(e, ctx, { line: ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix") }),
-          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })),
+      redraw("error", view.error ? Object.assign({}, view.error, { steps: view.flow.length }) : null, function (e) {
+        // Fix: with no earlier good result the card still said "The last good result is below".
+        const below = Boolean(e.lastGoodAt && view.flow.length);
+        return [kit.failure(Object.assign(kit.causeProps(e, ctx, { line: ctx.t("engines.failed"), fix: ctx.t(below ? "engines.failed_fix" : "engines.failed_fix_first") }),
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null,
+            // The failure carries its own way to try again: the local, read-only engine check.
+            retry: { label: ctx.t("engines.action.try_again"), onClick: function () { ctx.op("recheckCard", { kind: "engines" }); } } })),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
       redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked, tooOld: view.tooOld } : null, function () {
@@ -1519,9 +1597,11 @@
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { asked: asked, tooOld: view.tooOld }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
-        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table")];
+        // Under the slot: the Undo of the newest per-language model change (plan 9.8), where that change ran.
+        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table"),
+          view.localeUndo ? kit.undoLine(view.localeUndo, ctx) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
       // group's header is hidden by the stylesheet, since the section's header says the same title.

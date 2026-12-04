@@ -68,8 +68,21 @@ def is_protected(name: str) -> bool:
 
 
 def rel(root: Path, path: Path) -> str:
-    """*path* relative to *root* with forward slashes, for evidence strings."""
-    return path.relative_to(root).as_posix()
+    """*path* relative to *root* with forward slashes, for evidence strings.
+
+    Inside :func:`session` each answer is kept. Fix for a slow settings check:
+    the rules ask for the same files over and over, and ``relative_to`` builds
+    several path objects each time. Keyed by the exact strings, because path
+    objects compare without case on Windows.
+    """
+    # Outside a session nothing is kept.
+    if _SESSION is None:
+        return path.relative_to(root).as_posix()
+    cache = _SESSION.setdefault("rel", {})
+    key = (str(root), str(path))
+    if key not in cache:
+        cache[key] = path.relative_to(root).as_posix()
+    return cache[key]
 
 
 # One walk and one read per file for a whole run of rules (see session()).
@@ -141,7 +154,7 @@ def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[P
             continue
         for entry in children:
             # Links are skipped entirely (see docstring).
-            if entry.is_symlink():
+            if _is_link(entry):
                 continue
             if _is_folder(entry):
                 if not _skipped_dir(entry.name):
@@ -154,6 +167,18 @@ def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[P
             if suffixes is not None and child.suffix.lower() not in suffixes:
                 continue
             yield child
+
+
+def _is_link(entry: os.DirEntry) -> bool:
+    """True when *entry* is a link; an entry the disk refuses to describe is not one.
+
+    Fix: Path.is_symlink (the walk before scandir) answered False on a disk
+    error, but DirEntry.is_symlink may raise one, which ended the whole walk.
+    """
+    try:
+        return entry.is_symlink()
+    except OSError:
+        return False
 
 
 def _is_folder(entry: os.DirEntry) -> bool:
@@ -187,14 +212,18 @@ def read_text(path: Path) -> str | None:
     script does not hide the rest of the file from the rules; a leading BOM
     is dropped so line 1 matches like any other line.
     """
-    if is_protected(path.name):
-        return None
-    # Inside a session each file is read once, however many rules read it.
+    # Inside a session each file is read once, however many rules read it. A kept text was
+    # judged not protected when it was read, so that test is not repeated (a dozen name
+    # patterns per call was a good part of a slow settings check).
     if _SESSION is not None:
         key = str(path)
         if key not in _SESSION["text"]:
+            if is_protected(path.name):
+                return None
             _SESSION["text"][key] = _read_disk(path)
         return _SESSION["text"][key]
+    if is_protected(path.name):
+        return None
     return _read_disk(path)
 
 
@@ -535,11 +564,28 @@ def is_generated(name: str, text: str) -> bool:
     """True for a generated, designer or minified file (by name, header or line length)."""
     if _GENERATED_NAME.search(name):
         return True
+    lines_of = text.splitlines()
     # Tools put their marker in the first lines; deeper mentions are prose.
-    if _GENERATED_HEADER.search("\n".join(text.splitlines()[:8])):
+    if _GENERATED_HEADER.search("\n".join(lines_of[:8])):
         return True
     # Any very long line marks minified or bundled output.
-    return any(len(line) > _MINIFIED_LINE for line in text.splitlines())
+    return any(len(line) > _MINIFIED_LINE for line in lines_of)
+
+
+def _generated_once(path: Path, text: str) -> bool:
+    """:func:`is_generated` of one file, answered once per :func:`session`.
+
+    Fix: each set of suffixes the rules ask for builds its own file list, and
+    every list split every file into lines again for this test.
+    """
+    # Outside a session the text may differ between calls.
+    if _SESSION is None:
+        return is_generated(path.name, text)
+    cache = _SESSION.setdefault("generated", {})
+    key = str(path)
+    if key not in cache:
+        cache[key] = is_generated(path.name, text)
+    return cache[key]
 
 
 # Folder names that hold tests. Test code and its fixtures quote the very
@@ -598,7 +644,7 @@ def _code_files_disk(root: Path, suffixes: frozenset[str]) -> Iterator[tuple[str
         text = read_text(path)
         # Unreadable, protected or oversized files are skipped (read_text);
         # generated and minified files are tool output, not the project's code.
-        if text is not None and not is_generated(path.name, text):
+        if text is not None and not _generated_once(path, text):
             yield rel(root, path), path, text
 
 

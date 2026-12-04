@@ -18,7 +18,10 @@ Qwen word-sense errors on domain terms (via the blocklist).
 ``--check|--purge --project PATH [--json]`` looks at the old tool's *saved
 translations* (its cache) of one project's English texts, not at the
 project's files; see docs/contracts/bad-translations.v1.md. ``--purge``
-removes the bad ones from the cache only (manual values are never removed).
+removes the bad ones from the cache only (manual values are never removed),
+after recording them in an undo journal; ``--undo ID --project PATH``
+puts them back (UI plan 6b and 9.8: the screens run the purge on one click
+and offer Undo instead of asking first).
 """
 from __future__ import annotations
 
@@ -366,16 +369,97 @@ def check_cache(project, *, purge: bool = False) -> dict:
             if entry.english.strip():
                 wanted[(item.ref.locale, entry.english)] = tags
     judged = judge_saved(wanted)
+    undo_id = None
     # Save only when something goes, so a clean purge leaves the files and their backups alone.
     if purge and judged.doomed:
+        # The removed values are journaled first (no journal, no purge), so Undo can put exactly them back.
+        undo_id = _journal_purge({key: {"value": judged.cache[key], "provenance": mt_fallback._provenance.get(key)}
+                                  for key in judged.doomed if key in judged.cache})
         for key in judged.doomed:
             judged.cache.pop(key, None)
             mt_fallback._provenance.pop(key, None)
         mt_fallback.save_mt_cache(judged.cache)
         mt_fallback.save_provenance()
     found = len(judged.doomed)
-    return {"schema": "bad-translations.v1", "project": project.name, "checked": judged.checked, "found": found,
-            "purged": found if purge else 0, "bad": judged.bad, "bad_truncated": found > len(judged.bad)}
+    doc = {"schema": "bad-translations.v1", "project": project.name, "checked": judged.checked, "found": found,
+           "purged": found if purge else 0, "bad": judged.bad, "bad_truncated": found > len(judged.bad)}
+    # Additive (plan 9.8): a purge that removed something names the journal its Undo reads.
+    if undo_id is not None:
+        doc["undo_id"] = undo_id
+    return doc
+
+
+# The purge undo journal: one file per purge beside the saved translations, so the removed values can be put back.
+UNDO_FOLDER = "bad_translations_undo"
+# Why an Undo did nothing (the screen words each one).
+UNDO_UNKNOWN, UNDO_ALREADY = "unknown", "already"
+_UNDO_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+def _undo_folder():
+    """The journal folder, beside the saved translations (tests point the cache folder at a temp folder)."""
+    import mt_fallback  # lazy: heavy module
+
+    return mt_fallback._CACHE_DIR / UNDO_FOLDER
+
+
+def _journal_purge(removed: dict) -> str:
+    """Write the removed entries (value and provenance per cache key) to a new journal file; returns its id.
+
+    Written through a temp file and a rename, so a crash leaves no half journal; an OSError stops the purge.
+    """
+    import os  # noqa: PLC0415 - only the purge writes
+    import uuid  # noqa: PLC0415
+
+    folder = _undo_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    undo_id = uuid.uuid4().hex[:12]
+    path = folder / f"{undo_id}.json"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"schema": "bad-translations-journal.v1", "entries": removed, "undone": False},
+                              ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    return undo_id
+
+
+def undo_purge(undo_id: str) -> dict:
+    """Put back the saved translations purge *undo_id* removed; the ``bad-translations-undo.v1`` document.
+
+    A key that holds a value again (a later run saved a new translation for it) is left alone and counted in
+    ``kept``: Undo never writes over a newer value. A journal undone before refuses (``already``), so a second
+    Undo cannot put old values back over later work.
+    """
+    import os  # noqa: PLC0415
+    import mt_fallback  # lazy: heavy module
+
+    doc = {"schema": "bad-translations-undo.v1", "ok": False, "restored": 0, "kept": 0, "refused_reason": None}
+    path = _undo_folder() / f"{undo_id}.json" if _UNDO_ID.fullmatch(undo_id or "") else None
+    if path is None or not path.is_file():
+        return {**doc, "refused_reason": UNDO_UNKNOWN}
+    journal = json.loads(path.read_text(encoding="utf-8"))
+    if journal.get("undone"):
+        return {**doc, "refused_reason": UNDO_ALREADY}
+    # Both loads fail loudly on a damaged file, so an Undo never saves over it.
+    cache = mt_fallback.load_mt_cache()
+    mt_fallback.load_provenance()
+    restored = kept = 0
+    for key, entry in (journal.get("entries") or {}).items():
+        # A newer value owns this key now: it stays.
+        if key in cache:
+            kept += 1
+            continue
+        cache[key] = entry["value"]
+        if entry.get("provenance") is not None:
+            mt_fallback._provenance[key] = entry["provenance"]
+        restored += 1
+    if restored:
+        mt_fallback.save_mt_cache(cache)
+        mt_fallback.save_provenance()
+    journal["undone"] = True
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(journal, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    return {**doc, "ok": True, "restored": restored, "kept": kept}
 
 
 @dataclass
@@ -432,7 +516,15 @@ def run_project(args) -> int:
     import project_mode
 
     try:
-        doc = check_cache(project_mode.open_project(args.project, args.settings_dir), purge=args.purge)
+        project = project_mode.open_project(args.project, args.settings_dir)
+        # --undo (plan 9.8): the Undo of one purge; the project is opened only to refuse an unknown one.
+        if args.undo:
+            undone = undo_purge(args.undo)
+            project_mode.print_json(undone) if args.json else project_mode.say(
+                f"restored {undone['restored']}, kept {undone['kept']} newer" if undone["ok"]
+                else f"not undone: {undone['refused_reason']}")
+            return project_mode.OK if undone["ok"] else project_mode.FAILED
+        doc = check_cache(project, purge=args.purge)
     except (project_mode.ProjectError, mt_fallback.CacheLoadError, OSError, ValueError) as exc:
         return project_mode.fail(f"bad_translations: {exc}")
     if args.json:
@@ -456,6 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", help="check a project's saved translations: folder or registered name")
     ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
     ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
+    ap.add_argument("--undo", metavar="ID", help="put back the saved translations the purge with this undo_id removed (with --project)")
     args = ap.parse_args(argv)
 
     if args.project:
@@ -464,9 +557,15 @@ def main(argv: list[str] | None = None) -> int:
         # --check promises to write nothing, so it cannot be combined with --purge.
         if args.check and args.purge:
             ap.error("use --check or --purge, not both")
+        # An Undo is its own action: never combined with a check or a purge.
+        if args.undo and (args.check or args.purge):
+            ap.error("use --undo alone")
         return run_project(args)
     if args.json:
         ap.error("--json needs --project")
+    # The Undo reads the saved translations of a project's tool folder, like the purge it takes back.
+    if args.undo:
+        ap.error("--undo needs --project")
 
     # Refuse an unset or protected target and output path up front.
     ext = target_paths.require_target("bad_translations", args.ext or str(EXT))

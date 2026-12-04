@@ -209,6 +209,58 @@ class RemoveCliTests(CliCase):
         self.assertIn(b"unusedKey", (self.root / "lib/l10n/app_en.arb").read_bytes())
         self.assertTrue(any(backups.rglob("app_de.arb")))
 
+    def test_click_removal_json_and_undo_byte_for_byte(self):
+        """A clicked removal (--json) names its backup run, and restore puts every file back byte for byte.
+
+        Why: Remove Unused Texts runs on one click with Undo (plan 9.8). That is only sound when Undo
+        returns the files exactly as they were; a value restore would re-insert the key at the end.
+        """
+        self.register(True)
+        backups = self.tmp / "backups"
+        with mock.patch.dict("os.environ", {"SAROPA_TRANSLATE_CLICK": "confirmed"}), \
+                mock.patch("hub.engines.gate.agent_variables", return_value=[]):
+            code, out, err = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app", "--json",
+                                          "--backup-root", str(backups))
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["removed"], 1)
+        self.assertTrue(doc["backup_run"])
+        self.assertNotEqual(self.snapshot(), self.before)
+        code, out, err = self.run_restore("demo_arb", f"--run={doc['backup_run']}", "--apply", "--json",
+                                          "--backup-root", str(backups))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["kind"], "files")
+        # Every project file, the history records under .saropa-translate/ aside: those are append-only and
+        # keep the removal on record, as for every other whole-file Undo.
+        def catalog(snap: dict) -> dict:
+            """The snapshot without the tool's own record folder."""
+            return {p: b for p, b in snap.items() if ".saropa-translate" not in p.parts}
+        self.assertEqual(catalog(self.snapshot()), catalog(self.before))
+
+    def test_undo_refused_after_a_later_save(self):
+        """A file saved after the removal is a later change: Undo refuses and leaves it as it is."""
+        self.register(True)
+        backups = self.tmp / "backups"
+        with mock.patch.dict("os.environ", {"SAROPA_TRANSLATE_CLICK": "confirmed"}), \
+                mock.patch("hub.engines.gate.agent_variables", return_value=[]):
+            _, out, _ = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app", "--json",
+                                     "--backup-root", str(backups))
+        de = self.root / "lib/l10n/app_de.arb"
+        later = de.read_bytes() + b"\n"
+        de.write_bytes(later)
+        code, out, _ = self.run_restore("demo_arb", f"--run={json.loads(out)['backup_run']}", "--apply", "--json",
+                                        "--backup-root", str(backups))
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["refused_reason"], "changed")
+        self.assertEqual(de.read_bytes(), later)
+
+    def run_restore(self, *argv: str) -> tuple[int, str, str]:
+        """``restore ...`` against the same temp hub; returns (code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", *argv])
+        return code, out.getvalue(), err.getvalue()
+
     def test_registered_not_approved_gets_change_set(self):
         """Registered without approval: change set only, no file changes."""
         self.register(False)

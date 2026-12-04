@@ -152,6 +152,26 @@ describe("failure causes: a run that fails", () => {
     assert.match(out.cause!.fix, /by hand/);
   });
 
+  it("a scan that chose no project is not a finished check: attention bar, and the button that clears it", async () => {
+    for (const [code, tab] of [["none_included", "projects"], ["none_registered", "settings"]] as const) {
+      const { s, spawn } = service();
+      const run = s.start({ tab: "reports", label: "A", script: "translate", args: ["scan"], log: "onFailure" });
+      spawn.last.child.err(`saropa-cause: {"v":1,"code":"${code}"}
+`).close(0);
+      const out = await run;
+      assert.equal(out.ok, true);
+      assert.match(out.summary, /^Nothing was checked: /);
+      assert.equal(out.cause?.action?.tab, tab);
+    }
+  });
+
+  it("a failed run never gives a nothing-checked notice as its reason", async () => {
+    const { s, spawn } = service();
+    const run = s.start({ tab: "reports", label: "A", script: "translate", args: ["scan"], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"none_included"}\nTraceback: boom\n').close(1);
+    assert.notEqual((await run).cause?.code, "none_included");
+  });
+
   it("one held text is said in the singular", () => {
     assert.match(causeText(t, { code: "plural_number_held", facts: { count: 1 } }).line, /^1 text was not sent again/);
   });

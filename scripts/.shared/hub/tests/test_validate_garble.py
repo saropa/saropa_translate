@@ -20,7 +20,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import unittest  # noqa: E402
 
 from hub.health import kinds  # noqa: E402
-from hub.validate import ValidateContext, is_hard_clean, validate  # noqa: E402
+from hub.validate import HARD_CHECK_VERSIONS, VALIDATOR_VERSION, ValidateContext, is_hard_clean, validate  # noqa: E402
 
 # The ids this module owns; other checks' findings are ignored by the helper below.
 GARBLE = ("encoding.mojibake", "leak.commentary", "leak.code", "loop.doubled", "label.sentence",
@@ -198,6 +198,42 @@ class FalsePositiveTests(unittest.TestCase):
         """An abbreviation in brackets, and a lower-case acronym spelled in capitals."""
         self.assertEqual(found("Hong Kong Dollar", "ดอลลาร์ฮ่องกง (HKD)", "th"), [])
         self.assertEqual(found("gps", "GPS การติดตั้ง", "th"), [])
+
+
+class StrayBoldTests(unittest.TestCase):
+    """leak.commentary beside English bold, and joined names in loop.doubled (validator version 9)."""
+
+    def test_stray_marker_beside_english_bold(self):
+        """An unpaired "**" is refused although the English has a bold pair."""
+        for value in ("**Fetter** Text **", "** **Fetter** Text", "**Fetter Text"):
+            with self.subTest(value=value):
+                self.assertIn("leak.commentary", found("**Bold** text", value))
+
+    def test_bold_the_english_explains(self):
+        """The same pair, a literal marker the English has, and a plural with bold in every form."""
+        self.assertEqual(found("**Bold** text", "**Fetter** Text"), [])
+        self.assertNotIn("leak.commentary", found("Use ** for bold", "** für Fettdruck verwenden"))
+        icu = "{n, plural, one{2 ** {n} file} other{2 ** {n} files}}"
+        forms = " ".join(f"{k}{{2 ** {{n}} ملف}}" for k in ("zero", "one", "two", "few", "many", "other"))
+        self.assertNotIn("leak.commentary", found(icu, "{n, plural, " + forms + "}", "ar", "arb"))
+
+    def test_joined_name_written_spaced(self):
+        """A brand English writes joined is no doubled word when the value spells all of it."""
+        self.assertEqual(found("Search with DuckDuckGo", "Duck Duck Go से खोजें", "hi"), [])
+        self.assertEqual(found("DuckDuckGo", "Duck Duck Go"), [])
+        self.assertNotIn("loop.doubled", found("Open DuckDuckGo now please", "Jetzt (Duck Duck Go) bitte öffnen"))
+
+    def test_other_doubles_still_reported(self):
+        """Half a name, a double beside the name and a double English does not join are still reported."""
+        for english, value in (("Search with DuckDuckGo", "Duck Duck से खोजें"),
+                               ("Search with DuckDuckGo", "Duck Duck Go से खोजें खोजें"),
+                               ("Search the web", "वेब वेब खोजें")):
+            with self.subTest(value=value):
+                self.assertIn("loop.doubled", found(english, value, "hi"))
+
+    def test_version(self):
+        """Stored values are rechecked for the tightened check."""
+        self.assertEqual((VALIDATOR_VERSION, HARD_CHECK_VERSIONS["leak.commentary"]), ("9", "9"))
 
 
 class KindTests(unittest.TestCase):

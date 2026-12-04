@@ -30,12 +30,15 @@ from hub.issues import setting_fixes as _fixes
 from hub.issues import store as _store
 from hub.issues import sync as _sync
 from hub.l10n import t
-from hub.settings import registry
-from hub.write.backup import BackupError
+from hub.settings import paths, registry
+from hub.write import file_undo
+from hub.write.backup import BackupError, default_root
 
 from . import _common, projconf
 
 SCHEMA = "issues-fix-all.v1"
+# The backup run prefix of a Fix All (the backup list names the kind of write).
+RUN_PREFIX = "issue-fix-all"
 # The settings rule whose fix changes the tool's own settings, not a project file.
 MANIFEST_RULE = "settings.manifest_not_listed"
 # The two kinds of item: project files, or the tool's copy of the settings.
@@ -165,7 +168,8 @@ def _apply_settings(hub: Path, folder: Path, item: dict) -> None:
         for file in item["settings_files"]:
             # Loaded again for each file: the change before it rewrote the copy.
             state = projconf._load(hub, folder)  # noqa: SLF001
-            doc, code = projconf._change(state, "add-resource", file)  # noqa: SLF001
+            # The batch's own run already holds the copy as it was (_apply), so this change keeps no run of its own.
+            doc, code = projconf._change(state, "add-resource", file, own_undo=False)  # noqa: SLF001
             if code != _common.OK:
                 item.update(status=FAILED, reason=doc["refused"][0]["reason"])
                 return
@@ -177,18 +181,30 @@ def _apply_settings(hub: Path, folder: Path, item: dict) -> None:
 
 
 def _apply(batch: _Batch, hub: Path, folder: Path, project: str,
-           backup_root: Path | None) -> tuple[str | None, bool]:
+           backup_root: Path | None) -> tuple[str | None, bool, str | None]:
     """Write the planned items and set each one's result.
 
-    Returns ``(backup folder or None when no file was written, True when a file could not be written)``.
+    Returns ``(backup folder or None when nothing was written, True when a file could not be written, the
+    backup run that ``restore --run ID --apply`` undoes, or None)``.
+
+    Fix (plan 6b and 9.8): the batch kept a backup of the project files only, and the settings items changed the
+    tool's copy with no backup at all, so the screen had to ask first. The whole batch is now one whole-file run
+    (``hub.write.file_undo``): every project file it writes and the tool's copy of the settings (a file outside
+    the project) are copied before the first write, and one Undo puts all of it back, refusing when any of them
+    changed since.
 
     Raises BackupError before anything at all is changed.
     """
-    backup, failed = None, set()
-    if batch.writes:
-        run_id = "issue-fix-all-" + _audit.utc_stamp().replace(":", "")
-        made, failed = _fixes.apply_each(folder, batch.writes, project, run_id, backup_root)
-        backup = str(made)
+    backup, failed, run = None, set(), None
+    settings = any(i["kind"] == KIND_SETTINGS and i["status"] == PLANNED for i in batch.items)
+    if batch.writes or settings:
+        # The tool's copy only when a settings item changes it; a batch of file fixes alone leaves it alone.
+        outside = {projconf.HUB_COPY_LABEL: paths.hub_config_file(hub, project)} if settings else None
+        run = file_undo.start(backup_root if backup_root is not None else default_root(), project, folder,
+                              list(batch.writes), RUN_PREFIX, outside)
+        backup = str(run.backup.folder)
+    # Every copy is made (start above) before the first write.
+    failed = _fixes.write_each(folder, batch.writes)
     total = sum(1 for i in batch.items if i["status"] == PLANNED)
     done = 0
     for item in batch.items:
@@ -214,7 +230,16 @@ def _apply(batch: _Batch, hub: Path, folder: Path, project: str,
             item.update(status=FIXED, reason=None)
     if total:
         _common.progress(t("issues.fix_all.progress"), done=total, total=total, step="fix-all")
-    return backup, bool(failed)
+    backup_run = None
+    if run is not None:
+        try:
+            # Recorded after every write, failed ones included: Undo then checks each file as the batch left it.
+            file_undo.finish(run)
+            backup_run = run.run_id
+        except (BackupError, OSError):
+            # The fixes are done, but without the record an Undo could not tell a later change from this one.
+            backup_run = None
+    return backup, bool(failed), backup_run
 
 
 def _print(doc: dict, args, emit: Callable[[dict], None], unwritten: bool = False) -> int:
@@ -254,13 +279,18 @@ def run(args, hub: Path, folder: Path, emit: Callable[[dict], None]) -> int:
         return _common.USAGE
 
     def answer(reason: str | None = None, batch: _Batch | None = None, *, backup: str | None = None,
-               digest: str | None = None, unwritten: bool = False) -> int:
-        """One document; a refusal lists no items, so nothing reads as done."""
+               digest: str | None = None, unwritten: bool = False, backup_run: str | None = None) -> int:
+        """One document; a refusal lists no items, so nothing reads as done.
+
+        ``backup_run`` (additive, plan 9.8): the run that ``restore <project> --run ID --apply`` undoes, named only
+        when something was applied, so the screen offers Undo of exactly this batch.
+        """
         items = batch.items if batch and reason is None else []
         applied = bool(args.apply) and any(i["status"] in (FIXED, UNSAVED, PARTIAL) for i in items)
         return _print({"schema": SCHEMA, "generated_at": _audit.utc_stamp(), "project": dict(id=folder_id(folder)),
                        "ok": reason is None, "reason": reason, "applied": applied, "digest": digest,
-                       "backup": backup, "items": items}, args, emit, unwritten)
+                       "backup": backup, "items": items, "backup_run": backup_run if applied else None},
+                      args, emit, unwritten)
 
     try:
         entry = registry.find(registry.load(hub), args.folder)
@@ -289,7 +319,7 @@ def run(args, hub: Path, folder: Path, emit: Callable[[dict], None]) -> int:
     if refusal is not None:
         return answer(refusal)
     try:
-        backup, unwritten = _apply(batch, hub, folder, target.name, args.backup_root)
+        backup, unwritten, backup_run = _apply(batch, hub, folder, target.name, args.backup_root)
     except BackupError:
         return answer(t("issues.fix_error.backup"))
-    return answer(batch=batch, backup=backup, unwritten=unwritten)
+    return answer(batch=batch, backup=backup, unwritten=unwritten, backup_run=backup_run)

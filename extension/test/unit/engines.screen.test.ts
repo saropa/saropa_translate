@@ -82,9 +82,9 @@ const fixes = (l: { screen: FakeElement }, name: string) => byClass(section(l, n
   .filter((el) => !el.hidden).flatMap((el) => el.findAll((b) => b.tagName === "button"));
 
 /** A loaded screen showing one fixture state. */
-function showing(name: string, extra: Record<string, unknown> = {}) {
+function showing(name: string, extra: Record<string, unknown> = {}, edit?: (checks: Map<CheckKind, CheckResult>) => void) {
   const l = load();
-  l.send({ type: "tab", tab: "engines", state: stateOf(name, extra), version: 1 });
+  l.send({ type: "tab", tab: "engines", state: stateOf(name, extra, edit), version: 1 });
   // The host swallows a tab's exception into a console warning; none may appear, nor a second primary.
   assert.deepEqual(l.win.warnings, []);
   return l;
@@ -149,7 +149,7 @@ describe("engines screen: flowchart", () => {
     assert.equal(block.length, 1);
     assert.match(byClass(block[0], "engines-command-text")[0].textContent, /^winget upgrade --id Ollama\.Ollama/);
     const labels = block[0].findAll((el) => el.tagName === "button").map((b) => b.textContent);
-    assert.deepEqual(labels, ["Copy", "Re-check"]);
+    assert.deepEqual(labels, ["Copy", "Check Again"]);
     assert.equal(primaries(l.screen)[0].textContent, "Update Ollama to 0.41.0", "the run button is the headline's");
     assert.equal(primaries(l.screen).length, 1, "exactly one primary button");
   });
@@ -194,7 +194,7 @@ describe("engines screen: stale line and card Recheck", () => {
     return { l, card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "files")[0] };
   }
   const minsAgo = (n: number) => new Date(NOW - n * 60 * 1000).toISOString();
-  const recheckButtons = (c: FakeElement) => c.findAll((el) => el.tagName === "button" && el.textContent === "Recheck");
+  const recheckButtons = (c: FakeElement) => c.findAll((el) => el.tagName === "button" && el.textContent === "Check Again");
 
   it("a card under one minute behind the header (clock skew) shows no line and no button", () => {
     const { card: c } = card({ checkedAt: new Date(NOW - 30 * 1000).toISOString() });
@@ -286,8 +286,9 @@ describe("engines screen: models, upgrade and engines", () => {
     const notNow = card.findAll((el) => el.tagName === "button" && el.textContent === "Not Now")[0];
     notNow.click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "notNow", args: { tag: "qwen3.5:9b" } });
-    // The download is the one primary, on the card.
-    assert.equal(primaries(card).length, 1);
+    // The offer is optional: its download is not the tab's primary, which stays Choose Languages (UI plan 4.2).
+    assert.equal(primaries(card).length, 0);
+    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), ["Choose Languages"]);
   });
 
   it("after a one-click make default the notice says the new default and Undo posts one op", () => {
@@ -626,7 +627,7 @@ describe("engines screen: model folder", () => {
     // The help is always open while low, so no toggle that does nothing is drawn.
     assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder" && shown(el) && !fixes(l, "folders").includes(el)).length, 0);
     // Closed, the section keeps the fix under its header.
-    assert.equal(fixes(l, "folders")[0].textContent, "Change Folder");
+    assert.equal(fixes(l, "folders")[0].textContent, "Show Folder Steps");
   });
 
   it("no low-disk fix is drawn when the disk is fine", () => {
@@ -686,8 +687,8 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     assert.equal(node.clear && node.clear.label, "engines.action.recheck");
     const l = load();
     l.send({ type: "tab", tab: "engines", state: { ...view, confirm: null }, version: 1 });
-    assert.ok(l.screen.textContent.includes("Start it from its app or with ollama serve, then use Re-check."));
-    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Re-check").length >= 1, true);
+    assert.ok(l.screen.textContent.includes("Start it from its app or with ollama serve, then press Check Again."));
+    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Check Again").length >= 1, true);
   });
 
   it("a failed online lookup keeps the section closed with Look Online Now under its header", () => {
@@ -811,11 +812,11 @@ describe("engines screen: Folders and disk", () => {
   it("the card says the age of a held scan once, with its plural forms, and nothing while scanning", () => {
     const aged = (unit: string, count: number, extra: Record<string, unknown> = {}) =>
       card(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit, count }, old: true }, extra) })).textContent;
-    assert.equal(aged("day", 3).split("Scanned 3 days ago.").length, 2);
-    assert.ok(aged("day", 1).includes("Scanned 1 day ago."));
-    assert.ok(aged("now", 0).includes("Scanned just now."));
-    assert.ok(aged("hour", 5).includes("Scanned 5 hours ago."));
-    assert.equal(aged("day", 9, { busy: "scanning" }).includes("Scanned 9"), false);
+    assert.equal(aged("day", 3).split("Checked 3 days ago.").length, 2);
+    assert.ok(aged("day", 1).includes("Checked 1 day ago."));
+    assert.ok(aged("now", 0).includes("Checked just now."));
+    assert.ok(aged("hour", 5).includes("Checked 5 hours ago."));
+    assert.equal(aged("day", 9, { busy: "scanning" }).includes("Checked 9"), false);
   });
 
   it("a scan restored from an earlier session says so once in the card, neutral; a scan of this session says nothing", () => {
@@ -895,5 +896,64 @@ describe("engines screen: the sign-in card", () => {
     const tokens = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.dataset.token === "tok-signin").length;
     assert.equal(tokens(byClass(screen, "engines-part-signin")[0]), 1);
     assert.equal(tokens(byClass(screen, "engines-closed-fix").find((el) => el.textContent.includes("Ollama starts when you sign in"))!), 1);
+  });
+});
+
+describe("engines screen: walk fixes", () => {
+  const button = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label);
+
+  it("Open Review names the Review tab", () => {
+    const l = showing("current", { followUps: { goBack: null, remove: [], oldTexts: 3 } });
+    button(l.screen, "Open Review")[0].click();
+    assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "review" });
+  });
+
+  it("with no folder open the headline's one primary is Open Folder", () => {
+    const l = showing("current", {}, (checks) => {
+      const prereq = checks.get("prereq")!;
+      checks.set("prereq", { ...prereq, data: { ...(prereq as { data: object }).data, state: "no_folder" } } as CheckResult);
+    });
+    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), ["Open Folder"]);
+    assert.equal(button(l.screen, "Open Folder").length, 1, "drawn in the headline only");
+    primaries(l.screen)[0].click();
+    assert.equal(l.posted.pop()?.command, "vscode.openFolder");
+    assert.equal(primaries(l.screen)[0].getAttribute("aria-busy"), null);
+  });
+
+  it("a failed check with no earlier result claims none, and offers Try Again", () => {
+    const l = showing("current", { status: "failed", flow: [], primary: null, error: { line: "x", log: null, lastGoodAt: null } });
+    assert.equal(l.screen.textContent.includes("The last good result is below"), false);
+    button(l.screen, "Try Again")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "recheckCard", args: { kind: "engines" } });
+  });
+
+  it("an empty service key says to paste it first and sends nothing", () => {
+    const l = showing("current");
+    const store = button(l.screen, "Store Service Key")[0];
+    const before = l.posted.length;
+    store.click();
+    assert.equal(l.posted.length, before);
+    assert.equal(store.getAttribute("aria-busy"), null);
+    assert.ok(l.screen.findAll((el) => el.classList.contains("engines-key-empty") && !el.hidden).length === 1);
+  });
+
+  it("a pinned model's fix is plain text with the restart step and copies the variable name", () => {
+    const pinned = { id: "pin", label: "Pinned model", about: "About it", name: "SAROPA_QWEN_MODEL", model: null, fix: "Remove SAROPA_QWEN_MODEL." };
+    const l = showing("current", { settings: { fixed: null, pinned, keysFromEnv: null, thinkOff: null, stepDown: null, offload: null, models: {} } });
+    const banner = byClass(l.screen, "engines-setting-banner")[0];
+    assert.equal(byClass(banner, "engines-command-text").length, 0);
+    assert.ok(banner.textContent.includes("Then restart VS Code."));
+    // The fake window has no clipboard: the name is then shown as a selectable line.
+    button(banner, "Copy Variable Name")[0].click();
+    assert.equal(byClass(banner, "engines-command-text")[0].textContent, "SAROPA_QWEN_MODEL");
+  });
+
+  it("a refused program folder offers one button for choosing another", () => {
+    const program = { folder: "C:/Ollama", busy: null, choose: { op: "programChoose", label: "engines.program.choose" }, unfinished: null,
+      check: { target: "D:/x", ok: false, text: "No.", fixes: [{ op: "programChoose", label: "engines.program.choose_other" }] },
+      move: null, outcome: null, level: "attention" };
+    const l = showing("current", { program });
+    assert.equal(button(l.screen, "Choose New Folder…").length, 0);
+    assert.ok(button(l.screen, "Choose Another Folder…").length >= 1);
   });
 });

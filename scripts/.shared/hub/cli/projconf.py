@@ -111,7 +111,10 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # WS27 task 12 (Design 10): turn an old variety name on a bare tag into variety settings.
               "convert-language-name",
               # UI plan 9.6 (work item 18): the project's own steps after a translation run.
-              "add-after-step", "remove-after-step")
+              "add-after-step", "remove-after-step",
+              # UI plan 9.8: several left-out manifest files in one change (one per line), so Add All and Add to
+              # Settings are one backup run that one Undo takes back.
+              "add-resources")
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
 # write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
 # set-variety-enabled, because turning a language back on puts a base switched while it was off into
@@ -177,7 +180,9 @@ HUB_COPY_LABEL = "hub-config"
 CHANGE_RUN_PREFIX = "projconf-change"
 # Changes that run on their click with Undo instead of a question (UI plan 6b and 9.8): they change only the
 # tool's copy of the settings, so a whole-file backup of that copy takes them back exactly.
-UNDO_CHANGE_OPS = ("remove-locale",)
+# add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
+# change is the same kind of tool-copy edit.
+UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -598,13 +603,22 @@ def _view(state: _State) -> dict:
 def _file_spellings(data: Mapping) -> dict[str, list[str]]:
     """``{hub tag: [file tags]}`` from every resource's ``file_tags``, only where the two differ."""
     found: dict[str, set[str]] = {}
-    for resource in data.get("resources", []):
+    resources = data.get("resources")
+    # Fix: hand-edited settings can hold a non-list here; the view must still answer, and the
+    # settings check reports the damage, so nothing is read from it.
+    if not isinstance(resources, list):
+        return {}
+    for resource in resources:
+        # A non-mapping entry has no file_tags to read (and no .get): the settings check reports it.
+        if not isinstance(resource, Mapping):
+            continue
         tags = resource.get("file_tags")
         # A malformed file_tags is the adapter's error to report; nothing to read here.
         if not isinstance(tags, Mapping):
             continue
         for hub, tag in tags.items():
-            if isinstance(tag, str) and tag != hub:
+            # Only a real, different spelling: an empty file tag names no file, and the same tag adds nothing.
+            if isinstance(tag, str) and tag and tag != hub:
                 found.setdefault(str(hub), set()).add(tag)
     return {hub: sorted(tags) for hub, tags in sorted(found.items())}
 
@@ -1234,6 +1248,14 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _add_glossary(data, value)
     elif op == "add-resource":
         _add_resource(data, value, found)
+    elif op == "add-resources":
+        files = _resource_lines(value)
+        # An empty list is a mistake, not "already so": nothing would be added and nothing said.
+        if not files:
+            raise _Invalid(value)
+        # All or nothing: one file the tool did not report refuses the whole change (data is a copy until written).
+        for file in files:
+            _add_resource(data, file, found)
     elif op == "add-locale":
         _add_locale(data, value.strip(), found)
     elif op == "remove-locale":
@@ -1261,6 +1283,16 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
     return None
 
 
+def _resource_lines(value: str) -> list[str]:
+    """The files of an ``add-resources`` value: one per line, blanks dropped, each once, in the order given."""
+    seen: list[str] = []
+    for line in value.splitlines():
+        file = line.strip()
+        if file and file not in seen:
+            seen.append(file)
+    return seen
+
+
 def _register(state: _State) -> str:
     """The registry name of the folder, registering it in the tool's data folder first if needed."""
     if state.entry is not None:
@@ -1286,11 +1318,14 @@ def _needs_save(state: _State, op: str, value: str) -> bool:
     # A resource the project's file already lists needs no save, whatever else the copy changed.
     if op == "add-resource":
         return value.strip().replace("\\", "/") not in _sources(state.saved)
+    # Several files: a save is needed while any one of them is only in the copy.
+    if op == "add-resources":
+        return any(f.replace("\\", "/") not in _sources(state.saved) for f in _resource_lines(value))
     return True
 
 
 def _change(state: _State, op: str, value: str, shown: str | None = None,
-            backup_root: Path | None = None) -> tuple[dict, int]:
+            backup_root: Path | None = None, *, own_undo: bool = True) -> tuple[dict, int]:
     """``change``: edit the tool's copy; the project is not written.
 
     *shown* is the value the document echoes when *value* was read from standard input (a list of
@@ -1322,7 +1357,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
                 held = paths.hub_config_file(state.hub, name)
                 # Fix (plan 6b and 9.8): Remove Language asked first although only the tool's copy changes. The
                 # copy (or its absence) is backed up before the write, so the screen offers Undo instead.
-                if op in UNDO_CHANGE_OPS:
+                # own_undo False: the caller (Fix All) already backed up the copy in its own run, which one Undo
+                # takes back whole; a second run per change would only make Undo of that run refuse as "changed".
+                if op in UNDO_CHANGE_OPS and own_undo:
                     root = backup_root if backup_root is not None else default_root()
                     run = file_undo.start(root, name, state.folder, [], CHANGE_RUN_PREFIX, {HUB_COPY_LABEL: held})
                 # Back to what the project holds: there is nothing unsaved, so no copy.

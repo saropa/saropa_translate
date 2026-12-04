@@ -491,7 +491,9 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext,
       const text = total > items.length
         ? t("Translate {count} of {total} texts of {language} again? The other {rest} stay listed for the next Translate Again. The engine runs. A backup is kept.",
           { count: n(items.length), total: n(total), rest: n(total - items.length), language: lang.name })
-        : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
+        // One text gets its own sentence, so the bar never reads "1 texts".
+        : items.length === 1 ? t("Translate 1 text of {language} again? The engine runs. A backup is kept.", { language: lang.name })
+          : t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name });
       ctx.askConfirm({ text, action: t("Translate Again"), anchor: VARIETY_ANCHOR,
         data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData });
       return;
@@ -599,7 +601,8 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   // The rules run kept a backup of every text it wrote: the card offers Undo of exactly that run (plan 9.8).
   const run = !model && outcome ? backupRunOf(outcome.json) : null;
   if (run) {
-    offerRegionalUndo(ctx, facts.project, run);
+    // The Undo writes back the same regional files the run wrote.
+    offerRegionalUndo(ctx, facts.project, run, writesLocales);
   }
   ctx.requestCheck("flutter", "regional run ended");
   ctx.refresh();
@@ -609,8 +612,11 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
  * Offer Undo of a regional rules run (Create Regional, Remake, Replace With Rules) in the regional card. The
  * restore puts every text back and removes the files the run created, while nothing changed them since.
  */
-export function offerRegionalUndo(ctx: TabContext, project: string, run: string): void {
+export function offerRegionalUndo(ctx: TabContext, project: string, run: string, locales: string[] | "all"): void {
   offerUndo(ctx, VARIETY_ANCHOR, { run, project, recheck: ["flutter", "project"],
+    // Fix: the Undo declared no language, so the regional files it put back were never marked as written: the
+    // automatic commit and the steps after translation did not follow it. It writes back what the run wrote.
+    locales,
     text: ctx.t("The regional texts before this run are kept as a backup."),
     done: ctx.t("Undone: the regional texts are back as they were, and files this run created are removed.") });
 }

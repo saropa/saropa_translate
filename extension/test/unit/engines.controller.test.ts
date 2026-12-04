@@ -46,6 +46,8 @@ function context(state: string, options: { dev?: boolean; clicked?: boolean; dat
   const runs: Omit<RunRequest, "tab" | "click">[] = [];
   const asked: ConfirmRequest[] = [];
   const requested: string[] = [];
+  // One-click tokens as the host issues them (the shared Undo's button), newest data per key.
+  const oneClicks: Record<string, unknown> = {};
   let refreshed = 0;
   const settings: Record<string, unknown> = { ...(options.settings || {}) };
   const ctx: TabContext = {
@@ -67,8 +69,9 @@ function context(state: string, options: { dev?: boolean; clicked?: boolean; dat
     setting: (key) => settings[key],
     updateSetting: async (key, value) => { if (value === undefined) { delete settings[key]; } else { settings[key] = value; } },
     pickFile: async () => (options.picked === undefined ? null : options.picked),
+    oneClick: (key, data) => { oneClicks[key] = data; return `tok:${key}`; },
   };
-  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks, settings };
+  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks, settings, oneClicks };
 }
 
 /** The view of a fixture state. */
@@ -301,8 +304,8 @@ describe("engines view: models and the upgrade", () => {
     const dl = view("download").upgrade!;
     assert.equal(dl.step.op, "download");
     assert.equal(dl.command, "ollama pull qwen3.5:9b");
-    // With Ollama fine, the upgrade is the one primary.
-    assert.equal(view("download").primary?.op, "download");
+    // The upgrade is optional: with setup done it never takes the primary from Choose Languages (UI plan 4.2).
+    assert.equal(view("download").primary, null);
   });
 
   it("an optional upgrade is neutral: not a warning on the step, the screen or the tab count", () => {
@@ -500,10 +503,9 @@ describe("engines actions", () => {
     assert.equal(c.refreshed(), 1);
   });
 
-  it("download, go back and remove run their engines actions", async () => {
+  it("download and remove run their engines actions", async () => {
     const cases: [string, unknown, string[], boolean][] = [
       ["download", { kind: "download", tag: "qwen3.5:9b", update: false }, ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"], true],
-      ["changed", { kind: "goBack" }, ["engines", "go-back", "--format", "json"], false],
       ["changed", { kind: "remove", tag: "qwen3:8b" }, ["engines", "remove", "qwen3:8b", "--format", "json"], true],
     ];
     for (const [state, data, args, ownerGo] of cases) {
@@ -513,6 +515,21 @@ describe("engines actions", () => {
       assert.equal(!!c.runs[0].ownerGo, ownerGo, args.join(" "));
       assert.ok(c.requested.includes("engines"));
     }
+  });
+
+  // Plan 6b and 9.8: Go Back only switches the default setting back, so it runs on its click with the same Undo.
+  it("go back runs on one click with no question and offers Undo back to the default it replaced", async () => {
+    const c = context("changed");
+    const before = (controller.state(c.ctx) as EnginesView);
+    assert.ok(before.followUps?.goBack, "the status offers Go Back");
+    await controller.handle("goBack", null, c.ctx);
+    assert.equal(c.asked.length, 0);
+    assert.deepEqual(c.runs[0].args, ["engines", "go-back", "--format", "json"]);
+    assert.notEqual(c.runs[0].ownerGo, true);
+    assert.ok(c.requested.includes("engines"));
+    const notice = (controller.state(c.ctx) as EnginesView).defaultChange;
+    assert.ok(notice, "the notice says what the default is now");
+    assert.equal(notice!.undo?.op, "undoDefault");
   });
 
   // Owner ruling: Make Default applies on one click. Safety is visible feedback plus an inline Undo.
@@ -574,19 +591,36 @@ describe("engines actions", () => {
     assert.equal(c.asked.length, 0);
   });
 
-  it("use for one language takes a language of this project and the model's id", async () => {
-    const c = context("current");
+  // Plan 6b and 9.8: the per-language choice is journaled by the tool, so it runs on its click with Undo.
+  it("use for one language runs on its click with the model's id and offers Undo of that change", async () => {
+    const c = context("current", { outcome: { json: { ok: true, locale: "de", model: "qwen3", version: "qwen3:8b", undo_id: "abc123" } } });
     const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
     await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: lang }, c.ctx);
-    assert.equal(c.asked.length, 1);
-    const pending = c.asked[0].data;
-    const d = context("current", { clicked: true, data: pending });
-    await controller.confirm!("c1", d.ctx);
-    assert.deepEqual(d.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang]);
-    // A language the project does not have is refused before any question.
+    assert.equal(c.asked.length, 0, "no question first");
+    assert.deepEqual(c.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang, "--json"]);
+    assert.notEqual(c.runs[0].ownerGo, true, "no model is loaded or downloaded");
+    const line = (controller.state(c.ctx) as EnginesView).localeUndo!;
+    assert.equal(line.token, "tok:undo:table");
+    assert.equal(controller.anchor!("oneClick", "undo:table", c.ctx), "table");
+    // The Undo click: models locale-undo of exactly that change.
+    const u = context("current", { clicked: true, data: c.oneClicks["undo:table"], outcome: { json: { ok: true, locale: lang, refused_reason: null, reason: null } } });
+    u.ctx.memory = c.ctx.memory;
+    await controller.confirm!("tok:undo:table", u.ctx);
+    assert.deepEqual(u.runs[0].args, ["models", "locale-undo", "abc123", "--json"]);
+    const after = (controller.state(u.ctx) as EnginesView).localeUndo!;
+    assert.deepEqual([after.tone, after.token], ["ok", null]);
+    // A language the project does not have is refused: nothing runs.
     const e = context("current");
     await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: "xx-nowhere" }, e.ctx);
-    assert.equal(e.asked.length, 0);
+    assert.equal(e.runs.length + e.asked.length, 0);
+  });
+
+  it("use the default for a language runs clear-locale on its click; nothing set means no Undo", async () => {
+    const c = context("current", { outcome: { json: { ok: true, locale: "de", removed: false, undo_id: null } } });
+    const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
+    await controller.handle("defaultForLanguage", { locale: lang }, c.ctx);
+    assert.deepEqual(c.runs[0].args, ["models", "clear-locale", lang, "--json"]);
+    assert.equal((controller.state(c.ctx) as EnginesView).localeUndo, null);
   });
 
   it("a service key goes on stdin only, never on the command line, and the key list is checked again", async () => {
@@ -853,6 +887,39 @@ describe("engines per-step check time", () => {
     // Every click, accepted or refused, sends the state again so the button's busy spinner always ends
     // (a check that cannot start emits no result, and nothing else would redraw the card).
     assert.equal(c.refreshed(), 3);
+  });
+});
+
+describe("engines: headline primary and anchors", () => {
+  it("a failed key check is read again by its own row's button", async () => {
+    const c = context("current");
+    c.checks.set("keys", { kind: "keys", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
+    const row = (controller.state(c.ctx) as EnginesView).engines.find((e) => e.id === "services")!;
+    assert.equal(row.detail, "engines.engine.services.failed");
+    await controller.handle(row.actions![0].op, row.actions![0].args, c.ctx);
+    assert.deepEqual(c.requested, ["keys"]);
+  });
+
+  it("a blocking step with nothing to run gives its own control to the headline", () => {
+    const base = fixtureData("current");
+    /** The view with the engine check's command-line facts patched. */
+    const viewWith = (cli: Record<string, unknown>) => {
+      const c = context("current");
+      c.checks.set("engines", { kind: "engines", at: AT, ok: true, lastGood: null, data: { ...base, cli: { ...base.cli, ...cli } } as unknown as EnginesData });
+      return controller.state(c.ctx) as EnginesView;
+    };
+    const stopped = viewWith({ ollama: { ...base.cli.ollama, state: "not_running" }, ollama_commands: null });
+    assert.deepEqual([stopped.primary?.op, stopped.primary?.label], ["recheckCard", "engines.action.recheck"]);
+    const missing = viewWith({ ollama: { ...base.cli.ollama, state: "not_installed" }, ollama_commands: null });
+    assert.deepEqual([missing.primary?.op, missing.primary?.url], ["link", "https://ollama.com/download"]);
+    assert.equal(viewWith({ default: { ...base.cli.default, state: "too_big" } }).primary?.label, "engines.action.choose_model");
+  });
+
+  it("Remove asks in the Models section unless the follow-up section was clicked", () => {
+    const c = context("changed");
+    assert.ok((controller.state(c.ctx) as EnginesView).followUps);
+    assert.equal(controller.anchor!("remove", { tag: "qwen3:8b" }, c.ctx), "table");
+    assert.equal(controller.anchor!("remove", { tag: "qwen3:8b", from: "follow" }, c.ctx), "follow");
   });
 });
 

@@ -46,7 +46,6 @@
     "note": null,
     "state": "loading"
   },
-  "pending": null,
   "confirm": null,
   "gate": {
     "state": "unknown",

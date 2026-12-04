@@ -99,5 +99,12 @@
   "models.help.choose": "store the model and version choice",
   "models.help.choose_model": "model id from the table",
   "models.help.choose_version": "tag or quantization (required when the model has several)",
-  "models.help.selection": "print the stored choice"
+  "models.help.selection": "print the stored choice",
+  "models.help.locale_json": "print the result as JSON, with the change's undo id",
+  "models.help.locale_undo": "take back one per-language model change, unless that language changed since",
+  "models.help.undo_id": "the undo_id the change printed with --json",
+  "models.locale_undo.done": "Language {locale} is back to the model it had before.",
+  "models.locale_undo.unknown": "That change is not in the list of recent changes, so Undo was not done.",
+  "models.locale_undo.already": "That change was already undone.",
+  "models.locale_undo.changed": "The model for this language changed after that change, so Undo was not done. Choose the model again in the model table."
 }

@@ -135,6 +135,10 @@ export interface ResultView {
   log: string | null;
   /** The token Open Log sends back, so the result card carries its own log button. */
   logRef: string | null;
+  /** A stopped or failed run whose texts could not be counted again: written and left are then not known. */
+  uncounted?: true;
+  /** The refusal's own line already says what to do, so the card adds no general retry sentence. */
+  fixInLine?: true;
   /** Why models were not loaded; the card words each with its fix. Absent or empty for any other ending. */
   causes?: CauseView[];
   /** Why the run failed, stopped early or wrote nothing, with its fix; absent when `causes` says it. */
@@ -208,6 +212,11 @@ export interface TranslateState {
    * with their fixes, Adapt with the Model, and the Regional differences card; null when the project has none.
    */
   varieties: VarietiesView | null;
+  /**
+   * Why a regional note's Translate {language} asked nothing: the engine checklist line in the way, with its
+   * in-place fix when it has one; `item` null means nothing waits in that language. Null when it can ask.
+   */
+  varietyRefusal: { name: string; item: ChecklistItem | null; fix?: ScreenFix } | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
   manifestError: LogView | null;
   /**
@@ -329,6 +338,36 @@ export function runArgs(project: string, locales: readonly string[], narrow: Run
     ...narrow.keys.map((k) => `--key=${k}`)];
 }
 
+/**
+ * Why Translate {language} of a regional note cannot ask now, or null when it can. Judged on that language
+ * alone, as the narrowed run would be, without narrowing anything.
+ */
+function translateRefusal(ctx: TabContext, locale: string): { name: string; item: ChecklistItem | null } | null {
+  const row = languageRows(ctx).find((r) => r.locale === locale);
+  const name = row?.name || languageNames(ctx).get(locale) || locale;
+  if (!row || !row.total) {
+    return { name, item: null };
+  }
+  const items = engineReadiness(ctx, [{ ...row, ticked: true }]).items;
+  return items.length ? { name, item: items[0] } : null;
+}
+
+/**
+ * The refusal the regional card shows, worked out again on every draw so it goes once the engine is ready.
+ * A stopped engine gets Start Ollama in this card; the screen draws the other lines' buttons.
+ */
+function varietyRefusal(ctx: TabContext): TranslateState["varietyRefusal"] {
+  const locale = ctx.memory.varietyRefused;
+  const refusal = typeof locale === "string" ? translateRefusal(ctx, locale) : null;
+  if (!refusal) {
+    delete ctx.memory.varietyRefused;
+    return null;
+  }
+  const fix = refusal.item?.id === "not_running"
+    ? screenFix({ label: ctx.t("Start Ollama"), op: START_OLLAMA_OP }, ctx, VARIETY_ANCHOR) : undefined;
+  return { ...refusal, ...(fix ? { fix } : {}) };
+}
+
 /** Language names by tag, from the project check; a tag with no name shows as itself. */
 function languageNames(ctx: TabContext): Map<string, string> {
   const project = dataOf(ctx.check<ProjectCheck>("project"));
@@ -424,7 +463,8 @@ export function engineReadiness(ctx: TabContext, rows: LanguageRow[]): Translate
     }
   }
   const replaced = engines?.default.state === "old" ? engines.default.replaced_by : null;
-  const level: StatusLevel = !items.length ? (replaced ? "attention" : "ok")
+  // Fix: a better model is an optional offer, yet it turned the ready engine's fold yellow; it stays neutral.
+  const level: StatusLevel = !items.length ? "ok"
     : items.some((i) => i.level === "problem") ? "problem" : "checking";
   return { level, models, items, better: replaced ? modelView(engines, replaced) : null };
 }
@@ -621,7 +661,10 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   const phase: ResultView["phase"] = ended.stopped ? "stopped" : ended.ok ? "finished" : "failed";
   let view: ResultView;
   if (!check.ok || !check.data?.languages) {
-    view = { ...base, phase: ended.ok ? "unknown" : phase, level: ended.ok ? "attention" : "problem" };
+    // Fix: a stopped or failed run read "Nothing ran." or "0 texts written" here, and the view was frozen, so
+    // Count Again could never replace it. It is marked uncounted and not kept: the next good check counts.
+    return withCause({ ...base, phase: ended.ok ? "unknown" : phase, level: ended.ok ? "attention" : "problem",
+      ...(ended.ok ? {} : { uncounted: true as const }) });
   } else {
     const inRun = new Set(ended.locales);
     const left = ended.kind === "translate" ? rows.filter((r) => inRun.has(r.locale)).reduce((n, r) => n + r.total, 0) : 0;
@@ -761,6 +804,7 @@ export function translateState(ctx: TabContext): TranslateState {
       names: Object.fromEntries(names), off: regionalOff(ctx, regionalLocales(facts)),
       ...(varietyTags(facts).region.length || varietyTags(facts).script.length ? { otherLanguages: true } : {}) } : null,
     varieties: varietiesView(ctx),
+    varietyRefusal: varietyRefusal(ctx),
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause, "cause:regional") : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
@@ -785,7 +829,10 @@ function askTranslate(ctx: TabContext): void {
   const engine = engineReadiness(ctx, rows);
   // The screen disables or leaves out the button in these cases; a stale click still gets a visible redraw
   // (for the approval, the redraw is what shows the Allow Changes line).
-  if (!ctx.translation || !picked.texts || engine.items.length || approvalState(ctx) !== "ok_or_unknown") {
+  // A failed count is refused too: the rows then hold the last good check's old numbers.
+  const flutter = ctx.check<TranslateFacts>("flutter");
+  const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
+  if (!ctx.translation || !picked.texts || engine.items.length || uncounted || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
@@ -799,20 +846,21 @@ function askTranslate(ctx: TabContext): void {
   // Ticked texts name what runs, counted in texts, not in languages.
   const count = narrow.keys.length ? narrow.keys.length : picked.texts;
   const args = { count: n(count), languages: n(picked.locales.length), files: n(files) };
-  let text: string;
-  if (narrow.keys.length) {
-    // A narrowed run has its own sentence; the files line follows only when files would be created.
-    const head = ctx.t("Translate {count} chosen texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
-    text = files === 1 ? `${head} ${ctx.t("1 missing language file is created.")}`
-      : files ? `${head} ${ctx.t("{files} missing language files are created.", args)}` : head;
-  } else {
-    // One file gets its own sentence, so the bar never reads "1 ... files".
-    text = files === 1
-      ? ctx.t("Translate {count} texts in {languages} languages? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
-      : files
-      ? ctx.t("Translate {count} texts in {languages} languages? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
-      : ctx.t("Translate {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
-  }
+  // Fix: the question read "1 chosen texts" and "1 languages". Each count has its own whole sentence.
+  const oneText = count === 1;
+  const oneLanguage = picked.locales.length === 1;
+  const head = narrow.keys.length
+    ? oneText
+      ? oneLanguage ? ctx.t("Translate 1 chosen text in 1 language?") : ctx.t("Translate 1 chosen text in {languages} languages?", args)
+      : oneLanguage ? ctx.t("Translate {count} chosen texts in 1 language?", args) : ctx.t("Translate {count} chosen texts in {languages} languages?", args)
+    : oneText
+      ? oneLanguage ? ctx.t("Translate 1 text in 1 language?") : ctx.t("Translate 1 text in {languages} languages?", args)
+      : oneLanguage ? ctx.t("Translate {count} texts in 1 language?", args) : ctx.t("Translate {count} texts in {languages} languages?", args);
+  // One file gets its own sentence, so the bar never reads "1 ... files".
+  const changes = files === 1 ? ctx.t("1 missing language file is created and the files in this project are changed.")
+    : files ? ctx.t("{files} missing language files are created and the files in this project are changed.", args)
+    : ctx.t("The files in this project are changed.");
+  const text = `${head} ${changes} ${ctx.t("A backup is kept.")}`;
   // Free graphics memory is read again as the question opens, so the warning above it is current.
   ctx.requestCheck("engines", "translate asked");
   const action = count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
@@ -860,7 +908,7 @@ function regionalOpLine(ctx: TabContext): void {
   }
   const line = ctx.t("The screen was out of date, so nothing changed. Click the button again.");
   ctx.memory.ended = { kind: "regional", previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-    view: { kind: "regional", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
+    view: { kind: "regional", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null, fixInLine: true } } as Ended;
   ctx.refresh();
 }
 
@@ -908,7 +956,7 @@ function manifestOpLine(ctx: TabContext): void {
   }
   const line = ctx.t("The screen was out of date, so nothing changed. Click Update Flutter Text List again.");
   ctx.memory.ended = { kind: "manifest", previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-    view: { kind: "manifest", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
+    view: { kind: "manifest", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null, fixInLine: true } } as Ended;
   ctx.refresh();
 }
 
@@ -1034,10 +1082,15 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // fetched yet). The text list update is not a translation run, so no step runs before it.
   if (data.kind === "translate" || data.kind === "regional") {
     const prior = await runBeforeSteps(ctx);
+    // Stopped on the steps' run bar: that bar says so; a result card saying "did not finish" would repeat it as a problem.
+    if (!prior.ok && prior.stopped) {
+      ctx.refresh();
+      return;
+    }
     if (!prior.ok) {
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line: prior.line, log: prior.log, locales: [], before: 0,
         view: { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: prior.line, log: prior.log,
-          logRef: prior.log ? ctx.ref(prior.log) : null } } as Ended;
+          logRef: prior.log ? ctx.ref(prior.log) : null, fixInLine: true } } as Ended;
       ctx.refresh();
       return;
     }
@@ -1080,7 +1133,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // the regional card offers Undo of that run; the files it created go too (plan 9.8).
   const regionalRun = data.kind === "regional" ? backupRunOf(outcome.json) : null;
   if (regionalRun) {
-    offerRegionalUndo(ctx, facts.project, regionalRun);
+    // The Undo writes back the regional files this run wrote; a run that kept a backup wrote something, so an
+    // empty ticked list (unticked since) declares every language rather than none.
+    offerRegionalUndo(ctx, facts.project, regionalRun, Array.isArray(writesLocales) && writesLocales.length ? writesLocales : "all");
   }
   // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
   // card of its own: the same fact twice would be repeated text. The counts are read again, since the
@@ -1150,7 +1205,10 @@ export const controller: TabController = {
   state: (ctx) => translateState(ctx),
   // The number of texts waiting; none when everything is translated or not yet counted.
   count: (ctx) => languageRows(ctx).reduce((sum, r) => sum + r.total, 0) || null,
-  level: (ctx) => (languageRows(ctx).some((r) => r.total > 0) ? "attention" : null),
+  // Fix: with translation runs off, or a project that is never written, the sidebar asked for attention that
+  // nothing could clear. The count stays; the level is none.
+  level: (ctx) => (ctx.translation && approvalState(ctx) !== "read_only" && languageRows(ctx).some((r) => r.total > 0)
+    ? "attention" : null),
   // The languages that count covers (rows with texts to do), for the sidebar's "in {k} languages".
   countLanguages: (ctx) => languageRows(ctx).filter((r) => r.total > 0).length || null,
   /**
@@ -1260,6 +1318,14 @@ export const controller: TabController = {
       // A regional note's fix; Translate <language> hands the language to the Translate card's own question.
       // Remake and Replace With Rules write on their one-click token; their op only says to click again.
       await handleVarietyFix(args, ctx, { translateLanguage: (locale) => {
+        // Fix: with the engine not ready this narrowed the next run and only redrew, so the button looked dead.
+        // The regional card now says why, with the fix, and nothing is narrowed.
+        if (translateRefusal(ctx, locale)) {
+          ctx.memory.varietyRefused = locale;
+          ctx.refresh();
+          return;
+        }
+        delete ctx.memory.varietyRefused;
         selectOnly(ctx, locale);
         askTranslate(ctx);
       }, staleClick: () => regionalOpLine(ctx) });
@@ -1324,7 +1390,7 @@ export const controller: TabController = {
       const line = approvalRefusal(ctx, state);
       // Shown as a start that was refused, so the click ends in something visible.
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
+        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null, fixInLine: true } } as Ended;
       ctx.refresh();
       return;
     }

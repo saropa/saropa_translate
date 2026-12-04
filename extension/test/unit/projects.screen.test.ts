@@ -15,7 +15,8 @@ import { DASHBOARD } from "./helpers";
 /** A view model with two projects: b first and on, then the open project a, off. */
 function view(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    status: "ok", checkedAt: "2026-12-04T10:00:00Z", error: null, lastGood: false, busy: null, note: null, idleOn: false, canOpen: true,
+    status: "ok", prereq: null, checkedAt: "2026-12-04T10:00:00Z", error: null, lastGood: false, retrying: false, busy: null, note: null,
+    idleOn: false, idleBlocked: false, canOpen: true,
     rows: [
       { name: "b", folder: "D:\\src\\b", rank: 1, on: true, here: false, canUp: false, canDown: true, idle: null },
       { name: "a", folder: "D:\\src\\a", rank: 2, on: false, here: true, canUp: true, canDown: false, idle: null },
@@ -44,10 +45,12 @@ function show(state: Record<string, unknown>) {
   send({ type: "init", section: "setup", tabs: [{ id: "projects", label: "Projects", count: null }], active: "projects",
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
   send({ type: "tab", tab: "projects", state, version: 1 });
+  /** A later state for the same mounted tab, with its deferred work (focus restore) run. */
+  const update = (next: Record<string, unknown>) => { send({ type: "tab", tab: "projects", state: next, version: 2 }); win.advance(1); };
   const byLabel = (label: string) => screen.findAll((e) => e.tagName === "button" && e.getAttribute("aria-label") === label);
   const buttons = (text: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === text);
   const last = () => posted[posted.length - 1];
-  return { screen, posted, byLabel, buttons, last };
+  return { screen, posted, byLabel, buttons, last, update, doc };
 }
 
 describe("projects screen", () => {
@@ -86,7 +89,8 @@ describe("projects screen", () => {
     const blocked = show(view({ idleOn: true,
       rows: [{ name: "c", folder: "D:\\c", rank: 1, on: true, here: false, canUp: false, canDown: false, idle: "blocked_changes" }] }));
     assert.match(blocked.screen.textContent, /Changes to this project are not allowed/);
-    assert.equal(blocked.byLabel("Open c in a new window").length, 2);
+    // One Open only: the one beside the warning.
+    assert.equal(blocked.byLabel("Open c in a new window").length, 1);
     assert.equal(blocked.buttons("Open Settings").length, 0);
   });
 
@@ -96,6 +100,49 @@ describe("projects screen", () => {
     assert.match(d.screen.textContent, /Not saved\. The list file is damaged\./);
     d.buttons("Try Again")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
+  });
+
+  it("this window's blocked project offers Open Languages, not a new window of the same folder", () => {
+    const d = show(view({ idleOn: true,
+      rows: [{ name: "a", folder: "D:\\a", rank: 1, on: true, here: true, canUp: false, canDown: false, idle: "blocked_changes" }] }));
+    assert.equal(d.byLabel("Open a in a new window").length, 0);
+    d.buttons("Open Languages")[0].click();
+    assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+  });
+
+  it("says once that idle runs cannot start, with Open Settings", () => {
+    const d = show(view({ idleOn: true, idleBlocked: true }));
+    assert.match(d.screen.textContent, /Idle runs cannot start\./);
+    d.buttons("Open Settings")[0].click();
+    assert.deepEqual(d.last(), { type: "switchTab", tab: "settings" });
+  });
+
+  it("with Python or the tool files missing it offers Open Engine instead of a skeleton", () => {
+    const d = show(view({ status: "unavailable", prereq: "no_python", rows: [] }));
+    d.buttons("Open Engine")[0].click();
+    assert.deepEqual(d.last(), { type: "switchTab", tab: "engines" });
+  });
+
+  it("a failed reread labels the last good check, names no missing log, and shows Trying", () => {
+    const d = show(view({ lastGood: true, error: { line: "x", logRef: null } }));
+    assert.match(d.screen.textContent, /Last good check/);
+    assert.doesNotMatch(d.screen.textContent, /open the log/);
+    d.update(view({ lastGood: true, retrying: true, error: { line: "x", logRef: null } }));
+    assert.equal(d.buttons("Trying...")[0].disabled, true);
+    assert.equal(d.buttons("Try Again").length, 0);
+  });
+
+  it("shows Saving on the moving row and gives the keyboard back to its row after the redraws", () => {
+    const d = show(view());
+    d.byLabel("Move a up")[0].focus();
+    d.update(view({ busy: { name: "a", what: "move" } }));
+    assert.match(d.screen.textContent, /Saving\.\.\./);
+    // The new order puts a first, so its Move Up is off: the keyboard stays in a's row.
+    d.update(view({ rows: [
+      { name: "a", folder: "D:\\src\\a", rank: 1, on: false, here: true, canUp: false, canDown: true, idle: null },
+      { name: "b", folder: "D:\\src\\b", rank: 2, on: true, here: false, canUp: true, canDown: false, idle: null },
+    ] }));
+    assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background runs for a");
   });
 
   it("an empty list says how a project is added, with Open Folder", () => {

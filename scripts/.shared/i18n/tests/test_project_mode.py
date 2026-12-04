@@ -322,6 +322,37 @@ class BadSavedTests(_Project):
 
     def test_check_and_purge_together_are_refused(self) -> None:
         self.assertEqual(self.check(bt, "--check", "--purge")[0], 2)
+        # An Undo is its own action.
+        self.assertEqual(self.check(bt, "--undo", "abcdefabcdef", "--purge")[0], 2)
+
+    def test_undo_puts_the_purged_value_back_once(self) -> None:
+        """Plan 9.8: the purge names its journal; Undo restores exactly the removed value, and only once."""
+        journal = mt_fallback._CACHE_DIR / bt.UNDO_FOLDER
+        self.addCleanup(lambda: [p.unlink() for p in journal.glob("*")] and None)
+        code, out, _ = self.check(bt, "--purge", "--json")
+        undo_id = json.loads(out)["undo_id"]
+        self.assertNotIn(self.bad, mt_fallback.load_mt_cache())
+        code, out, _ = self.check(bt, "--undo", undo_id, "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["ok"], doc["restored"], doc["kept"]), (0, True, 1, 0))
+        self.assertEqual(mt_fallback.load_mt_cache()[self.bad], "Hallo")
+        code, out, _ = self.check(bt, "--undo", undo_id, "--json")
+        self.assertEqual((code, json.loads(out)["refused_reason"]), (1, "already"))
+
+    def test_undo_never_overwrites_a_newer_value(self) -> None:
+        """A key saved again after the purge keeps its newer value; Undo counts it as kept."""
+        journal = mt_fallback._CACHE_DIR / bt.UNDO_FOLDER
+        self.addCleanup(lambda: [p.unlink() for p in journal.glob("*")] and None)
+        code, out, _ = self.check(bt, "--purge", "--json")
+        undo_id = json.loads(out)["undo_id"]
+        cache = mt_fallback.load_mt_cache()
+        cache[self.bad] = "Hallo {name}"
+        mt_fallback.save_mt_cache(cache)
+        code, out, _ = self.check(bt, "--undo", undo_id, "--json")
+        doc = json.loads(out)
+        self.assertEqual((doc["restored"], doc["kept"]), (0, 1))
+        self.assertEqual(mt_fallback.load_mt_cache()[self.bad], "Hallo {name}")
+        self.assertEqual(json.loads(self.check(bt, "--undo", "nope", "--json")[1])["refused_reason"], "unknown")
 
     def test_every_detector_reason_has_words(self) -> None:
         for reason in ("empty", "leak:ZZ", "placeholder:x", "wrong-script", "sindhi:U+1", "arabic-letter:U+1",

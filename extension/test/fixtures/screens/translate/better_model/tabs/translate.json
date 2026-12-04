@@ -7,7 +7,7 @@
   "approval": "ok_or_unknown",
   "approvalError": "",
   "engine": {
-    "level": "attention",
+    "level": "ok",
     "models": [
       {
         "tag": "qwen3:8b",

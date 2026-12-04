@@ -114,6 +114,44 @@ class LocaleCliTests(unittest.TestCase):
         code, out, _ = run_cli("selection", "--locale", "ja", "--settings-dir", self.settings)
         self.assertEqual(json.loads(out)["applies"], "global")
 
+    def test_locale_undo_puts_back_the_choice_it_replaced(self):
+        """UI plan 9.8: choose --locale and clear-locale name an undo id; Undo restores the choice before them."""
+        run_cli("choose", "qwen3.5", "--version", "qwen3.5:9b", "--settings-dir", self.settings)
+        code, out, err = run_cli("choose", "qwen3", "--version", "qwen3:8b", "--locale", "ja", "--json",
+                                 "--settings-dir", self.settings)
+        self.assertEqual(code, 0, err)
+        first = json.loads(out)
+        self.assertEqual((first["ok"], first["locale"], first["model"]), (True, "ja", "qwen3"))
+        code, out, _ = run_cli("clear-locale", "ja", "--json", "--settings-dir", self.settings)
+        cleared = json.loads(out)
+        self.assertTrue(cleared["removed"])
+        # Undo of the clear: ja uses its own model again.
+        code, out, _ = run_cli("locale-undo", cleared["undo_id"], "--json", "--settings-dir", self.settings)
+        self.assertEqual((code, json.loads(out)["ok"]), (0, True))
+        code, out, _ = run_cli("selection", "--locale", "ja", "--settings-dir", self.settings)
+        self.assertEqual((json.loads(out)["applies"], json.loads(out)["model"]), ("locale", "qwen3"))
+        # A second Undo of the same change refuses: it was done.
+        code, out, _ = run_cli("locale-undo", cleared["undo_id"], "--json", "--settings-dir", self.settings)
+        self.assertEqual((code, json.loads(out)["refused_reason"]), (1, "already"))
+        # Undo of the first choice: ja had no model of its own before it, so it follows the global one again.
+        code, out, _ = run_cli("locale-undo", first["undo_id"], "--json", "--settings-dir", self.settings)
+        self.assertEqual(code, 0, out)
+        code, out, _ = run_cli("selection", "--locale", "ja", "--settings-dir", self.settings)
+        self.assertEqual(json.loads(out)["applies"], "global")
+
+    def test_locale_undo_never_overwrites_a_newer_choice(self):
+        """A change made after the one undone owns the language: Undo refuses and writes nothing."""
+        code, out, _ = run_cli("choose", "qwen3", "--version", "qwen3:8b", "--locale", "ja", "--json",
+                               "--settings-dir", self.settings)
+        first = json.loads(out)
+        run_cli("clear-locale", "ja", "--settings-dir", self.settings)
+        code, out, _ = run_cli("locale-undo", first["undo_id"], "--json", "--settings-dir", self.settings)
+        doc = json.loads(out)
+        self.assertEqual((code, doc["ok"], doc["refused_reason"]), (1, False, "changed"))
+        self.assertTrue(doc["reason"])
+        code, out, _ = run_cli("locale-undo", "nope", "--json", "--settings-dir", self.settings)
+        self.assertEqual(json.loads(out)["refused_reason"], "unknown")
+
     def test_excluded_model_refused_per_language_too(self):
         """The license gate applies to a per-language choice as to the global one."""
         code, _, err = run_cli("choose", "nllb-200", "--locale", "de", "--settings-dir", self.settings)

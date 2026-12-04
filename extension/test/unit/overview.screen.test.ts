@@ -244,7 +244,7 @@ describe("overview screen", () => {
     button.click();
     const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
     // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a).
-    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Wrong Translations", "Clean Up Bad Translations",
+    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Wrong Translations", "Remove All Bad Translations",
       "Review Waiting Texts", "Open Problems", "Export Report", "Change Languages"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "menu", args: { locale: "de", item: "repair" } });
@@ -357,15 +357,77 @@ describe("overview screen", () => {
     }
   });
 
-  it("drops the headline translate button when the finish card starts the same run, and bans Almost", () => {
+  // The finish card sits in a closed part and covers only nearly complete languages, so it never replaces the primary.
+  it("keeps the headline translate button beside the finish card, gray while a question is open", () => {
     const l = load();
     const base = state();
     l.tab({ ...base, primary: { kind: "translate_missing", count: 12 } });
     const finish = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "finish")!;
     assert.ok(finish.textContent.includes("Few texts left"));
     assert.ok(!finish.textContent.includes("Almost"));
-    assert.equal(l.panel.findAll((el) => el.tagName === "button" && /Translate 12 Missing Texts/.test(el.textContent)).length, 0,
-      "the card carries the action");
+    assert.ok(finish.findAll((el) => el.tagName === "button").some((b) => /^Open Translate: [\d,]+ Texts?$/.test(b.textContent.trim())));
+    const head = () => one(l.panel, "ov-head-action").findAll((el) => el.tagName === "button")[0];
+    assert.equal(head().textContent.trim(), "Translate 12 Missing Texts");
+    assert.ok(head().classList.contains("btn-primary"));
+    // An open question's own button is the one blue button.
+    l.tab({ ...base, primary: { kind: "translate_missing", count: 12 }, confirmFor: "card:cleanup",
+      confirm: { id: "c1", text: "Remove them?", action: "Remove 2 Bad Translations" } });
+    assert.ok(!head().classList.contains("btn-primary"));
+  });
+
+  // UI guide 7.11: a read-only project has nothing to press, so its rows are neutral and say what to do while closed.
+  it("shows a read-only project's rows neutral with the edit-by-hand sentence on the closed row", () => {
+    const l = load();
+    const s = state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) });
+    assert.equal(s.level, "neutral");
+    l.tab(s);
+    const de = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
+    const line = one(de, "ov-row-readonly");
+    assert.ok(visible(line));
+    assert.match(line.textContent, /edit the translation file by hand/);
+    assert.ok(!visible(one(de, "ov-row-counts")), "the row is still closed");
+    assert.equal(de.textContent.split("edit the translation file by hand").length - 1, 1, "said once per row");
+    assert.ok(one(de, "kit-status").classList.contains("level-neutral"));
+    assert.equal(one(de, "kit-status-word").textContent, "Needs repair");
+    assert.ok(one(l.panel, "ov-head").classList.contains("level-neutral"));
+  });
+
+  it("gives a row with only doubtful texts its fix on the closed row, once", () => {
+    const l = load();
+    const base = state();
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 2, missing: 0, running: false,
+      level: "attention" as const, menu: ["show_problems"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german] });
+    const row = byClass(l.panel, "ov-row")[0];
+    assert.equal(one(row, "kit-status-word").textContent, "May be wrong");
+    const all = row.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show 2 Doubtful Texts");
+    assert.equal(all.length, 1);
+    one(row, "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "showProblems", args: { locale: "de", severity: "warning" } });
+  });
+
+  it("offers Check Again on the failure card, which sends the header's refresh", () => {
+    const l = load();
+    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: null,
+      error: { line: "A translation file cannot be read." } } }));
+    one(l.panel, "kit-failure").findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Again")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+  });
+
+  it("has Save to Project on the no-files screen, and Use This File on both English file sets", () => {
+    const l = load();
+    const unsaved = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
+      save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } });
+    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")), projconf: unsaved }));
+    assert.equal(byClass(l.panel, "ov-save").length, 1);
+    // The builder Setup > Languages draws.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const parts = l.win.SaropaOverviewParts as Record<string, any>;
+    const card = parts.sourceChoice({ config: { candidates: [{ file: "a.arb", likely: true }, { file: "b.arb", likely: false }] } },
+      { op: () => undefined }) as FakeElement;
+    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Use This File").length, 2);
+    assert.equal(byClass(card, "ov-badge").length, 0);
+    assert.ok(card.textContent.includes("In use"));
   });
 
   it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {
@@ -451,6 +513,12 @@ describe("overview screen", () => {
     l.tab(state({ project: leftOutNotes([files[0]]) }, {}, { config: { ...state().config!, unlisted: files } }));
     assert.equal(byClass(l.panel, "ov-unlisted").length, 0);
     assert.equal(addButtons(l.panel).length, 1, "the notes card's own file only");
+    // The click names the notes card as the place of its outcome.
+    addButtons(l.panel)[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addResource", args: { file: files[0], target: "notes" } });
+    // Once the file's note is gone, the outcome still shows under the notes.
+    l.tab(state({}, {}, { notesResult: { level: "ok", line: "package.nls.json was added." } }));
+    assert.ok(one(one(l.panel, "ov-notes"), "ov-result").textContent.includes("package.nls.json was added."));
   });
 
   it("offers Add All on the manifest card only with two files to add, asks inline, and shows the outcome in the card", () => {
@@ -722,6 +790,12 @@ describe("overview screen", () => {
     dev.tab(state({}, {}, { dev: true }));
     dev.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Every Project")[0].click();
     assert.deepEqual(ops(dev.posted).at(-1), { type: "op", tab: "overview", op: "checkAll", args: null });
+    // The result and its fix are drawn in the Developer section, beside the button.
+    dev.tab(state({}, {}, { dev: true, devResult: { level: "attention", line: "Nothing was checked.",
+      action: { label: "Open Projects", tab: "projects" } } }));
+    const section = one(dev.panel, "ov-dev");
+    assert.ok(section.textContent.includes("Nothing was checked."));
+    assert.ok(section.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Open Projects").length === 1);
   });
 });
 
@@ -740,7 +814,7 @@ function listParts(panel: FakeElement, which: 0 | 1) {
   const box = byClass(panel, "set-paste")[which];
   const row = box.parentNode as FakeElement;
   const button = (label: string) => row.findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0];
-  return { box, add: button("Add"), importer: button("Import from file"), file: row.findAll((el) => el.tagName === "input")[0] };
+  return { box, add: button("Add Entries"), importer: button("Import from file"), file: row.findAll((el) => el.tagName === "input")[0] };
 }
 
 /** Type into a paste box the way a user does (value, then the input event the draft listens to). */

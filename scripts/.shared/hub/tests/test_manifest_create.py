@@ -182,6 +182,9 @@ class SavedSettingsTests(_Temp):
         """``(exit code, document)`` of one projconf command line."""
         out = io.StringIO()
         line = ["--ui-locale", "en", "--settings-dir", str(self.hub), "projconf", str(self.root), *argv]
+        # add-resource keeps a backup for its Undo (plan 9.8): always in the temp folder, never %LOCALAPPDATA%.
+        if argv and argv[0] == "change":
+            line += ["--backup-root", str(self.tmp / "backups")]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(line)
         return code, json.loads(out.getvalue()) if out.getvalue() else None
@@ -226,6 +229,34 @@ class SavedSettingsTests(_Temp):
         self.assertEqual(again["refused"], [])
         # Still only in the tool's copy, so still not done.
         self.assertTrue(again["needs_save"])
+
+    def test_add_resources_is_one_change_with_one_undo(self):
+        """Plan 9.8: add-resources adds several files in one change, names its run, and Undo removes them again."""
+        _write(self.root / "sub/package.json", {"engines": {"vscode": "^1.90.0"}})
+        _write(self.root / "sub/package.nls.json", MANIFEST)
+        _write(self.root / "sub/package.nls.de.json", MANIFEST)
+        files = [u["file"] for u in self.cli("show", "--json")[1]["detected"]["unlisted"]]
+        self.assertGreaterEqual(len(files), 1)
+        copy = paths.hub_config_file(self.hub, "ext")
+        self.assertFalse(copy.exists())
+        code, doc = self.cli("change", "--op", "add-resources", "--value", "\n".join(files), "--json")
+        self.assertEqual((code, doc["applied"]), (0, True), doc)
+        self.assertTrue(doc["backup_run"].startswith("projconf-change-"))
+        self.assertEqual(doc["view"]["detected"]["unlisted"], [])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "ext", "--run",
+                             doc["backup_run"], "--apply", "--json", "--backup-root", str(self.tmp / "backups")])
+        self.assertEqual((code, json.loads(out.getvalue())["refused_reason"]), (0, None))
+        # The copy did not exist before the change, so Undo removes it: every file is left out again.
+        self.assertFalse(copy.exists())
+        self.assertEqual([u["file"] for u in self.cli("show", "--json")[1]["detected"]["unlisted"]], files)
+
+    def test_add_resources_refuses_the_whole_list_for_one_bad_file(self):
+        """One file the tool did not report refuses the change: nothing is added, no backup run is named."""
+        code, doc = self.cli("change", "--op", "add-resources", "--value", "package.nls.json\nl10n/missing.json", "--json")
+        self.assertEqual((code, doc["applied"], doc.get("backup_run")), (1, False, None))
+        self.assertFalse(paths.hub_config_file(self.hub, "ext").exists())
 
     def test_add_resource_refuses_other_files(self):
         """Only a left-out manifest can be added; any other path is refused and nothing is kept."""

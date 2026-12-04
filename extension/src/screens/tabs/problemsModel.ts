@@ -263,6 +263,11 @@ export interface ProblemsState {
   /** "Hide Known Problems" can run: nothing is on the known list yet. */
   canHideKnown: boolean;
   /**
+   * The one-click token of every Remove Unused Text button (plan 9.8: one click, backup, Undo). The screen sends
+   * `removeUnusedAt` with the button's rows, then this token. Absent or null: the buttons send the op, which asks.
+   */
+  removeUnusedClick?: string | null;
+  /**
    * The card for Flutter plural forms that replace each other: how many texts in which language files the
    * fix changes, each change before and after, and how many it leaves for a hand edit. `readOnly`: the
    * tool never writes this project, so the card offers no button. null: none.
@@ -318,8 +323,11 @@ export interface ProblemsState {
   outdated?: { text: string } | null;
   /** The last Export for AI's result line (R-P3): its sentence and the file's token for Open File. */
   exported?: { text: string; ref: string } | null;
-  /** The rows the last import left out, each with the tool's reason (R-P10). */
-  importRefused?: { label: string; reason: string }[];
+  /**
+   * The rows the last import (or its check, when nothing could be written) left out, each with the tool's reason, and
+   * the id of the problem row of the same text and language when one is listed, so the row offers Edit (R-P10).
+   */
+  importRefused?: { label: string; reason: string; id?: string | null }[];
   /**
    * The uncut list (plan 4.7b requirement 3) while the check's own list was cut: "loading" while it is read, "failed"
    * with `snapshotFailed` when it could not be, null when not needed or read (then `truncated` is false).
@@ -520,7 +528,9 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     const repair = byProblem.get(p.id) || null;
     // A row with a fix never carries a reason for having none.
     const skip = repair ? null : skipped.get(p.id) || null;
-    const actions = problemActions(p, repair, dev);
+    // Check Meaning runs a model: offered only with developer functions on and in a build that runs models. Fix
+    // (item 17): with model runs off the menu still offered it and the click only said it could not run.
+    const actions = problemActions(p, repair, dev && translation);
     // D8: a plural form that needs new words can be sent to the model once more, as a gray next step beside Edit.
     // Only with model runs allowed, and never twice (a held row has it already).
     if (translation && skip?.reason_key === PLURAL_NEEDS_WORDS && !actions.includes("retry")) {
@@ -974,7 +984,7 @@ export function pluralApplyArgs(project: string): string[] {
 
 /** What a plural-forms-apply.v1 document says, or null for anything else. */
 export function pluralApplyResult(json: unknown): { texts: number; files: number; failed: { resource: string; reason: string }[];
-  refused: string | null; backup: string | null } | null {
+  refused: string | null; backup: string | null; backupRun: string | null } | null {
   const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
   // Any other shape means the run did not get as far as an answer.
   if (doc?.schema !== "plural-forms-apply.v1") {
@@ -982,7 +992,9 @@ export function pluralApplyResult(json: unknown): { texts: number; files: number
   }
   const failed = Array.isArray(doc.failed) ? doc.failed as { resource: string; reason: string }[] : [];
   return { texts: Number(doc.texts) || 0, files: Array.isArray(doc.files) ? doc.files.length : 0, failed,
-    refused: typeof doc.refused === "string" ? doc.refused : null, backup: typeof doc.backup === "string" ? doc.backup : null };
+    refused: typeof doc.refused === "string" ? doc.refused : null, backup: typeof doc.backup === "string" ? doc.backup : null,
+    // The whole-file run Undo restores; absent from an older tool, which then offers no Undo.
+    backupRun: typeof doc.backup_run === "string" && doc.backup_run ? doc.backup_run : null };
 }
 
 /** `repair <project> --apply --select FILE --json` (repair-apply.v1). */
@@ -997,9 +1009,11 @@ export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale
   return ["set", "--resource", row.resource, "--json", "--", project, row.key, row.locale, value];
 }
 
-/** `set ... --remove --reason R`: remove a translation, so the app shows English. */
+/** `set ... --remove --reason R --json`: remove a translation, so the app shows English. */
 export function removeArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, reason: string): string[] {
-  return ["set", "--resource", row.resource, "--remove", "--reason", reason, "--", project, row.key, row.locale];
+  // --json (set.v1): the answer names the backup run Undo restores (plan 9.8: Remove runs on its click). Before
+  // "--", since everything after it is the text id.
+  return ["set", "--resource", row.resource, "--remove", "--reason", reason, "--json", "--", project, row.key, row.locale];
 }
 
 /** `set ... <value> --accept-finding ID --reason R`: "It's fine" for one check of the current value. */
@@ -1037,9 +1051,12 @@ export function removalLocales(json: unknown): string[] | null {
   return [...new Set(locales)];
 }
 
-/** `keyscan remove <project> <keys...> --resource R`: remove unused texts from every language file. */
+/**
+ * `keyscan remove <project> <keys...> --resource R --json`: remove unused texts from every language file. `--json`
+ * makes the tool answer with the removal's whole-file backup run (`backup_run`), which Undo restores byte for byte.
+ */
 export function removeUnusedArgs(project: string, resource: string, keys: string[]): string[] {
-  return ["keyscan", "remove", "--resource", resource, "--", project, ...keys];
+  return ["keyscan", "remove", "--resource", resource, "--json", "--", project, ...keys];
 }
 
 /** The projconf change ops the Problems and Review tabs send (project-config-change.v1). */
@@ -1064,6 +1081,14 @@ export function shrinkKnownArgs(project: string): string[] {
 /** `bad_translations --purge --project P --json`: forget the old tool's bad saved translations. */
 export function forgetBadArgs(project: string): string[] {
   return ["bad_translations", "--purge", "--project", project, "--json"];
+}
+
+/**
+ * `bad_translations --undo ID --project P --json`: put back the saved translations one purge removed (its
+ * journal, bad-translations.v1 `undo_id`). Keys saved again since stay as they are now.
+ */
+export function forgetBadUndoArgs(project: string, id: string): string[] {
+  return ["bad_translations", "--undo", id, "--project", project, "--json"];
 }
 
 /** `semantic_check --project P --locales L --json`: compare meaning with a model (bge-m3). */
@@ -1129,6 +1154,14 @@ export function fixUndoArgs(project: string, run: string, includeProtected = fal
   // the texts that run wrote and still hold its value, so including them is safe (--include-protected).
   return ["restore", project, `--run=${run}`, "--apply", ...(includeProtected ? ["--include-protected"] : []),
     "--reason", FIX_UNDO_REASON, "--json"];
+}
+
+/**
+ * `restore <project> --run=ID --apply --json` of a whole-file run (the plural fix, the first known-problems list):
+ * restore puts the files back, or refuses when one changed since (restore.v1 `kind: "files"`).
+ */
+export function fileUndoArgs(project: string, run: string): string[] {
+  return ["restore", project, `--run=${run}`, "--apply", "--json"];
 }
 
 /**

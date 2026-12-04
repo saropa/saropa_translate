@@ -119,6 +119,8 @@
 .ov-row-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .ov-row-causes { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; }
 .ov-row-flag { display: inline-flex; }
+/* The read-only sentence under a closed row, indented under the toggle's label like the opened lines. */
+.ov-row-readonly { margin: 0; padding-left: 22px; }
 .ov-row-busy { display: inline-flex; }
 .ov-row[aria-busy="true"] { opacity: 0.85; }
 
@@ -149,13 +151,6 @@
 .ov-save-holder:empty, .ov-save-slot:empty, .ov-source-slot:empty { display: none; }
 .ov-source-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .ov-source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ov-badge {
-  padding: 1px 6px;
-  border-radius: 8px;
-  color: var(--badge-fg);
-  background: var(--badge-bg);
-  font-size: var(--text-label);
-}
 
 /* ------------------------------------------------------------------ chart and notes */
 

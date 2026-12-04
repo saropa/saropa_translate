@@ -16,7 +16,7 @@
  *   Ignore                 issues ignore <folder> N --reason R     (open issues; reason typed inline, inline confirm)
  *   Stop Ignoring          issues unignore <folder> N              (ignored issues; reversible, no confirm)
  *   Fix in Problems        opens Problems filtered to the issue    (controller focus; nothing runs)
- *   Translate N Texts      opens Translate with that language chosen (hand-over, plan 4.6; nothing runs)
+ *   Open Translate for N   opens Translate with that language chosen (hand-over, plan 4.6; nothing runs)
  *   (top block's button)   the fix of the first open issue: its card opens, then the same step as its button
  *   Add Ignore Lines, Add to Requirements, Apply Portuguese Name
  *                          issues fix <project> N --preview, then --apply from the confirm click
@@ -37,19 +37,19 @@ import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
 
-import { IssueEvent, IssuesDoc, IssuesFixAllItem, isChange, isFix, isFixAll } from "../../checks/kinds/issues";
+import { IssueEvent, IssuesDoc, isChange, isFix, isFixAll } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { plan, stepped, stopLine } from "../steps";
-import { UndoData, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
+import { stepped } from "../steps";
+import { UndoData, UndoOffer, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
-  trendView, unignoreArgs,
+  trendView, undoArgs, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
 
@@ -64,8 +64,10 @@ export const CONTROLS: ControlSpec[] = [
   // A known, accepted problem: kept on the list under Ignored, no longer counted; reversible.
   { fn: "issues.ignore", label: "Ignore", gate: "write" },
   { fn: "issues.unignore", label: "Stop Ignoring", gate: "write" },
+  // Undo on the line of Mark Fixed or Ignore (the tool's history; refused once a newer status change exists).
+  { fn: "issues.undo", label: "Undo", gate: "write" },
   // The tool's own fix of a settings issue: preview, then the confirm click writes with a backup.
-  { fn: "issues.fix", label: "Apply Fix", gate: "write" },
+  { fn: "issues.fix", label: "Change Project File", gate: "write" },
   // Every tool fix of the open issues as one previewed and confirmed change.
   { fn: "issues.fix_all", label: "Fix All Mechanical Issues", gate: "write" },
   // Moved from Problems: the tool's own bug reports are a developer matter, beside the project's issues.
@@ -80,7 +82,10 @@ interface Memory {
   focusSeq: number;
   /** The newest focus number handed over (Problems' issue link), applied with focusSeq. */
   focusNumber: number | null;
-  /** Full histories by issue number, each valid only for the list it was read beside (`at` of the issues check). */
+  /**
+   * Full histories by issue number, each valid only for the list it was read beside (`at` of the issues check).
+   * `at` "" is a history read before its issue was listed (just added): it takes the first list that has it.
+   */
   history: Record<number, { at: string; events: IssueEvent[] }>;
   fixPreview: IssuesState["fixPreview"];
   /** Fix All: what the open question would change, the last result per issue, and a whole-batch line. */
@@ -107,7 +112,8 @@ interface Memory {
 }
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
-type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number }
+// Mark Fixed and Ignore are no longer here: they run on their click and offer Undo (plan 6b and 9.8).
+type Pending = { kind: "qaClose"; count: number }
   | { kind: "fix"; number: number; choice: string; project: string; digest?: string }
   | { kind: "fixAll"; project: string; choices: string[]; digest: string }
   | { kind: "manifest"; number: number; files: string[] }
@@ -267,7 +273,9 @@ export function issuesState(ctx: TabContext): IssuesState {
     return {
       ...filled, status: "failed", stale: filled.issues.length > 0, checkedAt: result.lastGood?.at || null,
       error: { line: result.error?.line || ctx.t("The issue list could not be read."),
-        fix: ctx.t("Update Issue List reads the list again. If it still fails, the log says why."), log, logRef: log ? ctx.ref(log) : null,
+        // The log is mentioned only where there is one to open.
+        fix: log ? ctx.t("Update Issue List reads the list again. If it still fails, the log says why.")
+          : ctx.t("Update Issue List reads the list again."), log, logRef: log ? ctx.ref(log) : null,
         cause: causeCard(ctx, result.error?.cause) },
     };
   }
@@ -296,6 +304,10 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
   const detail = (row: IssueRowView): IssueDetailView => {
     const issue = doc.issues.find((i) => i.number === row.number)!;
     const held = mem.history[row.number];
+    // A history read right after Report an Issue belongs to the first list that carries the new issue.
+    if (held && held.at === "") {
+      held.at = at;
+    }
     const history = held && held.at === at ? held.events : null;
     const samples = sampleViews(issue.samples, (file, line) => refFor(ctx, mem, file, line), (file, line) => placeOf(ctx, mem, file, line));
     const next = nextStep(row, samples);
@@ -348,12 +360,20 @@ function endBusy(mem: Memory, part: IssuesState["busy"][number]): void {
   mem.busy = mem.busy.filter((p) => p !== part);
 }
 
+/** The part of a run's outcome a result note is made from. */
+type NoteSource = { json: unknown; summary: string; log: string | null };
+
+/** A failed run's note. Fix: it said "The log says why" with no Open Log; the log now travels with it. */
+function failedNote(ctx: TabContext, out: NoteSource): IssueNote {
+  return { code: "failed", text: out.summary, ...(out.log ? { logRef: ctx.ref(out.log) } : {}) };
+}
+
 /** The note of a change answer: done (with the code given), refused with the tool's own line, or failed. */
-function changeNote(json: unknown, summary: string, done: IssueNote): IssueNote {
-  if (isChange(json)) {
-    return json.ok ? done : { code: "refused", text: json.reason || summary };
+function changeNote(ctx: TabContext, out: NoteSource, done: IssueNote): IssueNote {
+  if (isChange(out.json)) {
+    return out.json.ok ? done : { code: "refused", text: out.json.reason || out.summary };
   }
-  return { code: "failed", text: summary };
+  return failedNote(ctx, out);
 }
 
 /** An issue was expanded: show its card at once and read its full history (read only, by itself). */
@@ -371,20 +391,29 @@ async function select(ctx: TabContext, args: unknown): Promise<void> {
   }
   // The card opens at once, with the dates already known; the full history follows.
   ctx.refresh();
-  const at = ctx.check<IssuesDoc>("issues")?.at || "";
-  if (mem.history[row.number]?.at === at) {
+  await readHistory(ctx, row.number);
+}
+
+/**
+ * Read one issue's full history (read only, by itself) unless the one held is for this list. Every path that
+ * opens a card comes here. *listed* false: the issue was just added and no list carries it yet.
+ */
+async function readHistory(ctx: TabContext, number: number, listed = true): Promise<void> {
+  const mem = memoryOf(ctx);
+  const at = listed ? ctx.check<IssuesDoc>("issues")?.at || "" : "";
+  if (!ctx.project || (listed && mem.history[number]?.at === at)) {
     return;
   }
-  const out = await ctx.run({ label: ctx.t("Reading the issue's history"), script: "translate", args: oneIssueArgs(ctx.project.folder, row.number),
-    log: "onFailure", auto: true, resultInTab: true });
+  const out = await ctx.run({ label: ctx.t("Reading the issue's history"), script: "translate", args: oneIssueArgs(ctx.project.folder, number),
+    log: "onFailure", auto: true, resultInTab: true, anchor: anchorFor(number) });
   const doc = out.json as IssuesDoc | null;
-  const events = doc && doc.schema === "issues.v1" && Array.isArray(doc.issues) ? doc.issues.find((i) => i.number === row.number)?.events : null;
+  const events = doc && doc.schema === "issues.v1" && Array.isArray(doc.issues) ? doc.issues.find((i) => i.number === number)?.events : null;
   if (out.ok && Array.isArray(events)) {
-    mem.history[row.number] = { at, events };
-  } else if (mem.open.includes(row.number)) {
+    mem.history[number] = { at, events };
+  } else if (mem.open.includes(number) && (mem.detailNote?.number !== number || mem.detailNote.code === "history")) {
     // The dates stay; the line says the full history could not be read. Its own code: no button on the
-    // card repeats this read, so the retry is opening the issue again.
-    mem.detailNote = { code: "history", text: out.summary, number: row.number };
+    // card repeats this read, so the retry is opening the issue again. A step's own result is never replaced.
+    mem.detailNote = { code: "history", text: out.summary, number };
   }
   ctx.refresh();
 }
@@ -401,7 +430,7 @@ async function sync(ctx: TabContext): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Updating the issue list"), script: "translate", args: syncArgs(ctx.project.folder),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "sync");
-  mem.syncNote = changeNote(out.json, out.summary, { code: "synced" });
+  mem.syncNote = changeNote(ctx, out, { code: "synced" });
   if (mem.syncNote.code === "synced") {
     // The failure line belonged to the project check already shown; it is repaired for that check.
     mem.syncedAt = ctx.check("project")?.at || null;
@@ -447,14 +476,19 @@ async function add(ctx: TabContext, args: unknown): Promise<void> {
     args: addArgs(ctx.project!.folder, { resource: relativeFile(file!)!, key: key!, locale, title: title!, note }) });
   endBusy(mem, "form");
   const number = isChange(out.json) ? out.json.issue?.number : undefined;
-  mem.formNote = changeNote(out.json, out.summary, { code: "added", number });
-  if (mem.formNote.code === "added" && number) {
+  mem.formNote = changeNote(ctx, out, { code: "added", number });
+  const added = mem.formNote.code === "added" && number ? number : null;
+  if (added) {
     // The new issue opens, so it is seen in the list.
-    mem.open.push(number);
+    mem.open.push(added);
     mem.detailNote = null;
   }
   ctx.requestCheck("issues", "issue added");
   ctx.refresh();
+  // Fix: a card opened by adding never read its history, since nothing "picked" it.
+  if (added) {
+    await readHistory(ctx, added, false);
+  }
 }
 
 /** Save Note: replace the selected issue's note. */
@@ -466,8 +500,14 @@ async function note(ctx: TabContext, args: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  const text = noteText(record(args).text);
-  if (!text) {
+  const typed = record(args).text;
+  let text = noteText(typed);
+  // Fix: a note could never be cleared. An emptied box over a saved note saves the empty note.
+  const saved = dataOf(ctx.check<IssuesDoc>("issues"))?.issues.find((i) => i.number === row.number)?.note;
+  if (text === null && saved && typeof typed === "string" && !typed.trim()) {
+    text = "";
+  }
+  if (text === null) {
     mem.detailNote = { code: "empty", number: row.number };
     ctx.refresh();
     return;
@@ -477,15 +517,21 @@ async function note(ctx: TabContext, args: unknown): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Saving the note"), script: "translate", args: noteArgs(ctx.project.folder, row.number, text),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "noted" }), number: row.number };
+  mem.detailNote = { ...changeNote(ctx, out, { code: "noted" }), number: row.number };
   // The history gained a note event: it is read again when the issue is next opened.
   delete mem.history[row.number];
   ctx.requestCheck("issues", "note saved");
   ctx.refresh();
 }
 
-/** Mark Fixed: only a hand-made, open issue; the inline bar asks first, in the detail card. */
-function askClose(ctx: TabContext, args: unknown): void {
+/**
+ * Mark Fixed: only a hand-made, open issue; it runs on its click and the card offers Undo.
+ *
+ * Fix (plan 6b and 9.8, owner ruling): this asked first in an inline bar, although the change can be taken back.
+ * The tool now names the history record it wrote (issues-change.v1 event_id), and `issues undo` restores the
+ * status the issue had, refusing when anything changed it since.
+ */
+async function askClose(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const row = rowOf(ctx, args);
   if (!row) {
@@ -499,13 +545,11 @@ function askClose(ctx: TabContext, args: unknown): void {
     ctx.refresh();
     return;
   }
-  mem.pending = "close";
   mem.detailNote = null;
-  ctx.askConfirm({ text: ctx.t("Mark issue {number} as fixed? It opens again if a check finds the problem.", { number: row.number }),
-    action: ctx.t("Mark Fixed"), anchor: anchorFor(row.number), data: { kind: "close", number: row.number } as Pending });
+  await close(ctx, row.number);
 }
 
-/** The confirmed Mark Fixed. */
+/** Mark Fixed on its click; a done change offers Undo in the issue's card. */
 async function close(ctx: TabContext, number: number): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -513,21 +557,45 @@ async function close(ctx: TabContext, number: number): Promise<void> {
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Marking the issue fixed"), script: "translate", args: closeArgs(ctx.project.folder, number),
+  const out = await ctx.run({ label: ctx.t("Marking the issue fixed"), script: "translate", args: closeArgs(folder, number),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "closed" }), number };
+  mem.detailNote = { ...changeNote(ctx, out, { code: "closed" }), number };
+  offerRecordUndo(ctx, mem, folder, number, out.json, ctx.t("Issue {number} was marked fixed.", { number }),
+    ctx.t("Undone: issue {number} is back as it was.", { number }));
   delete mem.history[number];
   ctx.requestCheck("issues", "issue closed");
   ctx.refresh();
 }
 
+/**
+ * Offer Undo of a Mark Fixed or Ignore in the issue's card (plan 6b and 9.8). The issue history is the backup: the
+ * change names the event it wrote, and `issues undo` takes back exactly that event, refusing when the issue changed
+ * since. No event (a refusal or a failed run): nothing to undo, and an older Undo of this card no longer applies.
+ */
+function offerRecordUndo(ctx: TabContext, mem: Memory, folder: string, number: number, json: unknown, text: string, done: string): void {
+  const event = (json as { ok?: unknown; event_id?: unknown } | null);
+  const id = event?.ok === true && typeof event.event_id === "number" ? event.event_id : null;
+  if (id === null) {
+    clearUndo(ctx, anchorFor(number));
+    return;
+  }
+  offerTabUndo(ctx, mem, number, { run: `issue-${number}-event-${id}`, project: folder, recheck: ["issues"],
+    command: undoArgs(folder, number, id), text, done });
+}
+
 /** Longest ignore reason the card accepts: one short line (the tool takes up to 500 characters). */
 const MAX_REASON = 300;
 
-/** Ignore: an open issue with a typed reason; the inline bar asks first, in the detail card. */
-function askIgnore(ctx: TabContext, args: unknown): void {
+/**
+ * Ignore: an open issue with a typed reason; it runs on its click and the card offers Undo.
+ *
+ * Fix (plan 6b and 9.8): the typed reason and the Ignore button were followed by a second question, although the
+ * ignore is taken back exactly by `issues undo` (and Stop Ignoring stays the way back later).
+ */
+async function askIgnore(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const row = rowOf(ctx, args);
   if (!row) {
@@ -549,13 +617,11 @@ function askIgnore(ctx: TabContext, args: unknown): void {
     ctx.refresh();
     return;
   }
-  mem.pending = "ignore";
   mem.detailNote = null;
-  ctx.askConfirm({ text: ctx.t("Ignore issue {number}? It moves to Ignored and stops counting as open. Checks still update it.", { number: row.number }),
-    action: ctx.t("Ignore Issue"), anchor: anchorFor(row.number), data: { kind: "ignore", number: row.number, reason } as Pending });
+  await ignore(ctx, row.number, reason);
 }
 
-/** The confirmed Ignore. */
+/** Ignore on its click; a done change offers Undo in the issue's card. */
 async function ignore(ctx: TabContext, number: number, reason: string): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -563,11 +629,14 @@ async function ignore(ctx: TabContext, number: number, reason: string): Promise<
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(ctx.project.folder, number, reason),
+  const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(folder, number, reason),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "ignored" }), number };
+  mem.detailNote = { ...changeNote(ctx, out, { code: "ignored" }), number };
+  offerRecordUndo(ctx, mem, folder, number, out.json, ctx.t("Issue {number} was ignored.", { number }),
+    ctx.t("Undone: issue {number} counts as open again.", { number }));
   // The history gained an ignored event: it is read again when the issue is next opened.
   delete mem.history[number];
   ctx.requestCheck("issues", "issue ignored");
@@ -594,7 +663,7 @@ async function unignore(ctx: TabContext, args: unknown): Promise<void> {
   const out = await ctx.run({ label: ctx.t("Restoring the issue"), script: "translate", args: unignoreArgs(ctx.project.folder, row.number),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  mem.detailNote = { ...changeNote(out.json, out.summary, { code: "unignored" }), number: row.number };
+  mem.detailNote = { ...changeNote(ctx, out, { code: "unignored" }), number: row.number };
   delete mem.history[row.number];
   ctx.requestCheck("issues", "issue restored");
   ctx.refresh();
@@ -675,7 +744,7 @@ async function askFix(ctx: TabContext, args: unknown): Promise<void> {
   const doc = isFix(out.json) ? out.json : null;
   if (!doc || !doc.ok) {
     mem.detailNote = doc ? { code: "refused", text: doc.reason || out.summary, number: d.number }
-      : { code: "failed", text: out.summary, number: d.number };
+      : { ...failedNote(ctx, out), number: d.number };
     ctx.refresh();
     return;
   }
@@ -701,10 +770,14 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   const doc = isFix(out.json) ? out.json : null;
   // A fix that left a step by hand is never reported as done.
   mem.detailNote = doc?.ok ? (doc.left ? { code: "partial", text: doc.left, number: data.number } : { code: "fixed", number: data.number })
-    : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { code: "failed", text: out.summary, number: data.number };
+    : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { ...failedNote(ctx, out), number: data.number };
   // Plan 6b and 9.8: the fix kept a backup with its Undo record (issues-fix.v1 backup_run), so the issue's
   // card offers Undo of exactly that run. Without one (refused, or no record) there is nothing to take back.
   const run = doc?.ok && doc.applied ? backupRunOf(out.json) : null;
+  // A write without a backup run ends the card's older Undo line: it no longer speaks of the newest write.
+  if (!run && doc?.ok && doc.applied) {
+    clearUndo(ctx, anchorFor(data.number));
+  }
   if (run) {
     // One Undo per tab: the newest fix is the one offered, so an older card's line goes.
     if (mem.undoAt !== null && mem.undoAt !== data.number) {
@@ -719,8 +792,17 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   ctx.refresh();
 }
 
-/** Fix All Mechanical Issues: one preview of every tool fix (nothing written), then one question. */
+/**
+ * Fix All Mechanical Issues: one preview of every tool fix (nothing written), then the write on the same click.
+ *
+ * Fix (plan 6b and 9.8, owner ruling): the preview opened a confirm bar although the batch can be taken back. The
+ * tool now keeps one whole-file run of every file the batch changes, the tool's copy of the settings included
+ * (issues-fix-all.v1 `backup_run`), so the summary card offers one Undo of the whole batch instead. The preview's
+ * digest still ties the write to exactly what the tool planned.
+ */
 async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
+  // A preview, then the write: Stop on the preview keeps the write from starting (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const rows = toolFixable(issuesState(ctx).issues);
   mem.allNote = null;
@@ -748,7 +830,7 @@ async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
   endBusy(mem, "all");
   const doc = isFixAll(out.json) ? out.json : null;
   if (!doc || !doc.ok) {
-    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : { code: "failed", text: out.summary };
+    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : failedNote(ctx, out);
     ctx.refresh();
     return;
   }
@@ -766,22 +848,10 @@ async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  mem.allPreview = doc.items;
-  mem.pending = "fixAll";
-  ctx.askConfirm({ text: fixAllQuestion(ctx, planned),
-    action: planned.length === 1 ? ctx.t("Fix 1 Issue") : ctx.t("Fix {count} Issues", { count: planned.length }),
-    anchor: anchorFor(0), data: { kind: "fixAll", project, choices, digest: doc.digest } as Pending });
+  await applyFixAll(ctx, { kind: "fixAll", project, choices, digest: doc.digest });
 }
 
-/** The one question of Fix All: how many issues, lines and files, and the files added to the settings. */
-function fixAllQuestion(ctx: TabContext, planned: IssuesFixAllItem[]): string {
-  const changes = planned.flatMap((i) => i.changes);
-  const settings = planned.reduce((sum, i) => sum + i.settings_files.length, 0);
-  return ctx.t("Apply these fixes? Issues: {issues}. Project lines: {lines}. Project files: {files}. Files added to the tool's settings: {settings}. A backup of changed project files is kept.",
-    { issues: planned.length, lines: changes.length, files: new Set(changes.map((c) => c.file)).size, settings });
-}
-
-/** The confirmed Fix All: the tool writes only the previewed plan and answers per issue. */
+/** Fix All's write: the tool writes only the previewed plan, answers per issue, and names the run Undo takes back. */
 async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixAll" }>): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -795,7 +865,18 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   if (doc?.ok) {
     mem.allResult = doc.items;
   } else {
-    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : { code: "failed", text: out.summary };
+    mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : failedNote(ctx, out);
+  }
+  // Plan 6b and 9.8: the batch's one backup run is offered as Undo in the summary card (anchor "fixall"), which
+  // puts back every project file and the tool's settings copy it changed, or refuses when one changed since.
+  const run = doc?.ok && doc.applied ? backupRunOf(out.json) : null;
+  if (run) {
+    offerTabUndo(ctx, mem, 0, { run, project: data.project, recheck: ["projconf", "project"],
+      text: ctx.t("The files and settings before these fixes are kept as a backup."),
+      done: ctx.t("Undone: the files and settings are back as they were before the fixes.") });
+  } else if (doc?.ok && doc.applied) {
+    // Written without a run (its record failed): an older Undo line no longer speaks of the newest write.
+    clearUndo(ctx, anchorFor(0));
   }
   // A settings item changes only the tool's copy, which a project write does not announce.
   ctx.requestCheck("projconf", "project setting changed");
@@ -803,8 +884,26 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   ctx.refresh();
 }
 
-/** Add to Settings: the left-out manifest files go into the tool's own settings, after the inline question. */
-function askManifest(ctx: TabContext, args: unknown): void {
+/**
+ * Offer Undo in one card of this tab (0: the summary card's Fix All). One Undo per tab, as everywhere on this tab:
+ * the newest write is the one offered, so an older card's line goes.
+ */
+function offerTabUndo(ctx: TabContext, mem: Memory, number: number, offer: UndoOffer): void {
+  if (mem.undoAt !== null && mem.undoAt !== number) {
+    clearUndo(ctx, anchorFor(mem.undoAt));
+  }
+  mem.undoAt = number;
+  offerUndo(ctx, anchorFor(number), offer);
+}
+
+/**
+ * Add to Settings: the left-out manifest files go into the tool's own settings on this click, in one change.
+ *
+ * Fix (plan 6b and 9.8): it asked first in an inline bar and then ran one change per file, so no single backup
+ * covered the whole step. `add-resources` adds every file in one change that backs up the tool's copy first
+ * (project-config-change.v1 `backup_run`), and the issue's card offers Undo of exactly that change.
+ */
+async function askManifest(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const d = detailOf(ctx, args);
   if (d?.next.kind !== "manifest" || !ctx.project) {
@@ -813,48 +912,39 @@ function askManifest(ctx: TabContext, args: unknown): void {
     return;
   }
   mem.detailNote = null;
-  mem.pending = "manifest";
-  ctx.askConfirm({ text: ctx.t("Add these files to Saropa Translate's settings for this project? {files}", { files: d.next.files.join(", ") }),
-    action: ctx.t("Add to Settings"), anchor: anchorFor(d.number), data: { kind: "manifest", number: d.number, files: d.next.files } as Pending });
+  await addManifest(ctx, { kind: "manifest", number: d.number, files: d.next.files });
 }
 
-/** The confirmed Add to Settings: one change per file, stopping at the first the tool refuses. */
+/** Add to Settings' one change; the issue's card says what happened and offers Undo of it. */
 async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "manifest" }>): Promise<void> {
-  // One run per file: Stop on one file's run starts no further file's (steps.ts). The loop's own stop at a
-  // refused file stays: a failure is not a Stop, and the card names the file that failed.
-  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   mem.pending = null;
   if (!ctx.project) {
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  mem.detailNote = { code: "fixed", number: data.number };
-  let needsSave = false;
-  // Each file is one item of the summary after Stop, named before the first run (steps.ts).
-  plan(ctx, data.files.map((file) => ({ id: file, name: file })));
-  for (const file of data.files) {
-    const out = await ctx.run({ label: ctx.t("Adding {file} to the settings", { file }), script: "translate",
-      args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true, item: { id: file, name: file } });
-    // Stopped with two or more files: the summary on the run bar (shown in this card) replaces the card's own
-    // "Stopped." line. With one file the card keeps that line, since the bar of an in-card result hides.
-    if (out.reason === "cancel" && stopLine(ctx)) {
-      mem.detailNote = needsSave ? { code: "unsaved", number: data.number } : null;
-      break;
-    }
-    if (!out.ok) {
-      mem.detailNote = { code: "failed", text: out.summary, number: data.number };
-      break;
-    }
-    // The tool says it from the files as they are after this change; without its word nothing is "done".
-    needsSave = needsSave || (out.json as ProjectConfigChange | null)?.needs_save !== false;
-  }
+  const out = await ctx.run({ label: ctx.t("Adding the files to the settings"), script: "translate",
+    args: addResourceArgs(folder, data.files), log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  // A project with its own settings file is checked from that file: the change counts only after
-  // Save to Project, so the card says so instead of reporting the issue as fixed.
-  if (mem.detailNote?.code === "fixed" && needsSave) {
-    mem.detailNote = { code: "unsaved", number: data.number };
+  const doc = out.json as (ProjectConfigChange & { backup_run?: unknown; refused?: { reason?: string }[] }) | null;
+  if (out.reason === "cancel") {
+    // Stopped: the run bar in this card says so; nothing was changed (the tool writes the copy at the end).
+    mem.detailNote = null;
+  } else if (!out.ok) {
+    mem.detailNote = doc?.refused?.[0]?.reason ? { code: "refused", text: doc.refused[0].reason, number: data.number }
+      : { ...failedNote(ctx, out), number: data.number };
+  } else {
+    // A project with its own settings file is checked from that file: the change counts only after
+    // Save to Project, so the card says so instead of reporting the issue as fixed.
+    mem.detailNote = { code: doc?.needs_save !== false ? "unsaved" : "fixed", number: data.number };
+    const run = backupRunOf(out.json);
+    if (run) {
+      offerTabUndo(ctx, mem, data.number, { run, project: approvalName(ctx) || folder, recheck: ["projconf", "project"],
+        text: ctx.t("The settings before this change are kept as a backup."),
+        done: ctx.t("Undone: the files are left out of the settings again.") });
+    }
   }
   ctx.requestCheck("projconf", "project setting changed");
   ctx.requestCheck("project", "project setting changed");
@@ -904,12 +994,15 @@ async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
   showIssue(mem, row.number);
   const next = row.next;
   if (next.kind === "manifest") {
-    askManifest(ctx, { number: row.number });
+    await askManifest(ctx, { number: row.number });
   } else if (next.kind === "settings" && next.choices.length === 1 && approvalState(ctx) === "ok_or_unknown") {
     await askFix(ctx, { number: row.number, choice: next.choices[0] });
   } else {
     await select(ctx, { number: row.number });
+    return;
   }
+  // Fix: a card opened by these two steps never read its history. After the step, so it delays nothing.
+  await readHistory(ctx, row.number);
 }
 
 /** The one-click Allow Changes in a card; a refusal says why in the cards that need the approval. */
@@ -936,7 +1029,7 @@ async function previewQaClose(ctx: TabContext): Promise<void> {
   const outcome = await ctx.run({ label: ctx.t("Looking for fixed reports"), script: "translate",
     args: qaCloseArgs(qa.project || null, true), log: "onFailure", resultInTab: true });
   if (!outcome.ok) {
-    mem.qaNote = { code: "failed", text: outcome.summary };
+    mem.qaNote = failedNote(ctx, outcome);
     ctx.refresh();
     return;
   }
@@ -969,7 +1062,7 @@ async function qaClose(ctx: TabContext): Promise<void> {
   mem.qaPreview = null;
   ctx.requestCheck("repairs", "reports updated");
   mem.qaNote = outcome.ok ? { code: "synced", text: ctx.t("Reports updated: {count}.", { count: qaCloseChanges(outcome.json).length }) }
-    : { code: "failed", text: outcome.summary };
+    : failedNote(ctx, outcome);
   ctx.refresh();
 }
 
@@ -988,7 +1081,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await askFix(ctx, args);
       return;
     case "manifest":
-      askManifest(ctx, args);
+      await askManifest(ctx, args);
       return;
     case "fixAll":
       await askFixAll(ctx, args);
@@ -1021,10 +1114,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await note(ctx, args);
       return;
     case "close":
-      askClose(ctx, args);
+      await askClose(ctx, args);
       return;
     case "ignore":
-      askIgnore(ctx, args);
+      await askIgnore(ctx, args);
       return;
     case "unignore":
       await unignore(ctx, args);
@@ -1133,14 +1226,15 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
     // The Undo button of the newest fix (screens/undo.ts): restore of exactly that run.
     if (isUndoData(data)) {
+      // Fix: "Change made" stayed beside "Undone"; the card's earlier result goes with the Undo click.
+      const mem = memoryOf(ctx);
+      if (ctx.clicked && typeof mem.detailNote?.number === "number" && anchorFor(mem.detailNote.number) === data.card) {
+        mem.detailNote = null;
+      }
       await runUndo(ctx, data);
       return;
     }
-    if (data.kind === "close") {
-      await close(ctx, data.number);
-    } else if (data.kind === "ignore") {
-      await ignore(ctx, data.number, data.reason);
-    } else if (data.kind === "fix") {
+    if (data.kind === "fix") {
       await applyFix(ctx, data);
     } else if (data.kind === "fixAll") {
       await applyFixAll(ctx, data);
@@ -1168,5 +1262,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       mem.detailNote = null;
     }
     ctx.refresh();
+    // Fix: a card opened by a link (Problems' issue link) never read its history. Only for a listed issue.
+    if (focus && rowOf(ctx, focus)) {
+      void readHistory(ctx, focus.number);
+    }
   },
 };

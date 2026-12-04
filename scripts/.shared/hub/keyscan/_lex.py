@@ -33,8 +33,9 @@ from __future__ import annotations
 import ast
 import bisect
 import io
+import re
 import tokenize as pytokenize
-from dataclasses import dataclass
+from typing import NamedTuple
 
 # Token kinds, in one place.
 STR = "str"          # constant string literal; text is the decoded value
@@ -50,6 +51,15 @@ PY = "py"
 
 _SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 _IDENT_EXTRA = "_$"
+# Runs the lexer takes in one step instead of one Python iteration per character (fix for a slow
+# project check: contacts has 166 MB of Dart). In a text pattern "\s" is str.isspace and "\w" is
+# str.isalnum or "_", the tests made per character (test_health_speed checks every code point).
+_SPACE_RUN = re.compile(r"\s+")
+_WORD_RUN = re.compile(r"[\w$]+")
+_NEWLINE_CHAR = re.compile(r"\n")
+# The only characters a string body has to stop at: a closing quote, an escape, a line end or a
+# substitution. Everything between two of them is plain text.
+_STRING_SPECIAL = re.compile(r"""[\\\n$'"`]""")
 # Punctuation or keywords after which a "/" starts a regular expression in TS.
 _REGEX_AFTER_PUNCT = set("(,=:[!&|?{};+-*%<>~^")
 _REGEX_AFTER_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void",
@@ -60,9 +70,12 @@ class LexError(ValueError):
     """The file cannot be tokenized (unclosed string or comment, bad escape)."""
 
 
-@dataclass(frozen=True)
-class Token:
-    """One token: kind, text, 1-based line and source offsets [start, end)."""
+class Token(NamedTuple):
+    """One token: kind, text, 1-based line and source offsets [start, end).
+
+    A named tuple, not a frozen dataclass: tens of millions are built per
+    project check, and a frozen dataclass sets each field through a call.
+    """
 
     kind: str
     text: str
@@ -79,7 +92,7 @@ class _Lexer:
         self.src = source
         self.lang = lang
         self.n = len(source)
-        self._newlines = [i for i, ch in enumerate(source) if ch == "\n"]
+        self._newlines = [found.start() for found in _NEWLINE_CHAR.finditer(source)]
         # Substitution bodies [start, end) of the literal _string read last; run()
         # tokenizes them so code inside "${...}" is visible to the scanners.
         self._last_subst: list[tuple[int, int]] = []
@@ -95,49 +108,56 @@ class _Lexer:
     # ----- main loop ---------------------------------------------------
 
     def run(self) -> list[Token]:
-        """All tokens of the file, in order."""
+        """All tokens of the file, in order.
+
+        Whitespace, identifiers and punctuation are nearly all of a file, so
+        they are built without helper calls. A first character of an
+        identifier cannot start a comment or a string, so testing it early
+        decides nothing differently.
+        """
         src, n = self.src, self.n
         out: list[Token] = []
+        append = out.append
+        # Looked up once: each is used for millions of tokens.
+        newlines, line_of, make = self._newlines, bisect.bisect_right, tuple.__new__
+        space_run, word_run = _SPACE_RUN.match, _WORD_RUN.match
+        dart, ts = self.lang == DART, self.lang == TS
         i = 0
         while i < n:
             ch = src[i]
             # Whitespace only separates tokens.
             if ch.isspace():
-                i += 1
-            elif src.startswith("//", i):
+                i = space_run(src, i).end()
+            elif ch.isalnum() or ch in _IDENT_EXTRA:
+                # Dart raw strings: r'...', r"...", r'''...'''.
+                if dart and ch in "rR" and i + 1 < n and src[i + 1] in "'\"" and not self._ident_char_before(i):
+                    tok, i = self._string(i + 1, raw=True, token_start=i)
+                    append(tok)
+                    continue
+                end = word_run(src, i).end()
+                append(make(Token, (IDENT, src[i:end], line_of(newlines, i - 1) + 1, i, end)))
+                i = end
+            elif ch == "/" and src.startswith("//", i):
                 end = src.find("\n", i)
                 end = n if end < 0 else end
-                out.append(Token(COMMENT, src[i + 2:end].strip(), self.line(i), i, end))
+                append(Token(COMMENT, src[i + 2:end].strip(), self.line(i), i, end))
                 i = end
-            elif src.startswith("/*", i):
+            elif ch == "/" and src.startswith("/*", i):
                 end = self._block_comment_end(i)
-                out.append(Token(COMMENT, src[i + 2:end - 2].strip(), self.line(i), i, end))
+                append(Token(COMMENT, src[i + 2:end - 2].strip(), self.line(i), i, end))
                 i = end
-            # Dart raw strings: r'...', r"...", r'''...'''.
-            elif self.lang == DART and ch in "rR" and i + 1 < n and src[i + 1] in "'\"" \
-                    and not self._ident_char_before(i):
-                tok, i = self._string(i + 1, raw=True, token_start=i)
-                out.append(tok)
-            elif ch in "'\"" or (ch == "`" and self.lang == TS):
+            elif ch in "'\"" or (ch == "`" and ts):
                 tok, i = self._string(i, raw=False, token_start=i)
-                out.append(tok)
+                append(tok)
                 # Code inside the literal's substitutions follows the literal's token.
                 out.extend(self._substitution_tokens(self._last_subst))
-            elif ch == "/" and self.lang == TS and self._regex_allowed(out):
+            elif ch == "/" and ts and self._regex_allowed(out):
                 i = self._skip_regex(i)
-            elif ch.isalnum() or ch in _IDENT_EXTRA:
-                start = i
-                while i < n and (src[i].isalnum() or src[i] in _IDENT_EXTRA):
-                    i += 1
-                out.append(Token(IDENT, src[start:i], self.line(start), start, i))
             else:
                 # "?." is one token so optional chaining reads like ".".
-                if src.startswith("?.", i):
-                    out.append(Token(PUNCT, "?.", self.line(i), i, i + 2))
-                    i += 2
-                    continue
-                out.append(Token(PUNCT, ch, self.line(i), i, i + 1))
-                i += 1
+                end = i + 2 if ch == "?" and src.startswith("?.", i) else i + 1
+                append(make(Token, (PUNCT, src[i:end], line_of(newlines, i - 1) + 1, i, end)))
+                i = end
         return out
 
     def _substitution_tokens(self, spans: list[tuple[int, int]]) -> list[Token]:
@@ -190,6 +210,13 @@ class _Lexer:
         # Bodies of this literal's substitutions, kept for run() (see _substitution_tokens).
         spans: list[tuple[int, int]] = []
         while True:
+            # Plain text up to the next character that can mean something is taken whole.
+            found = _STRING_SPECIAL.search(src, j)
+            stop = self.n if found is None else found.start()
+            # Text after a substitution is not part of the prefix.
+            if stop > j and not has_subst:
+                parts.append(src[j:stop])
+            j = stop
             # End of file inside a literal: never read half a value.
             if j >= self.n:
                 raise self.fail("unclosed string", token_start)
