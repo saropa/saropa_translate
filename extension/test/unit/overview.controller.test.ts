@@ -555,6 +555,8 @@ describe("overview actions", () => {
     assert.equal(card.result?.level, "problem");
     // One written fix reads in the singular (it used to say "1 safe fixes written").
     assert.equal(card.result?.line, "1 safe fix written, 1 refused: The text changed since the preview.");
+    // A partly refused write names its next act.
+    assert.equal(card.result?.action?.label, "Open Problems");
     // Adversarial review: Stop during the fixes never goes on to the model run.
     const memory3 = {};
     const third = fakeCtx(checks, { memory: memory3, outcomes: [{ json: fixture("repair.ok.json") }] });
@@ -783,7 +785,7 @@ describe("overview actions", () => {
     const state = overviewState(ctx).manifestText;
     assert.equal(state.plan, null, "a written plan is gone");
     assert.equal(state.result?.level, "ok");
-    assert.equal(state.result?.line, "2 texts now point at package.nls.json. Check again to refresh the notes.");
+    assert.equal(state.result?.line, "2 texts now point at package.nls.json. The notes refresh by themselves.");
     assert.ok(rec.requested.includes("project"), "the notes are checked again, so the fixed note goes away");
     // A click with no plan (stale, or after Cancel) runs nothing.
     const before = rec.runs.length;
@@ -1123,5 +1125,39 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
     assert.deepEqual(values.at(-1), { seq: 2, value: { locale: "fr" } });
     host.projectChanged();
     assert.equal(seen.at(-1), null, "a new project forgets the hand-over");
+  });
+});
+
+describe("overview handover fixes", () => {
+  it("the all-clean primary opens Translate > Finish, where the commit check lives", async () => {
+    const clean = { ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }),
+      review: undefined as unknown as CheckResult };
+    const { ctx, rec } = fakeCtx(clean);
+    await controllerWith(rec).handle("primary", null, ctx);
+    assert.deepEqual(rec.opened.map((o) => o.tab), ["finish"]);
+  });
+
+  it("with translation runs off, missing texts alone give a neutral headline and no translate primary", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const only = { ...check, totals: { ...check.totals, broken: 0, warnings: 0 } };
+    assert.equal(primaryOf(only, 0, false), null);
+    assert.deepEqual(primaryOf(only, 3, false), { kind: "review_waiting", count: 3 });
+    assert.equal(stateOf({ ...results(), project: passed("project", only) }, { translation: false }).level, "neutral");
+    assert.equal(stateOf({ ...results(), project: passed("project", only) }).level, "attention");
+  });
+
+  it("Add to Settings from the notes card reports in that card", async () => {
+    const checks = results();
+    const config = fixture<ProjectConfig>("project-config.ok.json");
+    checks.projconf = passed("projconf", { ...config, save_preview: null,
+      detected: { ...config.detected, unlisted: [{ file: "package.nls.json" }] } } as unknown as ProjectConfig);
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    const c = controllerWith(rec);
+    assert.equal(c.anchor!("addResource", { file: "package.nls.json", target: "notes" }, ctx), "notes");
+    assert.equal(c.anchor!("addResource", { file: "package.nls.json" }, ctx), "general");
+    await c.handle("addResource", { file: "package.nls.json", target: "notes" }, ctx);
+    assert.ok(overviewState(ctx).notesResult);
+    assert.equal(overviewState(ctx).result, null);
   });
 });
