@@ -286,8 +286,6 @@
   "Git did not finish: {detail}": "Git did not finish: {detail}",
   "Git lock left over. If git is not running, delete .git/index.lock.": "Git lock left over. If git is not running, delete .git/index.lock.",
   "Give the translation file and the text's name.": "Give the translation file and the text's name.",
-  "Go Back": "Go Back",
-  "Go back to the previous default model?": "Go back to the previous default model?",
   "Going back to the previous model": "Going back to the previous model",
   "Hide 1 Known Problem": "Hide 1 Known Problem",
   "Hide {count} Known Problems": "Hide {count} Known Problems",
