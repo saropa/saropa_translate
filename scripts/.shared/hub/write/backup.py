@@ -18,7 +18,7 @@ import os
 import re
 import shutil
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 # Folder names under %LOCALAPPDATA% (plan 11: per-machine state).
 APP_FOLDER = "saropa-translate"
@@ -57,7 +57,11 @@ def _rel(resource_path: str) -> PurePosixPath:
     """A resource path as a relative path that stays inside the run folder."""
     rel = PurePosixPath(resource_path.replace("\\", "/"))
     # Adapter refs are already root-relative; this guards a hand-built ref.
-    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+    # Fix: "C:/x" or "C:x" is not absolute to PurePosixPath, but joining its "C:" part on Windows replaces the
+    # whole base path, so a copy or restore would leave the run folder and the project. Every part is checked
+    # with the Windows rules (on any OS), because "a/C:x" replaces the drive just the same.
+    drive = any(PureWindowsPath(part).drive for part in rel.parts)
+    if rel.is_absolute() or drive or ".." in rel.parts or not rel.parts:
         raise BackupError(f"resource path must be project-relative: {resource_path!r}")
     return rel
 

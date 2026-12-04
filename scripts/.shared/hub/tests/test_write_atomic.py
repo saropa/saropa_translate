@@ -170,9 +170,13 @@ class BackupTests(unittest.TestCase):
             with self.subTest(run=bad), self.assertRaises(BackupError):
                 RunBackup(self.root, "proj", bad)
         run = RunBackup(self.root, "proj", "run-1")
-        for bad in ("../outside.json", "/abs.json"):
+        # The drive forms matter: on Windows a "C:" part replaces the base folder when joined.
+        for bad in ("../outside.json", "/abs.json", "C:/outside.json", "C:\\outside.json", "C:outside.json",
+                    "l10n/D:x.json"):
             with self.subTest(path=bad), self.assertRaises(BackupError):
                 run.ensure(self.project, bad)
+            with self.subTest(copy=bad), self.assertRaises(BackupError):
+                run.path_for(bad)
 
     def test_default_root_needs_localappdata(self):
         """No guessed folder when LOCALAPPDATA is unset (the cloud and Linux)."""
