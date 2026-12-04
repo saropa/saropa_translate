@@ -227,3 +227,8 @@
 .pr-outdated-slot > .pr-outdated { padding: 6px 12px; margin-bottom: 8px; }
 .pr-outdated-text { flex: 1 1 240px; min-width: 0; }
 .pr-outdated-slot:empty { display: none; }
+/* Export for AI (plan 4.7a R-P1 to R-P3, R-P10): the gray button with its scope choice, then the result line with Open
+   File, who wrote the answers and Import Corrections, and the rows an import left out with their reasons. */
+.pr-export, .pr-export-scope, .pr-export-origin { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pr-export-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; min-width: 0; }
+.pr-import-refused { flex-basis: 100%; margin: 0; padding-left: 16px; }

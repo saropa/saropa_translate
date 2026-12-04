@@ -15,6 +15,7 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { RunOutcome } from "../../src/screens/runService";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
+import { reviewHooks } from "../../src/screens/tabs/review";
 import { RowView, brokenSteps, keepWords, parseFocus, pathView, unusedId, warningSteps } from "../../src/screens/tabs/problemsModel";
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 import { flush } from "./fakeChild";
@@ -954,5 +955,63 @@ describe("Problems guided path", () => {
     assert.equal(r.runs.length, 0);
     assert.equal(r.state().notice!.tone, "warn");
     assert.match(r.state().notice!.text, /0\.4\.3 is installed\. Use Reload Window/);
+  });
+});
+
+// Plan 4.7a R-P1 to R-P3 and R-P10: Export for AI writes the problems file (read only) and keeps its result line; the
+// AI's answers come back through Review's import, with who wrote them, a backup, refused rows and Undo.
+describe("Problems export for AI and import", () => {
+  const RESULT = { schema: "problems-export-result.v1", file: "D:\\my_app\\reports\\problems-for-ai-1.json", scope: "all", problems: 62, unused: 1,
+    counts: {} };
+
+  it("exports every problem, the shown filters or the ticked ids, read only, and keeps the result line", async () => {
+    const sel = captureSelect();
+    try {
+      const r = rig({ outcome: () => ({ json: RESULT }) });
+      await controller.handle("export", {}, r.ctx);
+      assert.deepEqual(r.runs[0].args, ["problems_export", "my_app", "--json"]);
+      assert.equal(r.runs[0].writesProject, undefined, "the export writes nothing in the project");
+      assert.equal(r.state().exported!.text, "Exported 62 problems (all problems) to problems-for-ai-1.json.");
+      await controller.handle("export", { filters: { severity: "warning", locale: "de", kind: "nope", search: "Hallo", includeKnown: false } }, r.ctx);
+      // An unknown kind is not passed on; the rest are.
+      assert.deepEqual(r.runs[1].args, ["problems_export", "my_app", "--severity", "warning", "--locale", "de", "--search", "Hallo", "--json"]);
+      assert.match(r.state().exported!.text, /\(shown problems\)/);
+      await controller.handle("export", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
+      assert.deepEqual(r.runs[2].args, ["problems_export", "my_app", "--select", "SELECT.json", "--json"]);
+      assert.deepEqual(JSON.parse(sel.texts[0]), ["p-d68b22b2b420118f"]);
+      assert.deepEqual(sel.removed, ["SELECT.json"]);
+      await controller.handle("dismissExport", {}, r.ctx);
+      assert.equal(r.state().exported, null);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("imports an AI's answers with --origin ai after the inline question, lists refused rows and offers Undo", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const removed: string[] = [];
+      reviewHooks.pickFile = async () => "D:\\answers.json";
+      reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "de", key: "greetingName", from_value: "Hallo", new_value: "Hallo {name}", reason: "x" }] });
+      reviewHooks.writeTemp = () => "CORR.json";
+      reviewHooks.removeTemp = (file) => { removed.push(file); };
+      const r = rig({ outcome: (req) => (req.args.includes("--dry-run")
+        ? { json: { schema: "import.v1", dry_run: true, counts: { apply: 1 }, problems: [] } }
+        : { json: { schema: "import.v1", dry_run: false, counts: { apply: 1, drift: 1 }, run_id: "import-1",
+          problems: [{ status: "drift", locale: "fr", key: "appTitle", reason: "The text changed since the export." }] } }) });
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      assert.deepEqual(r.runs[0].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--dry-run", "--json"]);
+      assert.equal(r.confirms.length, 1, "nothing is written before the inline question");
+      await r.click();
+      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--json"]);
+      assert.equal(r.runs[1].writesProject, true);
+      assert.deepEqual(removed, ["CORR.json"]);
+      const s = r.state();
+      assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export." }]);
+      assert.equal(s.notice!.undo, true);
+      assert.match(s.notice!.text, /Corrections imported: 1\. Not imported: 1/);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
   });
 });

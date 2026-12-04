@@ -45,7 +45,7 @@ import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
   chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows, keepAsIsArgs,
-  exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
+  ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
@@ -1121,55 +1121,65 @@ async function redoAgain(ctx: TabContext, a: Extract<Action, { op: "redo" }>, fa
   }
 }
 
-/** Import Corrections: pick the file, turn it into corrections, preview, then ask. */
-async function importCorrections(ctx: TabContext): Promise<void> {
+/** A checked corrections file ready to import: the temp file, its count and languages, and the question to ask. */
+export interface ImportPlan {
+  file: string;
+  count: number;
+  locales: string[];
+  ask: string;
+  action: string;
+}
+
+/** What a tab shows for an import step: a line with its tone, or null to clear the last one. */
+export type ImportSay = (line: { tone: "problem" | "attention" | "neutral"; text: string } | null) => void;
+
+/**
+ * The shared Import Corrections handler (Review and Problems, plan 4.7a R-P10): pick the file, turn it into corrections,
+ * preview it (read only), and return the question to ask, or null after saying why there is nothing to import. Each
+ * tab asks with its own confirm data, so the import runs from the tab that started it.
+ */
+export async function prepareImport(ctx: TabContext, project: string, say: ImportSay, origin: ImportOrigin = "person"): Promise<ImportPlan | null> {
   const t = ctx.t;
-  // Asked before the picker: an import the tool would refuse (no name, or changes not allowed yet) is not
-  // offered at all, and the notice says what to do instead of a picker leading to a dead button.
-  const project = approvedNameOf(ctx);
-  if (!project) {
-    return;
-  }
   const file = await reviewHooks.pickFile(t("Corrected translations"), t("Import Corrections"));
   // Closing the picker is the user's choice: the busy button ends, nothing else changes.
   if (!file) {
     ctx.refresh();
-    return;
+    return null;
   }
   let text: string;
   try {
     text = reviewHooks.readText(file);
   } catch (err) {
-    notify(ctx, { tone: "problem", text: t("The file could not be read: {reason}", { reason: String((err as Error).message || err) }) });
-    return;
+    say({ tone: "problem", text: t("The file could not be read: {reason}", { reason: String((err as Error).message || err) }) });
+    return null;
   }
   const overrides = overridesFromFile(file, text);
   const name = path.basename(file);
   if (overrides === null) {
-    notify(ctx, { tone: "problem", text: t("{file} is not a corrections file. Use Export for a Translator, fill the Corrected translation column, then import it.", { file: name }) });
-    return;
+    say({ tone: "problem", text: t("{file} is not a corrections file. Use Export for a Translator, fill the Corrected translation column, then import it.", { file: name }) });
+    return null;
   }
   if (!overrides.length) {
-    notify(ctx, { tone: "attention", text: t("{file} has no corrected texts. Fill the Corrected translation column, then import it again.", { file: name }) });
-    return;
+    say({ tone: "attention", text: t("{file} has no corrected texts. Fill the Corrected translation column, then import it again.", { file: name }) });
+    return null;
   }
   const temp = reviewHooks.writeTemp("corrections.json", JSON.stringify({ overrides }));
-  notify(ctx, null);
+  say(null);
   const outcome = await ctx.run({ label: pl(overrides.length, t("Checking 1 correction"),
     t("Checking {count} corrections", { count: overrides.length })), script: "translate",
-    args: importArgs(project, temp, true), log: "onFailure" });
+    args: importArgs(project, temp, true, origin), log: "onFailure" });
   const facts = importFacts(outcome.json);
   // Exit 1 is "some rows need a person": the document is still there and still a preview.
   if (!facts) {
     reviewHooks.removeTemp(temp);
-    notify(ctx, { tone: "problem", text: outcome.summary });
-    return;
+    say({ tone: "problem", text: outcome.summary });
+    return null;
   }
   if (!facts.apply) {
     reviewHooks.removeTemp(temp);
-    notify(ctx, { tone: "neutral", text: t("Nothing to import from {file}: {done} texts already match, {problems} need a look.",
+    say({ tone: "neutral", text: t("Nothing to import from {file}: {done} texts already match, {problems} need a look.",
       { file: name, done: facts.done, problems: facts.problems }) });
-    return;
+    return null;
   }
   let ask = pl(facts.apply, t("Write 1 corrected text from {file}? A backup is kept.", { file: name }),
     t("Write {count} corrected texts from {file}? A backup is kept.", { count: facts.apply, file: name }));
@@ -1177,9 +1187,24 @@ async function importCorrections(ctx: TabContext): Promise<void> {
     ask += " " + pl(facts.problems, t("1 row is left out: its text changed since the export or the language is not in the project."),
       t("{count} rows are left out: their text changed since the export or the language is not in the project.", { count: facts.problems }));
   }
-  ctx.askConfirm({ text: ask, action: pl(facts.apply, t("Import 1 Correction"), t("Import {count} Corrections", { count: facts.apply })), data: { op: "import", file: temp, count: facts.apply,
+  return { file: temp, count: facts.apply, ask, action: pl(facts.apply, t("Import 1 Correction"), t("Import {count} Corrections", { count: facts.apply })),
     // The languages the corrections name: only those language rows are marked while the import writes.
-    locales: [...new Set(overrides.map((o) => o.locale).filter((l) => l))] } });
+    locales: [...new Set(overrides.map((o) => o.locale).filter((l) => l))] };
+}
+
+/** Import Corrections on Review: the shared handler, then Review's own inline question. */
+async function importCorrections(ctx: TabContext): Promise<void> {
+  // Asked before the picker: an import the tool would refuse (no name, or changes not allowed yet) is not
+  // offered at all, and the notice says what to do instead of a picker leading to a dead button.
+  const project = approvedNameOf(ctx);
+  if (!project) {
+    return;
+  }
+  const plan = await prepareImport(ctx, project, (line) => notify(ctx, line));
+  if (!plan) {
+    return;
+  }
+  ctx.askConfirm({ text: plan.ask, action: plan.action, data: { op: "import", file: plan.file, count: plan.count, locales: plan.locales } });
 }
 
 /** Export for a Translator: the chip's rows (or the chosen ones) as a spreadsheet in reports\. */

@@ -295,6 +295,10 @@ export interface ProblemsState {
    * sentence with Reload Window, and every repair write is off with this as its reason.
    */
   outdated?: { text: string } | null;
+  /** The last Export for AI's result line (R-P3): its sentence and the file's token for Open File. */
+  exported?: { text: string; ref: string } | null;
+  /** The rows the last import left out, each with the tool's reason (R-P10). */
+  importRefused?: { label: string; reason: string }[];
 }
 
 /** Where to land when the tab is opened from elsewhere (openScreen("problems", args)). */

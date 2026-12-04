@@ -57,6 +57,9 @@
   // texts are built only when it is opened, this many at a time.
   const MISSING_PAGE = 50;
   // What the walk-through's buttons do, per step (broken path) or for every warning step: said under the buttons.
+  // The export's choices, by id: the scope (shown or all) and who wrote the answers (an AI or a person).
+  const EXPORT_WORDS = { shown: "problems.export.scope_shown", all: "problems.export.scope_all", ai: "problems.export.origin_ai",
+    person: "problems.export.origin_person" };
   const WALK_NOTES = { check: "problems.walk.note_check", hand: "problems.walk.note_hand", warning: "problems.walk.note_warning" };
 
   /** A plural string of this tab ("problems.x" + one/other). */
@@ -128,6 +131,10 @@
     // The kind the top block states ("broken", "warning", "missing", "unused"), so the totals under it do not say
     // the same fact again; null without a block.
     let blockKind = null;
+    // Export for AI (plan 4.7a R-P2): "shown" or "all" as the reader chose, or null for the default (shown while a
+    // filter is on, else all). Answers written by (R-P10): "ai" by default, since the export is made for an AI.
+    let exportScope = null;
+    let exportOrigin = "ai";
 
     /** Remember the view choices that should outlive the panel (never the selection or search). */
     function remember() {
@@ -2007,7 +2014,71 @@
       if (state.canHideKnown) {
         items.push(kit.button({ label: t("problems.action.hide_known"), icon: "eye-closed", onClick: function () { ctx.op("hideKnown"); } }));
       }
-      kit.append(parts.actions, items);
+      items.push(exportControls());
+      kit.append(parts.actions, items.concat(exportResult()));
+    }
+
+    /**
+     * What the shown view sends to the export: its filters, or the ids of the shown rows when a filter the tool does
+     * not know is on (a fix or step filter), so the file holds exactly the rows on screen.
+     */
+    function shownExport() {
+      if (view.fix || view.step) {
+        return { ids: shownRows().map(function (r) { return r.id; }) };
+      }
+      return { filters: { severity: view.severity || null, locale: view.locale || null, kind: view.kind || null,
+        search: view.search || null, includeKnown: view.showKnown } };
+    }
+
+    /**
+     * Export for AI (plan 4.7a R-P1, R-P2): a gray button, and while a filter is on a choice of Shown problems or All
+     * problems (shown by default). The file is written by the tool; nothing in the project changes.
+     */
+    function exportControls() {
+      const scope = filtered() ? (exportScope || "shown") : "all";
+      const choice = filtered() ? el("span", { class: "pr-export-scope", role: "radiogroup", "aria-label": t("problems.export.scope") },
+        ["shown", "all"].map(function (id) {
+          const input = el("input", { type: "radio", name: "pr-export-scope", value: id, checked: scope === id });
+          input.checked = scope === id;
+          input.addEventListener("change", function () { exportScope = id; drawActions(); });
+          return el("label", { class: "pr-reason" }, [input, el("span", { text: t(EXPORT_WORDS[id]) })]);
+        })) : null;
+      const button = kit.button({ label: t("problems.export.button"), icon: "export", onClick: function () {
+        ctx.op("export", scope === "shown" ? shownExport() : {});
+      } });
+      return el("span", { class: "pr-export" }, [button, choice]);
+    }
+
+    /**
+     * The export's result line (R-P3): the sentence, Open File, who wrote the answers (AI or a person, AI by default)
+     * and Import Corrections; then the rows the last import left out, each with its reason (R-P10).
+     */
+    function exportResult() {
+      const out = [];
+      const done = state.exported;
+      if (done) {
+        const origins = el("span", { class: "pr-export-origin", role: "radiogroup", "aria-label": t("problems.export.origin") },
+          [el("span", { class: "kit-muted", text: t("problems.export.origin") })].concat(["ai", "person"].map(function (id) {
+            const input = el("input", { type: "radio", name: "pr-export-origin", value: id, checked: exportOrigin === id });
+            input.checked = exportOrigin === id;
+            input.addEventListener("change", function () { exportOrigin = id; });
+            return el("label", { class: "pr-reason" }, [input, el("span", { text: t(EXPORT_WORDS[id]) })]);
+          })));
+        out.push(el("div", { class: "pr-export-result", role: "status" }, [
+          el("span", { class: "pr-notice-text", text: done.text }),
+          kit.button({ label: t("problems.export.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(done.ref); } }),
+          origins,
+          kit.button({ label: t("problems.export.import"), icon: "cloud-download", onClick: function () { ctx.op("importCorrections", { origin: exportOrigin }); } }),
+          kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismissExport"); })]));
+      }
+      const refused = state.importRefused || [];
+      if (refused.length) {
+        // Each left-out row with the tool's reason: the reason says what to change before importing it again.
+        out.push(el("ul", { class: "pr-import-refused", "aria-label": t("problems.export.refused") }, refused.map(function (r) {
+          return el("li", {}, [el("code", { text: r.label }), el("span", { text: " " + r.reason })]);
+        })));
+      }
+      return out;
     }
 
     /** Actions for the selected rows: the first one that applies is the primary. */
@@ -2038,8 +2109,12 @@
         return i === 0 && !blockPrimary && !blocked ? kit.primary(spec[0], spec[2], { icon: spec[1] })
           : kit.button({ label: spec[0], icon: spec[1], onClick: spec[2], disabled: blocked, title: blocked ? off : null });
       });
+      // The ticked rows in one file for an AI (R-P2), named with their number; read only, so never blocked.
+      buttons.push(kit.button({ label: tp("problems.bulk.export", chosen.length), icon: "export", onClick: function () { ctx.op("export", { ids: ids(chosen) }); } }));
       kit.append(parts.actions, [el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) })].concat(buttons, [
-        kit.button({ label: t("problems.bulk.clear"), kind: "secondary", busyOnClick: false, onClick: function () { parts.list.clear(); } })]));
+        kit.button({ label: t("problems.bulk.clear"), kind: "secondary", busyOnClick: false, onClick: function () { parts.list.clear(); } })],
+        // The last export's result line stays in view while rows are ticked.
+        exportResult()));
     }
 
     /** The tab is going away: close menus and previews. */

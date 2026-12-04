@@ -643,6 +643,52 @@ describe("Problems screen: guided path and critical block", () => {
   });
 });
 
+// Plan 4.7a R-P1 to R-P3, R-P10: a gray Export for AI with its scope, the result line with Open File, the origin
+// picker (AI by default) and Import Corrections, the refused rows of an import, and the ticked rows' export.
+describe("Problems screen: export for AI", () => {
+  it("exports all problems, or the shown ones by default while a filter is on", () => {
+    const s = screen();
+    s.show(model());
+    const exp = buttons(s.panel(), "Export for AI")[0];
+    assert.ok(exp && exp.classList.contains("btn-secondary"));
+    exp.click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "export", args: {} });
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("May Be Wrong"))[0].click();
+    assert.ok(s.panel().textContent.includes("Shown problems") && s.panel().textContent.includes("All problems"));
+    buttons(s.panel(), "Export for AI")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { filters: { severity: "warning", locale: null, kind: null, search: null, includeKnown: false } });
+  });
+
+  it("the result line opens the file and imports with the chosen origin; refused rows show their reason", () => {
+    const s = screen();
+    const state = { ...model(), exported: { text: "Exported 62 problems (all problems) to x.json.", ref: "F1" },
+      importRefused: [{ label: "fr · appTitle", reason: "The text changed since the export." }] };
+    s.show(state);
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Exported 62 problems (all problems) to x.json."));
+    assert.ok(text.includes("Answers written by:") && text.includes("fr · appTitle The text changed since the export."));
+    buttons(s.panel(), "Open File")[0].click();
+    assert.ok(s.posted.some((m) => JSON.stringify(m).includes("F1")));
+    buttons(s.panel(), "Import Corrections…")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { origin: "ai" });
+    // The busy button ends with the next state, as after a real click.
+    s.show(state);
+    const person = s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("value") === "person")[0];
+    person.checked = true;
+    person.dispatch("change");
+    buttons(s.panel(), "Import Corrections…")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { origin: "person" });
+  });
+
+  it("ticked rows export as Export {n} Selected for AI", () => {
+    const s = screen();
+    const m = model();
+    s.show({ ...m, focus: { problemId: "p-07a8a3536d3d47fe", locale: "de", seq: 1 } });
+    buttons(s.panel(), "Export 1 Selected for AI")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { ids: ["p-07a8a3536d3d47fe"] });
+  });
+});
+
 describe("Problems screen strings", () => {
   it("every string the tab names is in its catalog", () => {
     const source = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", "problems.js"), "utf8");

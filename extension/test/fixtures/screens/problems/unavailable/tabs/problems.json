@@ -34,6 +34,8 @@
   "notes": {},
   "plurals": null,
   "outdated": null,
+  "exported": null,
+  "importRefused": [],
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",
