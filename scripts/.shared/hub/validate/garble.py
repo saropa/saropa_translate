@@ -32,6 +32,7 @@ brands and links never count. Validators never repair (package ruling).
 from __future__ import annotations
 
 import difflib
+import functools
 import re
 import unicodedata
 from collections import Counter
@@ -133,10 +134,14 @@ def _script(ch: str) -> str:
 
 def _top_script(text: str) -> str:
     """The script most letters of *text* are in; LATIN when there are no letters."""
+    # Every ASCII letter is Latin, and a text without letters is called Latin too.
+    if text.isascii():
+        return "LATIN"
     counts = Counter(_script(c) for c in text if _LETTER.match(c))
     return counts.most_common(1)[0][0] if counts else "LATIN"
 
 
+@functools.lru_cache(maxsize=None)
 def _is_edge(ch: str) -> bool:
     """True for a character that is not part of a word: not a letter, number, underscore or combining mark."""
     return ch != "_" and unicodedata.category(ch)[0] not in "LNM"

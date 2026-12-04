@@ -13,7 +13,14 @@ places, and each must change nothing in what it reports:
   through a derived accessor and deciding them at the end
   (``keyscan.dart.DerivedReads``), and globs the sources once;
 * the settings walk takes each entry's kind from the folder listing, and one
-  session detects the catalog sets once (``configcheck.files``).
+  session detects the catalog sets once (``configcheck.files``);
+* the settings rules rule a file out by a word the pattern needs, and find list
+  assignments only at words that can hold one (``configcheck.rules_locales``);
+* the script checks answer ASCII text without looking at each character
+  (``validate.script``, ``validate.garble``);
+* the lexer takes whitespace, identifiers and plain string text a run at a
+  time (``keyscan._lex``), and the reference net and the configured-accessor
+  search skip tokens that cannot add anything.
 
 Each test runs the new path and a reference that restores the original
 behavior (by patching the shortcut away) on the same input, and compares
@@ -31,6 +38,7 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import json  # noqa: E402
+import re  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
@@ -40,11 +48,12 @@ from hub.configcheck import files, rules_locales  # noqa: E402
 from hub.health import unused  # noqa: E402
 from hub.keyscan import _lex, _scanner, dart  # noqa: E402
 from hub.keyscan import scan as _scan  # noqa: E402
-from hub.keyscan.model import KeyUse  # noqa: E402
+from hub.keyscan.model import KeyUse, SourceScan  # noqa: E402
 from hub.project_config import detect  # noqa: E402
 from hub.spans import parser  # noqa: E402
 from hub.spans.icu import SpanParseError  # noqa: E402
 from hub.spans.profiles import PROFILES  # noqa: E402
+from hub.validate import garble, script  # noqa: E402
 
 # Texts that reach every branch of the single-token table: a URL trimmed to a bare scheme (rejected,
 # so the next pattern is tried at the same place), HTML kinds a profile may turn off, printf with its
@@ -361,6 +370,184 @@ class SharedWalkTests(unittest.TestCase):
         self.assertEqual(first, plain)
         self.assertEqual(second, plain)
         self.assertTrue(plain)
+
+
+def _reference_run(self):
+    """``keyscan._lex._Lexer.run`` as it was: one test per character, a helper call per token (the reference)."""
+    src, n = self.src, self.n
+    out = []
+    i = 0
+    while i < n:
+        ch = src[i]
+        if ch.isspace():
+            i += 1
+        elif src.startswith("//", i):
+            end = src.find("\n", i)
+            end = n if end < 0 else end
+            out.append(_lex.Token(_lex.COMMENT, src[i + 2:end].strip(), self.line(i), i, end))
+            i = end
+        elif src.startswith("/*", i):
+            end = self._block_comment_end(i)
+            out.append(_lex.Token(_lex.COMMENT, src[i + 2:end - 2].strip(), self.line(i), i, end))
+            i = end
+        elif self.lang == _lex.DART and ch in "rR" and i + 1 < n and src[i + 1] in "'\"" \
+                and not self._ident_char_before(i):
+            tok, i = self._string(i + 1, raw=True, token_start=i)
+            out.append(tok)
+        elif ch in "'\"" or (ch == "`" and self.lang == _lex.TS):
+            tok, i = self._string(i, raw=False, token_start=i)
+            out.append(tok)
+            out.extend(self._substitution_tokens(self._last_subst))
+        elif ch == "/" and self.lang == _lex.TS and self._regex_allowed(out):
+            i = self._skip_regex(i)
+        elif ch.isalnum() or ch in "_$":
+            start = i
+            while i < n and (src[i].isalnum() or src[i] in "_$"):
+                i += 1
+            out.append(_lex.Token(_lex.IDENT, src[start:i], self.line(start), start, i))
+        else:
+            if src.startswith("?.", i):
+                out.append(_lex.Token(_lex.PUNCT, "?.", self.line(i), i, i + 2))
+                i += 2
+                continue
+            out.append(_lex.Token(_lex.PUNCT, ch, self.line(i), i, i + 1))
+            i += 1
+    return out
+
+
+# Sources that reach every branch of the lexer: comments (nested in Dart), raw, triple and plain
+# strings with escapes and substitutions, templates, regular expressions, "?." and non-ASCII
+# identifiers and spaces, plus inputs that must fail.
+LEX_SOURCES = [
+    "", " \t\r\n ", "a", "r", "r'", "br'x'", "r'a\\n$x' R\"b\" r'''c\nd''' radius rr'e'",
+    "final x = 'it\\'s \\u0041 \\u{1F600} \\x41 $name and ${l.key('}')} tail';",
+    "var y = '''multi 'quoted'\nline $a_1 ${ {1: 2}.length } end''' + \"$ $1 `tick`\";",
+    "/* outer /* inner */ still */ code // line comment\n/// doc\nx?.y ?? z!.w ? .5 : a/b",
+    "const t = `hello ${who + `inner ${deep}`} bye`; s.replace(/'/g, '') / 2; return /re[/]x/gi;",
+    "été = ² + 中_1 $d e　f g\x1ch\x85i; '\\\r\nj' 'k\\\nl'",
+    "x\n\n'unclosed", "'new\nline'", "/* never", "'bad \\u{zz}'", "'${open", "'\\",
+]
+
+
+def _lex_all():
+    """Tokens (as plain tuples) or the error of every source in both brace languages."""
+    out = []
+    for lang in (_lex.DART, _lex.TS):
+        for source in LEX_SOURCES + ["\n".join(LEX_SOURCES[:12])]:
+            try:
+                out.append([(t.kind, t.text, t.line, t.start, t.end) for t in _lex.tokenize(source, lang)])
+            except _lex.LexError as exc:
+                out.append("error " + str(exc))
+    return out
+
+
+class LexerEqualTests(unittest.TestCase):
+    """The run-at-a-time lexer gives the tokens of the character-at-a-time lexer."""
+
+    def test_same_tokens_and_errors(self):
+        """Every source in Dart and TS: equal tokens, lines, offsets and error messages."""
+        new = _lex_all()
+        # Reference: the old main loop, and string bodies that stop at every character.
+        with mock.patch.object(_lex._Lexer, "run", _reference_run), \
+                mock.patch.object(_lex, "_STRING_SPECIAL", re.compile(r"(?s).")):
+            old = _lex_all()
+        self.assertEqual(new, old)
+        # The fixture means something: both tokens and refusals occur.
+        self.assertTrue(any(isinstance(item, str) for item in new))
+        self.assertGreater(sum(len(item) for item in new if isinstance(item, list)), 100)
+
+    def test_runs_match_the_character_tests(self):
+        """Over every code point, the run patterns accept exactly what the per-character tests did."""
+        for code in range(sys.maxunicode + 1):
+            ch = chr(code)
+            if bool(_lex._SPACE_RUN.match(ch)) != ch.isspace() \
+                    or bool(_lex._WORD_RUN.match(ch)) != (ch.isalnum() or ch in "_$"):
+                self.fail(f"U+{code:04X} differs")
+
+
+def _original_references(result, file, tokens):
+    """``keyscan._scanner.add_references`` as it was: every token's names built before the repeat test."""
+    seen = set()
+    for tok in tokens:
+        if tok.kind == _lex.COMMENT:
+            continue
+        for name in _scanner._reference_names(tok):
+            if name in seen:
+                continue
+            seen.add(name)
+            places = result.references.setdefault(name, [])
+            if len(places) < _scanner.REFERENCE_FILES_CAP:
+                places.append((file.path, tok.line))
+
+
+class ScannerShortcutTests(unittest.TestCase):
+    """The early skips of the reference net and the configured accessors change nothing."""
+
+    def test_references_equal_original(self):
+        """Repeated identifiers, numbers, strings and punctuation give the same names in the same order."""
+        text = DERIVED_DART + "x x 'x y.z' 'status.' 12 12ab '' \"l\" l // comment x\n"
+        tokens = _lex.tokenize(text, _lex.DART)
+        file = _scanner.SourceFile("a.dart", text)
+        new, old = SourceScan(), SourceScan()
+        _scanner.add_references(new, file, tokens)
+        _original_references(old, file, tokens)
+        self.assertEqual(list(new.references.items()), list(old.references.items()))
+
+    def test_getter_uses_found_for_every_accessor(self):
+        """Each default accessor form is still read, from its first token."""
+        text = "AppLocalizations.of(c)!.a + S.of(c).b + S.current.c + context.l10n.d + context?.l10n.e + l10n.f"
+        code = _scanner.without_comments(_lex.tokenize(text, _lex.DART))
+        found = dart.getter_uses(_scanner.SourceFile("a.dart", text), code, dart.DEFAULT_ACCESSORS)
+        self.assertEqual([u.key for u in found], list("abcdef"))
+
+
+# List assignments in every position the shortcut has to get right: quoted and bare names, a quote
+# glued to a word, two names in one word, an assignment inside another's opening, upper case.
+ASSIGNMENTS = """LOCALES = ['de']
+"locales": ["fr"], 'targetLanguages' = [1]
+x'locales': [2] locallang = (3) LangsAndLocales: tuple[str, ...] = (4)
+const supportedLocales = <String, Locale>{ 'de': Locale('de') }
+languages = lang = [5] mylanguage=frozenset({6}) no_list_locale = 7
+xx"lang"=[8] __locale__ : x = [9] lang["lang"] = {10} a.languages = [11]
+language
+= [12]
+"""
+
+
+class SettingsShortcutTests(unittest.TestCase):
+    """The word tests of the settings rules change no match."""
+
+    def test_list_assignments_equal_finditer(self):
+        """The same matches (position, end and name) as searching every character."""
+        for text in (ASSIGNMENTS, ASSIGNMENTS.replace("\n", " "), "", "lang", "'lang=[", '"locale": ['):
+            new = [(m.span(), m.group(1)) for m in rules_locales._list_assignments(text)]
+            old = [(m.span(), m.group(1)) for m in rules_locales._LIST_ASSIGN.finditer(text)]
+            self.assertEqual(new, old, text)
+        self.assertGreater(len(list(rules_locales._list_assignments(ASSIGNMENTS))), 8)
+
+    def test_needed_words_rule_out_no_match(self):
+        """Every spelling a line pattern accepts passes its word test."""
+        lines = ["'PT': 'portuguese'", "pt => \"Portuguese\"", "'ZH-TW': 'zh-CN'", "zh_hk = 'Chinese SIMPLIFIED'",
+                 "'zh': const Locale('zh', 'CN')"]
+        seen = 0
+        for pattern in rules_locales._NEEDS:
+            for line in lines:
+                if pattern.search(line):
+                    seen += 1
+                    self.assertFalse(rules_locales._cannot_match(pattern, "x\n" + line), line)
+        self.assertGreaterEqual(seen, 5)
+
+
+class AsciiShortcutTests(unittest.TestCase):
+    """The ASCII answers equal the per-character ones."""
+
+    def test_ascii_holds_only_latin(self):
+        """No ASCII character is a letter or mark of another script, in either script table."""
+        for code in range(128):
+            ch = chr(code)
+            self.assertIn(script._script_of(ch), (None, "LATIN"), code)
+            if garble._LETTER.match(ch):
+                self.assertEqual(garble._script(ch), "LATIN", code)
 
 
 if __name__ == "__main__":

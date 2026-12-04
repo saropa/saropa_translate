@@ -284,8 +284,13 @@ def add_references(result: SourceScan, file: SourceFile, tokens: Sequence[_lex.T
     seen: set[str] = set()
     refs = result.references
     for tok in tokens:
-        # Comments mention names without using them.
-        if tok.kind == _lex.COMMENT:
+        kind = tok.kind
+        # Punctuation names nothing; comments mention names without using them.
+        if kind == _lex.PUNCT or kind == _lex.COMMENT:
+            continue
+        # Most identifiers of a file are repeats: dropped before a list is built for them
+        # (fix for a slow project check, which asks this of every token of every file).
+        if kind == _lex.IDENT and tok.text in seen:
             continue
         for name in _reference_names(tok):
             # First place per file only: the net needs which files, not every line.
