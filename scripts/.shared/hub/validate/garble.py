@@ -1,6 +1,7 @@
 """Machine-translation garble checks ported from the contacts value gate (2026-12-04).
 
-Source: ``D:/src/contacts`` at ``7bed49cc``, read only:
+Source: the Saropa ``contacts`` repository at ``7bed49cc``, read only (named
+by project, not by its folder on one PC, because this file ships in the .vsix):
 ``scripts/.shared/l10n/mt_value_gate.py`` (V7/V12, V13, V14, V15, V16, V17),
 ``scripts/.shared/l10n/mt_output_validator.py`` (chat commentary) and
 ``scripts/audit/ci/ci_guard_l10n_icu_syntax.py`` (code artifacts, stray

@@ -4,6 +4,9 @@
 **
 !package.json
 !package.nls.json
+# Translated manifest text (command titles, settings) for each display language. Fix: only the
+# English file was listed, so package.nls.fr.json was left out of the .vsix.
+!package.nls.*.json
 !README.md
 # Generated from the root CHANGELOG.md by tools/changelog.js (vscode:prepublish) just before
 # vsce packages; git-ignored, so it exists only after a package run or npm run changelog.
@@ -24,6 +27,10 @@
 # without this folder and failed to activate with "Cannot find module './siblings/capture'".
 # build.py package now also checks that every relative require in the .vsix resolves.
 !out/src/siblings/**/*.js
+# Git for Translate > Finish and the automatic commit (extension.js requires ./git/autoCommit,
+# ./git/finishModel and ./git/gitCli). Fix: the 0.5.0 package run stopped because this folder was
+# not listed, so the .vsix would have failed to activate as 0.2.1 did.
+!out/src/git/**/*.js
 # The Python tool, copied into tool/ only while build.py package runs. The copy step has
 # already left out caches, tests, research, bugs and reports.
 !tool/scripts/**/*.py
@@ -39,6 +46,9 @@
 !tool/dashboard/**/*.html
 !tool/dashboard/**/*.svg
 !tool/bench/sets/round1.jsonl
+# The MIT notice of the flag pictures under tool/dashboard/flags; the license asks that it go
+# with every copy of them.
+!tool/dashboard/flags/LICENSE
 # VS Code's icon font for the screens (@vscode/codicons, CC BY 4.0), with its license.
 !node_modules/@vscode/codicons/dist/codicon.css
 !node_modules/@vscode/codicons/dist/codicon.ttf
