@@ -677,49 +677,50 @@ describe("overview actions", () => {
     return checks;
   }
 
-  it("Add All asks inline first, names the count, then adds each reported file through add-resource", async () => {
+  // Plan 6b and 9.8: Add All changes only the tool's copy, in one change that backs it up, so it runs on its click.
+  it("Add All adds every reported file in one add-resources change on its click and offers Undo in the notes card", async () => {
     const checks = leftOutChecks(["package.nls.json", "other/package.nls.json"]);
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("project-config-change.ok.json") }, { json: fixture("project-config-change.ok.json") }] });
+    const changed = { ...fixture<Record<string, unknown>>("project-config-change.ok.json"), backup_run: "projconf-change-20261204T000000Z-abcd1234" };
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: changed }] });
     const c = controllerWith(rec);
-    // The click only asks: nothing runs and nothing changes until the bar's own button.
-    await c.handle("addAllResources", null, ctx);
-    assert.equal(rec.runs.length, 0, "asking changes nothing");
-    assert.equal(rec.confirms.length, 1);
-    assert.equal(rec.confirms[0].action, "Add All 2 to Settings");
-    assert.match(rec.confirms[0].text, /^Add 2 extension text files to the settings\?/);
-    assert.equal(overviewState(ctx).confirmFor, "notes", "the bar opens in the notes card");
     assert.equal(c.anchor!("addAllResources", null, ctx), "notes");
-    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("project-config-change.ok.json") }, { json: fixture("project-config-change.ok.json") }] });
-    // One add-resource change per file, the same command the per-file button runs; never a project write.
-    assert.deepEqual(rec.runs.map((r) => r.args.slice(3, 7)), [
-      ["--op", "add-resource", "--value", "package.nls.json"], ["--op", "add-resource", "--value", "other/package.nls.json"]]);
+    await c.handle("addAllResources", null, ctx);
+    assert.equal(rec.confirms.length, 0, "no question first");
+    // One change naming both files (one per line), never a project write.
+    assert.deepEqual(rec.runs.map((r) => r.args.slice(3, 7)), [["--op", "add-resources", "--value", "package.nls.json\nother/package.nls.json"]]);
     assert.ok(rec.runs.every((r) => !r.writesProject), "only the tool's copy changes; Save to Project writes");
-    const result = overviewState(fakeCtx(checks, { memory }).ctx).notesResult;
-    assert.equal(result?.level, "ok");
-    assert.match(result?.line || "", /^2 files were added to the settings\. Save to the project to keep them/);
+    const result = overviewState(ctx).notesResult!;
+    assert.equal(result.level, "ok");
+    assert.match(result.line, /^2 files were added to the settings\. Save to the project to keep them/);
     assert.ok(rec.requested.includes("projconf") && rec.requested.includes("project"), "the settings and counts follow");
+    assert.equal(result.undo!.text, "The settings before this change are kept as a backup.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:notes"],
+      outcomes: [{ json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" } }] });
+    await controllerWith(rec).confirm!("tok:undo:notes", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["restore", "my_app", "--run", "projconf-change-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    assert.equal(overviewState(ctx).notesResult!.undo!.text, "Undone: the files are left out of the settings again.");
   });
 
-  it("Add All stops at the first refusal and keeps its reason; fewer than two files is a plain line", async () => {
+  it("Add All keeps the tool's refusal as its line; fewer than two files is a plain line", async () => {
     const checks = leftOutChecks(["a.nls.json", "b.nls.json", "c.nls.json"]);
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory });
-    const c = controllerWith(rec);
-    await c.handle("addAllResources", null, ctx);
-    // The first change is refused by the tool: the run stops there, so the other two are not added.
-    await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });
-    assert.equal(rec.runs.length, 1, "nothing is added on top of a refusal");
-    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).notesResult?.level, "problem");
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });
+    await controllerWith(rec).handle("addAllResources", null, ctx);
+    // One change for all three: refused as a whole, nothing added and no Undo.
+    assert.equal(rec.runs.length, 1);
+    const line = overviewState(ctx).notesResult!;
+    assert.equal(line.level, "problem");
+    assert.equal(line.undo, undefined);
     // One file: the per-file button is the way; the click still ends in a visible line, with no bar and no run.
     const one = leftOutChecks(["a.nls.json"]);
     const solo = fakeCtx(one, { memory: {} });
     await controllerWith(solo.rec).handle("addAllResources", null, solo.ctx);
     assert.equal(solo.rec.confirms.length, 0);
     assert.equal(solo.rec.runs.length, 0);
-    const line = overviewState(solo.ctx).notesResult;
-    assert.equal(line?.level, "neutral");
-    assert.match(line?.line || "", /Use Add to Settings on the file\.$/);
+    const soloLine = overviewState(solo.ctx).notesResult;
+    assert.equal(soloLine?.level, "neutral");
+    assert.match(soloLine?.line || "", /Use Add to Settings on the file\.$/);
   });
 
   it("Add All works while changes are not allowed: it never writes the project, the save bar keeps that gate", async () => {
@@ -730,9 +731,7 @@ describe("overview actions", () => {
     const { ctx, rec } = fakeCtx(checks, { memory });
     assert.equal(overviewState(ctx).approval, "needed");
     await controllerWith(rec).handle("addAllResources", null, ctx);
-    assert.equal(rec.confirms.length, 1, "the question opens even while changes are not allowed");
-    await clickConfirm(checks, rec, memory);
-    assert.equal(rec.runs.length, 2);
+    assert.equal(rec.runs.length, 1);
     assert.ok(rec.runs.every((r) => !r.writesProject));
   });
 
