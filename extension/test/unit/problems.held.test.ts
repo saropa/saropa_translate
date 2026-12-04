@@ -196,26 +196,25 @@ describe("held texts: the tab", () => {
     assert.equal(count(after, checkRow.group), count(before, checkRow.group) - 1);
   });
 
-  it("Edit on a held row writes the typed text with set, after its confirm", async () => {
+  // Plan 6b: the write keeps a backup and offers Undo, so it runs on the Save click with no question.
+  it("Edit on a held row writes the typed text with set on its click", async () => {
     const r = rig({ checks: { flutter: plan() } });
     const id = r.state().rows.find((x) => x.kind === HELD)!.id;
     await controller.handle("edit", { id, value: "{n} {n, plural, =1{файл} few{файла} many{файлов} other{файла}}" }, r.ctx);
-    await r.click();
-    assert.deepEqual(r.runs[0].args.slice(0, 4), ["set", "--resource", "lib/l10n/app_ru.arb", "--"]);
-    assert.deepEqual(r.runs[0].args.slice(5, 7), ["filesCount", "ru"]);
+    assert.equal(r.confirms.length, 0);
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["set", "--resource", "lib/l10n/app_ru.arb", "--json", "--"]);
+    assert.deepEqual(r.runs[0].args.slice(6, 8), ["filesCount", "ru"]);
   });
 
-  it("Write by Hand saves only through Edit's confirm: the draft reaches the screen, nothing runs by itself", async () => {
+  it("Write by Hand saves only through Edit's click: the draft reaches the screen, nothing runs by itself", async () => {
     const r = rig({ checks: { flutter: plan([{ ...HELD_ROW, draft: DRAFT }]) } });
     const row = r.state().rows.find((x) => x.kind === HELD)!;
     assert.equal(row.draft, DRAFT);
     assert.equal(r.runs.length, 0, "opening the field runs nothing");
-    // The screen sends the field's text through the same edit op; nothing is written before the confirm click.
+    // The screen sends the field's text through the same edit op; the save click writes it (backup and Undo).
     await controller.handle("edit", { id: row.id, value: DRAFT }, r.ctx);
-    assert.equal(r.runs.length, 0);
-    assert.equal(r.confirms.length, 1);
-    await r.click();
-    assert.deepEqual(r.runs[0].args.slice(0, 4), ["set", "--resource", "lib/l10n/app_ru.arb", "--"]);
+    assert.equal(r.confirms.length, 0);
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["set", "--resource", "lib/l10n/app_ru.arb", "--json", "--"]);
   });
 
   it("the tab watches the run plan, so the list follows each new plan without running it", () => {

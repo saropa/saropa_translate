@@ -80,6 +80,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - What Is Running no longer says a command that can write "changes nothing": applying review state changes, writing the README coverage table and project checks are labeled for what they do.
 - The settings history now records a model folder picked on the Engine screen as "chosen on Setup > Engine", the screen's current name.
 - A click that arrives outdated on a project that already allows changes now says changes are allowed, as plain information, instead of naming a "Disallow Changes" button no screen draws.
+- Problems: Undo of an import of a person's answers put nothing back, because the import protects the texts it writes; it now takes back exactly the texts that import wrote.
 
 ### Updated
 
@@ -131,6 +132,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate > Review: the redo's model is a read-only line with "Change Model" (Setup > Engine); the Review model picker is gone, so Translate, Review's Redo and idle runs all use the one model setting.
 - Issues: a file fix (Apply Portuguese Name, Add Ignore Lines, Add to Requirements) writes on its click with no question, keeps a backup and offers Undo in the issue's card, which puts the files back unless they changed again since; Fix All keeps its question.
 - Reports: Update README Progress Table writes on its click with no question, keeps a backup of the old README and offers Undo in its card, which puts the README back unless it changed again since.
+- Problems: Write Text and Import Corrections write on their click with no question; Write Text's result line now offers Undo too.
 
 ### Internal
 

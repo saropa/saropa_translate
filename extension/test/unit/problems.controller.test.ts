@@ -16,7 +16,7 @@ import { RunOutcome } from "../../src/screens/runService";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
 import { reviewHooks } from "../../src/screens/tabs/review";
-import { RowView, brokenSteps, keepWords, parseFocus, pathView, unusedId, warningSteps } from "../../src/screens/tabs/problemsModel";
+import { FIX_UNDO_REASON, RowView, brokenSteps, keepWords, parseFocus, pathView, unusedId, warningSteps } from "../../src/screens/tabs/problemsModel";
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 import { flush } from "./fakeChild";
 
@@ -474,15 +474,22 @@ describe("Problems actions", () => {
     assert.match(r.state().notice!.text, /Edit them or mark them as fine/);
   });
 
-  it("Edit writes the typed text after the confirm, as a value even when it starts with a dash", async () => {
-    const r = rig();
+  // Plan 6b and 9.8: Write Text keeps a backup and offers Undo, so it writes on its click with no question.
+  it("Edit writes the typed text on its click, as a value even when it starts with a dash, and offers Undo", async () => {
+    const r = rig({ outcome: (req) => (req.args[0] === "set" ? { json: { schema: "set.v1", backup_run: "set-r1", summary: "Wrote." } }
+      : req.args[0] === "restore" ? { json: { schema: "restore.v1", restored: 1, skipped: 0, summary: "Restored 1 values." } } : {}) });
     await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "-Hallo {name}" }, r.ctx);
-    assert.equal(r.confirms[0].text, "Write the new German text for greetingName? A backup is kept.");
-    await r.click();
-    assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--", "my_app", "greetingName", "de", "-Hallo {name}"]);
+    assert.equal(r.confirms.length, 0);
+    assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--json", "--", "my_app", "greetingName", "de", "-Hallo {name}"]);
     assert.equal(r.runs[0].log, "always");
+    assert.equal(r.state().notice!.undo, true);
+    assert.equal(r.state().notice!.text, "Text written. A backup is kept.");
+    // Undo restores exactly that run; the text the person typed is protected by the write, so Undo includes it.
+    await controller.handle("undo", null, r.ctx);
+    const undo = r.runs.find((x) => x.args[0] === "restore")!;
+    assert.deepEqual(undo.args, ["restore", "my_app", "--run=set-r1", "--apply", "--include-protected", "--reason", FIX_UNDO_REASON, "--json"]);
     await controller.handle("edit", { id: "p-49665fd5d8e4caa7", value: "   " }, r.ctx);
-    assert.equal(r.confirms.length, 1, "an empty text is refused with a line, not asked");
+    assert.equal(r.runs.filter((x) => x.args[0] === "set").length, 1, "an empty text is refused with a line, not written");
   });
 
   it("It's Fine records the reason at once and offers Undo, which runs the undo command", async () => {
@@ -987,7 +994,7 @@ describe("Problems export for AI and import", () => {
     }
   });
 
-  it("imports an AI's answers with --origin ai after the inline question, lists refused rows and offers Undo", async () => {
+  it("imports an AI's answers with --origin ai on its click, lists refused rows and offers Undo", async () => {
     const saved = { ...reviewHooks };
     try {
       const removed: string[] = [];
@@ -1001,8 +1008,8 @@ describe("Problems export for AI and import", () => {
           problems: [{ status: "drift", locale: "fr", key: "appTitle", reason: "The text changed since the export." }] } }) });
       await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
       assert.deepEqual(r.runs[0].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--dry-run", "--json"]);
-      assert.equal(r.confirms.length, 1, "nothing is written before the inline question");
-      await r.click();
+      // Plan 6b (R-P10): the read-only check, then the write on the same click; Undo stands on the result line.
+      assert.equal(r.confirms.length, 0);
       assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--json"]);
       assert.equal(r.runs[1].writesProject, true);
       assert.deepEqual(removed, ["CORR.json"]);
