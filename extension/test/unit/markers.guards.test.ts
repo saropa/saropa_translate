@@ -23,23 +23,17 @@ const KNOWN = new Set<string>([
   // The walker's own marks: it quiets these.
   "screens.css|.level-attention", "screens.css|.level-problem",
   "screens.css|.kit-status", "screens.css|.kit-status .codicon",
-  "screens.css|.kit-framed.level-ok", "screens.css|.kit-framed.level-attention",
-  "screens.css|.kit-framed.level-problem", "screens.css|.kit-framed.level-checking",
-  // The neutral frame (old NLLB found, never run here) uses the quiet "checking" color: a plain fact, not a warning.
-  "screens.css|.kit-framed.level-neutral",
-  // The one-line result of Set Model Folder on the NLLB row: a text line colored by its outcome, not a marker box.
-  "tabs/engines.css|.engines-engine-note",
-  "screens.css|body.vscode-high-contrast .kit-framed.kit-framed",
+  // The one-line result of Set Model Folder on the NLLB row: its icon in the outcome color, not a marker box.
+  "tabs/engines.css|.engines-engine-note .codicon",
   "screens.css|.codicon.tone-warn", "screens.css|.codicon.tone-bad",
   "screens.css|.kit-confirm",
   // Title text of a marking box; each has a quiet rule that returns it to the normal color.
   "screens.css|.kit-headline.tone-warn .kit-headline-title", "screens.css|.kit-headline.tone-bad .kit-headline-title",
   "screens.css|.kit-group.tone-warn .kit-group-title", "screens.css|.kit-group.tone-bad .kit-group-title",
-  "screens.css|.kit-failure", "screens.css|.kit-failure .kit-headline-title",
   // A refused write: its own failure, kept on purpose inside any group.
-  "screens.css|.kit-row.is-error", "screens.css|.kit-row-status",
+  "screens.css|.kit-row-status",
   // The run bar and tab badge live outside the tab panels.
-  "screens.css|.run-bar.phase-failed", "screens.css|.run-icon .codicon.tone-bad",
+  "screens.css|.run-icon .codicon.tone-bad",
   // The paused run bar: like the run bar it lives outside the tab panels, and frame.js marks it with
   // kit.statusFrame(pausedBox, "attention") beside its fix (Resume). Fix: the pause feature added the rule
   // without listing it here, so this guard failed on main.
@@ -293,8 +287,8 @@ describe("one marker per status: source guards", () => {
       + ".kit-confirm { background: Canvas !important; }\n"];
     const withBad = sheets.concat([bad]);
     assert.deepEqual(warningRules(withBad).filter((key) => !KNOWN.has(key)), ["tabs/new.css|.new-card", "tabs/new.css|.new-note"]);
-    assert.deepEqual(overrides(withBad), ["tabs/new.css|.new-tab .kit-framed.level-attention.is-wide|border",
-      "tabs/new.css|.kit-confirm|background"]);
+    // A status box has no edge to quiet any more (style guide 5.4), so only the confirmation's tint is a rival.
+    assert.deepEqual(overrides(withBad), ["tabs/new.css|.kit-confirm|background"]);
     assert.deepEqual(unknownIcons([["new.js", "kit.icon(\"flame\", { tone: \"bad\" }); kit.icon(name, { tone: \"warn\" });"]]),
       ["new.js: flame", "run-time icon name, new.js: name"]);
   });

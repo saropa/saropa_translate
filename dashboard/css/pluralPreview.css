@@ -16,7 +16,7 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 4px;
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .pp-status { margin: 0 0 8px; color: var(--screen-muted); }
@@ -70,17 +70,18 @@
 }
 .pp-marks[hidden], .pp-problems[hidden] { display: none; }
 .pp-marks-label { color: var(--screen-muted); }
+/* A marked word reads like the editor's own squiggle: plain text, underlined in its state color, not an
+   outlined pill. */
 .pp-mark {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
-  border: 1px solid var(--screen-border);
-  border-radius: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .pp-mark code { background: var(--screen-code-bg); padding: 0 4px; border-radius: 2px; }
-.pp-mark.tone-bad { border-color: var(--state-bad); }
-.pp-mark.tone-warn { border-color: var(--state-warn); }
+.pp-mark.tone-bad { text-decoration-color: var(--state-bad); }
+.pp-mark.tone-warn { text-decoration-color: var(--state-warn); }
 
 .pp-problems { margin-top: 8px; }
 .pp-problem { display: flex; align-items: center; gap: 8px; padding: 2px 0; }

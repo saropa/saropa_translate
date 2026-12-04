@@ -10,7 +10,7 @@
 .bench-slot > p.kit-muted { margin: 8px 0 16px; }
 
 .bench-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
-.bench-title { margin: 0; font-size: 14px; font-weight: 600; }
+.bench-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
 
 /* Size, the chosen models, then the folded list, one under the other. */
 .bench-choices { display: flex; flex-direction: column; gap: 8px; }
@@ -62,7 +62,7 @@
 .bench-chart { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .bench-result { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
 .bench-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.bench-result-name { margin: 0; font-size: 13px; font-weight: 600; }
+.bench-result-name { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .bench-bar-row { display: grid; grid-template-columns: 10em 1fr 6em; align-items: center; gap: 8px; }
 .bench-bar { height: 8px; background: var(--screen-hover); border: 1px solid var(--screen-contrast); border-radius: 4px; overflow: hidden; }
 .bench-bar-fill { display: block; height: 100%; transition: width 600ms ease-out; }

@@ -84,7 +84,7 @@
   border: 1px solid var(--input-border);
   border-radius: 2px;
   font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
+  font-size: var(--text-body);
 }
 
 .review-model-select:focus,
@@ -115,7 +115,7 @@
 .review-id,
 .review-made {
   color: var(--screen-muted);
-  font-size: 12px;
+  font-size: var(--text-small);
 }
 
 .review-made {
@@ -190,7 +190,7 @@
   border: 1px solid var(--input-border);
   border-radius: 2px;
   font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
+  font-size: var(--text-body);
   resize: vertical;
 }
 

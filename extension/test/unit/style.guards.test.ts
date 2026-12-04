@@ -700,7 +700,81 @@ describe("status: one marker per fact (style guide 5.4)", () => {
     assert.ok(!/kit\.icon\(/.test(body), "no status icon");
   });
 
-  // Plan 5.1 (item 4): Disallow is not a header button; it lives on Setup > Settings > This project only.
+  // Owner: "heavy left color bars". A status is one colored icon; nothing draws a colored edge for it.
+  it("no status draws an edge: no rule gives a framed or level-* element a border", () => {
+    const edged = rules().filter((r) => r.selectors.some((x) => /\.(?:kit-framed|level-[\w-]+)\b/.test(x))
+      && /(?:^|;)\s*border(?:-left|-right|-top|-bottom)?(?:-color|-width)?\s*:/.test(r.body));
+    assert.deepEqual(edged.map((r) => r.selectors.join(", ")), []);
+  });
+
+  // The level's own word is the tooltip and the screen reader's, not text beside the icon (Problems panel look).
+  it("the default level word is read out but not drawn; a status's own word stays", () => {
+    const word = rules().find((r) => r.selectors.includes(".kit-status:not(.is-custom) .kit-status-word"));
+    assert.ok(word, "the hidden-word rule exists");
+    assert.match(word!.body, /clip-path:\s*inset\(50%\)/);
+    assert.doesNotMatch(word!.body, /display:\s*none|visibility:\s*hidden/);
+  });
+});
+
+// ---- native look: flat sections, one scale, quiet rows (style guide 5.2, 5.3) ----------
+
+describe("native look (style guide 5.2, 5.3)", () => {
+  const rules = () => filesUnder(path.join(DASHBOARD, "css"), [".css"]).flatMap((file) => cssRulesOf(markup(file)));
+  const screenSheets = () => [path.join(DASHBOARD, "css", "screens.css"), path.join(DASHBOARD, "css", "pluralPreview.css"),
+    ...filesUnder(path.join(DASHBOARD, "css", "tabs"), [".css"])];
+
+  // Owner: "boxed cards inside cards". A card is a flat section: no edge and no fill of its own.
+  it("a card is flat: .kit-card has no edge and no fill", () => {
+    const card = rules().filter((r) => r.selectors.includes(".kit-card"));
+    assert.ok(card.length > 0, ".kit-card rule found");
+    for (const r of card) {
+      assert.doesNotMatch(r.body, /(?:^|;)\s*border\s*:\s*(?!0\b|none\b)/, "no card edge");
+      const fill = fillOf(r.body);
+      assert.ok(!fill || fill === "transparent", `card fill ${fill}`);
+    }
+  });
+
+  // Owner: "many bordered buttons of equal weight". A row's non-primary button is drawn as a text action.
+  it("a button inside a list row is a text action: no fill, the link color", () => {
+    // The rule's selector is ":is(.kit-row, ...) .btn:not(.btn-primary)"; the reader splits it at commas, so the
+    // parts are joined again before matching.
+    const row = rules().find((r) => /\.kit-row\b[^{]*\.btn:not\(\.btn-primary\)$/.test(r.selectors.join(", ")));
+    assert.ok(row, "the row action rule exists");
+    assert.equal(fillOf(row!.body), "transparent");
+    assert.match(row!.body, /(?:^|;)\s*color\s*:\s*var\(--screen-link\)/);
+    assert.match(row!.body, /border-color\s*:\s*transparent/);
+  });
+
+  // Owner: "huge red headlines", "mixed control heights". One type scale, read from tokens.css.
+  it("screen sheets size text only from the type scale tokens", () => {
+    const bad: string[] = [];
+    for (const file of screenSheets()) {
+      for (const m of markup(file).matchAll(/font-size\s*:\s*([^;}]+)/g)) {
+        const value = m[1].trim();
+        if (!/^(?:var\(--text-(?:label|small|body|title)\)|inherit)$/.test(value)) {
+          bad.push(`${rel(file)}: ${value}`);
+        }
+      }
+    }
+    // screens.css keeps literal sizes only where VS Code fixes them: 11 px panel tabs and badges, the 16 px
+    // codicon glyph, and the 8 px code inside a fallback flag.
+    assert.deepEqual(bad.filter((b) => !/screens\.css: (?:11|16|8)px$/.test(b)), []);
+  });
+
+  it("the scale is defined once, in tokens.css", () => {
+    const tokens = fs.readFileSync(path.join(DASHBOARD, "css", "tokens.css"), "utf8");
+    for (const name of ["--text-label", "--text-small", "--text-body", "--text-title", "--space-1", "--space-5",
+      "--control-height", "--row-height"]) {
+      assert.match(tokens, new RegExp(`${name}:\\s*[^;]+;`), name);
+    }
+  });
+
+  // One height for every text box and drop-down (26 px), as VS Code's Settings editor draws them.
+  it("text boxes and drop-downs share one shared rule at the control height", () => {
+    const shared = rules().find((r) => r.selectors.includes("select") && r.selectors.some((x) => x.startsWith("input:is(")));
+    assert.ok(shared, "the shared control rule exists");
+    assert.match(shared!.body, /min-height\s*:\s*var\(--control-height\)/);
+  });
   it("the kit's approval line never draws Disallow Changes", () => {
     const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
     assert.ok(!/"kit\.approval\.disallow"/.test(kit));

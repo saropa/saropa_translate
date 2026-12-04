@@ -9,19 +9,17 @@
 .is-slot:empty, .is-slot[hidden] { display: none; }
 .is-stale[hidden] { display: none; }
 
-/* One box per card: the parts inside are plain (no nested borders), the card alone carries a status. */
+/* One flat section per card: the parts inside are plain, the card's status icon carries its level. */
 .is-card {
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  background: var(--screen-card);
 }
+/* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
+.is-card + .is-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
 .is-card[hidden] { display: none; }
-.is-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
-.is-subtitle { margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
+.is-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--text-body); font-weight: 600; }
+.is-subtitle { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .is-part { display: grid; gap: 4px; min-width: 0; }
 
 /* The filter row: language, kind, search and Clear Filters; one column at narrow widths. */
@@ -83,11 +81,10 @@
 .is-num { flex: 0 0 auto; }
 .is-row-title { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .is-row-meta { flex: 0 0 auto; }
+/* A state word beside an issue (Back, Ignored): muted small text, not an outlined pill. */
 .is-tag {
-  padding: 0 6px;
-  border: 1px solid var(--screen-border);
-  border-radius: 2px;
-  font-size: 12px;
+  color: var(--screen-muted);
+  font-size: var(--text-small);
 }
 
 /* The parts of an open issue. */
@@ -96,7 +93,7 @@
 .is-path, .is-id, .is-line { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
 /* The project file's own line, under its place. */
 .is-line { flex: 1 0 100%; min-width: 0; white-space: pre-wrap; }
-.is-id { font-size: 12px; }
+.is-id { font-size: var(--text-small); }
 .is-event-what { font-weight: 600; }
 
 /* Result lines and the summary's fix. */

@@ -1770,10 +1770,12 @@
   function headline(spec) {
     const s = spec || {};
     const tone = s.tone || "info";
-    // "info" is a plain result (the last good one): no status of its own.
+    // "info" is a plain result (the last good one): no status of its own, so its plain icon leads.
+    // A level leads with its status (one colored icon, the word read out): the old large icon in front plus an
+    // icon-and-word badge behind the title were two marks of one fact (style guide 5.4).
+    const mark = level(tone) ? status({ level: tone }).node : icon(toneIcon(tone), { tone: tone });
     return statusFrame(el("div", { class: names("kit-headline", "tone-" + tone) }, [
-      el("h2", { class: "kit-headline-title" }, [icon(toneIcon(tone), { tone: tone }), el("span", { text: s.title }),
-        level(tone) ? status({ level: tone }).node : null]),
+      el("h2", { class: "kit-headline-title" }, [mark, el("span", { text: s.title })]),
       s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null,
       s.checkedAt ? el("p", { class: "kit-headline-time" }, relTime(s.checkedAt, "kit.header.checked")) : null
     ]), tone);
@@ -1945,8 +1947,8 @@
   function failure(spec) {
     const s = spec || {};
     const card = el("div", { class: "kit-card kit-failure tone-bad", role: "alert" }, [
-      el("h2", { class: "kit-headline-title" }, [icon("error", { tone: "bad" }), el("span", { text: s.line }),
-        status({ level: "problem" }).node]),
+      // One mark, leading the line (style guide 5.4): the status icon; the separate error icon was a second.
+      el("h2", { class: "kit-headline-title" }, [status({ level: "problem" }).node, el("span", { text: s.line })]),
       // The tool's own error line, when no known cause words the failure.
       s.reason ? el("p", { class: "kit-failure-reason", text: s.reason }) : null,
       s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
@@ -1974,8 +1976,8 @@
   function unavailable(spec) {
     const s = spec || {};
     return statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
-      el("h2", { class: "kit-headline-title" }, [icon("circle-slash", { tone: "missing" }), el("span", { text: s.title }),
-        status({ level: "attention" }).node]),
+      // One mark, leading the title (style guide 5.4): the status icon; the separate blocked icon was a second.
+      el("h2", { class: "kit-headline-title" }, [status({ level: "attention" }).node, el("span", { text: s.title })]),
       el("p", { text: s.why }),
       s.action ? primary(s.action.label, s.action.onClick) : null
     ]), "attention");
