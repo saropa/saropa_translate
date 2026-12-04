@@ -179,6 +179,28 @@ describe("languages controller", () => {
     assert.equal(languagesState(fakeCtx(results()).ctx).git.canSave, false);
   });
 
+  // UI plan 9.5: a project with no list of its own starts from the default languages; Keep makes them its own.
+  it("Keep runs use-default-languages only while the list comes from the defaults, and says what happened", async () => {
+    const fromDefaults = (): Partial<Record<CheckKind, CheckResult>> => {
+      const r = results();
+      const pc = r.projconf!.data as ProjectConfig;
+      return { ...r, projconf: passed("projconf", { ...pc, config: { ...pc.config, locales_from_defaults: true } }) };
+    };
+    assert.equal(languagesState(fakeCtx(results()).ctx).fromDefaults, false);
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(fromDefaults(), { memory });
+    assert.equal(languagesState(ctx).fromDefaults, true);
+    assert.equal(controller.anchor!("keepDefaults", null, ctx), "list");
+    await controller.handle("keepDefaults", null, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "use-default-languages", "--value", "keep", "--json"]);
+    assert.ok(!rec.runs[0].ownerGo);
+    assert.equal(languagesState(ctx).defaultsNote?.level, "ok");
+    // Already the project's own list: nothing runs, the list is read again.
+    const own = fakeCtx(results());
+    await controller.handle("keepDefaults", null, own.ctx);
+    assert.equal(own.rec.runs.length, 0);
+  });
+
   it("Translate {n} Texts opens Translate and starts nothing", async () => {
     const { ctx, rec } = fakeCtx(results());
     await controller.handle("openTranslate", null, ctx);
@@ -269,6 +291,14 @@ describe("languages screen", () => {
       args: { key: "pushAfterCommit", on: true } });
     const locked = screen(stateFor({ git: { commitAfterReview: true, pushAfterCommit: false, canSave: false, saveFailed: false } }));
     assert.ok(locked.root.textContent.includes("These choices cannot be saved in this window."));
+  });
+
+  it("the default languages line shows Keep, which sends keepDefaults; it is not drawn for the project's own list", () => {
+    const s = screen(stateFor({ fromDefaults: true }));
+    assert.ok(s.root.textContent.includes("From your default languages"));
+    s.buttons("Keep")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "keepDefaults", args: null });
+    assert.equal(screen(stateFor()).buttons("Keep").length, 0);
   });
 
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {

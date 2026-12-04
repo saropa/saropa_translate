@@ -116,6 +116,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Review works on the open project only; "Every project" needs "Show tool developer functions". The developer list of checked projects on Setup > Settings no longer allows or stops changes for other projects: it links to Setup > Projects, and each project does that on its own Languages page.
 - Setup > Languages has a Git card with the two switches "After review, commit the translation files" and "Push after committing" (both Off), moved from Translate > Finish, which now shows them read-only with Change in Languages; "Check Before Every Commit" moved from Check > Reports to Finish, with its preview, inline confirm, Allow Changes and Check Again.
 - Setup > Engine lists every model in the one Models section, usable ones first; the closed "Too big for this card" and "Other models" groups inside it are gone, and a model in use that is too big is plain information on its row, with the setup step saying to pick a smaller one.
+- Setup > Languages says "From your default languages" while a project has no language list of its own and starts from the default languages, with Keep to make that list the project's own (then Save to Project writes it).
 
 ### Internal
 
