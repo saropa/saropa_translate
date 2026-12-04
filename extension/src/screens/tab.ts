@@ -10,7 +10,7 @@ import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { HelperControl } from "../services/helper";
-import { RunOutcome, RunRequest } from "./runService";
+import { DistributiveOmit, RunInput, RunOutcome, RunWriting } from "./runService";
 import { SectionId, TabId } from "./protocol";
 import { StatusLevel } from "./status";
 
@@ -56,7 +56,8 @@ export type Repeat = "confirm" | "never" | ConfirmRequest;
  * A run as a controller asks for it. Any run that can carry the owner go-ahead must declare `repeat`, so a
  * new model run, or a new step of a multi-step one, does not compile until someone decides what Run Again does.
  */
-export type TabRunRequest = Omit<RunRequest, "tab" | "click" | "ownerGo">
+// Distributed over the run union (RunInput), so a writing run still has to declare its languages.
+export type TabRunRequest = DistributiveOmit<RunInput, "ownerGo">
   // keepOffer: a read-only run made while asking a blocked run again (a fresh preview). It leaves the card's
   // Run Again as it is, so cancelling the new question does not lose it.
   & { keepOffer?: boolean }
@@ -87,6 +88,22 @@ export interface TabContext {
    * A model run must also say how it is repeated (TabRunRequest.repeat).
    */
   run(request: TabRunRequest): Promise<RunOutcome>;
+  /**
+   * The languages whose translation files the live runs write now, from every screen (a resumed run and a
+   * Translate-tab run too); `all` when a run writes every language. Absent in older hosts and test contexts:
+   * the tab then knows of no run.
+   */
+  writing?(): RunWriting;
+  /**
+   * Call back once no run is under way on this tab's screen (at once when none is). A read refused because
+   * another run was going uses it to try again by itself when that run ends.
+   */
+  whenIdle?(callback: () => void): void;
+  /**
+   * Put a stopped multi-step action's summary on its stopped run's bar, in place of "Stopped." (steps.ts calls
+   * it; a tab does not). Absent in older hosts and test contexts: the bar keeps its own words.
+   */
+  stopNote?(runId: string, note: string): void;
   /**
    * Show the inline confirmation bar and return its id. The click arrives as confirm(id); Cancel
    * clears it. Only one confirmation per tab is open at a time; a new one replaces the old.

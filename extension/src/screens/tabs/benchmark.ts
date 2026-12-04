@@ -23,6 +23,7 @@ import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, D
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { TabContext, TabController } from "../tab";
+import { plan, stepped } from "../steps";
 import { SpeedPending, speedConfirm, speedHandle, speedView, speedChanged } from "./benchmarkSpeed";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
@@ -339,8 +340,11 @@ async function preview(ctx: TabContext, files: BenchFiles): Promise<number | nul
 
 /** Run one offline tool step on a results folder; true when it worked (else the reason is on screen). */
 async function step(ctx: TabContext, label: string, args: string[]): Promise<boolean> {
-  const outcome = await ctx.run({ label, script: "translate", args, log: "always" });
-  if (!outcome.ok) {
+  // The label names the step in the summary after Stop of a two-step tool (steps.ts).
+  const outcome = await ctx.run({ label, script: "translate", args, log: "always", item: { id: label, name: label } });
+  // Stopped: the run bar says so (with what was done and what not, for Send to Engines); a "step failed" note
+  // beside it repeated the fact and called the owner's own Stop a failure.
+  if (!outcome.ok && outcome.reason !== "cancel") {
     say(ctx, { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
   }
   return outcome.ok;
@@ -356,6 +360,8 @@ function reportArgs(files: BenchFiles, run: BenchRun): string[] {
 /** Run one of the four result tools, then read the results again. */
 async function tool(ctx: TabContext, files: BenchFiles, kind: "sheets" | "report" | "rescore" | "send", run: BenchRun,
                     now: () => Date): Promise<void> {
+  // "send" writes the report, then imports it: one action, so Stop on the first step ends it (steps.ts).
+  ctx = stepped(ctx);
   const t = ctx.t;
   memoryOf(ctx).note = null;
   const set = run.set ? ["--set", run.set] : [];
@@ -375,7 +381,9 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: "sheets" | "report
       done = { level: "ok", key: "benchmark.note.rescored" };
     }
   } else {
-    // The scores are written fresh first, so judging filled in since the last report is included.
+    // The scores are written fresh first, so judging filled in since the last report is included. Both steps
+    // are named first, so a Stop on the report lists the sending as not done (steps.ts).
+    plan(ctx, [t("Writing the report"), t("Sending the results to Engines")].map((label) => ({ id: label, name: label })));
     const ok = (await step(ctx, t("Writing the report"), reportArgs(files, run)))
       && (await step(ctx, t("Sending the results to Engines"), ["models", "quality-import", path.join(run.folder, "quality.v1.json")]));
     if (ok) {

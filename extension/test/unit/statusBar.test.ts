@@ -98,11 +98,11 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.ok(broken.tooltip.endsWith("Checked 2:03 PM"));
   });
 
-  // Fix: a paused run (also one loaded after an editor restart) was invisible on the bar. It now shows a
-  // pause icon in plain colors and a click opens the screen whose paused bar holds Resume; a running run
-  // still comes first, and without the tool (Resume cannot run) "tool needed" does.
+  // Fix: a paused run (also one loaded after an editor restart) was invisible on the bar. It shows a pause
+  // icon in plain colors and a click opens the screen whose paused bar holds Resume, when nothing more urgent
+  // is on; a running run still comes first, and without the tool (Resume cannot run) "tool needed" does.
   it("a paused run shows the pause icon, plain colors, and opens its own screen", () => {
-    const paused = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, broken: 3, checking: true }), t)!;
+    const paused = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, checking: true }), t)!;
     assert.equal(paused.text, "$(debug-pause)");
     assert.equal(paused.background, null);
     assert.equal(paused.click, "paused");
@@ -111,6 +111,41 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(running.click, "overview");
     const noTool = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, toolFound: false }), t)!;
     assert.equal(noTool.click, "locateTool");
+  });
+
+  // Review fix: the paused run returned before the helper's error, setup needed, a failed check and the
+  // problem counts, so a paused run hid a red state. Those now win the icon and click; the paused run is a
+  // tooltip line that names the Resume command.
+  it("a helper error, setup needed, a failed check and problem counts outrank a paused run", () => {
+    const paused = { tab: "translate", done: 40, total: 100 };
+    const error = statusModel(doc({ state: "error", last_error: "engine_down" }), null, t, REASONS);
+    const cases: [Partial<BarInput>, string][] = [
+      [{ daemon: error }, "statusMenu"], [{ blocked: "Python is not installed." }, "overview"],
+      [{ failed: true }, "overview"], [{ broken: 3 }, "overview"], [{ warnings: 2 }, "overview"],
+    ];
+    for (const [over, click] of cases) {
+      const item = barItem(quiet({ paused, ...over }), t)!;
+      const alone = barItem(quiet(over), t)!;
+      // Hardening: the urgent item keeps its own icon and colors, and the pause icon follows it, so the
+      // paused run is seen without hovering; one icon per status, never the pause icon alone.
+      assert.equal(item.text, `${alone.text} $(debug-pause)`, JSON.stringify(over));
+      assert.equal(item.color, alone.color, JSON.stringify(over));
+      assert.equal(item.background, alone.background, JSON.stringify(over));
+      assert.equal(item.click, click, JSON.stringify(over));
+      assert.match(item.tooltip, /translation paused, 40 of 100 texts done/);
+      assert.match(item.tooltip, /Resume the paused translation run/);
+    }
+    // A run under way on another screen keeps its spinner and shows the pause icon beside it too.
+    const running = barItem(quiet({ paused, run: { label: "Translating", done: 1, total: 9 } }), t)!;
+    assert.equal(running.text, "$(loading~spin) $(debug-pause)");
+    // Without the tool Resume cannot run: "tool needed" stays alone, with its own fix (Locate Tool).
+    const noTool = barItem(quiet({ paused, toolFound: false }), t)!;
+    assert.doesNotMatch(noTool.text, /debug-pause/);
+    assert.doesNotMatch(noTool.tooltip, /paused/);
+    // Nothing paused: no paused line in the tooltip, and a running check still shows over the counts.
+    assert.doesNotMatch(barItem(quiet({ broken: 3 }), t)!.tooltip, /paused/);
+    assert.doesNotMatch(barItem(quiet({ broken: 3 }), t)!.text, /debug-pause/);
+    assert.equal(barItem(quiet({ broken: 3, checking: true }), t)!.text, "$(loading~spin)");
   });
 
   it("counted warnings read as problems; warnings alone are yellow", () => {

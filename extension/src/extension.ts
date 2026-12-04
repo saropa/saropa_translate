@@ -84,6 +84,10 @@ const FLUSH_MS = 60_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
 /** Job states that never change again (daemon/status.py FINAL_STATES). */
 const FINAL = new Set(["done", "failed", "stopped"]);
+/** The context key package.json's Run menu reads to show Pause After This Language (multiLanguageContext). */
+const MULTI_LANGUAGE_RUN_CONTEXT = "saropaTranslate.multiLanguageRun";
+/** The context key the Run menu reads to show Keep Going: a run waits to pause after its language. */
+const PAUSE_AFTER_LANGUAGE_CONTEXT = "saropaTranslate.pauseAfterLanguagePending";
 
 /** Run a hub command without a shell, collecting its standard output. */
 const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, reject) => {
@@ -122,6 +126,10 @@ class Extension {
   private readonly scheduler: Scheduler;
   /** User-started runs from the screens (contract C-C). */
   private readonly runs: RunService;
+  /** The last value given to MULTI_LANGUAGE_RUN_CONTEXT, so the context is set only when it changes. */
+  private multiLanguage = false;
+  /** The last value given to PAUSE_AFTER_LANGUAGE_CONTEXT, set only when it changes. */
+  private pauseAfterLanguage = false;
   /** Starts and stops the background helper (Translate tab, daemon.serve). */
   private readonly helperService: HelperService;
   /** The three screens (Setup, Audit, Run). */
@@ -607,9 +615,34 @@ class Extension {
     ] });
   }
 
+  /**
+   * The Run menu shows Pause After This Language only while a translation run with another language to go
+   * is running (hidden for single-language runs, as on the run bar). Set only when the answer changes.
+   */
+  private multiLanguageContext(): void {
+    const on = (["setup", "audit", "run"] as SectionId[]).some((s) => {
+      const run = this.runs.state(s);
+      return run?.phase === "running" && !!run.pausable && (run.languages ?? 0) > 1;
+    });
+    if (on !== this.multiLanguage) {
+      this.multiLanguage = on;
+      void vscode.commands.executeCommand("setContext", MULTI_LANGUAGE_RUN_CONTEXT, on);
+    }
+    // Keep Going in the Run menu only while a run waits to pause after its language (as on the run bar).
+    const pending = (["setup", "audit", "run"] as SectionId[]).some((s) => {
+      const run = this.runs.state(s);
+      return run?.phase === "running" && !!run.pauseAfterLanguage;
+    });
+    if (pending !== this.pauseAfterLanguage) {
+      this.pauseAfterLanguage = pending;
+      void vscode.commands.executeCommand("setContext", PAUSE_AFTER_LANGUAGE_CONTEXT, pending);
+    }
+  }
+
   /** A run changed: the screen's run bar, the sidebar, and a notification when it ends unseen (C11). */
   private runChanged(section: SectionId, run: RunState): void {
     this.screens.runChanged(section);
+    this.multiLanguageContext();
     this.suite.runChanged(run);
     this.queueView();
     // Before the return below: a successful run counts whether or not its screen is visible. Not
@@ -671,16 +704,67 @@ class Extension {
     }
   }
 
-  /** Pause the running translation run (the command); says so when none can pause (every click has an outcome). */
+  /**
+   * Pause the running translation run (the command). Every answer has its own line (every click has an
+   * outcome). Fix (review): "already pausing" and "the pause request could not be written" both read
+   * "Nothing to pause", which was wrong for both.
+   */
   private pauseRuns(section: unknown): void {
-    if (!this.screens.pauseRun(isSectionId(section) ? section : undefined)) {
-      vscode.window.setStatusBarMessage(t("Nothing to pause. Only a translation run can pause."), 4000);
-    }
+    const answer = this.screens.pauseRun(isSectionId(section) ? section : undefined);
+    const line = answer === "asked" ? t("Pausing: the run stops once the texts already sent are written.")
+      : answer === "already" ? t("The run is already pausing. It stops once the texts already sent are written.")
+        // The run goes on; Stop is the way left to end it now (7.11: the line names its fix).
+        : answer === "failed" ? t("The pause request could not be written, so the run goes on. Use Stop to end it now.")
+          : t("Nothing to pause. Only a translation run can pause.");
+    vscode.window.setStatusBarMessage(line, 4000);
   }
 
-  /** Resume a paused translation run (the command); says so when nothing is paused. */
-  private resumeRuns(section: unknown): void {
-    if (!this.screens.resumeRun(isSectionId(section) ? section : undefined)) {
+  /**
+   * Pause After This Language (the command): the running translation run finishes the language under way,
+   * then pauses before the next one; Resume goes on with the languages left. Every answer has its own line.
+   */
+  private pauseRunsAfterLanguage(section: unknown): void {
+    const answer = this.screens.pauseRun(isSectionId(section) ? section : undefined, "language");
+    const line = answer === "asked" ? t("Pausing after this language: the run finishes it, then pauses.")
+      : answer === "already" ? t("The run is already pausing.")
+        // The last language has no next one to stop before; Pause stops it now (7.11: the line names the fix).
+        : answer === "last" ? t("The run is on its last language. Use Pause to stop it now.")
+          : answer === "failed" ? t("The pause request could not be written, so the run goes on. Use Stop to end it now.")
+            : t("Nothing to pause. Only a translation run can pause.");
+    vscode.window.setStatusBarMessage(line, 4000);
+  }
+
+  /**
+   * Keep Going (the command): take back Pause After This Language, so the run goes on past the language under
+   * way. Every answer has its own line; a run that already paused shows Resume on its paused bar.
+   */
+  private keepRunsGoing(section: unknown): void {
+    const answer = this.screens.keepGoingRun(isSectionId(section) ? section : undefined);
+    const line = answer === "kept" ? t("The run keeps going past this language.")
+      // The pause request stays, so the run pauses after the language as asked; Stop ends it now (7.11).
+      : answer === "failed" ? t("The pause request could not be taken back, so the run pauses after this language. Use Stop to end it now.")
+        // A plain Pause stops after the texts already sent; it cannot be taken back, and Resume follows it.
+        : answer === "pausing" ? t("The run is pausing now and cannot keep going. Use Resume once it has paused.")
+          : t("No run is waiting to pause after its language.");
+    vscode.window.setStatusBarMessage(line, 4000);
+  }
+
+  /**
+   * Resume one paused translation run (the command). Several waiting: a quick pick (not a modal) lists them,
+   * so the owner resumes the one meant; the run's screen opens, where its run bar or refusal shows.
+   */
+  private async resumeRuns(section: unknown): Promise<void> {
+    const answer = await this.screens.resumeRun(isSectionId(section) ? section : undefined, async (runs) => {
+      const pick = await vscode.window.showQuickPick(runs.map((run) => ({
+        label: run.label,
+        description: t("{done} of {total} texts done", { done: (run.done ?? 0).toLocaleString(vscode.env.language),
+          total: (run.total ?? 0).toLocaleString(vscode.env.language) }),
+        run,
+      })), { placeHolder: t("Choose the paused run to resume") });
+      return pick?.run;
+    });
+    // Only "none" needs words: a resumed run shows on its opened screen, and a dismissed pick is its own outcome.
+    if (answer === "none") {
       vscode.window.setStatusBarMessage(t("Nothing is paused."), 4000);
     }
   }
@@ -1081,6 +1165,9 @@ class Extension {
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));
     // Pause and Resume reach the same run as Stop: the command palette and the Run menu, not only the run bar.
     register("saropaTranslate.pauseRun", (section?: unknown) => this.pauseRuns(section));
+    // The same pause file, asking the run to finish the language under way first (runs over several languages).
+    register("saropaTranslate.pauseRunAfterLanguage", (section?: unknown) => this.pauseRunsAfterLanguage(section));
+    register("saropaTranslate.keepRunGoing", (section?: unknown) => this.keepRunsGoing(section));
     register("saropaTranslate.resumeRun", (section?: unknown) => this.resumeRuns(section));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     // A tool inside the extension is never "located" by hand, so its menu entries hide.

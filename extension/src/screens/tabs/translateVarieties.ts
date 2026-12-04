@@ -20,6 +20,7 @@
 import { FIX_LIST_MAX, TranslateFacts, VarietyPreviewFacts, VarietyRow, VarietyTagFacts, varietyPreviewFacts } from "../../checks/kinds/flutter";
 import { CheckResult, ProjectCheck, ProjectConfig, VarietySettings } from "../../checks/types";
 import { approvalState } from "../approval";
+import { localesOf } from "../runService";
 import { TabContext } from "../tab";
 import { reviewHooks } from "./review";
 import { redoRunArgs, selectionJson } from "./reviewModel";
@@ -517,6 +518,12 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   }
   const t = ctx.t;
   let temp: string | null = null;
+  // The regional versions of some languages, as the card lists them.
+  const tagsOf = (codes: readonly string[]) => (varietiesView(ctx)?.languages || []).filter((l) => codes.includes(l.locale))
+    .flatMap((l) => l.tags.map((x) => x.tag));
+  // The languages whose files this run writes, so their Overview rows say a run is on: remake and replace
+  // name the versions themselves; adapt writes the versions of the named languages.
+  let written: string[] = data.what === "adapt" ? tagsOf(data.scope) : data.scope;
   if (data.what === "translateAgain") {
     const code = data.scope[0] || "";
     const lang = varietiesView(ctx)?.languages.find((l) => l.locale === code);
@@ -528,18 +535,22 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
       return;
     }
     temp = reviewHooks.writeTemp("select.json", selectionJson(items));
+    // Redone base texts also remake the language's regional versions.
+    written = [...new Set([code, ...tagsOf([code]), ...localesOf(items)])];
   }
   const labels: Record<VarietyRunData["what"], string> = { adapt: t("Adapting regional texts with the model"),
     remake: t("Making outdated texts again by rules"), replaceRules: t("Replacing texts with rule-made texts"),
     translateAgain: t("Translating texts again") };
   const model = data.what === "adapt" || data.what === "translateAgain";
+  // No version listed for the languages: every language is marked rather than none.
+  const writesLocales = written.length ? written : "all" as const;
   try {
     // A model run carries the go-ahead of this click only. Translate Again reads a temporary list, so Run
     // Again (which would read a removed file) is not offered for it.
     await ctx.run(model
       ? { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data, temp || undefined), ownerGo: true,
-        repeat: data.what === "adapt" ? "confirm" : "never", writesProject: true, log: "always", anchor: VARIETY_ANCHOR }
-      : { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data), writesProject: true, log: "always",
+        repeat: data.what === "adapt" ? "confirm" : "never", writesProject: true, writesLocales, log: "always", anchor: VARIETY_ANCHOR }
+      : { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data), writesProject: true, writesLocales, log: "always",
         anchor: VARIETY_ANCHOR });
   } finally {
     if (temp) {

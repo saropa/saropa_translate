@@ -32,6 +32,7 @@ import { SIGNIN_ANCHOR, SigninPending, SigninView, runSignin, signinConfirm, sig
 import { StartOllamaData, canStartOllama, startOllama, startOllamaKey } from "../ollamaStart";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
+import { stepped } from "../steps";
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
@@ -950,6 +951,9 @@ async function recheck(ctx: TabContext): Promise<void> {
 
 /** Run the clicked action; afterwards the engine check runs again so every row shows the new state. */
 async function runPending(p: Pending, ctx: TabContext): Promise<void> {
+  // An install, update or download is followed by the online re-check: one action, so Stop on the first run
+  // also keeps the re-check from starting (steps.ts).
+  ctx = stepped(ctx);
   const t = ctx.t;
   // The next change retires the Make Default notice: its Undo would switch back over newer work.
   delete ctx.memory[DEFAULT_CHANGE];
@@ -1415,6 +1419,10 @@ export const controller: TabController = {
   },
 
   async handle(op, args, ctx) {
+    // The part handlers below (unused files, program folder, settings) are tried in turn, and a part that did
+    // not take the op cannot be told from one that ran, so one stepped context covers the whole click: a Stop
+    // in one part's run starts nothing in a later part (steps.ts). No handler keeps ctx past the click.
+    ctx = stepped(ctx);
     // Not Now: the card goes away for this suggestion; its row offers it again (plan 8).
     if (op === "notNow") {
       const tag = str(args, "tag");

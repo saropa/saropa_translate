@@ -100,6 +100,8 @@ def configure(parser) -> None:
     r.add_argument("keys", nargs="+", help=_help("keyscan.opt.keys"))
     r.add_argument("--resource", required=True, help=_help("keyscan.opt.resource"))
     r.add_argument("--preview", action="store_true", help=_help("keyscan.opt.preview"))
+    # The screens read the preview as data (which language files a removal writes), not as a diff.
+    r.add_argument("--json", action="store_true", help=_help("keyscan.opt.json"))
     r.add_argument("--reason", default=None, help=_help("keyscan.opt.reason"))
     r.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                    help=_help("keyscan.opt.backup_root"))
@@ -198,6 +200,10 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     result = scan_config(target.root, config)
     cfg = _resource(resource_cfgs(config), args.resource)
     preview = preview_removal(target.root, cfg, args.keys, result)
+    # --preview --json: the change set as data for a screen (each file with its language); only reads.
+    if args.preview and getattr(args, "json", False):
+        _common.print_json(preview.as_dict())
+        return _common.OK
     print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource))
     # Nothing to change still prints a line, so the run has a visible outcome.
     if not preview.changes:

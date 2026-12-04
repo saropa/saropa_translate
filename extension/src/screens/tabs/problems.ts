@@ -56,14 +56,15 @@ import { IssuesDoc } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
-import { RunOutcome } from "../runService";
+import { RunOutcome, StepItem, localesOf } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { fileItems, nextStep, plan, stepped, stoppedIn } from "../steps";
 import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
-  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, projconfArgs, removeArgs, removeUnusedArgs, repairApplyArgs,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
 import { issueOfRow } from "./issuesModel";
@@ -143,9 +144,10 @@ interface Memory {
   /**
    * One language's own problem list, read when the shared list was cut short. `at` is the project
    * check it belongs to (a newer check makes it old); `data` is null while it is being read or when
-   * the read failed, which also keeps a failed read from starting again by itself.
+   * the read failed, which also keeps a failed read from starting again by itself. `failed` is set once
+   * the read failed (with its log, when one was written), so the screen shows the error and Try Again.
    */
-  language: { locale: string; at: string; data: ProjectCheck | null } | null;
+  language: { locale: string; at: string; data: ProjectCheck | null; failed?: { log: string | null; reason?: string } } | null;
   /** The check time of the preview a successful plural fix came from: its count is out of date until a newer one. */
   pluralsDoneAt: string | null;
 }
@@ -315,9 +317,34 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
 
 /** Remove the doubled plural forms (the tool reads the files again), then say what changed in the card. */
 async function doPlurals(ctx: TabContext): Promise<void> {
+  // Preview, write, then the known-problems tidy: one action, so Stop on any step starts no later one (steps.ts).
+  ctx = stepped(ctx);
   const at = ctx.check<RepairsData>("repairs")?.at || null;
+  // Hardening: every language was marked as written, then (round 3) the languages of the card's preview,
+  // which can be older than the files. A fresh read-only preview names the files the fix changes now, each
+  // with its language; only those are marked. An unreadable preview marks every language, never none.
+  const preview = await ctx.run({ label: ctx.t("Checking which files change"), script: "translate",
+    args: pluralPreviewArgs(projectArg(ctx)), log: "onFailure" });
+  // Stop during the preview: the write cannot start any more (stepped); returning here also keeps the card as
+  // it was instead of reading the skipped write as refused.
+  if (stoppedIn(ctx)) {
+    return;
+  }
+  const files = preview.ok ? pluralPreviewFiles(preview.json) : null;
+  const writesLocales = files === null ? "all" : localesOf(files);
+  // The files changed since the card was drawn and nothing is left to fix: said, and no write runs.
+  if (files !== null && !files.length) {
+    setNotice(ctx, "neutral", ctx.t("No plural text needed a change."));
+    ctx.requestCheck("repairs", "plural forms fixed");
+    return;
+  }
   const outcome = await ctx.run({ label: ctx.t("Fixing plural texts"), script: "translate", args: pluralApplyArgs(projectArg(ctx)),
-    writesProject: true, log: "always" });
+    writesProject: true, writesLocales, log: "always" });
+  // Stopped during the write: the run bar says so; a "bad" notice with "Stopped." would repeat it.
+  if (stoppedIn(ctx)) {
+    ctx.requestCheck("repairs", "plural fix stopped");
+    return;
+  }
   const result = pluralApplyResult(outcome.json);
   // No document, or the project may not be written: the tool's own reason is the line.
   if (!result || result.refused) {
@@ -432,6 +459,11 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
       languages: data.totals.languages },
     unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated, rowsLocale: own?.locale || "",
     rowsCut: own?.data ? !!own.data.problems_truncated : null,
+    // Fix (review): a failed read of one language's list only said so in a notice, and the screen kept
+    // waiting for rows that never came (a cause clicked on Overview stayed pending). The failure is now part
+    // of the state: the screen stops waiting and shows the error inline with Try Again (and the log).
+    rowsFailed: own?.failed ? { locale: own.locale, name: data.languages.find((l) => l.locale === own.locale)?.name || own.locale,
+      logRef: own.failed.log ? refFor(ctx, mem, own.failed.log) : null, reason: own.failed.reason ?? null } : null,
     // Each language carries its exact missing count from the check (never cut short like the rows), less
     // the missing rows already written, so the Missing view can say "French: 4,660 not translated" even
     // when only the first 500 rows were listed.
@@ -517,11 +549,27 @@ function refusal(ctx: TabContext, outcome: RunOutcome): string {
   return outcome.summary || ctx.t("The write was refused.");
 }
 
+/**
+ * Each row's name in the summary after Stop: its text id and language ("home_title in German"), by row id. Built
+ * once per action: the language names come from the tab's state, which is too dear to build per row.
+ */
+function rowItems(ctx: TabContext, rows: readonly RowView[]): Map<string, StepItem> {
+  const languages = new Map(problemsState(ctx).languages.map((l) => [l.locale, l.name]));
+  // Keyed by the row id: two rows with the same text id and language name (two files) stay two items.
+  return new Map(rows.map((r) => [r.id, { id: r.id, name: ctx.t("{key} in {language}", { key: r.key, language: languages.get(r.locale) || r.locale }) }]));
+}
+
+/** The short-label warnings' name in the summary after Stop (one run dismisses them all). */
+function labelsItem(ctx: TabContext): StepItem {
+  return { id: "short-labels", name: ctx.t("Short label warnings") };
+}
+
 /** After writes: drop fixed problems from the known list too, when the project keeps one. */
 async function shrinkKnown(ctx: TabContext): Promise<void> {
   if (problemsState(ctx).known > 0) {
     await ctx.run({ label: ctx.t("Updating the known problems"), script: "translate", args: shrinkKnownArgs(projectArg(ctx)),
-      writesProject: true, log: "onFailure" });
+      // Only the known-problems list changes, never a translation file.
+      writesProject: true, writesLocales: [], log: "onFailure" });
   }
 }
 
@@ -530,19 +578,29 @@ function ask(ctx: TabContext, text: string, action: string, data: Pending): void
   ctx.askConfirm({ text, action, data });
 }
 
+/** Reads of one language's list tried by itself after busy refusals, before only Try Again is left. */
+const AUTO_READS = 3;
+
 /**
  * Read one language's own problem list: the shared list holds at most 500 texts per severity across
  * all languages, so a language could show a count with none of its texts. Read only, run by the screen
  * as soon as that language is shown; once per check and language, so a failure does not repeat itself.
+ * `retry` is the Try Again click on a failed read: it reads the same language again for the same check.
+ * `auto` counts the reads tried by itself after busy refusals, each once the blocking run ended.
  */
-async function loadLanguage(ctx: TabContext, locale: unknown): Promise<void> {
+async function loadLanguage(ctx: TabContext, locale: unknown, retry = false, auto = 0): Promise<void> {
   const mem = memoryOf(ctx);
   const result = ctx.check<ProjectCheck>("project");
   const data = projectData(result);
   // Only a language of the check can be asked for, so the screen cannot pass an arbitrary argument on.
   const known = data?.languages.find((l) => l.locale === locale);
-  if (!ctx.project || !result?.ok || !data?.problems_truncated || !known
-    || (mem.language?.locale === known.locale && mem.language.at === result.at)) {
+  const same = !!known && mem.language?.locale === known.locale && mem.language.at === result?.at;
+  // A read already made (or under way) for this check is not repeated, except Try Again after a failure.
+  if (!ctx.project || !result?.ok || !data?.problems_truncated || !known || (same && !(retry && mem.language?.failed))) {
+    // A stale Try Again (a newer check, another language) still gets a visible outcome: a redraw.
+    if (retry) {
+      ctx.refresh();
+    }
     return;
   }
   const asked: NonNullable<Memory["language"]> = { locale: known.locale, at: result.at, data: null };
@@ -558,8 +616,24 @@ async function loadLanguage(ctx: TabContext, locale: unknown): Promise<void> {
   if (doc?.schema === "project-check.v1" && doc.state === "ok") {
     asked.data = doc;
   } else {
-    // The line names the fix: a new check lets the read run again.
-    setNotice(ctx, "warn", ctx.t("The {language} texts could not be listed. Use Refresh to try again.", { language: known.name }));
+    // Shown inline where the rows would be, with Try Again beside it (state.rowsFailed), not as a notice.
+    // Hardening: a read refused before it started (another run on this screen, runs off, no tool) read as
+    // a plain failure with no log and no word on what to do. The refusal's own sentence says what to do,
+    // so it goes in the same line; Try Again then works once the cause is gone.
+    const refused = ["busy", "disabled", "no_tool"].includes(outcome.reason);
+    asked.failed = { log: outcome.log, ...(refused && outcome.summary ? { reason: outcome.summary } : {}) };
+    // Fix (review): the "another run is going" line stayed after that run ended. The read now tries again by
+    // itself once nothing that refuses it runs (whenIdle: this screen idle, no approval change anywhere),
+    // unless another language or a newer check was asked for meanwhile. A wait is answered only when idle,
+    // so a new refusal means a new run started meanwhile; the cap keeps even that from repeating for ever,
+    // and the line keeps Try Again.
+    if (outcome.reason === "busy" && auto < AUTO_READS) {
+      ctx.whenIdle?.(() => {
+        if (mem.language === asked && asked.failed) {
+          void loadLanguage(ctx, locale, true, auto + 1);
+        }
+      });
+    }
   }
   ctx.refresh();
 }
@@ -611,6 +685,8 @@ function writeBlocked(ctx: TabContext): boolean {
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
 async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
+  // The fixes, then the known-problems tidy: Stop on the fixes keeps the tidy from starting (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const ids = rows.map((r) => r.id);
   startRows(ctx, mem, ids);
@@ -618,7 +694,9 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Writing 1 fix") : ctx.t("Writing {count} fixes", { count: rows.length }),
-      script: "translate", args: repairApplyArgs(projectArg(ctx), file), writesProject: true, log: "always" });
+      script: "translate", args: repairApplyArgs(projectArg(ctx), file), log: "always",
+      // The fixes go into the chosen rows' languages.
+      writesProject: true, writesLocales: localesOf(rows) });
   } finally {
     problemsFiles.removeTemp(file);
   }
@@ -631,11 +709,13 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
     // A refusal with no reason from the tool still names the way out (the row's Edit and It's Fine buttons).
     refused[row] = r.reason || ctx.t("The write was refused. Edit the text or mark it as fine instead.");
   }
-  // No document at all (the run failed before writing): every row says why, none is lost silently.
-  if (!result) {
+  // No document at all (the run failed before writing): every row says why, none is lost silently. Stopped:
+  // the run bar says so, and a red "Stopped." on every row would repeat it.
+  if (!result && outcome.reason !== "cancel") {
     ids.forEach((id) => { refused[id] = refusal(ctx, outcome); });
   }
   endRows(ctx, mem, written, refused, ids);
+  // After Stop the tidy's run is skipped by the stepped context, so no separate check is needed here.
   if (written.length) {
     await shrinkKnown(ctx);
   }
@@ -667,17 +747,34 @@ function reportFix(ctx: TabContext, written: number, refused: number, json: unkn
 /** One `set`-style write per row, in turn; each row leaves or turns red on its own. */
 async function eachRow(ctx: TabContext, rows: RowView[], label: (i: number) => string,
   args: (row: RowView) => string[], log: "always" | "onFailure"): Promise<string[]> {
+  // One run per row: Stop on one row's run starts no further row's (steps.ts). Handed the caller's stepped
+  // context, a Stop here also ends the caller's later steps (the known-problems tidy).
+  ctx = stepped(ctx);
+  // Every row is named first, so the summary after Stop lists the rows never reached too (steps.ts).
+  const names = rowItems(ctx, rows);
+  plan(ctx, [...names.values()]);
+  // An earlier step of the action was stopped: no row is started, so none flashes busy.
+  if (stoppedIn(ctx)) {
+    return [];
+  }
   const mem = memoryOf(ctx);
   const ids = rows.map((r) => r.id);
   startRows(ctx, mem, ids);
   const written: string[] = [];
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i];
-    const outcome = await ctx.run({ label: label(i), script: "translate", args: args(row), writesProject: true, log });
+    // Each write touches this row's language only (a value, a removal or a mark kept beside it).
+    const outcome = await ctx.run({ label: label(i), script: "translate", args: args(row), writesProject: true, writesLocales: [row.locale], log,
+      item: names.get(row.id) });
     // The rest carry on after a refusal (plan 7.5: "the row turns red with the reason, the rest continue").
     if (outcome.ok) {
       written.push(row.id);
       endRows(ctx, mem, [row.id], {}, [row.id]);
+    } else if (outcome.reason === "cancel") {
+      // The stopped row and the rows after it (never started) leave the busy state without an error: the run
+      // bar says Stop and, past one row, which rows were done and which not. A red "Stopped." on the row
+      // repeated it.
+      endRows(ctx, mem, [], {}, [row.id]);
     } else {
       endRows(ctx, mem, [], { [row.id]: refusal(ctx, outcome) }, [row.id]);
     }
@@ -693,6 +790,8 @@ async function eachRow(ctx: TabContext, rows: RowView[], label: (i: number) => s
 
 /** It's Fine: accept each row's one check with the chosen reason; Undo is offered afterwards. */
 async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promise<void> {
+  // Short labels, then the other rows one by one: Stop on the labels' run marks no other row (steps.ts).
+  ctx = stepped(ctx);
   const reason = FINE_REASONS[reasonId] || FINE_REASONS.correct;
   const fine = rows.filter((r) => r.actions.includes("fine"));
   if (!fine.length) {
@@ -702,8 +801,11 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
   // Short labels go to their own command in one run; every other check is accepted row by row.
   const labelRows = fine.filter((r) => r.kind === LABEL_KIND);
   const others = fine.filter((r) => r.kind !== LABEL_KIND);
+  // Named before the first run, so a Stop on the labels still lists the other rows as not done (steps.ts).
+  plan(ctx, [...(labelRows.length ? [labelsItem(ctx)] : []), ...rowItems(ctx, others).values()]);
   const labels = labelRows.length ? await dismissLabels(ctx, labelRows, reason) : [];
   const checks = new Map(others.map((r) => [r.id, firstCheck(ctx, r)]));
+  // After a Stop during the short labels' run, eachRow starts none of the other rows.
   const written = others.length ? await eachRow(ctx, others,
     (i) => ctx.t("Marking {done} of {total} as fine", { done: i + 1, total: others.length }),
     (row) => acceptArgs(projectArg(ctx), row, row.value ?? "", checks.get(row.id)!, reason), "onFailure") : [];
@@ -730,13 +832,22 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: ctx.t("Dismissing short label warnings"), script: "translate",
-      args: dismissLabelArgs(projectArg(ctx), file, reason), writesProject: true, log: "onFailure" });
+      args: dismissLabelArgs(projectArg(ctx), file, reason), log: "onFailure", item: labelsItem(ctx),
+      // Review fix: this declared the leaving rows' languages, so those rows read as being written. findings
+      // accept only records the dismissal (protected.jsonl, or the tool's store); no translation file changes.
+      writesProject: true, writesLocales: [] });
   } finally {
     if (file) {
       problemsFiles.removeTemp(file);
     }
   }
-  endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+  // Stopped: no row error and no notice, the run bar says it (with the summary of the action, steps.ts).
+  const stopped = outcome.reason === "cancel";
+  endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok || stopped ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+  if (stopped) {
+    ctx.refresh();
+    return [];
+  }
   if (!outcome.ok) {
     setNotice(ctx, "bad", refusal(ctx, outcome));
     return [];
@@ -874,8 +985,10 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
     return;
   }
   // repeat "confirm": if Ollama is not running, Run Again starts exactly the run this click confirmed.
+  // writesLocales "args": the run names its one language (--locale), so only that language's row shows it running.
   const outcome = await ctx.run({ label: ctx.t("Translating {id} again", { id: row.key }), script: "translate",
-    args: retryArgs(projectArg(ctx), row), ownerGo: true, repeat: "confirm", writesProject: true, log: "always" });
+    args: retryArgs(projectArg(ctx), row), ownerGo: true, repeat: "confirm", writesProject: true, writesLocales: "args",
+    log: "always" });
   // The owner's own pause is shown by the paused run bar with Resume; no line here calls it a failure.
   if (outcome.reason === "paused") {
     ctx.refresh();
@@ -903,6 +1016,9 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
 
 /** Undo the last It's Fine or Keep in English. */
 async function doUndo(ctx: TabContext): Promise<void> {
+  // The labels' run, then one run per row: Stop on any of them starts no further undo (steps.ts). A row
+  // skipped that way is not undone and counts as such, like a refused one.
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const undo = mem.undo;
   if (!undo) {
@@ -912,6 +1028,11 @@ async function doUndo(ctx: TabContext): Promise<void> {
   }
   mem.undo = null;
   mem.notice = null;
+  // Every part is named first, so the summary after Stop lists the parts never reached (steps.ts).
+  const names = undo.kind === "fine" ? rowItems(ctx, undo.rows.map(({ row }) => row)) : new Map<string, StepItem>();
+  if (undo.kind === "fine") {
+    plan(ctx, [...(undo.labels?.length ? [labelsItem(ctx)] : []), ...names.values()]);
+  }
   if (undo.kind === "keep") {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
       args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
@@ -921,21 +1042,41 @@ async function doUndo(ctx: TabContext): Promise<void> {
     return;
   }
   let failed = 0;
+  // What is still not undone, kept for the next Undo after a Stop (the labels as one part, then each row).
+  let labelsLeft: LabelItem[] = [];
+  const rowsLeft: typeof undo.rows = [];
   // Dismissed short labels come back with one run.
   if (undo.labels?.length) {
     const file = problemsFiles.writeTemp(JSON.stringify(undo.labels));
     try {
       const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-        args: restoreLabelArgs(projectArg(ctx), file), writesProject: true, log: "onFailure" });
+        args: restoreLabelArgs(projectArg(ctx), file), log: "onFailure", item: labelsItem(ctx),
+        // findings unaccept only removes the dismissal records: no translation file changes (review fix).
+        writesProject: true, writesLocales: [] });
       failed += outcome.ok ? 0 : undo.labels.length;
+      labelsLeft = outcome.ok ? [] : undo.labels;
     } finally {
       problemsFiles.removeTemp(file);
     }
   }
   for (const { row, check } of undo.rows) {
+    // set --unaccept-finding removes the "It's fine" record only (hub/cli/set.py _unaccept): no translation
+    // file changes, so no language row reads as being written (review fix).
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: unacceptArgs(projectArg(ctx), row, check),
-      writesProject: true, log: "onFailure" });
+      writesProject: true, writesLocales: [], log: "onFailure", item: names.get(row.id) });
     failed += outcome.ok ? 0 : 1;
+    if (!outcome.ok) {
+      rowsLeft.push({ row, check });
+    }
+  }
+  // Fix (review): after a Stop the summary said to press the same button again, but Undo had forgotten what it
+  // was undoing, so the rest could not be undone. The parts not undone stay the Undo, and the card's line
+  // offers it; the run bar gives the counts only (one instruction, beside its button). "Not undone: N. The log
+  // says why." would repeat the Stop and point at a log that has no reason in it.
+  if (stoppedIn(ctx)) {
+    nextStep(ctx, "");
+    setNotice(ctx, "neutral", ctx.t("The rest can still be undone."), { kind: "fine", rows: rowsLeft, labels: labelsLeft });
+    return;
   }
   // The undone rows come back with the project check the run service starts after each write.
   setNotice(ctx, failed ? "bad" : "ok", failed ? ctx.t("Not undone: {count}. The log says why.", { count: failed }) : ctx.t("Undone."));
@@ -943,6 +1084,8 @@ async function doUndo(ctx: TabContext): Promise<void> {
 
 /** The confirmed actions. */
 async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
+  // Each confirmed action is one action: its writes and the known-problems tidy after them share one Stop (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   switch (data.kind) {
     case "fix":
@@ -951,6 +1094,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "edit": {
       const written = await eachRow(ctx, [data.row], () => ctx.t("Writing the new text"),
         (row) => setValueArgs(projectArg(ctx), row, data.value), "always");
+      // After Stop the tidy's run is skipped by the stepped context.
       if (written.length) {
         await shrinkKnown(ctx);
       }
@@ -960,6 +1104,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       const written = await eachRow(ctx, data.rows,
         (i) => ctx.t("Removing {done} of {total}", { done: i + 1, total: data.rows.length }),
         (row) => removeArgs(projectArg(ctx), row, REMOVE_REASON), "always");
+      // After Stop the tidy's run is skipped by the stepped context.
       if (written.length) {
         await shrinkKnown(ctx);
       }
@@ -970,11 +1115,25 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       const byFile = new Map<string, RowView[]>();
       data.rows.forEach((r) => byFile.set(r.resource, [...(byFile.get(r.resource) || []), r]));
       startRows(ctx, mem, data.rows.map((r) => r.id));
+      // Each English file is one item of the summary after Stop, named before the first run (steps.ts).
+      const files = fileItems([...byFile.keys()]);
+      plan(ctx, [...files.values()]);
+      // After Stop on any preview or removal, the later files' runs are skipped (stepped): their rows end below
+      // without an error, as rows never reached.
       for (const [resource, rows] of byFile) {
-        const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
-          args: removeUnusedArgs(projectArg(ctx), resource, rows.map((r) => r.key)), writesProject: true, log: "always" });
+        const keys = rows.map((r) => r.key);
         const ids = rows.map((r) => r.id);
-        endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+        // Hardening: every language was marked as written. The tool's preview (read only) names each file the
+        // removal changes with its language, so only those are marked; an unreadable preview marks every one.
+        const preview = await ctx.run({ label: ctx.t("Checking which files change: {count}", { count: rows.length }), script: "translate",
+          args: removeUnusedPreviewArgs(projectArg(ctx), resource, keys), log: "onFailure", item: files.get(resource) });
+        const writesLocales = (preview.ok ? removalLocales(preview.json) : null) ?? "all";
+        const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
+          args: removeUnusedArgs(projectArg(ctx), resource, keys), log: "always", item: files.get(resource),
+          writesProject: true, writesLocales });
+        // A stopped or skipped removal is not a refusal: its rows end without an error (the run bar says Stop).
+        const errors = outcome.ok || outcome.reason === "cancel" ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)]));
+        endRows(ctx, mem, outcome.ok ? ids : [], errors, ids);
         ctx.refresh();
       }
       return;
@@ -989,7 +1148,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     }
     case "hideKnown": {
       const outcome = await ctx.run({ label: ctx.t("Remembering the known problems"), script: "translate",
-        args: hideKnownArgs(projectArg(ctx)), writesProject: true, log: "always" });
+        args: hideKnownArgs(projectArg(ctx)), log: "always",
+        // Only the known-problems list is written.
+        writesProject: true, writesLocales: [] });
       setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok
         ? ctx.t("Today's problems are now known. Only new ones show here and in the check before each commit.")
         : outcome.summary);
@@ -1273,7 +1434,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "loadLanguage":
-      await loadLanguage(ctx, record(args).locale);
+      await loadLanguage(ctx, record(args).locale, record(args).retry === true);
       return;
     case "undo":
       await doUndo(ctx);

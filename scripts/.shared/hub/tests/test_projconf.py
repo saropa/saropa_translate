@@ -242,6 +242,29 @@ class ChangeTests(_Case):
         code, doc = self.change("add-locale", "fr")
         self.assertEqual((code, doc["view"]["config"]["locales"]), (0, ["fr"]))
 
+    def test_disk_only_language_added_without_touching_the_project(self):
+        """Audit > Overview's Add to Project Languages: offered with no approval, so it must never write the project.
+
+        The project has its own settings file listing German only, Portuguese (Brazil) is on disk and not
+        listed (the "Not in project" row), and the project is not approved for changes. ``change`` adds the
+        language to the tool's copy; every file of the project stays byte for byte the same. If this ever
+        fails, Add has become a project write and the Overview row needs Allow Changes again
+        (dashboard/js/screens/tabs/overview.js; overview.controller.test.ts pins the extension side).
+        """
+        _write(self.project / SETTINGS, {"schema": "project-config.v1", "locales": ["de"], "resources": [
+            {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+             "pattern": "lib/l10n/app_{file_tag}.arb"}]})
+        self.assertEqual(self.show()["disagreements"], [{"kind": "on_disk_not_listed", "locale": "pt-BR"}])
+        before = _snapshot(self.project)
+        code, doc = self.change("add-locale", "pt-BR")
+        self.assertEqual((code, doc["applied"], doc["refused"]), (0, True, []))
+        self.assertEqual(doc["view"]["config"]["locales"], ["de", "pt-BR"])
+        # The project file is behind the tool's copy now: only Save (with its own approval) writes it.
+        self.assertTrue(doc["needs_save"])
+        self.assertEqual(_snapshot(self.project), before)
+        self.assertTrue(self.copy_file().is_file())
+        self.assertFalse(registry.find(registry.load(self.hub), "my_app").migration_approved)
+
     def test_a_namesake_folder_does_not_share_the_copy(self):
         """Two folders with one name get two registry entries."""
         self.change("add-dnt", "One")

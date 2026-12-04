@@ -22,6 +22,10 @@
  * same command again, which plans only the texts still left. The run bar also carries the measured speed
  * (texts and words over working time) so the screen can show words per minute and the expected end.
  *
+ * Pause After This Language (a run over several languages): the same pause file, with PAUSE_AFTER_LANGUAGE
+ * as its content. The tool finishes the language under way and pauses before the next one; the end, the
+ * paused bar and Resume are the same as for Pause, and Resume goes on with the languages left.
+ *
  * No vscode import: the spawn is injected, so the tests use a fake child.
  */
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
@@ -36,14 +40,28 @@ import { changesApproval, childEnvFor } from "../pageGate";
 import { Cause, PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, Refusal, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
-import { RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
+import { PauseAt, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
 import type { KeptStore } from "./tab";
 
-/** One run request (contract C-C). */
-export interface RunRequest {
+/**
+ * Which languages' translation files a run that writes the project touches (RunRequest.writesLocales):
+ *   string[]  exactly these languages; an empty list when the run writes no translation file (settings,
+ *             the README, the known-problems list, the English source alone);
+ *   "args"    a translation run naming its own: its --locale values, or every language without one;
+ *   "all"     any language: the command itself decides (a fix whose files are known only to the tool).
+ */
+export type WritesLocales = readonly string[] | "args" | "all";
+
+/** What every run request has, whether or not it writes the project. */
+interface RunRequestBase {
   tab: TabId;
   /** The run bar's label ("Writing fixes to German"). */
   label: string;
+  /**
+   * What this step of a multi-step action handles (a file, a language, a project, a text), for the summary after
+   * Stop (steps.ts). Not used by the run service itself.
+   */
+  item?: StepItem;
   /** "publish" is the maintainer release script; only its dry-run mode is offered on a screen. */
   script: "translate" | "build" | "publish";
   args: string[];
@@ -58,8 +76,6 @@ export interface RunRequest {
   auto?: boolean;
   /** Text written to the child's stdin, then closed. Never logged (a key may travel this way). */
   stdin?: string;
-  /** The run writes into the project: pause the watch, recheck at the end. */
-  writesProject?: boolean;
   log: "always" | "onFailure";
   /** The card whose bar shows this run (RunState.anchor). The host fills it from the clicked op. */
   anchor?: string;
@@ -81,6 +97,98 @@ export interface RunRequest {
   itemName?: (item: string) => string;
 }
 
+/** A run that writes nothing into the project (a check, a preview, the tool's own data). */
+interface ReadsOnly {
+  writesProject?: false;
+  writesLocales?: undefined;
+}
+
+/**
+ * A run that writes into the project: the watch pauses and one project check follows. Fix (review): the
+ * regional English command wrote translation files, but its language rows never said a run was on them,
+ * because the languages were an optional extra a writing run could leave out. A write must now say which
+ * translation files it touches (WritesLocales), so a new writing command cannot compile without it.
+ */
+interface WritesProject {
+  writesProject: true;
+  writesLocales: WritesLocales;
+  /**
+   * A run that writes several projects (Review with every project chosen): the languages it writes in each
+   * project folder. When given, writing() marks only the open project's entry and ignores the project open
+   * at the start (hardening: a folder change during such a run marked the wrong rows, or none of the new
+   * project's). A project whose folder the screen could not find is left out rather than guessed.
+   */
+  writesIn?: readonly ProjectWrites[];
+}
+
+/** The languages a multi-project run writes in one project folder (WritesProject.writesIn). */
+export interface ProjectWrites {
+  folder: string;
+  locales: string[];
+}
+
+/** One run request (contract C-C). */
+export type RunRequest = RunRequestBase & (ReadsOnly | WritesProject);
+
+/**
+ * A request as a tab hands it over (the host fills in tab and click). Distributed over the union, so the
+ * write declaration stays required: a plain Omit would merge both halves and make it optional again.
+ */
+export type RunInput = DistributiveOmit<RunRequest, "tab" | "click">;
+
+/** Omit applied to each member of a union on its own (T is a bare type parameter, so it distributes). */
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
+ * Two folder paths name the same folder. Uses projectKey, the one spelling the paused runs are keyed by, so
+ * the running-row marks (writing) and the paused-run lookup never disagree about which project a run is in
+ * (the "\\?\" prefix, case and trailing separators all compare equal).
+ */
+function samePlace(a: string, b: string): boolean {
+  return projectKey(a) === projectKey(b);
+}
+
+/** The distinct languages of some rows, for a write's declaration (RunRequest.writesLocales). */
+export function localesOf(rows: readonly { locale: string }[]): string[] {
+  return [...new Set(rows.map((r) => r.locale))];
+}
+
+/** The languages the live runs write now (RunService.writing); `all` when one run writes every language. */
+export interface RunWriting {
+  all: boolean;
+  locales: string[];
+}
+
+/**
+ * The languages whose translation files a request writes: "all" for a translation run that names none (or
+ * a write declared "all"), the --locale values of one that does, the request's own list, or null for a run
+ * that writes no translation file (a read, export, the language list, the known-problems list, a preview).
+ */
+export function writtenLocales(request: Pick<RunRequestBase, "script" | "args"> & { writesProject?: boolean;
+  writesLocales?: WritesLocales }): string[] | "all" | null {
+  const named = (): string[] | "all" => {
+    const tags = request.args.filter((_, i) => request.args[i - 1] === "--locale");
+    return tags.length ? tags : "all";
+  };
+  // A real translation run (no --dry-run) writes the languages it names, or every language without
+  // --locale, whatever it declared: it is the one write a screen can never leave unmarked.
+  if (isPausable(request)) {
+    return named();
+  }
+  // A run that reads only touches no translation file, even if a stray list came along.
+  if (!request.writesProject || request.writesLocales === undefined) {
+    return null;
+  }
+  if (request.writesLocales === "args") {
+    return named();
+  }
+  if (request.writesLocales === "all") {
+    return "all";
+  }
+  // An empty list is a write outside the translation files (settings, README, known problems).
+  return request.writesLocales.length ? [...request.writesLocales] : null;
+}
+
 /** Why a run ended, or why it never started. "paused": the owner pressed Pause and the tool stopped cleanly. */
 export type RunReason = "exit" | "spawn" | "timeout" | "cancel" | "busy" | "no_tool" | "disabled" | "paused";
 
@@ -97,6 +205,8 @@ export interface RunOutcome {
   log: string | null;
   /** One plain line for the run bar. */
   summary: string;
+  /** The id of the run that ran (absent for a start that was refused): a stopped action's summary goes on its bar. */
+  runId?: string;
   /**
    * On a failure, the tool's own last plain message line (progressLine.reasonLine), such as a refusal
    * that names its cause; empty when the run succeeded or printed none. A tab that shows its own
@@ -182,6 +292,14 @@ export interface PausedRun {
   activeMs: number;
   pausedAt: string;
 }
+
+/**
+ * The pause file's content for Pause After This Language. The tool (scripts/.shared/hub/cli/run.py,
+ * PAUSE_AFTER_LANGUAGE) reads the same word; any other content pauses at once.
+ */
+export const PAUSE_AFTER_LANGUAGE = "after-language";
+/** The pause file's content for the plain Pause. */
+const PAUSE_NOW = "pause";
 
 /** The kept-store key of the paused runs (one per screen section and project). */
 export const PAUSED_KEY = "runs.paused";
@@ -331,7 +449,9 @@ interface Live {
   /** The file whose creation asks the tool to pause (pausable runs only). */
   pauseFile?: string;
   /** Pause was pressed for this run. */
-  pauseAsked?: boolean;
+  pauseAsked?: boolean;  // Ever pressed for this run, also when Keep Going took it back: the tool may already have read it.
+  /** Where the pause still asked stops: "now", or "language" (Pause After This Language); unset after Keep Going. */
+  pauseAt?: PauseAt;
   /** The request, kept so a run under way when the editor closes can be kept as paused. */
   request?: RunRequest;
   /** Set once the run is paused: what Resume needs. */
@@ -349,6 +469,7 @@ interface Live {
    * The project folder open when the run started (a resumed run: its paused record's). Fix (review): the
    * paused record took the project open when the run ended, so switching projects during a run filed the
    * paused run under the wrong project, where it could replace that project's own paused run.
+   * writing() also counts the run's languages only while this project is open (null: the host cannot say).
    */
   project?: string | null;
 }
@@ -365,6 +486,15 @@ export function killTree(child: ChildProcess, spawn: RunServiceDeps["spawn"]): v
     }
   }
   child.kill();
+}
+
+/**
+ * One item of a multi-step action (steps.ts): `id` tells items apart (a full path, a row id, a call number), `name`
+ * is what the summary after Stop shows. Two items may share a name; they are still counted apart.
+ */
+export interface StepItem {
+  id: string;
+  name: string;
 }
 
 /** Parse stdout as one JSON document; the last line is tried too, for a child that prints a note first. */
@@ -405,6 +535,22 @@ export class RunService {
 
   constructor(private readonly deps: RunServiceDeps) {
     this.loadPaused();
+  }
+
+  /**
+   * Replace a stopped run's "Stopped." with its action's summary (steps.ts: what was done, what was not, and the
+   * next step). The bar is shown even when its tab draws the run's result itself (inTab), since the summary
+   * replaces the tab's own stop line. False when the run is gone or did not end stopped.
+   */
+  stopNote(runId: string, note: string): boolean {
+    const run = this.live.get(runId);
+    if (!run || run.state.phase !== "stopped") {
+      return false;
+    }
+    run.state.summary = note;
+    delete run.state.inTab;
+    this.deps.onChange(run.section, { ...run.state });
+    return true;
   }
 
   /** The run bar of a screen: the running or last finished run, or null. */
@@ -454,27 +600,107 @@ export class RunService {
   }
 
   /**
-   * Ask a running translation run to pause. The tool finishes the texts already sent, writes them and
-   * ends; the end turns the bar to "paused". True when the request was made.
+   * Ask a running translation run to pause. `at` "now" (Pause): the tool finishes the texts already sent,
+   * writes them and ends. `at` "language" (Pause After This Language): it finishes the language under way
+   * and ends before the next one starts. Either end turns the bar to "paused". True when the request was made.
+   * Pause after Pause After This Language is allowed (it stops sooner); the reverse is not (already stopping).
    */
-  pause(runId: string): boolean {
+  pause(runId: string, at: PauseAt = "now"): boolean {
     const run = this.live.get(runId);
-    // Only a running, pausable run that was not already asked; anything else is a stale click.
-    if (!run || run.state.phase !== "running" || !run.pauseFile || run.pauseAsked) {
+    // No such run, or one no longer running: its bar already moved on (a phase change clears the click).
+    if (!run || run.state.phase !== "running") {
       return false;
     }
+    // A running run that cannot pause (no pause file): a stale click, answered so the bar redraws.
+    if (!run.pauseFile) {
+      return this.pauseRefused(run);
+    }
+    // Already asked to pause at least as soon as this asks: nothing more to do.
+    if (run.pauseAt && (run.pauseAt === "now" || at === "language")) {
+      return this.pauseRefused(run);
+    }
+    // Pause After This Language only where another language follows (the tool's own count); the run bar
+    // and the command hide or refuse it otherwise, so a stale click on the last language changes nothing.
+    if (at === "language" && !((run.state.languages ?? 0) > 1)) {
+      return this.pauseRefused(run);
+    }
+    // Fix: the file was written in place, so the tool could read it while still empty (an empty file is
+    // the plain pause) and stop at once on a Pause After This Language click. The word goes into a side
+    // file first and is renamed into place, so the tool sees either no file or the whole word.
+    const pending = `${run.pauseFile}.tmp`;
     try {
-      fs.writeFileSync(run.pauseFile, "pause\n");
+      fs.writeFileSync(pending, `${at === "language" ? PAUSE_AFTER_LANGUAGE : PAUSE_NOW}\n`);
+      fs.renameSync(pending, run.pauseFile);
     } catch {
-      // The file could not be made: the run goes on, and the bar redraws without "Pausing..." so the
-      // click still shows its outcome (the Pause button comes back).
-      this.deps.onChange(run.section, { ...run.state });
-      return false;
+      // The file could not be made: the run goes on. The side file is removed so it is not left behind.
+      try {
+        fs.rmSync(pending, { force: true });
+      } catch {
+        // A temp file that cannot be removed now is harmless: each run uses its own name.
+      }
+      return this.pauseRefused(run);
     }
     run.pauseAsked = true;
-    run.state.pausing = true;
+    run.pauseAt = at;
+    // One signal per state: "pausing" (stops after the texts already sent) replaces "after this language".
+    if (at === "now") {
+      run.state.pausing = true;
+      delete run.state.pauseAfterLanguage;
+    } else {
+      run.state.pauseAfterLanguage = true;
+    }
     this.deps.onChange(run.section, { ...run.state });
     return true;
+  }
+
+  /**
+   * Keep Going: take back Pause After This Language while the run is still on the language under way. The
+   * pause file is renamed aside, then removed: a rename is atomic, so the tool reads either the whole word or
+   * no file, never a half-removed one. True when the request was taken back.
+   *
+   * Race: the tool may have read the word at a language's end just before the file went. Its pause then
+   * still happens, and the run ends as paused with Resume, because pauseAsked stays set (finish() reads it).
+   * A plain Pause cannot be taken back (it stops after the texts already sent, too soon to undo).
+   */
+  keepGoing(runId: string): boolean {
+    const run = this.live.get(runId);
+    // Gone or no longer running: an ended or paused run already shows its own bar (Resume on the paused one).
+    if (!run || run.state.phase !== "running") {
+      return false;
+    }
+    // Only a pending Pause After This Language can be taken back; anything else is a stale click.
+    if (run.pauseAt !== "language" || !run.pauseFile) {
+      return this.pauseRefused(run);
+    }
+    const aside = `${run.pauseFile}.cancel`;
+    try {
+      fs.renameSync(run.pauseFile, aside);
+    } catch (err) {
+      // Already gone (nothing else removes it while the run goes, but a person may): the request is gone too.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        return this.pauseRefused(run);
+      }
+    }
+    try {
+      fs.rmSync(aside, { force: true });
+    } catch {
+      // The renamed file is no pause file: left over, it changes nothing; the run's end tries again.
+    }
+    delete run.pauseAt;
+    delete run.state.pauseAfterLanguage;
+    this.deps.onChange(run.section, { ...run.state });
+    return true;
+  }
+
+  /**
+   * Answer a refused Pause on a run that still exists. Fix: a refused or failed click sent nothing back, so
+   * the run bar kept the "Pausing..." it drew on click, with the speed and end hidden, until the run ended.
+   * The refusal count rises and the state goes out at once, so the bar drops its click-time guess.
+   */
+  private pauseRefused(run: Live): false {
+    run.state.pauseRefused = (run.state.pauseRefused ?? 0) + 1;
+    this.deps.onChange(run.section, { ...run.state });
+    return false;
   }
 
   /**
@@ -526,8 +752,10 @@ export class RunService {
       this.deps.onChange(section, { ...state });
       return Promise.resolve({ ok: true, code: 0, reason: "exit", json: null, log: null, summary: state.summary! });
     }
+    // A kept run is always a real translation run (readPaused), so it writes the languages its args name.
+    const writes: ReadsOnly | WritesProject = rec.writesProject ? { writesProject: true, writesLocales: "args" } : {};
     const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args,
-      ownerGo: rec.ownerGo, click: true, writesProject: rec.writesProject, log: rec.log,
+      ownerGo: rec.ownerGo, click: true, ...writes, log: rec.log,
       ...(rec.anchor ? { anchor: rec.anchor } : {}) };
     // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
     return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
@@ -612,6 +840,44 @@ export class RunService {
       // The project the run started in (Live.project); the open one only for a Live made without it.
       project: run.project !== undefined ? run.project : this.deps.project?.() ?? null, done: s.done || 0, total: s.total || 0, words: s.words || 0,
       ...(s.speed ? { speed: s.speed } : {}), activeMs, pausedAt: endedAt.toISOString() };
+  }
+
+  /**
+   * The languages whose translation files the runs under way write now in the open project, across every
+   * screen. A paused run
+   * writes nothing until it resumes, so only running runs count; a resumed run counts again (its request
+   * comes from the same args).
+   */
+  writing(): RunWriting {
+    const locales = new Set<string>();
+    let all = false;
+    const open = this.deps.project?.() ?? null;
+    for (const run of this.live.values()) {
+      // Ended, stopped and paused runs write nothing; a run without its request (a report) is no run.
+      if (run.state.phase !== "running" || !run.request) {
+        continue;
+      }
+      // A run over several projects says per folder what it writes: only the open project's languages
+      // count, whichever project was open when it started. With no open project known, every entry counts.
+      const writesIn = run.request.writesProject ? run.request.writesIn : undefined;
+      if (writesIn) {
+        writesIn.filter((w) => !open || samePlace(w.folder, open)).forEach((w) => w.locales.forEach((l) => locales.add(l)));
+        continue;
+      }
+      // Fix: every run counted, so a run in another project (started before the folder changed) marked
+      // this project's rows as running. Unknown on either side counts, rather than hiding a real write.
+      if (run.project && open && !samePlace(run.project, open)) {
+        continue;
+      }
+      const written = writtenLocales(run.request);
+      if (written === "all") {
+        all = true;
+      } else {
+        written?.forEach((l) => locales.add(l));
+      }
+    }
+    // Sorted, so the same set always gives the same JSON (the host compares it to skip needless redraws).
+    return { all, locales: [...locales].sort() };
   }
 
   /** True while a screen has a run under way. */
@@ -809,6 +1075,8 @@ export class RunService {
     // firstArgs: a resumed run keeps the args of the run as first started (see Live.firstArgs).
     const live: Live = { state, section, log: null, cancel: () => undefined,
       approval: request.script === "translate" && changesApproval(request.args), ollamaStart: isOllamaStart(request), pauseFile, request,
+      // The project the run writes: the one open at its start; a resumed run keeps its paused record's
+      // (writing() and the paused record both read it).
       firstArgs: from?.args ?? request.args, project: from ? from.project : this.deps.project?.() ?? null };
     this.live.set(id, live);
     this.latest.set(section, id);
@@ -817,6 +1085,8 @@ export class RunService {
     const hold = request.writesProject ? this.deps.suspendWatch() : null;
     this.deps.onChange(section, { ...state });
     let lastSent = 0;
+    // The tool's step id under way (contract C-A): a stopped translation says how far its "translate" step got.
+    let stepId = "";
     // The speed is measured from the first finished text of this part (mark), so the model's load time
     // does not count as slow work; an earlier part's measured speed is added in.
     let mark: { at: number; done: number; words: number } | null = null;
@@ -824,6 +1094,7 @@ export class RunService {
     const progress = new ProgressStream((event) => {
       // The screen shows names, never the tool's codes (style guide 3.1: languages by name).
       const item = event.item && request.itemName ? request.itemName(event.item) : event.item;
+      stepId = event.step;
       state.step = item ? `${event.label}: ${item}` : event.label;
       // Counted on from an earlier part (base is zero for a first run); an unknown count stays unknown.
       state.done = event.done === undefined ? undefined : base.done + event.done;
@@ -831,6 +1102,14 @@ export class RunService {
       state.percent = percentOf({ done: state.done, total: state.total });
       if (event.words !== undefined) {
         state.words = base.words + event.words;
+      }
+      // Languages not finished yet: the run bar offers Pause After This Language only while another follows.
+      // Fix: a change here could fall inside the throttle below and never be sent (the bar kept offering
+      // the button on the last language), so a changed count is sent at once.
+      let languagesChanged = false;
+      if (event.languages !== undefined) {
+        languagesChanged = state.languages !== event.languages;
+        state.languages = event.languages;
       }
       const now = this.deps.now().getTime();
       if (event.done !== undefined && event.done > 0) {
@@ -845,8 +1124,9 @@ export class RunService {
           }
         }
       }
-      // Throttled: a child printing hundreds of lines a second must not flood the webview.
-      if (now - lastSent >= PROGRESS_EVERY_MS) {
+      // Throttled: a child printing hundreds of lines a second must not flood the webview. A changed
+      // languages count is the exception: it changes once per language, so it cannot flood.
+      if (languagesChanged || now - lastSent >= PROGRESS_EVERY_MS) {
         lastSent = now;
         this.deps.onChange(section, { ...state });
       }
@@ -869,6 +1149,10 @@ export class RunService {
         if (pauseFile) {
           try {
             fs.rmSync(pauseFile, { force: true });
+            // And the side files: pause() writes `.tmp` before renaming it into place, Keep Going renames
+            // the pause file to `.cancel` before removing it; either is left if a step failed.
+            fs.rmSync(`${pauseFile}.tmp`, { force: true });
+            fs.rmSync(`${pauseFile}.cancel`, { force: true });
           } catch {
             // A temp file that cannot be removed now is harmless: each run uses its own name.
           }
@@ -901,7 +1185,19 @@ export class RunService {
         const causes = progress.causes().map((c) => (typeof c.facts.detail === "string"
           ? { code: c.code, facts: { ...c.facts, detail: hush(c.facts.detail) } } : c));
         const cause = this.cause(request.tab, reason, code, causes, refusals, line, own);
-        const summary = this.summary(reason, code, own, cause);
+        // A stopped translation that reported its texts says how far it got and what to do, so a card that shows
+        // only the run bar's line is not left with a bare "Stopped." (the Translate tab draws its own counts and
+        // hides this line, resultInTab).
+        const counted = reason === "cancel" && stepId === "translate" && state.total && state.done !== undefined;
+        // Fix (review): a redo run got the translation run's "Press the same button again to translate the rest.",
+        // which is not true for it. `run` picks only texts still to translate, so pressing again does the rest;
+        // `redo run` (hub/cli/redo.py _run) writes its journal only after every model finished, so a stopped redo
+        // is missing from the earlier redos, and a second Redo may pick texts the stopped one already changed.
+        const translated = !counted ? null : request.args[0] === "redo"
+          ? t("Stopped after {done} of {total} texts. A stopped redo is not listed in the earlier redos; check the texts before redoing them again.",
+            { done: state.done!, total: state.total! })
+          : t("Stopped after {done} of {total} texts. Press the same button again to translate the rest.", { done: state.done!, total: state.total! });
+        const summary = translated ?? this.summary(reason, code, own, cause);
         // The run bar draws the cause's button; a tab's own card builds its own from the outcome.
         if (cause?.action && reason !== "cancel" && reason !== "paused") {
           state.fix = cause.action;
@@ -910,6 +1206,9 @@ export class RunService {
         const endedAt = this.deps.now();
         state.endedAt = endedAt.toISOString();
         delete state.pausing;
+        // An ended run offers no Pause of either kind, and its language count was only for that choice.
+        delete state.pauseAfterLanguage;
+        delete state.languages;
         if (reason === "paused") {
           // Kept for Resume, in this session and the next (deps.kept).
           live.paused = this.pausedRecord(live, request, endedAt);
@@ -941,7 +1240,7 @@ export class RunService {
         this.deps.onChange(section, { ...state });
         // A known cause is the message a tab shows; else the tool's own last line.
         const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
-        resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, ...(message ? { message } : {}),
+        resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, runId: id, ...(message ? { message } : {}),
           ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}) });
       };
       const python = this.deps.python();
@@ -1059,12 +1358,17 @@ export class RunService {
 
   /** Keep only the newest finished run per screen, so memory does not grow with every run. */
   /** True when *request* changes an approval while another approval change is still running. */
+  /** True while an approval change runs on any screen (it refuses a second one as busy; see start). */
+  approvalUnderWay(): boolean {
+    return [...this.live.values()].some((run) => run.approval && run.state.phase === "running");
+  }
+
   private approvalRunning(request: RunRequest): boolean {
     // Only approval changes are serialized; every other run keeps the one-run-per-screen rule only.
     if (request.script !== "translate" || !changesApproval(request.args)) {
       return false;
     }
-    return [...this.live.values()].some((run) => run.approval && run.state.phase === "running");
+    return this.approvalUnderWay();
   }
 
   private forgetOld(section: SectionId, keep: string): void {

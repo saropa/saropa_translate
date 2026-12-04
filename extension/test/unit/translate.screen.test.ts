@@ -132,7 +132,7 @@ describe("translate screen states", () => {
   it("states the model's tag and size, and what each language needs", () => {
     const l = show("ready");
     assert.match(l.panel.textContent, /Qwen 3 8B · qwen3:8b · 5\.2 GB/);
-    assert.match(l.panel.textContent, /51 missing · 4 English changed/);
+    assert.match(l.panel.textContent, /51 not translated yet · 4 English changed/);
   });
 
   it("Translate only asks; ticks and Preview are ops; Review switches the tab", () => {

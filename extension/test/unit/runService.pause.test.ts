@@ -11,10 +11,12 @@ import { describe, it } from "node:test";
 
 import { OWNER_GO_ENV } from "../../src/pageGate";
 import { RunState } from "../../src/screens/protocol";
-import { MIN_SPEED_MS, PAUSED_KEY, PausedRun, RunService, RunServiceDeps, isPausable, migratePaused, pausedKey, projectKey, readPaused, resumeArgs } from "../../src/screens/runService";
+import { MIN_SPEED_MS, PAUSED_KEY, PAUSE_AFTER_LANGUAGE, PausedRun, RunInput, RunRequest, RunService, RunServiceDeps, isPausable,
+  migratePaused, pausedKey, projectKey, readPaused, resumeArgs, writtenLocales } from "../../src/screens/runService";
+import { levelWrites } from "../../src/screens/tabs/review";
 import { KeptStore } from "../../src/screens/tab";
 import { FakeSpawn, flush } from "./fakeChild";
-import { t } from "./helpers";
+import { REPO, t } from "./helpers";
 
 /** A kept store in memory, standing in for VS Code's global state. */
 class MemoryKept implements KeptStore {
@@ -109,6 +111,237 @@ describe("translation run pause and resume", () => {
     assert.deepEqual(rec.args, RUN_ARGS, "the kept args never carry the old pause file");
     assert.equal(rec.activeMs, 60_000);
     assert.equal(rec.ownerGo, true);
+  });
+
+  // Owner feature: Pause After This Language on a run over several languages. The same pause file carries the
+  // word the tool reads; the end, the kept record and Resume are those of Pause, so it survives a restart.
+  it("Pause After This Language: only with another language to go, the tool's word in the file, Pause still sooner", async () => {
+    const { s, spawn, kept } = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always", ownerGo: true, click: true });
+    const file = pauseFileOf(spawn.last.args)!;
+    const id = s.state("run")!.id;
+    assert.ok(!s.pause(id, "language"), "no count from the tool yet: nothing is asked");
+    // The tool says one language is left (the last one under way): nothing to pause before.
+    spawn.last.child.err(progress(3, 10, 12).replace('"item":"ur"', '"item":"ur","languages":1'));
+    assert.equal(s.state("run")?.languages, 1);
+    assert.ok(!s.pause(id, "language"));
+    assert.ok(!fs.existsSync(file));
+    spawn.last.child.err(progress(4, 10, 15).replace('"item":"ur"', '"item":"ur","languages":2'));
+    assert.ok(s.pause(id, "language"));
+    assert.equal(fs.readFileSync(file, "utf8"), "after-language\n");
+    assert.equal(s.state("run")?.pauseAfterLanguage, true);
+    assert.equal(s.state("run")?.pausing, undefined, "still working on the language under way");
+    assert.ok(!s.pause(id, "language"), "asked once");
+    // Pause after it stops sooner: the file says so and the one signal is "pausing".
+    assert.ok(s.pause(id));
+    assert.equal(fs.readFileSync(file, "utf8"), "pause\n");
+    assert.equal(s.state("run")?.pausing, true);
+    assert.equal(s.state("run")?.pauseAfterLanguage, undefined);
+    assert.ok(!s.pause(id, "language"), "already stopping sooner");
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    const end = await outcome;
+    assert.equal(end.reason, "paused");
+    const paused = s.pausedState("run")!;
+    assert.equal(paused.phase, "paused");
+    assert.equal(paused.pauseAfterLanguage, undefined);
+    assert.equal(paused.languages, undefined, "an ended run offers no Pause of either kind");
+    // Kept for Resume after a restart, with the same args (Resume goes on with the languages left).
+    // Kept under the screen and project key (pausedKey), as every paused run now is.
+    assert.deepEqual(readPaused(keptRun(kept))!.args, args);
+  });
+
+  // Review fix: a refused or failed Pause sent nothing back, so the bar kept its click-time "Pausing...".
+  it("a refused or failed Pause sends the state back with a higher refusal count", async () => {
+    const { s, spawn, states } = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always" });
+    const file = pauseFileOf(spawn.last.args)!;
+    const id = s.state("run")!.id;
+    // Refused: no languages count from the tool yet.
+    let sent = states.length;
+    assert.ok(!s.pause(id, "language"));
+    assert.equal(states.length, sent + 1, "the refusal is answered at once");
+    assert.equal(states[states.length - 1].pauseRefused, 1);
+    // Failed: the pause file cannot be made (a folder holds its name); the side file is not left behind.
+    fs.mkdirSync(file);
+    sent = states.length;
+    assert.ok(!s.pause(id));
+    assert.equal(states.length, sent + 1);
+    assert.equal(states[states.length - 1].pauseRefused, 2);
+    assert.equal(states[states.length - 1].pausing, undefined);
+    assert.ok(!fs.existsSync(`${file}.tmp`), "the side file is removed after a failed rename");
+    fs.rmdirSync(file);
+    // Accepted: no refusal added. A second Pause is refused (already asked) and answered too.
+    assert.ok(s.pause(id));
+    assert.equal(s.state("run")?.pauseRefused, 2);
+    assert.ok(!s.pause(id));
+    assert.equal(s.state("run")?.pauseRefused, 3);
+    // A stale click for a run that does not exist sends nothing.
+    sent = states.length;
+    assert.ok(!s.pause("gone"));
+    assert.equal(states.length, sent);
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    await outcome;
+  });
+
+  // Review fix: the file was written in place; the tool could read it empty (the plain pause) and stop at once.
+  it("the pause word arrives whole through a side file renamed into place", async () => {
+    const { s, spawn, dir } = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always" });
+    const file = pauseFileOf(spawn.last.args)!;
+    spawn.last.child.err(progress(1, 10, 2).replace('"item":"ur"', '"item":"ur","languages":2'));
+    const renames: Array<[string, string]> = [];
+    // The node module object itself: the service reads renameSync from it on each call.
+    const nodeFs = require("fs") as typeof fs;
+    const realRename = nodeFs.renameSync;
+    // Spy on the rename: the side file holds the whole word before it takes the pause file's name.
+    nodeFs.renameSync = (from, to) => {
+      renames.push([String(from), String(to)]);
+      assert.equal(fs.readFileSync(from, "utf8"), "after-language\n");
+      assert.ok(!fs.existsSync(to), "the pause file appears only by the rename");
+      realRename(from, to);
+    };
+    try {
+      assert.ok(s.pause(s.state("run")!.id, "language"));
+    } finally {
+      nodeFs.renameSync = realRename;
+    }
+    assert.deepEqual(renames, [[`${file}.tmp`, file]]);
+    assert.equal(fs.readFileSync(file, "utf8"), "after-language\n");
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    await outcome;
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".flag") || f.endsWith(".tmp")), [], "no pause file is left");
+  });
+
+  // Review fix: the progress throttle could drop the one line where the languages count changed.
+  it("a changed languages count is sent at once, inside the throttle", () => {
+    const { s, spawn, states } = service();
+    void s.start({ tab: "translate", label: "Translating", script: "translate", args: ["run", PROJECT, "--locale", "ur", "--locale", "de"], log: "always" });
+    const line = (done: number, languages: number) =>
+      progress(done, 10, done).replace('"item":"ur"', `"item":"ur","languages":${languages}`);
+    // The clock stands still, so every line after the first falls inside the throttle.
+    spawn.last.child.err(line(1, 2));
+    const sent = states.length;
+    spawn.last.child.err(line(2, 2));
+    assert.equal(states.length, sent, "an unchanged count is throttled as before");
+    spawn.last.child.err(line(3, 1));
+    assert.equal(states.length, sent + 1);
+    assert.equal(states[states.length - 1].languages, 1);
+    s.stop(s.state("run")!.id);
+  });
+
+  // Owner feature (Stop summary): a stopped translation says how far it got and what to do, and a stopped
+  // multi-step action's summary (steps.ts) replaces the bar's words, shown even for an in-card result.
+  it("a stopped translation names its counts; stopNote puts an action's summary on the stopped bar only", async () => {
+    const { s, spawn } = service();
+    const outcome = s.start({ tab: "translate", label: "Translating Urdu", script: "translate", args: RUN_ARGS, log: "always",
+      resultInTab: true });
+    spawn.last.child.err(progress(4, 10, 20));
+    const id = s.state("run")!.id;
+    assert.ok(s.stop(id));
+    spawn.last.child.close(1);
+    const end = await outcome;
+    assert.equal(end.reason, "cancel");
+    assert.equal(end.runId, id);
+    assert.equal(end.summary, "Stopped after 4 of 10 texts. Press the same button again to translate the rest.");
+    assert.equal(s.state("run")!.inTab, true);
+    assert.ok(s.stopNote(id, "Stopped. Done: 1 of 2. Not done: b. Press the same button again to do the rest."));
+    assert.equal(s.state("run")!.summary, "Stopped. Done: 1 of 2. Not done: b. Press the same button again to do the rest.");
+    assert.equal(s.state("run")!.inTab, undefined, "the bar shows the summary in place of the card's own line");
+    assert.ok(!s.stopNote("gone", "x"), "an unknown run is left alone");
+    // A run that finished is not stopped: its words stay.
+    const done = s.start({ tab: "translate", label: "Reading", script: "translate", args: ["health", PROJECT], log: "onFailure" });
+    spawn.last.child.close(0);
+    const ok = await done;
+    assert.ok(!s.stopNote(ok.runId!, "x"));
+    assert.notEqual(s.state("run")!.summary, "x");
+  });
+
+  // Review: a stopped redo got the translation run's "translate the rest", which is not true for a redo.
+  it("a stopped redo run says it is not in the earlier redos, not to press again", async () => {
+    const { s, spawn } = service();
+    const outcome = s.start({ tab: "review", label: "Redoing 3 texts", script: "translate",
+      args: ["redo", "run", "my_app", "--select", "sel.json"], log: "always" });
+    spawn.last.child.err(progress(1, 3, 5));
+    assert.ok(s.stop(s.state("run")!.id));
+    spawn.last.child.close(1);
+    const end = await outcome;
+    assert.equal(end.summary, "Stopped after 1 of 3 texts. A stopped redo is not listed in the earlier redos; check the texts before redoing them again.");
+  });
+
+  // Review: the extension writes the word and the tool reads it; a rename on one side alone would turn every
+  // Pause After This Language into a plain pause, so both sides are read here.
+  it("the extension and the tool agree on the after-language word", () => {
+    const tool = fs.readFileSync(path.join(REPO, "scripts", ".shared", "hub", "cli", "run.py"), "utf8");
+    const word = /^PAUSE_AFTER_LANGUAGE = "([^"]+)"$/m.exec(tool);
+    assert.ok(word, "run.py names the word");
+    assert.equal(PAUSE_AFTER_LANGUAGE, word![1]);
+    assert.equal(PAUSE_AFTER_LANGUAGE, "after-language");
+  });
+
+  // Owner feature: Keep Going takes back Pause After This Language while the language is under way.
+  it("Keep Going removes the pending request, so the run goes on, and Pause After This Language can be asked again", async () => {
+    const { s, spawn, states } = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always" });
+    const file = pauseFileOf(spawn.last.args)!;
+    const id = s.state("run")!.id;
+    spawn.last.child.err(progress(1, 10, 2).replace('"item":"ur"', '"item":"ur","languages":2'));
+    // Nothing to take back yet: refused, and answered so the bar redraws.
+    let sent = states.length;
+    assert.ok(!s.keepGoing(id));
+    assert.equal(states.length, sent + 1);
+    assert.ok(s.pause(id, "language"));
+    assert.ok(fs.existsSync(file));
+    sent = states.length;
+    assert.ok(s.keepGoing(id));
+    assert.ok(!fs.existsSync(file), "the tool finds no pause request");
+    assert.ok(!fs.existsSync(`${file}.cancel`), "the renamed file is removed too");
+    assert.equal(s.state("run")?.pauseAfterLanguage, undefined);
+    assert.equal(states.length, sent + 1);
+    assert.ok(!s.keepGoing(id), "nothing left to take back");
+    // Asked again: allowed, and the word is back.
+    assert.ok(s.pause(id, "language"));
+    assert.equal(fs.readFileSync(file, "utf8"), "after-language\n");
+    // A plain Pause cannot be taken back.
+    assert.ok(s.pause(id));
+    assert.ok(!s.keepGoing(id));
+    assert.ok(fs.existsSync(file));
+    spawn.last.child.close(0);
+    await outcome;
+  });
+
+  // The race: the tool read the word at the language's end just before Keep Going removed it.
+  it("Keep Going too late still ends as paused, with Resume on the paused bar", async () => {
+    const { s, spawn } = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always" });
+    const id = s.state("run")!.id;
+    spawn.last.child.err(progress(1, 10, 2).replace('"item":"ur"', '"item":"ur","languages":2'));
+    assert.ok(s.pause(id, "language"));
+    assert.ok(s.keepGoing(id));
+    // The tool had already decided to pause: it says so and ends.
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    assert.equal((await outcome).reason, "paused");
+    assert.equal(s.pausedState("run")?.phase, "paused", "the paused bar with Resume shows");
+    // Keep Going on the paused run: nothing to change, nothing sent.
+    assert.ok(!s.keepGoing(id));
+  });
+
+  it("Pause After This Language alone ends in the same paused run, kept across a restart", async () => {
+    const first = service();
+    const args = ["run", PROJECT, "--locale", "ur", "--locale", "de"];
+    const outcome = first.s.start({ tab: "translate", label: "Translating", script: "translate", args, log: "always", ownerGo: true, click: true });
+    first.spawn.last.child.err(progress(4, 10, 15).replace('"item":"ur"', '"item":"ur","languages":2'));
+    assert.ok(first.s.pause(first.s.state("run")!.id, "language"));
+    first.spawn.last.child.err(PAUSED_CAUSE).close(1);
+    assert.equal((await outcome).reason, "paused");
+    const again = service(first.kept);
+    assert.equal(again.s.pausedState("run")?.phase, "paused");
+    void again.s.resume(again.s.pausedState("run")!.id);
+    assert.deepEqual(again.spawn.last.args.slice(1, 1 + args.length), args);
   });
 
   it("a pause asked too late reports the run as what it was (finished)", async () => {
@@ -464,5 +697,102 @@ describe("translation run pause and resume", () => {
       kept.set(PAUSED_KEY, { a: order[0], b: order[1] });
       assert.equal(service(kept).s.pausedState("run")?.id, "later");
     }
+  });
+});
+
+// Review fix: a language row's "a run works on this language" comes from the live runs, and only from runs
+// that write translation files, whichever screen started them (a resumed run too).
+describe("the languages the live runs write", () => {
+  it("a translation run writes the languages it names, or every language; previews and other commands none", () => {
+    assert.deepEqual(writtenLocales({ script: "translate", args: RUN_ARGS }), ["ur"]);
+    assert.equal(writtenLocales({ script: "translate", args: ["run", PROJECT] }), "all");
+    assert.equal(writtenLocales({ script: "translate", args: [...RUN_ARGS, "--dry-run"] }), null, "a preview writes nothing");
+    assert.equal(writtenLocales({ script: "translate", args: ["report", "--locales", "ur"] }), null, "Export");
+    assert.equal(writtenLocales({ script: "translate", args: ["projconf", PROJECT, "change", "--op", "add-locale", "--value", "ur"] }), null, "Add");
+    assert.equal(writtenLocales({ script: "translate", args: ["bad_translations", "--purge"] }), null, "Remove");
+    assert.equal(writtenLocales({ script: "translate", args: ["repair", PROJECT, "--json"] }), null, "a safe-fix preview");
+    assert.deepEqual(writtenLocales({ script: "translate", args: ["repair", PROJECT, "--apply"], writesProject: true,
+      writesLocales: ["de", "fr"] }), ["de", "fr"]);
+    // The other declarations: the command's own --locale ("args"), any language ("all"), or no translation file.
+    assert.deepEqual(writtenLocales({ script: "translate", args: ["variants", PROJECT, "--locale", "en-GB"], writesProject: true,
+      writesLocales: "args" }), ["en-GB"]);
+    assert.equal(writtenLocales({ script: "translate", args: ["issues", "fix"], writesProject: true, writesLocales: "all" }), "all");
+    assert.equal(writtenLocales({ script: "translate", args: ["projconf", PROJECT, "save"], writesProject: true, writesLocales: [] }), null);
+  });
+
+  // Hardening (review): the languages were an optional extra a writing run could leave out (regional English
+  // did), so its rows never said a run was on them. Writing the project now requires the declaration: the
+  // compiler refuses a write without it. If a change makes it optional again, the expect-error lines below
+  // stop being errors and the build (tsc before every test run) fails.
+  it("a run that writes the project cannot leave out which languages it writes", () => {
+    const base = { tab: "translate" as const, label: "L", script: "translate" as const, args: ["variants", PROJECT], log: "always" as const };
+    // @ts-expect-error -- a write without writesLocales is refused at compile time.
+    const missing: RunRequest = { ...base, writesProject: true };
+    // @ts-expect-error -- the same through the tab's own handle (TabContext.run takes RunInput).
+    const viaTab: RunInput = { label: "L", script: "translate", args: ["variants", PROJECT], log: "always", writesProject: true };
+    const declared: RunRequest = { ...base, writesProject: true, writesLocales: ["en-GB"] };
+    const reading: RunRequest = { ...base };
+    assert.ok(missing && viaTab && declared && reading);
+  });
+
+  it("counts only runs under way, and a resumed run again", async () => {
+    const { s, spawn } = service();
+    assert.deepEqual(s.writing(), { all: false, locales: [] });
+    const outcome = s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always" });
+    // Another screen's write that names its languages itself (safe fixes from Overview).
+    const fixes = s.start({ tab: "overview", label: "F", script: "translate", args: ["repair", PROJECT, "--apply"],
+      writesProject: true, writesLocales: ["de"], log: "always" });
+    const fixChild = spawn.last.child;
+    assert.deepEqual(s.writing(), { all: false, locales: ["de", "ur"] });
+    fixChild.close(0);
+    await fixes;
+    assert.deepEqual(s.writing(), { all: false, locales: ["ur"] });
+    // Paused: nothing is written until Resume.
+    s.pause(s.state("run")!.id);
+    spawn.calls.find((c) => c.args.includes("ur"))!.child.err(PAUSED_CAUSE).close(1);
+    await outcome;
+    assert.deepEqual(s.writing(), { all: false, locales: [] });
+    void s.resume(s.pausedState("run")!.id);
+    assert.deepEqual(s.writing(), { all: false, locales: ["ur"] }, "the resumed run writes again");
+  });
+
+  // Review fix: level changes that only mark texts declared their rows' languages as being written.
+  it("only Use English among the Review level changes writes translation files", () => {
+    const rows = [{ locale: "de" }, { locale: "fr" }, { locale: "de" }];
+    for (const what of ["approve", "block", "unblock", "queue"] as const) {
+      assert.deepEqual(levelWrites(what, rows), [], what);
+    }
+    assert.deepEqual(levelWrites("clear", rows), ["de", "fr"]);
+  });
+
+  // Hardening: an every-project run marked rows by language code in whichever project was open.
+  it("a run over several projects marks only the open project's languages, whichever was open at its start", () => {
+    let open: string | null = PROJECT;
+    const { s } = service(new MemoryKept(), { project: () => open });
+    void s.start({ tab: "review", label: "L", script: "translate", args: ["levels", "clear", "--all-projects"], log: "always",
+      writesProject: true, writesLocales: ["de", "fr"],
+      writesIn: [{ folder: PROJECT, locales: ["de"] }, { folder: "D:\\src\\other", locales: ["fr"] }] });
+    assert.deepEqual(s.writing(), { all: false, locales: ["de"] });
+    // The folder changed during the run: the new project's own languages, not the start project's.
+    open = "d:/src/OTHER";
+    assert.deepEqual(s.writing(), { all: false, locales: ["fr"] });
+    open = "D:\\src\\third";
+    assert.deepEqual(s.writing(), { all: false, locales: [] });
+    open = null;
+    assert.deepEqual(s.writing(), { all: false, locales: ["de", "fr"] });
+  });
+
+  // Review fix: a run in another project (started before the folder changed) marked this project's rows.
+  it("counts only runs that write the open project", () => {
+    let open: string | null = PROJECT;
+    const { s } = service(new MemoryKept(), { project: () => open });
+    void s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always" });
+    assert.deepEqual(s.writing(), { all: false, locales: ["ur"] });
+    open = "D:\\src\\other";
+    assert.deepEqual(s.writing(), { all: false, locales: [] }, "another project is open: its rows are not this run's");
+    // A host that cannot say which project is open counts the run, rather than hiding a real write.
+    open = null;
+    assert.deepEqual(s.writing(), { all: false, locales: ["ur"] });
+    s.stop(s.state("run")!.id);
   });
 });

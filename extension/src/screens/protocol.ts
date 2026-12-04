@@ -79,6 +79,21 @@ export interface RunState {
   pausable?: boolean;
   /** Pause was pressed; the run is finishing the texts already sent to the model. */
   pausing?: boolean;
+  /**
+   * Pause After This Language was pressed: the run finishes the language under way, then pauses before the
+   * next one (the paused bar and Resume are then the same as for Pause).
+   */
+  pauseAfterLanguage?: boolean;
+  /**
+   * Languages the translation run has not finished yet, the one under way included (the tool's progress).
+   * Pause After This Language is offered only above 1; absent until the tool says.
+   */
+  languages?: number;
+  /**
+   * Pause clicks this run refused (stale, already asked, last language, or the pause file could not be
+   * written). The run bar drops its click-time "Pausing..." when this rises after its click.
+   */
+  pauseRefused?: number;
   /** English words of the finished texts, over every part of a resumed run. */
   words?: number;
   /**
@@ -209,13 +224,21 @@ export type ToScreen =
 export const SERVICE_NAMES = ["render", "lookup"] as const;
 export type ServiceName = typeof SERVICE_NAMES[number];
 
+/** Where a Pause stops: after the texts already sent ("now"), or once the language under way is finished. */
+export type PauseAt = "now" | "language";
+
 export type FromScreen =
   | { type: "ready" }
   | { type: "switchTab"; tab: TabId }
   | { type: "refresh" }
   | { type: "stop"; runId: string }
-  /** The run bar's Pause and Resume (translation runs only; the run service checks the run is one). */
-  | { type: "pause"; runId: string }
+  /**
+   * The run bar's Pause and Resume (translation runs only; the run service checks the run is one). `at`
+   * "language" is Pause After This Language; absent pauses after the texts already sent.
+   */
+  | { type: "pause"; runId: string; at?: PauseAt }
+  /** The run bar's Keep Going: take back a pending Pause After This Language. */
+  | { type: "keepGoing"; runId: string }
   | { type: "resume"; runId: string }
   | { type: "openLog"; runId: string }
   | { type: "openRef"; ref: string }
@@ -300,9 +323,14 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
       return { type: m.type };
     case "switchTab":
       return isTabId(m.tab) ? { type: "switchTab", tab: m.tab } : null;
+    case "pause": {
+      const runId = id(m.runId);
+      // Only the one known word is passed on; anything else is the plain Pause.
+      return runId ? { type: "pause", runId, ...(m.at === "language" ? { at: "language" as const } : {}) } : null;
+    }
     case "stop":
-    case "pause":
     case "resume":
+    case "keepGoing":
     case "openLog": {
       const runId = id(m.runId);
       return runId ? { type: m.type, runId } : null;

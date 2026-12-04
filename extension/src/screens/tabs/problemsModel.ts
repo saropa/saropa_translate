@@ -224,6 +224,12 @@ export interface ProblemsState {
   rowsLocale?: string;
   /** Whether that language's own list was cut short too; null or absent until it has been read. */
   rowsCut?: boolean | null;
+  /**
+   * That language's own list could not be read (its name and the log token, when a log was written); null or
+   * absent otherwise. The screen shows it in place of the rows it waited for, with Try Again.
+   */
+  /** reason: the refusal's own sentence when the read never started (another run, runs off, no tool). */
+  rowsFailed?: { locale: string; name: string; logRef: string | null; reason?: string | null } | null;
   /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
   languages: { locale: string; name: string; missing: number }[];
   groups: GroupView[];
@@ -643,6 +649,24 @@ export function buildBad(bad: BadTranslations | null): ProblemsState["bad"] {
 
 // ---- command lines -------------------------------------------------------------
 
+/** `plural_forms <project> --preview --json` (plural-forms.v1): what Fix Plural Texts would change now (read only). */
+export function pluralPreviewArgs(project: string): string[] {
+  return ["plural_forms", "--preview", "--json", "--", project];
+}
+
+/**
+ * The files of a plural-forms.v1 preview, each with its language; null when the document is not one (or a
+ * file names no language), so the caller marks every language rather than none.
+ */
+export function pluralPreviewFiles(json: unknown): { locale: string }[] | null {
+  const doc = json && typeof json === "object" ? json as { schema?: unknown; files?: unknown } : null;
+  if (!doc || doc.schema !== "plural-forms.v1" || !Array.isArray(doc.files)) {
+    return null;
+  }
+  const files = doc.files.map((f) => (f && typeof f === "object" ? (f as { locale?: unknown }).locale : undefined));
+  return files.every((l): l is string => typeof l === "string" && l !== "") ? files.map((locale) => ({ locale })) : null;
+}
+
 /** `plural_forms <project> --apply --json` (plural-forms-apply.v1). */
 export function pluralApplyArgs(project: string): string[] {
   return ["plural_forms", "--apply", "--json", "--", project];
@@ -685,6 +709,28 @@ export function acceptArgs(project: string, row: Pick<RowView, "key" | "locale" 
 /** `set ... --unaccept-finding ID`: the undo of "It's fine" (W2-15). */
 export function unacceptArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, check: string): string[] {
   return ["set", "--resource", row.resource, "--unaccept-finding", check, "--", project, row.key, row.locale];
+}
+
+/** `keyscan remove ... --preview --json`: what the removal would change, each file with its language (read only). */
+export function removeUnusedPreviewArgs(project: string, resource: string, keys: string[]): string[] {
+  return ["keyscan", "remove", "--resource", resource, "--preview", "--json", "--", project, ...keys];
+}
+
+/**
+ * The languages whose files a removal preview changes (its `files[].locale`); null when the document is
+ * not a preview, so the caller falls back to every language rather than marking none.
+ */
+export function removalLocales(json: unknown): string[] | null {
+  const files = json && typeof json === "object" ? (json as { files?: unknown }).files : undefined;
+  if (!Array.isArray(files)) {
+    return null;
+  }
+  // A file without a language (an older or damaged document) cannot be placed: unknown as a whole.
+  const locales = files.map((f) => (f && typeof f === "object" ? (f as { locale?: unknown }).locale : undefined));
+  if (!locales.every((l): l is string => typeof l === "string" && l !== "")) {
+    return null;
+  }
+  return [...new Set(locales)];
 }
 
 /** `keyscan remove <project> <keys...> --resource R`: remove unused texts from every language file. */

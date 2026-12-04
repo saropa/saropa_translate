@@ -10,7 +10,7 @@
   "engine.run.opt.dry_run": "print the estimate and every request, contact nothing and write nothing",
   "engine.run.opt.json": "with --dry-run: print the estimate and requests as JSON",
   "engine.run.opt.backup_root": "folder for the run's backups (default: the per-machine backup folder)",
-  "engine.run.opt.pause_file": "pause the run cleanly once this file exists; run the same command again to resume",
+  "engine.run.opt.pause_file": "pause the run cleanly once this file exists; with after-language as its first line, finish the language under way first; run the same command again to resume",
   "engine.run.error": "Cannot plan the run: {error}",
   "engine.run.unknown_locale": "Unknown target language: {tags}. This project is configured for: {known}.",
   "engine.run.estimate": "Run estimate: {strings} strings in {locales} languages.",

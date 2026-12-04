@@ -47,9 +47,12 @@ describe("review model: readers", () => {
 
   it("matches the project's approval by folder, any case and slash", () => {
     const list = fixture("projects-list.ok.json");
-    assert.deepEqual(m.parseApproval(list, "d:/src/my_app/"), { approved: true, name: "my_app" });
-    assert.deepEqual(m.parseApproval(list, "D:\\src\\old_site"), { approved: false, name: "old_site" });
-    assert.deepEqual(m.parseApproval(list, "D:\\elsewhere"), { approved: null, name: null });
+    assert.deepEqual(m.parseApproval(list, "d:/src/my_app/"),
+      { approved: true, name: "my_app", folders: { my_app: "D:\\src\\my_app", old_site: "D:\\src\\old_site" } });
+    // Every listed project's folder by name comes along, for the every-project write declaration.
+    const folders = { my_app: "D:\\src\\my_app", old_site: "D:\\src\\old_site" };
+    assert.deepEqual(m.parseApproval(list, "D:\\src\\old_site"), { approved: false, name: "old_site", folders });
+    assert.deepEqual(m.parseApproval(list, "D:\\elsewhere"), { approved: null, name: null, folders });
     assert.deepEqual(m.parseApproval({ schema: "other" }, "D:\\src\\my_app"), { approved: null, name: null });
   });
 });

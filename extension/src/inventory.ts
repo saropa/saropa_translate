@@ -172,7 +172,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
       { flag: "--model", by: "screens/tabs/translate.ts" },
       // Translate Again names the held text's language file, so the same ID in another file stays out of the run.
       { flag: "--resource", by: "screens/tabs/problemsModel.ts" },
-      // The run bar's Pause button (every screen that starts a translation run): the run service names the file.
+      // The run bar's Pause and Pause After This Language buttons (every screen that starts a translation run,
+      // and both commands): the run service names the file and writes what it asks for into it.
       { flag: "--pause-file", by: "screens/runService.ts" }] }),
   // Regional English and (WS27) the regional versions of other languages: one tick per language sends
   // variants --locale for the ticked ones; the regional fixes send --remake-adapted and --adopt-unknown for one

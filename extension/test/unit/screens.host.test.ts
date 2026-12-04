@@ -68,7 +68,7 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
     },
     confirm: async (_id, ctx) => {
       assert.deepEqual(ctx.confirmData(), { n: 2 });
-      outcomes.push(await ctx.run({ label: "Writing", script: "translate", args: ["repair", "--apply"], ownerGo: !!ownerGo, repeat: "confirm", writesProject: true, log: "always" }));
+      outcomes.push(await ctx.run({ label: "Writing", script: "translate", args: ["repair", "--apply"], ownerGo: !!ownerGo, repeat: "confirm", writesProject: true, writesLocales: "args", log: "always" }));
     },
   };
 }
@@ -131,6 +131,14 @@ describe("protocol (contract C-B)", () => {
       assert.equal(parseFromScreen(bad), null, JSON.stringify(bad));
     }
     assert.deepEqual(parseFromScreen({ type: "command", command: "vscode.openFolder" }), { type: "command", command: "vscode.openFolder", args: [] });
+    // Pause After This Language: only the one known word is passed on; anything else is the plain Pause.
+    assert.deepEqual(parseFromScreen({ type: "pause", runId: "r1", at: "language" }), { type: "pause", runId: "r1", at: "language" });
+    assert.deepEqual(parseFromScreen({ type: "pause", runId: "r1", at: "soon" }), { type: "pause", runId: "r1" });
+    assert.deepEqual(parseFromScreen({ type: "pause", runId: "r1" }), { type: "pause", runId: "r1" });
+    // Keep Going carries only the run id; one without it is dropped.
+    assert.deepEqual(parseFromScreen({ type: "keepGoing", runId: "r1" }), { type: "keepGoing", runId: "r1" });
+    assert.equal(parseFromScreen({ type: "keepGoing" }), null);
+    assert.equal(parseFromScreen({ type: "pause", at: "language" }), null);
   });
 
   // Integrator fix: openScreen's arguments used to be dropped (Open Engines landed on Overview).
@@ -588,6 +596,30 @@ describe("screen host", () => {
     // After a click answer the cache holds that state, so a later identical check result is dropped.
     r.host.sendTab("problems", true);
     assert.equal(of(p.posted, "tab").length, tabs + 3, "identical check result after a click answer is dropped");
+  });
+
+  // Review fix: a language row's running state reads the live runs, which another screen's run changes. The
+  // open tab gets its state again when the written languages change, and only then.
+  it("a run that starts or ends writing a language re-sends the open tabs; progress alone does not", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await flush();
+    let seen: unknown = null;
+    r.custom.state = (ctx) => ({ writing: (seen = ctx.writing?.() ?? null) });
+    const tabs = of(p.posted, "tab").length;
+    // A translation run on the Run screen (Translate tab) starts writing German.
+    const ended = r.runs.start({ tab: "translate", label: "T", script: "translate", args: ["run", "proj", "--locale", "de"], log: "onFailure" });
+    assert.equal(of(p.posted, "tab").length, tabs + 1, "the Audit screen's tab hears of the run");
+    assert.deepEqual(seen, { all: false, locales: ["de"] });
+    // A progress line changes nothing written: no new tab state.
+    r.spawn.last.child.err('saropa-progress: {"v":1,"step":"t","label":"T","done":1,"total":3}' + String.fromCharCode(10));
+    assert.equal(of(p.posted, "tab").length, tabs + 1);
+    r.spawn.last.child.close(0);
+    await ended;
+    assert.deepEqual(seen, { all: false, locales: [] });
+    assert.equal(of(p.posted, "tab").length, tabs + 2, "the end re-sends it");
   });
 
   it("closing the panel and an init forget what was posted, so a fresh screen gets its frame and tab again", async () => {

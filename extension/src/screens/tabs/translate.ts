@@ -941,8 +941,11 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   ctx.refresh();
   // The result card says how the run ended (resultInTab). Fix: the run bar said "The run did not
   // finish" a second time beside the card, so one failure showed two warnings.
-  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: "confirm", writesProject: true, log: "always",
-    resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
+  // Fix (review): regional English writes translation files too, but declared no languages, so its rows never
+  // said a run was on them. It writes the ticked regional languages; a translation run names its own (--locale).
+  const writesLocales = data.kind === "translate" ? "args" as const : data.kind === "regional" ? regionalTicked(ctx) : [];
+  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: "confirm", writesProject: true, writesLocales,
+    log: "always", resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

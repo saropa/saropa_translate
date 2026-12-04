@@ -40,6 +40,7 @@ import { ollamaUpSince } from "../ollamaStart";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, Repeat, TabContext, TabController } from "../tab";
+import { plan, stepped, stoppedIn } from "../steps";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
 
@@ -116,7 +117,7 @@ export interface LanguageRow {
   off: Partial<Record<MenuItem, string>>;
   /** True while an action on this row runs. */
   busy: boolean;
-  /** True while a run works on this language, started from this row or from a suggestion card. */
+  /** True while a live run writes this language's translation file, whichever screen started it (or a Resume). */
   running: boolean;
   result: ResultLine | null;
 }
@@ -230,8 +231,6 @@ interface Memory {
   sort?: SortOrder;
   /** The running action's target ("card:finish", "lang:de"), or undefined. */
   busy?: string;
-  /** The languages the confirmed run works on (a card run covers several rows), or undefined. */
-  runLocales?: string[];
   results?: Record<string, StoredResult>;
   confirmFor?: string | null;
   /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
@@ -361,6 +360,12 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
   const listed = new Set(config?.config.locales || check.languages.map((l) => l.locale));
   const diskOnly = new Set((config?.disagreements || []).filter((d) => d.kind === "on_disk_not_listed").map((d) => d.locale));
   const listOnly = new Set((config?.disagreements || []).filter((d) => d.kind === "listed_not_on_disk").map((d) => d.locale));
+  // Fix (review): "a run works on this language" came from this tab's own busy mark, so a resumed run or a
+  // Translate-tab run never showed, while Export, Add, Remove and a safe-fix preview did. It now comes from
+  // the run service's live runs, and only from runs that write translation files (runService.writtenLocales).
+  const live = ctx.writing?.() ?? { all: false, locales: [] };
+  /** True while a live run writes this language's translation file. */
+  const writing = (locale: string): boolean => live.all || live.locales.includes(locale);
   const rows: LanguageRow[] = check.languages.map((l) => {
     const target = "lang:" + l.locale;
     const row: LanguageRow = {
@@ -371,8 +376,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       review: review ? review[l.locale] || 0 : null,
       bad: bad[l.locale] || 0,
       menu: [], off: {}, busy: m.busy === target, result: shownResult(ctx, target),
-      // A row covered by a card run (several languages) also says a run is on, not only the clicked row.
-      running: m.busy === target || (!!m.busy && !!m.runLocales?.includes(l.locale)),
+      running: writing(l.locale),
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
     const blocked = approvalState(ctx) !== "ok_or_unknown";
@@ -395,7 +399,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
         fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
-        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: m.busy === "lang:" + locale,
+        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: writing(locale),
         result: shownResult(ctx, "lang:" + locale) });
     }
   }
@@ -917,10 +921,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   /** One settings change in the tool's copy; the save bar then offers to write it into the project. */
   async function change(ctx: TabContext, target: string, op: string, value: string): Promise<void> {
     const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
+    // `item` names the change in the summary after Stop of Add All (steps.ts).
     const outcome = await runFor(ctx, target, { label: ctx.t("Changing the project's languages"), script: "translate",
-      args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure" });
+      args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure", item: { id: value, name: value } });
     const doc = outcome.json as ProjectConfigChange | null;
-    if (doc && doc.refused && doc.refused.length) {
+    if (outcome.reason === "cancel") {
+      // Stopped: the run bar in this card says so; a red "Stopped." line under it repeated it. An older line
+      // would read as this click's answer, so it goes too.
+      const results = { ...(mem(ctx).results || {}) };
+      delete results[target];
+      mem(ctx).results = results;
+    } else if (doc && doc.refused && doc.refused.length) {
       setResult(ctx, target, { level: "problem", line: doc.refused[0].reason });
     } else if (!outcome.ok) {
       setResult(ctx, target, outcomeLine(ctx, outcome, ""));
@@ -1020,6 +1031,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
    * the run and stays as the result, so nothing after it is added on top of an error.
    */
   async function addAll(ctx: TabContext, target: string): Promise<void> {
+    // One change per file: Stop on one file's run starts no further file's (steps.ts).
+    ctx = stepped(ctx);
     // Read again at the click: the list may have shrunk since the question was asked.
     const files = leftOut(ctx);
     if (!files.length) {
@@ -1027,8 +1040,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     let added = 0;
+    // Each file is one item of the summary after Stop, named before the first run (steps.ts).
+    plan(ctx, files.map((file) => ({ id: file, name: file })));
     for (const file of files) {
       await change(ctx, target, "add-resource", file);
+      // Stopped: the run bar says what was added and what not; no total line is drawn over it.
+      if (stoppedIn(ctx)) {
+        return;
+      }
       // change() leaves a red line when the tool refused or the run failed: stop there and keep that line.
       if (mem(ctx).results?.[target]?.level === "problem") {
         return;
@@ -1104,7 +1123,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
     const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
     const outcome = await runFor(ctx, "manifestText", { label: ctx.t("Moving the texts into package.nls.json"), script: "translate",
-      args: ["projconf", folder, "manifest-text", "--apply", "--expect", plan.digest, "--json"], writesProject: true, log: "always" });
+      args: ["projconf", folder, "manifest-text", "--apply", "--expect", plan.digest, "--json"],
+      // Writes package.json and the English package.nls.json only: no language's translation file.
+      writesProject: true, writesLocales: [], log: "always" });
     const doc = outcome.json as ManifestTextPlan | null;
     if (doc && doc.refused && doc.refused.length) {
       // The files changed since the preview, or the tool got no digest: that plan is stale, so it is dropped
@@ -1225,15 +1246,6 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ctx.open?.("problems", filter);
   }
 
-  /** The languages a confirmed run works on, so every one of their rows can say a run is on. */
-  function runLocalesOf(pending: Pending): string[] {
-    if (pending.kind === "repair") {
-      return pending.locales;
-    }
-    // A run names its languages as "--locale <tag>" pairs on its command line.
-    return pending.kind === "run" ? pending.args.filter((_, i) => pending.args[i - 1] === "--locale") : [];
-  }
-
   /** The question that repeats only the retranslation of a blocked "fix and retranslate". */
   function retranslateRequest(ctx: TabContext, pending: Extract<Pending, { kind: "repair" }>): ConfirmRequest {
     // The languages are named: the question is asked long after the click that chose them.
@@ -1244,6 +1256,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
 
   /** Run a confirmed action. */
   async function confirmed(ctx: TabContext, pending: Pending): Promise<void> {
+    // Safe fixes then the retranslation: one action, so Stop on the fixes starts no model run (steps.ts).
+    ctx = stepped(ctx);
     const m = mem(ctx);
     m.confirmFor = null;
     const check = checkOf(ctx);
@@ -1274,8 +1288,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // Fix (owner screenshot): the run bar and the result line both said "Ollama is not running" in the same
       // row, one fact twice. The result line is the one place the outcome is said (resultInTab), with the
       // cause's button on that line (ownFix).
-      const outcome = await runFor(ctx, pending.target, { label: pending.label, script: "translate", args: pending.args,
-        ownerGo: pending.model, repeat: "confirm", writesProject: pending.writes, log: "always", resultInTab: true, ownFix: true });
+      // A writing run here is a translation run, which names its languages with --locale.
+      const base = { label: pending.label, script: "translate" as const, args: pending.args, ownerGo: pending.model,
+        repeat: "confirm" as const, log: "always" as const, resultInTab: true, ownFix: true };
+      const outcome = await runFor(ctx, pending.target, pending.writes
+        ? { ...base, writesProject: true, writesLocales: "args" } : base);
       modelResult(ctx, pending.target, outcome, pending.done);
       if (pending.after) {
         ctx.requestCheck(pending.after, "action finished");
@@ -1286,7 +1303,19 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       if (pending.ids.length) {
         const file = selectFile(io, pending.ids);
         const outcome = await runFor(ctx, pending.target, { label: ctx.t("Writing safe fixes"), script: "translate",
-          args: ["repair", projectArg(check, ctx), "--apply", "--select", file, "--json"], writesProject: true, log: "always" });
+          args: ["repair", projectArg(check, ctx), "--apply", "--select", file, "--json"], writesProject: true, log: "always",
+          // The command line names a fix file, not languages; the rows of these languages say a run is on.
+          writesLocales: pending.locales });
+        // Stopped during the fixes: the retranslation cannot start any more (stepped). The run bar in this card
+        // says Stop; an older result line would read as this click's answer, so it goes, and no fix count from a
+        // run that did not finish is drawn.
+        if (stoppedIn(ctx)) {
+          const results = { ...(mem(ctx).results || {}) };
+          delete results[pending.target];
+          mem(ctx).results = results;
+          ctx.refresh();
+          return;
+        }
         const applied = outcome.json as RepairApply | null;
         const written = Array.isArray(applied?.written) ? applied!.written.length : 0;
         const refused = Array.isArray(applied?.refused) ? applied!.refused.length : 0;
@@ -1316,7 +1345,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // since the fixes are already written. Without them it is the click's own run.
         const repeat: Repeat = pending.ids.length ? retranslateRequest(ctx, { ...pending, ids: [] }) : "confirm";
         const outcome = await runFor(ctx, pending.target, { label: ctx.t("Retranslating wrong translations"), script: "translate",
-          args: pending.then.args, ownerGo: true, repeat, writesProject: true, log: "always", resultInTab: true, ownFix: true });
+          args: pending.then.args, ownerGo: true, repeat, log: "always", resultInTab: true, ownFix: true,
+          // The retranslation is a translation run over the repaired languages (its --locale values).
+          writesProject: true, writesLocales: "args" });
         // The same single result line and in-place Start Ollama as a translation run (modelResult).
         modelResult(ctx, pending.target, outcome, ctx.t("The wrong translations were fixed and retranslated."));
       }
@@ -1333,7 +1364,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     // Save to Project: the write needs the project's approval; a refusal says why on the bar.
     const folder = ctx.project?.folder || check?.project.folder || "";
     const outcome = await runFor(ctx, "save", { label: ctx.t("Saving the project's settings"), script: "translate",
-      args: ["projconf", folder, "save", "--apply", "--json"], writesProject: true, log: "always" });
+      args: ["projconf", folder, "save", "--apply", "--json"],
+      // Writes the project's settings file, not a translation file.
+      writesProject: true, writesLocales: [], log: "always" });
     const doc = outcome.json as ProjectConfigSave | null;
     if (doc && doc.refused && doc.refused.length) {
       setResult(ctx, "save", { level: "problem", line: doc.refused[0].reason });
@@ -1517,12 +1550,11 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         ctx.refresh();
         return;
       }
-      mem(ctx).runLocales = runLocalesOf(pending);
       try {
         await confirmed(ctx, pending);
       } finally {
-        // The run is over however it ended; the rows stop saying one is on, and redraw.
-        mem(ctx).runLocales = undefined;
+        // The action is over however it ended; the tab redraws so no button keeps its busy look. Whether a
+        // row says a run works on it comes from the run service's live runs (languageRows), not from here.
         ctx.refresh();
       }
     },

@@ -17,6 +17,7 @@ import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
 import { keepWords, parseFocus, unusedId } from "../../src/screens/tabs/problemsModel";
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
+import { flush } from "./fakeChild";
 
 /** Replace the selection file writer for one test; returns what was written. */
 function captureSelect(): { texts: string[]; removed: string[]; restore(): void } {
@@ -48,6 +49,89 @@ describe("Problems view model", () => {
     assert.deepEqual(s.rows.filter((x) => x.locale === "de" && x.severity !== "unused").map((x) => x.key), ["ownText"]);
     assert.equal(s.rows.find((x) => x.id === "p-own")!.file!.label, "lib/l10n/app_de.arb:7");
     assert.deepEqual([s.truncated, s.rowsLocale, s.rowsCut], [true, "de", false]);
+  });
+
+  // Hardening (review): a failed read only said so in a notice, and the screen kept waiting for the rows (a
+  // cause clicked on Overview stayed pending). The failure is now state the screen shows where the rows would
+  // be, with Try Again; a plain repeat still does not read again, Try Again does, and success clears it.
+  it("a failed read of one language's list is state with Try Again, and a retry that works clears it", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const own = { ...data, problems_truncated: false };
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) } });
+    const asked: string[][] = [];
+    let works = false;
+    r.ctx.run = async (request) => {
+      asked.push(request.args);
+      return (works ? { ok: true, json: own, summary: "", log: null }
+        : { ok: false, json: null, summary: "failed", log: "D:\\logs\\x.log" }) as unknown as Awaited<ReturnType<typeof r.ctx.run>>;
+    };
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    let s = r.state();
+    assert.equal(s.rowsFailed?.locale, "de");
+    assert.equal(s.rowsFailed?.name, data.languages.find((l) => l.locale === "de")!.name);
+    assert.ok(s.rowsFailed?.logRef, "the log of the failed read is reachable");
+    assert.equal(s.notice, null, "said once, inline, not again as a notice");
+    // The screen's own repeat (a redraw) does not loop on a failure.
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    assert.equal(asked.length, 1);
+    works = true;
+    await controller.handle("loadLanguage", { locale: "de", retry: true }, r.ctx);
+    assert.equal(asked.length, 2, "Try Again reads it once more");
+    s = r.state();
+    assert.equal(s.rowsFailed, null);
+    assert.deepEqual([s.rowsLocale, s.rowsCut], ["de", false]);
+    // Try Again on a read that worked asks nothing more.
+    await controller.handle("loadLanguage", { locale: "de", retry: true }, r.ctx);
+    assert.equal(asked.length, 2);
+  });
+
+  // Hardening: a read refused because another run was going read as a plain failure with nothing to do.
+  it("a language list refused because another run is going says why and what to do, and Try Again reads it", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) } });
+    const busy = "Another run is under way on this screen. Stop it or wait for it to end.";
+    let refused = true;
+    r.ctx.run = async () => (refused ? { ok: false, code: null, reason: "busy", json: null, log: null, summary: busy }
+      : { ok: false, code: 1, reason: "exit", json: null, log: "D:\\logs\\x.log", summary: "failed" }) as unknown as Awaited<ReturnType<typeof r.ctx.run>>;
+    const idle: Array<() => void> = [];
+    r.ctx.whenIdle = (callback) => { idle.push(callback); };
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    assert.equal(r.state().rowsFailed?.reason, busy);
+    assert.equal(r.state().rowsFailed?.logRef, null);
+    // Review fix: the line stayed after the other run ended. The read waits for the screen to be idle once.
+    assert.equal(idle.length, 1);
+    // Busy again when it tries by itself (a new run started meanwhile): it waits again, up to a cap, then
+    // only Try Again is left (no endless loop).
+    for (let n = 0; n < 3; n += 1) {
+      idle.shift()!();
+      await flush(20);
+      assert.equal(r.state().rowsFailed?.reason, busy);
+    }
+    assert.equal(idle.length, 0);
+    // A plain failure (the read ran) carries no refusal sentence: the log says what happened.
+    refused = false;
+    await controller.handle("loadLanguage", { locale: "de", retry: true }, r.ctx);
+    assert.equal(r.state().rowsFailed?.reason, null);
+    assert.ok(r.state().rowsFailed?.logRef);
+  });
+
+  // Review fix: once the other run ends, the read is tried again by itself and the line clears.
+  it("a busy-refused language list reads again by itself once the screen is idle", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const own = { ...data, problems_truncated: false };
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) } });
+    let busy = true;
+    r.ctx.run = async () => (busy ? { ok: false, code: null, reason: "busy", json: null, log: null, summary: "Busy." }
+      : { ok: true, code: 0, reason: "exit", json: own, log: null, summary: "" }) as unknown as Awaited<ReturnType<typeof r.ctx.run>>;
+    const idle: Array<() => void> = [];
+    r.ctx.whenIdle = (callback) => { idle.push(callback); };
+    await controller.handle("loadLanguage", { locale: "de" }, r.ctx);
+    assert.ok(r.state().rowsFailed);
+    busy = false;
+    idle.shift()!();
+    await flush(20);
+    assert.equal(r.state().rowsFailed, null);
+    assert.deepEqual([r.state().rowsLocale, r.state().rowsCut], ["de", false]);
   });
 
   it("opens with skeleton rows before the first check", () => {
@@ -352,7 +436,87 @@ describe("Problems actions", () => {
     await controller.handle("removeUnused", { ids }, r.ctx);
     assert.equal(r.confirms[0].action, "Remove 1 Unused Text");
     await r.click();
-    assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--", "my_app", "oldBanner"]);
+    // The read-only preview first (which files change), then the removal itself.
+    assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--preview", "--json", "--", "my_app", "oldBanner"]);
+    assert.equal(r.runs[0].writesProject, undefined);
+    assert.deepEqual(r.runs[1].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--", "my_app", "oldBanner"]);
+    // No preview document from the fake: every language is marked, never none.
+    assert.equal(r.runs[1].writesLocales, "all");
+  });
+
+  // Hardening: Remove Unused marked every language; the preview names each changed file's language.
+  it("Remove Unused marks only the languages whose files the preview says change", async () => {
+    const preview = { resource: "app", keys: ["oldBanner"], files: [{ path: "lib/l10n/app_en.arb", locale: "en", diff: "" },
+      { path: "lib/l10n/app_de.arb", locale: "de", diff: "" }], missing_files: [], manual_edits: [] };
+    const r = rig({ outcome: (req) => (req.args.includes("--preview") ? { json: preview } : {}) });
+    const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
+    await controller.handle("removeUnused", { ids }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[1].writesLocales, ["en", "de"]);
+  });
+
+  // Review fix: Stop during the preview still ran the removal, and a stopped removal let the next file's start.
+  it("Stop during Remove Unused ends it: no removal after a stopped preview, no next file after a stopped removal", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const twoFiles = { ...data, unused: [...data.unused, { key: "oldFooter", resource: "lib/l10n/more_en.arb", dynamic: false,
+      reason: "", where: [], file: "lib/l10n/more_en.arb", line: 4 }] } as ProjectCheck;
+    for (const stopAt of ["--preview", "remove", null] as const) {
+      const r = rig({ checks: { project: passed("project", twoFiles) },
+        outcome: (req) => (stopAt && (stopAt === "--preview" ? req.args.includes("--preview") : !req.args.includes("--preview"))
+          ? { ok: false, reason: "cancel", summary: "Stopped." } : {}) });
+      const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
+      await controller.handle("removeUnused", { ids }, r.ctx);
+      await r.click();
+      // Not stopped: both files, a preview and a removal each. Stopped preview: one run and no removal.
+      // Stopped removal: the first file's preview and removal only.
+      const label = String(stopAt);
+      assert.equal(r.runs.length, stopAt === null ? 4 : stopAt === "--preview" ? 1 : 2, label);
+      assert.equal(r.runs.filter((x) => x.writesProject).length, stopAt === null ? 2 : stopAt === "--preview" ? 0 : 1, label);
+      // No row is left spinning.
+      assert.deepEqual(r.state().busy.filter((id) => ids.includes(id)), [], label);
+    }
+  });
+
+  // Hardening: Fix Plural Texts marked every language; the preview card lists each file with its language.
+  it("Fix Plural Texts previews again and marks only the languages it changes now", async () => {
+    // The card's preview (older) says French; the files changed since, and the fresh preview says German.
+    const plurals = { schema: "plural-forms.v1" as const, texts: 2, files: [{ resource: "lib/l10n/app_fr.arb", locale: "fr", texts: 2 }] };
+    const fresh = { schema: "plural-forms.v1", texts: 1, files: [{ resource: "lib/l10n/app_de.arb", locale: "de", texts: 1 }] };
+    const r = rig({ checks: { repairs: passed("repairs", repairsData({ plurals })) },
+      outcome: (req) => (req.args.includes("--preview") ? { json: fresh } : {}) });
+    await controller.handle("fixPlurals", null, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["plural_forms", "--preview", "--json", "--", "my_app"]);
+    assert.equal(r.runs[0].writesProject, undefined, "the preview only reads");
+    assert.deepEqual([r.runs[1].args[1], r.runs[1].writesLocales], ["--apply", ["de"]]);
+  });
+
+  // Adversarial review: Stop during that preview must run nothing; a preview with nothing left writes nothing.
+  it("Fix Plural Texts runs nothing after a stopped preview, and no write when nothing is left", async () => {
+    const plurals = { schema: "plural-forms.v1" as const, texts: 2, files: [{ resource: "lib/l10n/app_fr.arb", locale: "fr", texts: 2 }] };
+    for (const [answer, runs] of [[{ ok: false, reason: "cancel" as const, summary: "Stopped." }, 1],
+      [{ json: { schema: "plural-forms.v1", texts: 0, files: [] } }, 1], [{ ok: false, reason: "exit" as const, summary: "x" }, 2]] as const) {
+      const r = rig({ checks: { repairs: passed("repairs", repairsData({ plurals })) },
+        outcome: (req) => (req.args.includes("--preview") ? answer : {}) });
+      await controller.handle("fixPlurals", null, r.ctx);
+      await r.click();
+      assert.equal(r.runs.length, runs, JSON.stringify(answer));
+      // An unreadable preview still writes, marking every language rather than none.
+      if (runs === 2) {
+        assert.equal(r.runs[1].writesLocales, "all");
+      }
+    }
+  });
+
+  // Adversarial review: Stop on one row's write let the next row's start, and tidied the known list after.
+  it("Stop during Remove or It's Fine ends the row-by-row writes there", async () => {
+    const r = rig({ outcome: (req) => (req.writesProject ? { ok: false, reason: "cancel", summary: "Stopped." } : {}) });
+    const rows = r.state().rows.filter((x) => x.actions.includes("remove")).slice(0, 2);
+    assert.equal(rows.length, 2);
+    await controller.handle("remove", { ids: rows.map((x) => x.id) }, r.ctx);
+    await r.click();
+    assert.equal(r.runs.length, 1, "the second row and the known-list update are not started");
+    assert.deepEqual(r.state().busy, []);
   });
 
   it("Hide Known Problems, Forget Bad Saved Translations: confirm first, then one run each", async () => {
@@ -552,6 +716,45 @@ describe("Problems: suspicious short labels", () => {
     } finally {
       select.restore();
     }
+  });
+
+  // Review: Stop on the short labels' run must not go on to mark the other rows one by one.
+  it("Stop during It's Fine on short labels marks no other row", async () => {
+    const r = rig({ checks: checks(), outcome: (req) => (req.args[1] === "accept" ? { ok: false, reason: "cancel", summary: "Stopped." } : {}) });
+    const other = r.state().rows.find((x) => x.kind !== "short_label" && x.actions.includes("fine"))!;
+    assert.ok(other, "a row of another check is marked row by row");
+    await controller.handle("fine", { ids: ["p-label-ok", other.id], reason: "correct" }, r.ctx);
+    assert.deepEqual(r.runs.map((x) => x.args.slice(0, 2)), [["findings", "accept"]]);
+    assert.deepEqual(r.state().busy, []);
+  });
+
+  // Review: Stop during Undo must not start the remaining undo runs.
+  it("Stop during Undo starts no further undo run", async () => {
+    let stop = false;
+    const r = rig({ outcome: (req) => (stop ? { ok: false, reason: "cancel", summary: "Stopped.", runId: "run-9" } : {}) });
+    // The host's stopNote (steps.ts): the summary that replaces the stopped run bar's "Stopped.".
+    const notes: Array<[string, string]> = [];
+    (r.ctx as { stopNote?: (id: string, note: string) => void }).stopNote = (id, note) => { notes.push([id, note]); };
+    const rows = r.state().rows.filter((x) => x.kind !== "short_label" && x.actions.includes("fine")).slice(0, 2);
+    assert.equal(rows.length, 2);
+    await controller.handle("fine", { ids: rows.map((x) => x.id), reason: "correct" }, r.ctx);
+    const before = r.runs.length;
+    stop = true;
+    await controller.handle("undo", null, r.ctx);
+    assert.equal(r.runs.length, before + 1, "the second row's undo is not started after Stop");
+    // The bar gives the counts only; the card's line offers Undo again for the parts not undone (review fix:
+    // Undo had forgotten them, so "press the same button again" could not be done).
+    const [id, note] = notes.at(-1)!;
+    assert.equal(id, "run-9");
+    assert.match(note, /^Stopped\. Done: 0 of 2\. Not done: .+ in .+, .+ in .+\.$/);
+    assert.equal(r.state().notice!.text, "The rest can still be undone.");
+    assert.equal(r.state().notice!.undo, true);
+    // Undo again (no longer stopped) undoes both rows.
+    stop = false;
+    const again = r.runs.length;
+    await controller.handle("undo", null, r.ctx);
+    assert.equal(r.runs.length, again + 2);
+    assert.equal(r.state().notice!.text, "Undone.");
   });
 
   it("the whole group asks first, then runs once with --all", async () => {

@@ -47,6 +47,8 @@
   "command.openScreen": "Open screen",
   "command.stopRun": "Stop the current run",
   "command.pauseRun": "Pause the current translation run",
+  "command.pauseRunAfterLanguage": "Pause the translation run after this language",
+  "command.keepRunGoing": "Keep the translation run going past this language",
   "command.resumeRun": "Resume the paused translation run",
   "command.refreshScreen": "Refresh screen",
   "config.setup.developerFunctions": "Show the tool's own developer functions on the screens. On by itself when the open folder is Saropa Translate itself.",

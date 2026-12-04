@@ -215,10 +215,10 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
     return null;
   }
   if (tab === "translate") {
-    return totals.missing > 0 ? { level: "attention", reason: t("Missing texts: {count}", { count: n(totals.missing) }) }
-      : { level: "ok", reason: t("Nothing is missing.") };
+    return totals.missing > 0 ? { level: "attention", reason: t("Texts not translated yet: {count}", { count: n(totals.missing) }) }
+      : { level: "ok", reason: t("Every text is translated.") };
   }
-  // Overview and Problems: wrong translations are red, doubtful or missing ones yellow.
+  // Overview and Problems: wrong translations are red, doubtful or not yet translated ones yellow.
   if (totals.broken > 0) {
     return { level: "problem", reason: t("Texts translated wrongly: {count}", { count: n(totals.broken) }) };
   }
@@ -226,7 +226,7 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
     return { level: "attention", reason: t("Texts that may be wrong: {count}", { count: n(totals.warnings) }) };
   }
   if (tab === "overview" && totals.missing > 0) {
-    return { level: "attention", reason: t("Missing texts: {count}", { count: n(totals.missing) }) };
+    return { level: "attention", reason: t("Texts not translated yet: {count}", { count: n(totals.missing) }) };
   }
   return problems === 0 ? { level: "ok", reason: t("No texts are translated wrongly.") } : null;
 }
@@ -386,8 +386,9 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // The last one is shown only while the tool does not come inside the extension (package.json `when`).
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder"],
   audit: ["refreshAudit", "openReport", "openLogs"],
-  // Pause and Resume sit beside Stop: the same run, the same menu (owner bug "need pause+resume").
-  run: ["refreshRun", "stopRun", "pauseRun", "resumeRun", "openLastLog", "getStarted"],
+  // Pause and Resume sit beside Stop: the same run, the same menu (owner bug "need pause+resume"). Pause After
+  // This Language shows only while a run over several languages goes (package.json `when`).
+  run: ["refreshRun", "stopRun", "pauseRun", "pauseRunAfterLanguage", "keepRunGoing", "resumeRun", "openLastLog", "getStarted"],
 };
 
 /**

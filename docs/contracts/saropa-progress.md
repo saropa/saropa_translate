@@ -30,6 +30,7 @@ prefix on stderr are ordinary text. The final result is the JSON document on std
 | `total` | integer, 0 or more | only when known | Units in all. **Absent: the bar is indeterminate** |
 | `item` | string | only when there is one | Current item (a language tag, a text ID) |
 | `words` | integer, 0 or more | only when the command counts them (`run` step `translate`) | English words of the finished units, for words per minute |
+| `languages` | integer, 1 or more | only on a translation run (`run` step `translate`) | Languages not finished yet, the one under way included; a screen offers Pause After This Language only above 1 |
 
 No time or time estimate is sent: the screen works out speed and the expected end itself from `done`,
 `total`, `words` and its own clock. `done` and `total` count the current step; a new `step` may

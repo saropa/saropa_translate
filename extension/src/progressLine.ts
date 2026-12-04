@@ -32,6 +32,8 @@ export interface ProgressEvent {
   item?: string;
   /** English words of the finished units (translation runs only), for the words-per-minute figure. */
   words?: number;
+  /** Languages a translation run has not finished yet, the one under way included; absent from other commands. */
+  languages?: number;
 }
 
 /** A finite count of zero or more, else undefined (a bad number must not reach a bar). */
@@ -92,6 +94,11 @@ export function parseProgressLine(line: string): ProgressEvent | null {
   const words = count(d.words);
   if (words !== undefined) {
     event.words = words;
+  }
+  // Additive field: languages a translation run has not finished (Pause After This Language needs two).
+  const languages = count(d.languages);
+  if (languages !== undefined && languages > 0) {
+    event.languages = languages;
   }
   return event;
 }
