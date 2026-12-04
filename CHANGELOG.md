@@ -76,6 +76,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Review's "Made by" line on approved and locked texts now names the engine and model from the language's history file, and a text with no recorded maker shows no line instead of "not recorded".
 - What Is Running no longer says a command that can write "changes nothing": applying review state changes, writing the README coverage table and project checks are labeled for what they do.
 - The settings history now records a model folder picked on the Engine screen as "chosen on Setup > Engine", the screen's current name.
+- A click that arrives outdated on a project that already allows changes now says changes are allowed, as plain information, instead of naming a "Disallow Changes" button no screen draws.
 
 ### Updated
 

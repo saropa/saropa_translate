@@ -34,7 +34,7 @@ import * as path from "path";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
-import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
+import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { ollamaUpSince } from "../ollamaStart";
 import { RunOutcome } from "../runService";
@@ -563,7 +563,9 @@ export function overviewState(ctx: TabContext): OverviewState {
   const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approval", target: "approval", name, allow }));
   // A click that arrived with an outdated token changed nothing; the approval line says so, so the
   // click has a visible outcome (the line is replaced by the next click's own result).
-  const approvalResult: ResultLine | null = sw?.stale ? { level: "attention", line: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) }
+  const approvalResult: ResultLine | null = sw?.stale
+    // An allowed project has no button left to press, so the line is neutral (UI guide 7.11).
+    ? { level: sw.allowed ? "neutral" : "attention", line: approvalStaleFor(ctx, sw.allowed) }
     : m.results?.approval || null;
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,

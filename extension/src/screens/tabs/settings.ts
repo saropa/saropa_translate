@@ -26,7 +26,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
-import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
+import { approvalKey, approvalStaleFor, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
 import { helperClick, helperView } from "./helperClick";
 import { RunOutcome } from "../runService";
@@ -140,7 +140,7 @@ interface Memory {
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
   notice?: string | null;
   /**
-   * The open project's own Allow Changes / Stop Allowing Changes (the "This project" section). `refusal`:
+   * The open project's own Allow Changes (the "This project" section). `refusal`:
    * the tool's reason for the last refused click, drawn under that button. `note`: a click that changed
    * nothing (an outdated or token-less click), said beside the button so no click looks dead.
    * `override`: the state a successful click wrote, shown at once until the settings check it was made
@@ -1367,8 +1367,8 @@ export function projectView(ctx: TabContext, data: SettingsData): ProjectView {
     const token = !isProtected && !allowed && ctx.oneClick ? ctx.oneClick(OPEN_APPROVAL_KEY, pending) : null;
     const extras = oneClickExtras(ctx, OPEN_APPROVAL_KEY);
     const refusal = memory.openApproval?.refusal || null;
-    // A click whose token was out of date changed nothing; the line names what the button says now.
-    const stale = extras.stale ? approvalStaleLine(ctx, approvalLabel(ctx, allowed, true)) : null;
+    // A click whose token was out of date changed nothing; the line says what holds now.
+    const stale = extras.stale ? approvalStaleFor(ctx, allowed) : null;
     approval = { known: true, protected: isProtected, allowed, token, busy: Boolean(extras.busy),
       refusal: refusal ? { line: refusal.line, logRef: refusal.ref } : null, note: stale || memory.openApproval?.note || null };
   } else {
@@ -2585,7 +2585,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 }
 
 /**
- * The open project's own Allow Changes / Stop Allowing Changes click (the "This project" section). It is
+ * The open project's own Allow Changes click (the "This project" section). It is
  * acted on only for the project open now, and never for a protected one (the tool would refuse it anyway;
  * the screen draws no button there). Success flips the button at once (approvalOverride); a refusal says
  * the tool's reason under the button, with its log.

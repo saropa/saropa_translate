@@ -142,28 +142,24 @@ export function oneClickExtras(ctx: TabContext, key: string): { busy?: true; sta
 }
 
 /**
- * The line a tab shows after a click on an outdated approval button: nothing changed. `label` is the
- * button's label now (approvalLabel), so the person knows what a new click would do; without it the
- * line only says to check the button.
+ * The line a tab shows after a click that arrived outdated when no button can be named: nothing changed.
  */
-export function approvalStaleLine(ctx: TabContext, label?: string | null): string {
-  return label
-    ? ctx.t("The screen was out of date, so nothing changed. The button now says {label}.", { label })
-    : ctx.t("The screen was out of date, so nothing changed. Check the button and click again.");
+export function approvalStaleLine(ctx: TabContext): string {
+  return ctx.t("The screen was out of date, so nothing changed. Check the button and click again.");
 }
 
 /**
- * The approval button's label as the screen shows it, for the stale line. Kept in step by hand with
- * dashboard/strings kit.approval.button and settings.dev.approve / revoke: the screen draws the button,
- * the extension writes the line about it. Since plan 5.1 (item 4) the tab headers draw no Disallow
- * Changes button; the allowed label here is only named by a stale click line.
+ * The line a tab shows after a click on an outdated approval button: nothing changed, and what holds now.
+ * Not allowed: the Allow Changes button is drawn beside the line, so the line names it (the words of
+ * dashboard/strings kit.approval.button). Allowed: no tab draws an approval button any more (UI plan 5.1),
+ * so the line states the fact; callers draw it as neutral information, since there is nothing to fix.
+ *
+ * Fix: the allowed case said "The button now says Disallow Changes", naming a button no screen draws.
  */
-export function approvalLabel(ctx: TabContext, allowed: boolean, developerList = false): string {
-  // Not allowed: the button allows. Allowed: it takes the approval back (worded per screen).
-  if (!allowed) {
-    return ctx.t("Allow Changes");
-  }
-  return developerList ? ctx.t("Stop Allowing Changes") : ctx.t("Disallow Changes");
+export function approvalStaleFor(ctx: TabContext, allowed: boolean): string {
+  return allowed
+    ? ctx.t("The screen was out of date, so nothing changed. Changes to this project are allowed.")
+    : ctx.t("The screen was out of date, so nothing changed. The button now says {label}.", { label: ctx.t("Allow Changes") });
 }
 
 /**

@@ -36,7 +36,7 @@ import * as path from "path";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
-import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalSwitch, approvalOpLine, approvalRefusal, approvalStaleFor, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from "../tab";
 import { nextStep, plan, skipped, stepped } from "../steps";
@@ -417,7 +417,7 @@ function state(ctx: TabContext): ReviewView {
     total: waiting(rows), rows: shown.map(rowView), hidden,
     models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
-    busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: "attention", text: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) } : m.notice,
+    busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: sw.allowed ? "neutral" : "attention", text: approvalStaleFor(ctx, sw.allowed) } : m.notice,
     // The Projects picker is drawn only for developers (UI plan 4.3b P7).
     scope: m.scope, scopePicker: ctx.dev, everyLoading: every && !all && !everyResult,
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,

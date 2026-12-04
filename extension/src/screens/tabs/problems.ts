@@ -67,7 +67,7 @@ import { RunOutcome, StepItem, localesOf } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { fileItems, nextStep, plan, stepped, stoppedIn } from "../steps";
-import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
+import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
@@ -345,7 +345,7 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
     return { ...notice, approve: false };
   }
   // A click with an outdated token changed nothing: the notice says so, with the fresh button.
-  return sw.stale ? { ...notice, tone: "warn", text: approvalStaleLine(ctx, approvalLabel(ctx, false)), approveToken: sw.token }
+  return sw.stale ? { ...notice, tone: "warn", text: approvalStaleFor(ctx, false), approveToken: sw.token }
     : { ...notice, approveToken: sw.token };
 }
 

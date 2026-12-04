@@ -23,7 +23,7 @@
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
-import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
+import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } from "../../causes";
 import { Cause, Refusal, appsPart } from "../../progressLine";
@@ -139,6 +139,8 @@ export interface TranslateState {
   approvalLogRef: string | null;
   /** What the last approval click changed ("Changes to my_app are allowed."); "" otherwise. */
   approvalDone: string;
+  /** A click that changed nothing on a project that already allows changes: shown as neutral information. */
+  approvalNote: string;
   /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
   approvalSwitch: ApprovalSwitch | null;
   engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null;
@@ -670,7 +672,9 @@ export function translateState(ctx: TabContext): TranslateState {
     translation: ctx.translation,
     approval: approvalState(ctx),
     // A click with an outdated token changed nothing: the line under the button says so (no dead click).
-    approvalError: sw?.stale ? approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) : (ctx.memory.approvalError as string | undefined) || "",
+    approvalError: sw?.stale ? (sw.allowed ? "" : approvalStaleFor(ctx, false)) : (ctx.memory.approvalError as string | undefined) || "",
+    // An outdated click on a project that is allowed: nothing to fix, so it is plain information, not an error.
+    approvalNote: sw?.stale && sw.allowed ? approvalStaleFor(ctx, true) : "",
     approvalLogRef: sw?.stale ? null : (ctx.memory.approvalLogRef as string | undefined) ?? null,
     approvalDone: sw?.stale ? "" : (ctx.memory.approvalDone as string | undefined) || "",
     approvalSwitch: sw,
