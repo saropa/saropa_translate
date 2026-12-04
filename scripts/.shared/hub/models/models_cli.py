@@ -464,7 +464,16 @@ def cmd_clear_locale(args: argparse.Namespace) -> int:
 def cmd_locale_undo(args: argparse.Namespace) -> int:
     """Take back one per-language model change (UI plan 9.8), refused when the language changed since."""
     folder = model_settings.settings_dir(args.settings_dir)
-    refused, locale = model_settings.undo_locale_change(folder, args.undo_id)
+    try:
+        refused, locale = model_settings.undo_locale_change(folder, args.undo_id)
+    except ValueError as exc:
+        # Fix (review): a damaged choices or journal file ended in a traceback; nothing was written, say why.
+        said = t("models.locale_undo.damaged", detail=str(exc))
+        if args.json:
+            print(json.dumps({"ok": False, "locale": None, "refused_reason": "damaged", "reason": said}))
+        else:
+            print(said, file=sys.stderr)
+        return 2
     reason = t(f"models.locale_undo.{refused}") if refused else None
     if args.json:
         print(json.dumps({"ok": refused is None, "locale": locale, "refused_reason": refused, "reason": reason}))

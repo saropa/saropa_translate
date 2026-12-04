@@ -437,13 +437,19 @@ def undo_purge(undo_id: str) -> dict:
     if path is None or not path.is_file():
         return {**doc, "refused_reason": UNDO_UNKNOWN}
     journal = json.loads(path.read_text(encoding="utf-8"))
+    entries = journal.get("entries") if isinstance(journal, dict) else None
+    # Fix (review): a damaged journal ended in a KeyError traceback part-way through the loop. Every entry is
+    # checked before the cache is touched, so a damaged one refuses the whole Undo (ValueError, which
+    # run_project reports) and nothing is written.
+    if not isinstance(entries, dict) or not all(isinstance(e, dict) and "value" in e for e in entries.values()):
+        raise ValueError(f"undo journal {path.name} is damaged")
     if journal.get("undone"):
         return {**doc, "refused_reason": UNDO_ALREADY}
     # Both loads fail loudly on a damaged file, so an Undo never saves over it.
     cache = mt_fallback.load_mt_cache()
     mt_fallback.load_provenance()
     restored = kept = 0
-    for key, entry in (journal.get("entries") or {}).items():
+    for key, entry in entries.items():
         # A newer value owns this key now: it stays.
         if key in cache:
             kept += 1

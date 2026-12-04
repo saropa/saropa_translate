@@ -106,5 +106,6 @@
   "models.locale_undo.done": "Language {locale} is back to the model it had before.",
   "models.locale_undo.unknown": "That change is not in the list of recent changes, so Undo was not done.",
   "models.locale_undo.already": "That change was already undone.",
-  "models.locale_undo.changed": "The model for this language changed after that change, so Undo was not done. Choose the model again in the model table."
+  "models.locale_undo.changed": "The model for this language changed after that change, so Undo was not done. Choose the model again in the model table.",
+  "models.locale_undo.damaged": "The saved model choices could not be read, so Undo was not done. Choose the model again in the model table. ({detail})"
 }
