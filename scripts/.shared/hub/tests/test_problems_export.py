@@ -28,7 +28,8 @@ from unittest import mock  # noqa: E402
 from hub import cli  # noqa: E402
 from hub import problems_export as pe  # noqa: E402
 from hub.cli import _common  # noqa: E402
-from hub.health import document, project  # noqa: E402
+from hub.audit import c5  # noqa: E402
+from hub.health import catalogs, document, kinds, project  # noqa: E402
 
 ENGLISH = {
     "@@locale": "en",
@@ -243,6 +244,45 @@ class ReadOnlyTests(_Base):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("Cannot find this project", err)
         self.assertFalse(self.out.exists())
+
+
+class ReportMatchesScreenTests(unittest.TestCase):
+    """Work item 27 (R-P12): the audit block carries what the Problems chips count, and names what a report leaves out."""
+
+    def judged(self) -> catalogs.Catalogs:
+        """One German file: a validator warning, an old-check-only warning, an old warning on the same text and kind, a missing text."""
+        result = {"texts": 5, "missing": [["gone", "Gone"]], "english_only": 0, "fallback": [], "identical": 0,
+                  "file_missing": False, "extra": [], "base_covered": 0,
+                  "findings": [{"key": "a", "check_id": "english.leftover", "severity": "soft", "english": "Save",
+                                "value": "Save it", "detail": "d", "span_kind": None, "profile": "arb"}],
+                  "old_findings": [
+                      {"key": "b", "kind": "garbage", "found_by": "garbage_scan", "english": "Open", "value": "??",
+                       "detail": "d"},
+                      # Same text and kind as the validator row of "a": part of that row, not a warning of its own.
+                      {"key": "a", "kind": "english_left", "found_by": "verify_locales", "english": "Save",
+                       "value": "Save it", "detail": "d"}]}
+        return catalogs.Catalogs(sources=[{"resource": "app_en.arb", "texts": 5}],
+                                 pairs=[catalogs.PairResult("app", "app_de.arb", "de", result)])
+
+    def test_block_carries_old_warnings_and_missing_ids(self):
+        """old_findings lists only the screen's own old-check rows; missing_texts names each missing text."""
+        block = document.c5_block("my_app", self.judged(), ["de"])
+        self.assertEqual([(f["key"], f["kind"]) for f in block["old_findings"]], [("b", "garbage")])
+        self.assertEqual(block["missing_texts"],
+                         [{"resource": "app_de.arb", "key": "gone", "locale": "de", "english": "Gone"}])
+        doc = {"schema": "audit.v1", "generated_at": "2026-12-04T10:00:00Z", "hub_version": "x",
+               "validator_version": "1", "projects": [block]}
+        self.assertEqual(c5.check(doc), [])
+
+    def test_left_out_names_the_old_only_warnings(self):
+        """A report shows validator findings only, so the old-check-only text is named as left out."""
+        self.assertEqual(document.report_left_out(self.judged()), [{"kind": "old_check_warnings", "texts": 1}])
+        self.assertEqual(document.text_counts(self.judged())[kinds.WARNING], 2)
+
+    def test_check_document_has_the_field(self):
+        """Every check document carries report_left_out, empty when nothing is left out."""
+        doc = document.base_document(generated_at="t", project={}, state=document.NO_FILES)
+        self.assertEqual(doc["report_left_out"], [])
 
 
 class PrintJsonTests(unittest.TestCase):

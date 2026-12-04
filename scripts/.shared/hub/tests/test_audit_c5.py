@@ -55,6 +55,45 @@ class AcceptTests(unittest.TestCase):
         doc = {**PLAN_EXAMPLE, "projects": []}
         self.assertEqual(c5.check(doc), [])
 
+    def test_old_findings_and_missing_texts(self):
+        """The project check's extra lists (R-P12) pass when well formed."""
+        doc = copy.deepcopy(PLAN_EXAMPLE)
+        doc["projects"][0]["old_findings"] = [OLD_FINDING]
+        doc["projects"][0]["missing_texts"] = [MISSING_TEXT]
+        self.assertEqual(c5.check(doc), [])
+
+
+# One old-check warning and one missing text, as the project check writes them.
+OLD_FINDING = {"resource": "l10n/bundle.l10n.de.json", "key": "k2", "locale": "de", "kind": "garbage",
+               "found_by": "verify_locales", "english": "Save", "value": "???", "detail": "d"}
+MISSING_TEXT = {"resource": "l10n/bundle.l10n.de.json", "key": "k3", "locale": "de", "english": "Open"}
+
+
+class ExtraListTests(unittest.TestCase):
+    """``old_findings`` and ``missing_texts`` are refused when malformed (a reader would miscount)."""
+
+    def check_with(self, name: str, value) -> list[str]:
+        """Problems of the plan example with *name* set to *value*."""
+        doc = copy.deepcopy(PLAN_EXAMPLE)
+        doc["projects"][0][name] = value
+        return c5.check(doc)
+
+    def test_not_a_list(self):
+        """Each list must be a list."""
+        self.assertTrue(any("must be a list" in p for p in self.check_with("old_findings", {})))
+
+    def test_absolute_path(self):
+        """An absolute path is refused, so the audit file stays shareable."""
+        row = {**MISSING_TEXT, "resource": "D:\\src\\p\\de.json"}
+        self.assertTrue(any("relative path" in p for p in self.check_with("missing_texts", [row])))
+
+    def test_wrong_types_and_fields(self):
+        """found_by is text; a missing or unknown field is named."""
+        bad = {**OLD_FINDING, "found_by": ["verify_locales"]}
+        self.assertTrue(any("found_by" in p for p in self.check_with("old_findings", [bad])))
+        extra = {**MISSING_TEXT, "value": "x"}
+        self.assertTrue(any("unknown field" in p for p in self.check_with("missing_texts", [extra])))
+
 
 class RefuseTests(unittest.TestCase):
     """Each break is named."""

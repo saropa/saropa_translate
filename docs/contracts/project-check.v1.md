@@ -35,7 +35,8 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `release` | object | `ready` (boolean), `blockers`: list of `{kind, count}` |
 | `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
 | `incremental` | object | `reread`, `reused` (file counts; `reused` is 0 without `--incremental`) |
-| `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder |
+| `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder. Its project block also holds `old_findings` (the old checks' warning rows) and `missing_texts` (each missing text's ID), so it has what the chips count |
+| `report_left_out` | list | `{kind, texts}` of what Reports > Export Report does not show: today `old_check_warnings`, the warning texts only the old checks found. Empty when nothing is left out |
 | `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key, file, line}`, keys a language file holds that no English file has (`resource` is the language file; `file`, `line` see [Key lines](#key-lines)) |
 | `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
 | `issues_error` | object | Only when the check finished (`ok`) but the tool's issue list ([issues.v1](issues.v1.md)) was not updated: `reason_key` (`issues.error.sync_failed`), `line`. Never changes `state` or the exit code. Absent otherwise |

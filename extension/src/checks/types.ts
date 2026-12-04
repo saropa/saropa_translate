@@ -206,6 +206,11 @@ export interface ProjectCheck {
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   incremental: { reread: number; reused: number };
   audit_file: string;
+  /**
+   * What Reports > Export Report does not show, by kind, with its texts counted (R-P12): today only the
+   * warnings the old checks alone found. Empty when nothing is left out; absent from older tool versions.
+   */
+  report_left_out?: { kind: string; texts: number }[];
   /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
   extra_keys?: { count: number; items: { resource: string; locale: string; key: string;
     /** The language file and the key's line in it (null when unknown); absent from older tool versions. */

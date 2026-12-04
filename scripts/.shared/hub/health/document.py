@@ -47,7 +47,7 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
             "languages": [], "groups": [], "problems": [], "problems_truncated": False, "unused": [],
             "settings_notes": [], "release": {"ready": False, "blockers": []}, "since_last": None,
             "extra_keys": {"count": 0, "items": []}, "saved_translations": None,
-            "incremental": {"reread": 0, "reused": 0}, "audit_file": None}
+            "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": []}
 
 
 def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
@@ -328,9 +328,28 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     # The count stays exact; only the listed keys are cut.
     doc["extra_keys"] = {"count": len(extra), "items": extra[:ROW_LIMIT]}
     doc["release"] = _release(rows, unused_count)
+    doc["report_left_out"] = report_left_out(catalogs)
     # Without --incremental nothing was reused, by definition.
     doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}
     return rows, unused_count
+
+
+def report_left_out(catalogs: Catalogs) -> list[dict]:
+    """``report_left_out``: what Reports > Export Report does not show, by kind, with the texts counted.
+
+    The report pages list only the validator findings of the audit file, so
+    a warning that only the old checks found (``verify_locales``, the garbage
+    scan, short labels) is a warning on the Problems screen and nowhere in the
+    report. The count is of those texts, the unit of the Warnings chip, so the
+    screen can say how far the report and the chip differ and why
+    (R-P12). Empty when the report leaves nothing out.
+    """
+    left = 0
+    for pair in catalogs.pairs:
+        r = pair.result
+        # A text with any validator finding is shown in the report already; English left in place is not a warning.
+        left += len({f["key"] for f in r["old_findings"]} - {f["key"] for f in r["findings"]} - set(r["fallback"]))
+    return [{"kind": "old_check_warnings", "texts": left}] if left else []
 
 
 def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
@@ -339,9 +358,17 @@ def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
     C5 counts differ from project-check.v1 on purpose, as the audit counts:
     a text absent on purpose is ``missing`` there, and English left in place
     is ``english_fallback`` without the texts kept in English by setting.
+
+    Fix (R-P12): the block held only the validator findings, so a report or
+    reader of the audit file had fewer warnings than the Problems screen, no
+    ID of a missing text and (without the key scan) no unused text. It now
+    also carries ``old_findings`` (the old checks' warning rows, as the screen
+    lists them) and ``missing_texts``; unused texts stay in ``key_scan``.
     """
     rows: dict[str, dict] = {}
     findings: list[dict] = []
+    old_findings: list[dict] = []
+    missing_texts: list[dict] = []
     config_findings: list[dict] = []
     for pair in catalogs.pairs:
         r = pair.result
@@ -357,6 +384,16 @@ def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
             findings.append({"resource": pair.path, "key": f["key"], "locale": pair.locale,
                              "check_id": f["check_id"], "severity": f["severity"], "english": f["english"],
                              "value": f["value"], "detail": f["detail"]})
+        # The same rule as the screen's rows (_rows): an old-check finding of a (text, kind) the
+        # validators already reported is part of that row, not a warning of its own.
+        reported = {(f["key"], K.kind_of(f["check_id"], f.get("span_kind"))) for f in r["findings"]}
+        for item in r["old_findings"]:
+            if (item["key"], item["kind"]) not in reported:
+                old_findings.append({"resource": pair.path, "key": item["key"], "locale": pair.locale,
+                                     "kind": item["kind"], "found_by": item["found_by"], "english": item["english"],
+                                     "value": item["value"], "detail": item["detail"]})
+        missing_texts += [{"resource": pair.path, "key": key, "locale": pair.locale, "english": english}
+                          for key, english in r["missing"]]
         # Same note as the audit: a configured language without a file, said once per file.
         if r["file_missing"] and not any(c["evidence"] == pair.path for c in config_findings):
             config_findings.append({"rule_id": MISSING_FILE_RULE, "severity": "high", "evidence": pair.path,
@@ -375,4 +412,5 @@ def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
         if row["flagged"]:
             out["english_fallback_flagged"] = row["flagged"]
         locales.append(out)
-    return {"name": name, "locales": locales, "findings": findings, "config_findings": config_findings}
+    return {"name": name, "locales": locales, "findings": findings, "config_findings": config_findings,
+            "old_findings": old_findings, "missing_texts": missing_texts}

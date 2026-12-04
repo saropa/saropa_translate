@@ -170,6 +170,16 @@ describe("reports: export and browser", () => {
     assert.deepEqual(r.rechecks, ["reports"]);
   });
 
+  // R-P12: a report that shows fewer warnings than the Problems chip says how many it leaves out.
+  it("names the warnings the written report leaves out, and says nothing when none are", async () => {
+    const left = rig({ project: ok("project", { ...projectCheck(), report_left_out: [{ kind: "old_check_warnings", texts: 70 }] }) });
+    await left.op("export");
+    assert.equal(left.view().export.note?.leftOut, 70);
+    const none = rig();
+    await none.op("export");
+    assert.equal(none.view().export.note?.leftOut, undefined);
+  });
+
   it("shows a refused start and a failed run, and ignores an unknown format", async () => {
     const r = rig({}, [{ ok: false, reason: "busy", summary: "Another run is under way." }, { ok: false, code: 1 }]);
     await r.op("export", { format: "exe" });
