@@ -323,6 +323,7 @@
   "Languages needing attention: {count}": "Languages needing attention: {count}",
   "Last change {time}": "Last change {time}",
   "Last edited in the Claude Code session \"{title}\" ({resume}).": "Last edited in the Claude Code session \"{title}\" ({resume}).",
+  "Listing every text": "Listing every text",
   "Listing the {language} texts": "Listing the {language} texts",
   "Locate Tool": "Locate Tool",
   "Locate the Saropa Translate tool (the saropa_translate download), not your project. Python code from it will run on this PC.": "Locate the Saropa Translate tool (the saropa_translate download), not your project. Python code from it will run on this PC.",

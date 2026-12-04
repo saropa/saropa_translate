@@ -2170,6 +2170,8 @@
   "exported": null,
   "importRefused": [],
   "rowsLocale": "",
+  "snapshot": null,
+  "snapshotFailed": null,
   "rowsCut": null,
   "rowsFailed": null,
   "path": {

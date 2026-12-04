@@ -73,7 +73,7 @@ import {
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
-  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps,
+  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs } from "./reviewModel";
@@ -145,6 +145,18 @@ export const problemsFiles = {
       // A selection file left behind in the temporary folder harms nothing.
     }
   },
+  /** A free temp file name for the uncut list (the tool writes it). */
+  tempName(): string {
+    return path.join(os.tmpdir(), `saropa-problems-all-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+  },
+  /** The text of a file the tool wrote, or null when it cannot be read. */
+  readText(file: string): string | null {
+    try {
+      return fs.readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+  },
 };
 
 /** What the tab remembers between calls (ctx.memory, cleared when another folder is opened). */
@@ -185,6 +197,11 @@ interface Memory {
   exported: ProblemsState["exported"];
   /** The rows the last import left out, each with the tool's reason (R-P10), shown in the action bar card. */
   importRefused: NonNullable<ProblemsState["importRefused"]>;
+  /**
+   * The uncut list for the project check it belongs to (`at`): `problems` null while it is read or after a failed
+   * read (`failed`, with its log), so a failure does not start again by itself.
+   */
+  snapshot: { at: string; problems: ProjectCheck["problems"] | null; failed?: { log: string | null; reason?: string } } | null;
 }
 
 /** How the last undoable action is undone. */
@@ -234,6 +251,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.pathTotals ??= { broken: 0, warning: 0 };
   m.exported ??= null;
   m.importRefused ??= [];
+  m.snapshot ??= null;
   return m as Memory;
 }
 
@@ -482,10 +500,17 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   // Each row names its open issue in the tool's record (watched, not run: it follows the project check).
   const issueResult = ctx.check<IssuesDoc>("issues");
   const issues = issueResult?.ok ? issueResult.data : issueResult?.lastGood?.data || null;
-  // One language's own list replaces the shared rows of that language, only while it matches the check.
-  const own = mem.language && mem.language.at === ctx.check("project")?.at ? mem.language : null;
-  const listed: ProjectCheck = own?.data
-    ? { ...data, problems: [...data.problems.filter((p) => p.locale !== own.locale), ...own.data.problems] } : data;
+  // The uncut list of this check (item 31): the check's rows keep their full data (places of use), and every row
+  // the check left out is added from it, so every text is reachable and nothing is said to be cut.
+  const at = ctx.check("project")?.at;
+  const snap = data.problems_truncated && mem.snapshot && mem.snapshot.at === at ? mem.snapshot : null;
+  const uncut = snap?.problems ? snap.problems : null;
+  // One language's own list replaces the shared rows of that language, only while it matches the check and no
+  // uncut list is there (that one already holds every language).
+  const own = !uncut && mem.language && mem.language.at === at ? mem.language : null;
+  const seen = new Set(data.problems.map((p) => p.id));
+  const listed: ProjectCheck = uncut ? { ...data, problems: [...data.problems, ...uncut.filter((p) => !seen.has(p.id))] }
+    : own?.data ? { ...data, problems: [...data.problems.filter((p) => p.locale !== own.locale), ...own.data.problems] } : data;
   const held = buildHeldRows(heldOf(ctx), (file, line) => refFor(ctx, mem, file, line), ctx.translation);
   // A held text is also a missing (or broken) text of the project check. One text is one row: the held row says why
   // and carries both fixes, so the check's row of the same file, ID and language steps aside, like a written one.
@@ -507,7 +532,9 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     ...base,
     totals: { broken: data.totals.broken, warnings: data.totals.warnings, missing: data.totals.missing, unused: data.totals.unused,
       languages: data.totals.languages },
-    unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated, rowsLocale: own?.locale || "",
+    unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated && !uncut, rowsLocale: own?.locale || "",
+    snapshot: !data.problems_truncated || uncut ? null : snap?.failed ? "failed" : "loading",
+    snapshotFailed: snap?.failed ? { logRef: snap.failed.log ? refFor(ctx, mem, snap.failed.log) : null, reason: snap.failed.reason ?? null } : null,
     rowsCut: own?.data ? !!own.data.problems_truncated : null,
     // Fix (review): a failed read of one language's list only said so in a notice, and the screen kept
     // waiting for rows that never came (a cause clicked on Overview stayed pending). The failure is now part
@@ -651,6 +678,55 @@ async function shrinkKnown(ctx: TabContext): Promise<void> {
 /** Ask the inline confirmation for a write; the screen shows the bar, the click arrives as confirm(). */
 function ask(ctx: TabContext, text: string, action: string, data: Pending): void {
   ctx.askConfirm({ text, action, data });
+}
+
+/**
+ * Read the uncut list (plan 4.7b requirement 3): the check lists at most 500 rows per severity, so every problem is
+ * read once per check through problems_export (read only) and merged into the rows. `retry` is Try Again after a
+ * failed read; a failed read does not start again by itself.
+ */
+async function loadAll(ctx: TabContext, retry = false): Promise<void> {
+  const mem = memoryOf(ctx);
+  const result = ctx.check<ProjectCheck>("project");
+  const data = projectData(result);
+  const same = !!result && mem.snapshot?.at === result.at;
+  // Only for a cut list of a usable check; a read made or under way is not repeated, except Try Again after a failure.
+  if (!ctx.project || !result?.ok || !data?.problems_truncated || (same && !(retry && mem.snapshot?.failed))) {
+    // A stale Try Again still gets a visible outcome: a redraw.
+    if (retry) {
+      ctx.refresh();
+    }
+    return;
+  }
+  const asked: NonNullable<Memory["snapshot"]> = { at: result.at, problems: null };
+  mem.snapshot = asked;
+  ctx.refresh();
+  const out = problemsFiles.tempName();
+  let problems: ProjectCheck["problems"] | null = null;
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Listing every text"), script: "translate", args: snapshotArgs(projectArg(ctx), out), log: "onFailure" });
+    const text = outcome.ok ? problemsFiles.readText(out) : null;
+    try {
+      problems = text ? snapshotProblems(JSON.parse(text)) : null;
+    } catch {
+      // A file that is not JSON is a failed read like any other: the line says so with Try Again.
+      problems = null;
+    }
+  } finally {
+    problemsFiles.removeTemp(out);
+  }
+  // A newer check (or another read) replaced this one meanwhile: this answer is old.
+  if (mem.snapshot !== asked) {
+    return;
+  }
+  if (problems) {
+    asked.problems = problems;
+  } else {
+    const refused = ["busy", "disabled", "no_tool"].includes(outcome.reason);
+    asked.failed = { log: outcome.log, ...(refused && outcome.summary ? { reason: outcome.summary } : {}) };
+  }
+  ctx.refresh();
 }
 
 /** Reads of one language's list tried by itself after busy refusals, before only Try Again is left. */
@@ -1788,6 +1864,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       setNotice(ctx, "warn", t("Open Run, then Translate, to translate {language}.", { language: known.name }));
       return;
     }
+    case "loadAll":
+      // Read only: the uncut list for this check, once (Try Again after a failure).
+      await loadAll(ctx, record(args).retry === true);
+      return;
     case "loadLanguage":
       await loadLanguage(ctx, record(args).locale, record(args).retry === true);
       return;
@@ -1879,6 +1959,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "dismissExport":
       case "hideKnown":
       case "loadLanguage":
+      case "loadAll":
         return "actions";
       case "translateMissing":
         // A refused open says why inside the Missing view, beside the button that was clicked.

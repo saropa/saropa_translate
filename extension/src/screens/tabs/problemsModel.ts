@@ -299,6 +299,12 @@ export interface ProblemsState {
   exported?: { text: string; ref: string } | null;
   /** The rows the last import left out, each with the tool's reason (R-P10). */
   importRefused?: { label: string; reason: string }[];
+  /**
+   * The uncut list (plan 4.7b requirement 3) while the check's own list was cut: "loading" while it is read, "failed"
+   * with `snapshotFailed` when it could not be, null when not needed or read (then `truncated` is false).
+   */
+  snapshot?: "loading" | "failed" | null;
+  snapshotFailed?: { logRef: string | null; reason: string | null } | null;
 }
 
 /** Where to land when the tab is opened from elsewhere (openScreen("problems", args)). */
@@ -695,6 +701,32 @@ export function pathView(level: PathView["level"], steps: PathStep[], unlisted: 
   }
   const total = Math.max(remembered, left);
   return { level, total, done: total - left, left, steps, unlisted };
+}
+
+/** The arguments of the uncut list (plan 4.7b requirement 3): every problem, known ones too, into one file. */
+export function snapshotArgs(project: string, out: string): string[] {
+  return ["problems_export", project, "--include-known", "--out", out, "--json"];
+}
+
+/**
+ * The problems of a problems-export.v1 file in the project check's row shape, or null for another document. The export
+ * has no `resource` (its `file` is the project-relative language file the check names as resource) and no places of
+ * use, so a row known only from it offers no Open in Code.
+ */
+export function snapshotProblems(json: unknown): ProjectCheck["problems"] | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  if (!doc || doc.schema !== "problems-export.v1" || !Array.isArray(doc.problems)) {
+    return null;
+  }
+  return (doc.problems as Record<string, unknown>[]).filter((p) => p && typeof p.id === "string").map((p) => ({
+    id: String(p.id), kind: p.kind as ProblemKind, severity: p.severity as ProblemSeverity, resource: String(p.file || ""),
+    key: String(p.key || ""), locale: String(p.locale || ""), english: String(p.english || ""),
+    // A missing text has no translation: null, as the check's own missing rows carry.
+    value: (typeof p.current === "string" ? p.current : null) as unknown as string,
+    detail: String(p.detail || ""), known: p.known === true, where: [],
+    ...(Array.isArray(p.checks) ? { checks: p.checks.map(String) } : {}),
+    file: typeof p.file === "string" ? p.file : undefined, line: typeof p.line === "number" ? p.line : null,
+  }));
 }
 
 /** Example text IDs kept on a "maybe still used" summary row. */

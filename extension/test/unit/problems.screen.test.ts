@@ -97,6 +97,9 @@ function row(node: FakeElement, id: string): FakeElement {
   openGroups(node);
   const found = node.findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
   assert.ok(found, "no row " + id);
+  // Item 31: a row is one compact line; its full card opens on its own click, as a reader does.
+  const open = found.findAll((el) => el.classList.contains("kit-row-open"))[0];
+  if (open && open.getAttribute("aria-expanded") === "false") { open.click(); }
   return found;
 }
 
@@ -488,12 +491,13 @@ describe("Problems screen: other states", () => {
     const s = screen();
     const m = model({ checks: { issues: passed("issues", fixture("issues.ok.json")) } });
     s.show(m);
-    openGroups(s.panel());
+    // The link is on the row's card, which opens on the row's click (item 31).
+    row(s.panel(), m.rows.find((x) => x.issue === 4)!.id);
     const link = buttons(s.panel(), "Issue 4")[0];
     assert.ok(link, "the row of issue 4 shows its link");
     link.click();
-    const row = m.rows.find((x) => x.issue === 4)!;
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "openIssue", args: { id: row.id } });
+    const issueRow = m.rows.find((x) => x.issue === 4)!;
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "openIssue", args: { id: issueRow.id } });
     // No chip for the reported bugs is left on Problems.
     assert.ok(!s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs")).length);
   });
@@ -686,6 +690,55 @@ describe("Problems screen: export for AI", () => {
     s.show({ ...m, focus: { problemId: "p-07a8a3536d3d47fe", locale: "de", seq: 1 } });
     buttons(s.panel(), "Export 1 Selected for AI")[0].click();
     assert.deepEqual(s.ops().pop()!.args, { ids: ["p-07a8a3536d3d47fe"] });
+  });
+});
+
+// Plan 4.7b requirement 3 (item 31): compact rows, 50 a page, Select All {n} with bulk labels that name the full
+// number, the uncut list asked for once, and no "Not every text is listed" line.
+describe("Problems screen: lists for thousands", () => {
+  /** The model with `n` more broken rows of one kind, as a big project gives. */
+  function many(n: number): ProblemsState {
+    const m = model();
+    const proto = m.rows.find((r) => r.id === "p-07a8a3536d3d47fe")!;
+    const extra = Array.from({ length: n }, (_, i) => ({ ...proto, id: `p-many-${i}`, key: `text${i}` }));
+    m.rows = [...m.rows, ...extra];
+    m.groups = m.groups.map((g) => (g.id === proto.group ? { ...g, count: g.count + n } : g));
+    return m;
+  }
+
+  it("an open group shows 50 one-line rows with their first action and pages the rest", () => {
+    const s = screen();
+    s.show(many(120));
+    openGroups(s.panel());
+    const line = s.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === "p-many-0")[0];
+    assert.ok(line.classList.contains("is-compact"));
+    assert.ok(line.textContent.includes("text0") && line.textContent.includes("German"));
+    assert.ok(rowIds(s.panel()).filter((id) => id.startsWith("p-many-")).length <= 50);
+    assert.ok(/Showing 1.50 of \d+/.test(s.panel().textContent));
+  });
+
+  it("Select All in This View selects every row on every page and the bulk buttons name that number", () => {
+    const s = screen();
+    s.show(many(120));
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Must Fix"))[0].click();
+    const all = s.panel().findAll((el) => el.tagName === "button" && /^Select All [\d,]+ in This View$/.test(el.textContent) && shown(el))[0];
+    assert.ok(all, "Select All is offered for the filtered view");
+    all.click();
+    assert.ok(/[\d,]{3,} selected/.test(s.panel().textContent));
+    assert.ok(s.panel().findAll((el) => el.tagName === "button" && /^Mark 1[\d,]+ as Fine$/.test(el.textContent)).length === 1);
+  });
+
+  it("a cut list asks once for every text and says it is listing them; no 'not every text' line", () => {
+    const s = screen();
+    const m = { ...model(), truncated: true, snapshot: "loading" as const };
+    s.show(m);
+    s.show(m);
+    assert.equal(s.ops().filter((o) => o.op === "loadAll").length, 1);
+    assert.ok(s.panel().textContent.includes("Listing every text…"));
+    assert.ok(!s.panel().textContent.includes("Not every text is listed"));
+    s.show({ ...m, snapshot: "failed", snapshotFailed: { logRef: "L1", reason: null } });
+    buttons(s.panel(), "Try Again")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { retry: true });
   });
 });
 
