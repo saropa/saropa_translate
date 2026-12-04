@@ -41,5 +41,8 @@
   "projects.set_active.off": "{name} is left out of checks and background runs.",
   "projects.set_locales.some": "Background runs of {name} cover only: {locales}.",
   "projects.set_locales.all": "Background runs of {name} cover every language.",
-  "projects.set_locales.invalid": "Not a language tag that can be translated into: {tags}"
+  "projects.set_locales.invalid": "Not a language tag that can be translated into: {tags}",
+  "projects.move.help": "Move a project one place up or down in the priority order of background and idle runs.",
+  "projects.opt.direction": "up or down.",
+  "projects.move.done": "Priority order: {names}"
 }

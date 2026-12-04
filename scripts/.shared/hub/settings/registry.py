@@ -7,10 +7,15 @@ Schema (JSON until a YAML reader is approved)::
     {"schema": "registry.v1",
      "projects": {"saropa_lints": {"path": "d:\\\\src\\\\saropa_lints", "active": false,
                                    "migration_approved": false, "locales": ["de"]}},
+     "order": ["saropa_lints"],
      "schedule": {...}}
 
-There is no per-project priority or run window: the window is chosen per
-run on Run > Translate (settings UI ruling O-S6).
+``order`` is the owner's priority of projects (Setup > Projects, owner ruling:
+one central page with on/off and sort order). ``load`` returns projects in
+that order; names not listed follow by name, and a listed name that is no
+longer registered is ignored. Background and idle jobs are queued in this
+order. There is no per-project run window: the window is chosen per run on
+Run > Translate (settings UI ruling O-S6).
 
 ``migration_approved`` records the owner's per-project migration approval
 (ruling D30); how the owner records it is still open, so it defaults to
@@ -28,6 +33,8 @@ from hub.project_config._io import JsonFileError, read_object
 from . import paths
 
 SCHEMA = "registry.v1"
+# Top-level key holding the owner's project priority (first runs first).
+ORDER_KEY = "order"
 # Project names are file stems and C5 identifiers: no separators, no spaces.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
@@ -62,7 +69,7 @@ def valid_name(name: object) -> bool:
 
 
 def load(root: Path) -> list[RegisteredProject]:
-    """Every registered project, sorted by name; empty when there is no registry."""
+    """Every registered project in the owner's priority order (then by name); empty without a registry."""
     path = paths.registry_file(root)
     # No registry yet: no projects, which status reports as such.
     if path is None:
@@ -80,7 +87,28 @@ def load(root: Path) -> list[RegisteredProject]:
     if not isinstance(projects, dict):
         raise RegistryError(f"{path.name}: projects must be an object keyed by project name")
     out = [_entry(path.name, name, raw) for name, raw in projects.items()]
-    return sorted(out, key=lambda p: p.name)
+    return sort_by_order(out, _order(path.name, data.get(ORDER_KEY)))
+
+
+def _order(label: str, raw: object) -> list[str]:
+    """The registry's ``order`` list; empty when absent. Refuses any other shape, like every field."""
+    # Absent: a registry from before the Projects page; every project sorts by name.
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        raise RegistryError(f"{label}: order must be a list of project names")
+    return raw
+
+
+def sort_by_order(projects: list[RegisteredProject], order: list[str]) -> list[RegisteredProject]:
+    """*projects* in *order* (first is highest priority); unlisted ones after, by name.
+
+    Names in *order* that are not registered are skipped, so removing a project
+    by hand never breaks the registry.
+    """
+    rank = {name: i for i, name in enumerate(dict.fromkeys(order))}
+    # Unlisted projects share one rank past the end, so their name decides among them.
+    return sorted(projects, key=lambda p: (rank.get(p.name, len(rank)), p.name))
 
 
 def _entry(label: str, name: str, raw: object) -> RegisteredProject:

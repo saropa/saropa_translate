@@ -86,6 +86,13 @@ class PlanTests(unittest.TestCase):
         decided = self._plan([Entry("demo", locales=("fr",))], {"demo": [Row("fr", "missing"), Row("de", "missing")]})
         self.assertEqual(decided.jobs[0]["scope"]["locales"], ["fr"])
 
+    def test_priority_follows_the_owner_project_order(self):
+        """The first project in the owner's order gets the lowest idle priority; all sit behind priority 0."""
+        decided = self._plan([Entry("first"), Entry("second")],
+                             {"first": [Row("fr", "missing")], "second": [Row("fr", "missing")]})
+        self.assertEqual([(j["scope"]["project"], j["priority"]) for j in decided.jobs],
+                         [("first", idle_jobs.IDLE_PRIORITY_BASE), ("second", idle_jobs.IDLE_PRIORITY_BASE + 1)])
+
     def test_open_projects_ignores_finished_jobs(self):
         clock = env.fake_clock()
         queue = q.JobQueue.open(env.temp_dir(self) / "journal.jsonl", clock)
@@ -121,6 +128,26 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(second["queued"], [])
         self.assertIn({"project": "demo", "why": idle_jobs.ALREADY_QUEUED}, second["skipped"])
         self.assertEqual(len(self.queue.entries), 1)
+
+    def test_queue_runs_idle_jobs_in_project_order_after_owner_runs(self):
+        """Owner order b, a: b's idle job runs first; a job the owner started (priority 0) runs before both."""
+        self.backend._projects = lambda: [Entry("b"), Entry("a")]
+        self.backend.act({"kind": "jobs.queue_idle"})
+        now_job = self.queue.add(env.job(project="c", window=schema.WINDOW_NOW))
+        order = [self.queue.entries[i].job["scope"]["project"] for i in self.queue.order]
+        self.assertEqual(order, ["c", "b", "a"])
+        self.assertEqual(self.queue.next_job().job_id, now_job.job_id)
+
+    def test_reordered_projects_move_their_waiting_idle_jobs(self):
+        """The owner moves a above b after both were queued; the next queue_idle puts a's job first."""
+        self.backend._projects = lambda: [Entry("b"), Entry("a")]
+        self.backend.act({"kind": "jobs.queue_idle"})
+        self.backend._projects = lambda: [Entry("a"), Entry("b")]
+        again = self.backend.act({"kind": "jobs.queue_idle"})
+        # No second job: both still wait, only their places changed.
+        self.assertEqual(again["queued"], [])
+        order = [self.queue.entries[i].job["scope"]["project"] for i in self.queue.order]
+        self.assertEqual(order, ["a", "b"])
 
     def test_helper_started_by_an_agent_queues_nothing(self):
         self.backend.agent_env = lambda: ["CLAUDECODE"]

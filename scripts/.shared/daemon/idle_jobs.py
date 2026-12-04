@@ -16,7 +16,11 @@ per registered project, whether a job is queued:
 * ``nothing_missing``: every text already has a translation.
 
 Otherwise one job is queued with window ``idle`` and level ``missing`` over
-the locales that have missing texts. The helper's admission rules
+the locales that have missing texts. Projects come in the owner's priority
+order (``registry.load``, set on Setup > Projects), and each job's priority
+is ``IDLE_PRIORITY_BASE`` plus the project's place in that order, so the
+queue runs idle jobs in that order and an owner-started job (priority 0)
+never waits behind an idle one. The helper's admission rules
 (``admission.py``) keep it waiting until the PC has been idle long enough
 and power and the graphics card allow it. Nothing here starts a model.
 """
@@ -38,6 +42,34 @@ NOTHING_MISSING = "nothing_missing"
 SKIP_REASONS = (NOT_INCLUDED, CHANGES_NOT_ALLOWED, ALREADY_QUEUED, UNREADABLE, NOTHING_MISSING)
 # Only missing texts: failed and outdated ones need the owner's look first (Review), not an unattended run.
 IDLE_LEVELS = ("missing",)
+# Idle jobs sit behind owner-started jobs (priority 0): the queue starts only its first job, so an idle job
+# ahead of a "now" job would hold it until the PC is idle.
+IDLE_PRIORITY_BASE = 100
+
+
+def priority_for(rank: int) -> int:
+    """Queue priority of the idle job of the project at *rank* (0 = the owner's first project)."""
+    return IDLE_PRIORITY_BASE + rank
+
+
+def reprioritize(entries: Iterable, projects: Iterable) -> list[tuple[str, int]]:
+    """``(job_id, priority)`` for every waiting idle job whose priority no longer matches its project's place.
+
+    The owner can reorder projects after their idle jobs were queued; this
+    brings those jobs in line at the next ``jobs.queue_idle``. Jobs of other
+    windows are the owner's own runs and keep their priority.
+    """
+    rank = {p.name: i for i, p in enumerate(projects)}
+    out = []
+    for e in entries:
+        name = e.job["scope"]["project"]
+        # Only queued idle jobs of registered projects: a running or ended job has left the order.
+        if e.state != st.QUEUED or e.job.get("window") != schema.WINDOW_IDLE or name not in rank:
+            continue
+        wanted = priority_for(rank[name])
+        if e.job.get("priority") != wanted:
+            out.append((e.job["job_id"], wanted))
+    return out
 
 
 @dataclass
@@ -79,7 +111,8 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
     reason, so the screen can say why a project is not waiting.
     """
     out = IdlePlan()
-    for entry in projects:
+    # *projects* is in the owner's priority order; the place becomes the job's queue priority.
+    for rank, entry in enumerate(projects):
         name = entry.name
         # The order of checks is the order of fixes: include it, allow changes, then wait for its job.
         if not entry.active:
@@ -101,7 +134,8 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
             out.skipped.append({"project": name, "why": NOTHING_MISSING})
             continue
         # Empty keys: every missing text of those locales, read again when the job starts (levels_jobs.items_for).
-        out.jobs.append(schema.new_job(owner, name, locales, now, levels=IDLE_LEVELS, window=schema.WINDOW_IDLE))
+        out.jobs.append(schema.new_job(owner, name, locales, now, levels=IDLE_LEVELS, window=schema.WINDOW_IDLE,
+                                       priority=priority_for(rank)))
     return out
 
 
