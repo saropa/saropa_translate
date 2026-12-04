@@ -42,6 +42,13 @@ export interface UndoOffer {
    * version), so every language is declared. Absent: Undo restores no translation file.
    */
   locales?: string[] | "all";
+  /**
+   * The `translate` command that takes this write back, for a write that keeps its backup somewhere other than a
+   * backup run (the issue history: `issues undo <folder> N --event ID --json`). Absent: `restore --run`. Such a
+   * command writes only the tool's own records, never the project, so it needs no write approval; it must refuse
+   * (an `ok: false` document with its `reason`) when the record changed after the write, as restore does.
+   */
+  command?: string[];
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -144,8 +151,9 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   }
   const offer = h.offer;
   // Undo writes, so the project's approval applies as to every write. Asked here first, so the line says
-  // what to do (the tool's own refusal would not); the offer stays for after the approval.
-  const approval = approvalState(ctx);
+  // what to do (the tool's own refusal would not); the offer stays for after the approval. An Undo command of
+  // the tool's own records (offer.command) writes no project file, as the write it takes back did not.
+  const approval = offer.command ? "ok_or_unknown" : approvalState(ctx);
   if (approval !== "ok_or_unknown") {
     // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
     // Fix: the shared refusal said "Press Allow Changes at the top of this tab", a button many tabs that draw
@@ -156,18 +164,24 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     ctx.refresh();
     return;
   }
-  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-    args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
-    // Undo writes the project's files back: the languages the offer names, else no translation file (the
-    // list, a config). Fix: safe fixes' Undo declared none, so its restored files were never committed.
-    writesProject: true, writesLocales: offer.locales ?? [], log: "onFailure", resultInTab: true });
-  const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown } | null;
-  const reason = typeof doc?.refused_reason === "string" ? doc.refused_reason : null;
+  const outcome = offer.command
+    // The tool's own records only (the issue history): no project file, so nothing to declare or commit.
+    ? await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: offer.command, log: "onFailure", resultInTab: true })
+    : await ctx.run({ label: ctx.t("Undoing"), script: "translate",
+      args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
+      // Undo writes the project's files back: the languages the offer names, else no translation file (the
+      // list, a config). Fix: safe fixes' Undo declared none, so its restored files were never committed.
+      writesProject: true, writesLocales: offer.locales ?? [], log: "onFailure", resultInTab: true });
+  const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown; ok?: unknown; reason?: unknown } | null;
+  // restore names its refusal in refused_reason; an Undo command answers ok false with its sentence in reason.
+  // Either refusal is for good: the record changed after the write, so the button would only refuse again.
+  const commandRefusal = offer.command && doc?.ok === false && typeof doc.reason === "string" && doc.reason ? doc.reason : null;
+  const reason = typeof doc?.refused_reason === "string" ? doc.refused_reason : commandRefusal ? "changed" : null;
   if (outcome.ok && !reason) {
     held(ctx)[data.card] = { offer: null, result: { tone: "ok", text: offer.done } };
   } else {
     // The tool's sentence says why and what to do; a run without one (a refused start) has its summary.
-    const text = typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary;
+    const text = commandRefusal || (typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary);
     const logRef = outcome.log ? ctx.ref(outcome.log) : undefined;
     // A refusal the tool names can never succeed for this run: the button would only refuse again. Only
     // "changed" is a warning, and its sentence names the fix (run the action again or edit the file); an Undo
