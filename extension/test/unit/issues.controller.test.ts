@@ -244,7 +244,7 @@ describe("Issues actions", () => {
 
   it("every op leaves something visible: a run, a confirm bar or a redraw", async () => {
     for (const op of ["select", "collapse", "sync", "add", "note", "close", "ignore", "unignore", "fix", "applyFix", "manifest",
-      "translate", "approvalAt", "approveProject", "qaClose", "dismiss", "nonsense"]) {
+      "translate", "lead", "approvalAt", "approveProject", "qaClose", "dismiss", "nonsense"]) {
       const r = rig();
       await controller.handle(op, { number: 999 }, r.ctx);
       assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);
@@ -284,20 +284,42 @@ describe("Issues: each card's own fix", () => {
     assert.equal(r.state().fixPreview, null);
   });
 
-  it("untranslated texts: nothing runs before the confirm click, which carries the go-ahead", async () => {
+  it("untranslated texts hand over to Translate with that language chosen: nothing runs or asks here", async () => {
     const r = rig();
     r.ctx.memory.open = [3];
     assert.deepEqual(r.state().details[0].next, { kind: "translate", locale: "de" });
     await controller.handle("translate", { number: 3 }, r.ctx);
-    assert.equal(r.runs.length, 0);
-    assert.equal(r.confirms[0].action, "Translate 1 Text");
-    assert.equal(r.confirms[0].anchor, "issue-3");
-    await r.click();
-    assert.equal(r.runs[0].ownerGo, true);
-    assert.equal(r.runs[0].writesProject, true);
-    // Only the missing texts the question counted, never failed or outdated ones too.
-    assert.deepEqual(r.runs[0].args.slice(-2), ["--level", "missing"]);
-    assert.equal(r.state().notes.detail!.code, "translated");
+    assert.equal(r.runs.length + r.confirms.length, 0);
+    assert.deepEqual(r.opened.pop(), ["translate", { locale: "de" }]);
+  });
+
+  it("the top block's issue is the first open one, worked out even while its card is closed", async () => {
+    const r = rig();
+    assert.equal(r.state().lead!.number, 1);
+    assert.deepEqual(r.state().open, []);
+    const none = rig({ checks: { issues: passed("issues", fixture("issues.empty.json")) } });
+    assert.equal(none.state().lead, null);
+    // Its button opens the card and asks the screen to bring it into view.
+    await controller.handle("lead", { number: 1 }, r.ctx);
+    assert.deepEqual(r.state().open, [1]);
+    assert.deepEqual(r.state().focus, { seq: 1, number: 1 });
+    assert.equal(controller.anchor!("lead", { number: 1 }, r.ctx), "issue-1");
+    // An issue that is no longer the first one is not fixed by a late click.
+    await controller.handle("lead", { number: 4 }, r.ctx);
+    assert.equal(r.state().notes.detail!.code, "gone");
+  });
+
+  it("the top block's button previews a one-choice fix in the opened card; a choice is never picked for the person", async () => {
+    const one = rig({ checks: { issues: listWith(1, { rule: "packaging.l10n_tmp_not_ignored", fix_choices: ["apply"] }) },
+      outcome: () => ({ json: fixDoc(false) }) });
+    await controller.handle("lead", { number: 1 }, one.ctx);
+    assert.deepEqual(one.runs[0].args, fixArgs("my_app", 1, "apply", false));
+    assert.equal(one.confirms[0].anchor, "issue-1");
+    const two = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) } });
+    await controller.handle("lead", { number: 1 }, two.ctx);
+    assert.equal(two.confirms.length, 0);
+    assert.ok(!two.runs.some((run) => run.args.includes("fix")));
+    assert.deepEqual(two.state().open, [1]);
   });
 
   it("left-out manifest files are added to the tool's settings after the question", async () => {
@@ -327,12 +349,7 @@ describe("Issues: each card's own fix", () => {
     assert.equal(r.state().notes.detail!.code, "unsaved");
   });
 
-  it("Translate names the number a run takes; with none it sends the person to Problems", async () => {
-    const some = rig({ checks: { issues: listWith(3, { count: 5, translatable: 2 }) } });
-    some.ctx.memory.open = [3];
-    await controller.handle("translate", { number: 3 }, some.ctx);
-    assert.equal(some.confirms[0].action, "Translate 2 Texts");
-    assert.match(some.confirms[0].text, /^Translate 2 texts/);
+  it("untranslated texts a run takes none of send the person to Problems", () => {
     const none = rig({ checks: { issues: listWith(3, { count: 5, translatable: 0 }) } });
     none.ctx.memory.open = [3];
     assert.equal(none.state().details[0].next.kind, "problems");

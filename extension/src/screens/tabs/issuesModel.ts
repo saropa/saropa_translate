@@ -76,7 +76,7 @@ export interface EventView {
 export type NextStep =
   /** Fix the texts on Problems, with the filter Problems applies. */
   | { kind: "problems"; focus: Record<string, string> }
-  /** Texts not translated yet: a translation run of this language, started only by its confirm click. */
+  /** Texts not translated yet: the card hands over to Translate with this language as the run's scope. */
   | { kind: "translate"; locale: string }
   /** A project file: the tool's own fix when `choices` has one, and the first file that can be opened. */
   | { kind: "settings"; choices: string[]; ref: string | null }
@@ -110,7 +110,7 @@ export interface IssueDetailView extends IssueRowView {
 
 /** The outcome of the last click of one card; the screen words the code, `text` is the tool's line. */
 export interface IssueNote {
-  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "fixed" | "unsaved" | "partial" | "translated" | "refused" | "failed" | "history"
+  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "fixed" | "unsaved" | "partial" | "refused" | "failed" | "history"
     | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
@@ -148,6 +148,8 @@ export interface IssuesState {
   /** The expanded issues, and what each one's card shows. Opening one changes nothing elsewhere. */
   open: number[];
   details: IssueDetailView[];
+  /** The issue the top block's button fixes: the first open one, broken before warnings; null with none open. */
+  lead: IssueDetailView | null;
   /** Whether the project may be written, with the one-click Allow Changes when it may be allowed. */
   approval: ApprovalState;
   approvalSwitch: ApprovalSwitch | null;
@@ -162,7 +164,7 @@ export interface IssuesState {
   /** The outcome lines of an issue's card (its `number`) and of Update Issue List. */
   notes: { detail: IssueNote | null; sync: IssueNote | null };
   /** Which change an open confirmation belongs to ("close" is Mark Fixed, "fix" a file change). */
-  pending: "close" | "ignore" | "fix" | "fixAll" | "manifest" | "translate" | "qaClose" | null;
+  pending: "close" | "ignore" | "fix" | "fixAll" | "manifest" | "qaClose" | null;
   /** Fix All Mechanical Issues: how many open issues have a tool fix, and those that need a choice. */
   fixAll: { count: number; picks: { number: number; title: string; choices: string[] }[] };
   /** The issues the open Fix All question would change. */

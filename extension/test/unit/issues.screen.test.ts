@@ -58,9 +58,17 @@ function screen(dev = false) {
     win, posted, panel, warnings, send,
     /** The screen reader line of the frame. */
     live: () => root.findAll((el) => el.classList.contains("sr-only") && el.getAttribute("role") === "status")[0],
-    show(state: IssuesState | Record<string, unknown>, confirm: unknown = null) {
+    // Groups start closed; most tests are about the cards inside, so they are opened as a person would,
+    // unless the test asks for the screen as it first appears.
+    show(state: IssuesState | Record<string, unknown>, confirm: unknown = null, closed = false) {
       version += 1;
       send({ type: "tab", tab: "issues", version, state: { ...state, confirm } });
+      if (!closed) {
+        panel().findAll((el) => el.classList.contains("kit-group-toggle") && el.getAttribute("aria-expanded") !== "true")
+          .forEach((el) => el.click());
+      }
+      // Rows and groups that left slide out before they go.
+      win.advance(1000);
     },
     ops: () => posted.filter((m) => m.type === "op"),
   };
@@ -153,15 +161,19 @@ describe("Issues screen", () => {
     s.show(model());
     const chip = (label: string) => s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith(label))[0];
     chip("Back Again").click();
+    s.win.advance(1000);
     assert.deepEqual(rowNumbers(s.panel()), [2]);
     chip("Fixed").click();
+    s.win.advance(1000);
     assert.deepEqual(rowNumbers(s.panel()), []);
     assert.ok(s.panel().textContent.includes("No issues match these filters."));
     buttons(s.panel(), "Clear Filters")[0].click();
+    s.win.advance(1000);
     assert.equal(rowNumbers(s.panel()).length, 6);
     const search = s.panel().findAll((el) => el.tagName === "input" && el.classList.contains("is-search"))[0];
     search.value = "bye";
     search.fire("input");
+    s.win.advance(1000);
     assert.deepEqual(rowNumbers(s.panel()), [6]);
   });
 
@@ -364,7 +376,7 @@ describe("Issues screen", () => {
   it("7.11: the summary is the one worded warning and says where the fixes are", () => {
     const s = screen();
     s.show(model());
-    assert.ok(s.panel().textContent.includes("Each issue below opens to its own fix."));
+    assert.ok(s.panel().textContent.includes("The app shows these wrongly or cannot build. Next is issue #1:"));
     // No group or row repeats it with a pill of its own.
     const groups = s.panel().findAll((el) => el.classList.contains("is-groups"))[0];
     assert.equal(groups.textContent.includes("Needs attention"), false);
@@ -388,8 +400,10 @@ describe("Issues screen", () => {
     assert.deepEqual(rowNumbers(s.panel()), [3]);
     const chip = (label: string) => s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith(label))[0];
     chip("Ignored").click();
+    s.win.advance(1000);
     assert.deepEqual(rowNumbers(s.panel()), [4]);
     chip("All").click();
+    s.win.advance(1000);
     assert.deepEqual(rowNumbers(s.panel()), [3, 4]);
   });
 
@@ -491,5 +505,62 @@ describe("Issues screen", () => {
     assert.equal(buttons(s.panel(), "Fix in Problems").length, 0, "no fix pushed for an accepted issue");
     buttons(s.panel(), "Stop Ignoring")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "unignore", args: { number: 4 } });
+  });
+
+  /** The blue buttons (with or without the tab's marker) shown under node. */
+  function blues(node: FakeElement): string[] {
+    return node.findAll((el) => el.tagName === "button" && el.classList.contains("btn") && !el.classList.contains("btn-secondary")
+      && !el.classList.contains("btn-link") && shown(el)).map((b) => b.textContent);
+  }
+
+  it("5.3: every group starts closed with its name, count, how many need work and one gray button", () => {
+    const s = screen();
+    s.show(model(), null, true);
+    assert.deepEqual(rowNumbers(s.panel()), [], "nothing opens by itself, whatever is broken");
+    const groups = s.panel().findAll((el) => el.classList.contains("kit-group"));
+    assert.equal(groups.length, 4);
+    assert.ok(groups[0].textContent.includes("Translated texts") && groups[0].textContent.includes("need work"));
+    const fix = groups[0].findAll((el) => el.tagName === "button" && el.textContent === "Open Issue #2")[0];
+    assert.ok(fix.classList.contains("btn-secondary"), "the tab's blue button is the top block's");
+    fix.click();
+    assert.ok(rowNumbers(s.panel()).includes(2));
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "select", args: { number: 2 } });
+  });
+
+  it("5.7: the top block offers the first open issue's fix as the one primary, whatever the filter", () => {
+    const s = screen();
+    s.show(model());
+    // Issue 1 is a settings issue without a fix of the tool's own or a file to open: the block opens it.
+    assert.deepEqual(primaries(s.panel()), ["Show Issue #1"]);
+    buttons(s.panel(), "Show Issue #1")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "lead", args: { number: 1 } });
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Fixed"))[0].click();
+    assert.deepEqual(primaries(s.panel()), ["Show Issue #1"], "a filter never changes the block");
+  });
+
+  it("5.7: an open question's action replaces the top block's button, and its group opens", () => {
+    const s = screen();
+    s.show(model({}, [6]), { id: "c1", text: "Mark issue 6 as fixed?", action: "Mark Fixed", anchor: "issue-6" }, true);
+    assert.deepEqual(primaries(s.panel()), ["Mark Fixed"]);
+    assert.ok(rowNumbers(s.panel()).includes(6), "the group of the question opens, so it is seen");
+  });
+
+  it("one blue button per issue card, also while changes are not allowed or a settings change is unsaved", () => {
+    for (const number of [1, 2, 3, 4, 5, 6]) {
+      const s = screen();
+      s.show(model({}, [number]));
+      const found = blues(item(s.panel(), number));
+      assert.ok(found.length <= 1, "issue " + number + ": " + found.join(", "));
+    }
+    const s = screen();
+    const needed = model({ checks: { issues: listWith(1, { fix_choices: ["apply"] }) } }, [1]);
+    needed.approval = "needed";
+    needed.approvalSwitch = { allowed: false, token: "tok" };
+    Object.assign(needed.details[0].next, { ref: "r1" });
+    s.show(needed);
+    assert.deepEqual(blues(item(s.panel(), 1)), ["Allow Changes"]);
+    assert.deepEqual(primaries(s.panel()), ["Allow Changes"], "the blocked fix of the first issue asks in the top block");
+    s.show({ ...model({}, [1]), notes: { sync: null, detail: { code: "unsaved", number: 1 } } });
+    assert.deepEqual(blues(item(s.panel(), 1)), ["Open Overview"]);
   });
 });

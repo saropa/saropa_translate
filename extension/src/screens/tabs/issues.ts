@@ -16,22 +16,23 @@
  *   Ignore                 issues ignore <folder> N --reason R     (open issues; reason typed inline, inline confirm)
  *   Stop Ignoring          issues unignore <folder> N              (ignored issues; reversible, no confirm)
  *   Fix in Problems        opens Problems filtered to the issue    (controller focus; nothing runs)
+ *   Translate N Texts      opens Translate with that language chosen (hand-over, plan 4.6; nothing runs)
+ *   (top block's button)   the fix of the first open issue: its card opens, then the same step as its button
  *   Add Ignore Lines, Add to Requirements, Apply Portuguese Name
  *                          issues fix <project> N --preview, then --apply from the confirm click
  *   Fix All Mechanical Issues
  *                          issues fix-all <project> --preview, then --apply from the one confirm click
  *   Add to Settings        projconf change --op add-resource (inline confirm; the tool's own settings)
- *   Translate N Texts      run <project> --locale L, only from the confirm click (the owner go-ahead)
  *   Open File to Fix       opens the file a settings issue names, at its line (nothing runs)
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (developer card; inline confirm)
  *
  * Every issue is one expander holding its own explanation, examples, fix and history; opening one
- * changes nothing elsewhere. A file fix and a translation run write into the project, so they need the
- * project's approval (Allow Changes sits in the card) and their own confirm click; everything else
- * writes only the tool's record. A model runs only from the Translate confirm click. Every op ends in
- * something visible (a run, a confirm bar, a line in the card that owns the button, or a redraw).
+ * changes nothing elsewhere. A file fix writes into the project, so it needs the project's approval
+ * (Allow Changes sits in the card) and its own confirm click; everything else writes only the tool's
+ * record. No model runs from this tab: translating is done on Translate, which asks for itself. Every
+ * op ends in something visible (a run, a confirm bar, a line in the card that owns the button, a switch
+ * of tab, or a redraw).
  */
-import { ollamaBlocked } from "../ollamaStart";
 import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
@@ -44,13 +45,12 @@ import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { plan, stepped, stopLine } from "../steps";
 import {
-  DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
+  DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
   trendView, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
-import { runArgs } from "./translate";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 export const CONTROLS: ControlSpec[] = [
@@ -108,7 +108,6 @@ type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: num
   | { kind: "fix"; number: number; choice: string; project: string; digest?: string }
   | { kind: "fixAll"; project: string; choices: string[]; digest: string }
   | { kind: "manifest"; number: number; files: string[] }
-  | { kind: "translate"; number: number; locale: string; project: string }
   | { kind: "approve"; name: string; allow: boolean };
 
 /** The tab's memory, made on first use; fields are filled one by one so an older memory still works. */
@@ -232,7 +231,7 @@ export function issuesState(ctx: TabContext): IssuesState {
     summary: doc?.summary ? { ...NO_SUMMARY, ...doc.summary } : { ...NO_SUMMARY }, level: "ok",
     // The trend comes with the same list read; under a failure it is the last good list's, like the rows.
     trend: trendView(doc),
-    issues: rows, languages: rowLanguages(rows), open: [], details: [],
+    issues: rows, languages: rowLanguages(rows), open: [], details: [], lead: null,
     approval: approvalState(ctx), approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approve", name, allow })),
     approvalError: mem.approvalError, approvalAt: mem.approvalAt, translation: ctx.translation, fixPreview: mem.fixPreview,
     form: { languages: formLanguages(check, config, doc, names), note: mem.formNote },
@@ -277,7 +276,10 @@ function fixAllOffer(rows: IssueRowView[]): IssuesState["fixAll"] {
     picks: found.filter((r) => r.fixChoices.length > 1).map((r) => ({ number: r.number, title: r.title, choices: r.fixChoices })) };
 }
 
-/** The expanded issues of a usable list, each with what its card shows. */
+/**
+ * The expanded issues of a usable list, each with what its card shows, and the lead issue of the top
+ * block (the first open one in worst-first order), which needs the same facts to offer its fix.
+ */
 function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | null): IssuesState {
   if (!doc) {
     return base;
@@ -285,9 +287,8 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
   const at = ctx.check<IssuesDoc>("issues")?.at || "";
   const codes = formLanguages(dataOf(ctx.check<ProjectCheck>("project")), dataOf(ctx.check<ProjectConfig>("projconf")), doc,
     new Map()).map((l) => l.locale).join(", ");
-  const details: IssueDetailView[] = [];
-  // Only expanded issues read files and issue tokens: a long list stays cheap.
-  for (const row of base.issues.filter((r) => mem.open.includes(r.number))) {
+  // What one issue's card (or the top block) shows; it reads files and issues tokens, so only for those.
+  const detail = (row: IssueRowView): IssueDetailView => {
     const issue = doc.issues.find((i) => i.number === row.number)!;
     const held = mem.history[row.number];
     const history = held && held.at === at ? held.events : null;
@@ -297,11 +298,16 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
     if (next.kind === "settings" && row.fixFile) {
       next.ref = placeOf(ctx, mem, row.fixFile)?.ref || next.ref;
     }
-    details.push({ ...row, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
+    return { ...row, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
       next, canClose: canMarkFixed(row), canIgnore: canIgnore(row), canUnignore: canUnignore(row),
-      codes: row.rule === DISK_LIST_RULE && codes ? codes : null });
-  }
-  return { ...base, open: details.map((d) => d.number), details };
+      codes: row.rule === DISK_LIST_RULE && codes ? codes : null };
+  };
+  // Only expanded issues (and the one lead) are worked out: a long list stays cheap.
+  const details = base.issues.filter((r) => mem.open.includes(r.number)).map(detail);
+  // The rows are already worst first, so the first one still needing work is the next step of the tab.
+  const first = base.issues.find((r) => isActive(r));
+  const lead = first ? details.find((d) => d.number === first.number) || detail(first) : null;
+  return { ...base, open: details.map((d) => d.number), details, lead };
 }
 
 /** The tab's count: open broken issues (the sidebar's number), or null before the list is read. The tool's
@@ -594,10 +600,14 @@ function anchorFor(number: number): string {
   return number ? `issue-${number}` : "fixall";
 }
 
-/** The expanded issue named by args.number, or null (a button exists only on an expanded issue). */
+/**
+ * The expanded issue named by args.number, or the lead issue (the top block offers its fix while its card
+ * is still closed), or null: a button exists only for those.
+ */
 function detailOf(ctx: TabContext, args: unknown): IssueDetailView | null {
   const n = record(args).number;
-  return issuesState(ctx).details.find((d) => d.number === n) || null;
+  const state = issuesState(ctx);
+  return state.details.find((d) => d.number === n) || (state.lead && state.lead.number === n ? state.lead : null);
 }
 
 /** Fix in Problems: open the tab where texts are edited, filtered to the issue. */
@@ -832,53 +842,55 @@ async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "mani
   ctx.refresh();
 }
 
-/** Translate N Texts: only asks. Nothing runs until the confirm click, which is the owner go-ahead. */
-function askTranslate(ctx: TabContext, args: unknown): void {
-  const mem = memoryOf(ctx);
-  const d = detailOf(ctx, args);
-  if (d?.next.kind !== "translate" || !ctx.translation) {
-    mem.detailNote = { code: "gone", number: d?.number };
+/**
+ * Translate N Texts: hands over to Translate with this one language as the run's scope (plan 4.6, the same
+ * as Overview's). Nothing runs and nothing is written here; Translate shows the count and asks for itself.
+ * It used to start a run from this card, which was a second place to translate with its own question.
+ */
+function goTranslate(ctx: TabContext, args: unknown): void {
+  const next = detailOf(ctx, args)?.next;
+  // Only an issue of untranslated texts, in a build that translates; anything else is still answered.
+  if (next?.kind !== "translate" || !ctx.translation || !ctx.open) {
+    memoryOf(ctx).detailNote = { code: "gone" };
     ctx.refresh();
     return;
   }
-  const project = writeProject(ctx, mem, d.number);
-  if (!project) {
-    return;
-  }
-  mem.detailNote = null;
-  mem.pending = "translate";
-  // The number the run takes, which can be smaller than the issue's (texts held back are not translated).
-  const count = d.translatable ?? d.count;
-  ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with a local model? Files in this project change. A backup is kept.",
-    { count, language: d.language || d.next.locale }),
-    action: count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", { count }),
-    anchor: anchorFor(d.number), data: { kind: "translate", number: d.number, locale: d.next.locale, project } as Pending });
+  ctx.open("translate", { locale: next.locale });
 }
 
-/** The confirmed translation run of one language. ownerGo reaches the tool only because this is the click. */
-async function translate(ctx: TabContext, data: Extract<Pending, { kind: "translate" }>): Promise<void> {
+/** Expand an issue and have the screen bring it into view (a new focus sequence is applied once). */
+function showIssue(mem: Memory, number: number): void {
+  if (!mem.open.includes(number)) {
+    mem.open.push(number);
+  }
+  mem.focusNumber = number;
+  mem.focusSeq += 1;
+}
+
+/**
+ * The top block's button for a fix that works inside the issue's card (or that has no button of its own):
+ * the card opens and scrolls into view first, so the question, the run and the result are seen where they
+ * belong; then the same step as the card's button. A settings fix with a choice is never picked for the
+ * person: the card opens with its picker.
+ */
+async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
-  mem.pending = null;
-  // A call that is not the click starts nothing: the go-ahead belongs to a person.
-  if (!ctx.clicked) {
+  const row = issuesState(ctx).lead;
+  // The list can change between the draw and the click: only the issue the button was drawn for is fixed.
+  if (!row || record(args).number !== row.number) {
+    mem.detailNote = { code: "gone" };
     ctx.refresh();
     return;
   }
-  startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Translating one language"), script: "translate",
-    // Missing texts only: without a level the run also redoes failed and outdated ones the question never counted.
-    args: [...runArgs(data.project, [data.locale], { limit: null, keys: [], model: "" }), "--level", "missing"], ownerGo: true, repeat: "confirm",
-    // A translation run: its --locale names the one language it writes.
-    writesProject: true, writesLocales: "args", log: "always" });
-  endBusy(mem, "detail");
-  // A paused run is shown by the screen's paused bar with Resume; a "failed" note here would call the
-  // owner's own pause a failure, so the card gets no note for it.
-  // Stopped: the run bar in this card says how far the translation got and what to do; a "failed" note would
-  // repeat it and call the owner's own Stop a failure.
-  // A stopped Ollama is said on the run bar alone (ollamaBlocked).
-  mem.detailNote = out.reason === "paused" || out.reason === "cancel" ? null : out.ok ? { code: "translated", number: data.number }
-    : ollamaBlocked(out) ? null : { code: "failed", text: out.message || out.summary, number: data.number };
-  ctx.refresh();
+  showIssue(mem, row.number);
+  const next = row.next;
+  if (next.kind === "manifest") {
+    askManifest(ctx, { number: row.number });
+  } else if (next.kind === "settings" && next.choices.length === 1 && approvalState(ctx) === "ok_or_unknown") {
+    await askFix(ctx, { number: row.number, choice: next.choices[0] });
+  } else {
+    await select(ctx, { number: row.number });
+  }
 }
 
 /** The one-click Allow Changes in a card; a refusal says why in the cards that need the approval. */
@@ -963,7 +975,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await askFixAll(ctx, args);
       return;
     case "translate":
-      askTranslate(ctx, args);
+      goTranslate(ctx, args);
+      return;
+    case "lead":
+      await leadFix(ctx, args);
       return;
     case "approvalAt":
       // Sent just before the Allow Changes click, so that click's card is known.
@@ -1064,6 +1079,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "applyFix":
       case "manifest":
       case "translate":
+      case "lead":
       case "approveProject":
         return typeof n === "number" ? anchorFor(n) : null;
       case "oneClick": {
@@ -1084,14 +1100,6 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
   },
   handle,
-  // The screen draws an issue's question beside its own pending kind, so Run Again sets it too.
-  repeat(request, ctx) {
-    // Only the translation of an issue's language can be blocked by a stopped Ollama.
-    if ((request.data as Pending).kind === "translate") {
-      memoryOf(ctx).pending = "translate";
-    }
-    ctx.askConfirm(request);
-  },
   async confirm(_id, ctx) {
     const data = ctx.confirmData() as Pending | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
@@ -1109,8 +1117,6 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await applyFixAll(ctx, data);
     } else if (data.kind === "manifest") {
       await addManifest(ctx, data);
-    } else if (data.kind === "translate") {
-      await translate(ctx, data);
     } else if (data.kind === "approve") {
       await approve(ctx, data.name, data.allow);
     } else {

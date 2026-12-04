@@ -5,17 +5,19 @@
  * every change to the record goes to the extension as an op.
  *
  * Layout, top to bottom: the state (first check, not available, failure with the last good list), the
- * summary card (one status: green none open, yellow warnings, red broken; the Update Issue List fix when
- * the record missed a check), the list card (status segment, language, kind, search, Clear Filters, then
- * the issues grouped by kind), the Report an Issue form, and for developers the reported bugs card.
+ * top block (plan 5.7: one status, the fact with its number, and beside it the one blue button, the fix of
+ * the first open issue; also the Update Issue List fix when the record missed a check), the list card
+ * (filter chips, language, kind, search, Clear Filters, then the issues in kind groups that start closed,
+ * plan 5.3), the Report an Issue form, and for developers the reported bugs card.
  *
  * Every issue is one expander holding all of itself: what is wrong, where, its fix button (or exactly
  * what to change, with links to file and line), examples, note, history and Ignore. Opening one never
  * changes anything elsewhere on the screen (owner ruling).
  *
- * Rules kept: text only through textContent (kit.el); colors only through css classes; the summary is the
- * one worded warning (rows show their severity icon only); questions, progress and results appear in the
- * card whose button asked (run slots); typed text survives redraws.
+ * Rules kept: text only through textContent (kit.el); colors only through css classes; the top block is the
+ * one worded warning (rows show their severity icon only); one blue button per issue card, the rest gray;
+ * questions, progress and results appear in the card whose button asked (run slots); typed text survives
+ * redraws.
  */
 (function (root) {
   "use strict";
@@ -45,8 +47,7 @@
   // refused and gone are neutral facts (the tool declined, or the issue left the list): nothing on the card clears
   // them, so no warning marker (7.11). invalid and empty name the field to correct; failed adds its retry sentence.
   const NOTE_LEVELS = { added: "ok", noted: "ok", closed: "ok", ignored: "ok", unignored: "ok", synced: "ok", refused: "neutral", invalid: "attention",
-    empty: "attention", gone: "neutral", failed: "problem", history: "problem", fixed: "ok", unsaved: "attention", partial: "attention",
-    translated: "ok" };
+    empty: "attention", gone: "neutral", failed: "problem", history: "problem", fixed: "ok", unsaved: "attention", partial: "attention" };
   // The status of one issue after Fix All; unsaved has its button, partial and failed say what to do.
   const ALL_LEVELS = { fixed: "ok", unsaved: "attention", partial: "attention", failed: "problem", skipped: "neutral", planned: "neutral" };
   // The retry sentence of each failure: a change is retried with its button, a history read by opening again.
@@ -123,6 +124,22 @@
     }
   }
 
+  /**
+   * Turn every blue button under node gray and return node: used where another button of the same card is
+   * already the blue one (one blue per card, plan 5.1 and 6). Link buttons keep their own look.
+   */
+  function quiet(node) {
+    if (Array.isArray(node)) { node.forEach(quiet); return node; }
+    if (!node || !node.querySelectorAll) { return node; }
+    const found = node.classList && node.classList.contains("btn") ? [node] : [];
+    found.concat(Array.prototype.slice.call(node.querySelectorAll("button.btn"))).forEach(function (b) {
+      if (b.classList.contains("btn-link")) { return; }
+      b.classList.remove("btn-primary");
+      b.classList.add("btn-secondary");
+    });
+    return node;
+  }
+
   /** The kind group an issue belongs to. */
   function sourceOf(row) {
     return SOURCES.indexOf(row.source) >= 0 ? row.source : "other";
@@ -157,7 +174,7 @@
     const named = { number: kit.number(number || 0) };
     return { noted: t("issues.result.noted"), closed: t("issues.result.closed", named), ignored: t("issues.result.ignored", named),
       unignored: t("issues.result.unignored", named), fixed: t("issues.result.fixed"), unsaved: t("issues.result.unsaved"),
-      translated: t("issues.result.translated"), gone: t("issues.result.gone"), empty: t("issues.note.empty") };
+      gone: t("issues.result.gone"), empty: t("issues.note.empty") };
   }
 
   function create() {
@@ -180,6 +197,12 @@
     let items = {};
     // The linked issue still to be scrolled into view, or null.
     let reveal = null;
+    // The grouped list, made once so its groups keep their open or closed state over redraws.
+    let list = null;
+    // The last question, added issue and card result whose group was already opened for it (once each).
+    let seenAsk = null;
+    let seenAdd = null;
+    let seenNote = null;
     // Ignore: the issue whose reason field is open, and the typed reason per issue number.
     let ignoring = null;
     const reasons = {};
@@ -243,6 +266,7 @@
       ctx = tabCtx;
       holder = el("div", { class: "kit-tab is-tab" });
       items = {};
+      list = null;
       node.appendChild(holder);
       first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
       holder.appendChild(first.node);
@@ -343,18 +367,16 @@
       slots.listCard.hidden = none;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
         state.busy, (state.issues || []).length, state.trend || null, state.fixAll, state.allResult, state.allNote,
-        askingAll(), state.approval, state.approvalSwitch, state.approvalError, state.approvalAt], drawSummary);
+        askingAll(), state.approval, state.approvalSwitch, state.approvalError, state.approvalAt, leadKey(), Boolean(state.confirm),
+        state.translation], drawSummary);
       drawFilters();
       const rows = filtered();
-      // The list's shape (which rows, in which order) redraws it; each expander redraws itself below.
-      slots.list.draw([rows.map(function (r) { return r.number; }), (state.issues || []).length > 0, filtering()],
+      // The list's shape (which rows, in which order, which still need work) redraws it; each expander
+      // redraws itself below, so typing and focus inside a card are not lost.
+      slots.list.draw([rows.map(function (r) { return [r.number, sourceOf(r), needsWork(r)]; }), (state.issues || []).length > 0, filtering()],
         function () { return drawList(rows); });
       rows.forEach(drawItem);
-      // The issue another tab linked to may be far down the list: bring its (open) card into view, once.
-      if (reveal !== null && items[reveal]) {
-        if (items[reveal].node.scrollIntoView) { items[reveal].node.scrollIntoView({ block: "nearest" }); }
-        reveal = null;
-      }
+      openGroups(rows);
       // A result about an issue that is no longer listed has no card of its own.
       const note = state.notes && state.notes.detail;
       const lost = note && !rows.some(function (r) { return r.number === note.number; }) ? note : null;
@@ -393,25 +415,129 @@
       if (status === "failed") {
         const e = state.error || {};
         // The fix is inline: the button reads the record again through the tool.
-        return [kit.failure(Object.assign(kit.causeProps(e, ctx, { line: e.line, fix: e.fix }),
-          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null })),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("issues.failed.button"), icon: "refresh",
-          onClick: function () { ctx.op("sync"); } })),
-        kit.runSlot("summary")];
+        const props = Object.assign(kit.causeProps(e, ctx, { line: e.line, fix: e.fix }),
+          { log: e.log, onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null });
+        const again = function () { ctx.op("sync"); };
+        // The same block as every failure, with one blue button inside it (plan 5.7): a known cause brings its
+        // own, and reading the list again is then the gray one.
+        if (props.fixButton) {
+          props.retry = { label: t("issues.failed.button"), onClick: again };
+        } else {
+          props.fixButton = kit.button({ label: t("issues.failed.button"), icon: "refresh", kind: "primary", onClick: again });
+        }
+        return [kit.failure(props), kit.runSlot("summary")];
       }
       return null;
     }
 
-    /** The summary card: one status, one line, and the fix when the record missed a check. */
+    /**
+     * Open the group of an issue the person's own click is about: a link from Problems or the top block
+     * (also scrolled to), a question or a result in its card, a newly reported issue. A warning alone
+     * never opens a group (plan 5.3).
+     */
+    function openGroups(rows) {
+      if (!list) { return; }
+      const listed = function (number) { return rows.some(function (r) { return r.number === number; }); };
+      const asked = /^issue-(\d+)$/.exec((state.confirm && state.confirm.anchor) || "");
+      const ask = asked ? Number(asked[1]) : null;
+      if (ask !== seenAsk) {
+        seenAsk = ask;
+        if (ask !== null && listed(ask)) { list.reveal(String(ask)); }
+      }
+      const note = state.notes && state.notes.detail;
+      const noteKey = note && note.number ? note.code + ":" + note.number : null;
+      if (noteKey !== seenNote) {
+        seenNote = noteKey;
+        if (noteKey && listed(note.number)) { list.reveal(String(note.number)); }
+      }
+      const added = state.form && state.form.note;
+      // The list may not carry the new issue yet: it is revealed on the first draw that has it.
+      if (added && added.code === "added" && added.number !== seenAdd && listed(added.number)) {
+        seenAdd = added.number;
+        list.reveal(String(added.number));
+      }
+      // The issue another tab linked to may be far down the list: bring its (open) card into view, once.
+      if (reveal !== null && listed(reveal) && items[reveal]) {
+        list.reveal(String(reveal));
+        if (items[reveal].node.scrollIntoView) { items[reveal].node.scrollIntoView({ block: "nearest" }); }
+        reveal = null;
+      }
+    }
+
+    /** What of the lead issue the top block shows, so the block redraws only when that changes. */
+    function leadKey() {
+      const d = state.lead;
+      return d ? [d.number, titleOf(d), d.rule, d.count, d.translatable, d.next] : null;
+    }
+
+    /** The lead issue while the top block offers its fix (an open issue on a list that is current), else null. */
+    function leadOf() {
+      return state.status !== "failed" && state.lead ? state.lead : null;
+    }
+
+    /** True when the lead's fix writes into a project that still waits for Allow Changes. */
+    function leadBlocked() {
+      const d = leadOf();
+      return Boolean(d) && writes(d) && state.approval === "needed";
+    }
+
+    /**
+     * The top block's one button: the fix of the first open issue, labeled by what it does and where it
+     * goes. A blocked write offers Allow Changes instead; where no fix can run from here it opens the issue.
+     * None while a question is open, since the question's action is then the one blue button.
+     */
+    function leadButton(d) {
+      if (state.confirm) { return null; }
+      if (leadBlocked()) {
+        // Number 0 is the top block's own slot, so the click's run and any refusal show here.
+        return kit.allowButton({ state: state.approval, primary: true, switch: state.approvalSwitch || null,
+          onSwitch: function (token) { ctx.op("approvalAt", { number: 0 }); ctx.confirm(token); },
+          onAllow: function () { ctx.op("approveProject", { number: 0 }); } });
+      }
+      const busy = (state.busy || []).indexOf("detail") >= 0;
+      const make = function (label, icon, onClick) {
+        return kit.button({ label: label, icon: icon, kind: "primary", disabled: busy, busyOnClick: false, onClick: onClick });
+      };
+      const op = function (name) { return function () { ctx.op(name, { number: d.number }); }; };
+      const next = d.next;
+      const allowed = state.approval === "ok_or_unknown";
+      // Missing texts a run would take none of are only listed on Problems, so no "Fix" is promised there.
+      if (next.kind === "problems" && !(d.rule === "missing" && d.translatable === 0)) {
+        return make(tp("issues.lead.problems", d.count), "wrench", op("fix"));
+      }
+      if (next.kind === "translate" && state.translation && allowed) {
+        return make(tp("issues.action.translate", typeof d.translatable === "number" ? d.translatable : d.count), "play", op("translate"));
+      }
+      if (next.kind === "manifest") { return make(t("issues.action.add_manifest"), "add", op("lead")); }
+      // One choice is the tool's fix as it is; with more, the card's picker has to be seen first.
+      if (next.kind === "settings" && next.choices.length === 1 && allowed) {
+        return make(FIX_LABELS[d.rule] ? t(FIX_LABELS[d.rule]) : t("issues.lead.fix", { number: kit.number(d.number) }), "wrench", op("lead"));
+      }
+      if (((next.kind === "settings" && !next.choices.length) || next.kind === "example") && next.ref) {
+        return make(t(next.kind === "example" ? "issues.action.example" : "issues.action.settings"), "go-to-file",
+          function () { ctx.openRef(next.ref); });
+      }
+      return make(t("issues.lead.show", { number: kit.number(d.number) }), "arrow-down", op("lead"));
+    }
+
+    /**
+     * The top block (plan 5.7): the one status with its number, one sentence naming the next issue, and its
+     * fix beside the title. Under it the trend, the Update Issue List fix and Fix All.
+     */
     function drawSummary() {
       const s = state.summary || {};
       const empty = !(state.issues || []).length;
       const tone = state.level === "problem" ? "bad" : state.level === "attention" ? "warn" : "ok";
       const title = state.level === "problem" ? tp("issues.summary.broken", s.broken)
         : state.level === "attention" ? tp("issues.summary.warnings", s.warning) : t("issues.summary.none");
-      // Under an open warning one sentence says where the fixes are (UI guide 7.11).
-      const detail = empty ? t("issues.summary.empty_detail")
-        : state.level === "ok" ? t("issues.summary.ok_detail") : t("issues.summary.attention_detail");
+      const lead = leadOf();
+      // What it costs, then which issue the button beside the title is about (UI guide 7.11).
+      let detail = empty ? t("issues.summary.empty_detail") : state.level === "ok" ? t("issues.summary.ok_detail") : null;
+      if (lead) {
+        detail = t(state.level === "problem" ? "issues.summary.broken_detail" : "issues.summary.warning_detail",
+          { number: kit.number(lead.number), title: titleOf(lead) });
+      }
+      const button = lead ? leadButton(lead) : null;
       const busy = (state.busy || []).indexOf("sync") >= 0;
       // The record missed the last check: the line and its fix, inside this card (every warning has a fix).
       const sync = state.syncError ? el("div", { class: "is-sync" }, [
@@ -419,7 +545,13 @@
         el("div", { class: "kit-actions" }, kit.button({ label: t("issues.sync.button"), icon: "refresh", disabled: busy,
           onClick: function () { ctx.op("sync"); } }))]) : null;
       return [
-        kit.headline({ tone: state.status === "failed" ? "info" : tone, title: title, detail: detail, checkedAt: state.checkedAt }),
+        el("div", { class: "is-critical" }, [
+          kit.headline({ tone: state.status === "failed" ? "info" : tone, title: title, detail: detail, checkedAt: state.checkedAt }),
+          button ? el("div", { class: "kit-actions is-lead" }, button) : null]),
+        // Why Allow Changes is the button here, and why the last click on it changed nothing.
+        leadBlocked() ? el("p", { class: "is-note", text: t("issues.approval.needed") }) : null,
+        leadBlocked() && state.approvalError && state.approvalAt === 0
+          ? el("p", { class: "is-note", role: "status", text: state.approvalError }) : null,
         drawTrend(state.trend),
         sync,
         // Update Issue List's progress and failure appear here, under its button.
@@ -442,12 +574,15 @@
     function fixAllPart() {
       const all = state.fixAll || { count: 0, picks: [] };
       const offered = all.count >= 2;
-      if (!offered && !state.allResult && !state.allNote && !askingAll()) { return null; }
+      const lead = leadOf();
       const busy = (state.busy || []).indexOf("all") >= 0 || (state.busy || []).indexOf("detail") >= 0;
       let offer = null;
       if (offered && !askingAll()) {
         if (state.approval !== "ok_or_unknown") {
-          offer = approvalLineFor(0);
+          // The top block already asks to allow changes when its own fix is blocked: asked once, not twice.
+          // Otherwise this line's button is gray beside the block's blue one.
+          offer = leadBlocked() ? null : lead ? el("div", { class: "is-part" }, approvalLineFor(0)) : approvalLineFor(0);
+          if (lead) { quiet(offer); }
         } else {
           // Fix: the card's own picker could change the remembered pick without redrawing this one, so
           // another variant than the one shown here was sent. The selects drawn here are what is read.
@@ -457,7 +592,9 @@
             return el("label", { class: "is-field" }, [
               el("span", { text: t("issues.all.pick", { number: kit.number(p.number), title: p.title }) }), shownPicks[p.number]]);
           });
-          offer = [pickers, el("div", { class: "kit-actions" }, kit.button({ label: t("issues.all.button"), icon: "wrench", kind: "action",
+          // Gray beside the top block's blue button: one blue per card (plan 5.1).
+          offer = [pickers, el("div", { class: "kit-actions" }, kit.button({ label: t("issues.all.button"), icon: "wrench",
+            kind: lead ? "secondary" : "action",
             disabled: busy, busyOnClick: false, onClick: function () {
               const choices = {};
               all.picks.forEach(function (p) { choices[p.number] = shownPicks[p.number].value || p.choices[0]; });
@@ -466,9 +603,12 @@
         }
       }
       const note = state.allNote;
+      const results = state.allResult ? el("ul", { class: "is-list is-all-result", role: "list" }, state.allResult.map(allRow)) : null;
+      // The slot is always there: Fix All's run and the top block's Allow Changes both report in it.
       return el("div", { class: "is-part is-all" }, [offer, kit.runSlot("fixall"),
         note ? noteLine(note, null) : null,
-        state.allResult ? el("ul", { class: "is-list is-all-result", role: "list" }, state.allResult.map(allRow)) : null]);
+        // A result row's own button stays gray while the top block holds the blue one.
+        lead ? quiet(results) : results]);
     }
 
     /** One issue's result after Fix All: its status, what happened and, where a step is left, how to take it. */
@@ -578,24 +718,50 @@
       select.value = options.some(function (o) { return o[0] === value; }) ? value : (options[0] ? options[0][0] : "");
     }
 
-    /** The issues grouped by kind: plain headings over the expanders (the summary card is the one worded warning). */
+    /** True for an issue that still needs work (open or back again). */
+    function needsWork(row) {
+      return inSegment(row, "open");
+    }
+
+    /**
+     * The issues grouped by kind, each group a summary row that starts closed (plan 5.3): its name, count,
+     * how many need work (words, so the top block stays the one warning marker) and one gray button that
+     * opens its first such issue. The person's own open or close is remembered per group.
+     */
     function drawList(rows) {
+      list = list || kit.groupedList({ label: t("issues.list.label"), closed: true, foldId: "issues.group", groups: [] });
+      list.node.classList.add("is-groups");
+      // Updated even when nothing passes the filters, so rows that left do not come back with the list.
+      list.update(SOURCES.concat(["other"]).map(function (src) {
+        return { src: src, rows: rows.filter(function (r) { return sourceOf(r) === src; }) };
+      }).filter(function (g) { return g.rows.length; }).map(function (g) {
+        const open = g.rows.filter(needsWork);
+        const first = open[0];
+        return { id: g.src, title: t("issues.source." + g.src), count: g.rows.length,
+          countLabel: tp("issues.group.count", g.rows.length),
+          detail: open.length ? tp("issues.group.open", open.length) : "",
+          fix: first ? { label: t("issues.group.fix", { number: kit.number(first.number) }), kind: "secondary", busyOnClick: false,
+            onClick: function () { openIssue(first.number); } } : null,
+          rows: g.rows.map(function (r) { return { id: String(r.number), label: titleOf(r), content: itemOf(r.number).node }; }) };
+      }));
       if (!(state.issues || []).length) {
         return el("p", { class: "kit-muted", text: t("issues.empty.none") });
       }
       if (!rows.length) {
         return kit.empty(t("issues.empty.filtered"), { label: t("issues.filter.clear"), onClick: clearFilters });
       }
-      const groups = SOURCES.concat(["other"]).map(function (src) {
-        return { src: src, rows: rows.filter(function (r) { return sourceOf(r) === src; }) };
-      }).filter(function (g) { return g.rows.length; });
-      return el("div", { class: "is-groups", role: "region", "aria-label": t("issues.list.label") }, groups.map(function (g) {
-        return el("div", { class: "is-group" }, [
-          el("h4", { class: "is-group-title" }, [el("span", { text: t("issues.source." + g.src) }),
-            el("span", { class: "kit-count", text: kit.number(g.rows.length) })]),
-          el("ul", { class: "is-list", role: "list" }, g.rows.map(function (r) { return itemOf(r.number).node; }))
-        ]);
-      }));
+      return list.node;
+    }
+
+    /** A group's button: open the group and that issue's card, and bring it into view. */
+    function openIssue(number) {
+      list.reveal(String(number));
+      const item = itemOf(number);
+      if (!item.details.hasAttribute("open")) {
+        item.details.setAttribute("open", "");
+        ctx.op("select", { number: number });
+      }
+      if (item.node.scrollIntoView) { item.node.scrollIntoView({ block: "nearest" }); }
     }
 
     /** The expander of one issue, made once: a native details whose open state the extension holds. */
@@ -615,7 +781,8 @@
       });
       // The outcome of a click, shown under the header while the card is collapsed.
       const after = slot("is-after");
-      items[number] = { node: el("li", { class: "is-item" }, [details, after.node]), details: details, summary: summary, head: head,
+      // A div, since the grouped list's row is already the list item.
+      items[number] = { node: el("div", { class: "is-item" }, [details, after.node]), details: details, summary: summary, head: head,
         body: body, after: after };
       return items[number];
     }
@@ -692,7 +859,7 @@
         ? el("p", { class: "is-note", role: "status", text: state.approvalError }) : null];
     }
 
-    /** The fix buttons of one issue (blue "action" buttons: each card has its own forward step). */
+    /** The fix buttons of one issue: only the fix itself is blue ("action"); every other button is gray. */
     function fixButtons(d, busy) {
       const next = d.next;
       const open = function (ref, label, kind) {
@@ -722,13 +889,18 @@
       }
       const fix = own ? act(t(FIX_LABELS[d.rule] || "issues.action.fix"), "wrench", "applyFix",
         function () { return { number: d.number, choice: picker ? picker.value : next.choices[0] }; }) : null;
-      // Without a fix of the tool's own, opening the file at its line is the forward step.
-      return [picker, fix, next.ref ? open(next.ref, "issues.action.settings", own ? "secondary" : "action") : null];
+      // Without a fix of the tool's own, opening the file at its line is the forward step. Where that fix is
+      // only waiting for Allow Changes, Allow Changes is the card's blue button and this one is gray.
+      const waiting = next.choices.length > 0 && state.approval === "needed";
+      return [picker, fix, next.ref ? open(next.ref, "issues.action.settings", own || waiting ? "secondary" : "action") : null];
     }
 
     /** The body of one open issue. */
     function drawBody(d, n, asking) {
       const busy = (state.busy || []).indexOf("detail") >= 0;
+      // A result with its own button ("Open Overview" after an unsaved change) is the next step: the fix goes gray.
+      const fixes = asking ? null : el("div", { class: "is-fixes kit-actions" }, fixButtons(d, busy));
+      if (n && noteAction(n)) { quiet(fixes); }
       const when = d.status === "closed" ? kit.relTime(d.closedAt, "issues.detail.fixed_at")
         : d.status === "ignored" ? kit.relTime(d.ignoredAt, "issues.detail.ignored_at")
           : d.status === "reopened" ? kit.relTime(d.openedAt, "issues.detail.back_since") : kit.relTime(d.openedAt, "issues.detail.since");
@@ -749,7 +921,7 @@
         explain(d),
         ignoredLine(d),
         asking ? null : approvalOf(d),
-        el("div", { class: "kit-actions" }, [asking ? null : fixButtons(d, busy), close, unignore, ignore]),
+        el("div", { class: "kit-actions" }, [fixes, close, unignore, ignore]),
         ignoreForm(d, busy, asking),
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),
@@ -941,6 +1113,7 @@
       if (holder) { holder.remove(); }
       holder = null;
       slots = null;
+      list = null;
       first = null;
     }
 
