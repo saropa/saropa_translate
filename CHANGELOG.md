@@ -76,6 +76,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Only Translate, Review, Problems and Issues show a number in the sidebar, and each tooltip names its unit ("499 texts to translate in 3 languages").
 - The blue dot in the sidebar marks the next step of the job: the engine while it is not ready, then texts to translate, texts waiting for review, the first project check, then wrong translations.
 - Get Started moved to the Setup menu, and its steps follow the job: engine, languages, compare models (optional), translate, review.
+- Setup > Settings is tool-wide: "This project" keeps only the assistant choices for this project's runs, the project's language list and the "no languages" warning leave it (they move to Setup > Languages), and an Allow Changes button shows there only while changes are blocked.
+- The background helper has its own Settings section, "Background and idle runs", with Start/Stop Background Helper for every user instead of a Developer-only drawer.
 
 ### Internal
 
@@ -83,6 +85,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
 - The screens' shared grouped list gained summary rows (name, count with its unit, one status, one fix button, optional start-closed), paging inside a group (50 a page, "Showing X–Y of N", Show 50 More, Previous and Next), compact one-line rows that open to the full card, and Select All {n} across pages; no screen uses paging or compact rows yet.
+- The helper card's data builder (helperView) moved to helperClick.ts so Translate and Settings draw the same card; UI style guide 2.9 and 5.2 describe the tool-wide Settings page.
 
 ---
 

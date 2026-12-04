@@ -25,6 +25,11 @@
   // The open project's own settings (owner ruling "Project first, app-wide collapsed"): the first section,
   // outside the app-wide fold. Every other section is app-wide and sits inside that one collapsed fold.
   const PROJECT = "project";
+  // "Background and idle runs" (UI plan 4.3 section 2, item 6b): a fixed card under the open project's section,
+  // also outside the app-wide fold. The controller's BACKGROUND_SECTION is the same id.
+  const BACKGROUND = "background";
+  /** True for a section that stands above the app-wide fold rather than inside it. */
+  function outside(id) { return id === PROJECT || id === BACKGROUND; }
   const TITLES = { pc: "settings.pc.title", setup: "settings.setup.title", history: "settings.history.title",
     dev: "settings.dev.build" };
   // Units for numbers by catalog row id, so "6" reads "6 hours" (style guide 3.4: the number and its word
@@ -131,7 +136,6 @@
     const has = function (code) { return reasons.indexOf(code) >= 0; };
     const phase = row.outcome && row.outcome.phase;
     if (row.override || (row.env && row.env.level === "attention") || phase === "refused" || phase === "saving") { return true; }
-    if (row.part === "languages") { return has("no_language"); }
     if (row.part === "projects") { return Boolean(state.dev && (state.dev.projects || []).some(projectWants)); }
     // "Acting on their own" is cleared at the level pick: B59 for all projects, C8 for the open one.
     if (row.id === "B59" || row.id === "C8") { return has("unattended"); }
@@ -388,9 +392,11 @@
     } else {
       text = valueWords(row, row.value);
     }
-    // A later member of a joint list names the list that writes it.
+    // A later member of a joint list names the list that writes it. Fix (UI plan item 6b): rows without a control
+    // yet ("later", "project") said "Not changed on this screen yet." on every line, a note with no fix; the value
+    // alone is shown until those rows get their controls (plan 9.7).
     const note = row.reason ? row.reason : row.where === "joint" ? t("settings.where.joint", { name: row.jointWith || "" })
-      : row.where ? t("settings.where." + row.where) : null;
+      : row.where && row.where !== "later" && row.where !== "project" ? t("settings.where." + row.where) : null;
     return [text === null ? null : el("span", { class: "set-value", text: text }),
       note ? el("span", { class: "set-note", text: note }) : null,
       // VS Code values open VS Code's own settings until this tab has their controls (plan step 6).
@@ -781,22 +787,17 @@
       }))];
     },
 
-    /** The background helper's state and signals, under the helper group's settings (plan 4.3). */
+    /**
+     * The background helper's state and signals, under the helper group's settings (plan 4.3). Developer facts
+     * only: Start and Stop moved to the "Background and idle runs" card at the top (UI plan item 6b), so a
+     * stopped helper is a plain fact here, said once with its fix in that card.
+     */
     helper: function (dev) {
       const unknown = function () { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); };
-      // One warning signal (the badge) and its fix in the same card: a stopped helper gets Start, a running
-      // one gets Stop, and a failed click's reason shows under them instead of a dead button.
       const h = dev.helper;
-      const helper = h ? el("div", {}, [
-        el("p", { class: "set-row" }, [
-          el("span", { text: h.running
-            ? t("settings.dev.helper_running", { state: h.state || t("kit.unknown"), jobs: h.jobs })
-            : t("settings.dev.helper_stopped") }),
-          kit.status({ level: h.running ? "ok" : "attention", compact: true }).node]),
-        h.running
-          ? kit.button({ label: t("settings.dev.helper_stop"), disabled: h.busy, onClick: function () { context.op("helperStop"); } })
-          : kit.button({ label: t("settings.dev.helper_start"), disabled: h.busy, onClick: function () { context.op("helperStart"); } }),
-        h.notice ? el("p", { class: "kit-muted", text: h.notice }) : null]) : unknown();
+      const helper = h ? el("p", { class: "set-row" }, [el("span", { text: h.running
+        ? t("settings.dev.helper_running", { state: h.state || t("kit.unknown"), jobs: h.jobs })
+        : t("settings.dev.helper_off") })]) : unknown();
       const signals = dev.signals ? more("settings.dev.signals", t("settings.dev.signals"), dev.signals.length,
         dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); })) : unknown();
       return [el("h3", { text: t("settings.dev.helper") }), helper, signals];
@@ -876,6 +877,30 @@
     return null;
   }
 
+  // ------------------------------------------------------------ background and idle runs (UI plan 4.3 section 2)
+
+  /**
+   * The background helper's card: its state in words, what it is for, and Start or Stop. Moved from the
+   * Translate tab's helper card (item 6b). Stopped is not a warning: the helper only serves background jobs,
+   * so Start is a gray choice; a click that did not work says why under the buttons.
+   */
+  function drawBackground(h) {
+    const words = h.running === null ? t("settings.background.checking") : h.running ? t("settings.background.running")
+      : t("settings.background.stopped");
+    const start = h.canStart && h.running === false
+      ? kit.button({ label: t("settings.background.start"), disabled: h.busy, onClick: function () { context.op("helperStart"); } }) : null;
+    // Only a helper this window started can be stopped here; another one is stopped where it was started.
+    const stop = h.canStart && h.running && h.ownedHere
+      ? kit.button({ label: t("settings.background.stop"), disabled: h.busy, onClick: function () { context.op("helperStop"); } }) : null;
+    return [el("p", { text: words }),
+      el("p", { class: "kit-muted", text: t("settings.background.about") }),
+      h.running && !h.ownedHere && h.canStart ? el("p", { class: "kit-muted", text: t("settings.background.elsewhere") }) : null,
+      // A host with no starter cannot start it from here: the plain way to start it, not a dead button.
+      !h.canStart && h.running === false ? el("p", { class: "kit-muted", text: t("settings.background.no_starter") }) : null,
+      h.notice ? el("p", { role: "status", text: h.notice }) : null,
+      start || stop ? el("div", { class: "kit-actions" }, [start, stop]) : null];
+  }
+
   // ------------------------------------------------------------ the open project (first section)
 
   /** Open Audit > Overview, where the project is checked and its languages are added or removed. */
@@ -884,14 +909,16 @@
   }
 
   /**
-   * The open project's approval, with its fix in the same place (UI guide 7.11): a protected project gets
-   * one plain read-only sentence and no button (Allow Changes could never work there); a project the tool
-   * has not checked yet gets a neutral sentence and Open Overview, which checks it; otherwise the state with
-   * Allow Changes or Stop Allowing Changes. One click is the act (owner ruling): the button sends its
-   * one-click token, and only a real click (event.isTrusted) sends it. A refusal stands under the button.
+   * The open project's approval, only as the fix of the assistant picks it blocks (UI plan 4.3, item 6b; UI
+   * guide 7.11): a protected project gets one plain read-only sentence and no button (Allow Changes could never
+   * work there); a project the tool has not checked yet gets a neutral sentence and Open Overview, which checks
+   * it; a project that does not allow changes gets Allow Changes. An allowed project shows nothing here: the
+   * Allowed / Not allowed switch is on Setup > Languages. One click is the act (owner ruling): the button sends
+   * its one-click token, and only a real click (event.isTrusted) sends it. A refusal stands under the button.
    */
   function projectApproval(a, name) {
-    if (!a) { return null; }
+    // Allowed, with nothing to say about a click: no line at all (one fact, said on the Languages page).
+    if (!a || (a.known && a.allowed && !a.refusal && !a.note)) { return null; }
     if (a.protected) {
       // Neutral, not a warning: nothing on screen or outside it can clear a protected folder's state.
       return el("p", { class: "set-approval" }, [kit.icon("lock"), el("span", { text: t("settings.project.protected", { name: name }) })]);
@@ -900,25 +927,24 @@
       return el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("settings.project.unlisted", { name: name }) }),
         kit.button({ label: t("settings.project.open_overview"), icon: "go-to-file", busyOnClick: false, onClick: openOverview })]);
     }
-    // One signal per state: a plain icon beside the words (the section header carries the status badge).
-    const line = el("p", { class: "set-approval" }, [kit.icon(a.allowed ? "pass" : "warning", { tone: a.allowed ? "ok" : "warn" }),
-      el("span", { text: t(a.allowed ? "settings.dev.approved" : "settings.dev.not_approved") })]);
-    const label = a.busy ? t(a.allowed ? "settings.project.stopping" : "kit.approval.allowing")
-      : t(a.allowed ? "settings.dev.revoke" : "settings.dev.approve");
+    // One signal per state: a plain icon beside the words (the section header carries the status badge). A
+    // click that just allowed changes leaves only its refusal or note, so the button goes with the warning.
+    const line = a.allowed ? null : el("p", { class: "set-approval" }, [kit.icon("warning", { tone: "warn" }),
+      el("span", { text: t("settings.project.blocked") })]);
     // Plan 5.1 (item 4): Allow Changes is the safe fix of the "not allowed" warning beside it, so it is blue
-    // ("action": no per-tab primary marker). Disallow Changes stays the gray secondary: since it left every
-    // screen header, this row is the one place to stop writes, and it must never outrank the real work.
-    const button = kit.button({ label: label, kind: a.allowed ? "secondary" : "action", disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
-      // Without a token (an older host) the op runs, and the extension says nothing changed beside the button.
-      if (!a.token) { context.op(a.allowed ? "revoke" : "approve", { name: name, open: true }); return; }
-      // A click a script makes sends nothing: only a person's click may change the approval.
-      if (event && event.isTrusted === false) { return; }
-      // The label says what is happening at the click (UI guide 7.12), before the extension answers.
-      const words = event && event.currentTarget ? event.currentTarget.querySelectorAll(".btn-label")[0] : null;
-      if (words) { words.textContent = t(a.allowed ? "settings.project.stopping" : "kit.approval.allowing"); }
-      context.confirm(a.token);
-    } });
-    return el("div", { class: "set-approval-block" }, [el("div", { class: "set-row" }, [line, button]),
+    // ("action": no per-tab primary marker).
+    const button = a.allowed ? null : kit.button({ label: t(a.busy ? "kit.approval.allowing" : "settings.dev.approve"), kind: "action",
+      disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
+        // Without a token (an older host) the op runs, and the extension says nothing changed beside the button.
+        if (!a.token) { context.op("approve", { name: name, open: true }); return; }
+        // A click a script makes sends nothing: only a person's click may change the approval.
+        if (event && event.isTrusted === false) { return; }
+        // The label says what is happening at the click (UI guide 7.12), before the extension answers.
+        const words = event && event.currentTarget ? event.currentTarget.querySelectorAll(".btn-label")[0] : null;
+        if (words) { words.textContent = t("kit.approval.allowing"); }
+        context.confirm(a.token);
+      } });
+    return el("div", { class: "set-approval-block" }, [line || button ? el("div", { class: "set-row" }, [line, button]) : null,
       // The tool's reason for a refused click, right under the button that caused it, with its log.
       a.refusal ? el("p", { class: "set-notice", role: "alert" }, [kit.status({ level: "problem", compact: true }).node,
         el("span", { text: a.refusal.line }),
@@ -929,19 +955,8 @@
   }
 
   /**
-   * The project's languages as the tool read them from its translation files. They are added and removed on
-   * the Overview tab (where the files are checked), so this line names that place and opens it.
-   */
-  function projectLanguages(codes) {
-    if (!codes) { return null; }
-    return el("div", { class: "set-row" }, [el("span", { class: "set-label", text: t("settings.project.languages") }),
-      codes.length ? el("span", { class: "set-value", text: codes.map(languageName).join(", ") })
-        : el("span", { class: "kit-muted", text: t("settings.project.languages_none") }),
-      kit.button({ label: t("settings.project.open_overview"), icon: "go-to-file", busyOnClick: false, onClick: openOverview })]);
-  }
-
-  /**
-   * The "This project" section: the approval, the languages and the project's own assistant rows (C8-C11).
+   * The "This project" section (UI plan 4.3): only what assistants may do in this project (C8-C11), with Allow
+   * Changes while the project blocks those picks. The languages and the approval switch are on Setup > Languages.
    * With no folder open it is one neutral sentence: no warning, since opening a folder is the person's choice.
    */
   function drawProject(p, g, state) {
@@ -953,8 +968,6 @@
     return [keep(tag(projectApproval(a, p.name), approvalWants), "approval"),
       // The approval click's progress or failure appears under its button, in this section.
       kit.runSlot("approval"),
-      // The languages line has no status, so the "Needs attention" view can leave it out.
-      tag(projectLanguages(p.languages), false),
       p.rows.length ? el("ul", { class: "set-settings" }, p.rows.map(function (row) { return drawRow(row, g, state, reasons); })) : null];
   }
 
@@ -1040,10 +1053,10 @@
       found.push({ node: node, text: null });
       return node;
     };
-    // Only the helper's part carries a status: a stopped helper shows its badge and Start button there.
-    const stopped = Boolean(group.id === "helper" && state.dev && state.dev.helper && !state.dev.helper.running);
+    // No extra carries a status of its own: the helper's Start and Stop (and its stopped state) are on the
+    // Background and idle runs card since item 6b, so the developer facts are always calm.
     const before = wrap(extras.before, false);
-    const after = wrap(extras.after, stopped);
+    const after = wrap(extras.after, false);
     // The helper's part is kept after its Start or Stop click, when it no longer wants attention.
     if (group.id === "helper") { keep(after, "helper"); }
     section.rows = found;
@@ -1185,6 +1198,10 @@
     // alone there) and its first reason. With no folder open it is neutral: nothing there is a warning.
     const project = settings.project;
     const projectReason = project && project.reasons[0];
+    // Background and idle runs: running is checked and fine (green); stopped is an option off, so it is neutral
+    // (style guide 5.4: never green, never a warning: nothing needs the helper until idle runs work, plan 9.2).
+    const bg = state.background;
+    put(BACKGROUND, null, !bg ? null : bg.running === null ? "checking" : bg.running ? "ok" : null);
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
       failedNote(settings) || (projectReason ? t("settings.reason_note." + projectReason) : null));
     // The app-wide header is painted by filter(), which follows every state and knows whether the fold is open.
@@ -1193,7 +1210,7 @@
   /** The app-wide sections that are yellow or red and hold their own fix, in page order. */
   function appwideWarnings() {
     return order.filter(function (id) {
-      const s = id === PROJECT ? null : sections[id];
+      const s = outside(id) ? null : sections[id];
       // Fix: failed-check sections were counted under "Open this to use the fixes", but hold no fix.
       return Boolean(s && !s.failed && (s.level === "problem" || s.level === "attention"));
     });
@@ -1206,7 +1223,7 @@
    * with only such sections the note says that instead. Once open, the marker moves to those sections.
    */
   function paintAppwide() {
-    const inner = order.filter(function (id) { return id !== PROJECT && sections[id]; });
+    const inner = order.filter(function (id) { return !outside(id) && sections[id]; });
     const levels = inner.map(function (id) { return sections[id].level; });
     const warning = appwideWarnings();
     const bad = warning.length;
@@ -1253,7 +1270,7 @@
     const id = node ? order.filter(function (key) { return sections[key].node.contains(node); })[0] : null;
     // A node outside every section (the row-less save slot at the top) needs nothing opened.
     if (!id) { return; }
-    if (id !== PROJECT) { appwide.reveal(); }
+    if (!outside(id)) { appwide.reveal(); }
     sections[id].fold.reveal();
   }
 
@@ -1352,7 +1369,7 @@
       hit = running || (hit && (!only || needs));
       section.node.hidden = !there || !hit;
       if (there && hit) { shown += 1; }
-      if (there && hit && id !== PROJECT) { inner += 1; }
+      if (there && hit && !outside(id)) { inner += 1; }
       if (section.level === "checking") { checking = true; }
       // A shown section is opened unless the person closed it since it came into view; ending the narrowing
       // puts each section back as the user had it.
@@ -1360,7 +1377,7 @@
       if (visible && !onShow[id]) {
         closedHere[id] = false;
         // Something new inside the app-wide fold opens that fold too.
-        if (id !== PROJECT) { appwideClosed = false; }
+        if (!outside(id)) { appwideClosed = false; }
       }
       onShow[id] = visible;
       // Reopened on each pass (not only the first), since a redraw's default can close a section.
@@ -1438,7 +1455,7 @@
     const section = sections[state.confirmAt] || sections.setup;
     // A question must be seen, so its section opens (not remembered as the user's choice); a section inside
     // the app-wide fold needs the fold open too.
-    if (section !== sections[PROJECT]) { appwide.reveal(); }
+    if (section !== sections[PROJECT] && section !== sections[BACKGROUND]) { appwide.reveal(); }
     section.fold.reveal();
     // Fix: the bar stood at the top of the section, away from the Fix button that was clicked.
     const item = state.confirmItem;
@@ -1479,7 +1496,7 @@
     });
     // The open project's section stands first, above the fold; every other section goes inside the fold.
     next.forEach(function (id) {
-      if (id === PROJECT) { holder.insertBefore(sections[id].node, appwide.node); } else { appwide.body.appendChild(sections[id].node); }
+      if (outside(id)) { holder.insertBefore(sections[id].node, appwide.node); } else { appwide.body.appendChild(sections[id].node); }
     });
   }
 
@@ -1534,7 +1551,10 @@
     // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
-    order = [PROJECT].concat(order);
+    // The background card is fixed and open: it holds a working switch-like pair (Start / Stop) for everyone.
+    sectionFor(BACKGROUND, t("settings.background.title"));
+    sections[BACKGROUND].fold.defaultOpen(true);
+    order = [PROJECT, BACKGROUND].concat(order);
     placeSections(order);
     // The open project's approval, languages and own assistant rows. Before the first settings check the
     // section shows the first-check rows (or the failure mark), like the catalog groups.
@@ -1557,6 +1577,10 @@
         return partNotes(settings, Boolean(settings.groups)).concat(settings.groups
           ? [el("p", { class: "kit-muted", text: t("settings.catalog_missing") })] : []);
       });
+    // The helper's state with its Start or Stop; a state without it (an older extension) draws nothing.
+    paint(BACKGROUND, state.background ? { background: state.background } : null, function () {
+      return drawBackground(state.background);
+    });
     const pc = state.pc;
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {
       return partNotes(pc, Boolean(pc.facts)).concat(pc.facts ? draw.pc(pc.facts) : []);

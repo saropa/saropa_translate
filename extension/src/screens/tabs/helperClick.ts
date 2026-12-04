@@ -1,10 +1,39 @@
 /*
- * The background helper's Start / Stop click, shared by the Translate tab and the Settings tab (developer
- * helper group) so both give the same outcome lines and refresh the same status check. One copy keeps the
- * plain-language failure lines identical on both screens.
+ * The background helper's Start / Stop click and its card's data, shared by the Translate tab and the Settings
+ * tab ("Background and idle runs", UI plan 4.3) so both give the same outcome lines and refresh the same status
+ * check. One copy keeps the plain-language failure lines identical on both screens.
  */
+import { PcData } from "../../checks/kinds/pc";
+import { CheckResult } from "../../checks/types";
 import { HelperControl } from "../../services/helper";
 import { TabContext } from "../tab";
+
+/** The helper card's data, the same on every tab that draws it (Translate, and Settings > Background and idle runs). */
+export interface HelperView {
+  /** True when this window can start the helper (the host gave a starter). */
+  canStart: boolean;
+  /** Running now, stopped, or null before the first PC check answered. */
+  running: boolean | null;
+  /** True when this window started the helper, so only this window may stop it. */
+  ownedHere: boolean;
+  busy: boolean;
+  notice: string;
+}
+
+/**
+ * The helper card's data: the last PC check, and whether this window started the helper. One builder for both
+ * tabs (moved here from translate.ts with UI plan item 6b), so the card says the same thing wherever it is drawn.
+ */
+export function helperView(ctx: TabContext): HelperView {
+  const result: CheckResult<PcData> | null = ctx.check<PcData>("pc");
+  // The newest PC data, or the last good one kept beside a failed check.
+  const pc = result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+  const owned = !!ctx.helper?.owned();
+  // The window's own child counts as running at once; the status check catches up a moment later.
+  const known = pc ? !!pc.helper?.running : null;
+  return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
+    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
+}
 
 /**
  * Start or stop the background helper from its own click. Neither sets the owner go-ahead: Start only

@@ -105,9 +105,10 @@ sheet.
 8. **Developer functions** (the tool's own build and tests, benchmark internals, background helper
    signals, all-projects tools) are shown only when the Setup gear option "Show tool developer
    functions" is ticked.
-9. **Settings is project first.** Setup > Settings opens on the open project's own section (its approval,
-   languages and assistant choices), titled with the folder name. Every app-wide setting sits in one
-   "App-wide settings" section below it, closed by default. Closed, its header shows the worst status inside
+9. **Settings is tool-wide.** Setup > Settings opens on the open project's assistant choices ("This project:
+   {name}", with Allow Changes only while the project blocks them), then "Background and idle runs". The
+   project's languages, its Allowed / Not allowed switch and its translation choices are on Setup > Languages.
+   Every app-wide setting sits in one "App-wide settings" section below them, closed by default. Closed, its header shows the worst status inside
    it and names the sections that need attention. Opened, the marker moves to those sections, which open too.
 
 ## 3. Words
@@ -218,7 +219,7 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
   - **Allow Changes** is blue only where a write is blocked: inline in the card whose action it holds back
     (`kit.allowButton`), or the line beside a blocked action bar. No screen header draws an allow/disallow
     line once changes are allowed (`kit.approvalLine` returns nothing then). **Disallow** is never a header
-    button: it is a gray (secondary) control on Setup > Settings > This project.
+    button: taking the approval back is the native switch on Setup > Languages ("Changes to this project's files").
   - Secondary (`.btn-secondary`, gray): every other standalone choice: Cancel, Dismiss, Back, Skip, Keep, Open
     log, Clear, Undo. `--vscode-button-secondaryBackground`, `-secondaryForeground`,
     `-secondaryHoverBackground`; kit kind `secondary` (the default). Cancel, Dismiss, Back, Skip and Keep are

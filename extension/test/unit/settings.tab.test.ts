@@ -121,23 +121,41 @@ describe("settings: background helper fix", () => {
     return { control, calls };
   };
 
-  it("Start and Stop reach the starter and re-check the PC", async () => {
+  it("Start and Stop reach the starter and re-check the PC, for everyone (Background and idle runs, item 6b)", async () => {
     const h = fake();
-    const r = rig({ dev: true, helper: h.control });
+    const r = rig({ helper: h.control });
     await r.op("helperStart");
     await r.op("helperStop");
     assert.deepEqual(h.calls, ["start", "stop"]);
     assert.ok(r.requested.includes("pc"));
-    assert.deepEqual([r.state().dev.helper.busy, r.state().dev.helper.notice], [false, ""]);
+    assert.deepEqual([r.state().background.busy, r.state().background.notice], [false, ""]);
+    assert.equal(controller.anchor!("helperStart", null, r.ctx), "section:background");
   });
 
   it("a failed start puts a plain reason in the state; no starter says so too", async () => {
-    const r = rig({ dev: true, helper: fake({ ok: false, why: "not_started" }).control });
+    const r = rig({ helper: fake({ ok: false, why: "not_started" }).control });
     await r.op("helperStart");
-    assert.match(r.state().dev.helper.notice, /could not be started/);
-    const none = rig({ dev: true });
+    assert.match(r.state().background.notice, /could not be started/);
+    const none = rig();
     await none.op("helperStart");
-    assert.match(none.state().dev.helper.notice, /cannot be started from here/);
+    assert.match(none.state().background.notice, /cannot be started from here/);
+  });
+
+  it("the card stands above the app-wide fold: stopped is neutral with a gray Start, running is green", () => {
+    const stopped = good("pc", { ...pcData(), helper: { running: false, status: null } });
+    const r = rig({ helper: fake().control, results: { pc: stopped } });
+    const l = screen(r.state());
+    const card = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
+    assert.ok(card.hasAttribute("open"));
+    const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
+    assert.equal(appwide.contains(card), false);
+    assert.ok(card.textContent.includes("The background helper is not running."));
+    // Off is neutral (style guide 5.4): no warning or problem level on the card.
+    assert.equal(card.classList.contains("level-attention") || card.classList.contains("level-problem"), false);
+    const start = card.findAll((e) => e.tagName === "button" && e.textContent === "Start Background Helper")[0];
+    assert.ok(start.classList.contains("btn-secondary"));
+    start.fire("click");
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "helperStart", args: null });
   });
 });
 
@@ -436,9 +454,9 @@ describe("settings controller", () => {
     await r.click();
     const done = r.state();
     const drawn = screen({ ...done, pc: { ...done.pc, setup: { open: [], fine: [] } } });
-    // First inside the app-wide fold: the open project's section always stands above the fold.
+    // First inside the app-wide fold: the open project's section and Background and idle runs always stand above the fold.
     const first = drawn.root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section")
-      && e.getAttribute("data-section") !== "project")[0];
+      && !["project", "background"].includes(String(e.getAttribute("data-section"))))[0];
     assert.ok(first.textContent.includes(done.fixResult.line));
     assert.ok(first.hasAttribute("open"));
   });
@@ -1940,8 +1958,11 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
  * Rows of the other places (Engines, Overview, Problems, Translate) are checked in inventory.test.ts.
  */
 describe("settings inventory (plan step 10)", () => {
-  /** Catalog row ids this tab owns that no screen state can show; pinned at none (plan step 10). */
-  const MISSING: string[] = [];
+  /**
+   * Catalog row ids this tab owns that no screen state shows (plan step 10): only B2, taken off the screen by UI
+   * plan item 6b until plan 9.5 makes it "Default languages for new projects".
+   */
+  const MISSING: string[] = ["B2"];
   /** The places whose groups Setup > Settings draws (hub/settings/catalog.py PLACES). */
   const PLACES = new Set(["settings", "settings_developer"]);
 
@@ -2003,7 +2024,9 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
   // Reasons that raise a yellow or red group level; "waits" and "helper_stopped" are information or
   // already carry their button name and are checked separately below.
-  for (const code of ["paused", "override", "refused", "no_language", "unattended", "helper_stopped"]) {
+  // "no_language" and "helper_stopped" are gone (item 6b): B2 is not drawn, and the helper's state is the
+  // Background and idle runs card's, with its button.
+  for (const code of ["paused", "override", "refused", "unattended"]) {
     it(`reason note "${code}" says what to do`, () => {
       const note = strings[`settings.reason_note.${code}`];
       assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);
@@ -2059,18 +2082,15 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.match(appwide.textContent, /Open this to use the fix/);
   });
 
-  it("an allowed project shows Stop Allowing Changes; the click runs for that project only, without the developer option", async () => {
+  it("an allowed project shows no approval control here: the switch is on Setup > Languages (item 6b)", () => {
     const r = rig({ project: MY_APP });
     const a = r.state().settings.project.approval;
     assert.deepEqual([a.known, a.protected, a.allowed], [true, false, true]);
+    // No token: nothing on this tab takes the approval back.
+    assert.equal(a.token, null);
     assert.equal(r.state().settings.project.level, "ok");
-    const l = screen(r.state());
-    assert.equal(sectionNode(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Stop Allowing Changes").length, 1);
-    await r.clickOneClick("approval");
-    assert.deepEqual(r.runs.at(-1)!.args, ["projects", "revoke", "my_app"]);
-    // The section takes the new state at once (UI guide 7.12), before the settings are read again.
-    assert.equal(r.state().settings.project.approval.allowed, false);
-    assert.ok(r.requested.includes("settings"));
+    const section = sectionNode(screen(r.state()), "project");
+    assert.equal(section.findAll((e) => e.tagName === "button" && /Allow/.test(e.textContent)).length, 0);
   });
 
   it("a project that does not allow changes is yellow with Allow Changes beside it; the click unlocks its picks at once", async () => {
@@ -2135,13 +2155,13 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.deepEqual([sent.command, sent.args], ["saropaTranslate.openScreen", "overview"]);
   });
 
-  it("the project's languages are listed by name, with Open Overview where they are changed", () => {
+  it("the project's languages are not listed here: they are on Setup > Languages (item 6b)", () => {
     const data = settingsData();
     data.view.projects.find((p: Any) => p.name === "my_app").settings.locales = ["de", "fr"];
     const r = rig({ project: MY_APP, results: { settings: good("settings", data) } });
-    assert.deepEqual(r.state().settings.project.languages, ["de", "fr"]);
+    assert.equal("languages" in r.state().settings.project, false);
     const section = sectionNode(screen(r.state()), "project");
-    assert.ok(section.textContent.includes("German, French"));
+    assert.ok(!section.textContent.includes("German, French"));
   });
 
   it("an op without a token changes nothing and says so beside the button", async () => {
@@ -2222,44 +2242,16 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     assert.equal(seen(row(l, "B29")), false);
   });
 
-  it("adding the first language keeps the languages list in view", () => {
-    const state = calm(rig({ results: { pc: noSetup() } }).state());
-    const group = state.settings.catalog.find((g: Any) => g.id === "languages");
-    group.level = "attention";
-    group.reasons = ["no_language"];
-    state.settings.groups.languages.selected = [];
+  it("Allow Changes keeps its part in view while its click is acted on", () => {
+    const state = calm(rig({ project: OLD_SITE, results: { pc: noSetup() } }).state());
     const l = screen(state);
     attention(l, true);
-    const add = () => l.root.findAll((e) => e.getAttribute("data-focus") === "lang-add")[0];
-    add().value = "de";
-    add().fire("change");
-    const after = copy(state);
-    const done = after.settings.catalog.find((g: Any) => g.id === "languages");
-    done.level = "ok";
-    done.reasons = [];
-    after.settings.groups.languages.selected = ["de"];
-    after.notice = "Saved.";
-    next(l, after, 2);
-    assert.ok(seen(add()));
-  });
-
-  it("Start Background Helper and Allow Changes keep their part in view once it is fine", () => {
-    const stoppedPc = good("pc", { ...pcData(), setup: [], helper: { running: false, status: null } });
-    const state = calm(rig({ dev: true, project: OLD_SITE, results: { pc: stoppedPc } }).state());
-    const l = screen(state);
-    attention(l, true);
-    l.buttons("Start Background Helper")[0].fire("click");
     section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes")[0].fire("click");
     const after = copy(state);
-    after.dev.helper.running = true;
-    after.settings.project.level = "ok";
-    after.settings.project.reasons = [];
-    after.settings.project.approval.allowed = true;
+    after.settings.project.approval.busy = true;
     next(l, after, 2);
-    assert.ok(section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Stop Allowing Changes").some(seen));
-    assert.ok(l.buttons("Stop Background Helper").some(seen), "the helper's new state is in view");
+    assert.ok(section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allowing...").some(seen));
   });
-
   it("a run bar with Stop is never filtered, searched or folded away", () => {
     const l = screen(calm(rig({ results: { pc: noSetup() } }).state()));
     attention(l, true);
