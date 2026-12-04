@@ -7,6 +7,10 @@
  * The full model list, the exact model tags and the tools that work on results are folded away, so the
  * last results are in view when the tab opens. Developer choices are one closed block.
  *
+ * Below the results, the "Try a Model" card (UI plan 4.8, work item 16; extension benchmarkTrial.ts): one model on
+ * 20 sample texts against the default (moved from Setup > Engine), and on this project's first texts as a preview
+ * that writes nothing until "Use These {n} Translations", which then offers the shared Undo in the same card.
+ *
  * Rules kept here: text goes in with textContent only (kit.el); the results bars are kept between
  * updates so a new value moves instead of redrawing; while the confirmation bar is open or a run is
  * under way the choices are locked, so what was counted is what runs; the Run Comparison button is
@@ -413,6 +417,7 @@
       confirm: el("div", { class: "bench-slot" }),
       note: el("div", { class: "bench-slot", role: "status" }),
       results: el("div", { class: "kit-card bench-card" }),
+      trial: el("div", { class: "kit-card bench-card bench-trial" }),
       speed: el("div", { class: "kit-card bench-card" }),
       dev: null
     };
@@ -618,6 +623,128 @@
     });
   }
 
+  // ---------------------------------------------------------------- try a model
+
+  /** A gray button that opens another tab, where the fix of the line beside it is (Engine, Languages). */
+  function openButton(ctx, op, label, locked) {
+    const button = kit.button({ label: ctx.t(label), kind: "secondary", busyOnClick: false, disabled: locked,
+      onClick: function () { ctx.op(op); } });
+    button.dataset.key = op;
+    return button;
+  }
+
+  /** The card's own line: an icon unless neutral (style guide 7.11), and its fix button when it names one. */
+  function trialNote(note, ctx, locked) {
+    const params = Object.assign({}, note.params || {});
+    if (typeof params.count === "number") { params.count = kit.number(params.count); }
+    const mark = note.level === "neutral" ? null : note.level;
+    const fix = note.fix === "engines" ? openButton(ctx, "trialEngines", "benchmark.trial.open_engine", locked)
+      : note.fix === "languages" ? openButton(ctx, "trialLanguages", "benchmark.trial.open_languages", locked) : null;
+    return el("div", { class: "bench-missing", role: "status" }, [mark ? kit.status({ level: mark, compact: true }).node : null,
+      el("span", { text: ctx.t(note.key, params) }), fix]);
+  }
+
+  /** The kept preview: what it found, each text with its translation, and the step that writes them. */
+  function previewBlock(trial, ctx, locked) {
+    const t = ctx.t;
+    const p = trial.preview;
+    const head = ["language", "english", "translation"].map(function (k) {
+      return el("th", { scope: "col", text: t("benchmark.trial.preview.col." + k) });
+    });
+    const rows = p.rows.map(function (r) {
+      return el("tr", { class: r.held ? "bench-held" : null }, [
+        el("td", {}, el("span", { class: "bench-lang" }, [kit.flag(r.locale), el("span", { text: languageName(r.locale) })])),
+        el("td", { text: r.english }),
+        // A held text is plain information (nothing here clears it; another model may): no warning icon, and no
+        // raw check id from the tool (style guide 3.3), only that it did not pass.
+        el("td", { class: r.held ? "kit-muted" : null, text: r.held ? t("benchmark.trial.preview.held") : r.value })
+      ]);
+    });
+    let step = null;
+    if (p.canAccept) {
+      // Plural by the language's rules (kit.tp), so one translation never reads "These 1 Translations".
+      const use = kit.button({ label: kit.tp("benchmark.trial.preview.accept", p.ok), kind: "action", disabled: locked,
+        onClick: function () { ctx.op("trialAccept", { preview: p.id }); } });
+      use.dataset.key = "trial-accept";
+      step = el("div", { class: "kit-actions" }, [use]);
+    } else if (p.ok && p.approval) {
+      // The one warning of the block carries its fix: the switch is on Setup > Languages (read only: plain information).
+      step = el("div", { class: "bench-missing", role: "status" }, [
+        p.approval.neutral ? null : kit.status({ level: "attention", compact: true }).node,
+        el("span", { text: p.approval.text }),
+        p.approval.neutral ? null : openButton(ctx, "trialLanguages", "benchmark.trial.open_languages", locked)]);
+    } else if (!p.ok) {
+      step = el("p", { class: "kit-muted", text: t("benchmark.trial.preview.none_ok") });
+    }
+    return el("div", { class: "bench-preview" }, [
+      el("p", { class: "bench-count", role: "status", text: t("benchmark.trial.preview.summary",
+        { model: p.version, ok: kit.number(p.ok), held: kit.number(p.held) }) }),
+      p.stopped ? el("p", { class: "kit-muted", text: t("benchmark.trial.preview.stopped") }) : null,
+      p.rows.length ? el("div", { class: "bench-table-box" }, el("table", { class: "bench-table" },
+        [el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows)])) : null,
+      step
+    ]);
+  }
+
+  /** The "Try a Model" card: the model, the sample trial, the project preview, Use as Default, its line and Undo. */
+  function drawTrial(state, ctx, locked) {
+    const t = ctx.t;
+    const trial = state.trial;
+    redraw("trial", [trial, locked], function () {
+      if (!trial) { return []; }
+      const title = el("h2", { class: "bench-title", text: t("benchmark.trial.title") });
+      const note = trial.note ? trialNote(trial.note, ctx, locked) : null;
+      const undo = trial.undo ? kit.undoLine(trial.undo, ctx) : null;
+      // No model to try: one plain sentence and the button to where models are downloaded.
+      if (!trial.models.length) {
+        return [title, el("div", { class: "bench-missing" }, [el("span", { text: t("benchmark.trial.none") }),
+          openButton(ctx, "trialEngines", "benchmark.trial.open_engine", locked)]), note, undo, kit.runSlot("trial")];
+      }
+      const model = pick("trial-model", t("benchmark.trial.model"), trial.models.map(function (m) {
+        return [m.tag, m.isDefault ? t("benchmark.trial.default_mark", { model: m.version }) : m.version];
+      }), trial.chosen, locked, function (value) { ctx.op("trialModel", { tag: value }); });
+      const tryButton = kit.button({ label: t("benchmark.trial.sample.action", { model: trial.chosenVersion }), icon: "play",
+        disabled: locked || !trial.canTry || !trial.translation, onClick: function () { ctx.op("trialRun"); } });
+      tryButton.dataset.key = "trial-run";
+      const sample = [el("h3", { class: "bench-result-name", text: t("benchmark.trial.sample.title") }),
+        el("p", { class: "kit-muted", text: t("benchmark.trial.sample.intro", { model: trial.chosenVersion }) }),
+        trial.result ? el("p", { role: "status", text: t("benchmark.trial.sample.result", { model: trial.chosenVersion,
+          new: kit.number(trial.result.newPassed), old: kit.number(trial.result.oldPassed), total: kit.number(trial.result.total),
+          current: trial.defaultVersion || "" }) }) : null,
+        // The chosen model is the default: plain information, the picker above is how to change it.
+        trial.canTry ? null : el("p", { class: "kit-muted", text: t("benchmark.trial.sample.default", { model: trial.chosenVersion }) }),
+        el("div", { class: "kit-actions" }, [tryButton])];
+      let project;
+      if (!trial.project) {
+        project = [el("h3", { class: "bench-result-name", text: t("benchmark.trial.project.title") }),
+          el("p", { class: "kit-muted", text: t("benchmark.trial.project.no_project") })];
+      } else {
+        const previewButton = kit.button({ label: t("benchmark.trial.project.action"), icon: "play",
+          disabled: locked || !trial.translation, onClick: function () { ctx.op("trialPreview"); } });
+        previewButton.dataset.key = "trial-preview";
+        project = [el("h3", { class: "bench-result-name", text: t("benchmark.trial.project.title") }),
+          el("p", { class: "kit-muted", text: t("benchmark.trial.project.intro", { count: kit.number(trial.size), model: trial.chosenVersion }) }),
+          el("div", { class: "bench-picks" }, [pick("trial-size", t("benchmark.trial.project.size"),
+            trial.sizes.map(function (n) { return [String(n), kit.number(n)]; }), String(trial.size), locked,
+            function (value) { ctx.op("trialSize", { value: Number(value) }); })]),
+          el("div", { class: "kit-actions" }, [previewButton]),
+          trial.preview ? previewBlock(trial, ctx, locked) : null];
+      }
+      let useDefault = null;
+      if (trial.useDefault) {
+        const button = kit.button({ label: t("benchmark.action.use_default", { model: trial.useDefault.version }), kind: "action",
+          disabled: locked, onClick: function () { ctx.op("trialDefault", { tag: trial.useDefault.tag }); } });
+        button.dataset.key = "trial-default";
+        useDefault = el("div", { class: "kit-actions" }, [button]);
+      }
+      return [title, el("p", { class: "kit-muted", text: t("benchmark.trial.intro") }),
+        el("div", { class: "bench-picks" }, [model]), sample, project, useDefault, note, undo,
+        // The trial's question and run bar, and the accept's run bar, open here beside the buttons.
+        kit.runSlot("trial")];
+    });
+    kit.statusFrame(parts.trial, null);
+  }
+
   /** Draw one state from the extension. */
   function update(state, ctx) {
     last = state;
@@ -666,6 +793,7 @@
         [mark ? kit.status({ level: mark, compact: true }).node : null, el("span", { text: t(n.key, params) })]), mark);
     });
     drawResults(state, ctx, locked);
+    drawTrial(state, ctx, locked);
     // The question opens inside the card of the button clicked (its slot exists only after the cards
     // are drawn, so this runs after them); the top box is only the fallback for an unanchored one.
     placeConfirm(ctx, state.confirm || null);

@@ -209,3 +209,68 @@ describe("benchmark screen, speed settings", () => {
     noIds(s.screen.textContent);
   });
 });
+
+// UI plan 4.8 (work item 16): the "Try a Model" card (extension benchmarkTrial.ts trialView).
+describe("benchmark screen: Try a Model", () => {
+  /** A trial view with two models (the default first), the open project, and *over* on top. */
+  const trial = (over: Record<string, unknown> = {}) => ({ translation: true,
+    models: [{ tag: "qwen3:8b", version: "Qwen 3, 8B", isDefault: true }, { tag: "qwen3.5:9b", version: "Qwen 3.5, 9B", isDefault: false }],
+    chosen: "qwen3.5:9b", chosenVersion: "Qwen 3.5, 9B", defaultVersion: "Qwen 3, 8B", canTry: true, result: null, useDefault: null,
+    project: "my_app", sizes: [20, 10, 50], size: 20, preview: null, note: null, undo: null, ...over });
+  const preview = (over: Record<string, unknown> = {}) => ({ id: "preview-1", version: "Qwen 3.5, 9B", ok: 1, held: 1, stopped: false,
+    rows: [{ locale: "de", key: "save", english: "Save", value: "Speichern", held: false, reason: null },
+      { locale: "de", key: "open", english: "Open {0}", value: null, held: true, reason: "findings" }],
+    canAccept: true, approval: null, ...over });
+  /** No string id may reach the screen. */
+  const noIds = (text: string) => assert.ok(!/benchmark\.trial\.[a-z_.]+/.test(text), text);
+
+  it("draws both trials of the chosen model; their buttons send the card's ops, and the tab keeps one primary", () => {
+    const s = show({ ...fixture("success"), trial: trial() });
+    assert.match(s.screen.textContent, /Try a Model/);
+    assert.match(s.screen.textContent, /Nothing is written to the project until you use the translations/);
+    s.buttons("Try Qwen 3.5, 9B on 20 Texts")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialRun", args: null });
+    s.buttons("Try on This Project's Texts")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialPreview", args: null });
+    assert.equal(s.primaries().length, 1);
+    noIds(s.screen.textContent);
+  });
+
+  it("shows the preview's texts and Use These Translations with the shown preview id", () => {
+    const s = show({ ...fixture("success"), trial: trial({ preview: preview(), useDefault: { tag: "qwen3.5:9b", version: "Qwen 3.5, 9B" } }) });
+    assert.match(s.screen.textContent, /1 ready to use, 1 held back\. Nothing has been written to the project/);
+    assert.match(s.screen.textContent, /Speichern/);
+    // The tool's check id never reaches the screen (style guide 3.3).
+    assert.match(s.screen.textContent, /Held back: it did not pass the checks/);
+    assert.ok(!/findings/.test(s.screen.textContent));
+    s.buttons("Use 1 Translation")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialAccept", args: { preview: "preview-1" } });
+    s.buttons("Use Qwen 3.5, 9B as Default")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialDefault", args: { tag: "qwen3.5:9b" } });
+    noIds(s.screen.textContent);
+  });
+
+  it("without approval the warning line carries its fix (Open Languages) and no write button shows", () => {
+    const s = show({ ...fixture("success"), trial: trial({ preview: preview({ canAccept: false,
+      approval: { neutral: false, text: "Changes to this project are not approved yet. Allow them on Setup > Languages, then use these translations." } }) }) });
+    assert.equal(s.buttons("Use 1 Translation").length, 0);
+    s.buttons("Open Languages")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "trialLanguages", args: null });
+  });
+
+  it("the default chosen: the sample trial is off with a plain reason; no models: one line and Open Engine", () => {
+    const s = show({ ...fixture("success"), trial: trial({ chosen: "qwen3:8b", chosenVersion: "Qwen 3, 8B", canTry: false }) });
+    assert.ok(s.buttons("Try Qwen 3, 8B on 20 Texts")[0].disabled);
+    assert.match(s.screen.textContent, /Choose another model to compare it with the default/);
+    const none = show({ ...fixture("success"), trial: trial({ models: [], chosen: null, chosenVersion: null }) });
+    none.buttons("Open Engine")[0].click();
+    assert.deepEqual(none.posted[none.posted.length - 1], { type: "op", tab: "benchmark", op: "trialEngines", args: null });
+  });
+
+  it("draws the shared Undo line of an accepted preview in the card", () => {
+    const s = show({ ...fixture("success"), trial: trial({ undo: { text: "1 translation written into the project. A backup is kept.",
+      tone: "neutral", token: "tok-1" } }) });
+    assert.match(s.screen.textContent, /A backup is kept/);
+    assert.equal(s.buttons("Undo").length, 1);
+  });
+});

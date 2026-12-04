@@ -108,7 +108,7 @@
   "engines.action.update_model": "Update {version}",
   "engines.action.download": "Download",
   "engines.action.download_size": "Download",
-  "engines.action.trial": "Try {version} on 20 Texts",
+  "engines.action.trial": "Try {version} in Compare Models",
   "engines.action.make_default": "Make {version} the Default",
   "engines.action.use": "Use This Model",
   "engines.action.use_language": "Use for One Language",
@@ -142,9 +142,6 @@
   "engines.copied": "Copied",
   "engines.copy_aria": "Copy the command {command}",
 
-  "engines.baseline.title": "{version} is not on this PC",
-  "engines.baseline.why": "The trial compares it with the model being tried, so it must be downloaded first.",
-  "engines.baseline.download": "Download",
   "engines.too_old.title": "{version} was not downloaded",
   "engines.too_old.checking": "Update Ollama, then download {version} again.",
   "engines.too_old.update": "Ollama {latest} is out. Update it, then download {version} again.",

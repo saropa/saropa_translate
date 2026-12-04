@@ -17,6 +17,10 @@
  * this PC and not already the default. It runs the same `engines make-default` as the Engine tab, so no new
  * behavior exists here: no model is loaded, downloaded or run, and Engines keeps its Undo.
  *
+ * Every trial of one model is here too (UI plan 4.8, work item 16; benchmarkTrial.ts): Engine's "Try {version} on
+ * 20 Texts", moved here, and "Try on This Project's Texts", a preview that writes nothing to the project until the
+ * person uses the translations (then with a backup and the shared Undo).
+ *
  * Ordinary users choose size and models only; every other comparison option shows with the developer
  * functions. No vscode import.
  */
@@ -31,6 +35,8 @@ import { stamp } from "../../logFile";
 import { TabContext, TabController } from "../tab";
 import { plan, stepped } from "../steps";
 import { SpeedPending, speedConfirm, speedHandle, speedView, speedChanged } from "./benchmarkSpeed";
+import { TRIAL_CARD, TrialPending, isTrialPending, trialConfirm, trialFocus, trialHandle, trialView } from "./benchmarkTrial";
+import { isUndoData, runUndo, undoKey } from "../undo";
 
 /** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
 export const DEV_LISTS = {
@@ -322,6 +328,8 @@ function view(ctx: TabContext): object {
     requests: knownRequests(sel, ctx.dev, data, memory.counted),
     dev: devView(ctx, data, sel),
     speed: speedView(ctx, data),
+    // The "Try a Model" card (benchmarkTrial.ts): the sample trial and the project preview of one model.
+    trial: trialView(ctx),
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
     result: run ? resultView(ctx, run) : null,
     note: memory.note || null,
@@ -467,8 +475,9 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     id: "benchmark",
     // Setup, not Translate: comparing models is an optional setup step before the first translation (plan 4.1).
     section: "setup",
-    // The engine check says which models are installed; its result never replaces the benchmark's.
-    checks: ["prereq", "bench", "engines"],
+    // The engine check says which models are installed; its result never replaces the benchmark's. The project
+    // and review checks give the trial card the open project's registered name and its approval (benchmarkTrial.ts).
+    checks: ["prereq", "bench", "engines", "project", "review"],
     controls: [
       { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
       { fn: "bench_run.real", label: "Run Comparison", gate: "model" },
@@ -481,6 +490,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "models.quality_import", label: "Send Results to Engine", gate: "write" },
       // The same make-default as the Engine tab, offered on the results (plan 4.8).
       { fn: "engines.make_default", label: "Use as Default", gate: "write" },
+      // The trial card (plan 4.8, work item 16): Engine's trial, moved here, and the project preview with its accept.
+      { fn: "engines.trial", label: "Try on 20 Texts", gate: "model" },
+      { fn: "run.real", label: "Try on This Project's Texts", gate: "model" },
+      // The shared Undo of the accepted preview (restore --run of its backup).
+      { fn: "restore", label: "Undo", gate: "write" },
     ],
     state: view,
     count: () => null,
@@ -490,10 +504,14 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
      * button instead of at the top of the screen: the setup card holds Compare and Preview, the results
      * card holds the tools that work on the shown results.
      */
-    anchor(op) {
+    anchor(op, args) {
       // The speed settings card holds all of its own buttons.
       if (op.startsWith("speed")) {
         return "speed";
+      }
+      // The trial card holds its questions, run bars and the Undo of an accepted preview.
+      if (op.startsWith("trial") || (op === "oneClick" && args === undoKey(TRIAL_CARD))) {
+        return TRIAL_CARD;
       }
       switch (op) {
         case "compare":
@@ -510,7 +528,18 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
     },
 
+    /** Engine's upgrade card hands over the model to try (`{ trial: tag }`); the trial card shows it chosen. */
+    focus(args, ctx) {
+      trialFocus(args, ctx);
+    },
+
     async handle(op, args, ctx) {
+      // The trial card works from the engine status alone, so a missing comparison result never blocks it.
+      if (op.startsWith("trial")) {
+        if (await trialHandle(op, args, ctx)) {
+          return;
+        }
+      }
       const data = dataOf(ctx);
       // Before the first good check there is nothing to act on; the redraw ends the button's busy look.
       if (!data) {
@@ -595,7 +624,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // Run Again: a question for choices that changed since the blocked run would only be refused at its
     // click, so the card says that now.
     repeat(request, ctx) {
-      const pending = request.data as Pending | SpeedPending;
+      const pending = request.data as Pending | SpeedPending | TrialPending;
       if (pending.kind === "compare" && JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev)) !== JSON.stringify(pending.args)) {
         say(ctx, { level: "attention", key: "benchmark.note.changed" });
         return;
@@ -607,7 +636,17 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     },
 
     async confirm(_confirmId, ctx) {
-      const pending = ctx.confirmData() as Pending | SpeedPending | null;
+      const pending = ctx.confirmData() as Pending | SpeedPending | TrialPending | null;
+      // The Undo of an accepted preview (one-click token, screens/undo.ts) and the trial card's two questions
+      // work without the comparison's results, so they are answered before that data is asked for.
+      if (isUndoData(pending)) {
+        await runUndo(ctx, pending);
+        return;
+      }
+      if (isTrialPending(pending)) {
+        await trialConfirm(pending, ctx);
+        return;
+      }
       const data = dataOf(ctx);
       if (!pending || !data) {
         ctx.refresh();

@@ -376,24 +376,6 @@
   }
 
   /**
-   * The comparison model a failed trial lacked: what is missing, the command to copy and the Download
-   * button, in the card that started the trial. The trial compares the current default with the new
-   * model, so a missing default must be said by name (not "the model").
-   */
-  function baselineBlock(ctx, view, b) {
-    // While its download question is open the question takes the button's place.
-    const asking = confirming(view, b.anchor);
-    return el("div", { class: "engines-baseline", role: "group", "aria-label": ctx.t("engines.baseline.title", { version: b.version }) }, [
-      el("p", { class: "engines-baseline-title" }, [kit.icon("warning"), el("span", { text: ctx.t("engines.baseline.title", { version: b.version }) })]),
-      el("p", { class: "kit-muted", text: ctx.t("engines.baseline.why") }),
-      commandBox(ctx, b.command),
-      asking ? null : el("div", { class: "kit-actions" }, [
-        kit.button({ label: ctx.t("engines.baseline.download"), icon: "cloud-download", title: ctx.t("engines.gate.download"),
-          onClick: function () { ctx.op(b.download.op, b.download.args || null); } })])
-    ]);
-  }
-
-  /**
    * A download Ollama refused as too old, in the card it was clicked in: the refusal, then what the newer-Ollama
    * lookup (run by itself after the refusal) found, with its fix: Update Ollama, the download page, or Look Again
    * (style guide 7.11). While the lookup runs, the run bar in this card's slot shows its progress, so no sentence
@@ -454,7 +436,6 @@
       pair,
       facts,
       card.command ? commandBox(ctx, card.command) : null,
-      view.baseline && view.baseline.anchor === "upgrade" ? baselineBlock(ctx, view, view.baseline) : null,
       tooOldIn(ctx, view, "upgrade", asking),
       // While the card's confirmation is open the question takes the buttons' place (in the slot below).
       asking ? null : el("div", { class: "kit-actions" }, [
@@ -1528,7 +1509,7 @@
       const flowLevel = chainLevel(view);
       const flowWarn = view.flow.length && view.status !== "failed" && (flowLevel === "problem" || flowLevel === "attention");
       kit.statusFrame(part("flow"), flowWarn ? flowLevel : null);
-      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, baseline: view.baseline, tooOld: view.tooOld } : null,
+      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, tooOld: view.tooOld } : null,
         function (d) { return upgradeCard(ctx, view, d.card, asked === "upgrade"); });
       // One click applies Make Default (no confirm bar): this notice in the step's own area is the
       // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
@@ -1536,12 +1517,11 @@
       redraw("changed", view.defaultChange, function (c) { return defaultChanged(ctx, view, c); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
       // The slots above the engine list and the model table (key actions; downloads and removals of
-      // table rows), with the comparison-model offer when the table's Try failed.
+      // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { baseline: view.baseline, asked: asked, tooOld: view.tooOld }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
-        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table"),
-          view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
+        return [tooOldIn(ctx, view, "table", asked === "table"), slot("table")];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
       // group's header is hidden by the stylesheet, since the section's header says the same title.
@@ -1625,9 +1605,8 @@
       });
       if (picker) { drawPicker(ctx); }
       updateSections(ctx, view, shownEngines);
-      // A question or a trial's missing model inside a closed section opens it: the click that asked is answered in view.
+      // A question inside a closed section opens it: the click that asked is answered in view.
       if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
-      if (view.baseline && view.baseline.anchor === "table") { sections.models.open(); }
       // A table row's refused download opens the closed Models section, so its fix is in view.
       if (view.tooOld && view.tooOld.anchor === "table") { sections.models.open(); }
       // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
