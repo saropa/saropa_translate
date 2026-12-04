@@ -328,12 +328,20 @@
     // Two verdicts only (finished or not); the badge beside it carries the severity.
     const title = ctx.t(failed ? "engines.flow.failed" : view.blocked ? "engines.flow.problem" : checking ? "engines.flow.checking" : "engines.flow.ready");
     const button = headlinePrimary(view);
+    // UI plan 4.2: with every step done the next step of the job is the project's languages, so the
+    // headline's primary opens Setup > Languages. Only when ready (not blocked, failed or checking) and no
+    // setup step holds the primary, so the tab never shows two; an open question's bar is the primary then.
+    const done = !button && !view.blocked && !failed && !checking && Boolean(ready) && !view.primary && !view.confirm;
+    const next = done ? kit.primary(ctx.t("engines.flow.choose_languages"), function () {
+      ctx.command("saropaTranslate.openScreen", "languages");
+    }, { icon: "arrow-right", busyOnClick: false }) : null;
     return el("div", { class: "engines-flow-head" }, [
       el("h2", { class: "engines-section-title engines-headline" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
       view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
       // With no button to press, the Ready step's sentence says what to do next ("Fix this step first: ...").
       !button && ready && !checking && !failed ? detailLine(ctx, ready) : null,
       button ? el("div", { class: "kit-actions" }, [actionButton(ctx, view, view.primary)]) : null,
+      next ? el("div", { class: "kit-actions" }, next) : null,
       slot("flow")
     ]);
   }

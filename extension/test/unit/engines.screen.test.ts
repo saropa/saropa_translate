@@ -113,7 +113,11 @@ describe("engines screen: flowchart", () => {
     assert.equal(byClass(l.screen, "has-step").length, 0, "nothing to do: no step");
     // Every step's status is the shared component, with its word.
     assert.equal(byClass(nodes[0], "kit-status").length, 1);
-    assert.equal(primaries(l.screen).length, 0, "nothing to do: no primary button");
+    // UI plan 4.2: with every step done the one primary is the job's next step, Setup > Languages.
+    const primary = primaries(l.screen);
+    assert.deepEqual(primary.map((b) => b.textContent), ["Choose Languages"]);
+    primary[0].click();
+    assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
   it("a broken step makes the later steps wait; Start Ollama is the one primary, with its command", () => {

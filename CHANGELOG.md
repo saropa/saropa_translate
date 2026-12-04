@@ -52,6 +52,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate > Finish lists the translation files Git reports changed, opens VS Code's own diff for each (Show Changes), and commits only the ticked files by path on the current branch with an editable message ("Commit {n} Translation Files"), leaving anything else you staged untouched; the tool's history files are listed apart and left out unless ticked, Undo Commit works until the commit is pushed, "Push to {remote}/{branch}" is its own click, and Open Source Control opens VS Code's view.
 - Per-project choices "After review, commit the translation files" and "Push after committing" (both Off): when on, a translation run's changed translation files are committed by path once Review has nothing waiting in their languages, and pushed if asked; a refused commit or push shows on Finish with Git's own words and its fix.
 - Setup > Languages, second in Setup: the project's languages with their share translated, Add a Language and remove, the "Changes to this project's files" switch, the translation files with the Flutter text list folder and English file shown ("found automatically") and Change…, Regional English, and how the project is translated, with its languages in background runs; whether the project takes part in background runs is shown read-only (set on Setup > Projects).
+- Setup > Engine's headline offers "Choose Languages" (opens Setup > Languages) once every engine step is done.
 
 ### Fixed
 

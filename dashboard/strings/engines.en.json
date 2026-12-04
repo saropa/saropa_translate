@@ -1,6 +1,7 @@
 {
   "engines.flow.title": "Setup steps",
   "engines.flow.ready": "Engine ready",
+  "engines.flow.choose_languages": "Choose Languages",
   "engines.flow.checking": "Checking setup",
   "engines.flow.problem": "Setup is not finished",
   "engines.flow.failed": "Setup steps from the last good check",
