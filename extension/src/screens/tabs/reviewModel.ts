@@ -646,6 +646,15 @@ export function editArgs(project: string, item: { resource: string; key: string;
   return ["set", "--resource", item.resource, "--reason", SCREEN_REASON, "--", project, item.key, item.locale, value];
 }
 
+/**
+ * Keep As Is (WS27 Design 5): the owner's `set` of the same text, revalidated, so an outdated text (its
+ * English or its base changed) is current again without a new translation. The tool refuses it when the
+ * file holds another text by now (set --keep-as-is).
+ */
+export function keepAsIsArgs(project: string, item: { resource: string; key: string; locale: string }, value: string): string[] {
+  return ["set", "--resource", item.resource, "--reason", SCREEN_REASON, "--keep-as-is", "--", project, item.key, item.locale, value];
+}
+
 /** Keep the new values of redone rows (journal only). */
 export function keepNewArgs(project: string, items: readonly { entry: number | null }[]): string[] {
   return ["redo", "keep", project, ...items.filter((i) => i.entry !== null).flatMap((i) => ["--number", String(i.entry)]),

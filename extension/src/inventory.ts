@@ -104,7 +104,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("catalog_check.init_baseline", "problems"),
   // Runs after a fix, so the known list drops what was fixed.
   auto("catalog_check.shrink_baseline", "problems", { by: "screens/tabs/problemsModel.ts" }),
-  control("set.value", "problems", { also: ["review"] }),
+  // Review's Keep As Is (WS27) sends set --keep-as-is of the same text.
+  control("set.value", "problems", { also: ["review"], flags: [{ flag: "--keep-as-is", by: "screens/tabs/reviewModel.ts" }] }),
   control("set.remove", "problems"),
   control("set.accept_finding", "problems"),
   control("set.unaccept_finding", "problems"),
@@ -170,8 +171,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
       { flag: "--model", by: "screens/tabs/translate.ts" },
       // The run bar's Pause button (every screen that starts a translation run): the run service names the file.
       { flag: "--pause-file", by: "screens/runService.ts" }] }),
-  // Regional English: one tick per language sends variants --locale for the ticked ones.
-  control("variants", "translate"),
+  // Regional English and (WS27) the regional versions of other languages: one tick per language sends
+  // variants --locale for the ticked ones; the regional fixes send --remake-adapted and --adopt-unknown for one
+  // version, and Adapt with the Model --adapt with --language per language whose adapt switch is on.
+  control("variants", "translate", { flags: [{ flag: "--adapt", by: "screens/tabs/translateVarieties.ts" },
+    { flag: "--language", by: "screens/tabs/translateVarieties.ts" }, { flag: "--remake-adapted", by: "screens/tabs/translateVarieties.ts" },
+    { flag: "--adopt-unknown", by: "screens/tabs/translateVarieties.ts" }] }),
+  // WS27 Design 8a: the Regional differences card fills itself from the tab's check; Show more reads the next page.
+  auto("variety_preview", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
   // The list's "Choose the files by hand" part sends manifest --arb-dir and --template.

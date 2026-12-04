@@ -546,6 +546,9 @@
       }
       return;
     }
+    // WS27: with regional versions of other languages the card is Create Regional Varieties.
+    const other = Boolean(r.otherLanguages);
+    const varietyNotes = varietyBlocks();
     if (!r.locales.length) {
       // The fix is inline: a regional language is added on Overview, which the button opens.
       view.regional.appendChild(el("div", {}, [el("p", { class: "kit-muted", text: t("translate.regional.none") }),
@@ -559,7 +562,7 @@
     const off = r.off || [];
     const ticked = r.locales.filter(function (l) { return off.indexOf(l) < 0; });
     if (waiting && !writeBlocked()) {
-      view.regionalButton = kit.button({ label: t("translate.regional.button"), busyOnClick: true,
+      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), busyOnClick: true,
         disabled: busy() || !ticked.length, onClick: function () { ctx.op("regional"); } });
     }
     // One tick per regional language, only when there is a choice to make.
@@ -579,10 +582,15 @@
     });
     // Attention only while Create Regional English can clear it. Read-only: nothing can, so neutral.
     // Texts the rules cannot make never raise it: no button changes that, so they are a plain note below.
-    const level = !waiting ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
-    view.regional.appendChild(card("regional", t("translate.regional.title"), level, undefined, [
-      el("p", { class: "kit-muted", text: t("translate.regional.about") }),
-      el("p", { text: !waiting ? t("translate.regional.current")
+    // WS27: a regional note with its fix in this card raises it too (each note carries its button or sentence).
+    const noteWaits = varietyNotes.attention && state.approval !== "read_only";
+    const level = !waiting && !noteWaits ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
+    // Adapt with the Model: offered only when a language has its adapt switch on; its click asks first.
+    const adapt = state.varieties && state.varieties.adapt && !writeBlocked() && state.translation
+      ? kit.button({ label: t("translate.variety.fix.adapt"), busyOnClick: true, disabled: busy(), onClick: function () { ctx.op("adapt"); } }) : null;
+    view.regional.appendChild(card("regional", other ? t("translate.variety.title") : t("translate.regional.title"), level, undefined, [
+      el("p", { class: "kit-muted", text: other ? t("translate.variety.about") : t("translate.regional.about") }),
+      el("p", { text: !waiting ? (other ? t("translate.variety.current") : t("translate.regional.current"))
         : t("translate.regional.waiting", { count: kit.number(r.writes), languages: regionalNames(r.locales) }) }),
       picks,
       !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,
@@ -592,11 +600,137 @@
       waiting && state.approval === "needed" ? el("p", { class: "kit-muted", text: t("translate.write_first") }) : null,
       changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
         class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
-      view.regionalButton ? el("div", { class: "kit-actions" }, view.regionalButton) : null,
+      varietyNotes.node,
+      view.regionalButton || adapt ? el("div", { class: "kit-actions" }, [view.regionalButton, adapt]) : null,
       // Progress, failure and the question of Create Regional English appear here, under its button.
       kit.runSlot("regional")
       // With nothing to translate, a waiting regional update is the next step, so it opens.
     ], waiting && state.total === 0, level === "attention" ? r.writes || null : null));
+  }
+
+  /**
+   * WS27: the notes of the regional versions of other languages, per language then per version. Each
+   * warning carries its fix button, or the sentence that says where to allow changes (UI guide 7.11);
+   * neutral notes are gray with no icon. Returns {node, attention}.
+   */
+  function varietyBlocks() {
+    const v = state.varieties;
+    if (!v || !v.languages.length) { return { node: null, attention: false }; }
+    let attention = false;
+    const fixLabel = function (f, lang) {
+      return t("translate.variety.fix." + f.fix, { language: lang.name, name: f.name || "" });
+    };
+    const noteNode = function (n, lang, tag) {
+      if (n.level === "attention") { attention = true; }
+      const text = t("translate.variety.note." + n.id, { count: kit.number(n.count), language: lang.name, base: lang.baseName });
+      const buttons = n.fixes.map(function (f) {
+        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: true, disabled: busy(),
+          onClick: function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); } });
+      });
+      return el("li", { class: n.level === "neutral" ? "kit-muted translate-variety-note" : "translate-variety-note" }, [
+        n.level === "attention" ? kit.icon("warning", { tone: "attention" }) : null,
+        el("span", { text: text }),
+        // Its fix needs Allow Changes, which is at the top of this tab.
+        n.allowFirst ? el("span", { class: "kit-muted", text: t("translate.write_first") }) : null,
+        buttons.length ? el("span", { class: "kit-actions" }, buttons) : null]);
+    };
+    const blocks = v.languages.map(function (lang) {
+      const items = lang.notes.map(function (n) { return noteNode(n, lang, null); });
+      lang.tags.forEach(function (tag) {
+        tag.notes.forEach(function (n) {
+          // A version's own note names the version first, so two versions' notes are told apart.
+          const node = noteNode(n, lang, tag);
+          node.insertBefore(el("span", { class: "translate-preview-lang" }, [kit.flag(tag.tag), el("span", { text: tag.name })]), node.firstChild);
+          items.push(node);
+        });
+      });
+      if (!items.length) { return null; }
+      return el("div", { class: "translate-variety", role: "group", "aria-label": lang.name }, [
+        el("p", { class: "set-label" }, [kit.flag(lang.locale), el("span", { text: lang.baseName
+          ? t("translate.variety.language", { language: lang.name, base: lang.baseName }) : lang.name })]),
+        el("ul", { class: "translate-checks" }, items)]);
+    }).filter(Boolean);
+    return { node: blocks.length ? el("div", { class: "translate-varieties" }, blocks) : null, attention: attention };
+  }
+
+  /** One side of a preview row: the words, the changed ones struck (base) or underlined (variety), never by color alone. */
+  function diffSide(diff, side) {
+    return el("span", { class: "translate-diff" }, diff.filter(function (d) {
+      return d.change === "same" || (side === "base" ? d.change === "removed" : d.change === "added");
+    }).map(function (d) {
+      if (d.change === "same") { return el("span", { text: d.text }); }
+      return side === "base" ? el("del", { "aria-label": t("translate.diff.removed", { text: d.text }), text: d.text })
+        : el("ins", { "aria-label": t("translate.diff.added", { text: d.text }), text: d.text });
+    }));
+  }
+
+  /** Who made the text now in the file, in words. */
+  function madeBy(tier) {
+    const known = { rule: "rule", adapted: "adapted", manual: "manual", unknown: "unknown" };
+    return t("translate.diff.made." + (known[tier] || "engine"));
+  }
+
+  /**
+   * WS27 Design 8a: the Regional differences card. It fills itself (the tab's check reads it), writes
+   * nothing, and has only the version picks and Show more as controls.
+   */
+  function drawDifferences() {
+    view.differences.replaceChildren();
+    const p = state.varieties && state.varieties.preview;
+    if (!p) { return; }
+    const title = t("translate.diff.title");
+    if (p.status === "checking") {
+      view.differences.appendChild(card("differences", title, "checking", undefined, [kit.skeleton("list", 3)], false));
+      return;
+    }
+    if (p.status === "failed") {
+      // The failed part keeps its own line, path and Open Log; the other parts still show.
+      view.differences.appendChild(card("differences", title, "problem", undefined, [
+        el("p", { text: t("translate.diff.failed") }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }), logPath(p.log),
+        el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+          busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null])], false));
+      return;
+    }
+    const picked = p.tags.filter(function (x) { return x.tag === p.picked; })[0] || p.tags[0];
+    const total = p.tags.reduce(function (sum, x) { return sum + x.total; }, 0);
+    const picks = p.tags.length > 1 ? kit.chips({ label: t("translate.diff.pick"), items: p.tags.map(function (x) {
+      return { id: x.tag, label: x.name + " (" + x.tag + ")", count: x.total };
+    }), selected: picked ? picked.tag : null, onSelect: function (id) { ctx.op("varietyPick", { tag: id }); } }).node : null;
+    const body = [el("p", { class: "kit-muted", text: t("translate.diff.about") }), picks];
+    if (!total && !p.tags.some(function (x) { return x.copies; })) {
+      body.push(el("p", {}, [kit.icon("pass", { tone: "ok" }), el("span", { text: t("translate.diff.none") })]));
+    } else if (picked) {
+      if (picked.adaptNotPreviewed) { body.push(el("p", { class: "kit-muted", text: t("translate.diff.adapt_not_previewed") })); }
+      if (picked.copies) { body.push(el("p", { class: "kit-muted", text: t("translate.diff.copies", { count: kit.number(picked.copies) }) })); }
+      body.push(el("p", { class: "kit-muted", text: t("translate.diff.count", { count: kit.number(picked.total) }) }));
+      const head = el("div", { class: "translate-diff-head", "aria-hidden": "true" }, [
+        el("span", { text: t("translate.diff.base_column", { name: picked.baseName || t("translate.diff.engine") }) }),
+        el("span", { text: picked.name })]);
+      const rows = picked.rows.map(function (r) {
+        const english = el("p", { class: "kit-muted translate-diff-english" }, [el("span", { text: r.english || "" }), el("code", { text: r.key })]);
+        let right;
+        if (r.action === "remove") {
+          right = el("span", { class: "kit-muted", text: t("translate.diff.uses_base") });
+        } else if (r.action === "refused") {
+          // Neutral: the text now in the file keeps shipping; only a rule change could alter it.
+          right = el("span", { class: "kit-muted", text: t("translate.diff.refused", { reason: r.refusal || "" }) });
+        } else {
+          right = r.diff ? diffSide(r.diff, "variety") : el("span", { text: r.result || "" });
+        }
+        const left = r.diff ? diffSide(r.diff, "base") : el("span", { text: r.base || "" });
+        return el("li", { class: "translate-diff-row" }, [english,
+          el("div", { class: "translate-diff-cols" }, [el("div", {}, left), el("div", {}, right)]),
+          r.current !== null && r.current !== undefined ? el("p", { class: "kit-muted", text: t("translate.diff.now", { text: r.current, who: madeBy(r.madeBy) }) }) : null]);
+      });
+      body.push(head, el("ul", { class: "translate-diff-list" }, rows));
+      if (picked.more) {
+        body.push(kit.button({ label: p.loading ? t("translate.diff.loading") : t("translate.diff.more"), kind: "link", busyOnClick: true, disabled: p.loading,
+          onClick: function () { ctx.op("varietyMore", { tag: picked.tag }); } }));
+      }
+    }
+    body.push(kit.runSlot("differences"));
+    // Neutral: the card shows what a run would write; the write and its warning are on the card above.
+    view.differences.appendChild(card("differences", title, total ? "neutral" : "ok", undefined, body, false, total || null));
   }
 
   /** The Flutter text list: up to date, or what differs and Update. */
@@ -912,6 +1046,7 @@
     drawActions();
     drawResult();
     drawRegional();
+    drawDifferences();
     drawList();
     drawHelper();
     drawSettings();
@@ -924,7 +1059,7 @@
     mount: function (node, context) {
       ctx = context;
       view = { rows: {}, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
-      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList", "helper", "settings"].forEach(function (name) {
+      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "differences", "textList", "helper", "settings"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -955,7 +1090,8 @@
       // The button and its question come before the long lists, in view at 1280 x 800.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
         // The project choices come after the work itself: they change how later runs go.
-        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.helper, view.settings]);
+        // Regional differences sits directly under Create Regional Varieties (WS27 Design 9).
+        view.confirm, view.preview, view.engine, view.languages, view.regional, view.differences, view.textList, view.helper, view.settings]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.whole.appendChild(kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking).node);

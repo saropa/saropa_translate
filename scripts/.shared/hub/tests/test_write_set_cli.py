@@ -135,6 +135,34 @@ class SetCliTests(unittest.TestCase):
         self.assertTrue(INCIDENT_T20.is_file())
 
 
+    def test_keep_as_is_makes_an_outdated_text_current(self):
+        """Keep As Is (task 12): an outdated text returns to translated, no bytes change, the text is protected."""
+        from hub.memory.levels import LevelStore  # noqa: PLC0415
+
+        sid = StringId(wp.ref("de").path, "b", "de")
+        store = LevelStore.for_project(self.project.root)
+        # The English changed after "Speichern" was written: the scan marked it outdated.
+        store.append(store.transition(sid, "outdate", "scan", "levels", value_before="Speichern",
+                                      value_after="Speichern", initial="translated",
+                                      source_hash_before="old", source_hash_after="new", dry_run=True))
+        self.assertEqual(store.level(sid, "translated"), "outdated")
+        before = (self.project.root / wp.ref("de").path).read_bytes()
+        code, out = self.run_set("b", "de", "Speichern", "--keep-as-is")
+        self.assertEqual(code, set_cli.EXIT_OK, out)
+        self.assertIn("Kept b [de]", out)
+        self.assertEqual(LevelStore.for_project(self.project.root).level(sid, "translated"), "translated")
+        self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
+        self.assertIsNotNone(ProtectedStore.for_project(self.project.root).protection(sid))
+
+    def test_keep_as_is_refuses_a_changed_text_and_bad_options(self):
+        """Keep As Is names the text the screen showed: another text is refused; no value or --remove is usage."""
+        code, out = self.run_set("b", "de", "Sichern", "--keep-as-is")
+        self.assertEqual(code, set_cli.EXIT_REFUSED, out)
+        self.assertIn("changed since it was shown", out)
+        self.assertEqual(self.run_set("b", "de", "--keep-as-is")[0], set_cli.EXIT_USAGE)
+        self.assertEqual(self.run_set("b", "de", "--remove", "--keep-as-is", "--reason", "x")[0], set_cli.EXIT_USAGE)
+
+
 class DispatchTests(unittest.TestCase):
     """``set`` and ``catalog_check`` are hub subcommands."""
 

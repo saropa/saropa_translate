@@ -195,6 +195,105 @@ class VarietyOpsTests(unittest.TestCase):
         self.change("set-variety-base", "pt=pt-BR")
         self.assertEqual(self.copy()["language_names"], {"pt": "Portuguese for kiosks"})
 
+    def stamp(self, key: str, value: str, variety: str) -> None:
+        """Record that bare pt *key* was written as *value* for *variety* (as commit_value stamps it)."""
+        from hub.memory import provenance as prov  # noqa: PLC0415
+
+        provenance = prov.Provenance(tier="local_model", engine="qwen", model="m", model_digest=None,
+                                     prompt_version="p", validator_version="v", actor="engine")
+        prov.record(self.project, StringId("lib/l10n/app_pt.arb", key, "pt"), provenance, value, None, "run-1",
+                    stamps=prov.stamps_of(variety=variety))
+
+    def test_enabled_needs_allow_changes(self):
+        """Task 12: set-variety-enabled is refused without Allow Changes, like the base and written-in ops."""
+        self.settings_file({"pt": {"base": "pt-BR"}})
+        code, doc = self.change("set-variety-enabled", "pt=off")
+        self.assertEqual((code, [r["reason_key"] for r in doc["refused"]]), (1, ["projconf.refused.not_approved"]))
+
+    def test_base_switched_while_off_outdates_on_reenable(self):
+        """Fix (task 12): a base switched while the language was off marks the old-base texts when turned on."""
+        self.settings_file({"pt": {"base": "pt-BR", "enabled": False}})
+        self.approve()
+        # Both texts were written while pt-BR was the active base.
+        self.stamp("a", "Abra o arquivo", "pt-BR")
+        self.stamp("b", "Abrir", "pt-BR")
+        self.change("set-variety-base", "pt=pt-PT")
+        code, doc = self.cli("save", "--apply", "--json")
+        # Off: the switch alone writes nothing.
+        self.assertEqual((code, doc.get("outdated")), (0, None))
+        self.assertEqual(self.level("a"), "translated")
+        self.change("set-variety-enabled", "pt=on")
+        code, doc = self.cli("save", "--apply", "--json")
+        self.assertEqual((code, doc["outdated"]), (0, 2))
+        rec = LevelStore.for_project(self.project).history(StringId("lib/l10n/app_pt.arb", "a", "pt"))[-1]
+        self.assertEqual((rec["variety_before"], rec["variety_after"]), ("pt-BR", "pt-PT"))
+
+    def test_reenable_without_switch_marks_nothing(self):
+        """Turning a language back on with the same base leaves texts stamped with that base alone."""
+        self.settings_file({"pt": {"base": "pt-BR", "enabled": False}})
+        self.approve()
+        self.stamp("a", "Abra o arquivo", "pt-BR")
+        self.change("set-variety-enabled", "pt=on")
+        code, doc = self.cli("save", "--apply", "--json")
+        self.assertEqual((code, doc.get("outdated")), (0, None))
+        self.assertEqual(self.level("a"), "translated")
+
+    def test_convert_single_name(self):
+        """Convert (Design 10): one old name becomes the base and written_in; the name goes."""
+        self.settings_file(language_names={"pt": "European Portuguese"})
+        self.approve()
+        view = self.cli("show", "--json")[1]["config"]["variety_settings"]["pt"]["name"]
+        self.assertEqual((view["kind"], view["convert"]),
+                         ("single", {"base": "pt-PT", "written_in": "pt-PT", "add_locales": []}))
+        code, doc = self.change("convert-language-name", "pt")
+        self.assertEqual((code, doc["refused"]), (0, []))
+        copy = self.copy()
+        self.assertEqual((copy["varieties"]["pt"], copy["language_names"]),
+                         ({"base": "pt-PT", "written_in": "pt-PT"}, {}))
+
+    def test_convert_joined_name_adds_tags(self):
+        """A joined name: the first variety is the base, the others are added; written_in is left to detection."""
+        _write(self.l10n / "app_fr.arb", {"@@locale": "fr", "a": "Ouvrir le fichier", "b": "Ouvrir"})
+        self.settings_file(language_names={"fr": "European French and Canadian French"},
+                           locales=["pt", "pt-PT", "fr"])
+        self.approve()
+        code, doc = self.change("convert-language-name", "fr")
+        self.assertEqual((code, doc["refused"]), (0, []))
+        copy = self.copy()
+        self.assertEqual(copy["varieties"]["fr"], {"base": "fr-FR"})
+        self.assertIn("fr-CA", copy["locales"])
+        self.assertEqual(copy["language_names"], {})
+
+    def test_convert_traditional_chinese_keeps_default_base(self):
+        """'Traditional Chinese' on zh: zh-CN stays the base, zh-TW is added, written_in zh-TW (Design 10)."""
+        _write(self.l10n / "app_zh.arb", {"@@locale": "zh", "a": "打開檔案", "b": "打開"})
+        self.settings_file(language_names={"zh": "Traditional Chinese"}, locales=["pt", "pt-PT", "zh"])
+        self.approve()
+        code, doc = self.change("convert-language-name", "zh")
+        self.assertEqual((code, doc["refused"]), (0, []))
+        copy = self.copy()
+        self.assertEqual(copy["varieties"]["zh"], {"base": "zh-CN", "written_in": "zh-TW"})
+        self.assertIn("zh-TW", copy["locales"])
+
+    def test_convert_refused_for_custom_name_and_without_allow(self):
+        """A hand-written name is not converted (Remove Name is its fix); Convert needs Allow Changes."""
+        self.settings_file(language_names={"pt": "Portuguese for kiosks"})
+        code, doc = self.change("convert-language-name", "pt")
+        self.assertEqual([r["reason_key"] for r in doc["refused"]], ["projconf.refused.not_approved"])
+        self.approve()
+        view = self.cli("show", "--json")[1]["config"]["variety_settings"]["pt"]["name"]
+        self.assertEqual((view["kind"], view["convert"]), ("custom", None))
+        code, doc = self.change("convert-language-name", "pt")
+        self.assertEqual([r["reason_key"] for r in doc["refused"]], ["projconf.refused.invalid_value"])
+
+    def test_offered_names_come_from_varieties_json(self):
+        """Task 12: the old picker's names live in varieties.json; projconf reads them from there."""
+        from hub.cli import projconf  # noqa: PLC0415
+        from hub.variants import varieties  # noqa: PLC0415
+
+        self.assertEqual(projconf.VARIETIES["pt"], varieties.language("pt").offered_names)
+        self.assertEqual(varieties.language("en").offered_names, ())
+
     def test_show_sends_variety_settings(self):
         """show: per language base, choices, tags, detection; per resource fallback and default."""
         self.settings_file({"pt": {"base": "pt-BR", "adapt": True}})

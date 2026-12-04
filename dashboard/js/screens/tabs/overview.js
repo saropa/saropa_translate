@@ -1015,7 +1015,10 @@
    */
   function wordList(s, ctx) {
     // Each list says what it takes (text names or patterns, or phrases) and that many may be pasted.
-    const hint = s.id === "D10" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
+    // WS27: a regional language's lists carry their own kind ("keep" or "phrase"); D10 and D11 are the English ones.
+    const kind = s.kind || (s.id === "D10" ? "keep" : "phrase");
+    const hint = s.kind ? (kind === "keep" ? t("overview.settings.new_keep_base") : t("overview.settings.new_variety_phrase"))
+      : kind === "keep" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
     // The filter, the page and the unsent paste of this list survive the redraw that follows a save
     // (the whole section is rebuilt when its data changes), so a filtered view is not lost by an add.
     const ui = listUi[listKey(s.id)] || (listUi[listKey(s.id)] = { filter: "", shown: LIST_PAGE, draft: "", sent: false, previewText: "", previewOpen: {} });
@@ -1106,7 +1109,7 @@
       // Phrases (D11) may hold a comma ("Dear Sir, thank you"), so only a line break makes a phrase list;
       // keys and patterns (D10) never do, so a comma also separates them.
       // Tested on the trimmed text: a trailing line break alone does not make a one-entry paste a list.
-      const listLike = s.id === "D11" ? /[\r\n]/.test(body.trim()) : /[\r\n,]/.test(body.trim());
+      const listLike = kind === "phrase" ? /[\r\n]/.test(body.trim()) : /[\r\n,]/.test(body.trim());
       if (asList || listLike) {
         // A list is shown first, in this card; nothing is written until Add on the preview.
         ui.previewText = body;
@@ -1133,10 +1136,11 @@
       const fileName = picked.name;
       reader.onload = function () {
         file.value = "";
-        const text = importText(s.id, fileName, String(reader.result || ""));
+        // A keep list (English D10 or a regional one) reads CSV cells; a phrase list keeps its lines whole.
+        const text = importText(kind === "keep" ? "D10" : "D11", fileName, String(reader.result || ""));
         // A phrase file with no line break is one phrase even with a comma in it ("Dear Sir, thank you"):
         // sending it as a list would split it on that comma, as the tool does for a break-less list.
-        send(text, s.id === "D11" ? /[\r\n]/.test(text.trim()) : true);
+        send(text, kind === "phrase" ? /[\r\n]/.test(text.trim()) : true);
       };
       // A file that cannot be read says so in the row; nothing is sent.
       reader.onerror = function () { file.value = ""; note.textContent = t("overview.settings.import_failed"); note.hidden = false; };
@@ -1214,6 +1218,146 @@
       none && !s.items.every(function (item) { return item.custom; }) ? el("p", { class: "kit-muted", text: t("overview.settings.varieties_default") }) : null]);
   }
 
+  /**
+   * WS27 Design 9: the regional varieties of each language with several (D9). Per language: the base pick
+   * (radio, default marked), the inline Switch Base / Keep question, region ticks, the two switches, the
+   * written-in choice with its evidence, the old-name fix, and the two word lists; then the Regional files
+   * choice per translation file. Every warning drawn here carries its fix in the same block (UI guide 7.11).
+   */
+  function regionalRow(s, ctx) {
+    const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+    // Base, written-in, on switch and Convert need Allow Changes; they are drawn off with the row's line.
+    const locked = Boolean(s.allow);
+    const send = function (extra) { ctx.op("projectSetting", Object.assign({ id: s.id }, extra)); };
+    // An on/off switch of one language (on switch, adapt): flips at once and says Saving through the row note.
+    const langSwitch = function (label, on, act, item, off) {
+      const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)), "aria-label": label },
+        el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
+      node.disabled = saving || Boolean(off);
+      node.addEventListener("click", function () {
+        node.setAttribute("aria-checked", String(!on));
+        node.disabled = true;
+        send({ act: act, locale: item.locale, on: !on });
+      });
+      return el("label", { class: "ov-setting-tick" }, [node, el("span", { text: label })]);
+    };
+    const blocks = s.languages.map(function (item) {
+      const parts = [el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })])];
+      // An old name on the language (Design 10): Convert for a name the tool can read, Remove Name for a
+      // hand-written one, which prompts no longer read. Each note has its button beside it.
+      if (item.oldName) {
+        const convert = item.oldName.kind !== "custom";
+        let text;
+        if (convert) {
+          text = t("overview.regional.old_name", { name: item.oldName.text, base: item.oldName.base ? item.oldName.base.name : "" });
+          if (item.oldName.writtenIn) { text += " " + t("overview.regional.old_name_written", { variety: item.oldName.writtenIn.name }); }
+          if (item.oldName.adds.length) { text += " " + t("overview.regional.old_name_adds", { names: item.oldName.adds.map(function (a) { return a.name; }).join(", ") }); }
+        } else {
+          text = t("overview.regional.custom_name", { name: item.oldName.text, language: item.name });
+        }
+        const fix = kit.button({ label: convert ? t("overview.regional.convert") : t("overview.regional.remove_name"), kind: "secondary",
+          busyOnClick: false, onClick: function () { send({ act: convert ? "convert" : "removeName", locale: item.locale }); } });
+        fix.disabled = saving || (convert && locked);
+        parts.push(el("div", { class: "set-row ov-setting-note" }, [kit.icon("warning", { tone: "attention" }), el("span", { text: text }), fix]));
+      }
+      // Not made yet: the base pick below is the default; one button puts it in force (neutral, not a warning).
+      if (!item.explicit) {
+        const def = item.bases.filter(function (b) { return b.isDefault; })[0] || item.bases[0];
+        const use = def ? kit.button({ label: t("overview.regional.use_base", { name: def.name }), kind: "secondary", busyOnClick: false,
+          onClick: function () { send({ act: "base", locale: item.locale, tag: def.tag }); } }) : null;
+        if (use) { use.disabled = saving || locked; }
+        parts.push(el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("overview.regional.not_made", { language: item.name }) }), use]));
+      }
+      // The base pick: one radio per allowed base, the tool's default labeled.
+      if (item.bases.length > 1) {
+        const group = "ov-base-" + item.locale;
+        parts.push(el("div", { class: "ov-setting-ticks", role: "radiogroup", "aria-label": t("overview.regional.base") },
+          [el("span", { class: "kit-muted", text: t("overview.regional.base") })].concat(item.bases.map(function (b) {
+            const radio = el("input", { type: "radio", name: group, value: b.tag, dataset: { focus: "ov-base-" + item.locale + "-" + b.tag } });
+            radio.checked = b.tag === item.base;
+            radio.disabled = saving || locked;
+            radio.addEventListener("change", function () { if (radio.checked) { send({ act: "base", locale: item.locale, tag: b.tag }); } });
+            return el("label", { class: "ov-setting-tick" }, [radio, el("span", { text: b.isDefault ? t("overview.regional.default_name", { name: b.name }) : b.name })]);
+          }))));
+      }
+      // The base switch question, inline in this block: what happens, then Switch Base or Keep.
+      if (s.confirm && s.confirm.locale === item.locale) {
+        parts.push(el("div", { class: "set-row ov-setting-note", role: "group" }, [
+          el("span", { text: t("overview.regional.switch_question", { language: s.confirm.language, from: s.confirm.from }) }),
+          kit.button({ label: t("overview.regional.switch_base"), busyOnClick: false, onClick: function () { send({ act: "switchBase", locale: item.locale }); } }),
+          kit.button({ label: t("overview.regional.keep"), kind: "secondary", busyOnClick: false, onClick: function () { send({ act: "keepBase", locale: item.locale }); } })]));
+      }
+      // The region varieties the project ships: a tick adds or removes the language.
+      if (item.regions.length) {
+        parts.push(el("div", { class: "ov-setting-ticks", role: "group", "aria-label": t("overview.regional.regions") },
+          [el("span", { class: "kit-muted", text: t("overview.regional.regions") })].concat(item.regions.map(function (r) {
+            const box = el("input", { type: "checkbox", dataset: { focus: "ov-region-" + r.tag } });
+            box.checked = Boolean(r.on);
+            box.disabled = saving;
+            box.addEventListener("change", function () { send({ act: "region", locale: item.locale, tag: r.tag, on: box.checked }); });
+            return el("label", { class: "ov-setting-tick" }, [box, kit.flag(r.tag), el("span", { text: r.name })]);
+          }))));
+      }
+      parts.push(el("div", { class: "ov-setting-ticks" }, [
+        langSwitch(t("overview.regional.enabled"), item.enabled, "enabled", item, locked),
+        langSwitch(t("overview.regional.adapt"), item.adapt, "adapt", item, false)]));
+      // What the existing texts were written in (Design 6b).
+      const w = item.writtenIn;
+      if (w) {
+        const evidence = w.evidence.length ? w.evidence.map(function (e) { return t("overview.regional.evidence_one", { name: e.name, count: kit.number(e.count) }); }).join(", ")
+          : t("overview.regional.no_evidence");
+        if (w.warn) {
+          // other or mixed with nothing chosen: the texts wait until the person says which; the two buttons are the fix.
+          parts.push(el("div", { class: "set-row ov-setting-note" }, [kit.icon("warning", { tone: "attention" }),
+            el("span", { text: t("overview.regional.written_unsure", { language: item.name, evidence: evidence }) })].concat(w.buttons.map(function (b) {
+            const btn = kit.button({ label: t("overview.regional.written_in", { name: b.name }), kind: "secondary", busyOnClick: false,
+              onClick: function () { send({ act: "writtenIn", locale: item.locale, tag: b.tag }); } });
+            btn.disabled = saving || locked;
+            return btn;
+          }))));
+        } else {
+          // match or none: neutral, the detected variety pre-selected and the evidence beside it.
+          const select = el("select", { class: "set-input", "aria-label": t("overview.regional.written_label"), dataset: { focus: "ov-written-" + item.locale } },
+            (w.configured ? [el("option", { value: "", text: t("overview.regional.written_detect") })] : []).concat(w.choices.map(function (c) {
+              return el("option", { value: c.tag, text: c.name });
+            })));
+          select.value = w.value || "";
+          select.disabled = saving || locked;
+          select.addEventListener("change", function () { send({ act: "writtenIn", locale: item.locale, tag: select.value }); });
+          parts.push(el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("overview.regional.written_label") }), select,
+            el("span", { class: "kit-muted", text: evidence })]));
+        }
+      }
+      // The two word lists, each with its own save note (their outcome is kept under their own id).
+      [item.keepBase, item.phrases].forEach(function (list) {
+        parts.push(el("div", { class: "ov-setting-body", dataset: { row: list.id } }, [
+          el("div", { class: "set-setting-head" }, [el("span", { class: "set-label", text: list.kind === "keep" ? t("overview.regional.keep_label") : t("overview.regional.phrase_label") }),
+            el("span", { class: "set-row-status", role: "status" }, settingOutcome(list.outcome, ctx))]),
+          wordList(list, ctx)]));
+      });
+      return el("div", { class: "ov-variety", role: "group", "aria-label": item.name }, parts);
+    });
+    // Regional files: a choice per translation file, the default marked; never a warning.
+    const files = s.files.length ? el("div", { class: "ov-setting-body" }, [
+      el("span", { class: "set-label", text: t("overview.regional.files") }),
+      el("p", { class: "kit-muted", text: t("overview.regional.files_about") })].concat(s.files.map(function (f) {
+      const label = function (v) {
+        const word = v === "full" ? t("overview.regional.files_full") : t("overview.regional.files_base");
+        return v === f.defaultValue ? t("overview.regional.default_name", { name: word }) : word;
+      };
+      const select = el("select", { class: "set-input", "aria-label": t("overview.regional.files_for", { file: f.resource }) },
+        ["full", "base"].map(function (v) { return el("option", { value: v, text: label(v) }); }));
+      select.value = f.value;
+      select.disabled = saving;
+      select.addEventListener("change", function () { send({ act: "fallback", resource: f.resource, value: select.value }); });
+      return el("div", { class: "set-row" }, [el("span", { text: f.resource }), select]);
+    }))) : null;
+    return el("div", { class: "ov-setting-body" }, [
+      // Why some controls are off: where Allow Changes is (in this section), or that the project is never changed.
+      s.allow ? el("p", { class: "kit-muted", text: s.allowLine }) : null,
+      el("div", { class: "ov-setting-picks" }, blocks), files]);
+  }
+
   /** Languages in background runs (E3): a tick under each language; none ticked means every language. */
   function runTicks(s, ctx) {
     const none = !s.items.some(function (i) { return i.on; });
@@ -1233,12 +1377,14 @@
   function projectSettingsContent(ps, ctx, state) {
     // Fix (UI guide 7.11): the section header turned yellow while the copy was held, but its only fix
     // (Allow Changes) was in the headline, outside this section. The button is now inside it.
-    const allow = ps.copyHeld ? allowButton(state, ctx) : null;
+    // WS27: the regional row's base, written-in, on switch and Convert also need it, so it is drawn for them too.
+    const allow = ps.copyHeld || (ps.regional && ps.regional.allow === "needed") ? allowButton(state, ctx) : null;
     return [
       el("p", { class: "kit-muted", text: ps.about }),
       // Ruling O-S2: while changes are not allowed the tool keeps the choices, and the screen says so.
       ps.copyHeld ? el("p", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") })]) : null,
       allow ? el("div", { class: "kit-actions" }, allow) : null,
+      ps.regional ? choiceRow(ps.regional, null, regionalRow(ps.regional, ctx), ctx) : null,
       ps.varieties ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
       ps.variants ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
       ps.keepKeys ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,
@@ -1260,7 +1406,9 @@
     const key = JSON.stringify([ps, state.approval, state.approvalSwitch || null]);
     if (key === v.settingsKey) { return; }
     v.settingsKey = key;
-    const rows = [ps.varieties, ps.variants, ps.keepKeys, ps.phrases, ps.runLocales].filter(Boolean);
+    // The regional row's word lists keep their own outcomes, so a refusal there colors the header too.
+    const regionalLists = ps.regional ? ps.regional.languages.reduce(function (all, l) { return all.concat([l.keepBase, l.phrases]); }, []) : [];
+    const rows = [ps.regional, ps.varieties, ps.variants, ps.keepKeys, ps.phrases, ps.runLocales].concat(regionalLists).filter(Boolean);
     const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
     // Held copy is yellow only while the Allow Changes button is drawn in the section (approval "needed").
     // A read-only project cannot be allowed, and an unknown approval draws no button, so in both the held

@@ -4,7 +4,10 @@
  * preview, because those are only shown on this tab.
  *
  *   translate.py run <project> --dry-run --json        what a run would send (contacts nothing)
- *   translate.py variants <project> --dry-run --json   regional English that spelling rules would write
+ *   translate.py variants <project> --dry-run --json   regional English that spelling rules would write, and
+ *                                                      (WS27) the regional varieties made from each base
+ *   translate.py variety_preview <project> --json --limit 20
+ *                                                      the side-by-side rows of those varieties (WS27 task 13)
  *   translate.py manifest <project> --check --json     the Flutter text list (Flutter projects only)
  *
  * Each part fails on its own: one that cannot be read keeps its line and never hides another
@@ -23,6 +26,13 @@ import { CheckContext, CheckDefinition, CliResult } from "../types";
 export const PREVIEW_PER_LANGUAGE = 20;
 /** Regional spelling changes kept for the before-and-after preview. */
 export const REGIONAL_SAMPLE = 10;
+/**
+ * Rows per regional language the check keeps from variety_preview (WS27 task 13, Design 8a: the cached
+ * check keeps only these). Show more reads the next page on its own click.
+ */
+export const VARIETY_ROWS = 20;
+/** Texts a fix list may name in the cached result (variety-preview.v1 caps each at 500). */
+export const FIX_LIST_MAX = 500;
 
 /** One text a run would send. */
 export interface PlannedText {
@@ -54,6 +64,79 @@ export interface RegionalFacts {
   changes: { locale: string; previous: string | null; value: string }[];
   /** Texts the rules could not make. */
   errors: number;
+  /** WS27: the regional varieties of other languages (variants-dry.v1 `varieties`); absent from an older tool. */
+  varieties?: VarietyFacts;
+}
+
+/** One region tag of variants-dry.v1 `varieties.locales` (WS27 Design 8), the counts the card names. */
+export interface VarietyTagFacts {
+  locale: string;
+  language: string;
+  base: string | null;
+  adapt: boolean;
+  writes: number;
+  copies: number;
+  removals: number;
+  revalidations: number;
+  outdate_base: number;
+  same_as_base: number;
+  /** Texts left as they are until the base text is current, by cause. */
+  waiting_for_base: Record<string, number>;
+  outdated: number;
+  outdated_adapted: number;
+  outdated_human: number;
+  adapt_candidates: number;
+  engine_values: number;
+  unknown_origin: number;
+  stale: number;
+}
+
+/** One script variety (zh-TW, zh-HK) of `varieties.script_locales`. */
+export interface ScriptTagFacts {
+  locale: string;
+  post_edits: number;
+  revalidations: number;
+  rules_changed: number;
+}
+
+/** The regional varieties part of the Translate facts. */
+export interface VarietyFacts {
+  tags: VarietyTagFacts[];
+  scripts: ScriptTagFacts[];
+  /** Per language: base, adapt and the written-in detection (Design 6b). */
+  languages: Record<string, { base: string; adapt: boolean; written_in: { value: string | null; result: string | null } }>;
+  /** Region files that do not exist yet. */
+  create: string[];
+  errors: number;
+}
+
+/** One row of variety-preview.v1 (Design 8a), as the card draws it. */
+export interface VarietyRow {
+  key: string;
+  english: string | null;
+  base_text: string | null;
+  current: string | null;
+  result: string | null;
+  action: "write" | "remove" | "copy" | "post_edit" | "refused" | string;
+  made_by_now: string | null;
+  refusal: string | null;
+  diff: { text: string; change: "same" | "removed" | "added" }[] | null;
+}
+
+/** The side-by-side preview of one regional language (variety-preview.v1 `locales[]`). */
+export interface VarietyPreviewTag {
+  locale: string;
+  base: string | null;
+  kind: "region" | "script";
+  adaptNotPreviewed: boolean;
+  total: number;
+  rows: VarietyRow[];
+}
+
+/** The preview part: per tag, and the named texts behind each fix (fix_lists). */
+export interface VarietyPreviewFacts {
+  tags: VarietyPreviewTag[];
+  fixLists: Record<string, { resource: string; key: string; locale: string }[]>;
 }
 
 /** The data of this check. */
@@ -75,6 +158,11 @@ export interface TranslateFacts {
   planError: string | null;
   regional: RegionalFacts | null;
   regionalError: string | null;
+  /** WS27 task 13: the Regional differences rows; null when the part failed (its error is set) or none apply. */
+  varietyPreview?: VarietyPreviewFacts | null;
+  varietyPreviewError?: string | null;
+  varietyPreviewCause?: Cause;
+  varietyPreviewLog?: string;
   /** True when the project is a Flutter project (it has a pubspec.yaml). */
   flutter: boolean;
   manifest: { stale: boolean; differences: string[] } | null;
@@ -135,9 +223,47 @@ export function languagePlans(doc: { estimate?: { locales?: Record<string, { mod
   return [...out.values()].sort((a, b) => a.locale.localeCompare(b.locale));
 }
 
+/** A whole number of a document, 0 when absent or not a number (an older tool, or a damaged field). */
+const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/** The varieties block of a variants-dry.v1 document (WS27), or undefined from a tool without one. */
+function varietyFacts(block: unknown): VarietyFacts | undefined {
+  const b = block as { locales?: unknown[]; script_locales?: unknown[]; languages?: Record<string, unknown>;
+    would_create?: { locale?: unknown }[]; errors?: unknown[] } | null | undefined;
+  if (!b || typeof b !== "object" || !Array.isArray(b.locales)) {
+    return undefined;
+  }
+  const tags = b.locales.map((raw) => {
+    const r = (raw || {}) as Record<string, unknown>;
+    const waiting = r.waiting_for_base && typeof r.waiting_for_base === "object" ? r.waiting_for_base as Record<string, unknown> : {};
+    return { locale: String(r.locale || ""), language: String(r.language || ""), base: typeof r.base === "string" ? r.base : null,
+      adapt: r.adapt === true, writes: num(r.writes), copies: num(r.copies), removals: num(r.removals),
+      revalidations: num(r.revalidations), outdate_base: num(r.outdate_base), same_as_base: num(r.same_as_base),
+      waiting_for_base: Object.fromEntries(Object.entries(waiting).map(([k, v]) => [k, num(v)])),
+      outdated: num(r.outdated), outdated_adapted: num(r.outdated_adapted), outdated_human: num(r.outdated_human),
+      adapt_candidates: num(r.adapt_candidates), engine_values: num(r.engine_values), unknown_origin: num(r.unknown_origin),
+      stale: num(r.stale) };
+  }).filter((r) => r.locale);
+  const scripts = (Array.isArray(b.script_locales) ? b.script_locales : []).map((raw) => {
+    const r = (raw || {}) as Record<string, unknown>;
+    return { locale: String(r.locale || ""), post_edits: num(r.post_edits), revalidations: num(r.revalidations),
+      rules_changed: num(r.rules_changed) };
+  }).filter((r) => r.locale);
+  const languages: VarietyFacts["languages"] = {};
+  for (const [code, raw] of Object.entries(b.languages || {})) {
+    const r = (raw || {}) as { base?: unknown; adapt?: unknown; written_in?: { value?: unknown; result?: unknown } };
+    languages[code] = { base: String(r.base || ""), adapt: r.adapt === true,
+      written_in: { value: typeof r.written_in?.value === "string" ? r.written_in.value : null,
+        result: typeof r.written_in?.result === "string" ? r.written_in.result : null } };
+  }
+  return { tags, scripts, languages, create: (b.would_create || []).map((c) => String(c?.locale || "")).filter(Boolean),
+    errors: Array.isArray(b.errors) ? b.errors.length : 0 };
+}
+
 /** Shorten a variants-dry.v1 document to what the screen shows. */
 export function regionalFacts(doc: { locales?: string[]; writes?: number; would_create?: { locale: string }[];
-  changes?: { locale: string; previous: string | null; value: string }[]; errors?: unknown[] }): RegionalFacts {
+  changes?: { locale: string; previous: string | null; value: string }[]; errors?: unknown[]; varieties?: unknown }): RegionalFacts {
+  const varieties = varietyFacts(doc.varieties);
   return {
     locales: doc.locales || [],
     writes: doc.writes || 0,
@@ -145,7 +271,36 @@ export function regionalFacts(doc: { locales?: string[]; writes?: number; would_
     changes: (doc.changes || []).slice(0, REGIONAL_SAMPLE)
       .map((c) => ({ locale: c.locale, previous: c.previous, value: c.value })),
     errors: (doc.errors || []).length,
+    // Kept only when the tool sent the block, so an English-only project reads exactly as before.
+    ...(varieties ? { varieties } : {}),
   };
+}
+
+/** One preview row as the card draws it; anything the tool did not send is null. */
+function varietyRow(raw: unknown): VarietyRow {
+  const r = (raw || {}) as Record<string, unknown>;
+  const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
+  const diff = Array.isArray(r.diff) ? r.diff.filter((d) => d && typeof d.text === "string")
+    .map((d) => ({ text: String(d.text), change: d.change === "removed" || d.change === "added" ? d.change : "same" as const })) : null;
+  return { key: String(r.key || ""), english: text(r.english), base_text: text(r.base_text), current: text(r.current),
+    result: text(r.result), action: String(r.action || "write"), made_by_now: text(r.made_by_now), refusal: text(r.refusal), diff };
+}
+
+/** Shorten a variety-preview.v1 document to what the card shows and the fixes need. */
+export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Record<string, unknown> }): VarietyPreviewFacts {
+  const tags = (Array.isArray(doc.locales) ? doc.locales : []).map((raw) => {
+    const r = (raw || {}) as Record<string, unknown>;
+    return { locale: String(r.locale || ""), base: typeof r.base === "string" ? r.base : null,
+      kind: r.kind === "script" ? "script" as const : "region" as const, adaptNotPreviewed: r.adapt_not_previewed === true,
+      total: num(r.total_rows), rows: (Array.isArray(r.rows) ? r.rows : []).slice(0, VARIETY_ROWS).map(varietyRow) };
+  }).filter((t) => t.locale);
+  const fixLists: VarietyPreviewFacts["fixLists"] = {};
+  for (const [name, rows] of Object.entries(doc.fix_lists || {})) {
+    // Only well-formed rows; each list is capped again so a damaged document cannot grow the cache.
+    fixLists[name] = (Array.isArray(rows) ? rows : []).filter((x) => x && typeof x.key === "string" && typeof x.locale === "string")
+      .slice(0, FIX_LIST_MAX).map((x) => ({ resource: String(x.resource || ""), key: String(x.key), locale: String(x.locale) }));
+  }
+  return { tags, fixLists };
 }
 
 /** The check itself. `read` is injected so the tests need no real data folder. */
@@ -186,6 +341,22 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.regionalError = failureLine(variants);
     facts.regionalLog = partLog(ctx, "regional English", variants);
     facts.regionalCause = checkCause(variants);
+  }
+
+  // WS27 task 13: the side-by-side rows, asked only when the project has regional varieties to make, so an
+  // English-only project runs exactly the commands it ran before. A failure keeps its own line (owner rule).
+  const varieties = facts.regional?.varieties;
+  if (varieties && (varieties.tags.length || varieties.scripts.length)) {
+    const preview = await ctx.cli(["variety_preview", project, "--json", "--limit", String(VARIETY_ROWS)]);
+    const previewDoc = documentOf<Parameters<typeof varietyPreviewFacts>[0]>(preview, "variety-preview.v1");
+    if (previewDoc) {
+      facts.varietyPreview = varietyPreviewFacts(previewDoc);
+    } else {
+      facts.varietyPreview = null;
+      facts.varietyPreviewError = failureLine(preview);
+      facts.varietyPreviewLog = partLog(ctx, "regional differences", preview);
+      facts.varietyPreviewCause = checkCause(preview);
+    }
   }
 
   // Only a Flutter project has a text list; other projects are not asked.

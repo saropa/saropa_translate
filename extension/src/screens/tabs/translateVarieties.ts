@@ -1,0 +1,537 @@
+/*
+ * Run > Translate, regional varieties of other languages (WS27 Design 9 and 8a).
+ *
+ * Two parts beside the Create Regional Varieties card (translate.ts):
+ *   - per language and per regional version, the counts the variants preview reported and every warning
+ *     with its fix (UI guide 7.11): each fix is the act that clears that count, so the texts waiting for
+ *     their base are shown per cause, never as one number under one button;
+ *   - the "Regional differences" card: the base text beside the regional text, filled by the tab's own
+ *     read-only check (checks/kinds/flutter.ts runs `variety_preview`). It writes nothing; Show more reads
+ *     the next rows with the same read-only command.
+ *
+ * Writes start only from a click: a settings change (Add <language>, Written in X, Keep Engine
+ * Translations, Convert, Remove Name) runs on its click, like the Overview choices; a run that writes
+ * texts (Remake with Rules, Replace With Rules, Adapt with the Model, Translate Again) asks inline first,
+ * and only the model runs carry the owner go-ahead, from that confirm click.
+ *
+ * The screen gets data (ids, counts, names); its sentences come from translate.en.json. Only confirm
+ * bars, run labels and refusal lines are written here. No vscode import.
+ */
+import { TranslateFacts, VarietyPreviewFacts, VarietyRow, VarietyTagFacts, varietyPreviewFacts } from "../../checks/kinds/flutter";
+import { CheckResult, ProjectCheck, ProjectConfig, VarietySettings } from "../../checks/types";
+import { approvalState } from "../approval";
+import { TabContext } from "../tab";
+import { reviewHooks } from "./review";
+import { selectionJson } from "./reviewModel";
+
+/** Rows the card shows per page (variety-preview.v1 `--limit`; the cached check keeps the first page). */
+export const VARIETY_PAGE = 20;
+
+/** The card (data-anchor) the variety fixes and their runs report in. */
+export const VARIETY_ANCHOR = "regional";
+
+/** The memory key of the picked regional version in the Regional differences card. */
+const PICK = "varietyPick";
+/** The memory key of rows read by Show more, per tag, with the check time they belong to. */
+const EXTRA = "varietyExtra";
+
+/** A fix the screen offers beside a warning; `tag` or `locale` says what it acts on. */
+export type VarietyFixId =
+  | "addLanguage" | "translateLanguage" | "writtenIn" | "translateAgain" | "adapt" | "remake" | "review"
+  | "keepEngine" | "replaceRules" | "convert" | "removeName";
+
+/** One button of a note: the fix, and the variety it names (Written in X). */
+export interface VarietyFixButton {
+  fix: VarietyFixId;
+  /** The variety a Written in button names, else absent. */
+  tag?: string;
+  name?: string;
+}
+
+/**
+ * One warning or neutral note. `id` picks its sentence on the screen; `count` is its number. `fixes` are its
+ * buttons; a note whose fix needs Allow Changes while changes are not allowed carries `allowFirst` and no
+ * buttons, and the screen says where Allow Changes is. Neutral notes (`level` "neutral") need no fix.
+ */
+export interface VarietyNote {
+  id: "no_language" | "base_not_translated" | "written_in_unset" | "base_redo" | "base_protected_old"
+    | "outdated_adapted" | "outdated_human" | "stale" | "engine_values" | "unknown_origin" | "rules_changed"
+    | "old_name" | "custom_name" | "same_as_base" | "errors";
+  level: "attention" | "neutral";
+  count: number;
+  fixes: VarietyFixButton[];
+  allowFirst: boolean;
+}
+
+/** One regional version (a region tag such as pt-PT, or a script variety such as zh-TW). */
+export interface VarietyTagView {
+  tag: string;
+  name: string;
+  kind: "region" | "script";
+  writes: number;
+  copies: number;
+  removals: number;
+  postEdits: number;
+  notes: VarietyNote[];
+}
+
+/** One language with regional versions: its base, and the notes about its base texts. */
+export interface VarietyLanguageView {
+  locale: string;
+  name: string;
+  base: string;
+  baseName: string;
+  adapt: boolean;
+  notes: VarietyNote[];
+  tags: VarietyTagView[];
+}
+
+/** One preview row as the screen draws it. */
+export interface VarietyRowView {
+  key: string;
+  english: string | null;
+  base: string | null;
+  result: string | null;
+  current: string | null;
+  madeBy: string | null;
+  action: string;
+  refusal: string | null;
+  diff: VarietyRow["diff"];
+}
+
+/** The Regional differences card. */
+export interface VarietyPreviewView {
+  /** checking: skeleton rows; failed: the cleaned line and Open Log; ready: the rows. */
+  status: "checking" | "ready" | "failed";
+  tags: { tag: string; name: string; baseName: string; kind: "region" | "script"; total: number; adaptNotPreviewed: boolean;
+    copies: number; rows: VarietyRowView[]; more: boolean }[];
+  picked: string | null;
+  /** The failed part's log token; the screen shows its path and Open Log. */
+  log: string | null;
+  logRef: string | null;
+  /** True while Show more is reading the next rows. */
+  loading: boolean;
+}
+
+/** The regional varieties part of the Translate state; null when the project has none. */
+export interface VarietiesView {
+  languages: VarietyLanguageView[];
+  /** Languages whose Adapt with the model switch is on: the card offers Adapt with the Model for them. */
+  adapt: { locales: string[]; candidates: number } | null;
+  preview: VarietyPreviewView | null;
+}
+
+/** What a confirm bar of these fixes carries (kept in the extension, never sent). */
+export interface VarietyRunData {
+  kind: "variety";
+  what: "adapt" | "remake" | "replaceRules" | "translateAgain";
+  /** The region tag (remake, replaceRules) or the languages (adapt), or the list scope (translateAgain). */
+  scope: string[];
+  count: number;
+}
+
+/** The data of a check: this run's, else the last good one kept beside a failure. */
+function dataOf<T>(result: CheckResult<T> | null): T | null {
+  return result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+}
+
+/** A count with thousands separators, for confirm bars. */
+function n(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+/** The language part of a tag ("pt-PT" is "pt"). */
+function languageOf(tag: string): string {
+  return tag.split("-")[0].toLowerCase();
+}
+
+/** Names by tag: the project check's, then the settings view's, then its list of languages it can add. */
+function namer(ctx: TabContext): (tag: string) => string {
+  const project = dataOf(ctx.check<ProjectCheck>("project"));
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  return (tag: string) => project?.languages.find((l) => l.locale === tag)?.name || config?.names?.[tag]
+    || (Array.isArray(config?.available) ? config!.available.find((a) => a.locale === tag)?.name : undefined) || tag;
+}
+
+/** The per-language variety settings the projconf check read, or an empty map. */
+function settingsOf(ctx: TabContext): Record<string, VarietySettings> {
+  return dataOf(ctx.check<ProjectConfig>("projconf"))?.config.variety_settings || {};
+}
+
+/** The region and script tags a Create Regional Varieties click may write (post-edits only when some wait). */
+export function varietyTags(facts: TranslateFacts | null): { region: string[]; script: string[] } {
+  const v = facts?.regional?.varieties;
+  return { region: (v?.tags || []).map((t) => t.locale), script: (v?.scripts || []).filter((s) => s.post_edits > 0).map((s) => s.locale) };
+}
+
+/** Texts a variety run would write: writes, copies, removals and post-edits (outdate rows change no text). */
+export function varietyWrites(facts: TranslateFacts | null): number {
+  const v = facts?.regional?.varieties;
+  return (v?.tags || []).reduce((sum, t) => sum + t.writes + t.copies + t.removals, 0)
+    + (v?.scripts || []).reduce((sum, s) => sum + s.post_edits, 0);
+}
+
+/** One note, or null when its count is zero. */
+function note(id: VarietyNote["id"], count: number, fixes: VarietyFixButton[], allow: boolean, needsAllow: boolean,
+  level: VarietyNote["level"] = "attention"): VarietyNote | null {
+  if (!count) {
+    return null;
+  }
+  // A fix that writes settings or texts is not offered while changes are not allowed; the note says where to allow.
+  const blocked = needsAllow && !allow;
+  return { id, level, count, fixes: blocked ? [] : fixes, allowFirst: blocked && fixes.length > 0 };
+}
+
+/** The notes about one region tag's own texts. */
+function tagNotes(t: VarietyTagFacts, adapt: boolean, allow: boolean): VarietyNote[] {
+  return [
+    // Outdated adapted texts: the model makes them again (adapt on), else the rules remake them.
+    note("outdated_adapted", t.outdated_adapted, [{ fix: adapt ? "adapt" : "remake" }], allow, true),
+    // A person's text (or one approved before) whose base moved: Review keeps, edits or clears each.
+    note("outdated_human", t.outdated_human, [{ fix: "review" }], allow, false),
+    // Texts the rules no longer make: cleared on the Review screen (plain sentence, no button here).
+    note("stale", t.stale, [], allow, false),
+    // Engine translations already in the regional file: Create Regional Varieties replaces them by rules,
+    // or Keep Engine Translations turns the language's regional making off.
+    note("engine_values", t.engine_values, [{ fix: "keepEngine" }], allow, true),
+    // Texts nobody can say who made: Replace With Rules, or approve or clear them in Review (sentence).
+    note("unknown_origin", t.unknown_origin, [{ fix: "replaceRules" }], allow, true),
+    note("same_as_base", t.same_as_base, [], allow, false, "neutral"),
+  ].filter((x): x is VarietyNote => x !== null);
+}
+
+/** The largest count of one waiting cause over a language's tags (each tag counts the same base texts). */
+function waitingMax(tags: VarietyTagFacts[], cause: string): number {
+  return tags.reduce((max, t) => Math.max(max, t.waiting_for_base[cause] || 0), 0);
+}
+
+/** The regional varieties part of the Translate state, or null when the project has none. */
+export function varietiesView(ctx: TabContext): VarietiesView | null {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const v = facts?.regional?.varieties;
+  const settings = settingsOf(ctx);
+  const name = namer(ctx);
+  const allow = approvalState(ctx) === "ok_or_unknown";
+  // The languages: every one the preview reported, plus a listed language whose settings say something
+  // needs a fix before anything is made (no bare language, an old name).
+  const codes = new Set<string>([...(v?.tags || []).map((t) => t.language || languageOf(t.locale)),
+    ...(v?.scripts || []).map((s) => languageOf(s.locale)), ...Object.keys(v?.languages || {})]);
+  for (const [code, s] of Object.entries(settings)) {
+    // Only once a base was chosen: a project that simply lists pt-BR, with no regional versions asked for, is fine.
+    if ((s.explicit && !s.bare_listed && strings(s.listed).length) || s.name) {
+      codes.add(code);
+    }
+  }
+  if (!codes.size) {
+    return null;
+  }
+  const languages = [...codes].map((code): VarietyLanguageView => {
+    const s = settings[code];
+    const tags = (v?.tags || []).filter((t) => (t.language || languageOf(t.locale)) === code);
+    const scripts = (v?.scripts || []).filter((x) => languageOf(x.locale) === code);
+    const base = v?.languages[code]?.base || s?.base || "";
+    const adapt = v?.languages[code]?.adapt ?? s?.adapt ?? false;
+    // Written in X: the base and the variety the evidence points at, from the settings view.
+    const w = s?.written_in;
+    const other = w?.result?.startsWith("other:") ? w.result.slice("other:".length)
+      : Object.entries(w?.evidence || {}).sort((a, b) => b[1] - a[1]).map(([tag]) => tag).find((tag) => tag !== base)
+      || strings(s?.varieties).find((tag) => tag !== base && tag !== code) || null;
+    const writtenButtons: VarietyFixButton[] = base ? [{ fix: "writtenIn", tag: base, name: name(base) },
+      ...(other ? [{ fix: "writtenIn" as const, tag: other, name: name(other) }] : [])] : [];
+    const notes = [
+      // A regional version listed without its language: nothing can be made until the language is added.
+      s && s.explicit && !s.bare_listed && strings(s.listed).length ? note("no_language", strings(s.listed).length, [{ fix: "addLanguage" }], allow, true) : null,
+      // Base texts missing, failed or outdated: a translation run of the language makes them.
+      note("base_not_translated", waitingMax(tags, "base_not_translated"), [{ fix: "translateLanguage" }], allow, false),
+      // Nobody said what the existing texts were written in: the two Written in buttons.
+      note("written_in_unset", waitingMax(tags, "written_in_unset"), writtenButtons, allow, true),
+      // Machine base texts of an unknown or an old variety: Translate Again makes them in the base.
+      note("base_redo", waitingMax(tags, "variety_unknown") + waitingMax(tags, "base_old_variety"), [{ fix: "translateAgain" }], allow, false),
+      // A person's base text in the old variety: Review.
+      note("base_protected_old", waitingMax(tags, "base_protected_old"), [{ fix: "review" }], allow, false),
+      // An old name: Convert (one or joined names) or Remove Name (hand-written, no longer read).
+      s?.name && s.name.kind !== "custom" ? note("old_name", 1, [{ fix: "convert" }], allow, true) : null,
+      s?.name && s.name.kind === "custom" ? note("custom_name", 1, [{ fix: "removeName" }], allow, true) : null,
+      // Script varieties made with a vocabulary rule that has since changed: Translate Again.
+      note("rules_changed", scripts.reduce((sum, x) => sum + x.rules_changed, 0), [{ fix: "translateAgain" }], allow, false),
+    ].filter((x): x is VarietyNote => x !== null);
+    return {
+      locale: code, name: name(code), base, baseName: base ? name(base) : "", adapt, notes,
+      tags: [...tags.map((t): VarietyTagView => ({ tag: t.locale, name: name(t.locale), kind: "region", writes: t.writes, copies: t.copies,
+        removals: t.removals, postEdits: 0, notes: tagNotes(t, adapt, allow) })),
+      ...scripts.map((x): VarietyTagView => ({ tag: x.locale, name: name(x.locale), kind: "script", writes: 0, copies: 0, removals: 0,
+        postEdits: x.post_edits, notes: [] }))],
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const adaptOn = languages.filter((l) => l.adapt && l.tags.some((t) => t.kind === "region"));
+  const candidates = (v?.tags || []).filter((t) => adaptOn.some((l) => l.locale === (t.language || languageOf(t.locale))))
+    .reduce((sum, t) => sum + t.adapt_candidates + t.outdated_adapted, 0);
+  return {
+    languages,
+    adapt: adaptOn.length ? { locales: adaptOn.map((l) => l.locale), candidates } : null,
+    preview: previewView(ctx, facts, name),
+  };
+}
+
+/** A string list, whatever the document held. */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** One preview row as the screen draws it. */
+function rowView(r: VarietyRow): VarietyRowView {
+  return { key: r.key, english: r.english, base: r.base_text, result: r.result, current: r.current, madeBy: r.made_by_now,
+    action: r.action, refusal: r.refusal, diff: r.diff };
+}
+
+/** Rows read by Show more for the facts of this check time; older ones are dropped (the rows moved). */
+function extraRows(ctx: TabContext, at: string | null): Record<string, VarietyRow[]> {
+  const held = ctx.memory[EXTRA] as { at: string | null; rows: Record<string, VarietyRow[]> } | undefined;
+  return held && held.at === at ? held.rows : {};
+}
+
+/** The Regional differences card, or null when the project has no regional versions to preview. */
+function previewView(ctx: TabContext, facts: TranslateFacts | null, name: (tag: string) => string): VarietyPreviewView | null {
+  const check = ctx.check<TranslateFacts>("flutter");
+  const v = facts?.regional?.varieties;
+  if (!v || (!v.tags.length && !v.scripts.length)) {
+    return null;
+  }
+  if (facts?.varietyPreviewError) {
+    const log = facts.varietyPreviewLog || null;
+    return { status: "failed", tags: [], picked: null, log, logRef: log ? ctx.ref(log) : null, loading: false };
+  }
+  const preview: VarietyPreviewFacts | null | undefined = facts?.varietyPreview;
+  if (!preview) {
+    return { status: "checking", tags: [], picked: null, log: null, logRef: null, loading: false };
+  }
+  const at = check ? (check.ok ? check.at : check.lastGood?.at || null) : null;
+  const extra = extraRows(ctx, at);
+  const copies = new Map(v.tags.map((t) => [t.locale, t.copies]));
+  const tags = preview.tags.map((t) => {
+    const rows = [...t.rows, ...(extra[t.locale] || [])];
+    return { tag: t.locale, name: name(t.locale), baseName: t.base ? name(t.base) : "", kind: t.kind, total: t.total,
+      adaptNotPreviewed: t.adaptNotPreviewed, copies: copies.get(t.locale) || 0, rows: rows.map(rowView), more: rows.length < t.total };
+  });
+  const wanted = ctx.memory[PICK];
+  const picked = tags.find((t) => t.tag === wanted)?.tag || tags[0]?.tag || null;
+  return { status: "ready", tags, picked, log: null, logRef: null, loading: !!ctx.memory.varietyLoading };
+}
+
+/** Apply one settings change for a fix, with its outcome in the card's run bar; the checks follow it. */
+async function projconfFix(ctx: TabContext, label: string, op: string, value: string): Promise<void> {
+  const folder = ctx.project?.folder || dataOf(ctx.check<ProjectCheck>("project"))?.project.folder || "";
+  await ctx.run({ label, script: "translate", args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"],
+    log: "onFailure", anchor: VARIETY_ANCHOR });
+  ctx.requestCheck("projconf", "regional fix");
+  ctx.requestCheck("project", "regional fix");
+  ctx.requestCheck("flutter", "regional fix");
+  ctx.refresh();
+}
+
+/** The named texts behind a Translate Again for one language (fix_lists of the preview). */
+function redoItems(ctx: TabContext, code: string, lists: string[], tags: string[] = []): { resource: string; key: string; locale: string }[] {
+  const preview = dataOf(ctx.check<TranslateFacts>("flutter"))?.varietyPreview;
+  const out: { resource: string; key: string; locale: string }[] = [];
+  for (const list of lists) {
+    for (const item of preview?.fixLists[list] || []) {
+      // Base texts carry the bare tag; script-variety texts their own tag.
+      if (tags.length ? tags.includes(item.locale) : languageOf(item.locale) === code) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * One fix click of the regional notes. `deps.translateLanguage` hands a language to the Translate card
+ * (selection and its confirm bar), so this module needs nothing else of translate.ts.
+ */
+export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { translateLanguage(locale: string): void }): Promise<void> {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  const fix = typeof a.fix === "string" ? a.fix : "";
+  const code = typeof a.locale === "string" ? a.locale : "";
+  const tag = typeof a.tag === "string" ? a.tag : "";
+  const view = varietiesView(ctx);
+  const lang = view?.languages.find((l) => l.locale === code);
+  const tagView = lang?.tags.find((t) => t.tag === tag);
+  // Only a fix the screen offered for that language or tag acts; anything else redraws.
+  const offered = (lang?.notes || []).concat(tagView?.notes || []).some((x) => x.fixes.some((f) => f.fix === fix && (!f.tag || f.tag === tag)));
+  if (!view || !lang || !offered) {
+    ctx.refresh();
+    return;
+  }
+  const t = ctx.t;
+  switch (fix) {
+    case "addLanguage":
+      await projconfFix(ctx, t("Adding {language}", { language: lang.name }), "add-locale", lang.locale);
+      return;
+    case "writtenIn":
+      await projconfFix(ctx, t("Saving what the texts were written in"), "set-variety-written-in", `${lang.locale}=${tag}`);
+      return;
+    case "keepEngine":
+      await projconfFix(ctx, t("Keeping the engine translations"), "set-variety-enabled", `${lang.locale}=off`);
+      return;
+    case "convert":
+      await projconfFix(ctx, t("Converting the old name"), "convert-language-name", lang.locale);
+      return;
+    case "removeName":
+      await projconfFix(ctx, t("Removing the old name"), "set-language-name", `${lang.locale}=`);
+      return;
+    case "translateLanguage":
+      deps.translateLanguage(lang.locale);
+      return;
+    case "review":
+      // The outdated texts are in Review's English changed group, where Keep As Is, Edit or clear each clears one.
+      ctx.open?.("review", { chip: "english_changed" });
+      ctx.refresh();
+      return;
+    case "remake": {
+      const count = tagView?.notes.find((x) => x.id === "outdated_adapted")?.count || 0;
+      ctx.askConfirm({ text: t("Make {count} outdated texts of {language} again by rules? No model runs. A backup is kept.",
+        { count: n(count), language: tagView?.name || tag }), action: t("Remake with Rules"), anchor: VARIETY_ANCHOR,
+      data: { kind: "variety", what: "remake", scope: [tag], count } satisfies VarietyRunData });
+      return;
+    }
+    case "replaceRules": {
+      const count = tagView?.notes.find((x) => x.id === "unknown_origin")?.count || 0;
+      ctx.askConfirm({ text: t("Replace {count} texts of unknown origin in {language} with rule-made texts? No model runs. A backup is kept.",
+        { count: n(count), language: tagView?.name || tag }), action: t("Replace With Rules"), anchor: VARIETY_ANCHOR,
+      data: { kind: "variety", what: "replaceRules", scope: [tag], count } satisfies VarietyRunData });
+      return;
+    }
+    case "adapt":
+      askAdapt(ctx, [lang.locale]);
+      return;
+    case "translateAgain": {
+      // A script variety's changed rules, or the base texts of an unknown or old variety.
+      const scripts = lang.tags.filter((x) => x.kind === "script").map((x) => x.tag);
+      const items = [...redoItems(ctx, code, ["variety_unknown", "base_old_variety"]), ...redoItems(ctx, code, ["rules_changed"], scripts)];
+      if (!items.length) {
+        // The list is not read yet (the preview part failed): the card's own failure line says why.
+        ctx.refresh();
+        return;
+      }
+      ctx.askConfirm({ text: t("Translate {count} texts of {language} again? The engine runs. A backup is kept.", { count: n(items.length), language: lang.name }),
+        action: t("Translate Again"), anchor: VARIETY_ANCHOR,
+        data: { kind: "variety", what: "translateAgain", scope: [code], count: items.length } satisfies VarietyRunData });
+      return;
+    }
+    default:
+      ctx.refresh();
+  }
+}
+
+/** Ask before adapting with the model (Adapt with the Model): the click is the go-ahead for that run only. */
+export function askAdapt(ctx: TabContext, locales?: string[]): void {
+  const view = varietiesView(ctx);
+  const scope = (locales || view?.adapt?.locales || []).filter((l) => view?.adapt?.locales.includes(l));
+  if (!view?.adapt || !scope.length || approvalState(ctx) !== "ok_or_unknown" || !ctx.translation) {
+    ctx.refresh();
+    return;
+  }
+  const names = scope.map((l) => view.languages.find((x) => x.locale === l)?.name || l).join(", ");
+  ctx.askConfirm({ text: ctx.t("Adapt the regional texts of {languages} with the model? The model runs. A backup is kept.", { languages: names }),
+    action: ctx.t("Adapt with the Model"), anchor: VARIETY_ANCHOR,
+    data: { kind: "variety", what: "adapt", scope, count: view.adapt.candidates } satisfies VarietyRunData });
+}
+
+/** The command line of one variety run (exported for the tests that pin each flag). */
+export function varietyRunArgs(project: string, data: VarietyRunData, selectFile?: string): string[] {
+  switch (data.what) {
+    case "adapt":
+      return ["variants", project, "--adapt", ...data.scope.flatMap((l) => ["--language", l])];
+    case "remake":
+      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--remake-adapted"];
+    case "replaceRules":
+      return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--adopt-unknown"];
+    default:
+      // Translate Again: the redo of the named texts, every engine, the language's own model.
+      return ["redo", "run", project, "--select", selectFile || ""];
+  }
+}
+
+/** Start the run behind a clicked variety confirm bar. The approval was checked again by the caller. */
+export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Promise<void> {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  if (!facts) {
+    ctx.refresh();
+    return;
+  }
+  const t = ctx.t;
+  let temp: string | null = null;
+  if (data.what === "translateAgain") {
+    const code = data.scope[0] || "";
+    const lang = varietiesView(ctx)?.languages.find((l) => l.locale === code);
+    const scripts = (lang?.tags || []).filter((x) => x.kind === "script").map((x) => x.tag);
+    const items = [...redoItems(ctx, code, ["variety_unknown", "base_old_variety"]), ...redoItems(ctx, code, ["rules_changed"], scripts)];
+    if (!items.length) {
+      ctx.refresh();
+      return;
+    }
+    temp = reviewHooks.writeTemp("select.json", selectionJson(items));
+  }
+  const labels: Record<VarietyRunData["what"], string> = { adapt: t("Adapting regional texts with the model"),
+    remake: t("Making outdated texts again by rules"), replaceRules: t("Replacing texts with rule-made texts"),
+    translateAgain: t("Translating texts again") };
+  const model = data.what === "adapt" || data.what === "translateAgain";
+  try {
+    // A model run carries the go-ahead of this click only. Translate Again reads a temporary list, so Run
+    // Again (which would read a removed file) is not offered for it.
+    await ctx.run(model
+      ? { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data, temp || undefined), ownerGo: true,
+        repeat: data.what === "adapt" ? "confirm" : "never", writesProject: true, log: "always", anchor: VARIETY_ANCHOR }
+      : { label: labels[data.what], script: "translate", args: varietyRunArgs(facts.project, data), writesProject: true, log: "always",
+        anchor: VARIETY_ANCHOR });
+  } finally {
+    if (temp) {
+      reviewHooks.removeTemp(temp);
+    }
+  }
+  ctx.requestCheck("flutter", "regional run ended");
+  ctx.refresh();
+}
+
+/** Pick the regional version the differences card shows (only one the card offers). */
+export function pickVariety(args: unknown, ctx: TabContext): void {
+  const tag = (args as { tag?: unknown } | null)?.tag;
+  if (typeof tag === "string" && varietiesView(ctx)?.preview?.tags.some((x) => x.tag === tag)) {
+    ctx.memory[PICK] = tag;
+  }
+  ctx.refresh();
+}
+
+/**
+ * Show more: read the next rows of the picked version with the same read-only command (no model, nothing
+ * written), and keep them with the check time they belong to.
+ */
+export async function moreVarietyRows(args: unknown, ctx: TabContext): Promise<void> {
+  const tag = (args as { tag?: unknown } | null)?.tag;
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const shown = varietiesView(ctx)?.preview?.tags.find((x) => x.tag === tag);
+  if (!facts || !shown || !shown.more || typeof tag !== "string" || ctx.memory.varietyLoading) {
+    ctx.refresh();
+    return;
+  }
+  const check = ctx.check<TranslateFacts>("flutter");
+  const at = check ? (check.ok ? check.at : check.lastGood?.at || null) : null;
+  ctx.memory.varietyLoading = true;
+  ctx.refresh();
+  try {
+    const outcome = await ctx.run({ label: ctx.t("Reading more regional differences"), script: "translate", auto: true,
+      args: ["variety_preview", facts.project, "--json", "--locale", tag, "--limit", String(VARIETY_PAGE), "--offset", String(shown.rows.length)],
+      log: "onFailure", anchor: "differences" });
+    const doc = outcome.json as { schema?: unknown; locales?: { locale?: unknown; rows?: unknown[] }[] } | null;
+    const part = doc && doc.schema === "variety-preview.v1" ? (doc.locales || []).find((l) => l.locale === tag) : undefined;
+    if (part && Array.isArray(part.rows)) {
+      // The same reader as the check, so a row from Show more is shaped exactly like the first page.
+      const rows = varietyPreviewFacts({ locales: [part] }).tags[0]?.rows || [];
+      const held = extraRows(ctx, at);
+      ctx.memory[EXTRA] = { at, rows: { ...held, [tag]: [...(held[tag] || []), ...rows] } };
+    }
+  } finally {
+    delete ctx.memory.varietyLoading;
+  }
+  ctx.refresh();
+}

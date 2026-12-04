@@ -106,10 +106,11 @@ describe("project choices: wiring", () => {
 describe("Audit > Overview project choices (controller)", () => {
   it("nothing is drawn before the tool sent its catalog; labels and (i) come from the catalog", () => {
     assert.equal(ovState(rig(overview, { checks: { settings: undefined } })).projectSettings, null);
-    const ps = ovState(rig(overview)).projectSettings!;
+    // An older tool without variety_settings: the old name ticks (WS27 replaces them with the regional row).
+    const ps = ovState(rig(overview, { checks: { projconf: projconf({ variety_settings: undefined }) } })).projectSettings!;
     assert.equal(ps.title, "This project's languages");
     // The label names what the row shows (languages with several varieties), not Portuguese and Chinese only.
-    assert.equal(ps.varieties!.label, "Language varieties");
+    assert.equal(ps.varieties!.label, "Regional varieties");
     assert.ok(ps.varieties!.about.length > 20);
     assert.equal(ps.variants!.label, "Make British, Australian and other English from rules");
     assert.equal(ps.runLocales!.label, "Languages in background runs");
@@ -122,7 +123,8 @@ describe("Audit > Overview project choices (controller)", () => {
   });
 
   it("variety ticks run set-language-name with TAG=names joined; several can be on; none ticked sends TAG=", async () => {
-    const r = rig(overview);
+    // An older tool without variety_settings keeps the old name ticks.
+    const r = rig(overview, { checks: { projconf: projconf({ variety_settings: undefined }) } });
     await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese", on: true });
     assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-language-name", "--value", "zh=Traditional Chinese", "--json"]);
     // The projconf check is asked for again, as Add Language does.
@@ -134,18 +136,18 @@ describe("Audit > Overview project choices (controller)", () => {
     await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese" });
     assert.equal(r.runs.length, 1);
     // One variety on: ticking the other makes both, stored in the offered order whatever the click order.
-    const one = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "Canadian French" } }) } });
+    const one = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "Canadian French" }, variety_settings: undefined }) } });
     const fr = ovState(one).projectSettings!.varieties!.items.find((i) => i.locale === "fr")!;
     assert.deepEqual(fr.chosen, ["Canadian French"]);
     await one.op("projectSetting", { id: "D9", locale: "fr", value: "European French", on: true });
     assert.deepEqual(one.runs[0].args.slice(4, 7), ["set-language-name", "--value", "fr=European French and Canadian French"]);
     // Both on (a project that ships both): both are read back as ticked; unticking one keeps the other.
-    const both = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "European French and Canadian French" } }) } });
+    const both = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "European French and Canadian French" }, variety_settings: undefined }) } });
     assert.deepEqual(ovState(both).projectSettings!.varieties!.items.find((i) => i.locale === "fr")!.chosen, ["European French", "Canadian French"]);
     await both.op("projectSetting", { id: "D9", locale: "fr", value: "European French", on: false });
     assert.deepEqual(both.runs[0].args.slice(4, 7), ["set-language-name", "--value", "fr=Canadian French"]);
     // The last untick goes back to the default (empty name); a tick already on changes nothing.
-    const last = rig(overview, { checks: { projconf: projconf({ language_names: { zh: "Simplified Chinese" } }) } });
+    const last = rig(overview, { checks: { projconf: projconf({ language_names: { zh: "Simplified Chinese" }, variety_settings: undefined }) } });
     await last.op("projectSetting", { id: "D9", locale: "zh", value: "Simplified Chinese", on: true });
     await last.op("projectSetting", { id: "D9", locale: "zh", value: "Simplified Chinese", on: false });
     assert.equal(last.runs.length, 1);
@@ -340,11 +342,37 @@ describe("project choices (screens)", () => {
   const ops = (posted: Any[]) => posted.filter((m) => m.type === "op");
   const row = (root: FakeElement, id: string) => root.findAll((e) => e.getAttribute("data-row") === id)[0];
 
+  it("Overview draws the regional row (WS27): base radios, written-in fix, lists and files; clicks send their ops", () => {
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")), projconf: regionalSettings() } });
+    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const d9 = row(l.root, "D9");
+    assert.ok(d9);
+    // The default base is labeled; both radios are drawn, the base in force checked.
+    const radios = d9.findAll((e) => e.tagName === "input" && e.getAttribute("type") === "radio");
+    assert.equal(radios.length, 2);
+    assert.ok(d9.textContent.includes("(Default)"));
+    radios[1].checked = true;
+    radios[1].dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", act: "base", locale: "pt", tag: "pt-PT" });
+    // other:pt-PT with nothing chosen: the warning names the evidence and has two Written in buttons.
+    assert.ok(d9.textContent.includes("14"));
+    const written = d9.findAll((e) => e.tagName === "button" && (e.textContent || "").startsWith("Written in "));
+    assert.equal(written.length, 2);
+    written[1].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", act: "writtenIn", locale: "pt", tag: "pt-PT" });
+    // The keep-base list is its own list with its own id; the files choice sends set-variety-fallback's op.
+    assert.ok(row(l.root, "D9:keep:pt"));
+    const files = d9.findAll((e) => e.tagName === "select" && (e.getAttribute("aria-label") || "").startsWith("Regional files of"))[0];
+    files.value = "base";
+    files.dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", act: "fallback", resource: "app", value: "base" });
+  });
+
   it("Overview draws every row with its (i); clicks send their ops", () => {
     // The project check gives the result view the rows are drawn in.
     const r = rig(overview, { checks: {
       project: passed("project", fixture("project-check.ok.json")),
-      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] }, variety_settings: undefined }) } });
     const state = ovState(r);
     assert.ok(state.projectSettings);
     const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
@@ -593,5 +621,97 @@ describe("project choices (screens)", () => {
     assert.ok(row(l.root, "C5").textContent.includes(r.asked[0].text));
     const top = l.root.findAll((e) => e.classList.contains("translate-confirm"))[0];
     assert.equal(top.textContent, "");
+  });
+});
+
+/**
+ * WS27 Design 9: the regional varieties row (D9) built from `variety_settings`. Portuguese with pt-BR the
+ * default base, pt-PT shipped, texts detected as European (other:pt-PT) and nothing chosen yet.
+ */
+function regionalSettings(over: Record<string, unknown> = {}) {
+  return projconf({ locales: ["de", "pt", "pt-PT"], variety_settings: { pt: {
+    base: "pt-BR", explicit: true, default: "pt-BR", choices: ["pt-BR", "pt-PT"], varieties: ["pt-BR", "pt-PT"], listed: ["pt", "pt-PT"],
+    bare_listed: true, active: true, adapt: false, enabled: true, keep_base_keys: ["legal_*"], protected_phrases: [],
+    written_in: { configured: null, value: null, result: "other:pt-PT", source: "markers", name: null, evidence: { "pt-PT": 14, "pt-BR": 0 } },
+    name: null, ...over } }, variety_fallback: [{ resource: "app", value: null, default: "full" }] });
+}
+
+/** A Review check result saying whether changes are allowed (the approval the regional row reads). */
+const reviewCheck = (approved: boolean) => passed("review", { approval: { approved, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
+
+describe("Audit > Overview regional varieties (WS27 controller)", () => {
+  it("replaces the old name ticks; base, regions, written-in, lists and files come from the tool", () => {
+    const ps = ovState(rig(overview, { checks: { projconf: regionalSettings() } })).projectSettings!;
+    assert.equal(ps.varieties, null);
+    const pt = ps.regional!.languages[0];
+    assert.equal(pt.locale, "pt");
+    assert.deepEqual(pt.bases.map((b) => [b.tag, b.isDefault]), [["pt-BR", true], ["pt-PT", false]]);
+    assert.deepEqual(pt.regions.map((r) => [r.tag, r.on]), [["pt-BR", false], ["pt-PT", true]]);
+    // other:pt-PT with nothing chosen: a warning whose two buttons name the base and European Portuguese.
+    assert.equal(pt.writtenIn!.warn, true);
+    assert.deepEqual(pt.writtenIn!.buttons.map((b) => b.tag), ["pt-BR", "pt-PT"]);
+    assert.deepEqual(pt.keepBase.items, ["legal_*"]);
+    assert.deepEqual(ps.regional!.files, [{ resource: "app", value: "full", isDefault: true, defaultValue: "full" }]);
+    assert.equal(ps.regional!.allow, null);
+  });
+
+  it("each control runs its projconf op; a base switch that outdates texts asks in the row first", async () => {
+    const r = rig(overview, { checks: { projconf: regionalSettings({ written_in: { configured: "pt-BR", value: "pt-BR", result: "match", source: "config",
+      name: null, evidence: {} } }) } });
+    const args = () => r.runs.at(-1)!.args.slice(4, 7);
+    await r.op("projectSetting", { id: "D9", act: "region", locale: "pt", tag: "pt-PT", on: false });
+    assert.deepEqual(args(), ["remove-locale", "--value", "pt-PT"]);
+    await r.op("projectSetting", { id: "D9", act: "adapt", locale: "pt", on: true });
+    assert.deepEqual(args(), ["set-variety-adapt", "--value", "pt=on"]);
+    await r.op("projectSetting", { id: "D9", act: "enabled", locale: "pt", on: false });
+    assert.deepEqual(args(), ["set-variety-enabled", "--value", "pt=off"]);
+    await r.op("projectSetting", { id: "D9", act: "writtenIn", locale: "pt", tag: "pt-PT" });
+    assert.deepEqual(args(), ["set-variety-written-in", "--value", "pt=pt-PT"]);
+    await r.op("projectSetting", { id: "D9", act: "fallback", resource: "app", value: "base" });
+    assert.deepEqual(args(), ["set-variety-fallback", "--value", "app=base"]);
+    await r.op("projectSetting", { id: "D9:keep:pt", add: "terms_*" });
+    assert.deepEqual(args(), ["add-keep-base", "--value", "pt=terms_*"]);
+    await r.op("projectSetting", { id: "D9:phrase:pt", addMany: "Lisboa\nPorto" });
+    assert.deepEqual(args(), ["add-variety-phrase-many", "--value", "pt=-"]);
+    assert.equal(r.runs.at(-1)!.stdin, "Lisboa\nPorto");
+    // Switching the base from pt-BR (the texts' variety) asks first: nothing runs until Switch Base.
+    const before = r.runs.length;
+    await r.op("projectSetting", { id: "D9", act: "base", locale: "pt", tag: "pt-PT" });
+    assert.equal(r.runs.length, before);
+    assert.deepEqual(ovState(r).projectSettings!.regional!.confirm, { locale: "pt", language: "Portuguese", tag: "pt-PT", from: "Portuguese (Brazil)" });
+    await r.op("projectSetting", { id: "D9", act: "keepBase", locale: "pt" });
+    assert.equal(ovState(r).projectSettings!.regional!.confirm, null);
+    await r.op("projectSetting", { id: "D9", act: "base", locale: "pt", tag: "pt-PT" });
+    await r.op("projectSetting", { id: "D9", act: "switchBase", locale: "pt" });
+    assert.deepEqual(args(), ["set-variety-base", "--value", "pt=pt-PT"]);
+    // A tag the row did not offer changes nothing.
+    const n = r.runs.length;
+    await r.op("projectSetting", { id: "D9", act: "base", locale: "pt", tag: "pt-XX" });
+    await r.op("projectSetting", { id: "D9", act: "region", locale: "pt", tag: "fr-CA", on: true });
+    assert.equal(r.runs.length, n);
+  });
+
+  it("Convert and Remove Name fix an old name; Convert needs Allow Changes and says so in the row", async () => {
+    const joined = { tag: "pt", text: "European Portuguese and Brazilian Portuguese", kind: "joined",
+      convert: { base: "pt-PT", written_in: null, add_locales: ["pt-BR"] } };
+    const r = rig(overview, { checks: { projconf: regionalSettings({ name: joined }) } });
+    const pt = ovState(r).projectSettings!.regional!.languages[0];
+    assert.deepEqual([pt.oldName!.kind, pt.oldName!.base!.tag, pt.oldName!.adds.map((a) => a.tag)], ["joined", "pt-PT", ["pt-BR"]]);
+    await r.op("projectSetting", { id: "D9", act: "convert", locale: "pt" });
+    assert.deepEqual(r.runs.at(-1)!.args.slice(4, 7), ["convert-language-name", "--value", "pt"]);
+    const custom = rig(overview, { checks: { projconf: regionalSettings({ name: { tag: "pt", text: "Portuguese (Angola)", kind: "custom", convert: null } }) } });
+    await custom.op("projectSetting", { id: "D9", act: "convert", locale: "pt" });
+    assert.equal(custom.runs.length, 0);
+    await custom.op("projectSetting", { id: "D9", act: "removeName", locale: "pt" });
+    assert.deepEqual(custom.runs.at(-1)!.args.slice(4, 7), ["set-language-name", "--value", "pt="]);
+    // Not allowed: Convert runs nothing and the row says where Allow Changes is; region ticks still save.
+    const held = rig(overview, { checks: { projconf: regionalSettings({ name: joined }), review: reviewCheck(false) } });
+    const view = ovState(held).projectSettings!.regional!;
+    assert.equal(view.allow, "needed");
+    await held.op("projectSetting", { id: "D9", act: "convert", locale: "pt" });
+    assert.equal(held.runs.length, 0);
+    assert.match(ovState(held).projectSettings!.regional!.outcome!.line!, /Allow Changes/);
+    await held.op("projectSetting", { id: "D9", act: "region", locale: "pt", tag: "pt-BR", on: true });
+    assert.deepEqual(held.runs.at(-1)!.args.slice(4, 7), ["add-locale", "--value", "pt-BR"]);
   });
 });

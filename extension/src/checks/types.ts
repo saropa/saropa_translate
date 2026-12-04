@@ -307,6 +307,38 @@ export interface ProjectConfigFields {
   glossary?: { term: string; translations: Record<string, string>; note: string | null }[];
   /** D9: the names offered for each listed language whose bare tag does not say which variety (pt, zh, es, fr). */
   varieties?: Record<string, string[]>;
+  /** WS27: per language with regional varieties the project lists (never English). */
+  variety_settings?: Record<string, VarietySettings>;
+  /** WS27: per translation file, its "Regional files" choice (null when unset) and the format's default. */
+  variety_fallback?: { resource: string; value: "full" | "base" | null; default: "full" | "base" | null }[];
+}
+
+/**
+ * One language of project-config.v1 `config.variety_settings` (WS27 task 11, `name` task 12). `base` is the
+ * base in force (the default until `explicit`); `active` is true only with an explicit base and `enabled`.
+ */
+export interface VarietySettings {
+  base: string;
+  explicit: boolean;
+  default: string;
+  /** Allowed bases (same script as the bare tag). */
+  choices: string[];
+  /** Every variety of the language. */
+  varieties: string[];
+  /** The language's tags the project lists, the bare tag included. */
+  listed: string[];
+  bare_listed: boolean;
+  active: boolean;
+  adapt: boolean;
+  enabled: boolean;
+  keep_base_keys: string[];
+  protected_phrases: string[];
+  /** What the existing bare texts are written in: `value` null means the person must say (Design 6b). */
+  written_in: { configured: string | null; value: string | null; result: string | null; source: string | null;
+    name: string | null; evidence: Record<string, number> };
+  /** An old variety name on the bare tag, and what Convert would write (Design 10); null without a name. */
+  name?: { tag: string; text: string; kind: "single" | "joined" | "custom";
+    convert: { base: string; written_in: string | null; add_locales: string[] } | null } | null;
 }
 
 /**
