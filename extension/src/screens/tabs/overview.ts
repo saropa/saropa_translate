@@ -961,7 +961,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         ctx.t("Retranslate {count} Texts", { count: row.broken }));
         return;
       case "cleanup_bad":
-        askCleanup(ctx, target);
+        await askCleanup(ctx, target);
         return;
       case "review_waiting":
         ctx.open?.("review", { locale: row.locale });
@@ -983,8 +983,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     }
   }
 
-  /** Ask to remove the bad saved translations (the whole project: the command has no language choice). */
-  function askCleanup(ctx: TabContext, target: string): void {
+  /**
+   * Remove the bad saved translations (the whole project: the command has no language choice), on this click.
+   *
+   * Fix (plan 6b and 9.8): it asked first, although only the tool's saved copy changes and the purge now journals
+   * every value it removes (bad-translations.v1 `undo_id`). The result line offers Undo, which puts the values
+   * back and leaves any saved translation that holds a newer value alone.
+   */
+  async function askCleanup(ctx: TabContext, target: string): Promise<void> {
     const bad = dataOf(ctx.check<OverviewHistory>("history"))?.bad || null;
     const count = bad?.found || 0;
     if (!count) {
@@ -992,13 +998,22 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const folder = checkOf(ctx)?.project.folder || ctx.project?.folder || "";
-    ask(ctx, { kind: "run", target, label: ctx.t("Removing bad saved translations"),
-      args: ["bad_translations", "--purge", "--project", folder, "--json"], model: false, writes: false,
-      done: plural(ctx, count, "{count} bad saved translation was removed in every language.",
-        "{count} bad saved translations were removed in every language."), after: "history" },
-    plural(ctx, count, "Remove {count} bad saved translation, in every language? Only the tool's saved copy changes; a backup is kept.",
-      "Remove {count} bad saved translations, in every language? Only the tool's saved copy changes; a backup is kept."),
-    ctx.t("Remove {count} Bad Translations", { count }));
+    const outcome = await runFor(ctx, target, { label: ctx.t("Removing bad saved translations"), script: "translate",
+      args: ["bad_translations", "--purge", "--project", folder, "--json"], log: "always", resultInTab: true });
+    modelResult(ctx, target, outcome, plural(ctx, count, "{count} bad saved translation was removed in every language.",
+      "{count} bad saved translations were removed in every language."));
+    const undoId = (outcome.json as { undo_id?: unknown } | null)?.undo_id;
+    // Offered after the line is set, since setting a line clears the target's older Undo.
+    if (outcome.ok && typeof undoId === "string" && undoId) {
+      offerUndo(ctx, target, { run: `bad-${undoId}`, project: folder, recheck: ["history"],
+        command: ["bad_translations", "--undo", undoId, "--project", folder, "--json"],
+        refusals: { already: ctx.t("These saved translations were already put back."),
+          unknown: ctx.t("The record of this removal is gone, so Undo cannot put the translations back.") },
+        text: ctx.t("The removed translations are kept, so they can be put back."),
+        done: ctx.t("Undone: the removed saved translations are back, except any saved again since.") });
+      ctx.refresh();
+    }
+    ctx.requestCheck("history", "action finished");
   }
 
   /** Export one language's report into the project's reports folder (choice C7). */
@@ -1084,7 +1099,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     } else if (shown.id === "repairs") {
       await previewRepairs(ctx, target, locales, true);
     } else {
-      askCleanup(ctx, target);
+      await askCleanup(ctx, target);
     }
   }
 

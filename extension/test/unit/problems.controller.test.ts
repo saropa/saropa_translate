@@ -678,7 +678,7 @@ describe("Problems actions", () => {
     assert.deepEqual(r.state().busy, []);
   });
 
-  it("Hide Known Problems, Forget Bad Saved Translations: confirm first, then one run each", async () => {
+  it("Hide Known Problems: confirm first, then one run", async () => {
     const r = rig({ checks: { project: passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"),
       problems: fixture<ProjectCheck>("project-check.ok.json").problems.map((p) => ({ ...p, known: false })) }) } });
     assert.equal(r.state().canHideKnown, true);
@@ -686,10 +686,31 @@ describe("Problems actions", () => {
     assert.equal(r.confirms[0].action, "Hide 9 Known Problems");
     await r.click();
     assert.deepEqual(r.runs[0].args, ["catalog_check", "--init-baseline", "--format", "json", "--", "my_app"]);
+  });
+
+  // Plan 9.8 (undo, not confirm): the purge journals what it removes, so it runs on its click and offers Undo.
+  it("Remove Bad Translations runs on its click and offers Undo, which keeps keys saved again since", async () => {
+    const r = rig({ outcome: (req) => (req.args.includes("--purge") ? { json: { undo_id: "abc123def456" } }
+      : req.args.includes("--undo") ? { json: { ok: true, restored: 1, kept: 1, refused_reason: null } } : {}) });
     await controller.handle("forgetBad", null, r.ctx);
-    await r.click();
-    assert.deepEqual(r.runs[1].args, ["bad_translations", "--purge", "--project", "my_app", "--json"]);
+    assert.equal(r.confirms.length, 0, "no question first");
+    assert.deepEqual(r.runs[0].args, ["bad_translations", "--purge", "--project", "my_app", "--json"]);
     assert.ok(r.requested.includes("repairs"));
+    assert.equal(r.state().undos[0].text, "Bad saved translations removed.");
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[1].args, ["bad_translations", "--undo", "abc123def456", "--project", "my_app", "--json"]);
+    assert.ok(!r.runs[1].writesProject, "only the tool's saved copy changes");
+    assert.equal(r.state().undos.length, 0);
+    assert.equal(r.state().notice!.text, "Undone. 1 saved again since were left as they are.");
+  });
+
+  it("a second Undo of Remove Bad Translations is neutral information, not a warning", async () => {
+    const r = rig({ outcome: (req) => (req.args.includes("--purge") ? { json: { undo_id: "abc123def456" } }
+      : req.args.includes("--undo") ? { ok: false, code: 1, json: { ok: false, restored: 0, kept: 0, refused_reason: "already" } } : {}) });
+    await controller.handle("forgetBad", null, r.ctx);
+    await controller.handle("undo", null, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral");
+    assert.equal(r.state().undos.length, 0);
   });
 
   it("Check Meaning is developer only, and the owner go-ahead goes only with its confirm click", async () => {

@@ -49,6 +49,11 @@ export interface UndoOffer {
    * (an `ok: false` document with its `reason`) when the record changed after the write, as restore does.
    */
   command?: string[];
+  /**
+   * The sentence for each refusal code a command answers in `refused_reason` without words of its own (the saved
+   * translations' Undo), so the card says it in the screen's language. Absent: the tool's own sentence.
+   */
+  refusals?: Record<string, string>;
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -181,13 +186,14 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     held(ctx)[data.card] = { offer: null, result: { tone: "ok", text: offer.done } };
   } else {
     // The tool's sentence says why and what to do; a run without one (a refused start) has its summary.
-    const text = commandRefusal || (typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary);
+    const text = commandRefusal || (reason && offer.refusals?.[reason])
+      || (typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary);
     const logRef = outcome.log ? ctx.ref(outcome.log) : undefined;
     // A refusal the tool names can never succeed for this run: the button would only refuse again. Only
     // "changed" is a warning, and its sentence names the fix (run the action again or edit the file); an Undo
-    // already done or a backup that cannot be read leaves the project as it is and nothing can clear it, so
-    // those lines are plain information (UI style guide 7.11: no warning without its fix).
-    const tone = reason === "already" || reason === "bad_backup" ? "neutral" : "bad";
+    // already done, a backup that cannot be read or a record that is gone (unknown) leaves the project as it is
+    // and nothing can clear it, so those lines are plain information (UI style guide 7.11: no warning without its fix).
+    const tone = reason === "already" || reason === "bad_backup" || reason === "unknown" ? "neutral" : "bad";
     held(ctx)[data.card] = { offer: reason ? null : offer, result: { tone, text, ...(logRef ? { logRef } : {}) } };
   }
   for (const kind of offer.recheck) {

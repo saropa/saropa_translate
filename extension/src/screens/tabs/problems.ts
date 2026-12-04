@@ -76,7 +76,7 @@ import { fileItems, nextStep, plan, stepped, stoppedIn } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
-  buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
+  buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
@@ -230,7 +230,12 @@ type Undo =
    */
   | { kind: "fix"; run: string; ids: string[]; locales: string[];
     /** Set when the run wrote a person's own texts (Write Text, a person's import): Undo includes protected texts. */
-    includeProtected?: true };
+    includeProtected?: true }
+  /**
+   * Remove Bad Translations: the purge's journal id (bad-translations.v1 `undo_id`). Undo puts the removed saved
+   * translations back, except any saved again since.
+   */
+  | { kind: "bad"; id: string };
 
 /** One standing Undo and the line it is offered on. */
 interface UndoEntry {
@@ -257,7 +262,6 @@ type Pending =
   | { kind: "remove"; rows: RowView[] }
   | { kind: "removeUnused"; rows: RowView[] }
   | { kind: "hideKnown"; count: number }
-  | { kind: "forgetBad"; count: number }
   | { kind: "meaning"; locales: string[] }
   | { kind: "dismissLabels" }
   | { kind: "plurals" }
@@ -1290,6 +1294,34 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
 }
 
 /**
+ * Undo Remove Bad Translations: the tool's saved copy gets back the values that purge removed; a key saved again
+ * since keeps its newer value. Only the tool's cache changes, so no project file is declared.
+ */
+async function undoBad(ctx: TabContext, entry: UndoEntry, id: string): Promise<void> {
+  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: forgetBadUndoArgs(projectArg(ctx), id),
+    log: "onFailure" });
+  const doc = record(outcome.json);
+  ctx.requestCheck("repairs", "undo");
+  // A refusal is final (already undone, or the record is gone): nothing can clear it, so the line is neutral
+  // information and the button goes (UI style guide 7.11).
+  if (doc.refused_reason === "already" || doc.refused_reason === "unknown") {
+    endUndo(ctx, entry, "neutral", doc.refused_reason === "already"
+      ? ctx.t("These saved translations were already put back.")
+      : ctx.t("The record of this removal is gone, so Undo cannot put the translations back."));
+    return;
+  }
+  // No answer from the tool: its own line says why, and the Undo stays offered for another try.
+  if (!outcome.ok) {
+    keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
+    return;
+  }
+  const kept = typeof doc.kept === "number" ? doc.kept : 0;
+  endUndo(ctx, entry, "ok", kept
+    ? ctx.t("Undone. {kept} saved again since were left as they are.", { kept })
+    : ctx.t("Undone: the removed saved translations are back."));
+}
+
+/**
  * One `set`-style write per row, in turn; each row leaves or turns red on its own. `seen` gets each row's run
  * outcome (Write Text reads the backup run its Undo restores).
  */
@@ -1639,6 +1671,10 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
     await undoFix(ctx, entry, undo);
     return;
   }
+  if (undo.kind === "bad") {
+    await undoBad(ctx, entry, undo.id);
+    return;
+  }
   if (undo.kind === "keep") {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
       args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
@@ -1809,13 +1845,6 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "retry":
       await doRetry(ctx, data.row);
       return;
-    case "forgetBad": {
-      const outcome = await ctx.run({ label: ctx.t("Removing bad saved translations"), script: "translate",
-        args: forgetBadArgs(projectArg(ctx)), log: "always" });
-      ctx.requestCheck("repairs", "remove bad translations");
-      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Bad saved translations removed.") : outcome.summary);
-      return;
-    }
     case "meaning": {
       // The model run: the owner go-ahead reaches this one child because this call is the confirm click.
       const outcome = await ctx.run({ label: ctx.t("Checking meaning"), script: "translate", args: meaningArgs(projectArg(ctx), data.locales),
@@ -2042,9 +2071,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "ok", t("No bad saved translations to remove."));
         return;
       }
-      // The same words as Overview's cleanup card, so one action has one name.
-      ask(ctx, t("Remove bad saved translations ({count})? Your translation files do not change. A backup is kept.", { count }),
-        count === 1 ? t("Remove 1 Bad Translation") : t("Remove {count} Bad Translations", { count }), { kind: "forgetBad", count });
+      // Fix (plan 9.8, undo-not-confirm): it asked first, although only the tool's saved copy changes and the
+      // purge journals every value it removes. It runs on this click; the result line offers Undo.
+      const outcome = await ctx.run({ label: t("Removing bad saved translations"), script: "translate",
+        args: forgetBadArgs(projectArg(ctx)), log: "always" });
+      ctx.requestCheck("repairs", "remove bad translations");
+      const undoId = record(outcome.json).undo_id;
+      // Without a journal id (an older tool, or nothing removed) there is nothing to undo: a plain line.
+      setResult(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? t("Bad saved translations removed.") : outcome.summary,
+        outcome.ok && typeof undoId === "string" && undoId ? { kind: "bad", id: undoId } : null);
       return;
     }
     case "meaning": {
