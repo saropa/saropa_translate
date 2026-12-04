@@ -13,10 +13,17 @@
  * The automatic run itself is started by services/afterRunAuto.ts when a translation run ends; this section shows
  * whether it waits for the Git step and how the last one went. Nothing here ever runs a step without a click.
  *
+ * Project scripts (work item 18b, UI plan 9.6b): a step may be a Python file in the project with arguments, a working
+ * folder, the Python version it needs and when it runs (after, before, as a check, only when clicked). Each script card
+ * has a Python list (the installs found with their versions, the default, Browse…); a path asks first in the card,
+ * since the Python is the program that runs. Edit fills the form with a step; saving replaces it in place. The steps
+ * set to run before a translation run are run by runBeforeSteps(), which the Translate tab calls before it translates.
+ *
  * No vscode import.
  */
 import { AfterRunData } from "../../checks/kinds/afterRun";
-import { AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, ProjectConfigChange } from "../../checks/types";
+import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, AfterRunWhen,
+  ProjectConfigChange } from "../../checks/types";
 import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 
@@ -46,6 +53,42 @@ export interface StepView {
   result: StepNote | null;
   /** The open inline question belongs to this step. */
   asking: boolean;
+  /** 18b: when it runs by itself (after, before, check, manual); "after" for a hub older than 18b. */
+  when: AfterRunWhen;
+  /** 18b: a Python file in the project ("script") or the project's own command. */
+  kind: "command" | "script";
+  script: string | null;
+  args: string[];
+  /** The working folder inside the project; "" is the project folder. */
+  cwd: string;
+  requiresPython: string;
+  /** The script's Python on this PC, its version and problem; null for a command step. */
+  python: AfterRunPython | null;
+  /** The script's Python list: the installs found (version and path), the default, and Browse. Empty for a command. */
+  pythons: PythonChoice[];
+}
+
+/** One option of a script's Python list. `value` is a path, "default" or "browse". */
+export interface PythonChoice {
+  value: string;
+  label: string;
+  selected: boolean;
+}
+
+/** The Add or Edit Step form's values (kept while a file is picked, and filled from a step by Edit). */
+export interface StepDraft {
+  kind: "command" | "script";
+  name: string;
+  command: string;
+  script: string;
+  /** One argument per line. */
+  args: string;
+  cwd: string;
+  requires: string;
+  when: AfterRunWhen;
+  irreversible: boolean;
+  /** The step being edited (its name when Edit opened the form), so the form says Save Step, not Add Step. */
+  editing: string | null;
 }
 
 /** The section's view model. */
@@ -68,20 +111,30 @@ export interface AfterRunView {
   asking: boolean;
   /** The automatic run: waiting for the Git step, or how the last one went. */
   auto: { waiting: boolean; last: (AfterRunLast & { logRef: string | null }) | null };
+  /** The Add or Edit Step form's kept values (18b), or null for an empty form. */
+  draft: StepDraft | null;
+  /** The host can open VS Code's file picker (Choose File… for a script, Browse… for a Python). */
+  canPick: boolean;
 }
 
 /** Memory keys (prefixed, so they never collide with the Languages page's own keys). */
 const NOTES = "afterRun.notes";
 const ASKING = "afterRun.asking";
+const DRAFT = "afterRun.draft";
 const GENERAL = "";
+
+/** The four moments of a step, in the order the form offers them. */
+const WHENS: readonly AfterRunWhen[] = ["after", "before", "check", "manual"];
 
 /** What a confirm or one-click button of this section carries back. */
 export interface AfterRunConfirm {
   kind: "afterRun";
-  action: "enable" | "auto" | "run" | "remove";
+  action: "enable" | "auto" | "run" | "remove" | "python";
   name: string;
   /** The command shown when asked, so a step changed since then is not acted on. */
   command: string;
+  /** The Python chosen for a script (action "python"). */
+  path?: string;
 }
 
 /** The check's data, or its last good data while a recheck failed. */
@@ -122,7 +175,7 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const auto = { waiting: !!folder && !!readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))),
     last: last ? { ...last, logRef: last.log ? ctx.ref(last.log) : null } : null };
   const base: AfterRunView = { state: "loading", error: null, listError: null, approved: false, logFolder: null, steps: [], presets: [],
-    unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto };
+    unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto, draft: readDraft(ctx.memory[DRAFT]), canPick: !!ctx.pickFile };
   if (!result) {
     return base;
   }
@@ -142,11 +195,135 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
       runToken: s.enabled && !s.irreversible && ctx.oneClick ? ctx.oneClick(`afterRun:run:${s.name}`, clickData(s, "run")) : null,
       autoToken: s.enabled && !s.auto && !s.irreversible && ctx.oneClick ? ctx.oneClick(`afterRun:auto:${s.name}`, clickData(s, "auto")) : null,
       result: own[s.name] ?? null, asking: asking === s.name,
+      // 18b fields; a hub older than 18b sends none, so the step reads as a command run after a translation run.
+      when: s.when ?? "after", kind: s.kind ?? "command", script: s.script ?? null, args: s.args ?? [], cwd: s.cwd ?? "",
+      requiresPython: s.requires_python ?? "", python: s.python ?? null,
+      pythons: s.kind === "script" && s.python ? pythonChoices(ctx, s.python, data.interpreters ?? []) : [],
     })),
     // A preset counts as added when every one of its steps is listed (by name, any case).
     presets: data.presets.map((p) => ({ id: p.id, name: p.name, suggested: p.suggested,
       added: p.steps.length > 0 && p.steps.every((s) => names.has(s.name.toLowerCase())) })),
   };
+}
+
+/** Same file path, whatever the case or slash direction (Windows paths compare that way). */
+function samePath(a: string, b: string): boolean {
+  return a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+}
+
+/** One Python as an option: its version (and build) first, then its path, so two installs read apart. */
+function installLabel(ctx: TabContext, install: { version: string; free_threaded: boolean; path: string }): string {
+  const version = install.free_threaded ? ctx.t("Python {version} free-threaded", { version: install.version })
+    : ctx.t("Python {version}", { version: install.version });
+  return `${version} · ${install.path}`;
+}
+
+/**
+ * A script's Python list: the default (the tool's own Python) first, each install found, the current choice even
+ * when the scan did not find it (a browsed path), then Browse… The current one is selected.
+ */
+export function pythonChoices(ctx: TabContext, current: AfterRunPython, installs: AfterRunInstall[]): PythonChoice[] {
+  const out: PythonChoice[] = [{ value: "default", selected: !current.chosen,
+    label: ctx.t("Default: the tool's Python") + (!current.chosen && current.version ? ` (${installLabel(ctx, current)})` : "") }];
+  for (const install of installs) {
+    out.push({ value: install.path, label: installLabel(ctx, install), selected: current.chosen && samePath(install.path, current.path) });
+  }
+  // A path chosen by Browse is not in the scan: it is still listed, so the list shows what runs.
+  if (current.chosen && !out.some((o) => o.selected)) {
+    out.push({ value: current.path, selected: true,
+      label: current.version ? installLabel(ctx, current) : `${current.path} (${ctx.t("not found")})` });
+  }
+  out.push({ value: "browse", label: ctx.t("Browse…"), selected: false });
+  return out;
+}
+
+/** The kept form values, or null when none or not this shape. */
+function readDraft(value: unknown): StepDraft | null {
+  const d = value as StepDraft | null;
+  return d && typeof d === "object" && (d.kind === "command" || d.kind === "script") && typeof d.name === "string" ? d : null;
+}
+
+/** The form's values as the screen sent them (anything missing is empty), so a pick or an error never loses typing. */
+function draftOf(raw: unknown): StepDraft {
+  const d = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const text = (key: string): string => (typeof d[key] === "string" ? (d[key] as string) : "");
+  const when = WHENS.includes(d.when as AfterRunWhen) ? d.when as AfterRunWhen : "after";
+  return { kind: d.kind === "script" ? "script" : "command", name: text("name"), command: text("command"), script: text("script"),
+    args: text("args"), cwd: text("cwd"), requires: text("requires"), when, irreversible: d.irreversible === true,
+    editing: typeof d.editing === "string" && d.editing ? d.editing : null };
+}
+
+/** A listed step as form values, for Edit. */
+function draftFromStep(step: AfterRunStep): StepDraft {
+  return { kind: step.kind === "script" ? "script" : "command", name: step.name, command: step.kind === "script" ? "" : step.command,
+    script: step.script ?? "", args: (step.args ?? []).join("\n"), cwd: step.cwd ?? "", requires: step.requires_python ?? "",
+    when: step.when ?? "after", irreversible: step.irreversible, editing: step.name };
+}
+
+/** A path inside the project as the settings write it (relative, forward slashes), or null when it is outside. */
+export function insideProject(folder: string, file: string): string | null {
+  const base = folder.replace(/\\/g, "/").replace(/\/+$/, "");
+  const path = file.replace(/\\/g, "/");
+  // Compared without case: Windows paths are, and a project picked on another drive spelling is still outside.
+  if (!path.toLowerCase().startsWith(base.toLowerCase() + "/")) {
+    return null;
+  }
+  return path.slice(base.length + 1);
+}
+
+/**
+ * The settings entry for a form, or the line that says what is missing. A command step keeps its command line as
+ * typed; a script step has its file, one argument per line, a working folder and the Python version it needs.
+ */
+export function stepFromDraft(ctx: TabContext, d: StepDraft): { step: Record<string, unknown> } | { line: string } {
+  const name = d.name.trim();
+  if (!name || name.length > MAX_NAME || /[\r\n]/.test(name)) {
+    // A command step needs both, so its line names both (as before 18b); a script step's file is checked below.
+    return { line: d.kind === "command" ? ctx.t("Type a name and a command (one line each), then click Add Step.")
+      : ctx.t("Type a name on one line, then click Add Step.") };
+  }
+  const step: Record<string, unknown> = { name };
+  if (d.kind === "script") {
+    const script = d.script.trim();
+    if (!script || /[\r\n]/.test(script)) {
+      return { line: ctx.t("Choose the script's file, then click Add Step.") };
+    }
+    step.script = script;
+    // One argument per line, so an argument with a space needs no quoting; blank lines are not arguments.
+    const args = d.args.split(/\r?\n/).map((a) => a.trim()).filter((a) => a.length > 0);
+    if (args.length) {
+      step.args = args;
+    }
+    if (d.requires.trim()) {
+      step.requires_python = d.requires.trim();
+    }
+  } else {
+    const command = d.command.trim();
+    if (!command || command.length > MAX_COMMAND || /[\r\n]/.test(command)) {
+      return { line: ctx.t("Type a name and a command (one line each), then click Add Step.") };
+    }
+    step.command = command;
+  }
+  // Only what differs from the defaults is written, so the settings stay as short as the step needs.
+  if (d.cwd.trim()) {
+    step.cwd = d.cwd.trim();
+  }
+  if (d.when !== "after") {
+    step.when = d.when;
+  }
+  if (d.irreversible) {
+    step.irreversible = true;
+  }
+  return { step };
+}
+
+/**
+ * What a question names as running: the command, or for a script the Python path in place of the word "python",
+ * so the owner consents to the program that really starts (and the folder when it is not the project's).
+ */
+function shownCommand(ctx: TabContext, step: AfterRunStep): string {
+  const command = step.kind === "script" && step.python ? step.python.path + step.command.replace(/^python/, "") : step.command;
+  return step.cwd ? ctx.t("{command} (in {folder})", { command, folder: step.cwd }) : command;
 }
 
 /** The listed step called `name` (any case), or null. */
@@ -274,17 +451,62 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
     return true;
   }
   if (op === "afterAdd") {
-    const name = typeof a.name === "string" ? a.name.trim() : "";
-    const command = typeof a.command === "string" ? a.command.trim() : "";
-    // Both are needed, on one line each and of a sane length; the line says what is missing.
-    if (!name || !command || name.length > MAX_NAME || command.length > MAX_COMMAND || /[\r\n]/.test(name + command)) {
-      setNote(ctx, GENERAL, { level: "attention", line: ctx.t("Type a name and a command (one line each), then click Add Step.") });
+    // The form's values are kept first, so a refusal below leaves what was typed in place.
+    const draft = draftOf(a);
+    ctx.memory[DRAFT] = draft;
+    const built = stepFromDraft(ctx, draft);
+    if ("line" in built) {
+      setNote(ctx, GENERAL, { level: "attention", line: built.line });
       ctx.refresh();
       return true;
     }
-    const step = { name, command, irreversible: a.irreversible === true };
-    await changeSteps(ctx, "add-after-step", [JSON.stringify(step)],
-      ctx.t("{step} was added. Allow it on this PC before it can run.", { step: name }));
+    const old = draft.editing ? stepOf(ctx, draft.editing) : null;
+    // Edit keeps what the form does not show (the note and the exit-code words, as a preset wrote them).
+    if (old?.note) {
+      built.step.note = old.note;
+    }
+    if (old && Object.keys(old.exit_codes || {}).length) {
+      built.step.exit_codes = old.exit_codes;
+    }
+    const name = String(built.step.name);
+    const renamed = !!old && old.name.toLowerCase() !== name.toLowerCase();
+    const ok = await changeSteps(ctx, "add-after-step", [JSON.stringify(built.step)],
+      old ? ctx.t("{step} was saved. Allow it on this PC again before it runs.", { step: name })
+        : ctx.t("{step} was added. Allow it on this PC before it can run.", { step: name }));
+    // A renamed step is added under its new name; the old name goes, so the list does not keep both.
+    if (ok && renamed) {
+      await changeSteps(ctx, "remove-after-step", [old!.name], ctx.t("{step} was saved. Allow it on this PC again before it runs.", { step: name }));
+    }
+    if (ok) {
+      ctx.memory[DRAFT] = undefined;
+      ctx.refresh();
+    }
+    return true;
+  }
+  if (op === "afterEditCancel") {
+    // Clear the form: Cancel on an Edit, or Clear on a half-typed new step.
+    ctx.memory[DRAFT] = undefined;
+    setNote(ctx, GENERAL, null);
+    ctx.refresh();
+    return true;
+  }
+  if (op === "afterPickScript") {
+    const draft = draftOf(a.draft);
+    ctx.memory[DRAFT] = draft;
+    const folder = ctx.project.folder;
+    const picked = ctx.pickFile ? await ctx.pickFile({ title: ctx.t("Choose the Python script to run"), action: ctx.t("Use This Script"),
+      filters: { [ctx.t("Python scripts")]: ["py"] }, folder }) : null;
+    if (picked) {
+      const rel = insideProject(folder, picked);
+      // The settings travel with the project, so a script outside it would point at another folder on another PC.
+      if (rel === null) {
+        setNote(ctx, GENERAL, { level: "attention", line: ctx.t("Choose a script inside this project's folder.") });
+      } else {
+        ctx.memory[DRAFT] = { ...draft, kind: "script", script: rel };
+        setNote(ctx, GENERAL, null);
+      }
+    }
+    ctx.refresh();
     return true;
   }
   const step = stepOf(ctx, a.name);
@@ -297,7 +519,7 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
   }
   switch (op) {
     case "afterAllow":
-      ask(ctx, step.name, { text: ctx.t("Allow {step} to run on this PC? It runs: {command}", { step: step.name, command: step.command }),
+      ask(ctx, step.name, { text: ctx.t("Allow {step} to run on this PC? It runs: {command}", { step: step.name, command: shownCommand(ctx, step) }),
         action: ctx.t("Allow Step"), data: clickData(step, "enable"), anchor: "after:" + step.name });
       return true;
     case "afterDisallow":
@@ -312,19 +534,31 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
         return true;
       }
       // On for an irreversible step: the note first, because the opt-in is then the only consent each run gets.
-      ask(ctx, step.name, { text: ctx.t("{note} Run {step} by itself after every translation run?", { note: step.note || "", step: step.name }).trim(),
+      // A step before a run asks about before; after and check steps both run after a translation run.
+      ask(ctx, step.name, { text: (step.when === "before"
+        ? ctx.t("{note} Run {step} by itself before every translation run? If it fails, the translation does not start.", { note: step.note || "", step: step.name })
+        : ctx.t("{note} Run {step} by itself after every translation run?", { note: step.note || "", step: step.name })).trim(),
         action: ctx.t("Turn On"), data: clickData(step, "auto"), anchor: "after:" + step.name });
       return true;
     case "afterRun":
       // An irreversible step asks with its note; one that can be undone runs from its one-click token (confirm()).
       ask(ctx, step.name, { text: step.irreversible
         ? ctx.t("{note} Run {step} now?", { note: step.note || "", step: step.name }).trim()
-        : ctx.t("Run {step} now? It runs: {command}", { step: step.name, command: step.command }),
+        : ctx.t("Run {step} now? It runs: {command}", { step: step.name, command: shownCommand(ctx, step) }),
       action: ctx.t("Run Now"), data: clickData(step, "run"), anchor: "after:" + step.name });
       return true;
     case "afterRemove":
       ask(ctx, step.name, { text: ctx.t("Remove {step} from this project's steps after translation?", { step: step.name }),
         action: ctx.t("Remove Step"), data: clickData(step, "remove"), anchor: "after:" + step.name });
+      return true;
+    case "afterEdit":
+      // The form below the list opens filled with this step; saving replaces it in place (same name).
+      ctx.memory[DRAFT] = draftFromStep(step);
+      setNote(ctx, GENERAL, null);
+      ctx.refresh();
+      return true;
+    case "afterPython":
+      await choosePython(ctx, step, typeof a.choice === "string" ? a.choice : "");
       return true;
     default:
       ctx.refresh();
@@ -356,7 +590,9 @@ export async function confirmAfterRun(data: unknown, ctx: TabContext): Promise<b
       break;
     case "auto":
       await switchAct(ctx, step, ["auto", step.name, "on", ...(step.irreversible ? ["--confirm-irreversible"] : [])],
-        ctx.t("Turning on the automatic run"), ctx.t("{step} now runs by itself after every translation run.", { step: step.name }));
+        ctx.t("Turning on the automatic run"), step.when === "before"
+          ? ctx.t("{step} now runs by itself before every translation run.", { step: step.name })
+          : ctx.t("{step} now runs by itself after every translation run.", { step: step.name }));
       break;
     case "run":
       await runStep(ctx, step);
@@ -364,8 +600,79 @@ export async function confirmAfterRun(data: unknown, ctx: TabContext): Promise<b
     case "remove":
       await changeSteps(ctx, "remove-after-step", [step.name], ctx.t("{step} was removed.", { step: step.name }));
       break;
+    case "python":
+      // The path asked about is the one kept: the click consented to that Python, not whatever is picked later.
+      if (d.path) {
+        await switchAct(ctx, step, ["python", step.name, d.path], ctx.t("Choosing the Python for {step}", { step: step.name }),
+          ctx.t("{step} now runs with {path}.", { step: step.name, path: d.path }));
+      }
+      break;
   }
   return true;
+}
+
+/**
+ * The script's Python list changed. Default needs no click (the tool's own Python); a path, found or browsed, asks
+ * first in the step's card, because the Python is the program that runs (after-run.v1: `python` needs the click).
+ */
+async function choosePython(ctx: TabContext, step: AfterRunStep, choice: string): Promise<void> {
+  if (choice === "default") {
+    await switchAct(ctx, step, ["python", step.name, "default"], ctx.t("Choosing the Python for {step}", { step: step.name }),
+      ctx.t("{step} now runs with the tool's own Python.", { step: step.name }));
+    return;
+  }
+  let path = choice;
+  if (choice === "browse") {
+    // Windows names a Python by its .exe; elsewhere it has no extension, so no filter is set there.
+    const filters = process.platform === "win32" ? { [ctx.t("Programs")]: ["exe"] } : undefined;
+    const picked = ctx.pickFile ? await ctx.pickFile({ title: ctx.t("Choose the Python for {step}", { step: step.name }),
+      action: ctx.t("Use This Python"), ...(filters ? { filters } : {}) }) : null;
+    // Cancelled: the list goes back to what it was, with nothing changed.
+    if (!picked) {
+      ctx.refresh();
+      return;
+    }
+    path = picked;
+  }
+  if (!path) {
+    ctx.refresh();
+    return;
+  }
+  ask(ctx, step.name, { text: ctx.t("Run {step} with the Python at {path}?", { step: step.name, path }),
+    action: ctx.t("Use This Python"), data: { ...clickData(step, "python"), path }, anchor: "after:" + step.name });
+}
+
+/** What the steps before a translation run left: ok to translate, or the line that says why not, with its log. */
+export type BeforeOutcome = { ok: true } | { ok: false; line: string; log: string | null };
+
+/**
+ * Run the project's steps set to run automatically before a translation run (18b, `run-auto --when before`). Nothing
+ * runs, and no child starts, when no such step is on. A failed or refused one stops the translation run: that is what
+ * a step before a run is for (fetching the newest texts, say), and translating without it would translate old text.
+ */
+export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
+  const data = dataOf(ctx);
+  const folder = ctx.project?.folder;
+  // Only when the newest list (the after_run check, which runs with the project's checks) has a step before a run
+  // turned on: a project without one starts no extra child and shows no extra bar. Same rule as the automatic
+  // run after translation (services/afterRunAuto.ts anyAuto).
+  if (!folder || !data || !data.list.steps.some((s) => s.when === "before" && s.auto)) {
+    return { ok: true };
+  }
+  const out = await ctx.run({ label: ctx.t("Running the steps before translation"), script: "translate",
+    args: ["after_run", folder, "run-auto", "--when", "before", "--json"], log: "always", auto: true,
+    // A step runs the project's own command in its folder, so it may change any file there.
+    writesProject: true, writesLocales: "all" });
+  ctx.requestCheck("after_run", "steps before translation ran");
+  const doc = out.json as AfterRunResult | null;
+  if (out.ok && doc?.schema === "after-run-result.v1" && doc.runs.every((r) => r.status === "done")) {
+    return { ok: true };
+  }
+  // The first reason the tool gave (a refusal, a failed step's result, a skipped step), else the run's own line.
+  const failed = doc?.runs.find((r) => r.status !== "done");
+  const why = doc?.refused[0]?.reason || (failed ? `${failed.name}: ${failed.result}` : "") || doc?.skipped[0]?.reason || out.summary;
+  return { ok: false, log: out.log,
+    line: ctx.t("Not translated: a step before translation did not finish ({why}). Fix it on Setup > Languages, then translate again.", { why }) };
 }
 
 /** Any other answer closes this section's question too, so its bar is not left open in a step's card. */

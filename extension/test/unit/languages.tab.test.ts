@@ -16,6 +16,7 @@ import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, KeptStore, TabContext } from "../../src/screens/tab";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
+import { runBeforeSteps } from "../../src/screens/tabs/afterRunSteps";
 import { keptKey } from "../../src/git/finishModel";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -288,6 +289,120 @@ describe("languages: after translation finishes", () => {
     await controller.handle("afterRun", { name: "rm -rf" }, ctx);
     await controller.handle("afterRemove", { name: "nope" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
+  });
+});
+
+/** The after_run check with one project script (18b): its Python, the installs found and a before step. */
+function withScript(python: Record<string, unknown> = {}, when = "check"): Partial<Record<CheckKind, CheckResult>> {
+  const py = { path: "D:\\Tools\\Python\\Python314\\python.exe", chosen: false, version: "3.14.0", free_threaded: false, ok: true,
+    problem: null, problem_text: null, requires: ">=3.10", ...python };
+  const script = { name: "Check keys", command: "python tools/check.py --strict", irreversible: false, note: null, exit_codes: {},
+    enabled: true, changed: false, auto: true, last: null, when, kind: "script", script: "tools/check.py", args: ["--strict"],
+    cwd: "tools", requires_python: ">=3.10", python: py };
+  return { ...results(), after_run: passed("after_run", { list: { schema: "after-run-steps.v1", project: "my_app", error: null,
+    approved: true, log_folder: "L", steps: [script], applied: false, refused: [] }, presets: [],
+  interpreters: [{ path: "D:\\Tools\\Python\\Python314\\python.exe", version: "3.14.0", free_threaded: false, problem: null },
+    { path: "C:\\Python312\\python.exe", version: "3.12.4", free_threaded: false, problem: null }] }) };
+}
+
+describe("languages: project scripts (18b)", () => {
+  it("lists the default, each install with its version and path, and Browse; shows when and the folder", () => {
+    const s = languagesState(fakeCtx(withScript()).ctx).afterRun.steps[0];
+    assert.equal(s.kind, "script");
+    assert.equal(s.when, "check");
+    assert.equal(s.cwd, "tools");
+    assert.deepEqual(s.pythons.map((o) => [o.value, o.selected]), [["default", true],
+      ["D:\\Tools\\Python\\Python314\\python.exe", false], ["C:\\Python312\\python.exe", false], ["browse", false]]);
+    assert.match(s.pythons[2].label, /^Python 3\.12\.4 · C:\\Python312\\python\.exe$/);
+  });
+
+  it("a browsed Python not in the scan is still listed and selected", () => {
+    const s = languagesState(fakeCtx(withScript({ chosen: true, path: "E:\\py\\python.exe", version: "3.11.2" })).ctx).afterRun.steps[0];
+    assert.deepEqual(s.pythons.filter((o) => o.selected).map((o) => o.value), ["E:\\py\\python.exe"]);
+  });
+
+  it("a path asks in the step's card and is kept only on the confirm click; default needs no question", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(withScript(), { memory });
+    await controller.handle("afterPython", { name: "Check keys", choice: "C:\\Python312\\python.exe" }, ctx);
+    assert.equal(rec.runs.length, 0);
+    assert.equal(rec.confirms[0].action, "Use This Python");
+    assert.equal(rec.confirms[0].anchor, "after:Check keys");
+    const click = fakeCtx(withScript(), { memory, rec, clicked: true, confirmData: rec.confirms[0].data });
+    await controller.confirm!("c1", click.ctx);
+    assert.deepEqual(rec.runs[0].args, ["after_run", FOLDER, "python", "Check keys", "C:\\Python312\\python.exe", "--json"]);
+    await controller.handle("afterPython", { name: "Check keys", choice: "default" }, ctx);
+    assert.deepEqual(rec.runs[1].args, ["after_run", FOLDER, "python", "Check keys", "default", "--json"]);
+  });
+
+  it("Browse opens the file picker; a cancel changes nothing, a pick asks first", async () => {
+    const none = fakeCtx(withScript(), { picked: null });
+    await controller.handle("afterPython", { name: "Check keys", choice: "browse" }, none.ctx);
+    assert.equal(none.rec.runs.length + none.rec.confirms.length, 0);
+    const some = fakeCtx(withScript(), { picked: "E:\\py\\python.exe" });
+    await controller.handle("afterPython", { name: "Check keys", choice: "browse" }, some.ctx);
+    assert.equal(some.rec.runs.length, 0);
+    assert.match(some.rec.confirms[0].text, /E:\\py\\python\.exe/);
+  });
+
+  it("adds a script step with its inputs one per line, version, folder and when", async () => {
+    const { ctx, rec } = fakeCtx(withScript());
+    await controller.handle("afterAdd", { kind: "script", name: "Lint", script: "", args: "", cwd: "", requires: "", when: "after" }, ctx);
+    assert.equal(rec.runs.length, 0);
+    assert.match(languagesState(ctx).afterRun.result?.line || "", /Choose the script's file/);
+    // What was typed is kept for the form.
+    assert.equal(languagesState(ctx).afterRun.draft?.name, "Lint");
+    await controller.handle("afterAdd", { kind: "script", name: "Lint", script: "tools/lint.py", args: "--all\n\nmy file.txt\n",
+      cwd: "tools", requires: ">=3.12", when: "before" }, ctx);
+    assert.deepEqual(JSON.parse(rec.runs[0].args[6]), { name: "Lint", script: "tools/lint.py", args: ["--all", "my file.txt"],
+      requires_python: ">=3.12", cwd: "tools", when: "before" });
+    assert.equal(languagesState(ctx).afterRun.draft, null);
+  });
+
+  it("Choose File keeps a script inside the project, relative, and refuses one outside", async () => {
+    const inside = fakeCtx(withScript(), { picked: FOLDER + "\\tools\\gen.py" });
+    await controller.handle("afterPickScript", { draft: { kind: "script", name: "Gen" } }, inside.ctx);
+    assert.equal(languagesState(inside.ctx).afterRun.draft?.script, "tools/gen.py");
+    assert.equal(languagesState(inside.ctx).afterRun.draft?.name, "Gen");
+    const outside = fakeCtx(withScript(), { picked: "D:\\elsewhere\\gen.py" });
+    await controller.handle("afterPickScript", { draft: { kind: "script", name: "Gen" } }, outside.ctx);
+    assert.equal(languagesState(outside.ctx).afterRun.draft?.script, "");
+    assert.match(languagesState(outside.ctx).afterRun.result?.line || "", /inside this project's folder/);
+  });
+
+  it("Edit fills the form from a step; a renamed step is added and the old name removed", async () => {
+    const { ctx, rec } = fakeCtx(withScript());
+    await controller.handle("afterEdit", { name: "Check keys" }, ctx);
+    const draft = languagesState(ctx).afterRun.draft!;
+    assert.deepEqual([draft.kind, draft.script, draft.args, draft.cwd, draft.requires, draft.when, draft.editing],
+      ["script", "tools/check.py", "--strict", "tools", ">=3.10", "check", "Check keys"]);
+    await controller.handle("afterAdd", { ...draft, name: "Check all keys" }, ctx);
+    assert.deepEqual(rec.runs.map((r) => r.args[4]), ["add-after-step", "remove-after-step"]);
+    assert.equal(rec.runs[1].args[6], "Check keys");
+  });
+
+  it("the steps before a translation run run only when one is on, and a failure says why", async () => {
+    const off = fakeCtx(withScript({}, "after"));
+    assert.deepEqual(await runBeforeSteps(off.ctx), { ok: true });
+    assert.equal(off.rec.runs.length, 0);
+    const on = fakeCtx(withScript({}, "before"));
+    assert.deepEqual(await runBeforeSteps(on.ctx), { ok: false, log: "L.log",
+      line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > Languages, then translate again." });
+    assert.deepEqual(on.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+    assert.ok(!on.rec.runs[0].ownerGo);
+  });
+
+  it("the screen draws the Python list, the version need and the when line; a pick sends afterPython", () => {
+    const s = screen({ ...languagesState(fakeCtx(withScript({ ok: false, problem: "wrong_version",
+      problem_text: "This script needs Python >=3.10; X is 3.9.0. Choose another Python in the script's Python list." })).ctx), confirm: null });
+    assert.deepEqual(s.errors, []);
+    const text = s.root.textContent;
+    assert.ok(text.includes("Needs Python >=3.10."));
+    assert.ok(text.includes("A check: runs after the other steps"));
+    assert.ok(text.includes("Working folder: tools."));
+    assert.ok(text.includes("Choose another Python in the script's Python list."));
+    const picks = s.root.findAll((e) => e.tagName === "select" && (e.getAttribute("aria-label") || "").startsWith("The Python that runs"));
+    assert.equal(picks.length, 1);
   });
 });
 

@@ -5,17 +5,25 @@
  *   - `translate.py after_run <folder> list --json` (after-run-steps.v1): each step, whether it is allowed and set
  *     to run automatically on this PC, and its last result;
  *   - `translate.py after_run <folder> presets --json` (after-run-presets.v1): the ready-made steps the screen
- *     offers to add (Saropa Contacts' upload), with `suggested` when the folder looks like their project.
+ *     offers to add (Saropa Contacts' upload), with `suggested` when the folder looks like their project;
+ *   - `translate.py after_run <folder> interpreters --json` (after-run-interpreters.v1, work item 18b): the Pythons on
+ *     this PC with their versions, only when a step is a project script (each install is asked its version).
  *
  * Both only read: neither runs a step, writes the project or loads a model (docs/contracts/after-run.v1.md).
  * A failed presets read leaves `presets` empty rather than failing the list, so one part never hides the other.
  */
-import { AfterRunPresets, AfterRunSteps, CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { AfterRunInstall, AfterRunInterpreters, AfterRunPresets, AfterRunSteps, CheckContext, CheckDefinition, CheckFailed } from "../types";
 
 /** What the Languages page reads. */
 export interface AfterRunData {
   list: AfterRunSteps;
   presets: AfterRunPresets["presets"];
+  /**
+   * The Pythons on this PC with their versions (18b), for a project script's Python list. Read only when the list
+   * has a script step (asking every install takes a moment); empty otherwise or when the read failed, and the
+   * list then still offers the default and Browse.
+   */
+  interpreters?: AfterRunInstall[];
 }
 
 /** Read the list answer; anything not after-run-steps.v1 is a failure with one plain line. */
@@ -44,7 +52,19 @@ export async function runAfterRun(ctx: CheckContext): Promise<AfterRunData> {
   } catch {
     presets = [];
   }
-  return { list, presets };
+  let interpreters: AfterRunInstall[] = [];
+  // Only a project with a Python script needs the installs; a command-only project never asks them.
+  if (list.steps.some((s) => s.kind === "script")) {
+    try {
+      const found = await ctx.cli(["after_run", ctx.project.folder, "interpreters", "--json"]);
+      const doc = found.json as AfterRunInterpreters | null;
+      interpreters = found.code === 0 && doc?.schema === "after-run-interpreters.v1" && Array.isArray(doc.interpreters) ? doc.interpreters : [];
+    } catch {
+      // The list still offers the default Python and Browse, so a failed read hides nothing that cannot be reached.
+      interpreters = [];
+    }
+  }
+  return { list, presets, interpreters };
 }
 
 // The steps live in the project's settings, so they follow the settings check and a change of the settings file.

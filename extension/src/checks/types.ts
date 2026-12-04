@@ -510,6 +510,53 @@ export interface AfterRunStep {
   /** Runs by itself after a translation run. */
   auto: boolean;
   last: AfterRunRun | null;
+  /**
+   * Work item 18b (project scripts). Optional: a hub older than 18b sends none, and the card then draws the step
+   * as a command that runs after a translation run, as before.
+   *   when: after (default), before a translation run, check (reads as Passed / Found problems), manual (Run Now only);
+   *   kind: "script" for a Python file in the project, run by the Python chosen on this PC;
+   *   python: that Python, its version and whether it meets requires_python (null for a command step).
+   */
+  when?: AfterRunWhen;
+  kind?: "command" | "script";
+  script?: string | null;
+  args?: string[];
+  cwd?: string;
+  requires_python?: string;
+  python?: AfterRunPython | null;
+}
+
+/** When a project step runs by itself (18b); every step can also run on demand. */
+export type AfterRunWhen = "after" | "before" | "check" | "manual";
+
+/** The Python a project script runs with on this PC (after-run-steps.v1 `python`, 18b). */
+export interface AfterRunPython {
+  path: string;
+  /** False: the default (the Python running the tool). */
+  chosen: boolean;
+  version: string;
+  free_threaded: boolean;
+  /** It exists, answers and meets the script's requirement. */
+  ok: boolean;
+  problem: "not_found" | "not_python" | "wrong_version" | null;
+  /** The problem said with its fix (choose another Python in the script's Python list). */
+  problem_text: string | null;
+  requires: string;
+}
+
+/** One Python on this PC (after-run-interpreters.v1, 18b). */
+export interface AfterRunInstall {
+  path: string;
+  version: string;
+  free_threaded: boolean;
+  problem: string | null;
+}
+
+/** after-run-interpreters.v1 (`translate.py after_run <folder> interpreters --json`). */
+export interface AfterRunInterpreters {
+  schema: "after-run-interpreters.v1";
+  default: AfterRunInstall;
+  interpreters: AfterRunInstall[];
 }
 
 /** after-run-steps.v1 (`translate.py after_run <folder> list|enable|disable|auto --json`). */
@@ -537,7 +584,8 @@ export interface AfterRunResult {
 export interface AfterRunPresets {
   schema: "after-run-presets.v1";
   presets: { id: string; name: string; suggested: boolean;
-    steps: { name: string; command: string | string[]; irreversible?: boolean; note?: string; exit_codes?: Record<string, string> }[] }[];
+    steps: { name: string; command?: string | string[]; irreversible?: boolean; note?: string; exit_codes?: Record<string, string>;
+      script?: string; args?: string[]; cwd?: string; requires_python?: string; when?: AfterRunWhen }[] }[];
 }
 
 /** guard.v1 (`translate.py guard <folder> status|install|remove [--preview] --json`). */

@@ -30,6 +30,25 @@
 .lang-step { display: flex; flex-direction: column; gap: 4px; }
 .lang-command { overflow-wrap: anywhere; }
 .lang-input { width: 100%; box-sizing: border-box; }
+/* Project scripts (18b): the step form's labelled fields, and the Python and kind lists in VS Code's dropdown look
+   through the input tokens (as the Overview and Review pickers). */
+.lang-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lang-field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.lang-field-row .lang-field { flex: 1 1 240px; }
+.lang-form-part { display: grid; gap: 8px; }
+.lang-form-part[hidden] { display: none; }
+.lang-area { resize: vertical; font-family: var(--vscode-editor-font-family, monospace); }
+.lang-select {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font: inherit;
+}
+.lang-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 .lang-tick { display: inline-flex; align-items: center; gap: 6px; }
 .lang-pre {
   max-width: 100%;
