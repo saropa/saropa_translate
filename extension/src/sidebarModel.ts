@@ -47,6 +47,8 @@ export function sections(t: Translate): Section[] {
       { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
         hint: t("Optional: compare models on this PC before the first translation.") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
+      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
+      { tab: "projects", icon: "list-ordered", label: t("Projects") },
     ] },
     { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
@@ -96,6 +98,8 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
   languages: "projconf",
   // pc, not settings: the Settings count and its "Checked" time come from the PC check.
   settings: "pc",
+  // The project list comes from the settings check (`projects list --json`).
+  projects: "settings",
   overview: "project",
   problems: "repairs",
   issues: "issues",
@@ -491,8 +495,7 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
 
 /** Ids of the removed form pages that are not tab ids, and the tab that took over what each did. */
 const OLD_PAGE_TABS: Readonly<Record<string, TabId>> = {
-  // The project list and the tool's own build are developer sections of Settings.
-  projects: "settings",
+  // The tool's own build is a developer section of Settings. ("projects" is a real tab again: Setup > Projects.)
   tool: "settings",
   // The project's languages and file setup are on Overview (there is no Project tab).
   project: "overview",

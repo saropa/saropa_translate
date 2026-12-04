@@ -89,8 +89,9 @@ describe("sections (R36)", () => {
   it("Setup, Translate and Check in job order; Languages then Compare Models sit between Engine and Settings", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
-    // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Languages", "Compare Models", "Settings"],
+    // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third; Projects
+    // (the tool-wide list, UI plan 4.3b) is last.
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Languages", "Compare Models", "Settings", "Projects"],
       ["Translate", "Review", "Finish"], ["Overview", "Problems", "Issues", "Reports"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
@@ -277,7 +278,8 @@ describe("older command ids open the screens", () => {
     for (const tab of TAB_IDS) {
       assert.equal(tabOfPage(tab), tab);
     }
-    assert.deepEqual(["projects", "tool", "project"].map(tabOfPage), ["settings", "settings", "overview"]);
+    // "projects" is a tab again (Setup > Projects, UI plan 4.3b), so it opens itself.
+    assert.deepEqual(["projects", "tool", "project"].map(tabOfPage), ["projects", "settings", "overview"]);
     assert.deepEqual(["", "constructor", "nope", undefined, 3].map(tabOfPage), [null, null, null, null, null]);
   });
 

@@ -707,6 +707,26 @@
       }
     },
     {
+      "name": "dashboard_projects",
+      "adapter": "web_json",
+      "source": "dashboard/strings/projects.en.json",
+      "pattern": "dashboard/strings/projects.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
       "name": "dashboard_kit",
       "adapter": "web_json",
       "source": "dashboard/strings/kit.en.json",

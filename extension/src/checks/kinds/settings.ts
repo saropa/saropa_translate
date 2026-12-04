@@ -113,6 +113,11 @@ export interface ListedProject {
    * work. Absent from an older tool: treated as not protected, and the tool's own refusal still says so.
    */
   protected?: boolean;
+  /**
+   * The owner's priority: 1 runs first (Setup > Projects; the list comes in this order). Absent from an older
+   * tool: the list's own position stands in.
+   */
+  rank?: number;
 }
 
 /** What the check gives. */

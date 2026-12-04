@@ -335,6 +335,17 @@ class Extension {
           return false;
         }
       },
+      // Setup > Projects' Open (UI plan 4.3b): the project's folder in a NEW window, so this window keeps its own
+      // project (style guide 2.3) and the person sets that project up inside it. Only a folder the tool listed
+      // reaches here (projects.ts looks it up by name). A refusal resolves false and the row says so.
+      openProject: async (folder) => {
+        try {
+          await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(folder), { forceNewWindow: true });
+          return true;
+        } catch {
+          return false;
+        }
+      },
       // Setup > Settings shows this extension's VS Code settings with real controls (settings UI plan
       // step 6, owner ruling O-S1). Reading gives the value in use, the package.json default included.
       // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets
