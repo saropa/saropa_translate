@@ -7,11 +7,16 @@
  *   2. asks the running helper to queue one idle job per opted-in project (`jobs.queue_idle`,
  *      daemon/idle_jobs.py). The helper decides the projects and locales and keeps each job waiting
  *      until the PC has been idle long enough (daemon/admission.py);
- *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs and its fix;
+ *   3. says, as codes the Settings screen turns into plain lines, what stops idle runs and its fix,
+ *      including a helper that gives no answer within ANSWER_LIMIT_MS;
  *   4. while the switch is off, cancels the idle jobs still open in the helper's queue (waiting, paused or
  *      running), so turning it off leaves no job it queued. Only this switch queues jobs with the idle
  *      window, so an open idle job while it is off is a leftover: one queued just before the switch went
  *      off, or one kept in the helper's queue file while no helper ran. Finished texts stay finished.
+ *
+ * The switch is a user setting only (package.json scope "application"). The helper and its queue are one per
+ * PC user, so a workspace value would make one window queue the jobs that another window, reading the switch
+ * as off, cancels.
  *
  * The switch is the owner's go-ahead for those scheduled jobs (project CLAUDE.md: a job the owner
  * schedules). This service never sets the run go-ahead variable: the helper starter removes it, and
@@ -25,6 +30,13 @@ import { Action, HubError, JobRow, StatusDoc } from "../types";
 
 /** How often a running helper is asked again for new idle jobs (new missing texts after edits). */
 export const REQUEUE_MS = 30 * 60 * 1000;
+
+/**
+ * How long the helper may take to give its first answer (its status, then the queue request) before idle runs
+ * read failed. Long enough for a cold Python start on a busy PC; without a limit a helper that is alive but
+ * never answers read "starting" forever, with nothing to click.
+ */
+export const ANSWER_LIMIT_MS = 60 * 1000;
 
 /** The action that asks the helper for idle jobs (daemon/api.py ACTIONS). */
 export const QUEUE_IDLE: Action = { kind: "jobs.queue_idle" };
@@ -50,7 +62,7 @@ export interface IdleSkip {
  * What stops idle runs, as a code; "" when nothing does. The screen turns each into a plain line with
  * its fix (UI style guide 7.11): a button where one can clear it, else a sentence saying where.
  */
-export type IdleBlock = "" | "no_tool" | "not_started" | "helper_down" | "old_helper" | "refused" | "no_projects";
+export type IdleBlock = "" | "no_tool" | "not_started" | "no_answer" | "helper_down" | "old_helper" | "refused" | "no_projects";
 
 /** The state the Settings screen draws. */
 export interface IdleRunsView {
@@ -158,7 +170,12 @@ export class IdleRuns implements IdleRunsControl {
   private startedHere = false;
   /** When the helper was last asked for jobs (ms), or null to ask at the next answer from it. */
   private askedAt: number | null = null;
-  private asking = false;
+  /** The generation of the ask under way, or null. An ask left hanging from before a reset blocks no new one. */
+  private asking: number | null = null;
+  /** Since when (ms) idle runs have waited for the helper to answer; null while it has answered. */
+  private waitingSince: number | null = null;
+  /** The state last seen by a tick (phase and reason), so a change that only time or a poll made is redrawn. */
+  private shown = "";
   private answer: QueueAnswer | null = null;
   /** A refusal of the last ask, kept until the next ask works. */
   private failure: { why: "old_helper" | "refused"; problems: string[] } | null = null;
@@ -216,14 +233,38 @@ export class IdleRuns implements IdleRunsControl {
       this.cancelRefused.clear();
       this.wasOn = true;
     }
+    // The wait for an answer starts when none is in hand and ends when the helper gives one.
+    if (doc && (this.answer || this.failure)) {
+      this.waitingSince = null;
+    } else {
+      this.waitingSince ??= this.deps.now();
+    }
+    // Time alone turns "starting" into failed, and a poll alone can clear it: neither has an event of its own.
+    this.redrawIfChanged();
     if (!doc) {
       await this.startOnce();
       return;
     }
     const due = this.askedAt === null || this.deps.now() - this.askedAt >= REQUEUE_MS;
-    if (due && !this.asking) {
+    if (due && this.asking !== this.generation) {
       await this.ask();
     }
+  }
+
+  /** Redraw when the state differs from the one the last tick saw. */
+  private redrawIfChanged(): void {
+    const view = this.view();
+    const now = `${view.phase}/${view.why}`;
+    if (now !== this.shown) {
+      this.shown = now;
+      this.deps.changed?.();
+    }
+  }
+
+  /** Still waiting for the first answer: "starting", or failed once the wait passed its limit. */
+  private waitingPhase(): { phase: "starting" | "blocked"; why: IdleBlock } {
+    const late = this.waitingSince !== null && this.deps.now() - this.waitingSince >= ANSWER_LIMIT_MS;
+    return late ? { phase: "blocked", why: "no_answer" } : { phase: "starting", why: "" };
   }
 
   view(): IdleRunsView {
@@ -239,7 +280,7 @@ export class IdleRuns implements IdleRunsControl {
         return { ...base, phase: "blocked", why: this.startWhy };
       }
       if (this.deps.helper.owned() || !this.startTried) {
-        return { ...base, phase: "starting", why: "" };
+        return { ...base, ...this.waitingPhase() };
       }
       return { ...base, phase: "blocked", why: "helper_down" };
     }
@@ -247,7 +288,7 @@ export class IdleRuns implements IdleRunsControl {
       return { ...base, phase: "blocked", why: this.failure.why };
     }
     if (!this.answer) {
-      return { ...base, phase: "starting", why: "" };
+      return { ...base, ...this.waitingPhase() };
     }
     if (nothingCanRun(this.answer, base.waiting)) {
       return { ...base, phase: "blocked", why: "no_projects" };
@@ -265,9 +306,10 @@ export class IdleRuns implements IdleRunsControl {
     // The fix button of every blocked state: a fresh start try and a fresh ask at the next answer.
     this.busy = true;
     this.deps.changed?.();
-    // An older helper this window started is stopped first, so the new start runs the current code.
-    // One started elsewhere cannot be stopped from here; the screen's sentence says so.
-    const restart = this.failure?.why === "old_helper" && this.deps.helper.owned();
+    // An older helper, or one that never answered, that this window started is stopped first, so the new
+    // start runs a fresh one. One started elsewhere cannot be stopped from here; the screen's sentence says so.
+    const why = this.view().why;
+    const restart = (why === "old_helper" || why === "no_answer") && this.deps.helper.owned();
     this.reset();
     try {
       if (restart) {
@@ -293,6 +335,8 @@ export class IdleRuns implements IdleRunsControl {
     this.askedAt = null;
     this.answer = null;
     this.failure = null;
+    // A fresh try gets the full wait again.
+    this.waitingSince = null;
   }
 
   /** Start the helper once per switch-on; a failure stays as the reason until Check Again. */
@@ -366,8 +410,8 @@ export class IdleRuns implements IdleRunsControl {
 
   /** Ask the running helper for idle jobs. */
   private async ask(): Promise<void> {
-    this.asking = true;
     const generation = this.generation;
+    this.asking = generation;
     try {
       const answer = parseAnswer(await this.deps.act(QUEUE_IDLE));
       // Fix (review): an answer that lands after the switch went off (or after Check Again) belongs to
@@ -379,6 +423,7 @@ export class IdleRuns implements IdleRunsControl {
       }
       this.answer = answer;
       this.failure = null;
+      this.waitingSince = null;
       this.askedAt = this.deps.now();
       this.deps.log?.(`idle runs: ${this.answer.queued} job(s) queued, ${this.answer.skipped.length} project(s) skipped`);
     } catch (err) {
@@ -400,7 +445,10 @@ export class IdleRuns implements IdleRunsControl {
       }
       this.deps.log?.(`idle runs: ask failed: ${hub ? hub.code : String(err)}`);
     } finally {
-      this.asking = false;
+      // A newer ask (after a reset) owns the flag now; this one must not clear it.
+      if (this.asking === generation) {
+        this.asking = null;
+      }
       this.deps.changed?.();
     }
   }

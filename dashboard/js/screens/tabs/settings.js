@@ -619,13 +619,16 @@
       }
       // The helper's own refusal words are untrusted text, shown as text only.
       (idle.problems || []).forEach(function (p) { lines.push(el("p", { class: "kit-muted", text: p })); });
-      // A helper that is down or did not start: the button starts it. Every other reason is cleared elsewhere
-      // (the sentence above names where), and Check Again asks the helper again afterwards.
-      const starts = idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
+      // A helper that is down or did not start: the button starts it. One that never answered: the button
+      // restarts it. Every other reason is cleared elsewhere (the sentence above names where), and Check Again
+      // asks the helper again afterwards.
+      const restarts = idle.why === "no_answer";
+      const starts = restarts || idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
       if (idle.why !== "no_tool") {
         // Starting the helper clears the warning and runs no model by itself, so it is the blue fix (UI guide 5.2).
-        lines.push(el("div", { class: "set-row" }, kit.button({ label: t(starts ? "settings.idle.start" : "settings.idle.retry"),
-          kind: starts ? "action" : "secondary", icon: starts ? "debug-start" : "refresh", disabled: idle.busy,
+        const label = restarts ? "settings.idle.restart" : starts ? "settings.idle.start" : "settings.idle.retry";
+        lines.push(el("div", { class: "set-row" }, kit.button({ label: t(label),
+          kind: starts ? "action" : "secondary", icon: restarts ? "debug-restart" : starts ? "debug-start" : "refresh", disabled: idle.busy,
           onClick: function () { context.op("idleRetry"); } })));
       }
       return lines;
@@ -972,8 +975,9 @@
     const blocked = Boolean(idle && idle.on && idle.phase === "blocked");
     const status = part(draw.idle(idle), blocked);
     // When the idle fix above is itself "start the helper", the helper part must not offer a second Start.
-    const startsAbove = blocked && ["helper_down", "not_started", "old_helper"].indexOf(idle.why) >= 0;
-    const helper = h ? part(drawHelper(h, startsAbove), false) : null;
+    const startsAbove = blocked && ["helper_down", "not_started", "no_answer", "old_helper"].indexOf(idle.why) >= 0;
+    // A helper that never answers is not called "running" under the line that says it does not answer.
+    const helper = h ? part(drawHelper(h, startsAbove, blocked && idle.why === "no_answer"), false) : null;
     section.rows = found;
     section.text = section.title.toLowerCase();
     return [rows.length ? el("ul", { class: "set-settings" }, rows) : null, night ? draw.schedule()[0] : null, status, helper];
@@ -983,10 +987,11 @@
    * The background helper's part: its state in words, what it is for, and Start or Stop. Moved from the
    * Translate tab's helper card (item 6b). Stopped is not a warning: the helper only serves background jobs,
    * so Start is a gray choice; a click that did not work says why under the buttons. `startsAbove` leaves out
-   * the stopped sentence and Start, which the blocked idle status has just said and offered.
+   * the stopped sentence and Start, which the blocked idle status has just said and offered. `silent` leaves
+   * out the state words whatever they are: the helper does not answer, and the line above has said so.
    */
-  function drawHelper(h, startsAbove) {
-    const said = startsAbove && h.running === false;
+  function drawHelper(h, startsAbove, silent) {
+    const said = silent || (startsAbove && h.running === false);
     const words = h.running === null ? t("settings.background.checking") : h.running ? t("settings.background.running")
       : t("settings.background.stopped");
     const start = h.canStart && h.running === false && !said

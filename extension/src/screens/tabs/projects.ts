@@ -95,8 +95,8 @@ function listOf(ctx: TabContext): { at: string | null; ok: boolean; projects: Li
 /** The idle state of one project from the helper's last answer (services/idleRuns.ts), while idle runs are on. */
 function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] {
   const view = ctx.idleRuns?.view();
-  // Off, or the helper has not answered: the row says nothing about idle runs.
-  if (!view || !view.on || view.phase === "off" || view.phase === "starting" || !on) {
+  // Off, or the helper has not answered (still starting, or past its limit): the row says nothing about idle runs.
+  if (!view || !view.on || view.phase === "off" || view.phase === "starting" || view.why === "no_answer" || !on) {
     return null;
   }
   const skip = view.skipped.find((s) => s.project === name);

@@ -451,6 +451,7 @@
         "saropaTranslate.run.backgroundWhenIdle": {
           "type": "boolean",
           "default": false,
+          "scope": "application",
           "markdownDescription": "%config.run.backgroundWhenIdle%"
         },
         "saropaTranslate.notifyNewProblems": {

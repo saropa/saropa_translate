@@ -9,11 +9,14 @@
  * is not asked again; a start or an answer that lands after the switch went off is undone or dropped.
  */
 import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
 import { describe, it } from "node:test";
 
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
-import { IdleRuns, QUEUE_IDLE, REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
+import { ANSWER_LIMIT_MS, IdleRuns, QUEUE_IDLE, REQUEUE_MS, cancelJob, openIdleJobIds, parseAnswer, waitingIdleJobs } from "../../src/services/idleRuns";
 import { Action, HubError, JobRow, StatusDoc } from "../../src/types";
+import { FIXTURES } from "./helpers";
 
 /** A fake helper starter that records its calls. */
 class FakeHelper implements HelperControl {
@@ -101,6 +104,40 @@ describe("IdleRuns", () => {
     r.helper.running = false;
     await r.service.tick(null);
     assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "helper_down"]);
+  });
+
+  it("a helper that never answers reads failed after the limit, and the fix restarts it", async () => {
+    const r = rig();
+    await r.service.tick(null);
+    r.state.now = ANSWER_LIMIT_MS - 1;
+    await r.service.tick(null);
+    assert.equal(r.service.view().phase, "starting");
+    r.state.now = ANSWER_LIMIT_MS;
+    await r.service.tick(null);
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+    await r.service.retry();
+    assert.deepEqual([r.helper.stops, r.helper.starts], [1, 2], "the silent helper is stopped and a fresh one started");
+    assert.equal(r.service.view().phase, "starting", "the fresh try gets the full wait");
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("a request that is never answered reads failed too, and Check Again asks anew", async () => {
+    let calls = 0;
+    // The first ask hangs for good; later ones answer.
+    const r = rig({ answer: () => (calls++ === 0 ? new Promise(() => undefined) : { queued: [{ project: "p" }], skipped: [] }) });
+    void r.service.tick(doc());
+    r.state.now = ANSWER_LIMIT_MS;
+    await r.service.tick(doc());
+    assert.deepEqual([r.service.view().phase, r.service.view().why], ["blocked", "no_answer"]);
+    await r.service.retry();
+    await r.service.tick(doc());
+    assert.equal(r.service.view().phase, "ready");
+  });
+
+  it("the idle switch is a user setting, so no workspace can make windows disagree", () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(FIXTURES, "..", "..", "package.json"), "utf8"));
+    assert.equal(manifest.contributes.configuration.properties["saropaTranslate.run.backgroundWhenIdle"].scope, "application");
   });
 
   it("a running helper is asked once, then again only after REQUEUE_MS", async () => {
