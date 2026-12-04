@@ -8,7 +8,8 @@
  *   Restore From Backup below the list (the preview loads when it is opened); for developers, a
  *   warning when the project's old generator would undo texts;
  *   the headline (what waits, when it was checked, and the tab's one primary button beside it: Redo
- *   {n} Texts for a group that waits, plan 4.5 and 5.7) or the first-check skeleton, the failure card or
+ *   {n} Texts for a group that waits, plan 4.5 and 5.7; when two or more groups wait, a numbered list of
+ *   steps, one per group with its fix and Show) or the first-check skeleton, the failure card or
  *   the not-available card; the approval line when writes to the project are not approved; a notice
  *   line; the inline confirmation bar; "Narrow the list" (its filters plus the redo's model, made-by and
  *   found-in pickers, plan 4.5); the chips that hold texts, with counts and no color (empty ones behind
@@ -254,6 +255,10 @@
       // so a redo asked from the headline answers in the headline (anchor "head", review.ts).
       p.headActions = el("div", { class: "kit-actions review-head-actions", hidden: true });
       p.headSlot = kit.runSlot("head");
+      // UI plan 4.6 table ("steps by group when groups differ in their fix"): an ordered list in the headline,
+      // one step per waiting group, shown only when two or more groups wait. Made once and kept, like the
+      // primary, so a redraw does not move it and drop the keyboard focus of a step's Show link.
+      p.steps = el("ol", { class: "review-steps", hidden: true, "aria-label": t("review.steps.label") });
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
       // The primary sits here only for Approved and Locked, which are not a to-do (drawActions).
       p.actions = el("div", { class: "kit-actions review-actions" }, [p.primary, p.bulk]);
@@ -939,6 +944,53 @@
       const offered = [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn].filter(function (b) { return !b.hidden; }).length;
       p.moreFold.update({ count: offered });
       p.moreFold.node.hidden = !offered;
+      // Every change of the group on screen comes through here (chip click, Show link, new state), so the
+      // headline's steps follow it from one place.
+      drawSteps();
+    }
+
+    /** The fix of a whole waiting group, in the primary button's own words ("Redo 54 Texts", "Keep 3 New Texts"). */
+    function groupAction(id, n) {
+      if (id === "redone") { return tp("review.primary.keep_new", n); }
+      return state.translation && !every() ? tp("review.primary.redo", n) : tp("review.primary.queue", n);
+    }
+
+    /**
+     * Steps by group (UI plan, critical-state table, Review row): when two or more groups wait, the headline
+     * lists them in order, each with its fix, the group on screen marked, the others with Show. Before, the
+     * headline named one total and one button, so a user who redid the held-back texts did not learn that
+     * "Redone, not accepted" was the next step. One group alone needs no list: the headline button says it all.
+     */
+    function drawSteps() {
+      const waiting = ACTION_CHIPS.map(function (id) {
+        return (state.chips.find(function (c) { return c.id === id; }) || null);
+      }).filter(function (c) { return c && c.count > 0; });
+      const show = Boolean(p.headline) && waiting.length > 1;
+      p.steps.hidden = !show;
+      if (!show) { return; }
+      // In the headline, above its button row, so the list reads before the button that does its current step.
+      if (p.steps.parentNode !== p.headline) { p.headline.insertBefore(p.steps, p.headActions); }
+      // Rebuilt only when what it says changes, so a focused Show link keeps its focus across redraws.
+      const key = JSON.stringify([waiting, chip, state.translation, every()]);
+      if (p.stepsKey === key) { return; }
+      p.stepsKey = key;
+      p.steps.replaceChildren.apply(p.steps, waiting.map(function (c) {
+        const current = c.id === chip;
+        const words = t("review.steps.item", { group: t("review.chip." + c.id), action: groupAction(c.id, c.count) });
+        // The group on screen needs no link: its fix is the headline button below. The others switch the list.
+        const go = current ? el("span", { class: "kit-muted", text: t("review.steps.current") })
+          : kit.button({ label: t("review.steps.show"), kind: "link", busyOnClick: false,
+            ariaLabel: t("review.steps.show_name", { group: t("review.chip." + c.id) }), onClick: function () {
+              chip = c.id;
+              remember();
+              editing = null;
+              drawList(true);
+              // drawActions redraws this list too, with the new group marked.
+              drawActions();
+            } });
+        return el("li", { class: "review-step" + (current ? " is-current" : ""), "aria-current": current ? "step" : null },
+          [el("span", { text: words }), go]);
+      }));
     }
 
     /** One row's buttons: the common ones inline, every one in its menu. */
@@ -1302,6 +1354,10 @@
         ctx = context;
         state = next || {};
         state.chips = state.chips || [];
+        // Fix (item 9 open point, headline button focus): when the counts change the headline is made anew and
+        // the kept primary is moved into it; moving a focused node drops its focus, so a keyboard user who
+        // pressed Redo landed on the page body. Remember whether it had the focus and give it back below.
+        const primaryFocused = Boolean(p.primary) && root.document.activeElement === p.primary;
         drawTop();
         const ready = state.status === "ready";
         // While every project is still being read there is no list to show, only the spinner.
@@ -1325,6 +1381,11 @@
         placeNotice();
         placeUndo();
         drawConfirm();
+        // Only while the button is still shown and nothing else took the focus (an opened question focuses its
+        // own action, which must win): the focus never jumps to the button from somewhere the user moved it.
+        // primaryFocused already says the user was on the button when this state came in, so any other focus now
+        // was caused by the move above, not by the user.
+        if (primaryFocused && root.document.activeElement !== p.primary && !p.primary.hidden && !state.confirm) { p.primary.focus(); }
       },
       /** The frame changed: only the first-check words follow it. */
       frame: function (frameState) {

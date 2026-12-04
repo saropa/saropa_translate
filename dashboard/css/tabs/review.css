@@ -300,3 +300,11 @@
 .review-narrow-tick { display: inline-flex; align-items: center; gap: 6px; }
 .review-narrow-since { width: 7ch; }
 .review-narrow-select { min-height: 26px; }
+
+/*
+ * Steps by group in the headline: a plain numbered list, one line per waiting group with its fix. The
+ * group on screen is semibold (its fix is the headline button); no color, edge or pill (style guide 5.4).
+ */
+.review-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+.review-step > span:first-child { margin-right: var(--space-2); }
+.review-step.is-current > span:first-child { font-weight: 600; }
