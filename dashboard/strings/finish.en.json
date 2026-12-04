@@ -26,6 +26,7 @@
   "finish.scm": "Open Source Control",
   "finish.auto.waiting.one": "The automatic commit waits for review: 1 text in {languages}.",
   "finish.auto.waiting.other": "The automatic commit waits for review: {count} texts in {languages}.",
+  "finish.auto.narrowed": "The automatic commit waits: the Review list is narrowed, so it cannot tell whether texts still wait. Use Show Everything in Review's Narrow the list.",
   "finish.auto.open_review": "Open Review",
   "finish.auto.failed": "The automatic commit was refused: {message}",
   "finish.auto.failed_fix": "Fix what Git says, then commit the files above.",

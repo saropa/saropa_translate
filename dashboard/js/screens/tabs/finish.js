@@ -112,7 +112,11 @@
     }
     if (a.waiting) {
       // Not a warning: the commit is waiting for the person's review, and Open Review is the way there.
-      return noteLine(null, tp("finish.auto.waiting", a.waiting.count, { languages: a.waiting.languages.join(", ") }),
+      // Narrowed: Review's newer-check list shows only some texts, so the line names the fix there (Show
+      // Everything) instead of a count that may be short.
+      const text = a.waiting.narrowed ? t("finish.auto.narrowed")
+        : tp("finish.auto.waiting", a.waiting.count, { languages: a.waiting.languages.join(", ") });
+      return noteLine(null, text,
         kit.button({ label: t("finish.auto.open_review"), kind: "action", busyOnClick: false,
           onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } }));
     }

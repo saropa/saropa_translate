@@ -29,8 +29,12 @@ import { GitRun } from "./gitCli";
 export interface Pending {
   /** ISO time the run ended: only a Review check started after it counts. */
   endedAt: string;
-  /** Texts Review still has waiting in the changed files' languages, at the last look. */
-  waiting?: { count: number; tags: string[] };
+  /**
+   * Texts Review still has waiting in the changed files' languages, at the last look. A tag "" stands for texts
+   * Review lists with no language (they hold every commit). `narrowed`: Review's newer-check list is narrowed
+   * (Narrow the List), so it cannot speak for every text and the commit waits until the list is whole again.
+   */
+  waiting?: { count: number; tags: string[]; narrowed?: boolean };
   /** The automatic commit was refused (git's message); not retried until the next run or a click. */
   failed?: { message: string; at: string };
 }
@@ -90,6 +94,16 @@ export interface AutoCommitDeps {
   check<T>(kind: CheckKind): CheckResult<T> | null;
   /** Ask for a check (the git state after a commit). */
   requestCheck(kind: CheckKind, reason: string): void;
+  /**
+   * True while a run that writes translation files is under way in this window. The commit then waits: it would
+   * otherwise take files the run is still writing. Absent: nothing is known to run (tests).
+   */
+  writing?(): boolean;
+  /**
+   * True when Review's newer-check list of this folder is narrowed (reviewFilters: --since or --check), so held
+   * texts outside the narrowed list are missing from it. Absent: never narrowed.
+   */
+  narrowed?(folder: string): boolean;
   now(): Date;
   log(line: string): void;
   /** The kept values changed: redraw Finish. */
@@ -114,7 +128,9 @@ export class AutoCommit {
   runChanged(run: RunState): void {
     const folder = this.deps.folder();
     // Only an ended, successful run of a tab that writes translations; anything else leaves nothing new to commit.
-    if (!folder || run.phase !== "done" || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
+    // Fix (finish review): a read-only run there (an approval, reading a backup) also marked the project pending;
+    // the Git step then settled "nothing" and released the steps after translation. Only a write counts now.
+    if (!folder || run.phase !== "done" || !run.writesTranslations || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
       return;
     }
     this.seen.add(run.id);
@@ -164,6 +180,12 @@ export class AutoCommit {
     if (!config) {
       return;
     }
+    // Fix (finish review): a new translation run may be writing the same files now; committing them half-written
+    // would put a partial language into history. That run's end marks the project pending again, and the Review
+    // check after it tries again.
+    if (this.deps.writing?.()) {
+      return;
+    }
     this.busy = true;
     // How this try settled, reported once in finally; null while the commit still waits for Review.
     let settled: { outcome: "ok" | "nothing" | "failed"; why?: string } | null = null;
@@ -182,23 +204,37 @@ export class AutoCommit {
         settled = { outcome: "nothing" };
         return;
       }
+      // Fix (finish review): without a branch (a rebase or a checked-out commit) the commit would land on no
+      // branch and be lost from view; the person decides there, so the automatic commit stops with the reason.
+      if (!state.branch) {
+        throw new GitFailed(this.deps.t("No branch is checked out (a rebase or an old commit is open), so nothing was committed."));
+      }
       const byTag = waitingByTag(review.data);
       const tags = [...new Set(files.map((f) => sameTag(f.tag || "")))].filter((tag) => (byTag.get(tag) ?? 0) > 0);
-      if (tags.length) {
-        // Review still has texts waiting in these languages: wait for the next Review check.
+      // Fix (finish review): a text Review lists with no language cannot be tied to a file, so it holds every
+      // file; before, it never matched a file's tag and the commit went through past it.
+      if ((byTag.get("") ?? 0) > 0) {
+        tags.push("");
+      }
+      const narrowed = !!this.deps.narrowed?.(folder);
+      if (tags.length || narrowed) {
+        // Review still has texts waiting in these languages, or cannot say (narrowed): wait for the next Review check.
         const count = tags.reduce((n, tag) => n + (byTag.get(tag) ?? 0), 0);
-        this.deps.kept.set(pendingKey, { ...pending, waiting: { count, tags } } satisfies Pending);
+        this.deps.kept.set(pendingKey, { ...pending, waiting: { count, tags, ...(narrowed ? { narrowed: true } : {}) } } satisfies Pending);
         return;
       }
       const message = defaultMessage(this.deps.t, files, config.names);
       const done = await commitFiles(run, folder, files, message);
       const last: LastCommit = { sha: done.sha, files: done.files, message, at: this.deps.now().toISOString(), auto: true };
       this.deps.kept.set(keptKey("last", folder), last);
-      this.deps.kept.set(pendingKey, undefined);
       this.deps.log(`finish: committed ${done.files.length} translation files after review (${done.sha.slice(0, 7)})`);
       if (readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
+        // The pending record stays (without its waiting line) until the push settles: a missing record tells the
+        // steps after translation that the Git step is over (afterRunAuto.checkDone), and a push may still fail.
+        this.deps.kept.set(pendingKey, { endedAt: pending.endedAt } satisfies Pending);
         await this.push(run, folder, last);
       }
+      this.deps.kept.set(pendingKey, undefined);
       // A failed push is a failed Git step: the steps after it do not run (UI plan 9.6).
       settled = last.push?.state === "failed" ? { outcome: "failed", why: last.push.message } : { outcome: "ok" };
     } catch (err) {

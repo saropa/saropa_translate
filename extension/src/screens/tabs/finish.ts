@@ -81,7 +81,7 @@ export interface FinishView {
   push: null | { target: string | null; ahead: number | null };
   settings: FinishSettings & { canSave: boolean };
   /** The automatic commit's state: waiting for review, or refused (with git's words). */
-  auto: null | { waiting: { count: number; languages: string[] } | null; failed: string | null };
+  auto: null | { waiting: { count: number; languages: string[]; narrowed: boolean } | null; failed: string | null };
   /** Check Before Every Commit (moved from Reports). Drawn in every state but no_folder: it needs no Git read. */
   guard: CommitCheckView;
 }
@@ -192,17 +192,19 @@ function state(ctx: TabContext): FinishView {
     last: last ? { sha: last.sha.slice(0, 7), message: last.message, files: last.files.length, at: last.at, auto: last.auto, pushed,
       pushError: last.push?.state === "failed" ? last.push.message || "" : null, canUndo: !pushed } : null,
     push: waitsPush && data.branch ? { target: target ? `${target.remote}/${target.branch}` : null, ahead: data.ahead } : null,
-    auto: autoOf(pending, settings, names),
+    auto: autoOf(ctx, pending, settings, names),
   };
 }
 
 /** The automatic commit's line: shown only while the project has it on and a run's files wait or were refused. */
-function autoOf(pending: Pending | null, settings: FinishSettings, names: Record<string, string>): FinishView["auto"] {
+function autoOf(ctx: TabContext, pending: Pending | null, settings: FinishSettings, names: Record<string, string>): FinishView["auto"] {
   if (!settings.commitAfterReview || !pending || (!pending.waiting && !pending.failed)) {
     return null;
   }
+  // The tag "" stands for texts Review lists with no language (autoCommit.ts): named in words, never left blank.
+  const nameOf = (tag: string) => (tag ? languageName(tag, names) || tag : ctx.t("no language named"));
   return { waiting: pending.waiting && !pending.failed
-    ? { count: pending.waiting.count, languages: pending.waiting.tags.map((t) => languageName(t, names) || t) } : null,
+    ? { count: pending.waiting.count, languages: pending.waiting.tags.map(nameOf), narrowed: !!pending.waiting.narrowed } : null,
   failed: pending.failed?.message ?? null };
 }
 
@@ -403,6 +405,9 @@ export function saveGitSetting(ctx: TabContext, key: unknown, on: unknown): bool
   ctx.kept.set(keptKey("settings", folder), { ...settingsOf(ctx), [known]: on });
   if (known === "commitAfterReview" && !on) {
     ctx.kept.set(keptKey("pending", folder), undefined);
+    // Steps after translation that waited for this Git step are released when a check ends
+    // (afterRunAuto.checkDone); a fresh git read makes that happen now rather than at some later check.
+    ctx.requestCheck("git", "automatic commit turned off");
   }
   return true;
 }

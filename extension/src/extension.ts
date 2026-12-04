@@ -76,6 +76,7 @@ import { buildScreenHtml, makeNonce } from "./webviewHtml";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
+import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
 import { AfterRunAuto } from "./services/afterRunAuto";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
@@ -283,6 +284,10 @@ class Extension {
       t, kept: screenKept, git: () => gitRunner(), folder: () => this.projectFolder(),
       check: (kind) => this.scheduler.get(kind) as never, requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       now: () => new Date(), log: (line) => this.log.appendLine(line),
+      // A translation write under way in any section holds the commit, so no half-written file is committed.
+      writing: () => SECTION_IDS.some((s) => { const r = this.runs.state(s); return r?.phase === "running" && !!r.writesTranslations; }),
+      // Review's newer-check list narrowed by version or check cannot speak for every held text.
+      narrowed: (folder) => previewFilterArgs(filtersOf(folder)).length > 0,
       // Finish redraws with the new commit or refusal, whichever screen is open.
       changed: () => this.screens.sendTab("finish"),
       // The Git step settled: the project's automatic steps after translation may run now (or are stopped).
@@ -1520,6 +1525,8 @@ class Extension {
       this.noticeNewBroken(result);
       // Review's newest list may be the go-ahead for the automatic commit after review.
       this.autoCommit.checkDone(result);
+      // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
+      this.afterRun.checkDone(result);
       this.queueView();
     });
     // The git program VS Code's own Git uses, found once its extension is up; until then "git" on the PATH.

@@ -185,13 +185,14 @@ describe("finish tab", () => {
 
 describe("automatic commit after review", () => {
   /** The automatic commit over a repository, with a Review answer the test sets. */
-  async function auto(dir: string, settings: { commitAfterReview: boolean; pushAfterCommit?: boolean }) {
+  async function auto(dir: string, settings: { commitAfterReview: boolean; pushAfterCommit?: boolean },
+                      extra: { writing?: () => boolean; narrowed?: (folder: string) => boolean } = {}) {
     const kept = store();
     kept.set(keptKey("settings", dir), settings);
     let reviewResult: CheckResult<ReviewCheck> | null = null;
     const requested: string[] = [];
     const a = new AutoCommit({ t, kept, git: () => run, folder: () => dir, now: () => new Date(), log: () => undefined, changed: () => undefined,
-      requestCheck: (kind) => { requested.push(kind); },
+      requestCheck: (kind) => { requested.push(kind); }, ...extra,
       check: <T>(kind: CheckKind) => (kind === "review" ? reviewResult as CheckResult<T> | null
         : kind === "projconf" ? { kind, at: "x", ok: true, data: CONFIG as T, lastGood: null } : null) });
     const setReview = (data: ReviewCheck, startedAt: string) => {
@@ -199,7 +200,8 @@ describe("automatic commit after review", () => {
     };
     return { a, kept, setReview, requested };
   }
-  const ended = (id: string, endedAt: string): RunState => ({ id, tab: "translate", label: "Translate", phase: "done", startedAt: endedAt, endedAt });
+  const ended = (id: string, endedAt: string): RunState => ({ id, tab: "translate", label: "Translate", phase: "done", startedAt: endedAt, endedAt,
+    writesTranslations: true });
 
   it("does nothing for a project that did not turn it on", async () => {
     const dir = await tempRepo();
@@ -260,6 +262,74 @@ describe("automatic commit after review", () => {
     fs.rmSync(path.join(hooks, "pre-commit"));
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+  });
+
+  // Finish review: a run that only read (an approval, reading a backup) leaves nothing to commit.
+  it("ignores a run that wrote no translation file", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), writesTranslations: undefined });
+    assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+  });
+
+  // Finish review: a Review text with no language cannot be tied to a file, so it holds every file.
+  it("a text Review lists with no language holds the commit", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({ "": 1 }), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    assert.deepEqual((x.kept.get(keptKey("pending", dir)) as { waiting: unknown }).waiting, { count: 1, tags: [""] });
+    // Finish names it in words rather than an empty language.
+    const h = await harness(dir);
+    h.kept.set(keptKey("settings", dir), { commitAfterReview: true });
+    h.kept.set(keptKey("pending", dir), x.kept.get(keptKey("pending", dir)));
+    assert.deepEqual(h.state().auto?.waiting, { count: 1, languages: ["no language named"], narrowed: false });
+  });
+
+  // Finish review: a narrowed Review list cannot speak for every held text; the commit waits and says so.
+  it("waits while Review's list is narrowed, and while a translation run is writing", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    let narrowed = true;
+    let writing = true;
+    const x = await auto(dir, { commitAfterReview: true }, { narrowed: () => narrowed, writing: () => writing });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    assert.equal((x.kept.get(keptKey("pending", dir)) as { waiting?: unknown }).waiting, undefined, "a write under way: not even read");
+    writing = false;
+    await x.a.attempt();
+    assert.deepEqual((x.kept.get(keptKey("pending", dir)) as { waiting: unknown }).waiting, { count: 0, tags: [], narrowed: true });
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    narrowed = false;
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
+  });
+
+  // Finish review: with no branch checked out the commit would be lost from view; it is refused with the reason.
+  it("refuses to commit with no branch checked out", async () => {
+    const dir = await tempRepo();
+    await git(dir, "checkout", "-q", "--detach");
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    assert.match((x.kept.get(keptKey("pending", dir)) as { failed: { message: string } }).failed.message, /No branch is checked out/);
+  });
+
+  it("turning the automatic commit off asks for a git read, so waiting steps are released at once", async () => {
+    const dir = await tempRepo();
+    const h = await harness(dir);
+    saveGitSetting(h.ctx, "commitAfterReview", true);
+    saveGitSetting(h.ctx, "commitAfterReview", false);
+    assert.ok(h.requested.includes("git"));
   });
 });
 
