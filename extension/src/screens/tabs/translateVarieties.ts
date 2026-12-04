@@ -22,7 +22,7 @@ import { CheckResult, ProjectCheck, ProjectConfig, VarietySettings } from "../..
 import { approvalState } from "../approval";
 import { TabContext } from "../tab";
 import { reviewHooks } from "./review";
-import { selectionJson } from "./reviewModel";
+import { redoRunArgs, selectionJson } from "./reviewModel";
 
 /** Rows the card shows per page (variety-preview.v1 `--limit`; the cached check keeps the first page). */
 export const VARIETY_PAGE = 20;
@@ -171,26 +171,48 @@ export function varietyWrites(facts: TranslateFacts | null): number {
     + (v?.scripts || []).reduce((sum, s) => sum + s.post_edits, 0);
 }
 
+/** What the notes need to know about the project: whether writes go through, can be allowed, and models run. */
+interface NoteEnv {
+  allow: boolean;
+  /** Fix (review): a read-only project can never be allowed, so its notes are neutral with no button. */
+  readOnly: boolean;
+  /** False in a build without translation runs: model fixes are not offered. */
+  translation: boolean;
+}
+
+/** Fixes that run a model; not offered in a build without translation runs. */
+const MODEL_FIXES: readonly VarietyFixId[] = ["adapt", "translateAgain", "translateLanguage"];
+
 /** One note, or null when its count is zero. */
-function note(id: VarietyNote["id"], count: number, fixes: VarietyFixButton[], allow: boolean, needsAllow: boolean,
+function note(id: VarietyNote["id"], count: number, fixes: VarietyFixButton[], env: NoteEnv, needsAllow: boolean,
   level: VarietyNote["level"] = "attention"): VarietyNote | null {
   if (!count) {
     return null;
   }
+  // Fix (review): a read-only project has no way to clear anything here, so every note is neutral
+  // information without a button (UI guide 7.11: no warning without its fix).
+  if (env.readOnly) {
+    return { id, level: "neutral", count, fixes: [], allowFirst: false };
+  }
+  // Fix (review): a model fix in a build without translation runs would only redraw; it is left out.
+  const usable = env.translation ? fixes : fixes.filter((f) => !MODEL_FIXES.includes(f.fix));
   // A fix that writes settings or texts is not offered while changes are not allowed; the note says where to allow.
-  const blocked = needsAllow && !allow;
-  return { id, level, count, fixes: blocked ? [] : fixes, allowFirst: blocked && fixes.length > 0 };
+  const blocked = needsAllow && !env.allow;
+  // With no fix left at all, the note is neutral information rather than a warning.
+  const shown = blocked ? [] : usable;
+  return { id, level: !blocked && !shown.length ? "neutral" : level, count, fixes: shown, allowFirst: blocked && usable.length > 0 };
 }
 
 /** The notes about one region tag's own texts. */
-function tagNotes(t: VarietyTagFacts, adapt: boolean, allow: boolean): VarietyNote[] {
+function tagNotes(t: VarietyTagFacts, adapt: boolean, allow: NoteEnv): VarietyNote[] {
   return [
     // Outdated adapted texts: the model makes them again (adapt on), else the rules remake them.
     note("outdated_adapted", t.outdated_adapted, [{ fix: adapt ? "adapt" : "remake" }], allow, true),
     // A person's text (or one approved before) whose base moved: Review keeps, edits or clears each.
     note("outdated_human", t.outdated_human, [{ fix: "review" }], allow, false),
-    // Texts the rules no longer make: cleared on the Review screen (plain sentence, no button here).
-    note("stale", t.stale, [], allow, false),
+    // Texts the rules no longer make. Fix (review): Review does not list them, so no screen can clear them
+    // one by one yet; they are neutral information (they keep shipping as they are).
+    note("stale", t.stale, [], allow, false, "neutral"),
     // Engine translations already in the regional file: Create Regional Varieties replaces them by rules,
     // or Keep Engine Translations turns the language's regional making off.
     note("engine_values", t.engine_values, [{ fix: "keepEngine" }], allow, true),
@@ -211,7 +233,8 @@ export function varietiesView(ctx: TabContext): VarietiesView | null {
   const v = facts?.regional?.varieties;
   const settings = settingsOf(ctx);
   const name = namer(ctx);
-  const allow = approvalState(ctx) === "ok_or_unknown";
+  const approval = approvalState(ctx);
+  const allow: NoteEnv = { allow: approval === "ok_or_unknown", readOnly: approval === "read_only", translation: ctx.translation };
   // The languages: every one the preview reported, plus a listed language whose settings say something
   // needs a fix before anything is made (no bare language, an old name).
   const codes = new Set<string>([...(v?.tags || []).map((t) => t.language || languageOf(t.locale)),
@@ -241,19 +264,20 @@ export function varietiesView(ctx: TabContext): VarietiesView | null {
     const notes = [
       // A regional version listed without its language: nothing can be made until the language is added.
       s && s.explicit && !s.bare_listed && strings(s.listed).length ? note("no_language", strings(s.listed).length, [{ fix: "addLanguage" }], allow, true) : null,
-      // Base texts missing, failed or outdated: a translation run of the language makes them.
-      note("base_not_translated", waitingMax(tags, "base_not_translated"), [{ fix: "translateLanguage" }], allow, false),
+      // Base texts missing, failed or outdated: a translation run of the language makes them (a write, so it
+      // needs changes allowed like every Translate).
+      note("base_not_translated", waitingMax(tags, "base_not_translated"), [{ fix: "translateLanguage" }], allow, true),
       // Nobody said what the existing texts were written in: the two Written in buttons.
       note("written_in_unset", waitingMax(tags, "written_in_unset"), writtenButtons, allow, true),
       // Machine base texts of an unknown or an old variety: Translate Again makes them in the base.
-      note("base_redo", waitingMax(tags, "variety_unknown") + waitingMax(tags, "base_old_variety"), [{ fix: "translateAgain" }], allow, false),
+      note("base_redo", waitingMax(tags, "variety_unknown") + waitingMax(tags, "base_old_variety"), [{ fix: "translateAgain" }], allow, true),
       // A person's base text in the old variety: Review.
       note("base_protected_old", waitingMax(tags, "base_protected_old"), [{ fix: "review" }], allow, false),
       // An old name: Convert (one or joined names) or Remove Name (hand-written, no longer read).
       s?.name && s.name.kind !== "custom" ? note("old_name", 1, [{ fix: "convert" }], allow, true) : null,
       s?.name && s.name.kind === "custom" ? note("custom_name", 1, [{ fix: "removeName" }], allow, true) : null,
       // Script varieties made with a vocabulary rule that has since changed: Translate Again.
-      note("rules_changed", scripts.reduce((sum, x) => sum + x.rules_changed, 0), [{ fix: "translateAgain" }], allow, false),
+      note("rules_changed", scripts.reduce((sum, x) => sum + x.rules_changed, 0), [{ fix: "translateAgain" }], allow, true),
     ].filter((x): x is VarietyNote => x !== null);
     return {
       locale: code, name: name(code), base, baseName: base ? name(base) : "", adapt, notes,
@@ -389,7 +413,9 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { t
       return;
     case "remake": {
       const count = tagView?.notes.find((x) => x.id === "outdated_adapted")?.count || 0;
-      ctx.askConfirm({ text: t("Make {count} outdated texts of {language} again by rules? No model runs. A backup is kept.",
+      // Fix (review): --remake-adapted remakes every model-adapted text of the version, not only the outdated
+      // ones, so the question says so.
+      ctx.askConfirm({ text: t("Make every model-adapted text of {language} again by rules ({count} are outdated)? No model runs. A backup is kept.",
         { count: n(count), language: tagView?.name || tag }), action: t("Remake with Rules"), anchor: VARIETY_ANCHOR,
       data: { kind: "variety", what: "remake", scope: [tag], count } satisfies VarietyRunData });
       return;
@@ -405,6 +431,11 @@ export async function handleVarietyFix(args: unknown, ctx: TabContext, deps: { t
       askAdapt(ctx, [lang.locale]);
       return;
     case "translateAgain": {
+      // A model run: never in a build without translation runs (the note offers no button there either).
+      if (!ctx.translation || approvalState(ctx) !== "ok_or_unknown") {
+        ctx.refresh();
+        return;
+      }
       // A script variety's changed rules, or the base texts of an unknown or old variety.
       const scripts = lang.tags.filter((x) => x.kind === "script").map((x) => x.tag);
       const items = [...redoItems(ctx, code, ["variety_unknown", "base_old_variety"]), ...redoItems(ctx, code, ["rules_changed"], scripts)];
@@ -447,8 +478,9 @@ export function varietyRunArgs(project: string, data: VarietyRunData, selectFile
     case "replaceRules":
       return ["variants", project, ...data.scope.flatMap((t) => ["--locale", t]), "--adopt-unknown"];
     default:
-      // Translate Again: the redo of the named texts, every engine, the language's own model.
-      return ["redo", "run", project, "--select", selectFile || ""];
+      // Translate Again: the redo of the named texts. Fix (review): `redo run` requires --engine; Review's
+      // own builder names every engine, so any maker of these texts is redone, with each language's model.
+      return redoRunArgs(project, selectFile || "", null);
   }
 }
 
