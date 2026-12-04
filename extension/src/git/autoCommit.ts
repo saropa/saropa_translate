@@ -13,7 +13,8 @@
  * run, or Finish's Commit button, tries again, so a hook that says no never loops.
  *
  * The choices are read where they are kept (finishModel.keptKey), so nothing runs for a project that did
- * not turn this on. No vscode import: tested with temporary repositories.
+ * not turn this on. Each try that settles a waiting run reports its end through `ended` (ok, nothing to commit,
+ * or failed), so the project's own steps after translation run after the Git step (services/afterRunAuto.ts). No vscode import: tested with temporary repositories.
  */
 import { CheckKind, CheckResult, ProjectConfig } from "../checks/types";
 import { RunState } from "../screens/protocol";
@@ -93,6 +94,11 @@ export interface AutoCommitDeps {
   log(line: string): void;
   /** The kept values changed: redraw Finish. */
   changed(): void;
+  /**
+   * The Git step of a run settled: "ok" (committed, and pushed when asked), "nothing" (nothing to commit, or the
+   * choice was turned off) or "failed" (with git's words). Not called while the commit waits for Review.
+   */
+  ended?(folder: string, outcome: "ok" | "nothing" | "failed", why?: string): void;
 }
 
 /** Watches runs and Review's checks of the open project, and commits after review when the project asked. */
@@ -145,6 +151,8 @@ export class AutoCommit {
     if (!readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
       this.deps.kept.set(pendingKey, undefined);
       this.deps.changed();
+      // No Git step any more: the steps after translation need not wait for it.
+      this.deps.ended?.(folder, "nothing");
       return;
     }
     const review = this.deps.check<ReviewCheck>("review");
@@ -157,17 +165,21 @@ export class AutoCommit {
       return;
     }
     this.busy = true;
+    // How this try settled, reported once in finally; null while the commit still waits for Review.
+    let settled: { outcome: "ok" | "nothing" | "failed"; why?: string } | null = null;
     try {
       const state = await readGitState(run, folder);
       if (state.state !== "ok") {
         // Not a repository, or no git: there is nothing to commit into; the Finish tab says why.
         this.deps.kept.set(pendingKey, undefined);
+        settled = { outcome: "nothing" };
         return;
       }
       const files = classify(state.entries, config.detected.resources).translation;
       if (!files.length) {
         // The run changed no translation file (or they were committed by hand): nothing to do.
         this.deps.kept.set(pendingKey, undefined);
+        settled = { outcome: "nothing" };
         return;
       }
       const byTag = waitingByTag(review.data);
@@ -187,13 +199,19 @@ export class AutoCommit {
       if (readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
         await this.push(run, folder, last);
       }
+      // A failed push is a failed Git step: the steps after it do not run (UI plan 9.6).
+      settled = last.push?.state === "failed" ? { outcome: "failed", why: last.push.message } : { outcome: "ok" };
     } catch (err) {
       // GitFailed carries git's own words (a hook's refusal, a locked index); kept for Finish to show.
       const message = err instanceof GitFailed ? err.line : String((err as Error)?.message || err);
       this.deps.kept.set(pendingKey, { ...pending, failed: { message, at: this.deps.now().toISOString() } } satisfies Pending);
       this.deps.log(`finish: automatic commit failed: ${message}`);
+      settled = { outcome: "failed", why: message };
     } finally {
       this.busy = false;
+      if (settled) {
+        this.deps.ended?.(folder, settled.outcome, settled.why);
+      }
       this.deps.requestCheck("git", "automatic commit after review");
       this.deps.changed();
     }

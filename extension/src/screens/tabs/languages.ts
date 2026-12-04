@@ -14,7 +14,9 @@
  *   - the Flutter text list's place is the shared store of manifestPlace.ts, which Translate's Update
  *     Flutter Text List reads;
  *   - the Git card's two choices are the ones the automatic commit after review reads (finish.ts
- *     saveGitSetting, git/autoCommit.ts); Finish shows them read-only with the way back here.
+ *     saveGitSetting, git/autoCommit.ts); Finish shows them read-only with the way back here;
+ *   - "After translation finishes" is the project's own steps after a run (afterRunSteps.ts, over
+ *     `translate.py after_run`); services/afterRunAuto.ts starts the automatic ones when a run ends.
  * Item 8 removes these parts from Translate and item 10 from Overview; until then both places work.
  *
  * No vscode import.
@@ -28,6 +30,7 @@ import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, re
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
 import { FinishView, gitSettingsOf, saveGitSetting } from "./finish";
+import { AfterRunView, afterRunAnchor, afterRunView, confirmAfterRun, forgetAfterRunQuestion, handleAfterRun } from "./afterRunSteps";
 
 /** The tab id, used for its own anchors and by tests. */
 export const LANGUAGES_TAB = "languages";
@@ -121,6 +124,8 @@ export interface LanguagesState {
   fromDefaults: boolean;
   /** The outcome of the last Keep click, drawn by that line. */
   defaultsNote: { level: "ok" | "problem"; line: string } | null;
+  /** "After translation finishes" (UI plan 4.3a section 8, 9.6): the project's own steps after a run. */
+  afterRun: AfterRunView;
 }
 
 /** Every control this tab offers, by inventory id (owner rule R34). */
@@ -136,6 +141,8 @@ export const CONTROLS: ControlSpec[] = [
   // E1 (in background runs or not) is shown read-only: it is set on the tool-wide Projects page (owner ruling).
   { fn: "settings.set", label: "How this project is translated", gate: "write" },
   { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
+  // UI plan 9.6: the project's own steps after a translation run (allow, run automatically, Run Now, add, remove).
+  { fn: "after_run", label: "After translation finishes", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -208,6 +215,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     git: { ...gitSettingsOf(ctx), saveFailed: ctx.memory.gitSaveFailed === true },
     fromDefaults: config?.config?.locales_from_defaults === true,
     defaultsNote: (ctx.memory.defaultsNote as LanguagesState["defaultsNote"] | undefined) || null,
+    // A step added to the tool's copy of a project with its own settings file waits for Save to Project.
+    afterRun: afterRunView(ctx, !!o.config?.save?.fields.some((f) => f === "after_run" || f.startsWith("after_run"))),
   };
 }
 
@@ -224,8 +233,9 @@ export const controller: TabController = {
   id: "languages",
   section: "setup",
   // The project check for the rows and their share; projconf for the list, the files and the save bar;
-  // settings for the catalog text and the project choices; prereq first, as on every tab.
-  checks: ["prereq", "project", "projconf", "settings"],
+  // settings for the catalog text and the project choices; after_run for the steps after translation;
+  // prereq first, as on every tab.
+  checks: ["prereq", "project", "projconf", "settings", "after_run"],
   controls: CONTROLS,
   state: (ctx) => languagesState(ctx),
   // The sidebar shows numbers only for Translate, Review, Problems and Issues (UI plan 4.1).
@@ -237,6 +247,11 @@ export const controller: TabController = {
    */
   anchor(op, args) {
     const a = (args || {}) as { locale?: unknown; id?: unknown };
+    // The steps after translation: each step's own card, or the section for adding steps.
+    const after = afterRunAnchor(op, args);
+    if (after) {
+      return after;
+    }
     switch (op) {
       case "removeLanguage":
       case "addToList":
@@ -263,13 +278,23 @@ export const controller: TabController = {
       case "gitSetting":
         return "git";
       case "oneClick":
-        // `args` is the one-click key; the approval switch's key starts with "approval".
+        // `args` is the one-click key; the approval switch's key starts with "approval", a step's with
+        // "afterRun:<act>:<step>" (its Run Now or Turn On).
+        if (typeof args === "string" && args.startsWith("afterRun:")) {
+          return "after:" + args.split(":").slice(2).join(":");
+        }
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
       default:
         return null;
     }
   },
   async handle(op, args, ctx) {
+    // The steps after translation (ops starting with "after"): afterRunSteps.ts.
+    if (await handleAfterRun(op, args, ctx)) {
+      return;
+    }
+    // Any other click may open its own question, which replaces a step's open one; the step's bar must not stay.
+    forgetAfterRunQuestion(ctx);
     const locale = (args as { locale?: unknown } | null)?.locale;
     switch (op) {
       case "addLanguage":
@@ -361,6 +386,12 @@ export const controller: TabController = {
   },
   async confirm(id, ctx) {
     const data = ctx.confirmData() as { kind?: unknown } | null;
+    // A step after translation: allowed, turned on, run or removed only by the owner's click.
+    if (await confirmAfterRun(data, ctx)) {
+      return;
+    }
+    // Any other answer closes the steps' question too.
+    forgetAfterRunQuestion(ctx);
     if (data && data.kind === "projectSetting") {
       // Online services (C5): saved from this click only; the tool still checks the approval and the click.
       forgetSettingConfirm(ctx);

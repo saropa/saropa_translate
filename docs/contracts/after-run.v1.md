@@ -2,6 +2,8 @@
 
 The project's own steps after a translation run (UI plan 9.6, work item 18). Read by Setup > Languages, section "After translation finishes". Code: `scripts/.shared/hub/after_run/`, `scripts/.shared/hub/cli/after_run.py`.
 
+The extension reads `list` and `presets` in its check kind `after_run` (`extension/src/checks/kinds/afterRun.ts`), and runs `run-auto` when a translation run it started ends well and at least one step is set to run automatically: at once, or after the automatic commit after review when the project has it on (a failed commit or push stops the steps). `enable`, `auto STEP on` and `run` carry the click signal only from the owner's click on the page (`extension/src/pageGate.ts`); `run-auto` never does.
+
 ## Where steps come from
 
 The project's settings list them in `after_run` (added with `projconf <folder> change --op add-after-step`):

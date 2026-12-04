@@ -1,0 +1,56 @@
+/*
+ * Check kind "after_run" (UI plan 9.6, work item 18): the project's own steps after a translation run, for the
+ * "After translation finishes" section of Setup > Languages.
+ *
+ *   - `translate.py after_run <folder> list --json` (after-run-steps.v1): each step, whether it is allowed and set
+ *     to run automatically on this PC, and its last result;
+ *   - `translate.py after_run <folder> presets --json` (after-run-presets.v1): the ready-made steps the screen
+ *     offers to add (Saropa Contacts' upload), with `suggested` when the folder looks like their project.
+ *
+ * Both only read: neither runs a step, writes the project or loads a model (docs/contracts/after-run.v1.md).
+ * A failed presets read leaves `presets` empty rather than failing the list, so one part never hides the other.
+ */
+import { AfterRunPresets, AfterRunSteps, CheckContext, CheckDefinition, CheckFailed } from "../types";
+
+/** What the Languages page reads. */
+export interface AfterRunData {
+  list: AfterRunSteps;
+  presets: AfterRunPresets["presets"];
+}
+
+/** Read the list answer; anything not after-run-steps.v1 is a failure with one plain line. */
+export function parseSteps(json: unknown, stderr: string): AfterRunSteps {
+  const doc = json as AfterRunSteps | null;
+  // Exit 1 with a document is a list that names its own problem (`error`): the screen shows it with its fix.
+  if (!doc || doc.schema !== "after-run-steps.v1" || !Array.isArray(doc.steps)) {
+    throw new CheckFailed("The steps after translation could not be read.", stderr);
+  }
+  return doc;
+}
+
+/** The check itself: the list, then the presets (one child at a time per kind). */
+export async function runAfterRun(ctx: CheckContext): Promise<AfterRunData> {
+  if (!ctx.project) {
+    throw new CheckFailed("No folder is open.");
+  }
+  const listed = await ctx.cli(["after_run", ctx.project.folder, "list", "--json"]);
+  const list = parseSteps(listed.json, listed.stderr);
+  let presets: AfterRunPresets["presets"] = [];
+  try {
+    const offered = await ctx.cli(["after_run", ctx.project.folder, "presets", "--json"]);
+    const doc = offered.json as AfterRunPresets | null;
+    // Only a well-formed answer is offered; anything else simply offers no preset.
+    presets = offered.code === 0 && doc?.schema === "after-run-presets.v1" && Array.isArray(doc.presets) ? doc.presets : [];
+  } catch {
+    presets = [];
+  }
+  return { list, presets };
+}
+
+// The steps live in the project's settings, so they follow the settings check and a change of the settings file.
+export const kind: CheckDefinition<AfterRunData> = {
+  kind: "after_run",
+  needsFolder: true,
+  run: runAfterRun,
+  triggers: { after: ["projconf"], files: [".saropa-translate/config.yaml"] },
+};

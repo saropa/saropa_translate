@@ -16,7 +16,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   "review", "flutter", "reports", "bench",
   "review_all", "issues",
   // Translate > Finish: what the project's Git says changed (checks/kinds/git.ts).
-  "git"] as const;
+  "git",
+  // Setup > Languages: the project's own steps after a translation run (checks/kinds/afterRun.ts).
+  "after_run"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -466,6 +468,76 @@ export interface OverviewHistory {
 export interface Refusal {
   reason_key: string;
   reason: string;
+}
+
+/** One step's last result on this PC, and one run of after-run-result.v1 (`last` has no `tail`). */
+export interface AfterRunRun {
+  name: string;
+  /** done, failed, or not_started (the program could not start). */
+  status: "done" | "failed" | "not_started";
+  exit_code: number | null;
+  /** The exit result in plain words (the step's own meaning for its code, else "Done" / "Failed with exit code N"). */
+  result: string;
+  started: string;
+  finished: string;
+  seconds: number;
+  log: string;
+  /** The last output lines (run results only). */
+  tail?: string[];
+}
+
+/** A refusal or a skipped step of the after_run command: the stable id and the text that says what to do. */
+export interface AfterRunReason {
+  reason_key: string;
+  reason: string;
+  name?: string;
+  detail?: string;
+}
+
+/** One step of after-run-steps.v1. */
+export interface AfterRunStep {
+  name: string;
+  /** The command as one line, for showing. */
+  command: string;
+  /** It uploads or cannot be undone: every run and the automatic opt-in ask with its note first. */
+  irreversible: boolean;
+  note: string | null;
+  exit_codes: Record<string, string>;
+  /** Allowed to run on this PC (the owner's own act). */
+  enabled: boolean;
+  /** Changed since it was allowed: it must be allowed again before it runs. */
+  changed: boolean;
+  /** Runs by itself after a translation run. */
+  auto: boolean;
+  last: AfterRunRun | null;
+}
+
+/** after-run-steps.v1 (`translate.py after_run <folder> list|enable|disable|auto --json`). */
+export interface AfterRunSteps {
+  schema: "after-run-steps.v1";
+  project: string;
+  error: AfterRunReason | null;
+  approved: boolean;
+  log_folder: string;
+  steps: AfterRunStep[];
+  applied: boolean;
+  refused: AfterRunReason[];
+}
+
+/** after-run-result.v1 (`translate.py after_run <folder> run STEP|run-auto --json`). */
+export interface AfterRunResult {
+  schema: "after-run-result.v1";
+  project: string;
+  runs: AfterRunRun[];
+  refused: AfterRunReason[];
+  skipped: AfterRunReason[];
+}
+
+/** after-run-presets.v1 (`translate.py after_run <folder> presets --json`). */
+export interface AfterRunPresets {
+  schema: "after-run-presets.v1";
+  presets: { id: string; name: string; suggested: boolean;
+    steps: { name: string; command: string | string[]; irreversible?: boolean; note?: string; exit_codes?: Record<string, string> }[] }[];
 }
 
 /** guard.v1 (`translate.py guard <folder> status|install|remove [--preview] --json`). */
