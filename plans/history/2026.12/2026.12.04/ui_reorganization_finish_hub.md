@@ -10,14 +10,14 @@ The Python changes of the UI reorganization run (`git diff 483d5dda..e221e33b --
 
 ### After-run steps and project scripts (`hub/after_run/*`, `hub/cli/after_run.py`)
 - High: the Python picker started the given path (to read its version) before consent. Nothing starts before consent now, and a file not named like a Python is refused unstarted.
-- Medium: a crash left the lock held for 6 hours. The lock records PID and process start time; a dead or reused PID frees it at once. A lock with no holder still waits 6 hours (30 seconds when empty). Release deletes only a lock the run owns.
+- Medium: a crash left the lock held for 6 hours. Fixed in parallel on main by the after-run builder (holder PID and start stamp, `blobs.pid_alive`); on rebase main's implementation was kept and the review's duplicate dropped, adding only that release deletes a lock this run still owns.
 - Medium: no time limit, and stopping a step left its children running. A step stops after 3 hours with its whole process tree (`taskkill /T`, process group elsewhere), also on Ctrl+C and errors.
 - Medium: unbounded output. Lines read in pieces of at most 64 KB; a log keeps at most 50 MB and says where it stopped.
 - Medium: `cwd` or `script` reaching outside the project through a junction or symbolic link, or naming an alternate data stream, now refuses to start.
 - Medium: `powershell -Command` hid exit codes (always 1). One appended line makes PowerShell exit with the program's own code; quoting checked with pwsh and Windows PowerShell 5.1.
 - Medium: steps inherited `SAROPA_TRANSLATE_TARGET` and `SAROPA_I18N_MACHINE_TRANSLATE`; both removed, names compared case-insensitively.
 - Medium: the Contacts preset wrote this PC's Python path into the project settings. Its two steps are project scripts; the Python resolves on each PC.
-- Medium: before-translation steps were skipped when the screen had not read the list. `run-auto` with nothing set exits 0 at once without lock or agent check, so the extension can always call it.
+- Medium: before-translation steps were skipped when the screen had not read the list. `run-auto` with nothing set exits 0 at once, now before the agent check as well as the lock (main had it after the agent check), so an empty chain in an agent-launched window never stops a translation run.
 - Low: malformed version answers crashed `list`; the install scan started more folders than needed.
 
 ### Undo, import, preview, export
@@ -28,7 +28,7 @@ The Python changes of the UI reorganization run (`git diff 483d5dda..e221e33b --
 - `hub/cli/run.py`: failure to save a preview prints a reason, not a traceback. `hub/cli/problems_export.py`: two exports in one second get a `-2` suffix instead of overwriting.
 
 ### Idle jobs and settings
-- High: queued idle jobs survived switch-off, exclusion, revoked Allow Changes, unregistering and narrowed languages. Jobs carry `origin: idle_switch` and are canceled in those cases and dropped at helper start; Run Now jobs are kept. New action `jobs.cancel_idle`; the extension (`services/idleRuns.ts`, `contract.ts`) sends it on switch-off before stopping a helper the window started.
+- High: queued idle jobs survived switch-off, exclusion, revoked Allow Changes, unregistering and narrowed languages. Jobs carry `origin: idle_switch` and are canceled in those cases and dropped at helper start; Run Now jobs are kept. New helper action `jobs.cancel_idle` (listed in `extension/src/contract.ts` for the drift test). The extension's switch-off already cancels idle jobs one by one with `jobs.cancel` (main, in parallel), so the review's extension wiring was dropped on rebase.
 - Medium: a running idle job did not yield to a queued owner run; owner idle-window runs were demoted behind idle jobs; two simultaneous `jobs.queue_idle` asks could queue duplicates. Low: `pt-BR` vs `pt_BR` language limit mismatch.
 - High: two writers could lose each other's registry or settings change. New per-data-folder write lock `hub/settings/lock.py` used by store, register, settings, projects and projconf CLIs. `project_config/_io.py` retries the atomic replace on Windows while a reader holds the file.
 - Medium: infinity was accepted and saved as invalid JSON; finite numbers only. Low: a settings fix raised after applying when its Undo record could not be read.
@@ -59,7 +59,7 @@ Fixes: Indic vowel signs stripped as edge punctuation (different words read as d
 - Diffs of causes, engines, CLI levels/manifest/issues, `qwen_engine.py`, audit, configcheck, prompt builder, coverage report, model registry, health, repair, `setup/live`: no defect found.
 - B56/B57 (`shared.tm.database`, `shared.tm.export_repo`): only the change guard and path resolver in `hub/memory/tm_settings.py` use them; their consumer (the translation-memory service) is not in this repo, so there is no reader to wire.
 
-## Commits (branch fix/finish-hub)
+## Commits (branch fix/finish-hub, rebased on main f724ea8f; hashes after rebase differ from the ones below for the first nine)
 - 0e26413e whole-file Undo retry and project-folder guard
 - 357b5beb import pinned to planned text; caps
 - 0ff8758c accept-preview fields and part-way failure
@@ -69,14 +69,15 @@ Fixes: Indic vowel signs stripped as edge punctuation (different words read as d
 - c6fa3d0b settings-fix Undo record
 - fba78921 garble and wrong-script false positives
 - 921e7643 levels-list contract `--made-by`
-- 522d5742 idle switch-off sends `jobs.cancel_idle`; settings fixture regenerated
+- 5a263432 settings fixture regenerated and `jobs.cancel_idle` in `contract.ts` (its subject still names the switch-off wiring that the rebase replaced with main's per-job cancel)
 
 ## Tests (focused, by path)
 - `hub/tests/test_after_run.py` 50 passed; `test_l10n_hardcoded.py` + `test_l10n_t.py` 34 passed.
 - Undo/import/preview/export: 7 files, 110 passed.
 - Daemon and hub settings: 24 files, 528 passed, 2 skipped, 1 failed (the stale fixture, fixed afterwards: `test_settings_allowlist.py` 15 passed, 86 subtests); `test_cli_scan.py` 11 passed.
 - Validators: 14 files, 193 passed, 1 skipped, 1150 subtests passed.
-- Extension: `idleRuns`, `contract`, `settings.tab` unit tests 179 passed; l10n bundle check up to date.
+- Extension: `idleRuns`, `contract`, `settings.tab` unit tests 186 passed after rebase; l10n bundle check up to date.
+- After rebase (conflicts in file_undo, restore, after_run, projconf, idleRuns, CHANGELOG resolved): 26 focused Python files 548 passed, 1 skipped; `scripts/build.py check` PASS.
 - `test_l10n_config.py`: 5 failures in dashboard string files not listed in the hub's translation config, not changed here.
 - One after-run test run started at 1.77 GB free RAM, under the 2 GB floor.
 
