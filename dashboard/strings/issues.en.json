@@ -146,6 +146,7 @@
   "issues.reason.marked_fixed": "marked fixed",
   "issues.reason.check_fired": "a check found it again",
   "issues.reason.added_again": "reported again",
+  "issues.reason.undone": "undone",
   "issues.actor.tool": "by the tool",
   "issues.actor.someone": "by a person",
   "issues.actor.person": "by {name}",
