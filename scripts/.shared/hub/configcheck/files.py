@@ -537,7 +537,29 @@ def is_test_path(rel_path: str) -> bool:
 
 
 def code_files(root: Path, suffixes: frozenset[str] = CODE_SUFFIXES) -> Iterator[tuple[str, Path, str]]:
-    """(relative path, path, text) for each readable non-test, hand-written source file under *root*."""
+    """(relative path, path, text) for each readable non-test, hand-written source file under *root*.
+
+    Inside :func:`session` the list is built once per (root, suffixes) and
+    replayed. Fix for a slow settings check: about twenty rules each called
+    this over the same tree, so every file's test-path, generated-file and
+    relative-path checks ran again per rule. They read only the path and the
+    session's cached text, so the replayed list is exactly what a fresh walk
+    would yield.
+    """
+    # Outside a session the disk is read as it is now, as before.
+    if _SESSION is None:
+        yield from _code_files_disk(root, suffixes)
+        return
+    cache = _SESSION.setdefault("code_files", {})
+    key = (str(root), suffixes)
+    # First call of this view in the session: build it fully so a rule that stops early cannot leave it short.
+    if key not in cache:
+        cache[key] = list(_code_files_disk(root, suffixes))
+    yield from cache[key]
+
+
+def _code_files_disk(root: Path, suffixes: frozenset[str]) -> Iterator[tuple[str, Path, str]]:
+    """The uncached walk of :func:`code_files` (test, unreadable and generated files left out)."""
     for path in walk(root, suffixes):
         # Test code is not configuration (see TEST_PARTS).
         if is_test_path(rel(root, path)):

@@ -136,6 +136,71 @@ class _Ctx:
         return value
 
 
+class _NextMatch:
+    """Where each single-token pattern next matches in ``source[:limit]``, found by one search per match.
+
+    Fix for slow project checks: the scanner called every pattern's
+    ``match`` at every character of every text, though almost no position
+    starts a token.
+    ``pattern.search(source, p, limit)`` tries ``match`` at p, p+1, ... in C
+    and stops at the first success, so the match it returns at q is the one
+    ``pattern.match(source, q, limit)`` gives, and no position in [p, q)
+    matches. Keeping that leftmost match per pattern answers "does this
+    pattern match at pos" without a call while pos is before it.
+
+    Valid only while positions only grow, as they do within one ``_scan``
+    level (each level gets its own instance, with its own limit).
+    """
+
+    __slots__ = ("_source", "_limit", "_patterns", "_found", "_low")
+
+    # Stand-in start of a pattern with no match left before the limit.
+    _NEVER = float("inf")
+
+    def __init__(self, source: str, limit: int, patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> None:
+        """Search every pattern from the start of nothing yet; the first ``at`` call searches."""
+        self._source = source
+        self._limit = limit
+        self._patterns = patterns
+        # Per pattern: its leftmost match at or after the last searched position, or None when it has none.
+        self._found: list = [None] * len(patterns)
+        # Lowest start of any kept match; -1 forces the first refresh.
+        self._low: float = -1
+
+    def _refresh(self, pos: int) -> None:
+        """Search again every pattern whose kept match starts before *pos* (or was never searched)."""
+        low = self._NEVER
+        for index, (_kind, pattern) in enumerate(self._patterns):
+            found = self._found[index]
+            # A pattern never searched (None) or whose kept match is behind pos needs a new search.
+            # A kept "no match" (False) stays: nothing matches after the position it was searched from.
+            if found is None or (found is not False and found.start() < pos):
+                found = pattern.search(self._source, pos, self._limit) or False
+                self._found[index] = found
+            # The earliest start of any pattern bounds where the scanner must look again.
+            if found is not False and found.start() < low:
+                low = found.start()
+        self._low = low
+
+    def possible(self, pos: int) -> bool:
+        """False when no pattern can match at *pos*: every kept match starts after it."""
+        # Fast path: before the earliest kept match nothing can start (no refresh needed).
+        if pos < self._low:
+            return False
+        self._refresh(pos)
+        return pos >= self._low
+
+    def at(self, index: int, pos: int):
+        """The match of pattern *index* at *pos* (as ``pattern.match`` gives it), or None.
+
+        Call only after :meth:`possible` for the same *pos*, so every kept
+        match starts at or after *pos*.
+        """
+        found = self._found[index]
+        # Only a kept match that starts exactly here is a match at pos.
+        return found if found is not False and found.start() == pos else None
+
+
 def _dnt_index(terms: Sequence[str]) -> dict[str, tuple[str, ...]]:
     """Index terms by first character, longest first, so the scanner tries few terms per position."""
     index: dict[str, list[str]] = {}
@@ -208,6 +273,8 @@ def _scan(source: str, start: int, end: int, ctx: _Ctx, in_plural: bool) -> tupl
         body_end = trail.start()
 
     pos = body_start
+    # One finder per level: its limit is this level's body end, and positions only grow in this loop.
+    finder = _NextMatch(source, body_end, ctx.patterns)
     while pos < body_end:
         ch = source[pos]
         # A close found by a paired look-ahead (markdown link target, bold).
@@ -233,7 +300,8 @@ def _scan(source: str, start: int, end: int, ctx: _Ctx, in_plural: bool) -> tupl
                 emit("icu_quote", pos, q)
                 pos = q
                 continue
-        matched = _match_at(source, pos, body_end, ctx)
+        # Only where some pattern matches at pos is the table tried (see _NextMatch); elsewhere none can.
+        matched = _match_at(source, pos, body_end, ctx, finder) if finder.possible(pos) else None
         if matched:
             kind, e = matched
             emit(kind, pos, e)
@@ -285,10 +353,17 @@ def _icu_block(source: str, pos: int, limit: int, ctx: _Ctx, out: list) -> int:
     return frame.end
 
 
-def _match_at(source: str, pos: int, limit: int, ctx: _Ctx) -> tuple[str, int] | None:
-    """(kind, end) of the highest-priority single-token span starting at *pos*, or None."""
-    for kind, pattern in ctx.patterns:
-        m = pattern.match(source, pos, limit)
+def _match_at(source: str, pos: int, limit: int, ctx: _Ctx,
+              finder: _NextMatch | None = None) -> tuple[str, int] | None:
+    """(kind, end) of the highest-priority single-token span starting at *pos*, or None.
+
+    With *finder* (built for the same source and limit, ``possible(pos)``
+    already asked) each pattern's match is read from it instead of matched
+    again; the result is the same, see :class:`_NextMatch`.
+    """
+    for index, (kind, pattern) in enumerate(ctx.patterns):
+        # The finder's kept match equals pattern.match here; without one, match directly.
+        m = pattern.match(source, pos, limit) if finder is None else finder.at(index, pos)
         if not m:
             continue
         value = m.group()
