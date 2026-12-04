@@ -18,7 +18,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     history: t("Progress over time"),
     repairs: t("Safe repairs"),
     projconf: t("Project settings"),
-    engines: t("Engines"),
+    engines: t("Engine"),
     keys: t("Online service access"),
     pc: t("This PC"),
     settings: t("Tool settings"),

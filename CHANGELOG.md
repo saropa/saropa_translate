@@ -87,6 +87,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Settings is tool-wide: "This project" keeps only the assistant choices for this project's runs, the project's language list and the "no languages" warning leave it (they move to Setup > Languages), and an Allow Changes button shows there only while changes are blocked.
 - The background helper has its own Settings section, "Background and idle runs", with Start/Stop Background Helper for every user instead of a Developer-only drawer.
 - Update Flutter Text List runs on its first click with no question first; it keeps a backup of the old list, and the list card offers Undo, which puts the old list back unless the list changed again since (then it says so and changes nothing).
+- Setup > Engines is now Setup > Engine: its headline says "Engine ready" or "Setup is not finished" and carries the next step's button; Models, sign-in start, online services and "Folders and disk" are closed sections that keep a warning's fix under their header; Choose New Folder is no longer blue.
 
 ### Internal
 

@@ -150,25 +150,25 @@ describe("translate screen states", () => {
     assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
   });
 
-  it("the checklist has one button, which asks for the Engines tab", () => {
+  it("the checklist has one button, which asks for the Engine tab", () => {
     const l = show("engine_missing");
-    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 1);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 1);
     assert.doesNotMatch(l.panel.textContent, /not reported/);
-    button(l.panel, "Open Engines").click();
+    button(l.panel, "Open Engine").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
-  // Owner bug report: a stopped engine is started from this card, not from Setup > Engines.
+  // Owner bug report: a stopped engine is started from this card, not from Setup > Engine.
   it("a stopped engine is started in the engine card, which holds the start's run bar", () => {
     const l = show("engine_missing");
     assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Ollama").length, 1);
     button(l.panel, "Start Ollama").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "start-engine" });
     assert.equal(l.panel.querySelectorAll(".run-slot").filter((s) => s.dataset.anchor === "engine").length, 1);
-    // With only the stopped engine left, Start Ollama is the card's one button: no Open Engines beside it.
+    // With only the stopped engine left, Start Ollama is the card's one button: no Open Engine beside it.
     const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
     const only = show("engine_missing", { engine: { ...base.engine, items: [{ id: "not_running", level: "problem" }] } });
-    assert.equal(only.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 0);
+    assert.equal(only.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
     button(only.panel, "Start Ollama");
   });
 
@@ -211,7 +211,7 @@ describe("translate screen states", () => {
     const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
     const l = show("engine_missing", { engine: { ...base.engine, level: "problem", items: [{ id: "no_model", level: "problem" }] } });
     assert.ok(l.panel.textContent.includes("No model is chosen"));
-    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 0);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
     button(l.panel, "Choose a Model").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
@@ -397,12 +397,12 @@ describe("translate screen: every warning has its fix", () => {
 
   it("a failed run says its cause and fix in the result card, with one button that clears it", () => {
     const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
-    const cause = { line: "Ollama is not running.", fix: "Start it on Setup > Engines. Then try again.",
-      action: { label: "Open Engines", tab: "engines" } };
+    const cause = { line: "Ollama is not running.", fix: "Start it on Setup > Engine. Then try again.",
+      action: { label: "Open Engine", tab: "engines" } };
     const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x", cause } });
-    assert.match(l.panel.textContent, /Ollama is not running\.Start it on Setup > Engines\. Then try again\./);
+    assert.match(l.panel.textContent, /Ollama is not running\.Start it on Setup > Engine\. Then try again\./);
     assert.doesNotMatch(l.panel.textContent, /Read the log, then press the button again|Press the button again to finish/);
-    button(l.panel, "Open Engines").click();
+    button(l.panel, "Open Engine").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
     assert.ok(button(l.panel, "Open Log"));
   });
@@ -420,14 +420,14 @@ describe("translate screen: every warning has its fix", () => {
     assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string")), []);
   });
 
-  it("every other refusal has words and a fix; a missing download offers Open Engines", () => {
+  it("every other refusal has words and a fix; a missing download offers Open Engine", () => {
     const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
     for (const code of ["vram_unknown", "not_pulled", "not_resident", "load_failed"]) {
       const cause = { code, model: "m:1b", need: null, free: null, short: null, smaller: false };
       const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", causes: [cause] } });
       assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string")), [], code);
       assert.match(l.panel.textContent, /Then press Translate 114 Texts\./, code);
-      assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, code === "not_pulled" ? 1 : 0, code);
+      assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, code === "not_pulled" ? 1 : 0, code);
     }
   });
 

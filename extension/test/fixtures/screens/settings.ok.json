@@ -2588,7 +2588,7 @@
         "set_scope": null,
         "set_path": null,
         "label": "Pinned model",
-        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Engines until it is removed.",
+        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Setup > Engine until it is removed.",
         "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
       },
       {

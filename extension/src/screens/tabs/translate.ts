@@ -512,7 +512,7 @@ function currentResult(ctx: TabContext, result: ResultView | null): ResultView |
 function engineView(ctx: TabContext, rows: LanguageRow[], result: ResultView | null): TranslateState["engine"] {
   const engine = engineReadiness(ctx, rows);
   const memory = memoryWarnings(ctx, engine, selection(rows).texts, result);
-  // Fix (owner bug report): "The engine is not running" offered only Open Engines, so starting Ollama meant
+  // Fix (owner bug report): "The engine is not running" offered only Open Engine, so starting Ollama meant
   // leaving the tab. Its Start Ollama now acts in this card (anchor ENGINE_ANCHOR shows the start's progress).
   const start = engine.items.some((i) => i.id === "not_running")
     ? screenFix({ label: ctx.t("Start Ollama"), op: START_OLLAMA_OP }, ctx, ENGINE_ANCHOR) : undefined;

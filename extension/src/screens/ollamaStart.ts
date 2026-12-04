@@ -5,7 +5,7 @@
  *
  * The one place that knows how the start runs (`translate.py engines ollama start`, inventory row
  * engines.ollama) and how a screen offers it in place:
- *   - the Engines tab's own Start Ollama runs startOllama() after its inline confirmation;
+ *   - the Engine tab's own Start Ollama runs startOllama() after its inline confirmation;
  *   - every cause card and the run bar offer a one-click Start Ollama button (a OneClickStore token,
  *     redeemed by the screen host with ctx.clicked true, the same as Allow Changes);
  *   - the Translate tab's engine checklist offers it beside "The engine is not running".
@@ -23,7 +23,7 @@ import type { TabContext } from "./tab";
 /** The op name a cause's fix carries (causes.ts Fix.op): start the Ollama server in place. */
 export const START_OLLAMA_OP = "startOllama";
 
-/** The command line of the start; the same one the Engines tab's Start Ollama runs. */
+/** The command line of the start; the same one the Engine tab's Start Ollama runs. */
 export const START_OLLAMA_ARGS: readonly string[] = ["engines", "ollama", "start", "--format", "jsonl"];
 
 /**
@@ -56,7 +56,7 @@ function enginesData(result: CheckResult<unknown> | null | undefined): unknown {
 
 /**
  * Whether this PC has a start command for Ollama (engine check, `cli.ollama_commands.start`). Without
- * one the tool would refuse the start, so the screen offers the Engines tab instead, whose card says how
+ * one the tool would refuse the start, so the screen offers the Engine tab instead, whose card says how
  * to start Ollama by hand. No engine data yet, or a status without the commands (an older tool): offered,
  * since the tool says why if it cannot start.
  */

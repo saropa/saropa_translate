@@ -112,8 +112,8 @@ describe("the header's activity line (frame.js)", () => {
   });
 
   it("shows the cause's own button instead of Try Again", () => {
-    const l = load(frame({ failed: { name: "Engines", at: AGO(60000), fix: { label: "Open Engines", tab: "engines" } } }));
+    const l = load(frame({ failed: { name: "Engines", at: AGO(60000), fix: { label: "Open Engine", tab: "engines" } } }));
     const buttons = l.fresh().findAll((e) => e.tagName.toLowerCase() === "button");
-    assert.deepEqual(buttons.map((b) => b.textContent), ["Open Engines"]);
+    assert.deepEqual(buttons.map((b) => b.textContent), ["Open Engine"]);
   });
 });

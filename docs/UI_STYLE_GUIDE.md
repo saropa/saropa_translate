@@ -77,7 +77,7 @@ sheet.
 
 ## 2. Structure rules
 
-1. **Three editor screens, in job order**: Setup (Engines, Compare Models, Settings), Translate
+1. **Three editor screens, in job order**: Setup (Engine, Compare Models, Settings), Translate
    (Translate, Review), Check (Overview, Problems, Issues, Reports). Compare Models is optional and is
    the one two-word tab name. Each screen's title is its sidebar section's
    name word for word. One editor tab per screen, reused; opening a sidebar entry switches the screen's

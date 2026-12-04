@@ -93,7 +93,7 @@ describe("benchmark screen", () => {
     // Tick the model that is not installed: only a chosen model blocks the run.
     state.models.forEach((m: { installed: boolean | null; selected: boolean }) => { if (m.installed === false) { m.selected = true; } });
     const s = show(state);
-    const fix = s.buttons("Install in Engines");
+    const fix = s.buttons("Install in Engine");
     assert.equal(fix.length, 1);
     fix[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "engines" });
@@ -101,16 +101,16 @@ describe("benchmark screen", () => {
 
   it("a model that is not installed and not ticked shows a neutral pill and no fix button", () => {
     const s = show(fixture("attention"));
-    assert.equal(s.buttons("Install in Engines").length, 0);
+    assert.equal(s.buttons("Install in Engine").length, 0);
     const pills = s.screen.findAll((e) => e.classList.contains("kit-status") && e.textContent === "Not installed");
     assert.ok(pills.length > 0);
     assert.ok(pills.every((p) => p.classList.contains("level-neutral")));
   });
 
-  it("no Install in Engines button appears when every chosen model is installed", () => {
+  it("no Install in Engine button appears when every chosen model is installed", () => {
     const state = fixture("attention");
     state.models.forEach((m: { installed: boolean | null }) => { if (m.installed === false) { m.installed = true; } });
-    assert.equal(show(state).buttons("Install in Engines").length, 0);
+    assert.equal(show(state).buttons("Install in Engine").length, 0);
   });
 
   it("not complete results come with their fix; unrated meaning with sheets says fill in, then offers Write Report", () => {

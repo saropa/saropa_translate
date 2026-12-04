@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, screen side (dashboard/js/screens/tabs/engines.js): the view model of each fixture
+ * Setup > Engine, screen side (dashboard/js/screens/tabs/engines.js): the view model of each fixture
  * state drawn in the fake DOM with the real kit, frame and host scripts (screens.html order).
  *
  * Checked: the four-step flowchart with waiting steps, exactly one primary button, the command line
@@ -40,7 +40,7 @@ function stateOf(name: string, extra: Record<string, unknown> = {}): Record<stri
   return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
 }
 
-/** screens.html's scripts in a fake window, initialized for the Setup screen on the Engines tab. */
+/** screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. */
 function load() {
   const win = new FakeWindow();
   win.useFakeTimers();
@@ -72,6 +72,12 @@ const shown = (el: FakeElement) => {
 };
 const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
 
+/** One of the tab's closed sections, whether it is open, and the fix buttons shown under its closed header. */
+const section = (l: { screen: FakeElement }, name: string) => byClass(l.screen, "engines-section-" + name)[0];
+const isOpen = (l: { screen: FakeElement }, name: string) => byClass(section(l, name), "kit-fold")[0].hasAttribute("open");
+const fixes = (l: { screen: FakeElement }, name: string) => byClass(section(l, name), "engines-closed-fix")
+  .filter((el) => !el.hidden).flatMap((el) => el.findAll((b) => b.tagName === "button"));
+
 /** A loaded screen showing one fixture state. */
 function showing(name: string, extra: Record<string, unknown> = {}) {
   const l = load();
@@ -82,18 +88,21 @@ function showing(name: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("engines screen: flowchart", () => {
-  it("names the step to fix by its title on the last step", () => {
+  it("says setup is not finished in the headline, with no Ready step", () => {
     const nodes = byClass(showing("stopped").screen, "engines-node");
-    assert.ok(nodes[3].textContent.includes("Fix this step first: Ollama."), nodes[3].textContent);
+    assert.ok(nodes.length === 3, "Ready to translate is the headline, not a step");
+    assert.ok(byClass(showing("stopped").screen, "engines-flow-head")[0].textContent.includes("Setup is not finished"));
   });
 
-  it("draws the four steps with their status words and versions", () => {
+  it("draws the three steps with their status words and versions", () => {
     const l = showing("current");
     const nodes = byClass(l.screen, "engines-node");
-    assert.equal(nodes.length, 4);
+    assert.equal(nodes.length, 3);
     assert.ok(nodes[0].textContent.includes("0.40.16"));
     assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
-    assert.ok(nodes[3].textContent.includes("Ready to translate"));
+    const head = byClass(l.screen, "engines-flow-head")[0].textContent;
+    assert.ok(head.includes("Engine ready"), head);
+    assert.ok(head.includes("The Translate tab starts a translation."), head);
     // The model step states the size under the human name and does not repeat the raw tag; the source language is named, not coded.
     assert.ok(nodes[1].textContent.includes("6.6 GB"));
     assert.ok(!nodes[1].textContent.includes("qwen3.5:9b"));
@@ -107,10 +116,13 @@ describe("engines screen: flowchart", () => {
   it("a broken step makes the later steps wait; Start Ollama is the one primary, with its command", () => {
     const l = showing("stopped");
     const nodes = byClass(l.screen, "engines-node");
-    assert.deepEqual(nodes.slice(1).map((n) => n.classList.contains("is-waiting")), [true, true, true]);
+    assert.deepEqual(nodes.slice(1).map((n) => n.classList.contains("is-waiting")), [true, true]);
     const primary = primaries(l.screen);
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Start Ollama");
+    // The step's button is the headline's: it is drawn there and not repeated on the step.
+    assert.equal(byClass(l.screen, "engines-flow-head")[0].findAll((el) => el === primary[0]).length, 1);
+    assert.equal(nodes[0].findAll((el) => el.tagName === "button" && el.textContent === "Start Ollama").length, 0);
     // The step is said once, in the node itself: one command, one sentence about the problem.
     assert.equal(byClass(l.screen, "engines-step").length, 0, "no second panel");
     assert.ok(nodes[0].classList.contains("has-step"));
@@ -130,7 +142,8 @@ describe("engines screen: flowchart", () => {
     assert.equal(block.length, 1);
     assert.match(byClass(block[0], "engines-command-text")[0].textContent, /^winget upgrade --id Ollama\.Ollama/);
     const labels = block[0].findAll((el) => el.tagName === "button").map((b) => b.textContent);
-    assert.deepEqual(labels, ["Copy", "Update Ollama to 0.41.0", "Re-check"]);
+    assert.deepEqual(labels, ["Copy", "Re-check"]);
+    assert.equal(primaries(l.screen)[0].textContent, "Update Ollama to 0.41.0", "the run button is the headline's");
     assert.equal(primaries(l.screen).length, 1, "exactly one primary button");
   });
 });
@@ -213,15 +226,10 @@ describe("engines screen: stale line and card Recheck", () => {
     assert.equal(recheckButtons(card({ checkedAt: null }).card).length, 0);
   });
 
-  it("the Ready card (no check of its own) never shows a stale line", () => {
-    const state = stateOf("current") as { flow: Array<Record<string, unknown>> };
-    const node = state.flow.find((n) => n.id === "ready")!;
-    node.checkedAt = null;
-    node.recheckCard = null;
-    const l = load();
-    l.send({ type: "tab", tab: "engines", state, version: 1 });
-    const ready = l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "ready")[0];
-    assert.equal(recheckButtons(ready).length, 0);
+  it("the Ready state is the headline: no Ready step is drawn, so no stale line or Recheck of its own", () => {
+    const l = showing("current");
+    assert.equal(l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "ready").length, 0);
+    assert.equal(recheckButtons(byClass(l.screen, "engines-flow-head")[0]).length, 0);
   });
 });
 
@@ -326,7 +334,7 @@ describe("engines screen: states", () => {
     assert.ok(byClass(l.screen, "kit-skel").length > 0);
     // The placeholder is the chart's own shape: the four named steps, each checking.
     const first = byClass(l.screen, "engines-flow-first")[0];
-    assert.equal(byClass(first, "engines-node").length, 4);
+    assert.equal(byClass(first, "engines-node").length, 3);
     assert.ok(first.textContent.includes("Ollama"));
   });
 
@@ -339,7 +347,7 @@ describe("engines screen: states", () => {
   it("failed: the failure line on top, the last good result below", () => {
     const l = showing("failed");
     assert.ok(byClass(l.screen, "kit-failure").length === 1);
-    assert.equal(byClass(l.screen, "engines-node").length, 4);
+    assert.equal(byClass(l.screen, "engines-node").length, 3);
     // Plain words only (no "Python" or file names from the raw line), and Open Log for the log path.
     const failure = byClass(l.screen, "kit-failure")[0];
     assert.ok(!failure.textContent.includes("model_registry.json"));
@@ -404,14 +412,12 @@ describe("engines screen: collapsed sections", () => {
 
   it("keeps models of no use here in closed groups and the one in use in view", () => {
     // Both lists are declared up front: the state is read and written through one type, so no second cast is needed.
-    const state = stateOf("current") as { models: Record<string, unknown>[]; engines: Record<string, unknown>[] };
+    const state = stateOf("current") as { models: Record<string, unknown>[] };
     const base = state.models[0];
     const model = (tag: string, extra: Record<string, unknown>) => ({ ...base, tag, level: null, word: null, role: "other", inUse: false,
       installed: false, fits: null, brokenPct: null, goodPct: null, actions: [], ...extra });
     state.models = [model("used:9b", { inUse: true, role: "current", installed: true, fits: true }),
       model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {})];
-    // No service row is a warning here: a warning row opens the Engines group by itself (see the warnings test below).
-    state.engines = state.engines.map((r) => ({ ...r, level: "ok" }));
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
@@ -420,10 +426,10 @@ describe("engines screen: collapsed sections", () => {
     assert.deepEqual([group(l, "too_big")!.rows, group(l, "too_big")!.open], [["big:27b"], false]);
     assert.deepEqual([group(l, "other")!.rows, group(l, "other")!.open], [["unknown:7b"], false]);
     assert.ok(group(l, "too_big")!.head.textContent.includes("Too big for this card"));
-    assert.equal(group(l, "engines")!.open, false);
+    assert.equal(isOpen(l, "models"), false, "the Models section is closed once setup is finished");
     // Opening a group is sent to the extension and survives the next state.
     byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "too_big")!.findAll((el) => el.classList.contains("kit-group-toggle"))[0].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "fold").pop(), { type: "fold", id: "engines.models:too_big", open: true });
+    assert.deepEqual(l.posted.filter((m) => m.type === "fold").pop(), { type: "fold", id: "engines.modelgroups:too_big", open: true });
     l.send({ type: "tab", tab: "engines", state, version: 2 });
     assert.equal(group(l, "too_big")!.open, true);
   });
@@ -461,7 +467,7 @@ describe("engines screen: the confirmation and the comparison-model offer render
 });
 
 describe("engines screen: every warning has its fix in the same card", () => {
-  it("a low disk alone does not mark the setup chart: its fix lives under the Models header", () => {
+  it("a low disk alone does not mark the setup chart: its fix lives under Folders and disk", () => {
     // Fix under test: the chart's border and badge followed the tab status, so a low disk made the chart
     // yellow although none of its cards had a control for it.
     const base = stateOf("current") as { machine: Record<string, unknown> };
@@ -490,11 +496,14 @@ describe("engines screen: every warning has its fix in the same card", () => {
 
   it("an online lookup that did not get through shows Look Online Now in the same section", () => {
     const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
-    const part = byClass(l.screen, "engines-part-online")[0];
+    const part = section(l, "folders");
+    assert.equal(isOpen(l, "folders"), false);
+    assert.equal(fixes(l, "folders")[0].textContent, "Look Online Now");
     const buttons = part.findAll((el) => el.tagName === "button" && el.textContent === "Look Online Now");
-    assert.equal(buttons.length, 1);
-    buttons[0].click();
+    assert.equal(buttons.length, 2, "one under the closed header, one inside");
+    fixes(l, "folders")[0].click();
     assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "recheck");
+    assert.equal(isOpen(l, "folders"), true);
   });
 
   it("an old model list is plain information: no warning color class, header not marked", () => {
@@ -512,12 +521,12 @@ describe("engines screen: model folder", () => {
     return showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: low } });
   }
 
-  it("shows the folder once beside the free space, with a Change folder control", () => {
+  it("shows the folder once beside the free space, with a Change Folder control", () => {
     const l = withDisk(false);
     const text = l.screen.textContent;
     assert.ok(text.includes("7.4 GB free in F:\Ollama"));
     assert.equal(text.split("F:\Ollama").length - 1, 1);
-    const change = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change folder");
+    const change = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder");
     assert.equal(change.length, 1);
     // Closed until asked; one click opens the explanation and the Copy command.
     assert.equal(byClass(l.screen, "engines-disk-folder-body").length, 0);
@@ -532,12 +541,14 @@ describe("engines screen: model folder", () => {
     const body = byClass(l.screen, "engines-disk-folder-body")[0];
     assert.equal(shown(body), true);
     assert.ok(body.textContent.includes("Little space is left"));
-    // One marker only: the change-folder card carries the warning frame; the Models header does not repeat it.
+    // The change-folder card carries the warning frame; the Models list does not repeat it.
     assert.ok(byClass(l.screen, "engines-disk-folder")[0].classList.contains("level-attention"));
     const modelsGroup = l.screen.findAll((el) => el.dataset && el.dataset.group === "models")[0];
     assert.ok(!modelsGroup || !modelsGroup.classList.contains("level-attention"), "the Models header is not a second marker");
     // The help is always open while low, so no toggle that does nothing is drawn.
-    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change folder").length, 0);
+    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change Folder" && shown(el) && !fixes(l, "folders").includes(el)).length, 0);
+    // Closed, the section keeps the fix under its header.
+    assert.equal(fixes(l, "folders")[0].textContent, "Change Folder");
   });
 
   it("no low-disk fix is drawn when the disk is fine", () => {
@@ -601,10 +612,10 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Re-check").length >= 1, true);
   });
 
-  it("the About section opens by itself while the online lookup has not got through, so its fix is visible", () => {
+  it("a failed online lookup keeps the section closed with Look Online Now under its header", () => {
     const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
-    const about = l.screen.findAll((el) => el.dataset && el.dataset.fold === "engines.about")[0];
-    assert.ok(about.hasAttribute("open"), "open while the warning stands");
+    assert.equal(isOpen(l, "folders"), false);
+    assert.equal(fixes(l, "folders")[0].textContent, "Look Online Now");
   });
 
   it("the Free up disk space section says its title and intro once, not again inside its card", () => {
@@ -631,8 +642,8 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
       unavailable: { reason: "no_python", minimum: "3.10", level: "problem" } };
     l.send({ type: "tab", tab: "engines", state: blocked, version: 3 });
     assert.equal(byClass(l.screen, "engines-blobs").length, 0, "the card is gone while blocked");
-    // The Disk space row has nothing to run without Python either: it is cleared with the card.
-    assert.equal(byClass(l.screen, "engines-disk-row").length, 0, "the row is gone while blocked");
+    // Nothing in the closed sections can run without Python either: they are hidden.
+    assert.equal(section(l, "folders").hidden, true);
   });
 
   it("the Set Model Folder result carries an icon, not only a colored edge", () => {
@@ -651,27 +662,27 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
   });
 });
 
-describe("engines screen: warnings on the Engines tab keep their fix in view", () => {
-  /** The Engines group node and whether it is open. */
-  const enginesGroup = (l: ReturnType<typeof showing>) => {
-    const node = byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "engines")!;
-    return { node, open: byClass(node, "kit-group-toggle")[0].getAttribute("aria-expanded") === "true" };
-  };
+describe("engines screen: warnings on the Engine tab keep their fix in view", () => {
+  /** The engines list's one group. */
+  const enginesGroup = (l: ReturnType<typeof showing>) => byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "engines")!;
 
-  it("a service that needs a key opens the Engines group, so its Add or Replace Key button is visible", () => {
-    // Fix under test: the group starts closed and its header turned yellow, hiding the row's own fix.
+  it("a service that needs a key keeps Add or Replace Key under the closed section, and the click shows its field", () => {
     const l = showing("current");
-    const g = enginesGroup(l);
-    assert.equal(g.open, true);
-    assert.ok(g.node.findAll((el) => el.tagName === "button" && el.textContent === "Add or Replace Key" && shown(el)).length >= 1);
+    assert.equal(isOpen(l, "online"), false, "nothing opens by itself on a warning");
+    const button = fixes(l, "online")[0];
+    assert.equal(button.textContent, "Add or Replace Key");
+    button.click();
+    assert.equal(isOpen(l, "online"), true);
+    // Exactly the row that needs the key has its field shown.
+    assert.equal(byClass(enginesGroup(l), "engines-key-input").filter(shown).length, 1);
+    assert.equal(fixes(l, "online").length, 0);
   });
 
-  it("a group the person closes stays closed over a redraw with the same warning", () => {
+  it("a section the person opens stays open over a redraw", () => {
     const l = showing("current");
-    byClass(enginesGroup(l).node, "kit-group-toggle")[0].click();
-    assert.equal(enginesGroup(l).open, false);
+    byClass(section(l, "online"), "kit-fold-head")[0].click();
     l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
-    assert.equal(enginesGroup(l).open, false, "the same warning does not reopen it");
+    assert.equal(isOpen(l, "online"), true);
   });
 
   it("the model folder help copies the variable name alone, not a placeholder to edit", () => {
@@ -684,156 +695,79 @@ describe("engines screen: warnings on the Engines tab keep their fix in view", (
 
   it("a service row says its key state once: the badge names it, the sentence says what to do", () => {
     const l = showing("current");
-    const text = enginesGroup(l).node.textContent;
+    const text = enginesGroup(l).textContent;
     assert.ok(text.includes("Add a service key to use this service."));
     assert.equal(text.includes("No service key stored."), false);
   });
 });
 
-describe("engines screen: Disk space row at the top", () => {
-  /** A blobs view model with the given summary and scan state (the fields the row reads, plus the card's). */
+describe("engines screen: Folders and disk", () => {
+  /** A blobs view model with the given summary and scan state (the fields the section reads, plus the card's). */
   const blobsWith = (summary: { state: string; size: string | null; age?: unknown; old?: boolean }, extra: Record<string, unknown> = {}) => ({
     scan: { op: "blobsScan", label: "engines.blobs.scan" }, busy: null, outcome: null, result: null, ask: null, use: null, level: "ok", summary, ...extra });
-  /** The row's node, or undefined when none is drawn. */
-  const row = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-disk-row")[0];
-  const buttons = (n: FakeElement) => n.findAll((el) => el.tagName === "button");
-  /** Record scrollIntoView calls of parts, since the fake DOM has none. */
-  const recordScroll = () => {
-    const scrolled: string[] = [];
-    (FakeElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: FakeElement) {
-      scrolled.push(this.className);
-    };
-    return scrolled;
-  };
+  /** The closed header's note. */
+  const note = (l: ReturnType<typeof load>) => byClass(section(l, "folders"), "kit-fold-note")[0].textContent;
+  const card = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-blobs")[0];
+
+  it("is the last section, closed, and holds the model folder, program, cleanup and model list parts", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
+    const tab = byClass(l.screen, "engines-tab")[0];
+    assert.ok((tab.children[tab.children.length - 1] as FakeElement).className.includes("engines-section-folders"));
+    assert.equal(isOpen(l, "folders"), false);
+    for (const name of ["diskFolder", "program", "blobs", "licenses", "list", "online"]) {
+      assert.equal(byClass(section(l, "folders"), "engines-part-" + name).length, 1, name);
+    }
+    // The old row at the top is gone: the cleanup is said in one place.
+    assert.equal(byClass(l.screen, "engines-disk-row").length, 0);
+  });
+
+  it("the closed header says the unused-files summary, never as a warning", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB" }) });
+    assert.equal(note(l), "9.3 GB of unused Ollama files can be freed.");
+    assert.equal(fixes(l, "folders").length, 0);
+    assert.equal(note(showing("current", { blobs: blobsWith({ state: "none", size: null }) })), "Nothing to free up.");
+    assert.equal(note(showing("current", { blobs: blobsWith({ state: "some", size: null }) })), "Unused Ollama files can be freed.");
+    assert.equal(note(showing("current", { blobs: blobsWith({ state: "unscanned", size: null }, { busy: "scanning" }) })), strings()["engines.blobs.scanning"]);
+  });
+
+  it("the card says the age of a held scan once, with its plural forms, and nothing while scanning", () => {
+    const aged = (unit: string, count: number, extra: Record<string, unknown> = {}) =>
+      card(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit, count }, old: true }, extra) })).textContent;
+    assert.equal(aged("day", 3).split("Scanned 3 days ago.").length, 2);
+    assert.ok(aged("day", 1).includes("Scanned 1 day ago."));
+    assert.ok(aged("now", 0).includes("Scanned just now."));
+    assert.ok(aged("hour", 5).includes("Scanned 5 hours ago."));
+    assert.equal(aged("day", 9, { busy: "scanning" }).includes("Scanned 9"), false);
+  });
 
   it("a scan restored from an earlier session says so once in the card, neutral; a scan of this session says nothing", () => {
     const result = { unused: null, blocked: null, partial: null, stores: [], models: [], cut: false, actions: [] };
-    const note = strings()["engines.blobs.restored"];
+    const words = strings()["engines.blobs.restored"];
     const count = (restored: boolean) => {
       const l = showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 3 }, old: false }, { result, restored }) });
-      return { n: byClass(l.screen, "engines-blobs")[0].findAll((el) => el.textContent === note).length,
-        marked: byClass(l.screen, "engines-blobs")[0].findAll((el) => el.textContent === note && el.className.includes("warning")).length };
+      return { n: card(l).findAll((el) => el.textContent === words).length,
+        marked: card(l).findAll((el) => el.textContent === words && el.className.includes("warning")).length };
     };
     assert.deepEqual(count(true), { n: 1, marked: 0 });
     assert.deepEqual(count(false), { n: 0, marked: 0 });
   });
 
-  it("sits at the top of the tab, above the setup chart, and the cleanup section stays last", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
-    const tab = byClass(l.screen, "engines-tab")[0];
-    const order = tab.children.map((c) => (c as FakeElement).className);
-    const at = (name: string) => order.findIndex((c) => c.includes("engines-part-" + name));
-    assert.ok(at("diskSummary") >= 0 && at("diskSummary") < at("flow"), order.join(" | "));
-    assert.equal(at("blobs"), order.length - 1, "the cleanup section is still the last part");
-  });
-
-  it("before any scan: one neutral line and a Find Unused Ollama Files verb that runs the scan, scrolls and focuses the section", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }) });
-    const scrolled = recordScroll();
-    const r = row(l);
-    assert.equal(r.textContent.includes(strings()["engines.diskrow.unscanned"]), true);
-    // Neutral: no status frame, badge or warning icon anywhere in the row.
-    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
-    const [button] = buttons(r);
-    assert.equal(buttons(r).length, 1);
+  it("a failed scan keeps its fix under the closed header; the button opens the section and scans again", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }, { level: "attention", outcome: { text: "The scan did not finish.", ok: false, logRef: null } }) });
+    assert.equal(isOpen(l, "folders"), false, "nothing opens by itself on a warning");
+    const [button] = fixes(l, "folders");
     assert.equal(button.textContent, "Find Unused Ollama Files");
     button.click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "blobsScan", args: null });
-    assert.deepEqual(scrolled.map((c) => c.includes("engines-part-blobs")), [true]);
+    assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "blobsScan");
+    assert.equal(isOpen(l, "folders"), true);
+    assert.equal(fixes(l, "folders").length, 0, "open: the card's own button is the one fix");
+  });
+
+  it("another screen's request to show the model folders opens the section at the cleanup list", () => {
+    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }), showFolders: 1 });
+    assert.equal(isOpen(l, "folders"), true);
     const heading = byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space")!;
-    assert.equal(heading.getAttribute("tabindex"), "-1");
     assert.equal(l.win.document.activeElement, heading);
-  });
-
-  it("after a scan with unused files: the size once and a Show Unused Files link that only goes to the section", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB" }) });
-    const scrolled = recordScroll();
-    const r = row(l);
-    assert.equal(r.textContent.includes("9.3 GB of unused Ollama files can be freed."), true, r.textContent);
-    const [link] = buttons(r);
-    assert.equal(link.textContent, "Show Unused Files");
-    const before = l.posted.filter((m) => m.type === "op").length;
-    link.click();
-    // The link runs nothing: no op is posted, and the section is scrolled to and focused.
-    assert.equal(l.posted.filter((m) => m.type === "op").length, before);
-    assert.equal(scrolled.length, 1);
-    assert.equal(l.win.document.activeElement, byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space"));
-  });
-
-  it("a scan that found nothing says Nothing to free up with no button", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "none", size: null }) });
-    const r = row(l);
-    assert.equal(r.textContent, "Nothing to free up.");
-    assert.equal(buttons(r).length, 0);
-  });
-
-  it("a fresh scan: the age once, no Scan Again, no warning marks", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 3 }, old: false }) });
-    const r = row(l);
-    assert.equal(r.textContent.includes("Scanned 3 days ago."), true, r.textContent);
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files"]);
-    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
-    // The card below does not repeat the age.
-    assert.equal(l.screen.textContent.split("Scanned 3 days ago.").length, 2);
-  });
-
-  it("plural forms: one unit and just now", () => {
-    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 1 }, old: false }) })).textContent,
-      "Nothing to free up.Scanned 1 day ago.");
-    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "now", count: 0 }, old: false }) })).textContent.includes("Scanned just now."), true);
-    assert.equal(row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "hour", count: 5 }, old: false }) })).textContent.includes("Scanned 5 hours ago."), true);
-  });
-
-  it("an old scan: the age plus a neutral Scan Again verb that runs the read-only scan, scrolls and focuses the section", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 9 }, old: true }) });
-    const scrolled = recordScroll();
-    const r = row(l);
-    assert.equal(r.textContent.includes("Scanned 9 days ago."), true, r.textContent);
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Show Unused Files", "Check Again"]);
-    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning") || el.className.includes("status")).length, 0);
-    buttons(r)[1].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "blobsScan", args: null });
-    assert.equal(scrolled.length, 1);
-    assert.equal(l.win.document.activeElement, byClass(l.screen, "engines-section-title").find((h) => h.textContent === "Free up disk space"));
-  });
-
-  it("an old scan that found nothing still offers Scan Again", () => {
-    const r = row(showing("current", { blobs: blobsWith({ state: "none", size: null, age: { unit: "day", count: 7 }, old: true }) }));
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Check Again"]);
-  });
-
-  it("while scanning: spinner and Scanning the drives, no age and no button even for an old scan", () => {
-    const r = row(showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB", age: { unit: "day", count: 9 }, old: true }, { busy: "scanning" }) }));
-    assert.equal(r.textContent.includes(strings()["engines.blobs.scanning"]), true);
-    assert.equal(r.textContent.includes("Scanned"), false);
-    assert.equal(buttons(r).length, 0);
-  });
-
-  it("no scan yet: unchanged (no age, only Find Unused Ollama Files)", () => {
-    const r = row(showing("current", { blobs: blobsWith({ state: "unscanned", size: null, age: null, old: false }) }));
-    assert.equal(r.textContent.includes("Scanned"), false);
-    assert.deepEqual(buttons(r).map((b) => b.textContent), ["Find Unused Ollama Files"]);
-  });
-
-  it("a size the tool did not give is not invented", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "some", size: null }) });
-    assert.equal(row(l).textContent.includes("0 MB"), false);
-    assert.equal(row(l).textContent.includes("Unused Ollama files can be freed."), true);
-  });
-
-  it("while the scan runs the row shows progress and no button", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }, { busy: "scanning" }) });
-    const r = row(l);
-    assert.equal(buttons(r).length, 0);
-    assert.equal(r.textContent.includes("Scanning the drives"), true);
-  });
-
-  it("the row is never a warning: no attention markers and no repeat of the cleanup section's heading or intro", () => {
-    const l = showing("current", { blobs: blobsWith({ state: "some", size: "9.3 GB" }) });
-    const r = row(l);
-    assert.equal(r.textContent.includes("Free up disk space"), false);
-    assert.equal(r.textContent.includes(strings()["engines.blobs.intro"]), false);
-    assert.equal(r.findAll((el) => el.classList.contains("codicon-warning")).length, 0);
   });
 });
 
@@ -879,6 +813,9 @@ describe("engines screen: the sign-in card", () => {
       buttons: [{ op: "startOllama", args: null, label: "engines.signin.start", token: "tok-signin" }], note: null };
     const { screen } = showing("stopped", { signin });
     assert.ok(/Last sign-in start \(.*3:05.PM\): Ollama did not answer within 120 seconds\. Press Start Ollama\./.test(screen.textContent), screen.textContent);
-    assert.equal(screen.findAll((el) => el.tagName === "button" && el.dataset.token === "tok-signin").length, 1);
+    // One in the card, one under the closed section's header (shown only while it is closed).
+    const tokens = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.dataset.token === "tok-signin").length;
+    assert.equal(tokens(byClass(screen, "engines-part-signin")[0]), 1);
+    assert.equal(tokens(byClass(screen, "engines-closed-fix").find((el) => el.textContent.includes("Ollama starts when you sign in"))!), 1);
   });
 });

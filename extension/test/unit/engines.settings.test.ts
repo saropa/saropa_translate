@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, the settings beside the models (settings UI plan section 4.4, step 7): the fixed
+ * Setup > Engine, the settings beside the models (settings UI plan section 4.4, step 7): the fixed
  * model banner, the pinned model banner, the key source switch with its inline question, Thinking off
  * and the main-memory switch for developers only, and the per-model fallbacks. Controller and screen,
  * with fakes: the engine fixtures plus the settings fixture (the tool's catalog and effective values).

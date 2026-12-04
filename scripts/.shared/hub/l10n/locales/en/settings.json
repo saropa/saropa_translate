@@ -281,7 +281,7 @@
   "settings.row.g5.label": "Service access codes from the environment",
   "settings.row.g5.about": "Access codes for online services set as environment variables. They are read only when that choice is turned on, and never shown.",
   "settings.row.g6.label": "Pinned model",
-  "settings.row.g6.about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Engines until it is removed.",
+  "settings.row.g6.about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Setup > Engine until it is removed.",
   "settings.row.g7.label": "Old pipeline time limit",
   "settings.row.g7.about": "How long the old translation pipeline waits for the model. New runs do not use it.",
   "settings.row.g8.label": "Old pipeline parallel requests",

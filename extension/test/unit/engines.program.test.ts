@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, Ollama program folder (enginesProgram.ts): choose a folder, its read-only check, Move Ollama behind
+ * Setup > Engine, Ollama program folder (enginesProgram.ts): choose a folder, its read-only check, Move Ollama behind
  * the inline confirmation, Finish Recovery, and the fix beside every warning. The run service is a fake: no process
  * starts, nothing is downloaded and Ollama is never touched.
  */

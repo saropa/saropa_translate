@@ -201,7 +201,7 @@ class VsCodeRowsTests(unittest.TestCase):
         blocks = config if isinstance(config, list) else [config]
         declared = {name: spec.get("default") for block in blocks for name, spec in block["properties"].items()}
         rows = {r.path: r for r in catalog.rows() if r.store == catalog.STORE_VSCODE}
-        # Saved UI state of one control on Setup > Engines (the hidden legacy NLLB row): a flag the extension
+        # Saved UI state of one control on Setup > Engine (the hidden legacy NLLB row): a flag the extension
         # keeps, not an option of the tool, so the catalog has no row for it.
         state_only = {"saropaTranslate.nllbHidden"}
         self.assertEqual(set(declared) - state_only, set(rows))

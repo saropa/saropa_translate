@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, the settings that belong beside the models (settings UI plan section 4.4, step 7).
+ * Setup > Engine, the settings that belong beside the models (settings UI plan section 4.4, step 7).
  *
  *   - One model for every language (B37): shown only while it is set, as a yellow banner that says the
  *     fixed model replaces the table, with Use the Table Instead.
@@ -77,7 +77,7 @@ export interface ModelSettings {
   outcome: OutcomeView | null;
 }
 
-/** What the Engines tab shows of the settings; null parts are not drawn. */
+/** What the Engine tab shows of the settings; null parts are not drawn. */
 export interface EnginesSettingsView {
   fixed: (SettingText & { model: NamedModel; outcome: OutcomeView | null }) | null;
   pinned: (SettingText & { name: string; model: string | null; fix: string | null }) | null;

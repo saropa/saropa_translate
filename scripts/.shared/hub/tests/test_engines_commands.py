@@ -419,7 +419,7 @@ class StoppedOllamaCauseTests(unittest.TestCase):
         self.assertIn('saropa-cause: {"v":1,"code":"ollama_not_running"', err)
         summary = json.loads(out.strip())["summary"]
         self.assertIn("translate.py engines ollama start", summary)
-        self.assertNotIn("Setup > Engines", summary)
+        self.assertNotIn("Setup > Engine", summary)
 
     def test_slow_ollama_sends_no_stopped_cause(self):
         """A timeout is a server that is there: no "not running" cause, and the action's own sentence stays."""

@@ -278,7 +278,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("publish.dry_run", "settings", { dev: true }),
   without("publish.full", "settings", "none", "pushes, tags and uploads, and asks at a console; the maintainer runs it in a terminal", { dev: true }),
 
-  // ---- Setup > Engines ----
+  // ---- Setup > Engine ----
   auto("qwen_status", "engines", { by: "engines.status" }),
   auto("nllb_status.status", "engines", { dev: true, by: "engines.status" }),
   without("nllb_status.setup", "engines", "unoffered", NLLB_RULE),

@@ -1,5 +1,5 @@
 /*
- * Setup > Engines (plan 7.2 and 8; PLAN_engine_upgrade.md 4, 6, 7 and B8 to B10; WOW 3).
+ * Setup > Engine (plan 7.2 and 8; PLAN_engine_upgrade.md 4, 6, 7 and B8 to B10; WOW 3).
  *
  * Owner rulings this tab follows (BUILD_PLAN.md, end):
  *   - Setup opens with a flowchart of the setup chain: Ollama -> Models -> Project translation files ->
@@ -327,6 +327,8 @@ export interface EnginesView {
   signin: SigninView | null;
   /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
   defaultChange: DefaultChange | null;
+  /** Counts the requests to show the model folders (another screen's link); the page opens that section once per count. */
+  showFolders: number;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -782,7 +784,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, signin: null, defaultChange: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, program: null, signin: null, defaultChange: null, showFolders: 0,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -849,6 +851,8 @@ export function buildView(input: ViewInput): EnginesView {
     program: null,
     signin: null,
     defaultChange: input.defaultChange || null,
+    // Filled by the controller from what it remembers; the builder stays pure.
+    showFolders: 0,
   };
 }
 
@@ -1292,6 +1296,9 @@ async function pickNllbFolder(ctx: TabContext): Promise<void> {
   }
 }
 
+/** Memory key: how many times another screen asked to see the model folders. */
+const SHOW_FOLDERS = "engines.showFolders";
+
 export const controller: TabController = {
   id: "engines",
   section: "setup",
@@ -1324,6 +1331,8 @@ export const controller: TabController = {
     // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
     view.program = programView(ctx);
     view.signin = signinCard(ctx);
+    // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
+    view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1387,9 +1396,11 @@ export const controller: TabController = {
         return view.followUps ? "follow" : "table";
       case "useForLanguage":
       case "defaultForLanguage":
-      case "learn":
       case "license":
         return "table";
+      case "learn":
+        // Read Model Licenses sits under "About the model list" in "Folders and disk", not in the model table.
+        return "about";
       case "keySet":
       case "keyDelete":
         return "engines";
@@ -1413,6 +1424,8 @@ export const controller: TabController = {
    */
   focus(args, ctx) {
     if (args && typeof args === "object" && (args as { blobs?: unknown }).blobs === "scan") {
+      // The list sits in a closed section: count the request so the page opens it.
+      ctx.memory[SHOW_FOLDERS] = ((ctx.memory[SHOW_FOLDERS] as number | undefined) || 0) + 1;
       // Not awaited: the tab opens now and shows the scan's own progress line while it reads.
       void handleBlobsOp("blobsScan", null, ctx);
     }

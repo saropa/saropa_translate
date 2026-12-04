@@ -11,7 +11,7 @@ export type StatusLevel = "ok" | "attention" | "problem" | "checking";
 
 /**
  * The setup states that are red: something that was meant to work is broken. Codes are the Settings
- * tab's setup details (hub/setup) plus the few states the Engines tab and sidebar name.
+ * tab's setup details (hub/setup) plus the few states the Engine tab and sidebar name.
  */
 export const SETUP_FAILURES: ReadonlySet<string> = new Set([
   // A check that did not finish.
@@ -32,7 +32,7 @@ export const SETUP_FAILURES: ReadonlySet<string> = new Set([
  * sidebar.test.ts reads the codes from their sources and fails on one that is in neither.
  */
 export const SETUP_WARNINGS: ReadonlySet<string> = new Set([
-  // Named by the extension (Engines tab and sidebar).
+  // Named by the extension (Engine tab and sidebar).
   "ollama.missing", "ollama.stopped",
   "models.not_installed", "models.too_big", "files.no_files",
   "unavailable.no_python", "unavailable.old_python",

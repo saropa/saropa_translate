@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, unused Ollama files (owner request): one card part under the models list.
+ * Setup > Engine, unused Ollama files (owner request): one card part under the models list.
  *
  *   - One click scans (read only): `engines blobs --scan` lists every Ollama store on the fixed drives, the
  *     unused blobs of the store Ollama uses, and the installed models that nothing uses.

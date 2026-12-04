@@ -170,7 +170,7 @@ describe("protocol (contract C-B)", () => {
     assert.equal(parseFromScreen({ type: "pause", at: "language" }), null);
   });
 
-  // Integrator fix: openScreen's arguments used to be dropped (Open Engines landed on Overview).
+  // Integrator fix: openScreen's arguments used to be dropped (Open Engine landed on Overview).
   it("openScreen keeps its target and focus; no other command takes arguments", () => {
     assert.deepEqual(parseFromScreen({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }),
       { type: "command", command: "saropaTranslate.openScreen", args: ["engines"] });

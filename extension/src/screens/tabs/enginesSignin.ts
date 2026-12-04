@@ -1,5 +1,5 @@
 /*
- * Setup > Engines: the "Start Ollama when this PC signs in" card.
+ * Setup > Engine: the "Start Ollama when this PC signs in" card.
  *
  * The engine check reads what sign-in does now (`engines status`, hub.engines.signin); this module turns
  * it into the card and runs `engines ollama-signin on|off` after the inline confirmation. Only the tool's

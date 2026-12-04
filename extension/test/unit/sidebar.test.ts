@@ -61,7 +61,7 @@ describe("setup severity", () => {
     // The states the extension names itself, from the types that define them.
     const types = read("src", "checks", "types.ts");
     const kinds = read("src", "checks", "kinds", "engines.ts");
-    // "ok" needs no level, and an unopened folder is not a stop on the Engines tab.
+    // "ok" needs no level, and an unopened folder is not a stop on the Engine tab.
     const unavailable = union(types, /interface PrereqData \{[\s\S]*?state: ([^;]+);/)
       .filter((s) => s !== "ok" && s !== "no_folder").map((s) => `unavailable.${s}`);
     // A default model that is "current", "old" or "unknown" gets its level without setupLevel.
@@ -86,10 +86,10 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Setup, Translate and Check in job order; Compare Models is in Setup, between Engines and Settings", () => {
+  it("Setup, Translate and Check in job order; Compare Models is in Setup, between Engine and Settings", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engines", "Compare Models", "Settings"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Compare Models", "Settings"],
       ["Translate", "Review"], ["Overview", "Problems", "Issues", "Reports"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {

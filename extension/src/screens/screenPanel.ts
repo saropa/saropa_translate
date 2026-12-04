@@ -859,7 +859,7 @@ export class ScreenHost {
 
   /**
    * Start Ollama from a Start Ollama button on any tab (owner bug report: fix it at the spot, never send
-   * the person to Setup > Engines). The click is a redeemed one-click token, so the context is a click
+   * the person to Setup > Engine). The click is a redeemed one-click token, so the context is a click
    * and the go-ahead reaches this one child. A start that never ran says why in the clicked card; a start
    * that worked rechecks the tab, so a check card that failed because Ollama was down clears itself.
    */

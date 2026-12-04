@@ -242,7 +242,7 @@ describe("status bar helper waits", () => {
     const cases: [string, RegExp][] = [
       ["cancel_job", /Waiting job: web_two \(fr\)\nThis job cannot start\.\nUse Cancel This Job in the status menu\./],
       ["agent_access", /Restore it on Setup > Settings\.\nOr use Cancel This Job in the status menu\./],
-      ["set_up_engine", /Set up an engine on Setup > Engines, then restart the helper\.\nStop the helper/],
+      ["set_up_engine", /Set up an engine on Setup > Engine, then restart the helper\.\nStop the helper/],
       ["fix_reading", /A reading keeps failing for this check: power\nWaiting job: web_two \(fr\)\nStop the helper[^\n]*\nIf that does not help/],
       ["memory_never", /This PC lacks the memory this job needs\.\nUse Cancel This Job in the status menu\./],
       ["memory_long", /Memory short for over an hour\. Close other apps\.\nIf that does not help, use Cancel a job/],

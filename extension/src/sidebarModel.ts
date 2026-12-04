@@ -40,7 +40,7 @@ export interface Section {
 export function sections(t: Translate): Section[] {
   return [
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
-      { tab: "engines", icon: "server-process", label: t("Engines") },
+      { tab: "engines", icon: "server-process", label: t("Engine") },
       // Optional, so it never gets the next-step dot; the tooltip says so (plan 4.1).
       { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
         hint: t("Optional: compare models on this PC before the first translation.") },

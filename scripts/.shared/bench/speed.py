@@ -60,7 +60,7 @@ class SpeedAborted(RuntimeError):
 
 
 class ModelNotPulled(SpeedAborted):
-    """The model is not downloaded. ``hub.causes`` knows this class name, so a screen offers Open Engines."""
+    """The model is not downloaded. ``hub.causes`` knows this class name, so a screen offers Open Engine."""
 
     def __init__(self, model: str, message: str):
         """Keep *model* for the screen's sentence."""
@@ -305,7 +305,7 @@ def execute(plan: Plan, client, out: Path, meta: dict, sampler_factory, *, memor
     pulled = {m.get("name"): m for m in client.models()}
     if plan.model not in pulled:
         raise ModelNotPulled(plan.model,
-                             f"{plan.model} is not downloaded (the test never downloads); get it in Setup > Engines")
+                             f"{plan.model} is not downloaded (the test never downloads); get it in Setup > Engine")
     # Another client's model means the card is in use (a translation run, for one): wait, never unload it.
     probes = [admission.other_models_probe(client.ps)]
     if memory_query is not None:

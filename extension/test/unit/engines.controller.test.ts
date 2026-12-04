@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, extension side (W2-8): the engines and keys check kinds, and the tab controller's
+ * Setup > Engine, extension side (W2-8): the engines and keys check kinds, and the tab controller's
  * view model and actions, against the fixture folders in test/fixtures/screens/engines/<state>/ (built
  * from the real Python status builder, so they have the shape the CLI prints).
  *

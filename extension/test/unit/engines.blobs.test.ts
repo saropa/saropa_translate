@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, unused Ollama files (enginesBlobs.ts): the scan, the two-step question, the confirmed
+ * Setup > Engine, unused Ollama files (enginesBlobs.ts): the scan, the two-step question, the confirmed
  * change, ignore and "use this folder". The CLI and the run service are fakes: no process starts and no
  * file is touched. Checked here: Delete and Move ask first with the size said once, the confirming click runs
  * exactly what was shown, the store in use never gets whole-folder actions, a model removal needs the owner
