@@ -334,6 +334,48 @@ PLURAL_OVERLAP = Rule(
     summary="Template plural with =N and its keyword form, so one text is overridden",
     applies=_has_l10n_yaml, check=_check_plural_overlap)
 
+# A placeholder or plural/select argument used in a message: "{name}" or "{count, plural, ...}".
+# A branch body ("other{items}") that happens to equal a declared name reads as a use: a missed
+# finding, never a false one, which is the safe side for a rule that asks a person to delete a name.
+_USED_NAME = re.compile(r"\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,}]")
+
+
+def _check_placeholder_unused(root: Path) -> list[ConfigFinding]:
+    """One finding per template ARB whose ``@key.placeholders`` names a placeholder the English never uses.
+
+    Ported from contacts ``scripts/l10n/tools/sync_arb_placeholders.py`` (2026-12-04): flutter
+    gen-l10n builds each method from the declared names and the names in the text together, so a
+    declared name the text dropped becomes an extra argument every call site must pass. Contacts
+    rewrote the block automatically; here it is reported, because removing an argument changes the
+    generated code and its callers (a person's decision).
+    """
+    out = []
+    for rel, data, lines, problem in _templates(root):
+        # A template this rule cannot read is not clean (module docstring).
+        if problem:
+            out.append(finding(PLACEHOLDER_UNUSED, rel, f"template ARB {problem}; placeholders not checked"))
+            continue
+        stale: list[str] = []
+        for key in _messages(data):
+            meta = data.get("@" + key)
+            value = data[key]
+            # Only a text with a placeholders block can declare a name it does not use.
+            if not isinstance(value, str) or not isinstance(meta, dict) or not isinstance(meta.get("placeholders"), dict):
+                continue
+            used = set(_USED_NAME.findall(value))
+            stale += [f"{key}.{name}" for name in meta["placeholders"] if name not in used]
+        if stale:
+            first = stale[0].split(".", 1)[0]
+            out.append(finding(PLACEHOLDER_UNUSED, f"{rel}:{_key_line(lines, '@' + first)}",
+                               f"{len(stale)} declared placeholder(s) the English text does not use: {_names(stale)}"))
+    return out
+
+
+PLACEHOLDER_UNUSED = Rule(
+    rule_id="arb.template_placeholder_unused", severity="medium",
+    summary="Template @key placeholders that the English text no longer uses",
+    applies=_has_l10n_yaml, check=_check_placeholder_unused)
+
 UNTRANSLATED_UNSET = Rule(
     rule_id="arb.untranslated_messages_unset", severity="low",
     summary="l10n.yaml sets no untranslated-messages-file",
@@ -358,4 +400,5 @@ RESX_EMPTY = Rule(
     applies=_has_global_resx, check=_check_resx_empty,
     audit_refs={"web.app.dotnet": "web.app.dotnet N4"})
 
-RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY]
+RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, PLACEHOLDER_UNUSED, UNTRANSLATED_UNSET, IOS_LOCALES,
+         ANDROID_LOCALES, RESX_EMPTY]

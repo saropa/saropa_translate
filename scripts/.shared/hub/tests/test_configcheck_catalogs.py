@@ -93,6 +93,30 @@ class ArbTests(_Project):
         for rule in (rules_catalogs.NO_METADATA, rules_catalogs.NO_DESCRIPTION, rules_catalogs.EMPTY_VALUE):
             self.assertIn("not valid JSON", self.found(rule)[0].detail)
 
+    def test_placeholder_unused(self):
+        """A declared name the English dropped is listed; names used plainly or as a plural argument pass.
+
+        Ported from contacts sync_arb_placeholders.py: gen-l10n makes every declared name an argument.
+        """
+        self.arb({"a": "Hi {name}", "@a": {"placeholders": {"name": {}, "count": {}}},
+                  "b": "{count, plural, one{# file} other{# files}}", "@b": {"placeholders": {"count": {}}},
+                  "c": "Plain", "@c": {"description": "no placeholders block"}})
+        found = self.found(rules_catalogs.PLACEHOLDER_UNUSED)
+        self.assertEqual(len(found), 1)
+        self.assertIn("1 declared placeholder(s)", found[0].detail)
+        self.assertIn("a.count", found[0].detail)
+        # The evidence line is the key's @ entry, where the stale name is written.
+        line = int(found[0].evidence.rsplit(":", 1)[1])
+        lines = (self.root / "app/lib/l10n/app_en.arb").read_text(encoding="utf-8").splitlines()
+        self.assertIn('"@a"', lines[line - 1])
+
+    def test_placeholder_unused_clean_and_damaged(self):
+        """Every declared name used: clean; an unreadable template is a finding, never a pass."""
+        self.arb({"a": "Hi {name}", "@a": {"placeholders": {"name": {}}}})
+        self.assertEqual(self.found(rules_catalogs.PLACEHOLDER_UNUSED), [])
+        self.write("app/lib/l10n/app_en.arb", "{not json")
+        self.assertIn("not valid JSON", self.found(rules_catalogs.PLACEHOLDER_UNUSED)[0].detail)
+
     def test_untranslated_messages_file(self):
         """Unset: finding; set, or a comment recording the decision: clean."""
         self.arb({"a": "A"})
