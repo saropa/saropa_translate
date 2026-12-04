@@ -30,11 +30,15 @@ import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, 
 export const LANGUAGES_TAB = "languages";
 
 /**
- * The catalog rows of the project's background runs: E1 (included or not) and E3 (its languages). Owner
- * ruling: options that span projects are set only on the tool-wide Projects page, so this page shows them
- * read-only and never sends a change for them (one project's screen never changes another's options).
+ * The catalog row of "Include this project in background runs" (E1, the registry's "active"). Owner ruling:
+ * which projects take part is set only on the tool-wide Projects page, so this page shows it read-only and
+ * never sends a change for it. E3 (which languages a background run translates) is this project's own
+ * setup and stays editable here.
  */
-const BACKGROUND_ROWS: readonly string[] = ["E1", "E3"];
+const BACKGROUND_ROWS: readonly string[] = ["E1"];
+
+/** The catalog row of "Languages in background runs" (E3): an Overview choice drawn in "How this project is translated". */
+const RUN_LOCALES_ROW = "E3";
 
 /**
  * The tool-wide Projects page (Setup, after Settings) where background runs are set. Its link is drawn
@@ -96,10 +100,10 @@ export interface LanguagesState {
   runSettings: TranslateSettingsView | null;
   place: PlaceView;
   /**
-   * Background runs of this project, read-only (owner ruling: set on the tool-wide Projects page). null
-   * while the tool has not said; `languages` empty means every language.
+   * Whether this project is in background runs, read-only (owner ruling: set on the tool-wide Projects
+   * page). null while the tool has not said.
    */
-  background: { included: boolean; languages: string[]; projectsPage: boolean } | null;
+  background: { included: boolean; projectsPage: boolean } | null;
   /** The result of a text list place change (Change…, Find Them Automatically). */
   placeNote: string;
 }
@@ -112,8 +116,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "projects.revoke", label: "Changes to this project's files: Not allowed", gate: "write" },
   // The project choices: regional English (the project's settings), tone, online services and reuse (the
   // tool's per-project settings), background runs and their languages (the registry).
-  // Background runs (E1, E3) are shown read-only: they are set on the tool-wide Projects page (owner ruling).
+  // E1 (in background runs or not) is shown read-only: it is set on the tool-wide Projects page (owner ruling).
   { fn: "settings.set", label: "How this project is translated", gate: "write" },
+  { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -138,18 +143,16 @@ export function languagesState(ctx: TabContext): LanguagesState {
   const found = foundManifestPlace(config);
   const flutter = o.project?.kind === "flutter" || !!found.template;
   const run = translateSettingsView(ctx);
-  const ps = o.projectSettings;
-  // Read off the two background rows before they are taken out of the editable choices below.
-  const background = run?.active ? { included: run.active.on,
-    languages: (ps?.runLocales?.items || []).filter((i) => i.on).map((i) => i.name), projectsPage: PROJECTS_PAGE } : null;
+  // Read off E1 before it is taken out of the editable choices below.
+  const background = run?.active ? { included: run.active.on, projectsPage: PROJECTS_PAGE } : null;
   return {
     view: o.view, checkedAt: o.checkedAt, prereq: o.prereq, error: o.error, project: o.project,
     missing: o.languages.reduce((n, r) => n + r.missing, 0),
     languages: [...languages].sort((a, b) => a.name.localeCompare(b.name)),
     config: o.config, confirmFor: o.confirmFor, result: o.result, resultAt: resultAt(ctx), saveResult: o.saveResult,
     approval: o.approval, approvalResult: o.approvalResult, approvalSwitch: o.approvalSwitch, busy: o.busy,
-    // The editable choices without E1 and E3, so no control for another page's option is drawn here.
-    projectSettings: ps ? { ...ps, runLocales: null } : null, runSettings: run ? { ...run, active: null } : null,
+    // The editable choices without E1, so no control for the Projects page's option is drawn here.
+    projectSettings: o.projectSettings, runSettings: run ? { ...run, active: null } : null,
     background,
     place: { chosen: manifestPlace(ctx), found, canPick: !!ctx.pickFile, flutter },
     placeNote: (ctx.memory.placeNote as string | undefined) || "",
@@ -200,8 +203,8 @@ export const controller: TabController = {
       case "approveProject":
         return "approval";
       case "projectSetting":
-        // Every Overview choice left on this page is a regional one (E3 is read-only here).
-        return "regional";
+        // E3 is drawn with the other run choices; every other Overview choice is a regional one.
+        return a.id === RUN_LOCALES_ROW ? "settings" : "regional";
       case "runSetting":
         return "settings";
       case "oneClick":

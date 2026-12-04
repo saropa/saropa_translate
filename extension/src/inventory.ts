@@ -260,8 +260,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // The Overview note card for literal package.json text: preview the %key% fix, then write it.
   control("projconf.manifest_text", "overview"),
   // The project's registry entry, where it is used (settings UI plan 4.5): E3 on Overview, E1 on Translate.
-  // Setup > Languages shows both read-only (owner ruling: set on the tool-wide Projects page).
-  control("projects.set_locales", "overview"),
+  // Setup > Languages edits E3 too (this project's own setup) and shows E1 read-only (owner ruling: set on
+  // the tool-wide Projects page).
+  control("projects.set_locales", "overview", { also: ["languages"] }),
   control("projects.set_active", "translate"),
 
   // ---- Setup > Settings, developer only ----
