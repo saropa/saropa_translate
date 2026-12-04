@@ -215,8 +215,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("levels.check", "review"),
   control("levels.has_finding", "review"),
   control("levels.source_changed", "review"),
-  // The Projects picker: the list, preview and level changes then run with --all-projects.
-  control("levels.all_projects", "review"),
+  // The Projects picker: the list, preview and level changes then run with --all-projects. Developer only:
+  // it writes into other projects from one project's screen (UI plan 4.3b P7).
+  control("levels.all_projects", "review", { dev: true }),
   auto("redo.find", "review", { by: "redo.attention" }),
   auto("redo.attention", "review"),
   // Read only, so it runs by itself and warns developers when the old generator would undo texts.
@@ -274,11 +275,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
-  // Setup > Languages holds the switch both ways (UI plan 4.3a); Settings keeps the developer list of every
-  // project. Overview, Translate, Problems, Review and Reports show an Allow Changes button where a write is
+  // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
+  // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Overview, Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
   control("projects.approve", "languages", { also: ["settings", "overview", "translate", "problems", "review", "reports"] }),
-  control("projects.revoke", "languages", { also: ["settings"] }),
+  control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),

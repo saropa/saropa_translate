@@ -112,6 +112,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Settings lists "Default languages for new projects" again, and they now take effect: a project with no languages of its own starts with them, and its first change saves them into the project.
 - A project can set one tone for every language, with per-language exceptions ("Same as project" follows the whole-project tone).
 - Setup > Settings gains controls for settings that had none: the fixed-translation list (add and remove terms), the overnight start, stop and days, and "Pause when the PC is busy" (Pause sooner, Recommended, Pause later) in place of nine separate numbers.
+- Review works on the open project only; "Every project" needs "Show tool developer functions". The developer list of checked projects on Setup > Settings no longer allows or stops changes for other projects: it links to Setup > Projects, and each project does that on its own Languages page.
 
 ### Internal
 

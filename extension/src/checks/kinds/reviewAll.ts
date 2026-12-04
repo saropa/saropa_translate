@@ -1,5 +1,5 @@
 /*
- * Check kind "review_all": Run > Review with "Every project" chosen. It runs only once that choice is
+ * Check kind "review_all": Run > Review with "Every project" chosen (developer only). It runs only once that choice is
  * made (no tab lists it under `checks`), so one project stays the default cost.
  *
  * Two read-only calls: `levels list --all-projects` (the list itself; its failure fails the check,

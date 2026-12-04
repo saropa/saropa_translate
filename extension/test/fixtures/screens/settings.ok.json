@@ -237,7 +237,7 @@
         "place": "settings_developer",
         "developer": true,
         "label": "Checked projects",
-        "about": "Every project the tool knows about. Each one can be paused, limited to some languages, or allowed to receive changes."
+        "about": "Every project the tool knows about. Background runs and their order are set on Setup > Projects; changes are allowed on each project's own Languages page."
       },
       {
         "id": "old_nllb",

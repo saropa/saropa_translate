@@ -143,7 +143,7 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(review, "dismissNotice", null, { notice: null }), null);
   });
 
-  it("Settings: setup fixes, catalog rows, lists, edits, the drive test, build steps and project approvals name their place", () => {
+  it("Settings: setup fixes, catalog rows, lists, edits, the drive test, build steps and the project approval name their place", () => {
     assert.equal(at(settings, "fix", { id: "model" }), "fix:model");
     assert.equal(at(settings, "fixFolders"), "fix:all folders");
     assert.equal(at(settings, "recheck"), "section:setup");
@@ -156,8 +156,9 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(settings, "clearOllama"), "row:B61");
     assert.equal(at(settings, "testSpeed"), "speed");
     assert.equal(at(settings, "build", { mode: "full" }), "section:dev");
-    assert.equal(at(settings, "approve", { name: "demo" }), "approval:demo");
-    assert.equal(at(settings, "oneClick", "approval:demo"), "approval:demo");
+    // UI plan 4.3b P9: no other project can be approved here, so a project row names no place.
+    assert.equal(at(settings, "approve", { name: "demo" }), null);
+    assert.equal(at(settings, "oneClick", "approval:demo"), null);
     // A chip, a time or a folder list saves on its first use and has no row: its run bar shows at the top.
     for (const op of ["edit", "folder", "flag"]) {
       assert.equal(at(settings, op, { path: "a", value: 1 }), "save", op);

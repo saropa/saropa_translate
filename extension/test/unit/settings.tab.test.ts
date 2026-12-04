@@ -480,44 +480,17 @@ describe("settings controller", () => {
     assert.equal(r.asked.length + r.runs.length, 0);
   });
 
-  it("approve and revoke are one click each; approve passes the click as --yes; an op alone does nothing", async () => {
+  // UI plan 4.3b P9: the developer list is read only; no window approves or revokes another project.
+  it("the developer project list carries no approval: no token, and a sent op or click changes nothing", async () => {
     const r = rig({ dev: true });
+    const rows = r.state().dev.projects as Record<string, unknown>[];
+    assert.ok(rows.length > 1);
+    assert.ok(rows.every((p) => !("token" in p) && !("busy" in p) && !("refusal" in p)));
     await r.op("approve", { name: "old_site" });
+    await r.op("revoke", { name: "my_app" });
     assert.equal(r.runs.length + r.asked.length, 0);
-    // The op still answers: the notice says nothing changed (no dead button).
-    assert.match(String(r.state().notice), /out of date, so nothing changed/);
-    // Each project row carries the token for the other state.
-    r.state();
-    await r.clickOneClick("approval:old_site");
-    assert.deepEqual(r.runs[0].args, ["projects", "approve", "old_site", "--yes"]);
-    await r.clickOneClick("approval:my_app");
-    assert.deepEqual(r.runs[1].args, ["projects", "revoke", "my_app"]);
-    assert.equal(r.asked.length, 0);
-  });
-
-  it("a refused developer approval says why and keeps its log reachable", async () => {
-    const r = rig({ dev: true, outcome: { ok: false, summary: "Refused.", log: "x.log" } });
-    r.state();
-    await r.clickOneClick("approval:old_site");
-    // The refusal sits in the clicked project's own row, not in the top notice.
-    assert.equal(r.state().notice, null);
-    const rows = r.state().dev.projects as { name: string; refusal: { line: string; logRef: string } | null }[];
-    assert.deepEqual(rows.find((p) => p.name === "old_site")!.refusal, { line: "Refused.", logRef: "ref1" });
-    assert.equal(rows.find((p) => p.name === "my_app")!.refusal, null);
-  });
-
-  // The developer list: a stale row click names that row's button as it is now; a busy row waits.
-  it("a stale row click names the row's current button; a row whose click runs is busy", () => {
-    const r = rig({ dev: true });
-    r.staleKeys.add("approval:my_app");
-    assert.equal(r.state().notice, "The screen was out of date, so nothing changed. The button now says Stop Allowing Changes.");
-    r.staleKeys.clear();
-    r.staleKeys.add("approval:old_site");
-    assert.equal(r.state().notice, "The screen was out of date, so nothing changed. The button now says Allow Changes.");
-    r.busyKeys.add("approval:old_site");
-    const rows = r.state().dev.projects as { name: string; busy: boolean }[];
-    assert.equal(rows.find((p) => p.name === "old_site")!.busy, true);
-    assert.equal(rows.find((p) => p.name === "my_app")!.busy, false);
+    assert.equal(controller.anchor!("approve", { name: "old_site" }, r.ctx), null);
+    assert.equal(controller.anchor!("oneClick", "approval:old_site", r.ctx), null);
   });
 
   it("build steps run build.py; the install file asks first", async () => {
@@ -2265,7 +2238,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
   it("the anchor of the project's own button is its slot in the project section", () => {
     assert.equal(controller.anchor!("oneClick", "approval", rig().ctx), "approval");
     assert.equal(controller.anchor!("approve", { name: "old_site", open: true }, rig().ctx), "approval");
-    assert.equal(controller.anchor!("oneClick", "approval:old_site", rig().ctx), "approval:old_site");
+    assert.equal(controller.anchor!("oneClick", "approval:old_site", rig().ctx), null);
   });
 });
 
@@ -2411,13 +2384,16 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
   });
 
   // Owner ruling: a locked project, usually not the one being worked on, never leaves a standing warning.
-  it("another project that does not allow changes is neutral, with Allow Changes as an option", () => {
+  it("another project that does not allow changes is neutral, with a link to Setup > Projects", () => {
     const state = rig({ dev: true, project: MY_APP, results: { pc: noSetup() } }).state();
     const group = state.settings.catalog.find((g: Any) => g.id === "checked_projects");
     assert.deepEqual([group.level, group.reasons], ["ok", []]);
     const l = screen(state);
     const checked = section(l, "checked_projects");
-    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
+    // UI plan 4.3b P9: no Allow / Stop button for any project; one Open Projects button and where to go.
+    assert.equal(checked.findAll((e) => e.tagName === "button" && /Allow/.test(e.textContent)).length, 0);
+    assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Open Projects").length, 1);
+    assert.ok(checked.textContent.includes("on its own Languages page"), checked.textContent);
     assert.equal(checked.findAll((e) => e.classList.contains("level-attention")).length, 0);
     assert.doesNotMatch(head(appwide(l)).textContent, /Checked projects/);
     // The "Needs attention" view leaves it out too.
@@ -2429,7 +2405,7 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     const data = settingsData();
     data.projects[1].protected = true;
     const state = rig({ dev: true, project: MY_APP, results: { settings: good("settings", data) } }).state();
-    assert.equal(state.dev.projects[1].token, null);
+    assert.equal(state.dev.projects[1].protected, true);
     const checked = section(screen(state), "checked_projects");
     assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 0);
     assert.ok(checked.textContent.includes("never changes old_site"), checked.textContent);

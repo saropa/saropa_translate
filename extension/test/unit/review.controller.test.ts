@@ -41,7 +41,7 @@ const ENGINES = ok("engines", { default: { tag: "qwen3.5:9b" }, models: [
 type Started = Omit<RunRequest, "tab"> & { click: boolean };
 
 /** A fake tab context: records runs, confirmations and check requests; answers runs from `answer`. */
-function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translation?: boolean; options?: Record<string, boolean>;
+function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translation?: boolean; options?: Record<string, boolean>; dev?: boolean;
   answer?: (r: Started) => Partial<RunOutcome> } = {}) {
   const runs: Started[] = [];
   const confirms: ConfirmRequest[] = [];
@@ -53,7 +53,7 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
   const checks: Partial<Record<CheckKind, CheckResult>> = { prereq: PREREQ, engines: ENGINES, review: ok("review", reviewData()),
     ...(opts.checks || {}) };
   const make = (clicked: boolean, data: unknown): TabContext => ({
-    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: false, translation: opts.translation ?? true,
+    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: opts.dev ?? false, translation: opts.translation ?? true,
     option: (key) => !!opts.options?.[key],
     check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T> | undefined) || null,
     requestCheck: (kind) => { requested.push(kind); },
@@ -564,8 +564,18 @@ describe("review tab: every project and restore", () => {
     english: "Save", value: "Sichern", sourceChanged: false, project });
   const EVERY = ok("review_all", { stricter: [], levels: { counts: {}, strings: [level("a", "blocked", "k"), level("b", "blocked", "j")] } });
 
-  it("choosing every project asks for its list and offers its own chips", async () => {
+  // UI plan 4.3b P7: one project's screen does not change others unless the developer option is on.
+  it("without the developer option there is no picker and every project is refused", async () => {
     const r = rig({ checks: { review_all: EVERY } });
+    assert.equal(r.view().scopePicker, false);
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    assert.equal(r.view().scope, "this");
+    assert.ok(!r.requested.includes("review_all"));
+    assert.equal(rig({ dev: true }).view().scopePicker, true);
+  });
+
+  it("choosing every project asks for its list and offers its own chips", async () => {
+    const r = rig({ dev: true, checks: { review_all: EVERY } });
     assert.equal(r.view().scope, "this");
     await controller.handle("scope", { scope: "every" }, r.ctx);
     assert.ok(r.requested.includes("review_all"));
@@ -576,7 +586,7 @@ describe("review tab: every project and restore", () => {
   });
 
   it("unlocking a whole group asks, then runs once with --all-projects", async () => {
-    const r = rig({ checks: { review_all: EVERY } });
+    const r = rig({ dev: true, checks: { review_all: EVERY } });
     await controller.handle("scope", { scope: "every" }, r.ctx);
     await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
     assert.equal(r.runs.length, 0);
@@ -586,7 +596,7 @@ describe("review tab: every project and restore", () => {
   });
 
   it("ticked texts go to their own project by name, never by folder", async () => {
-    const r = rig({ checks: { review_all: EVERY } });
+    const r = rig({ dev: true, checks: { review_all: EVERY } });
     await controller.handle("scope", { scope: "every" }, r.ctx);
     await controller.handle("unlock", { chip: "locked", ids: [r.view().rows[1].id] }, r.ctx);
     await r.click();
@@ -601,7 +611,7 @@ describe("review tab: every project and restore", () => {
   // same language were marked whichever project the run wrote. Each project's folder now carries its own.
   it("Use English over every project declares each project's languages by folder, and only marks do not write", async () => {
     const review = ok("review", { ...reviewData(), approval: { approved: true, name: "my_app", folders: { a: "D:\\src\\a" } } });
-    const r = rig({ checks: { review_all: EVERY, review } });
+    const r = rig({ dev: true, checks: { review_all: EVERY, review } });
     await controller.handle("scope", { scope: "every" }, r.ctx);
     await controller.handle("useEnglish", { chip: "locked", ids: r.view().rows.map((x) => x.id) }, r.ctx);
     await r.click();
@@ -619,7 +629,7 @@ describe("review tab: every project and restore", () => {
 
   // Adversarial review: Stop on one project's run let the next project's start.
   it("Stop during a level change over several projects ends it there", async () => {
-    const r = rig({ checks: { review_all: EVERY }, answer: () => ({ ok: false, reason: "cancel", summary: "Stopped." }) });
+    const r = rig({ dev: true, checks: { review_all: EVERY }, answer: () => ({ ok: false, reason: "cancel", summary: "Stopped." }) });
     await controller.handle("scope", { scope: "every" }, r.ctx);
     await controller.handle("unlock", { chip: "locked", ids: r.view().rows.map((x) => x.id) }, r.ctx);
     await r.click();

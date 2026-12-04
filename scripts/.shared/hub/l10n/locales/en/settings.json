@@ -30,7 +30,7 @@
   "settings.group.engine_address.label": "Engine address",
   "settings.group.engine_address.about": "The engine always runs on this PC. The port number is shown so a conflict with another program can be found.",
   "settings.group.checked_projects.label": "Checked projects",
-  "settings.group.checked_projects.about": "Every project the tool knows about. Each one can be paused, limited to some languages, or allowed to receive changes.",
+  "settings.group.checked_projects.about": "Every project the tool knows about. Background runs and their order are set on Setup > Projects; changes are allowed on each project's own Languages page.",
   "settings.group.old_nllb.label": "Old NLLB engine",
   "settings.group.old_nllb.about": "Settings of the old NLLB engine, shown for reference. No new runs use this engine.",
   "settings.group.reset_prompts.label": "Reset prompts",
