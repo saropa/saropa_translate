@@ -397,7 +397,7 @@ describe("overview actions", () => {
   });
 
   // Owner screenshot: a row's run said "Ollama is not running" twice (run bar and result line) and sent the person
-  // to Setup > Engines. The result line is now the one place it is said, and it clears itself once Ollama answers.
+  // to Setup > Engine. The result line is now the one place it is said, and it clears itself once Ollama answers.
   it("a row blocked by a stopped Ollama says it once, and offers Run Again once Ollama answers", async () => {
     const checks: Partial<Record<CheckKind, CheckResult>> = { ...results(),
       engines: passed("engines", { ollama: { installed: true, running: false } }, "2026-12-03T10:00:00Z") };

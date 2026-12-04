@@ -540,7 +540,7 @@
   }
 
   /**
-   * The results' forward step (UI plan 4.8): "Use {model} as Default", the Engines tab's own make-default
+   * The results' forward step (UI plan 4.8): "Use {model} as Default", the Engine tab's own make-default
    * for the best passing model on this PC. Blue "action" (no primary marker): the card's own next step, while
    * Run Comparison stays the tab's one marked primary (style guide 5.1). When that model is the default
    * already, one plain line says so instead, since the button would change nothing. Null for neither.

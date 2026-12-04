@@ -1,16 +1,19 @@
 /*
- * Setup > Engines (plan 7.2 and 8; owner rulings of 2026-11-29). Draws the view model of
+ * Setup > Engine (plan 7.2 and 8; owner rulings of 2026-11-29). Draws the view model of
  * extension/src/screens/tabs/engines.ts:
  *
- *   1. the setup flowchart: Ollama -> Models -> Translation files -> Ready to translate, under a headline
- *      with the overall status and check time. Each node has the shared status (color, border, icon,
+ *   1. the headline ("Engine ready" or "Setup is not finished", check time, and the next unfinished step's
+ *      button) over the setup flowchart Ollama -> Model -> Translation files. "Ready to translate" is no
+ *      step of its own: it is the headline's state. Each node has the shared status (color, border, icon,
  *      word), its current version and one sentence; a node with something to do takes the whole row
  *      and holds the exact command (selectable, Copy), the button that runs that same command, and
  *      Re-check when out of date;
  *   2. the upgrade card (a better measured model fits this PC) with Not Now, and the follow-ups after a
  *      default change (Go Back, Remove the old model, texts the old model made);
- *   3. the other engines (online services; NLLB for developers), one row each with its own status (a
- *      result updates only its own row). Ollama's status is on its step card only;
+ *   3. four closed sections: Models, Start Ollama at sign-in, Online engines and keys (online services and
+ *      NLLB for developers, one row each with its own status) and Folders and disk (model folder, program
+ *      folder, unused files, about the model list). A closed section with a warning keeps its fix below
+ *      its header. Ollama's status is on its step card only;
  *   4. the model table: version stated plainly, tag, size, build, date, fit, measured numbers ("not
  *      tested" in gray, never 0), license, in use; a "..." menu per row with what applies.
  *
@@ -61,11 +64,16 @@
     });
   }
 
-  /** Scroll to a part of the tab by name. */
+  /** Scroll to a part of the tab by name, opening the closed section that holds it. */
   function scrollToPart(name) {
     // Parts carry the class made in create().part(); the tab has one mounted at a time.
     const part = root.document.querySelector(".engines-part-" + name);
-    if (part && part.scrollIntoView) { part.scrollIntoView({ block: "start" }); }
+    if (!part) { return; }
+    // The models, folders and about parts live in closed sections: a link to them must show them.
+    for (let at = part.parentNode; at; at = at.parentNode) {
+      if (at.engineReveal) { at.engineReveal(); }
+    }
+    if (part.scrollIntoView) { part.scrollIntoView({ block: "start" }); }
   }
 
   /**
@@ -136,7 +144,8 @@
       el("p", { class: "engines-outdated-text" }, [kit.icon("arrow-circle-up"), el("span", { text: ctx.t(o.text, o.params) })]),
       o.command ? commandBox(ctx, o.command) : null,
       asking ? null : el("div", { class: "kit-actions" }, [
-        o.run ? actionButton(ctx, view, o.run) : null,
+        // The primary run button is drawn once, in the headline above the steps.
+        o.run && !same(o.run, view.primary) ? actionButton(ctx, view, o.run) : null,
         o.url ? pageLink(ctx, "engines.action.get_ollama", o.url) : null,
         actionButton(ctx, view, o.recheck)
       ])
@@ -181,7 +190,8 @@
     // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
     return [node.command && node.next ? commandBox(ctx, node.command) : null,
       asking ? null : el("div", { class: "kit-actions" }, [
-        node.next ? actionButton(ctx, view, node.next) : null,
+        // The tab's primary step is drawn once, in the headline; the step keeps its command and other controls.
+        node.next && !same(node.next, view.primary) ? actionButton(ctx, view, node.next) : null,
         node.link ? pageLink(ctx, node.link.label, node.link.url) : null,
         // The inline control of a warning that has no step of its own (always a secondary button).
         node.clear ? actionButton(ctx, view, node.clear, "secondary") : null
@@ -288,35 +298,52 @@
     return view.flow.some(function (n) { return n.level === "attention"; }) ? "attention" : "ok";
   }
 
+  /** The steps drawn as rows: "Ready to translate" is the headline's state, not a step. */
+  function stepNodes(view) {
+    return view.flow.filter(function (n) { return n.id !== "ready"; });
+  }
+
+  /** True when the tab's primary action belongs to a setup step, so the headline draws it. */
+  function headlinePrimary(view) {
+    if (!view.primary) { return false; }
+    return stepNodes(view).some(function (n) {
+      return n.level !== "waiting" && (same(n.next, view.primary) || Boolean(n.outdated && same(n.outdated.run, view.primary)));
+    });
+  }
+
   /**
-   * The chart's headline: the overall status with its word and the check time, so the first line of
-   * the tab says whether setup is done (criterion 2: a status report with the time).
+   * The headline: "Engine ready" or "Setup is not finished" with the status and the check time, and the
+   * next unfinished step's button, so the first line of the tab says whether setup is done and what to
+   * do next (criterion 2: a status report with the time and the next step).
    */
   function flowHead(ctx, view) {
     const failed = view.status === "failed";
+    const ready = view.flow.filter(function (n) { return n.id === "ready"; })[0] || null;
+    const checking = !view.blocked && Boolean(ready) && ready.level === "checking";
     // Fix: the badge followed the tab's status, which also turns yellow for a low disk. That warning's
-    // fix (the change-folder control) sits under the Models header, so the chart showed a warning with
-    // no control. The chart now reports only what its own cards can clear.
-    const level = failed ? "problem" : chainLevel(view);
-    // The words follow whether the chain is unfinished; the color follows severity (a warning can block).
-    const words = view.blocked ? "problem" : level === "ok" ? "ok" : "attention";
-    const title = ctx.t("engines.flow." + (failed ? "failed" : words));
-    // The verdict is said once: in the status pill's own word. The heading then names the section, since
-    // "Setup works; updates are available" beside a "Needs attention" pill stated the same fact twice.
+    // fix sits under "Folders and disk", so the headline showed a warning with no control. The headline
+    // now reports only what its own steps can clear.
+    const level = failed ? "problem" : checking ? "checking" : chainLevel(view);
+    // Two verdicts only (finished or not); the badge beside it carries the severity.
+    const title = ctx.t(failed ? "engines.flow.failed" : view.blocked ? "engines.flow.problem" : checking ? "engines.flow.checking" : "engines.flow.ready");
+    const button = headlinePrimary(view);
     return el("div", { class: "engines-flow-head" }, [
-      el("h2", { class: "engines-section-title" }, [el("span", { text: failed ? title : ctx.t("engines.flow.title") }), failed ? null : kit.status({ level: level, word: title }).node]),
+      el("h2", { class: "engines-section-title engines-headline" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
       view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
+      // With no button to press, the Ready step's sentence says what to do next ("Fix this step first: ...").
+      !button && ready && !checking && !failed ? detailLine(ctx, ready) : null,
+      button ? el("div", { class: "kit-actions" }, [actionButton(ctx, view, view.primary)]) : null,
       slot("flow")
     ]);
   }
 
   /**
-   * The first check's placeholder in the tab's own shape: the four setup steps, each "Checking". The
+   * The first check's placeholder in the tab's own shape: the three setup steps, each "Checking". The
    * kit's gray skeleton rows were nearly invisible in dark themes (visual pass 1) and did not show
    * the chart that is coming; these steps carry their names, so the user sees the chain at once.
    */
   function flowPlaceholder(ctx) {
-    const ids = ["ollama", "models", "files", "ready"];
+    const ids = ["ollama", "models", "files"];
     return el("ol", { class: "engines-flow engines-flow-first", "aria-hidden": "true" }, ids.map(function (id) {
       return kit.statusFrame(el("li", { class: "engines-node" }, [
         el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.node." + id + ".title") }),
@@ -324,7 +351,7 @@
     }));
   }
 
-  /** The first-check block: the kit's words and spinner, with the four steps in place of gray rows. */
+  /** The first-check block: the kit's words and spinner, with the three steps in place of gray rows. */
   function firstCheckView(ctx) {
     const block = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
     block.node.classList.add("engines-first");
@@ -713,12 +740,12 @@
     return say.params && say.params.count !== undefined ? kit.tp(say.key, say.params.count, say.params) : ctx.t(say.key, say.params || {});
   }
 
-  /** The Free up disk space heading drawn last (the focus target of the Disk space row); null before it is drawn. */
+  /** The Free up disk space heading drawn last (the focus target of links to it); null before it is drawn. */
   let blobsHeading = null;
 
   /**
-   * Bring the Free up disk space section into view and move keyboard focus to its heading, so a click on the Disk
-   * space row at the top visibly lands on the cleanup section (and a screen reader announces where it went).
+   * Bring the Free up disk space section into view and move keyboard focus to its heading, so a link to it
+   * visibly lands on the cleanup section (and a screen reader announces where it went).
    */
   function focusBlobs() {
     scrollToPart("blobs");
@@ -729,46 +756,26 @@
   // Literal keys per unit (not built from the unit name) so the key check can see every string the row uses.
   const AGE_KEYS = { min: "engines.diskrow.age_min", hour: "engines.diskrow.age_hour", day: "engines.diskrow.age_day" };
 
+  /** How old the held scan is, as one sentence; null without a scan or while one runs. */
+  function scanAge(ctx, b) {
+    // The host computes the unit and count from the scan's recorded time, so tests inject the clock there.
+    const age = b.busy === "scanning" ? null : b.summary.age;
+    if (!age) { return null; }
+    return age.unit === "now" ? ctx.t("engines.diskrow.age_now") : kit.tp(AGE_KEYS[age.unit], age.count, { count: age.count });
+  }
+
   /**
-   * The Disk space row at the top (summary of the last scan, never a warning): one plain line and at most one
-   * button, no box (plus the scan's age, and Scan Again once the scan is old). Before any scan the button runs the same read-only scan as the card below; after a scan with
-   * something unused the button only goes to the card; after a scan with nothing unused there is no button because
-   * nothing is left to do.
+   * The unused-files summary on the closed "Folders and disk" header (it was a row at the top of the tab,
+   * where housekeeping came before setup). Plain text, never a warning; the open section's card says it
+   * with its own button, so the stylesheet hides this note while the section is open.
    */
-  function diskSummaryRow(ctx, b) {
+  function diskNote(ctx, b) {
+    if (!b) { return ""; }
+    if (b.busy === "scanning") { return ctx.t("engines.blobs.scanning"); }
     const sum = b.summary;
-    const children = [];
-    if (b.busy === "scanning") {
-      // The scan is running: its progress is the spinner here and the run bar; no button until it ends.
-      children.push(kit.spinner(), el("span", { text: ctx.t("engines.blobs.scanning") }));
-    } else if (sum.state === "unscanned") {
-      children.push(el("span", { text: ctx.t("engines.diskrow.unscanned") }),
-        kit.button({ label: ctx.t(b.scan.label), kind: "secondary", busyOnClick: false, onClick: function () {
-          // Same op as the card's own button (read only); then land on the card so the result is seen where it is drawn.
-          ctx.op(b.scan.op, null);
-          focusBlobs();
-        } }));
-    } else if (sum.state === "none") {
-      children.push(el("span", { text: ctx.t("engines.diskrow.none") }));
-    } else {
-      children.push(el("span", { text: sum.size ? ctx.t("engines.diskrow.some", { size: sum.size }) : ctx.t("engines.diskrow.some_unsized") }),
-        kit.button({ label: ctx.t("engines.diskrow.show"), kind: "link", busyOnClick: false, onClick: focusBlobs }));
-    }
-    // How old the held scan is, said once (the card below does not repeat it). The host computes the unit and count
-    // from the scan's recorded time, so this stays a plain read and tests inject the clock on the host side.
-    if (b.busy !== "scanning" && sum.age) {
-      const age = sum.age;
-      children.push(el("span", { class: "kit-muted", text: age.unit === "now" ? ctx.t("engines.diskrow.age_now")
-        : kit.tp(AGE_KEYS[age.unit], age.count, { count: age.count }) }));
-      // An old scan is plain info with its verb, not a warning: Scan Again runs the same read-only scan and lands on the card.
-      if (sum.old) {
-        children.push(kit.button({ label: ctx.t("engines.diskrow.again"), kind: "secondary", busyOnClick: false, onClick: function () {
-          ctx.op(b.scan.op, null);
-          focusBlobs();
-        } }));
-      }
-    }
-    return el("p", { class: "engines-disk-row", role: "status" }, children);
+    if (sum.state === "unscanned") { return ctx.t("engines.diskrow.unscanned"); }
+    if (sum.state === "none") { return ctx.t("engines.diskrow.none"); }
+    return sum.size ? ctx.t("engines.diskrow.some", { size: sum.size }) : ctx.t("engines.diskrow.some_unsized");
   }
 
   /** Removes the Escape / click-elsewhere listeners of the armed button drawn last (set while one is armed). */
@@ -928,6 +935,9 @@
     const children = [
       el("div", { class: "kit-actions" }, [blobsButton(ctx, b.scan, "secondary"),
       b.busy ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t(b.busy === "scanning" ? "engines.blobs.scanning" : "engines.blobs.working") })]) : null])];
+    // The age of a held scan, beside the button that scans again (it was said on the removed top row).
+    const age = scanAge(ctx, b);
+    if (age) { children.push(el("p", { class: "kit-muted engines-scan-age", text: age })); }
     if (b.outcome) {
       children.push(el("p", { class: "engines-blobs-outcome", role: b.outcome.ok ? "status" : "alert" }, [el("span", { text: b.outcome.text }),
         b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
@@ -987,9 +997,8 @@
     // (green) unless a scan is blocked or failed, so the idle card is never drawn as a warning.
     const card = r || b.outcome || b.undo ? kit.statusFrame(box, b.level) : box;
     // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
-    // card would be a second box. The part is the last one on the tab (see mount), so it is not lost
-    // among the engine and model status cards.
-    // tabindex -1: the heading is not a tab stop, but the Disk space row at the top moves focus here (focusBlobs).
+    // card would be a second box.
+    // tabindex -1: the heading is not a tab stop, but links to the cleanup move focus here (focusBlobs).
     blobsHeading = el("h3", { class: "engines-section-title", tabindex: "-1", text: ctx.t("engines.blobs.section") });
     return [blobsHeading, el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
   }
@@ -1039,7 +1048,8 @@
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.signin.title") }, children.filter(Boolean));
     // Plain information stays unframed: only a state that needs the person, or a working entry, is marked.
     const card = s.level === "neutral" ? box : kit.statusFrame(box, s.level);
-    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.signin.title") }), card];
+    // The section's header already carries the title, so the card has no heading of its own.
+    return card;
   }
 
   function programPart(ctx, p, asked) {
@@ -1071,10 +1081,11 @@
       }
     }
     // Move Ollama is the card's forward step; Choose New Folder stays beside it. Both step aside while the bar asks.
+    // Fix: Choose New Folder was blue whenever no move was ready, so an optional step outranked the whole tab.
     // An unfinished move hides them too: Finish Recovery comes first, and a new check would only refuse.
     if (!asked && !p.busy && !p.unfinished) {
       children.push(el("div", { class: "kit-actions" }, [p.move ? programButton(ctx, p.move, "action") : null,
-        programButton(ctx, p.choose, p.move ? "secondary" : "action")]));
+        programButton(ctx, p.choose, "secondary")]));
     }
     children.push(slot("program"));
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.program.section") }, children);
@@ -1084,6 +1095,149 @@
       el("p", { class: "kit-muted", text: ctx.t("engines.program.intro") }), card];
   }
 
+  /**
+   * One closed section of the tab: a kit fold with lines below its header that keep the fix of a warning
+   * inside it in view while it is closed (style guide 7.11 without opening anything on a warning).
+   */
+  function section(name, title) {
+    const fixBox = el("div", { class: "engines-closed-fix", hidden: true });
+    let fixSig = null;
+    // How many fix lines the box holds; none means nothing to show under the header.
+    let lines = 0;
+    let fold = null;
+    /** The fixes show only while the section is closed; open, each warning's own control is on screen. */
+    function sync() { fixBox.hidden = !lines || fold.isOpen(); }
+    fold = kit.fold({ id: "engines.fold." + name, title: title, class: "engines-fold", onToggle: sync });
+    const node = el("div", { class: "engines-section engines-section-" + name }, [fold.node, fixBox]);
+    /** Open without remembering it: a click elsewhere asked for something inside. */
+    function open() { fold.reveal(); sync(); }
+    node.engineReveal = open;
+    return { node: node, body: fold.body, open: open,
+      defaultOpen: function (on) { fold.defaultOpen(on); sync(); },
+      /** Header level, count and note, and the closed fixes; the lines are rebuilt only when their data changed. */
+      update: function (spec) {
+        fold.update({ level: spec.level, count: spec.count, note: spec.note });
+        const key = sig(spec.fixes.map(function (f) { return [f.text, f.key]; }));
+        if (key !== fixSig) {
+          fixSig = key;
+          fixBox.replaceChildren();
+          lines = spec.fixes.length;
+          spec.fixes.forEach(function (f) {
+            kit.append(fixBox, el("div", { class: "engines-closed-line" }, [el("span", { text: f.text }), f.control ? f.control(open) : null]));
+          });
+        }
+        sync();
+      } };
+  }
+
+  /** A closed section's fix button: it opens the section, then acts, so progress and results are in view. */
+  function closedButton(label, kind, act) {
+    return function (open) {
+      return kit.button({ label: label, kind: kind, busyOnClick: false, onClick: function () { open(); act(); } });
+    };
+  }
+
+  /** True for a level that is a warning or a failure. */
+  function warns(level) { return level === "attention" || level === "problem"; }
+
+  /** The worst level of the fixes listed, or null: a closed header is marked only when something is wrong. */
+  function warnLevel(fixes) {
+    if (fixes.some(function (f) { return f.level === "problem"; })) { return "problem"; }
+    return fixes.length ? "attention" : null;
+  }
+
+  /** The fix of the Models section: the first model row with a warning, with the row's own fix. */
+  function modelFixes(ctx, view) {
+    const m = view.models.filter(function (r) { return warns(r.level); })[0];
+    if (!m) { return []; }
+    const fix = m.fix;
+    const line = { level: m.level, text: ctx.t("engines.fold.warning", { name: m.version, word: m.word ? ctx.t(m.word) : "" }), key: [fix, m.fixText], control: null };
+    if (fix) {
+      // A download is not the safe blue kind; a local re-check is.
+      line.control = closedButton(actionLabel(ctx, fix), fix.gate === "download" ? "secondary" : "action", function () {
+        if (fix.scrollTo) { scrollToPart(fix.scrollTo); return; }
+        ctx.op(fix.op, fix.args || null);
+      });
+    } else if (m.fixText) {
+      // No button can pick another model for the row: the sentence says where to look.
+      line.control = function () { return el("span", { class: "kit-muted", text: ctx.t(m.fixText) }); };
+    }
+    return [line];
+  }
+
+  /** The fix of the sign-in section: its state sentence with its first button. */
+  function signinFixes(ctx, s) {
+    if (!s || !warns(s.level)) { return []; }
+    const b = s.buttons[0];
+    return [{ level: s.level, text: ctx.t(s.line), key: s.buttons,
+      // A state no button clears already says what to do and where in its sentence.
+      control: !b ? null : function (open) {
+        // A token button (Start Ollama) is the kit's own, with its trusted-click gate.
+        if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
+        return closedButton(ctx.t(b.label), "action", function () { ctx.op(b.op, b.args || null); })(open);
+      } }];
+  }
+
+  /** The fixes of the online engines section: one line per service or engine with a warning. */
+  function onlineFixes(ctx, rows, reveal) {
+    return rows.filter(function (r) { return warns(r.level); }).map(function (r) {
+      const act = (r.actions || [])[0];
+      const line = { level: r.level, text: ctx.t("engines.fold.warning", { name: r.name || ctx.t("engines.engines.title"), word: ctx.t(r.word) }), key: [r.id, r.key, act], control: null };
+      if (r.key && !r.key.stored && r.key.canSet) {
+        // A key has to be typed: the button opens the section at the row and puts the cursor in its field.
+        line.control = closedButton(ctx.t("engines.action.key_open"), "action", function () { reveal(r.id); });
+      } else if (act) {
+        line.control = closedButton(ctx.t(act.label, act.params || {}), "action", function () { ctx.op(act.op, act.args || null); });
+      }
+      return line;
+    });
+  }
+
+  /** The fixes of "Folders and disk": program move, unused files, low disk and the online lookup. */
+  function folderFixes(ctx, view) {
+    const out = [];
+    const p = view.program;
+    if (p && warns(p.level)) {
+      const refused = p.check && !p.check.ok ? p.check : null;
+      const b = p.unfinished ? p.unfinished.recover : refused ? refused.fixes[0] : p.outcome && p.outcome.fixes[0];
+      const text = p.unfinished ? ctx.t("engines.program.unfinished", { old: p.unfinished.old, new: p.unfinished.target })
+        : refused ? refused.text : p.outcome ? p.outcome.text : "";
+      out.push({ level: p.level, text: text, key: b || null, control: !b ? null : closedButton(ctx.t(b.label, b.params || {}), "action", function () {
+        ctx.op(b.op, b.args || null);
+        if (b.op === "programModels") { focusBlobs(); }
+      }) });
+    }
+    const blobs = view.blobs;
+    if (blobs && warns(blobs.level)) {
+      const failed = blobs.outcome && !blobs.outcome.ok ? blobs.outcome : null;
+      const blocked = blobs.result && blobs.result.blocked;
+      // A failed or blocked scan is cleared by scanning again; a warning on one folder row is cleared at that row.
+      const again = Boolean((failed && !failed.fixed) || (!failed && blocked));
+      out.push({ level: blobs.level,
+        text: failed ? failed.text : blocked ? blobsSay(ctx, blocked) : ctx.t("engines.fold.folder_warning"),
+        key: [again, blobs.scan],
+        control: closedButton(again ? ctx.t(blobs.scan.label, blobs.scan.params || {}) : ctx.t("engines.diskrow.show"), "action", function () {
+          if (again) { ctx.op(blobs.scan.op, blobs.scan.args || null); }
+          focusBlobs();
+        }) });
+    }
+    if (view.machine.storePath && view.machine.lowDisk) {
+      // The how-to is always open while the disk is low, so the button only has to bring it into view.
+      out.push({ level: "attention", text: ctx.t("engines.folder.low_short"), key: "disk",
+        control: closedButton(ctx.t("engines.folder.change"), "action", function () { scrollToPart("diskFolder"); }) });
+    }
+    const online = view.online;
+    if (online.state === "failed" || online.state === "offline") {
+      const look = online.lookNow;
+      out.push({ level: "attention", text: ctx.t(online.state === "failed" ? "engines.online.failed" : "engines.online.offline"), key: look,
+        control: !look ? null : closedButton(ctx.t(look.label), "action", function () { ctx.op(look.op, null); }) });
+    }
+    return out;
+  }
+
+  /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
+  const ANCHOR_SECTION = { table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
+
   function create() {
     const parts = {};
     let holder = null;
@@ -1091,14 +1245,14 @@
     let lastView = null;
     let models = null;
     let engines = null;
-    // The closed section with the model list's background facts.
-    let about = null;
+    // The tab's closed sections by name: models, signin, online, folders.
+    const sections = {};
+    // The last "show the model folders" request seen, so each request opens the section once.
+    let shownFolders = 0;
     const menus = {};
     const drawn = {};
     // Whether the person opened the change-folder help (it is always open while the disk is low).
     let diskOpen = false;
-    // The warning rows of the Engines list last seen (ids joined), so the group opens once per new warning.
-    let enginesWarnSig = "";
     let picker = null;
     // The open confirmation's bar and the data it was drawn from (see placeConfirm).
     let confirmNode = null;
@@ -1266,6 +1420,36 @@
       ]), u.level);
     }
 
+    /** Open the online engines section at a row and put the cursor in its key field. */
+    function revealEngine(id) {
+      sections.online.open();
+      engines.reveal(id);
+      const field = contents["engine:" + id] && contents["engine:" + id].node.querySelectorAll(".engines-key-input")[0];
+      if (!field) { return; }
+      // The field starts folded behind the row's own Add or Replace Key: show it, as that button would.
+      field.parentNode.hidden = false;
+      if (field.focus) { field.focus(); }
+    }
+
+    /** Each section's visibility, header, default and closed-state fixes. */
+    function updateSections(ctx, view, shownEngines) {
+      const modelLines = modelFixes(ctx, view);
+      sections.models.node.hidden = !view.models.length;
+      sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null, note: "", fixes: modelLines });
+      // Closed once the engine is ready; while setup is unfinished the models are part of the task.
+      sections.models.defaultOpen(view.blocked);
+      const signin = signinFixes(ctx, view.signin);
+      sections.signin.node.hidden = !view.signin;
+      sections.signin.update({ level: warnLevel(signin), count: null, note: "", fixes: signin });
+      const online = onlineFixes(ctx, shownEngines, revealEngine);
+      const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
+      sections.online.node.hidden = !(shownEngines.length || view.keysNote || (view.hiddenEngines || []).length || switches);
+      sections.online.update({ level: warnLevel(online), count: shownEngines.length || null, note: "", fixes: online });
+      const folders = folderFixes(ctx, view);
+      sections.folders.node.hidden = !(view.flow.length || view.blobs);
+      sections.folders.update({ level: warnLevel(folders), count: null, note: diskNote(ctx, view.blobs), fixes: folders });
+    }
+
     /** Draw the whole view by parts. */
     function draw(state, ctx) {
       // While a confirmation is open its action is the one primary button (style guide: one per tab),
@@ -1281,12 +1465,12 @@
       const blocked = view.status === "unavailable";
       parts["engines-list"].hidden = blocked;
       parts["models-list"].hidden = blocked;
-      about.node.hidden = blocked;
+      Object.keys(sections).forEach(function (name) { sections[name].node.hidden = blocked; });
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "diskSummary", "program", "signin"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1300,9 +1484,10 @@
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
       redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked } : null, function () {
+        const steps = stepNodes(view);
         return [flowHead(ctx, view),
           // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
-          el("ol", { class: kit.names("engines-flow", view.flow.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
+          el("ol", { class: kit.names("engines-flow", steps.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, steps.map(function (n) { return flowNode(ctx, view, n); }))];
       });
       // One marker for the group (owner ruling): the chart's headline badge names the chain's warning,
       // so the chart itself carries the border and settleMarkers draws the steps of the same severity
@@ -1324,15 +1509,14 @@
       redraw("tableTop", { baseline: view.baseline, asked: asked }, function () {
         return [slot("table"), view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
       });
-      // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The
-      // chart above already says what matters, so the list starts closed under its worst status.
-      // Ollama has no row here, so the count and the status cover only the rows that are listed.
+      // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
+      // group's header is hidden by the stylesheet, since the section's header says the same title.
+      // Ollama has no row here, so the count covers only the rows that are listed.
       const shownEngines = view.engines.filter(function (r) { return !r.devOnly || view.dev; });
-      // With no row at all (no service keys on this system) the section is left out, so no header says
-      // zero; the keys note below still says why.
+      // With no row at all (no service keys on this system) the list is left out, so nothing says zero;
+      // the keys note below still says why.
       parts["engines-list"].hidden = blocked || !shownEngines.length;
-      engines.update(shownEngines.length ? [{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length, collapsed: true,
-        tone: worstLevel(shownEngines),
+      engines.update(shownEngines.length ? [{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length,
         rows: shownEngines.map(function (r) {
           return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
         }) }] : []);
@@ -1353,6 +1537,8 @@
       const disk = !view.machine.freeText ? ""
         : view.machine.storePath ? ctx.t("engines.machine.disk_in", { free: view.machine.freeText, folder: view.machine.storePath })
           : ctx.t("engines.machine.disk", { free: view.machine.freeText });
+      // The graphics card and free disk, above the model rows they judge.
+      redraw("machine", [facts, disk], function () { return el("p", { class: "kit-muted engines-machine", text: [facts, disk].filter(Boolean).join(" \u00b7 ") }); });
       // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
       redraw("diskFolder", view.machine.storePath ? { low: view.machine.lowDisk, source: view.machine.storeSource } : null,
         function (d) { return diskFolder(ctx, d); });
@@ -1366,48 +1552,28 @@
           content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
       const modelGroups = [
-        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · ") },
+        // The main group's header is hidden by the stylesheet: the "Models" section header is its title.
+        { id: "models", title: ctx.t("engines.models.title") },
         { id: "too_big", title: ctx.t("engines.models.too_big_group"), collapsed: true },
         { id: "other", title: ctx.t("engines.models.other_group"), collapsed: true }
       ].map(function (group) {
         const mine = view.models.filter(function (m) { return modelGroup(m) === group.id; });
-        // Fix: a low disk also raised this header to attention, but its fix (the change-folder card) sits in a
-        // different card above, so the header showed a warning with no control and the fact twice. The
-        // change-folder card is now the one marker; the header follows its rows only.
-        return Object.assign(group, { count: mine.length, tone: worstLevel(mine), rows: mine.map(toRow) });
+        // A low disk is not a group's tone: its fix is under "Folders and disk". The main group is marked by
+        // the section's own header, so only the closed side groups carry a tone.
+        return Object.assign(group, { count: mine.length, tone: group.id === "models" ? null : worstLevel(mine), rows: mine.map(toRow) });
       });
       // An empty group is left out, so no header says zero.
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
-      // A warning on the Engines header must not hide its own fix: the group starts closed, so a row that
-      // newly needs a step (a service with no key) opens it. Only a changed set of warning rows opens it, so a
-      // group the person closes again stays closed over redraws.
-      const warnIds = shownEngines.filter(function (r) { return r.level === "attention" || r.level === "problem"; })
-        .map(function (r) { return r.id; });
-      const warnSig = warnIds.join("|");
-      if (warnSig !== enginesWarnSig) {
-        enginesWarnSig = warnSig;
-        if (warnIds.length) { engines.reveal(warnIds[0]); }
-      }
-      // The Disk space row at the top: only the summary and the scan state, so a scan elsewhere on the tab redraws it
-      // and an unrelated state change does not.
-      redraw("diskSummary", view.blobs ? { summary: view.blobs.summary, busy: view.blobs.busy, scan: view.blobs.scan } : null,
-        function () { return diskSummaryRow(ctx, view.blobs); });
-      // Unused Ollama files, stores and models: its own section at the very end of the tab.
+      // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
       redraw("signin", view.signin ? { signin: view.signin, asked: asked === "signin" } : null,
         function (d) { return signinPart(ctx, d.signin, d.asked); });
-      // Read Model Licenses and what the last click recorded, under the models card.
-      const unreached = view.online.state === "failed" || view.online.state === "offline";
-      // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
-      // Now) is in the same section. An old list has nothing a click here can clear, so it is plain info.
-      about.update({ level: unreached ? "attention" : "ok" });
-      // Fix: the section started closed, so its warning showed on the header while the fix (Look Online Now)
-      // stayed hidden inside. It opens by itself while the lookup has not got through; a choice the person
-      // made is kept (defaultOpen never overrides it).
-      about.defaultOpen(unreached);
+      // The model list's background facts, under their own plain heading (no section inside a section).
+      redraw("aboutHead", true, function () { return [el("h3", { class: "engines-section-title", text: ctx.t("engines.about.title") }), slot("about")]; });
+      // Read Model Licenses and what the last click recorded.
       redraw("licenses", view.readLicenses ? { action: view.readLicenses, result: view.licenses } : null, function (d) {
         const r = d.result;
         // Two counted sentences, so each takes its own plural form; a refused start shows its own words.
@@ -1430,6 +1596,15 @@
           o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
       });
       if (picker) { drawPicker(ctx); }
+      updateSections(ctx, view, shownEngines);
+      // A question or a trial's missing model inside a closed section opens it: the click that asked is answered in view.
+      if (asked && ANCHOR_SECTION[asked]) { sections[ANCHOR_SECTION[asked]].open(); }
+      if (view.baseline && view.baseline.anchor === "table") { sections.models.open(); }
+      // Another screen's "Show Model Folders": open the section at the cleanup list, once per request.
+      if (view.showFolders && view.showFolders !== shownFolders) {
+        shownFolders = view.showFolders;
+        focusBlobs();
+      }
       // Fix: the question was placed before the settings card existed, so a widening switch's question found no
       // slot and fell back to the top part. It is placed last, after every part (and its slot) is drawn.
       placeConfirm(ctx, view);
@@ -1444,37 +1619,30 @@
         confirmNode = null;
         confirmKey = null;
         diskOpen = false;
-        enginesWarnSig = "";
+        shownFolders = 0;
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
         node.appendChild(holder);
-        engines = kit.groupedList({ label: ctx.t("engines.engines.title"), foldId: "engines.engines" });
-        models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
-        // Licenses, the list's date and the online lookup are background facts: one closed section.
-        about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
-        ["confirm", "unavailable", "error", "diskSummary", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
-        holder.appendChild(part("enginesTop"));
-        holder.appendChild(part("engines-list"));
-        parts["engines-list"].appendChild(engines.node);
-        holder.appendChild(part("keysNote"));
-        holder.appendChild(part("hiddenEngines"));
-        holder.appendChild(part("settingSwitches"));
-        holder.appendChild(part("tableTop"));
-        holder.appendChild(part("diskFolder"));
-        holder.appendChild(part("models-list"));
+        // No remembered open state for the engines list: its one group has no visible header to reopen it.
+        engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
+        // A new memory key: a main group closed under its old visible header could never be reopened.
+        models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.modelgroups" });
+        sections.models = section("models", ctx.t("engines.models.title"));
+        sections.signin = section("signin", ctx.t("engines.signin.title"));
+        sections.online = section("online", ctx.t("engines.engines.title"));
+        sections.folders = section("folders", ctx.t("engines.folders.title"));
+        // The headline and steps first, then what the person was just offered or told, then the closed sections.
+        ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
+        ["models", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+        ["tableTop", "machine", "models-list", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
         parts["models-list"].appendChild(models.node);
-        holder.appendChild(part("picker"));
-        holder.appendChild(about.node);
-        ["licenses", "list", "online"].forEach(function (name) { about.body.appendChild(part(name)); });
-        // Last on the tab, after every engine, model and status card and the closed background section:
-        // it was drawn mid-stack among the yellow status cards, where it went unseen.
-        // The program folder card sits just above the model folder tools it sends people to (the cleanup stays last).
-        holder.appendChild(part("program"));
-        holder.appendChild(part("blobs"));
-        // Under the setup chart: the switch belongs to the Ollama step, not to the model folder tools below.
-        holder.insertBefore(part("signin"), part("upgrade"));
+        sections.signin.body.appendChild(part("signin"));
+        ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });
+        parts["engines-list"].appendChild(engines.node);
+        // The program folder card sits just above the cleanup it sends people to ("Show Model Folders").
+        ["diskFolder", "program", "blobs", "aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.folders.body.appendChild(part(name)); });
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
-        about.node.hidden = true;
+        Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
         first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);
       },
@@ -1485,7 +1653,7 @@
         // Back to "not checked yet" (another folder opened): the skeleton returns over hidden parts.
         if (waiting && !first) {
           Object.keys(parts).forEach(function (name) { parts[name].hidden = true; drawn[name] = undefined; });
-          about.node.hidden = true;
+          Object.keys(sections).forEach(function (name) { sections[name].node.hidden = true; });
           first = firstCheckView(ctx);
           holder.insertBefore(first.node, holder.firstChild);
           return;

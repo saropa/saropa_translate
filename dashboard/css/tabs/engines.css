@@ -1,5 +1,5 @@
 /*
- * Setup > Engines (plan 7.2 and 8). Colors only through the tokens in css/tokens.css; no raw color
+ * Setup > Engine (plan 7.2 and 8). Colors only through the tokens in css/tokens.css; no raw color
  * values (a test checks every file in this folder). Status colors, borders and icons come from the kit
  * (SaropaKit.status, statusFrame); this file lays the parts out.
  */
@@ -11,22 +11,38 @@
 
 .engines-part[hidden] { display: none; }
 
-/* The disk-space section is last on the tab: a rule and extra space set it apart from the status cards.
-   Plain border token, no status color; the card inside carries its own level (green unless blocked). */
-.engines-part-blobs {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--screen-border);
+/* The closed sections: the fold, and under its header the fix of any warning inside it. */
+.engines-section {
+  display: grid;
+  gap: 4px;
 }
 
-/* The Disk space row at the top: a plain line and one button, no border, fill or status color (it is a summary, not a warning). */
-.engines-disk-row {
+.engines-section[hidden], .engines-closed-fix[hidden] { display: none; }
+
+.engines-closed-fix {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+}
+
+.engines-closed-line {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
   align-items: center;
-  margin: 0;
 }
+
+.engines-fold > .kit-fold-body {
+  display: grid;
+  gap: 12px;
+}
+
+/* The header's note repeats what the open section's own card says, so it shows only while closed. */
+.engines-fold[open] > .kit-fold-head .kit-fold-note { display: none; }
+
+/* A list with one group, or a main group, under a section of the same title: its own header would repeat it. */
+.engines-part-engines-list .kit-group-head,
+.engines-part-models-list .kit-group[data-id="models"] > .kit-group-head { display: none; }
 
 .engines-section-title {
   margin: 0 0 8px;
@@ -36,10 +52,10 @@
 
 /* ------------------------------------------------------------------ the setup flowchart */
 
-/* Four steps in a row with arrows between them; they stack under 600 px (style guide 5.3). */
+/* Three steps in a row with arrows between them; they stack under 600 px (style guide 5.3). */
 .engines-flow {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
   margin: 0;
   padding: 0;

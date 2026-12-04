@@ -1,5 +1,5 @@
 /*
- * Setup > Engines, "Ollama program folder" (owner choice "Automatic move"): one card part after the model folders.
+ * Setup > Engine, "Ollama program folder" (owner choice "Automatic move"): one card part after the model folders.
  *
  *   - The card names the folder the Ollama program is in (from the engines status, no run of its own) and offers
  *     Choose New Folder… (VS Code's folder picker, style guide 2.5).

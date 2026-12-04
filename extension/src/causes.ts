@@ -141,7 +141,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const file = word("file");
   const model = word("model");
   const open = (tab: TabId, label: string): Fix => ({ label, tab });
-  const engines = () => open("engines", t("Open Engines"));
+  const engines = () => open("engines", t("Open Engine"));
   const settings = () => open("settings", t("Open Settings"));
   const review = () => open("review", t("Open Review"));
   const problems = () => open("problems", t("Open Problems"));
@@ -156,16 +156,16 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const then = (fix: string) => `${fix} ${again}`;
   switch (cause.code) {
     case "ollama_not_installed":
-      return made(t("Ollama is not installed on this PC."), then(t("Install it on Setup > Engines.")), engines());
+      return made(t("Ollama is not installed on this PC."), then(t("Install it on Setup > Engine.")), engines());
     case "ollama_not_running":
-      // Fix (owner bug report): the card said "Start it on Setup > Engines" and offered Open Engines, so a
+      // Fix (owner bug report): the card said "Start it on Setup > Engine" and offered Open Engine, so a
       // blocked run made the person navigate away to press Start. The button now starts Ollama in place;
-      // Open Engines remains only where the screen cannot start it (no start command on this PC).
-      // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engines.
-      // Fix (review): on the Engines tab a PC with no start command gets no button at all, so there the
+      // Open Engine remains only where the screen cannot start it (no start command on this PC).
+      // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engine.
+      // Fix (review): on the Engine tab a PC with no start command gets no button at all, so there the
       // sentence points at the Ollama step, which holds the button or the way to start it by hand.
       return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama from the Ollama step on this tab.") : t("Start Ollama.")),
-        // On the Engines tab the fallback would only reopen the tab it is on, so there is none there.
+        // On the Engine tab the fallback would only reopen the tab it is on, so there is none there.
         { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
     case "ollama_no_answer":
       // The start ran and the server stayed silent: the same in-place button starts it again.
@@ -177,7 +177,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Ollama failed while it was working."), then(t("Quit Ollama and start it again.")), engines());
     case "ollama_error":
       return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
-        then(t("Check the model on Setup > Engines.")), engines());
+        then(t("Check the model on Setup > Engine.")), engines());
     case "out_of_memory":
       return made(t("Memory ran out while the model was working."),
         then(t("Close apps that use the graphics card, or choose a smaller model.")), engines());
@@ -196,14 +196,14 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("{model} was not loaded: free graphics memory could not be read.", { model }),
         then(t("Restart the PC, or reinstall the NVIDIA driver.")));
     case "not_pulled":
-      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Engines.")), engines());
+      return made(t("{model} is not downloaded.", { model }), then(t("Download it on Setup > Engine.")), engines());
     case "not_resident":
       return made(t("{model} did not fit fully on the graphics card.", { model }),
         then(t("Close apps that use the graphics card, such as browsers.")));
     case "load_failed":
       return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
     case "no_model":
-      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Engines.")), engines());
+      return made(t("No model is chosen for a language."), then(t("Choose one on Setup > Engine.")), engines());
     case "owner_go_missing":
       return made(t("The run had no go-ahead, so no model started."), t("Press the button again and answer the question."));
     case "agent_session":
@@ -266,7 +266,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "helper_running":
       return made(t("Another background helper is already running."), then(t("Stop it where it was started.")));
     case "key_unreadable":
-      return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engines.")), engines());
+      return made(t("The saved service key cannot be read."), then(t("Store the service key again on Setup > Engine.")), engines());
     case "git_failed":
       return made(withDetail(t("Git did not finish."), t("Git did not finish: {detail}", { detail })),
         then(t("Check that Git is installed and the folder is a repository.")));

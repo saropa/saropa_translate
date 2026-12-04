@@ -14,7 +14,7 @@
  *
  * The result keeps the fields of EnginesStatus (checks/types.ts) that other readers (the sidebar, Run >
  * Translate) were written against, adapted here only (contract C-D note), and adds the full CLI
- * documents for the Engines tab.
+ * documents for the Engine tab.
  *
  * No vscode import.
  */
@@ -174,7 +174,7 @@ export interface CliOldStrings {
   total: number;
 }
 
-/** What the engines kind stores: the legacy shape plus the documents the Engines tab draws from. */
+/** What the engines kind stores: the legacy shape plus the documents the Engine tab draws from. */
 export interface EnginesData extends EnginesStatus {
   cli: CliStatus;
   /** The newest online lookup (from Python's one-day cache), or null when it is off or never ran. */

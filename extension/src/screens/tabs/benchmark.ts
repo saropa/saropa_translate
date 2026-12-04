@@ -14,7 +14,7 @@
  * When the total cannot be read, no bar appears and nothing can be started.
  *
  * The results offer one forward step, "Use {model} as Default" (plan 4.8): the best passing model that is on
- * this PC and not already the default. It runs the same `engines make-default` as the Engines tab, so no new
+ * this PC and not already the default. It runs the same `engines make-default` as the Engine tab, so no new
  * behavior exists here: no model is loaded, downloaded or run, and Engines keeps its Undo.
  *
  * Ordinary users choose size and models only; every other comparison option shows with the developer
@@ -211,7 +211,7 @@ export function defaultPick(ctx: TabContext, run: BenchRun): DefaultPick | null 
   if (installedOf(ctx, best.tag).installed !== true) {
     return null;
   }
-  // Tags are compared without case, as the Engines tab does (Ollama treats them so).
+  // Tags are compared without case, as the Engine tab does (Ollama treats them so).
   const engine = ctx.check<{ default?: { model?: string } }>("engines")?.data?.default?.model || "";
   return { tag: best.tag, name: modelName(best.tag), current: engine.toLowerCase() === best.tag.toLowerCase() };
 }
@@ -247,7 +247,7 @@ function resultView(ctx: TabContext, run: BenchRun): object {
 }
 
 /**
- * "Use {model} as Default": the Engines tab's one-click make-default (owner ruling there: no confirmation),
+ * "Use {model} as Default": the Engine tab's one-click make-default (owner ruling there: no confirmation),
  * for the model the shown results suggest. The screen's tag is untrusted, so only the current suggestion is
  * accepted; anything else (results changed, model removed) just redraws.
  */
@@ -405,7 +405,7 @@ async function preview(ctx: TabContext, files: BenchFiles): Promise<number | nul
 async function step(ctx: TabContext, label: string, args: string[]): Promise<boolean> {
   // The label names the step in the summary after Stop of a two-step tool (steps.ts).
   const outcome = await ctx.run({ label, script: "translate", args, log: "always", item: { id: label, name: label } });
-  // Stopped: the run bar says so (with what was done and what not, for Send to Engines); a "step failed" note
+  // Stopped: the run bar says so (with what was done and what not, for Send to Engine); a "step failed" note
   // beside it repeated the fact and called the owner's own Stop a failure.
   if (!outcome.ok && outcome.reason !== "cancel") {
     say(ctx, { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
@@ -446,9 +446,9 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: "sheets" | "report
   } else {
     // The scores are written fresh first, so judging filled in since the last report is included. Both steps
     // are named first, so a Stop on the report lists the sending as not done (steps.ts).
-    plan(ctx, [t("Writing the report"), t("Sending the results to Engines")].map((label) => ({ id: label, name: label })));
+    plan(ctx, [t("Writing the report"), t("Sending the results to Engine")].map((label) => ({ id: label, name: label })));
     const ok = (await step(ctx, t("Writing the report"), reportArgs(files, run)))
-      && (await step(ctx, t("Sending the results to Engines"), ["models", "quality-import", path.join(run.folder, "quality.v1.json")]));
+      && (await step(ctx, t("Sending the results to Engine"), ["models", "quality-import", path.join(run.folder, "quality.v1.json")]));
     if (ok) {
       ctx.requestCheck("engines", "quality imported");
       done = { level: "ok", key: "benchmark.note.sent" };
@@ -478,8 +478,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Again", gate: "write" },
-      { fn: "models.quality_import", label: "Send Results to Engines", gate: "write" },
-      // The same make-default as the Engines tab, offered on the results (plan 4.8).
+      { fn: "models.quality_import", label: "Send Results to Engine", gate: "write" },
+      // The same make-default as the Engine tab, offered on the results (plan 4.8).
       { fn: "engines.make_default", label: "Use as Default", gate: "write" },
     ],
     state: view,

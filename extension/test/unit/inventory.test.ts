@@ -348,7 +348,7 @@ describe("settings inventory (plan step 10)", () => {
   const PROJECT_ROWS = "screens/tabs/projectSettings.ts";
   const PROBLEM_ROWS = "screens/tabs/problemsModel.ts";
   const REACH: Record<string, Reach> = {
-    // Setup > Engines (plan 4.4).
+    // Setup > Engine (plan 4.4).
     B3: { kind: "action", fns: ["engines.make_default", "engines.go_back"] },
     B4: { kind: "action", fns: ["models.choose", "models.clear_locale"] },
     B37: { kind: "row", source: ENGINES_ROWS },
@@ -445,7 +445,7 @@ describe("settings inventory (plan step 10)", () => {
     const blocks: { properties: Record<string, { default?: unknown }> }[] = Array.isArray(config) ? config : [config];
     const declared = new Map<string, unknown>(blocks.flatMap((b) => Object.entries(b.properties).map(([name, spec]) => [name, spec.default] as const)));
     const vscodeRows = rows.filter((r) => r.store === "vscode");
-    // Saved UI state the extension keeps for one control on Setup > Engines (the hidden legacy NLLB row). It is
+    // Saved UI state the extension keeps for one control on Setup > Engine (the hidden legacy NLLB row). It is
     // a flag with its own Hide / Show links, not an option of the tool, so the catalog has no row for it.
     const STATE_ONLY = new Set(["saropaTranslate.nllbHidden"]);
     assert.deepEqual([...declared.keys()].filter((name) => !STATE_ONLY.has(name) && !vscodeRows.some((r) => r.path === name)), []);

@@ -411,7 +411,7 @@ describe("translate tab view model", () => {
     const blocked = r.state();
     assert.equal(blocked.result?.cause?.line, "Ollama is not running.");
     assert.deepEqual(blocked.engine.items.map((i) => i.id), ["not_running"]);
-    // The engine card's line has its fix in the card: a one-click Start Ollama, not a link to Setup > Engines.
+    // The engine card's line has its fix in the card: a one-click Start Ollama, not a link to Setup > Engine.
     const start = blocked.engine.start!;
     assert.equal(start.label, "Start Ollama");
     assert.ok(start.token);

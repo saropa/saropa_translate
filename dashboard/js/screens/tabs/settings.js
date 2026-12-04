@@ -760,7 +760,7 @@
           factLines(item),
           item.admin ? el("p", { text: t("settings.setup.admin") }) : null,
           // A fix shows what it changes; a step the person follows can be copied. Choosing a model is a
-          // control on Setup > Engines, so it gets a button there instead of a command to copy.
+          // control on Setup > Engine, so it gets a button there instead of a command to copy.
           // A fixable item that also carries steps (the model-folder conflict: advice and the folder to paste
           // into the Ollama app) shows them under the change, so the advice does not vanish behind the button.
           item.fixable ? [el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))]
@@ -771,7 +771,7 @@
             // copy does not have; the button opens the tab where the model is chosen.
             item.choose ? kit.button({ label: t("settings.setup.choose_model"), icon: "settings-gear", busyOnClick: false,
               onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } }) : null,
-            // The model-folder card names folders; this opens their list (Engines > Find Unused Ollama Files) and reads
+            // The model-folder card names folders; this opens their list (Engine > Find Unused Ollama Files) and reads
             // them at once, where each folder has Open Folder, Move and Delete. Fix: the card gave no way to reach them.
             item.folders ? kit.button({ label: t("settings.setup.show_folders"), icon: "folder-opened", busyOnClick: false,
               onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: ["engines", { blobs: "scan" }] }); } }) : null,

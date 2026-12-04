@@ -33,7 +33,7 @@ export function controllerOf(tab: TabId): TabController {
  */
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
-    engines: t("Engines"), benchmark: t("Compare Models"), settings: t("Settings"),
+    engines: t("Engine"), benchmark: t("Compare Models"), settings: t("Settings"),
     translate: t("Translate"), review: t("Review"),
     overview: t("Overview"), problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
   };

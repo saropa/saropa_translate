@@ -21,7 +21,7 @@
   let state = null;
   let ctx = null;
 
-  /** Open Setup > Engines. The extension opens the named tab of another screen. */
+  /** Open Setup > Engine. The extension opens the named tab of another screen. */
   function openEngines() {
     ctx.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   }
@@ -127,14 +127,14 @@
       ]);
     });
     // Fix (owner bug report): a stopped engine is started here (engine.start, a one-click token), not on
-    // Setup > Engines. Open Engines stays only for the lines Start Ollama cannot clear.
+    // Setup > Engine. Open Engine stays only for the lines Start Ollama cannot clear.
     const start = engine.start ? kit.fixButton(engine.start, ctx) : null;
     // Every other line is fixed on the same tab, so there is one button; a running check has nothing to fix.
     const fixable = engine.items.some(function (item) {
       return item.level !== "checking" && !(start && item.id === "not_running");
     });
     // With no model chosen the button says that is what it is for (a fresh setup's first step);
-    // the model is chosen on Setup > Engines either way.
+    // the model is chosen on Setup > Engine either way.
     const choose = engine.items.some(function (item) { return item.id === "no_model"; });
     const memory = memoryLines(engine);
     const body = [
@@ -503,7 +503,7 @@
     const recount = r.phase === "unknown" ? countAgain() : null;
     // A named cause replaces the general retry sentence with its own fix.
     const causes = r.phase === "failed" && r.causes ? r.causes : [];
-    // The engine card already offers Open Engines while its checklist is open: never two of one button.
+    // The engine card already offers Open Engine while its checklist is open: never two of one button.
     const download = causes.some(function (c) { return c.code === "not_pulled"; }) && !state.engine.items.length
       ? kit.button({ label: t("translate.engine.open"), busyOnClick: false, onClick: openEngines }) : null;
     // Fix: a failed run with a log offered only Open Log, which clears nothing; it now says to read
@@ -512,7 +512,7 @@
     const measure = causes.some(function (c) { return c.code === "vram" || c.code === "vram_unknown"; })
       && !(state.engine.memory || []).length ? checkMemoryAgain() : null;
     // The run's cause (what happened, then the fix) replaces the general retry sentence. A button that
-    // another control on this tab already offers (Open Engines, Review Held Back) is not drawn twice.
+    // another control on this tab already offers (Open Engine, Review Held Back) is not drawn twice.
     const why = r.cause || null;
     // Start Ollama is the same act as the engine card's own Start Ollama: drawn once, in the engine card.
     const fixAction = why && why.action && !(why.action.tab === "engines" && state.engine.items.length)

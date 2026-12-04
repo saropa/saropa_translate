@@ -54,7 +54,7 @@ type Role = typeof ROLES[number];
 const MAX_HISTORY = 50;
 /** Details that mean "out of date": those rows get a Re-check button (owner ruling). */
 const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
-/** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engines. */
+/** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engine. */
 const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
 // Restart Ollama starts the server again, so it takes the same go-ahead as Start Ollama.
@@ -1597,7 +1597,7 @@ async function saveShared(ctx: TabContext, path: string, value: unknown): Promis
 
 /**
  * The plain version of a model tag ("qwen3.5:9b" -> "Qwen 3.5, 9B") from the engine check's model list,
- * when the Engines tab beside this one has read it; null otherwise. Read only, never scheduled from here.
+ * when the Engine tab beside this one has read it; null otherwise. Read only, never scheduled from here.
  */
 function versionOf(ctx: TabContext, tag: string): string | null {
   const models = shown(ctx.check<EnginesData>("engines"))?.cli?.models || [];
@@ -1609,7 +1609,7 @@ function versionOf(ctx: TabContext, tag: string): string | null {
  * fallback (owner ruling: the model version is stated plainly everywhere; visual pass 1 showed tags).
  */
 function setupRow(item: SetupItemData, ctx: TabContext) {
-  // Red or yellow for an open item is decided in ../status, the same as on the Engines tab.
+  // Red or yellow for an open item is decided in ../status, the same as on the Engine tab.
   const level: StatusLevel = item.state === "ok" ? "ok" : setupLevel(item.detail);
   const params: Record<string, unknown> = { ...(item.params || {}) };
   const tag = typeof params.tag === "string" ? params.tag : null;
@@ -1633,7 +1633,7 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     // Python's preview lines name the tag; the version replaces it where one is known.
     preview: (item.preview || []).map((line) => (tag && version ? line.split(tag).join(version) : line)),
     // Fix: "no model selected" sent the tool's command-line steps (a scripts/ path an installed copy
-    // does not have); the screen shows a button to Setup > Engines instead, so no command is sent.
+    // does not have); the screen shows a button to Setup > Engine instead, so no command is sent.
     choose: item.detail === CHOOSE_MODEL_DETAIL,
     instructions: item.detail === CHOOSE_MODEL_DETAIL ? [] : item.instructions || [],
     // Each step says whether it is text to paste (copy set) or an instruction to follow (copy null), so the
@@ -1649,7 +1649,7 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     // One label rule for the row and the confirmation bar (fixLabel below), so the two can never name different acts.
     fixLabel: item.fix_kind === RESTART_FIX || item.fix_kind === LEGACY_SETTINGS_FIX || item.item_id === STORE_CONFLICT_ID
       ? fixLabel(ctx, item) : null,
-    // The model-folder card links to the folder list (Engines > Find Unused Ollama Files), where each folder can be
+    // The model-folder card links to the folder list (Engine > Find Unused Ollama Files), where each folder can be
     // opened, moved or deleted. Fix: the card named folders but gave no way to reach them ("where is it to move or
     // delete?"), so the owner had to know the list lived on another screen.
     folders: item.item_id === STORE_CONFLICT_ID,

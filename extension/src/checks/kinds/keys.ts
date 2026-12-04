@@ -3,7 +3,7 @@
  * keys-list.md). Never the key, nor any part of one.
  *
  * Exit 1 means the key store cannot be used on this system (Mac, Linux; owner ruling O6 pending): that
- * is a result, not a failure, and the Engines tab says keys are not available there.
+ * is a result, not a failure, and the Engine tab says keys are not available there.
  *
  * No vscode import.
  */

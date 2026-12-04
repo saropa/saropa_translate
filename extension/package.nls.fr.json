@@ -40,7 +40,7 @@
   "config.corruption.pauseAutomaticActions": "Mettez en pause les actions automatiques de l'outil sur le texte cassé (défini par le bouton de notification). Paramètres > Réglages les réactive.",
   "config.dataPath": "Dossier où l'outil conserve ses paramètres, les résultats de vérification et les fichiers d'aide en arrière-plan. Vide : `SAROPA_TRANSLATE_SETTINGS_DIR`, puis `%LOCALAPPDATA%\\saropa-translate`. Également choisi dans Paramètres > Configuration.",
   "config.flags": "Pays affiché à côté d'une langue, sous forme de code pays à langue, par exemple `{\"en\": \"gb\"}`. Également sélectionné dans Paramètres > Configuration.",
-  "config.nllbHidden": "Masquer le vieux moteur NLLB dans Paramètres > Moteurs. Le réafficher à nouveau depuis la liste sous Services en ligne.",
+  "config.nllbHidden": "Masquer le vieux moteur NLLB dans Paramètres > Moteur. Le réafficher à nouveau depuis la liste sous Services en ligne.",
   "config.notifyNewProblems": "Afficher une notification lorsqu'un nouveau texte rompu est détecté tant qu'aucun écran Saropa n'est visible.",
   "config.pythonPath": "Commande Python utilisée par l'extension pour exécuter l'outil. Vide : `py -3` sur Windows, `python3` ailleurs.",
   "config.repoPath": "Là où se trouve l'outil Saropa Translate lui-même (et non votre projet) : son saropa_translate téléchargé (il contient `dashboard/` et `scripts/translate.py` ; l'extension exécute Python à partir de celui-ci). La commande **Saropa Translate : Définir l'emplacement de l'outil de traduction** le configure.",

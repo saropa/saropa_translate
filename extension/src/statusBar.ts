@@ -100,7 +100,7 @@ function waitAdvice(doc: StatusDoc, t: Translate, reason: ReasonText): WaitAdvic
     case "agent_access":
       return stuck(t("This job needs agent access. Restore it on Setup > Settings."), true);
     case "set_up_engine": {
-      const setUp = t("Set up an engine on Setup > Engines, then restart the helper.");
+      const setUp = t("Set up an engine on Setup > Engine, then restart the helper.");
       return { lines: [...also, setUp, restartLine(t)], heading: setUp, quiet: false };
     }
     case "fix_reading":

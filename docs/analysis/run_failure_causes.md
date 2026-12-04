@@ -16,19 +16,19 @@ The catalog of why a run or check fails, and what each screen says. Unlike other
 
 | Code | Trigger | Message | Fix | Button |
 |---|---|---|---|---|
-| `ollama_not_installed` | Server silent and no Ollama program found | Ollama is not installed on this PC. | Install it on Setup > Engines. | Open Engines |
-| `ollama_not_running` | Server does not answer | Ollama is not running. | Start Ollama. | Start Ollama (starts it in place; Open Engines on a PC with no start command; on the Engines tab the Fix reads "Start Ollama from the Ollama step on this tab.") |
+| `ollama_not_installed` | Server silent and no Ollama program found | Ollama is not installed on this PC. | Install it on Setup > Engine. | Open Engine |
+| `ollama_not_running` | Server does not answer | Ollama is not running. | Start Ollama. | Start Ollama (starts it in place; Open Engine on a PC with no start command; on the Engine tab the Fix reads "Start Ollama from the Ollama step on this tab.") |
 | `ollama_no_answer` | Ollama was started and did not answer within the start's checks | Ollama was started but did not answer. | Start it from its app, then press Start Ollama again. | Start Ollama |
-| `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engines |
-| `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engines |
-| `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engines. | Open Engines |
-| `out_of_memory` | Server error that names memory | Memory ran out while the model was working. | Close apps that use the graphics card, or choose a smaller model. | Open Engines |
+| `ollama_timeout` | Server answers too slowly | Ollama did not answer in time. | Quit Ollama and start it again. | Open Engine |
+| `ollama_server_error` | Server error 500 or above | Ollama failed while it was working. | Quit Ollama and start it again. | Open Engine |
+| `ollama_error` | Any other refused request | Ollama refused the request: {detail} | Check the model on Setup > Engine. | Open Engine |
+| `out_of_memory` | Server error that names memory | Memory ran out while the model was working. | Close apps that use the graphics card, or choose a smaller model. | Open Engine |
 | `vram` | Load refused: too little free graphics memory | {model} was not loaded: too little free graphics memory. | Free {short} MB or more: close {apps}. | none |
 | `vram_unknown` | Free graphics memory cannot be read | {model} was not loaded: free graphics memory could not be read. | Restart the PC, or reinstall the NVIDIA driver. | none |
-| `not_pulled` | Model not downloaded | {model} is not downloaded. | Download it on Setup > Engines. | Open Engines |
+| `not_pulled` | Model not downloaded | {model} is not downloaded. | Download it on Setup > Engine. | Open Engine |
 | `not_resident` | Loaded model spilled off the graphics card | {model} did not fit fully on the graphics card. | Close apps that use the graphics card, such as browsers. | none |
-| `load_failed` | Any other load refusal | Ollama could not load {model}. | Quit Ollama and start it again. | Open Engines |
-| `no_model` | Planner: no model chosen for a language | No model is chosen for a language. | Choose one on Setup > Engines. | Open Engines |
+| `load_failed` | Any other load refusal | Ollama could not load {model}. | Quit Ollama and start it again. | Open Engine |
+| `no_model` | Planner: no model chosen for a language | No model is chosen for a language. | Choose one on Setup > Engine. | Open Engine |
 
 Run Again: after a run fails with `ollama_not_running` and an engine check begun after that failure finds Ollama running, the blocked card offers Run Again, which opens the run's usual confirmation again. A redo is first previewed again for the texts it has not yet redone, and the question names that count.
 
@@ -67,7 +67,7 @@ Meaning check: a refused connection is `ollama_not_running`. Any other failure o
 | `tool_settings_damaged` | The tool's saved settings do not read | Saropa's saved settings cannot be read: {detail} | Correct that file, or save the setting again on Setup > Settings. | Open File, else Open Settings |
 | `tool_records_damaged` | A record or journal line does not read | A record saved by Saropa cannot be read: {detail} | Remove the damaged line from that file. | Open File |
 | `helper_running` | Second background helper | Another background helper is already running. | Stop it where it was started. | none |
-| `key_unreadable` | Stored service key cannot be decrypted | The saved service key cannot be read. | Store the service key again on Setup > Engines. | Open Engines |
+| `key_unreadable` | Stored service key cannot be decrypted | The saved service key cannot be read. | Store the service key again on Setup > Engine. | Open Engine |
 | `git_failed` | A git command fails | Git did not finish: {detail} | Check that Git is installed and the folder is a repository. | none |
 | `network` | Online lookup unreachable | The online lookup could not be reached. | Check the internet connection. | none |
 

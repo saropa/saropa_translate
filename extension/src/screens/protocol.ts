@@ -295,7 +295,7 @@ const MAX_COMMAND_ARGS = 2048;
 
 /**
  * The arguments of a command message, or null when they are not acceptable.
- * Integrator fix: the screens' "Open Engines" link sent args that this parser dropped, so the
+ * Integrator fix: the screens' "Open Engine" link sent args that this parser dropped, so the
  * command opened Audit > Overview instead. Only openScreen takes arguments (a target id, then an
  * optional plain object), because the extension checks that target itself; any other command gets
  * none, so a screen can never pass a path or URI to vscode.openFolder or the like.
