@@ -557,6 +557,102 @@ class IgnoreTests(_Base):
         self.assertEqual((closed.issue["status"], closed.issue["ignore_reason"]), ("closed", None))
 
 
+class UndoTests(_Base):
+    """``issues undo``: Mark Fixed and Ignore run on one click, and Undo takes back exactly that action (plan 9.8).
+
+    Why: the confirm bars were removed on the grounds that these can be taken back. The database is shared by
+    every project, so the history is the backup; these pin that an Undo restores the status it had and never
+    writes over a later change.
+    """
+
+    def manual(self) -> None:
+        """One hand-made issue (#1) about a German text."""
+        sync.add_manual(self.hub, self.project, resource="lib/l10n/app_de.arb", key="bye", locale="de",
+                        title="Too formal", at=T1, actor="user", value="Tschuess")
+
+    def undo(self, number: str, event: int) -> tuple[int, dict]:
+        """``issues undo`` through the CLI; returns (exit, document)."""
+        code, out, err = self.cli("undo", str(self.project), number, "--event", str(event), "--json")
+        self.assertTrue(out, err)
+        return code, json.loads(out)
+
+    def test_close_and_ignore_name_their_event(self):
+        """The change document of Mark Fixed and Ignore names the event Undo takes back; a refusal names none."""
+        self.manual()
+        code, out, _err = self.cli("ignore", str(self.project), "1", "--reason", "known", "--json")
+        self.assertEqual(code, 0)
+        self.assertIsInstance(json.loads(out)["event_id"], int)
+        code, out, _err = self.cli("close", str(self.project), "1", "--json")
+        self.assertIsInstance(json.loads(out)["event_id"], int)
+        code, out, _err = self.cli("close", str(self.project), "1", "--json")
+        self.assertEqual((code, json.loads(out)["event_id"]), (1, None))
+
+    def test_undo_mark_fixed_restores_open(self):
+        """Undo of Mark Fixed: open again, closed fields cleared, a reopened event with reason undone."""
+        self.manual()
+        closed = sync.close_manual(self.hub, self.project, 1, at=T2, actor="user")
+        code, doc = self.undo("1", closed.event_id)
+        issue = doc["issue"]
+        self.assertEqual((code, doc["ok"], issue["status"], issue["closed_at"], issue["close_reason"]),
+                         (0, True, "open", None, None))
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual((events[-1]["action"], events[-1]["reason"]), ("reopened", "undone"))
+        # The undo's reopen does not make a later Stop Ignoring call it "back again".
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T3, actor="user")
+        self.assertEqual(sync.unignore_issue(self.hub, self.project, 1, at=T4, actor="user").issue["status"], "open")
+
+    def test_undo_mark_fixed_of_an_ignored_issue_restores_the_ignore(self):
+        """Marked fixed while ignored: Undo puts back the ignore with its reason, who and when."""
+        self.manual()
+        sync.ignore_issue(self.hub, self.project, 1, reason="fine", at=T2, actor="reviewer")
+        closed = sync.close_manual(self.hub, self.project, 1, at=T3, actor="user")
+        code, doc = self.undo("1", closed.event_id)
+        issue = doc["issue"]
+        self.assertEqual((code, issue["status"], issue["ignore_reason"], issue["ignored_by"], issue["ignored_at"]),
+                         (0, "ignored", "fine", "reviewer", T2))
+
+    def test_undo_ignore_restores_back_again(self):
+        """Undo of an Ignore: the status before it (here back again), ignore fields cleared."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        self.sync(check_doc(self.project), T2)
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T3)
+        ignored = sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T3, actor="user")
+        code, doc = self.undo("1", ignored.event_id)
+        self.assertEqual((code, doc["issue"]["status"], doc["issue"]["ignore_reason"]), (0, "reopened", None))
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual((events[-1]["action"], events[-1]["reason"]), ("unignored", "undone"))
+
+    def test_undo_refuses_after_a_later_change_and_twice(self):
+        """A check closed it after the Ignore, or the Undo was done: refused, nothing written."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        ignored = sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T2, actor="user")
+        self.sync(check_doc(self.project), T3)
+        code, doc = self.undo("1", ignored.event_id)
+        self.assertEqual((code, doc["reason_key"], self.rows()[0]["status"]), (1, "issues.refuse.changed_since", "closed"))
+        # A second Undo of the same Mark Fixed refuses: the first Undo's own event is now the newest.
+        self.manual()
+        closed = sync.close_manual(self.hub, self.project, 2, at=T3, actor="user")
+        self.assertEqual(self.undo("2", closed.event_id)[0], 0)
+        code, doc = self.undo("2", closed.event_id)
+        self.assertEqual((code, doc["reason_key"]), (1, "issues.refuse.changed_since"))
+
+    def test_a_note_after_the_action_does_not_block_undo(self):
+        """A note changes no status, so Undo still takes back the Ignore before it."""
+        self.manual()
+        ignored = sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T2, actor="user")
+        sync.set_note(self.hub, self.project, 1, text="later note", at=T3, actor="user")
+        self.assertEqual(self.undo("1", ignored.event_id)[1]["issue"]["status"], "open")
+
+    def test_undo_keeps_the_trend_right(self):
+        """An undone ignore counts as open again; an undone Mark Fixed reopen is no check's point."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        ignored = sync.ignore_issue(self.hub, self.project, 1, reason="known", at="2026-12-01T10:10:00Z", actor="user")
+        sync.undo_action(self.hub, self.project, 1, ignored.event_id, at="2026-12-01T10:20:00Z", actor="user")
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"), problem("garbage", "fr", "a")]), T2)
+        points = sync.trend(self.hub, self.project, now=TrendTests.NOW)
+        self.assertEqual(points[-1], {"checked_at": T2, "opened": 1, "fixed": 0, "open_total": 2})
+
+
 class TrendTests(_Base):
     """The trend per check (issues.v1 ``trend``): read from the events, only what checks did counts.
 

@@ -15,7 +15,8 @@ project; nothing depends on any project's bug files.
 | `note <folder> NUMBER --text TEXT [--by WHO]` | `issues-change.v1` | Replaces the note; adds a `note` event |
 | `close <folder> NUMBER [--by WHO]` | `issues-change.v1` | "Mark fixed" for a hand-made issue. An automatic issue is refused (`issues.refuse.auto_close`) |
 | `ignore <folder> NUMBER --reason TEXT [--by WHO]` | `issues-change.v1` | Ignores an `open` or `reopened` issue of any origin (see Lifecycle). An empty reason or one over 500 characters exits 2 |
-| `unignore <folder> NUMBER [--by WHO]` | `issues-change.v1` | Stops ignoring: back to `reopened` when its last `opened`/`reopened` event was a reopen, else `open` |
+| `unignore <folder> NUMBER [--by WHO]` | `issues-change.v1` | Stops ignoring: back to `reopened` when its last `opened`/`reopened` event was a reopen (not one an `undo` wrote), else `open` |
+| `undo <folder> NUMBER --event ID [--by WHO]` | `issues-change.v1` | Takes back the `close` or `ignore` whose `event_id` is `ID` (UI plan 9.8), only while that event is still the issue's newest event other than `note`; else refused (`issues.refuse.changed_since`), nothing written |
 
 | `fix <folder> NUMBER (--preview \| --apply) [--choice ID] [--expect DIGEST]` | `issues-fix.v1` | Makes the change that clears a settings issue, for the rules in `hub/issues/setting_fixes.py`. `--apply` writes into the project: name the registered project (a path is refused), changes must be allowed, a protected folder is never written; each file is backed up first. `--expect` refuses the write when the planned change no longer matches the previewed `digest` |
 | `fix-all <folder> (--preview \| --apply) [--choice NUMBER=ID]... [--expect DIGEST] [--backup-root DIR]` | `issues-fix-all.v1` | Every fix the tool can make for the open and reopened settings issues, as one change (see below). Nothing is translated and no model is started. `--apply` requires `--expect`; a `--choice` not of the form `NUMBER=ID` exits 2 |
@@ -87,6 +88,8 @@ The tool applies it on every sync; one sync is one transaction.
 | `unignore` | Status restored, ignore fields cleared, `unignored` event. Refused when not ignored (`issues.refuse.not_ignored`) |
 | `add` of a text whose manual issue is ignored | The same issue, still ignored |
 | `close` on an ignored manual issue | Closed as above; ignore fields cleared, reason in the event's `detail` |
+| `undo` of a `close` | Back to the status before it: `open` or `reopened` (closure fields cleared, `reopened` event with reason `undone`), or `ignored` when it was ignored (ignore fields from the closing event's `detail` and the last `ignored` event's time; `ignored` event with reason `undone`) |
+| `undo` of an `ignore` | As `unignore`, with an `unignored` event whose reason is `undone` |
 
 The project check passes its uncut problem rows, so a check whose document is cut still closes only
 what is really gone.
@@ -153,13 +156,14 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 |---|---|---|
 | `schema` | `"issues-change.v1"` | |
 | `generated_at` | time | |
-| `action` | string | `sync`, `add`, `note`, `close`, `ignore`, `unignore` |
+| `action` | string | `sync`, `add`, `note`, `close`, `ignore`, `unignore`, `undo` |
 | `project` | object | `id` |
 | `ok` | boolean | false when refused or failed |
-| `reason_key`, `reason` | string or null | Set when `ok` is false: `issues.refuse.not_found`, `issues.refuse.auto_close`, `issues.refuse.already_closed`, `issues.refuse.already_ignored`, `issues.refuse.not_ignored`, `issues.error.store`, `issues.error.check_file`, `issues.error.check_failed` |
+| `reason_key`, `reason` | string or null | Set when `ok` is false: `issues.refuse.not_found`, `issues.refuse.auto_close`, `issues.refuse.already_closed`, `issues.refuse.already_ignored`, `issues.refuse.not_ignored`, `issues.refuse.changed_since`, `issues.error.store`, `issues.error.check_file`, `issues.error.check_failed` |
 | `changes` | object | `opened`, `reopened`, `closed`, `updated`: issue numbers, ascending (`ignore` and `unignore` list their issue under `updated`) |
 | `sources_ran` | list | `sync`: the sources that ran (sorted); `[]` otherwise |
-| `issue` | object or null | `add`, `note`, `close`, `ignore`, `unignore`: the issue as in `issues[]` (`events` null) |
+| `issue` | object or null | `add`, `note`, `close`, `ignore`, `unignore`, `undo`: the issue as in `issues[]` (`events` null) |
+| `event_id` | integer or null | Additive. `close` and `ignore` that were applied: the id of the event they wrote, which `undo --event` takes back; null otherwise |
 
 ## `issues-fix.v1`
 

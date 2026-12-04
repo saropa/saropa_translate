@@ -11,6 +11,7 @@ Changes the copy held in the tool's data folder. The project is not written.
 | `add-english-only`, `remove-english-only` | a key or key pattern that stays English |
 | `set-source` | a project-relative English file (one of `detected.candidates`, or any translation file) |
 | `add-resource` | a manifest file from `detected.unlisted`; it is added with every language of the settings |
+| `add-resources` | Plan 9.8. Several files from `detected.unlisted`, one per line (blank lines and repeats dropped), added as by `add-resource` in one change; one file that cannot be added refuses the whole list (`projconf.refused.invalid_value`, nothing changed) |
 | `set-language-name` | `TAG=Name` (a listed language, a name on one line of at most 60 characters); `TAG=` removes it |
 | `set-register` | `TAG=formal` or `TAG=informal` (a listed language); `TAG=` is Not set. Rules written by hand stay |
 | `set-register-all` | UI plan 9.4. `formal`, `informal`, or empty for Not set: the tone of the whole project, kept as the first rule with no scope, so each `set-register` language is an exception to it |
@@ -43,9 +44,9 @@ Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 | `op`, `value` | string | As asked |
 | `refused` | list of `{reason_key, reason}` | `projconf.refused.invalid_value`, `projconf.refused.unreadable`, `projconf.refused.not_approved` (`set-variety-base`, `set-variety-written-in`, `set-variety-enabled` and `convert-language-name` on a project that does not allow changes); `[]` when not refused |
 | `counts` | `{added, already, skipped}` | Only for the `-many` actions: entries added, entries already listed (or repeated in the list), entries not kept (too long or control characters). Absent for every other op; `value` is echoed as given (`add-keep-many:-`, not the list) |
-| `needs_save` | boolean | `add-resource` only: true when the project has a saved settings file and the added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
+| `needs_save` | boolean | `add-resource` and `add-resources` only: true when the project has a saved settings file and an added file is in the copy but not in that file, so Save to Project is still needed. false for every other op |
 | `outdated` | integer | WS27, only for `set-variety-base`, `set-variety-written-in`, `set-variety-enabled` and `convert-language-name` when the change is in force at once (the project has no settings file of its own, so the tool's copy is its settings): bare texts marked outdated (`outdate_variety`) for Translate to rewrite in the base. Absent otherwise |
-| `backup_run` | string | Plan 9.8, only for an applied `remove-locale`: the whole-file run (the tool's copy of the settings, a file outside the project) that `restore <name> --run ID --apply --json` undoes; that Undo needs no write approval, since it writes no project file. The copy is backed up first; when it cannot be, nothing changes and `refused` has `projconf.refused.no_backup`. Absent otherwise |
+| `backup_run` | string | Plan 9.8, only for an applied `remove-locale`, `add-resource` or `add-resources`: the whole-file run (the tool's copy of the settings, a file outside the project) that `restore <name> --run ID --apply --json` undoes; that Undo needs no write approval, since it writes no project file. The copy is backed up first; when it cannot be, nothing changes and `refused` has `projconf.refused.no_backup`. Absent otherwise |
 | `view` | object | The [project-config.v1](project-config.v1.md) view after the call |
 
 ## Fixtures

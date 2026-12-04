@@ -111,7 +111,10 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # WS27 task 12 (Design 10): turn an old variety name on a bare tag into variety settings.
               "convert-language-name",
               # UI plan 9.6 (work item 18): the project's own steps after a translation run.
-              "add-after-step", "remove-after-step")
+              "add-after-step", "remove-after-step",
+              # UI plan 9.8: several left-out manifest files in one change (one per line), so Add All and Add to
+              # Settings are one backup run that one Undo takes back.
+              "add-resources")
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
 # write outdate_variety level rows when they take effect (Design 6, 6b). Task 12 adds two:
 # set-variety-enabled, because turning a language back on puts a base switched while it was off into
@@ -177,7 +180,9 @@ HUB_COPY_LABEL = "hub-config"
 CHANGE_RUN_PREFIX = "projconf-change"
 # Changes that run on their click with Undo instead of a question (UI plan 6b and 9.8): they change only the
 # tool's copy of the settings, so a whole-file backup of that copy takes them back exactly.
-UNDO_CHANGE_OPS = ("remove-locale",)
+# add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
+# change is the same kind of tool-copy edit.
+UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -1243,6 +1248,14 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _add_glossary(data, value)
     elif op == "add-resource":
         _add_resource(data, value, found)
+    elif op == "add-resources":
+        files = _resource_lines(value)
+        # An empty list is a mistake, not "already so": nothing would be added and nothing said.
+        if not files:
+            raise _Invalid(value)
+        # All or nothing: one file the tool did not report refuses the whole change (data is a copy until written).
+        for file in files:
+            _add_resource(data, file, found)
     elif op == "add-locale":
         _add_locale(data, value.strip(), found)
     elif op == "remove-locale":
@@ -1270,6 +1283,16 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
     return None
 
 
+def _resource_lines(value: str) -> list[str]:
+    """The files of an ``add-resources`` value: one per line, blanks dropped, each once, in the order given."""
+    seen: list[str] = []
+    for line in value.splitlines():
+        file = line.strip()
+        if file and file not in seen:
+            seen.append(file)
+    return seen
+
+
 def _register(state: _State) -> str:
     """The registry name of the folder, registering it in the tool's data folder first if needed."""
     if state.entry is not None:
@@ -1295,6 +1318,9 @@ def _needs_save(state: _State, op: str, value: str) -> bool:
     # A resource the project's file already lists needs no save, whatever else the copy changed.
     if op == "add-resource":
         return value.strip().replace("\\", "/") not in _sources(state.saved)
+    # Several files: a save is needed while any one of them is only in the copy.
+    if op == "add-resources":
+        return any(f.replace("\\", "/") not in _sources(state.saved) for f in _resource_lines(value))
     return True
 
 
