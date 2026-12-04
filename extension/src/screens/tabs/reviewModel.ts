@@ -796,9 +796,15 @@ export function restoreArgs(project: string, items: readonly { entry: number | n
     "--reason", SCREEN_REASON];
 }
 
-/** Import a corrections file: the preview, then the import. */
-export function importArgs(project: string, file: string, preview: boolean): string[] {
-  return ["import_overrides", project, file, ...(preview ? ["--dry-run"] : []), "--json"];
+/** Who wrote the answers of a corrections file (import.v1 `--origin`): the owner, or an AI. */
+export type ImportOrigin = "person" | "ai";
+
+/**
+ * Import a corrections file: the preview, then the import. `--origin ai` records the answers as machine text (never
+ * protected); a person's answers need no flag, since that is the tool's default, so Review's arguments stay as before.
+ */
+export function importArgs(project: string, file: string, preview: boolean, origin: ImportOrigin = "person"): string[] {
+  return ["import_overrides", project, file, ...(origin === "ai" ? ["--origin", "ai"] : []), ...(preview ? ["--dry-run"] : []), "--json"];
 }
 
 /** Record the texts whose English changed as outdated. */

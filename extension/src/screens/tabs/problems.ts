@@ -76,6 +76,8 @@ import {
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
+import { ImportOrigin, importArgs } from "./reviewModel";
+import { prepareImport, reviewHooks } from "./review";
 import { issueOfRow } from "./issuesModel";
 import { modelLabel } from "./reviewModel";
 
@@ -109,6 +111,10 @@ const CONTROLS: ControlSpec[] = [
   { fn: "run.real", label: "Translate Again", gate: "model" },
   // A held text's Edit opened with the model's answer minus its fixed number; it saves through set like Edit.
   { fn: "set.value", label: "Write by Hand", gate: "write" },
+  // Plan 4.7a R-P1 to R-P3: every problem (or the shown or ticked ones) in one file for an AI; read only.
+  { fn: "problems_export", label: "Export for AI", gate: "read" },
+  // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
+  { fn: "import_overrides", label: "Import Corrections", gate: "write" },
 ];
 
 /** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
@@ -175,6 +181,10 @@ interface Memory {
    * "done of total" across writes and checks. Back to 0 once nothing of that level is left.
    */
   pathTotals: { broken: number; warning: number };
+  /** The last export for an AI (R-P3): its result line, kept until another export or a new folder. */
+  exported: ProblemsState["exported"];
+  /** The rows the last import left out, each with the tool's reason (R-P10), shown in the action bar card. */
+  importRefused: NonNullable<ProblemsState["importRefused"]>;
 }
 
 /** How the last undoable action is undone. */
@@ -197,6 +207,8 @@ type Pending =
   | { kind: "meaning"; locales: string[] }
   | { kind: "dismissLabels" }
   | { kind: "plurals" }
+  /** Import Corrections: the checked temp file, its count and languages, and who wrote the answers. */
+  | { kind: "import"; file: string; count: number; locales: string[]; origin: ImportOrigin }
   /** Translate Again: one held text, by its row (key and language). */
   | { kind: "retry"; row: RowView }
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
@@ -220,6 +232,8 @@ function memoryOf(ctx: TabContext): Memory {
   m.pluralsDoneAt ??= null;
   m.rejected ??= [];
   m.pathTotals ??= { broken: 0, warning: 0 };
+  m.exported ??= null;
+  m.importRefused ??= [];
   return m as Memory;
 }
 
@@ -420,6 +434,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     plurals: pluralsView(ctx, mem),
     // The same sentence as the screen header (outdated.ts); the screen hides the header line on this tab.
     outdated: outdatedView(ctx),
+    exported: mem.exported,
+    importRefused: mem.importRefused.slice(),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -789,6 +805,139 @@ function outdatedRefused(ctx: TabContext): boolean {
   }
   setNotice(ctx, "warn", ctx.t("{sentence} Use Reload Window at the top of this tab, then fix again.", { sentence: outdatedSentence(ctx.t, old) }));
   return true;
+}
+
+/** Severities the export filter takes (problems-export.v1 `--severity`). */
+const EXPORT_SEVERITIES = ["broken", "warning", "missing", "unused"];
+
+/**
+ * The problems_export arguments for the screen's choice (plan 4.7a R-P1, R-P2): the ticked rows (`select`, a temp file
+ * of problem ids), or the shown view's filters, or every problem. Only known values are passed on, so the screen
+ * cannot hand the tool an arbitrary option.
+ */
+export function exportArgs(project: string, choice: { select?: string | null; severity?: unknown; locale?: unknown; kind?: unknown;
+  search?: unknown; includeKnown?: unknown }, locales: readonly string[], kinds: readonly string[]): string[] {
+  const args = ["problems_export", project];
+  if (choice.select) {
+    args.push("--select", choice.select);
+  } else {
+    // Each filter only when it names a value the check knows.
+    if (typeof choice.severity === "string" && EXPORT_SEVERITIES.includes(choice.severity)) {
+      args.push("--severity", choice.severity);
+    }
+    if (typeof choice.kind === "string" && kinds.includes(choice.kind)) {
+      args.push("--kind", choice.kind);
+    }
+    if (typeof choice.locale === "string" && locales.includes(choice.locale)) {
+      args.push("--locale", choice.locale);
+    }
+    const search = oneLine(choice.search);
+    if (search) {
+      args.push("--search", search);
+    }
+    if (choice.includeKnown === true) {
+      args.push("--include-known");
+    }
+  }
+  return [...args, "--json"];
+}
+
+/**
+ * Export for AI (R-P1 to R-P3): writes the problems file (read only for the project) and keeps its result line with
+ * Open File and Import Corrections. `scope` is "selected" with ids, "shown" with filters, else "all".
+ */
+async function doExport(ctx: TabContext, args: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const a = record(args);
+  const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : [];
+  const filters = record(a.filters);
+  const scope = ids.length ? "selected" : Object.keys(filters).some((k) => filters[k] !== undefined && filters[k] !== null && filters[k] !== "" && filters[k] !== false)
+    ? "shown" : "all";
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  const select = ids.length ? problemsFiles.writeTemp(JSON.stringify(ids)) : null;
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Exporting problems for an AI"), script: "translate", log: "onFailure",
+      args: exportArgs(projectArg(ctx), scope === "all" ? {} : { select, ...filters },
+        (data?.languages || []).map((l) => l.locale), [...new Set((data?.problems || []).map((p) => p.kind))]) });
+  } finally {
+    if (select) {
+      problemsFiles.removeTemp(select);
+    }
+  }
+  const json = record(outcome.json);
+  if (json.schema !== "problems-export-result.v1" || typeof json.file !== "string") {
+    // The run bar names the failure; the line says it in the card that asked, with the log when one was written.
+    setNotice(ctx, "bad", outcome.summary || ctx.t("The export did not finish."), null, false, outcome.log);
+    return;
+  }
+  const count = typeof json.problems === "number" ? json.problems : 0;
+  const words: Record<string, string> = { all: ctx.t("all problems"), shown: ctx.t("shown problems"), selected: ctx.t("selected problems") };
+  mem.exported = { text: ctx.t("Exported {count} problems ({scope}) to {file}.", { count, scope: words[scope], file: path.basename(json.file) }),
+    ref: ctx.ref(json.file) };
+  mem.notice = null;
+  ctx.refresh();
+}
+
+/**
+ * Import Corrections from Problems (R-P10): the shared handler (pick, read, preview) with who wrote the answers, then
+ * this tab's own inline question. Nothing is written before the question's click.
+ */
+async function importCorrections(ctx: TabContext, args: unknown): Promise<void> {
+  // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
+  const origin: ImportOrigin = record(args).origin === "person" ? "person" : "ai";
+  const plan = await prepareImport(ctx, projectArg(ctx), (line) => {
+    if (line) {
+      setNotice(ctx, line.tone === "problem" ? "bad" : line.tone === "attention" ? "warn" : "neutral", line.text);
+    } else {
+      setNotice(ctx, "neutral", ctx.t("Checking the corrections file."));
+    }
+  }, origin);
+  if (!plan) {
+    return;
+  }
+  memoryOf(ctx).notice = null;
+  ask(ctx, plan.ask, plan.action, { kind: "import", file: plan.file, count: plan.count, locales: plan.locales, origin });
+}
+
+/** A row the import left out, as the screen lists it: language and text ID, then the tool's plain reason. */
+function refusedRows(json: unknown): { label: string; reason: string }[] {
+  const problems = record(json).problems;
+  return (Array.isArray(problems) ? problems : []).map((p) => record(p))
+    .map((p) => ({ label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || "") }));
+}
+
+/**
+ * The confirmed import: writes the answers with a backup, lists every row left out with its reason, and offers Undo
+ * (restore of the import's run, the same as a Fix's Undo) on the result line.
+ */
+async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import" }>): Promise<void> {
+  const mem = memoryOf(ctx);
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: data.count === 1 ? ctx.t("Importing 1 correction") : ctx.t("Importing {count} corrections", { count: data.count }),
+      script: "translate", args: importArgs(projectArg(ctx), data.file, false, data.origin), log: "always",
+      writesProject: true, writesLocales: data.locales.length ? data.locales : "all" });
+  } finally {
+    reviewHooks.removeTemp(data.file);
+  }
+  const json = record(outcome.json);
+  if (json.schema !== "import.v1") {
+    setNotice(ctx, "bad", outcome.summary || ctx.t("The import did not finish."), null, false, outcome.log);
+    return;
+  }
+  const counts = record(json.counts);
+  const written = typeof counts.apply === "number" ? counts.apply : 0;
+  mem.importRefused = refusedRows(json);
+  const run = typeof json.run_id === "string" && json.run_id ? json.run_id : null;
+  // Undo restores exactly that run; without a run id nothing was written with a backup, so none is offered.
+  const undo: Undo | null = written && run ? { kind: "fix", run, ids: [], locales: data.locales } : null;
+  const text = mem.importRefused.length
+    ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
+    : ctx.t("Corrections imported: {count}.", { count: written });
+  setNotice(ctx, mem.importRefused.length ? "warn" : "ok", text, undo);
+  // The written texts change the problem list: the check runs again.
+  ctx.requestCheck("project", "import corrections");
 }
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
@@ -1319,6 +1468,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "plurals":
       await doPlurals(ctx);
       return;
+    case "import":
+      await doImport(ctx, data);
+      return;
     case "retry":
       await doRetry(ctx, data.row);
       return;
@@ -1387,6 +1539,23 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       await acceptSuggestions(ctx, rowsOf(ctx, args));
+      return;
+    case "export":
+      // Read only for the project: no approval needed, nothing to undo.
+      await doExport(ctx, args);
+      return;
+    case "importCorrections":
+      // The same gate as every write: an import the tool would refuse is not offered a picker.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      await importCorrections(ctx, args);
+      return;
+    case "dismissExport":
+      // The result line's close: it goes, with the refused rows of an import.
+      mem.exported = null;
+      mem.importRefused = [];
+      ctx.refresh();
       return;
     case "reject":
       // Nothing is written, so no approval is needed.
@@ -1705,6 +1874,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         // One row: its own row; several (a selection): the action bar above the list.
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":
+      case "export":
+      case "importCorrections":
+      case "dismissExport":
       case "hideKnown":
       case "loadLanguage":
         return "actions";

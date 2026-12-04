@@ -2180,6 +2180,8 @@
   "notes": {},
   "plurals": null,
   "outdated": null,
+  "exported": null,
+  "importRefused": [],
   "rowsLocale": "",
   "rowsCut": null,
   "rowsFailed": null,
