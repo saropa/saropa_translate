@@ -31,7 +31,10 @@ Fields (``schema`` and ``resources`` are required)::
      "after_run": [{"name": "Upload translations",         # optional (UI plan 9.6)
                     "command": ["python", "scripts/upload.py"],  # or one command line (text)
                     "irreversible": true,                  # uploads or cannot be undone
-                    "note": "...", "exit_codes": {"2": "Lock held"}}]}
+                    "note": "...", "exit_codes": {"2": "Lock held"}},
+                   {"name": "Check keys", "script": "tools/check_keys.py",  # a project script (18b)
+                    "args": ["--strict"], "cwd": "tools", "requires_python": ">=3.10",
+                    "when": "check"}]}                     # after | before | check | manual
     A resource may also set ``"variety_fallback": "full" | "base"`` (WS27).
 
 Why the rules:
@@ -80,6 +83,13 @@ Why the rules:
   file only lists steps: a step never runs until the owner enables it on
   this PC (``hub.after_run.steps``), because a settings file is not proof
   of the owner's consent.
+* Project scripts (work item 18b) are steps with ``script`` (a Python file
+  inside the project) instead of ``command``, optional ``args`` and
+  ``requires_python`` (``>=3.10``); the Python that runs them is chosen on
+  this PC, not in the file, because an install folder differs per PC. Any
+  step may set ``cwd`` (a folder inside the project) and ``when``:
+  ``after`` (default), ``before`` a translation run, ``check``, or
+  ``manual`` (on demand only).
 * Resource keys besides ``name``, ``adapter``, ``locales``, ``profile`` and
   ``variety_fallback`` go to the adapter as they are; the adapter (contract
   C4) validates them.
@@ -109,8 +119,15 @@ KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "id
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
 VARIETY_KEYS = ("base", "adapt", "enabled", "keep_base_keys", "protected_phrases", "written_in")
-# Keys of one ``after_run`` step (UI plan 9.6); others are refused as typos.
-AFTER_RUN_KEYS = ("name", "command", "irreversible", "note", "exit_codes")
+# Keys of one ``after_run`` step (UI plan 9.6; ``when`` .. ``requires_python`` are the project scripts of
+# work item 18b); others are refused as typos.
+AFTER_RUN_KEYS = ("name", "command", "irreversible", "note", "exit_codes",
+                  "when", "script", "args", "cwd", "requires_python")
+# When a project script is offered to run by itself (work item 18b). Every script can also run on demand;
+# "manual" means only on demand. "after" is the default, so a step written before 18b keeps its meaning.
+STEP_WHEN = ("after", "before", "check", "manual")
+# A version requirement such as ">=3.10", "3.12" (that version or newer) or ">=3.10,<3.14".
+_PYTHON_SPEC = re.compile(r"\s*(?:(>=|<=|==|!=|>|<)\s*)?\d{1,2}(?:\.\d{1,3}){0,2}\s*")
 # Longest step name and note: a name is a card title, a note a few sentences on the card.
 _MAX_STEP_NAME = 80
 _MAX_STEP_NOTE = 2000
@@ -303,10 +320,20 @@ class AfterRunStep:
     """
 
     name: str
-    command: str | tuple[str, ...]
+    # None for a project script (``script`` set): its command is built at run time from the Python chosen on this PC.
+    command: str | tuple[str, ...] | None
     irreversible: bool = False
     note: str = ""
     exit_codes: Mapping[int, str] = field(default_factory=dict)
+    # Work item 18b: when the step is offered to run by itself (``STEP_WHEN``); every step also runs on demand.
+    when: str = "after"
+    # A Python file inside the project (relative path), run by the Python chosen on this PC, with ``args``.
+    script: str | None = None
+    args: tuple[str, ...] = ()
+    # The working folder, relative to the project folder; "" is the project folder itself.
+    cwd: str = ""
+    # The Python version the script needs (``>=3.10``); checked before it runs, with the fix said plainly.
+    requires_python: str = ""
 
 
 @dataclass(frozen=True)
@@ -834,7 +861,27 @@ def _after_run(raw: object, problems: list[str]) -> list[AfterRunStep]:
         else:
             name = name.strip()
             seen.add(name.casefold())
-        command = _step_command(item.get("command"), f"{here}.command", problems)
+        script = _step_script(item, here, problems)
+        command = None
+        # A step is either a command or a project script, never both: two would leave unclear what runs.
+        if "script" in item:
+            if "command" in item:
+                problems.append(f"{here}: give either command or script, not both")
+                script = None
+        else:
+            command = _step_command(item.get("command"), f"{here}.command", problems)
+            # args and requires_python only mean something for a Python script the tool starts.
+            for key in ("args", "requires_python"):
+                if key in item and "script" not in item:
+                    problems.append(f"{here}.{key}: only for a step with script")
+        args = _step_args(item.get("args", []), f"{here}.args", problems)
+        cwd = _relative_inside(item.get("cwd", ""), f"{here}.cwd", problems, allow_empty=True)
+        when = item.get("when", "after")
+        # An unknown word would make the step run at an unexpected time, or never; refused like a typo'd key.
+        if when not in STEP_WHEN:
+            problems.append(f"{here}.when: one of {', '.join(STEP_WHEN)}")
+            when = None
+        requires = _python_spec(item.get("requires_python", ""), f"{here}.requires_python", problems)
         irreversible = _flag(item, "irreversible", False, here, problems)
         note = item.get("note", "")
         # A note is shown as is on the step card; a very long one is a mistake, not a description.
@@ -843,9 +890,66 @@ def _after_run(raw: object, problems: list[str]) -> list[AfterRunStep]:
             note = ""
         codes = _exit_codes(item.get("exit_codes", {}), f"{here}.exit_codes", problems)
         # Only a complete step is kept, so a half-valid one can never be enabled or run.
-        if name is not None and command is not None:
-            out.append(AfterRunStep(name, command, irreversible, note.strip(), codes))
+        complete = (command is not None or script is not None) and None not in (cwd, when, requires, args)
+        if name is not None and complete:
+            out.append(AfterRunStep(name, command, irreversible, note.strip(), codes, when=when, script=script,
+                                    args=args, cwd=cwd, requires_python=requires))
     return out
+
+
+def _step_script(item: dict, where: str, problems: list[str]) -> str | None:
+    """A project script's file (``script``), or None when the step has none or it is refused."""
+    if "script" not in item:
+        return None
+    path = _relative_inside(item["script"], f"{where}.script", problems, allow_empty=False)
+    # Only Python files: the tool starts them with the Python chosen on this PC, and checks its version.
+    if path is not None and not path.lower().endswith((".py", ".pyw")):
+        problems.append(f"{where}.script: must be a Python file (.py)")
+        return None
+    return path
+
+
+def _relative_inside(raw: object, where: str, problems: list[str], *, allow_empty: bool) -> str | None:
+    """A path relative to the project folder that stays inside it, with forward slashes; None when refused.
+
+    Inside only: the settings travel with the project, so a path out of it
+    (``..``, a drive, an absolute path) would point the step at another
+    folder on this PC.
+    """
+    if raw == "" and allow_empty:
+        return ""
+    if not _one_line(raw):
+        problems.append(f"{where}: must be a path on one line, relative to the project folder")
+        return None
+    text = raw.strip().replace("\\", "/")
+    parts = [p for p in text.split("/") if p not in ("", ".")]
+    if Path(raw.strip()).is_absolute() or text.startswith("/") or re.match(r"^[A-Za-z]:", text) or ".." in parts:
+        problems.append(f"{where}: must stay inside the project folder (no drive, no leading slash, no ..)")
+        return None
+    joined = "/".join(parts)
+    if not joined and not allow_empty:
+        problems.append(f"{where}: must name a file inside the project folder")
+        return None
+    return joined
+
+
+def _step_args(raw: object, where: str, problems: list[str]) -> tuple[str, ...] | None:
+    """A project script's arguments: a list of text, one line each (an empty list is none)."""
+    # One line each, like a command list: a line break could hide a second command where a shell reads it.
+    if isinstance(raw, list) and all(isinstance(a, str) and "\n" not in a and "\r" not in a for a in raw):
+        return tuple(raw)
+    problems.append(f"{where}: must be a list of arguments (text, one line each)")
+    return None
+
+
+def _python_spec(raw: object, where: str, problems: list[str]) -> str | None:
+    """``requires_python``: "" (any), or comma-separated clauses such as ``>=3.10`` or ``3.12``."""
+    if raw == "":
+        return ""
+    if isinstance(raw, str) and raw.strip() and all(_PYTHON_SPEC.fullmatch(part) for part in raw.split(",")):
+        return ",".join(part.strip() for part in raw.split(","))
+    problems.append(f"{where}: a Python version such as '>=3.10', '3.12' or '>=3.10,<3.14'")
+    return None
 
 
 def _step_command(raw: object, where: str, problems: list[str]) -> str | tuple[str, ...] | None:

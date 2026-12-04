@@ -1103,7 +1103,8 @@ def _convert_language_name(data: dict, value: str, found: list[detect.Detected])
 
 
 def _add_after_step(data: dict, value: str) -> None:
-    """``{"name", "command", "irreversible"?, "note"?, "exit_codes"?}``: add a step, or replace the one of that name.
+    """``{"name", "command" or "script", "irreversible"?, "note"?, "exit_codes"?, "when"?, "args"?, "cwd"?,
+    "requires_python"?}``: add a step, or replace the one of that name.
 
     Only listed here: a step never runs until the owner enables it on this PC
     (``hub.after_run.steps``), and a replaced command needs enabling again.
@@ -1354,8 +1355,10 @@ _CHOICE_DIFFS = (
     ("variety_fallback", lambda d: [f"{r.get('name')}: {r['variety_fallback']}" for r in d.get("resources", [])
                                     if r.get("variety_fallback")]),
     # UI plan 9.6: each after-run step as "name: command", so the save preview shows what would run.
-    ("after_run", lambda d: [f"{r.get('name')}: {r.get('command')}" for r in d.get("after_run", [])
-                             if isinstance(r, Mapping)]),
+    # A project script (18b) shows its script and arguments, since it has no command; when, if not after.
+    ("after_run", lambda d: [f"{r.get('name')}: {r.get('command') or [r.get('script'), *r.get('args', [])]}"
+                             + (f" ({r['when']})" if r.get("when") not in (None, "after") else "")
+                             for r in d.get("after_run", []) if isinstance(r, Mapping)]),
 )
 
 

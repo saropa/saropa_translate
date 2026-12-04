@@ -8,7 +8,17 @@ Commands (``scripts/translate.py after_run ...``)::
     after_run <folder> disable STEP
     after_run <folder> auto STEP on|off [--confirm-irreversible]
     after_run <folder> run STEP [--confirm-irreversible] [--json]
-    after_run <folder> run-auto [--json]
+    after_run <folder> run-auto [--when after|before] [--json]
+    after_run <folder> interpreters [--json]
+    after_run <folder> python STEP PATH|default [--json]
+
+Project scripts (work item 18b) are steps with ``script`` (a Python file in
+the project) instead of ``command``. ``interpreters`` lists the Pythons on
+this PC with their versions; ``python`` keeps the one a script runs with
+(the owner's act, like ``enable``: a Python is what runs). Every step has a
+``when``: ``after`` (default; ``run-auto`` runs these, then the ``check``
+steps), ``before`` (``run-auto --when before``, before a translation run;
+a failure there stops the run) or ``manual`` (Run Now only).
 
 The steps are listed in the project's settings (``after_run``; added with
 ``projconf <folder> change --op add-after-step``). A settings file is not the
@@ -45,6 +55,7 @@ import sys
 from pathlib import Path
 
 from hub.after_run import presets as _presets
+from hub.after_run import python as _python
 from hub.after_run import runner, steps
 from hub.engines.gate import _target_paths, agent_variables
 from hub.l10n import t
@@ -71,7 +82,16 @@ UNREADABLE = "after_run.refused.unreadable"
 DAMAGED = "after_run.refused.damaged_record"
 # Why a step of run-auto did not run.
 AFTER_FAILURE = "after_run.skipped.after_failure"
+# Work item 18b refusals: a manual-only step set to run by itself; a path that is not a Python that answers.
+MANUAL_ONLY = "after_run.refused.manual_only"
+NOT_SCRIPT = "after_run.refused.not_script"
+NOT_PYTHON = "after_run.refused.not_python"
+INTERPRETERS_SCHEMA = "after-run-interpreters.v1"
 ON_OFF = ("on", "off")
+# The moments run-auto serves: "after" a translation run (the after steps, then the checks), "before" one.
+PHASES = ("after", "before")
+# The word that puts a script back on the default Python (the one running the tool).
+DEFAULT_PYTHON = "default"
 
 
 def configure(parser) -> None:
@@ -100,7 +120,14 @@ def configure(parser) -> None:
                          help=t("after_run.opt.confirm_irreversible"))
     run_one.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
     run_auto = actions.add_parser("run-auto", help=t("after_run.run_auto.help"))
+    run_auto.add_argument("--when", choices=PHASES, default="after", help=t("after_run.opt.when"))
     run_auto.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    found = actions.add_parser("interpreters", help=t("after_run.interpreters.help"))
+    found.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
+    pick = actions.add_parser("python", help=t("after_run.python.help"))
+    pick.add_argument("step", help=t("after_run.opt.step"))
+    pick.add_argument("path", help=t("after_run.opt.python_path"))
+    pick.add_argument("--json", action="store_true", help=t("after_run.opt.json"))
 
 
 def _reason(key: str, **values) -> dict:
@@ -110,9 +137,18 @@ def _reason(key: str, **values) -> dict:
 
 def _step_view(hub: Path, project: steps.Project, step, last: dict) -> dict:
     """One step as the card shows it: what runs, the switches on this PC and the last result."""
-    return {"name": step.name, "command": steps.command_text(step), "irreversible": step.irreversible,
+    view = {"name": step.name, "command": steps.command_text(step), "irreversible": step.irreversible,
             "note": step.note, "exit_codes": {str(code): words for code, words in step.exit_codes.items()},
-            **steps.state(hub, project, step), "last": last.get(step.name.casefold())}
+            **steps.state(hub, project, step), "last": last.get(step.name.casefold()),
+            # 18b: when it runs by itself, what kind it is, and where it runs.
+            "when": step.when, "kind": "script" if step.script is not None else "command",
+            "script": step.script, "args": list(step.args), "cwd": step.cwd,
+            "requires_python": step.requires_python, "python": None}
+    info = _python.for_step(hub, project.folder, step)
+    # A script's Python, its version and whether it meets the requirement; the problem comes worded with its fix.
+    if info is not None:
+        view["python"] = {**info, "problem_text": runner.python_problem_words(info) if info["problem"] else None}
+    return view
 
 
 def _view(hub: Path, project: steps.Project) -> dict:
@@ -188,6 +224,9 @@ def _switch(hub: Path, project: steps.Project, args) -> tuple[dict, int]:
             # Automatic runs cover the command the owner enabled; a changed or never-enabled step must be enabled first.
             if not current["enabled"]:
                 refused = _reason(CHANGED if current["changed"] else NOT_ENABLED, step=step.name)
+            elif step.when == "manual":
+                # The project says this one runs only when clicked; the switch would never be used.
+                refused = _reason(MANUAL_ONLY, step=step.name)
             elif step.irreversible and not args.confirm_irreversible:
                 # The opt-in is the only consent an automatic upload gets, so it is confirmed like a manual one.
                 refused = _reason(NEEDS_CONFIRM, step=step.name)
@@ -204,6 +243,46 @@ def _switch(hub: Path, project: steps.Project, args) -> tuple[dict, int]:
     doc["applied"] = applied
     doc["refused"] = [refused] if refused else []
     return doc, _common.FAILED if refused else _common.OK
+
+
+def _choose_python(hub: Path, project: steps.Project, args) -> tuple[dict, int]:
+    """``python STEP PATH|default``: keep the Python a project script runs with on this PC, then show the steps.
+
+    The owner's act (the click or a typed yes), like ``enable``: the Python is
+    the program that runs. Going back to the default needs none, as the
+    default is the tool's own Python. A path must be a Python that answers;
+    its version is not refused here, the card shows when it does not meet
+    the script's requirement, with the fix.
+    """
+    step, refused = _find(project, args.step)
+    applied = False
+    back = args.path.strip().lower() == DEFAULT_PYTHON
+    if refused is None and step.script is None:
+        # A command step names its own program; there is no Python to choose for it.
+        refused = _reason(NOT_SCRIPT, step=step.name)
+    elif refused is None and back:
+        _python.choose(hub, project.folder, step.name, None)
+        applied = True
+    elif refused is None:
+        install = _python.probe(args.path.strip())
+        if install.problem is not None:
+            refused = _reason(NOT_PYTHON, path=args.path)
+        else:
+            refused = _consent("after_run.prompt.python", step.name)
+            if refused is None:
+                _python.choose(hub, project.folder, step.name, install.path)
+                applied = True
+    doc = _view(hub, project)
+    doc["applied"] = applied
+    doc["refused"] = [refused] if refused else []
+    return doc, _common.FAILED if refused else _common.OK
+
+
+def _interpreters(hub: Path) -> dict:
+    """``after-run-interpreters.v1``: every Python on this PC that answers, newest first, and the default."""
+    default = _python.probe(_presets._translation_python())
+    return {"schema": INTERPRETERS_SCHEMA, "default": default.view(),
+            "interpreters": [i.view() for i in _python.detect()]}
 
 
 def _result_doc(project: steps.Project, runs: list[dict], refused: list[dict], skipped: list[dict]) -> dict:
@@ -235,7 +314,24 @@ def _run_one(hub: Path, project: steps.Project, args, sink) -> tuple[dict, int]:
     return _result_doc(project, [result], [], []), _common.OK if result["status"] == runner.DONE else _common.FAILED
 
 
-def _run_auto(hub: Path, project: steps.Project, sink) -> tuple[dict, int]:
+def _chain(project: steps.Project, record: dict, phase: str) -> list:
+    """The steps ``run-auto`` runs for *phase*, in order: set to run automatically at some point, of that moment.
+
+    "after" runs the after steps, then the checks (18b): a check looks at
+    what the after steps left, so it goes last. Whether each still may run is
+    decided when its turn comes.
+    """
+    wanted = ("after", "check") if phase == "after" else (phase,)
+    chain = []
+    for when in wanted:
+        for step in project.steps:
+            kept = record.get(step.name.casefold())
+            if step.when == when and isinstance(kept, dict) and kept.get("auto") is True:
+                chain.append(step)
+    return chain
+
+
+def _run_auto(hub: Path, project: steps.Project, sink, phase: str = "after") -> tuple[dict, int]:
     """``run-auto``: every step set to run automatically, in order; a failure stops the rest.
 
     The owner's opt-in per step is the consent, so no click is asked for; an
@@ -249,26 +345,23 @@ def _run_auto(hub: Path, project: steps.Project, sink) -> tuple[dict, int]:
     refused = _reason(UNREADABLE) if project.error is not None else _protected(project)
     if refused is not None:
         return _result_doc(project, [], [refused], []), _common.FAILED
-    record = steps.enabled_record(hub, project.folder)
-    chain = []
-    for step in project.steps:
-        kept = record.get(step.name.casefold())
-        # Set to run automatically at some point; whether it still may is decided when its turn comes.
-        if isinstance(kept, dict) and kept.get("auto") is True:
-            chain.append(step)
+    chain = _chain(project, steps.enabled_record(hub, project.folder), phase)
     runs: list[dict] = []
+    # Set by a failed before or after step only: a failed check is a finding, so the other checks still run.
+    stopped = False
     skipped: list[dict] = []
     code = _common.OK
     try:
         with runner.folder_lock(hub, project):
             for index, step in enumerate(chain):
                 # After a failure, every later step is listed as not run, with the reason.
-                if code != _common.OK:
+                if stopped:
                     skipped.append({"name": step.name, **_reason(AFTER_FAILURE)})
                     continue
                 if not steps.state(hub, project, step)["auto"]:
                     skipped.append({"name": step.name, **_reason(CHANGED, step=step.name)})
                     code = _common.FAILED
+                    stopped = step.when != "check"
                     continue
                 _common.progress(t("after_run.progress", step=step.name), done=index, total=len(chain),
                                  step="after_run")
@@ -276,6 +369,7 @@ def _run_auto(hub: Path, project: steps.Project, sink) -> tuple[dict, int]:
                 runs.append(result)
                 if result["status"] != runner.DONE:
                     code = _common.FAILED
+                    stopped = step.when != "check"
     except runner.Busy:
         return _result_doc(project, runs, [_reason(BUSY)], skipped), _common.FAILED
     return _result_doc(project, runs, [], skipped), code
@@ -315,12 +409,20 @@ def run(args) -> int:
             doc, code = _switch(hub, project, args)
             _common.print_json(doc)
             return code
+        if args.action == "interpreters":
+            # Only reads: each install is asked its version, nothing is kept.
+            _common.print_json(_interpreters(hub))
+            return _common.OK
+        if args.action == "python":
+            doc, code = _choose_python(hub, project, args)
+            _common.print_json(doc)
+            return code
         # The output goes to stderr with --json, so stdout holds only the result document.
         sink = runner.stderr_sink if args.json else runner.console_sink
         if args.action == "run":
             doc, code = _run_one(hub, project, args, sink)
         else:
-            doc, code = _run_auto(hub, project, sink)
+            doc, code = _run_auto(hub, project, sink, args.when)
     except registry.RegistryError as exc:
         # The tool's own list of projects is damaged: nothing can be decided safely.
         _common.err(t("projects.damaged", detail=str(exc)))

@@ -12,6 +12,11 @@ How a command runs:
   plan names are written for it (``& python.exe script.py``), and ``/bin/sh``
   elsewhere.
 
+A project script (work item 18b: ``script`` instead of ``command``) runs as
+``<python> -u <script> <args>`` without a shell, the Python being the one
+chosen on this PC (``hub.after_run.python``), after its version is checked
+against ``requires_python``. Any step may run in a ``cwd`` inside the project.
+
 The child gets no console input (stdin is closed): a step that would ask a
 question cannot wait forever for an answer nobody sees. It does not inherit
 the owner go-ahead or the click signal, so a step can never start a
@@ -51,6 +56,10 @@ DONE, FAILED, NOT_STARTED = "done", "failed", "not_started"
 
 class Busy(RuntimeError):
     """Another after-run step is running in this folder (two uploads must never run at once)."""
+
+
+class _Blocked(Exception):
+    """A step that cannot start (its text says why and what to do); caught in ``run_step`` only."""
 
 
 def shell_argv(command: str | tuple[str, ...], *, os_name: str | None = None,
@@ -142,9 +151,43 @@ def result_words(step: AfterRunStep, code: int) -> str:
     # The step's own words come first, for 0 too (a step may say what "done" means for it).
     if meaning:
         return t("after_run.result.code", code=code, meaning=meaning)
+    # A check (18b) reads as passed or found problems: its non-zero exit is a finding, not a breakdown.
+    if step.when == "check":
+        return t("after_run.result.passed") if code == 0 else t("after_run.result.check_failed", code=code)
     if code == 0:
         return t("after_run.result.ok")
     return t("after_run.result.failed", code=code)
+
+
+def python_problem_words(info: dict) -> str:
+    """Why a project script's Python cannot run it, with the fix (the card's Python picker)."""
+    key = f"after_run.python.{info['problem']}"
+    return t(key, path=info["path"], version=info["version"], requires=info.get("requires", ""))
+
+
+def plan(hub: Path, project: _steps.Project, step: AfterRunStep) -> tuple[list[str] | None, Path, str | None]:
+    """``(argv, working folder, None)``, or ``(None, folder, words)`` when the step cannot start, said with the fix.
+
+    Checked before a process starts, so a missing folder, a missing script or
+    a Python that does not meet the script's requirement is a plain
+    "did not start" on the card instead of a traceback in the log.
+    """
+    cwd = project.folder.joinpath(*step.cwd.split("/")) if step.cwd else project.folder
+    if not cwd.is_dir():
+        return None, project.folder, t("after_run.result.no_folder", folder=step.cwd)
+    if step.script is None:
+        return shell_argv(step.command), cwd, None
+    script = project.folder.joinpath(*step.script.split("/"))
+    if not script.is_file():
+        return None, cwd, t("after_run.result.no_script", script=step.script)
+    # Imported on use: python.py imports this package's steps and presets, never the runner.
+    from . import python as _python  # noqa: PLC0415
+
+    info = _python.for_step(hub, project.folder, step)
+    if not info["ok"]:
+        return None, cwd, python_problem_words(info)
+    # -u: unbuffered, so the card shows each line as the script writes it rather than all of it at the end.
+    return [info["path"], "-u", str(script), *step.args], cwd, None
 
 
 def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Callable[[str], None],
@@ -161,17 +204,25 @@ def run_step(hub: Path, project: _steps.Project, step: AfterRunStep, sink: Calla
     clock = time.monotonic()
     status, code, words = FAILED, None, ""
     folder.mkdir(parents=True, exist_ok=True)
+    argv, cwd, blocked = plan(hub, project, step)
     with log.open("w", encoding="utf-8", newline="\n") as out:
         # The header says what ran, where and when, so the log alone explains itself later.
-        out.write(f"# {step.name}\n# folder: {project.folder}\n# command: {_steps.command_text(step)}\n"
+        shown = subprocess.list2cmdline(argv) if argv and step.script is not None else _steps.command_text(step)
+        out.write(f"# {step.name}\n# folder: {cwd}\n# command: {shown}\n"
                   f"# started: {started.isoformat()}\n")
         out.flush()
         try:
+            # Checked before starting (folder, script, Python version): said as the result, the fix included.
+            if blocked is not None:
+                raise _Blocked(blocked)
             # CREATE_NO_WINDOW: when the extension starts this, no console window flashes up on Windows.
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-            proc = subprocess.Popen(shell_argv(step.command), cwd=str(project.folder), stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(argv, cwd=str(cwd), stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=child_env(environ),
                                     creationflags=flags)
+        except _Blocked as exc:
+            status, words = NOT_STARTED, str(exc)
+            out.write(f"# {words}\n")
         except OSError as exc:
             # The program is missing or cannot start: said as the result, never a stack trace.
             status, words = NOT_STARTED, t("after_run.result.not_started", detail=exc.strerror or type(exc).__name__)

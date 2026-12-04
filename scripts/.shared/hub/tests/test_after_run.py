@@ -31,7 +31,7 @@ import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
 from hub import cli, project_config  # noqa: E402
-from hub.after_run import presets, runner, steps  # noqa: E402
+from hub.after_run import presets, python, runner, steps  # noqa: E402
 from hub.cli import _common  # noqa: E402
 from hub.engines.gate import agent_variables  # noqa: E402
 
@@ -315,6 +315,182 @@ class AutoTests(_Base):
         self.cli("auto", "Hello", "on", click=True)
         code, doc, _ = self.cli("run-auto", "--json", env={"CLAUDECODE": "1"})
         self.assertEqual((code, doc["refused"][0]["reason_key"], doc["runs"]), (1, "after_run.refused.agent", []))
+
+
+class ProjectScriptTests(_Base):
+    """Work item 18b: Python scripts in the project, the Python per PC, its version, cwd, args and when.
+
+    The scripts are fixtures written into the temporary project; the Python
+    is this test's own interpreter.
+    """
+
+    def setUp(self):
+        super().setUp()
+        # Every test asks the Pythons afresh, so a probe cached by another test never answers for this one.
+        python.forget_probes()
+        self.addCleanup(python.forget_probes)
+
+    def script(self, rel: str, body: str) -> None:
+        """Write a fixture script at *rel* inside the project."""
+        path = self.folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+    def enable(self, *names: str, auto: bool = False) -> None:
+        """Enable (and optionally turn on run automatically for) the named steps, as the owner would."""
+        for name in names:
+            self.assertEqual(self.cli("enable", name, click=True)[0], 0)
+            if auto:
+                self.assertEqual(self.cli("auto", name, "on", click=True)[0], 0)
+
+    def test_schema_rules(self):
+        """script and command exclude each other; paths stay inside; args only with script; when and spec checked."""
+        bad = [{"name": "A", "script": "x.py", "command": HELLO},
+               {"name": "B", "script": "../outside.py"},
+               {"name": "C", "script": "C:/abs.py"},
+               {"name": "D", "script": "notes.txt"},
+               {"name": "E", "command": HELLO, "args": ["x"]},
+               {"name": "F", "script": "x.py", "when": "sometimes"},
+               {"name": "G", "script": "x.py", "requires_python": "newest"},
+               {"name": "H", "command": HELLO, "cwd": "../up"}]
+        with self.assertRaises(project_config.ConfigError) as caught:
+            project_config.parse(_config(bad), "fixture")
+        text = " | ".join(caught.exception.problems)
+        for part in ("not both", "after_run[1].script", "after_run[2].script", "Python file", "after_run[4].args",
+                     "after_run[5].when", "after_run[6].requires_python", "after_run[7].cwd"):
+            self.assertIn(part, text)
+        good = project_config.parse(_config([{"name": "S", "script": r"tools\check.py", "args": ["--x"],
+                                              "cwd": "tools/", "requires_python": ">=3.8, <99", "when": "check"}]),
+                                    "fixture").after_run[0]
+        self.assertEqual((good.command, good.script, good.args, good.cwd, good.requires_python, good.when),
+                         (None, "tools/check.py", ("--x",), "tools", ">=3.8,<99", "check"))
+
+    def test_old_steps_keep_their_digest(self):
+        """A step without 18b's fields digests as before, so an enabling made before 18b still holds."""
+        step = project_config.AfterRunStep("Hello", tuple(HELLO))
+        payload = json.dumps({"command": list(HELLO), "folder": steps.folder_key(self.folder), "irreversible": False},
+                             sort_keys=True, ensure_ascii=True)
+        self.assertEqual(steps.digest(self.folder, step), __import__("hashlib").sha256(payload.encode()).hexdigest())
+
+    def test_script_runs_with_args_in_its_folder(self):
+        """The script runs with the default Python, its arguments, in its cwd; the list shows the Python."""
+        self.script("tools/show.py", "import os, sys\nprint('cwd=' + os.path.basename(os.getcwd()))\n"
+                                     "print('args=' + ','.join(sys.argv[1:]))\n")
+        self.settings([{"name": "Show", "script": "tools/show.py", "args": ["a b", "c"], "cwd": "tools"}])
+        row = self.cli("list")[1]["steps"][0]
+        self.assertEqual((row["kind"], row["when"], row["python"]["ok"], row["python"]["chosen"]),
+                         ("script", "after", True, False))
+        self.enable("Show")
+        code, doc, _ = self.cli("run", "Show", "--json", click=True)
+        self.assertEqual(code, 0)
+        self.assertIn("cwd=tools", doc["runs"][0]["tail"])
+        self.assertIn("args=a b,c", doc["runs"][0]["tail"])
+
+    def test_version_requirement_blocks_with_the_fix(self):
+        """A Python that does not meet requires_python is shown with the fix, and the script does not start."""
+        self.script("x.py", "print('ran')\n")
+        self.settings([{"name": "Needs", "script": "x.py", "requires_python": ">=99"}])
+        row = self.cli("list")[1]["steps"][0]
+        self.assertEqual((row["python"]["ok"], row["python"]["problem"]), (False, "wrong_version"))
+        self.assertIn("Choose another Python", row["python"]["problem_text"])
+        self.enable("Needs")
+        code, doc, _ = self.cli("run", "Needs", "--json", click=True)
+        run = doc["runs"][0]
+        self.assertEqual((code, run["status"]), (1, "not_started"))
+        self.assertIn("needs Python >=99", run["result"])
+        self.assertNotIn("ran", run["tail"])
+
+    def test_missing_script_and_folder_are_said(self):
+        """A script or working folder that is not in the project is a plain did-not-start."""
+        self.settings([{"name": "Gone", "script": "gone.py"}, {"name": "NoDir", "command": HELLO, "cwd": "nodir"}])
+        self.enable("Gone", "NoDir")
+        self.assertIn("gone.py is not in the project", self.cli("run", "Gone", "--json", click=True)[1]["runs"][0]["result"])
+        self.assertIn("nodir", self.cli("run", "NoDir", "--json", click=True)[1]["runs"][0]["result"])
+
+    def test_choose_python(self):
+        """Choosing needs the click; a non-Python is refused; a command step has none; default goes back."""
+        self.script("x.py", "print('ran')\n")
+        self.settings([{"name": "S", "script": "x.py"}, {"name": "C", "command": HELLO}])
+        code, doc, _ = self.cli("python", "S", sys.executable)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.no_consent")
+        code, doc, _ = self.cli("python", "S", sys.executable, click=True)
+        self.assertEqual((code, doc["steps"][0]["python"]["chosen"]), (0, True))
+        not_python = self.folder / "x.py"
+        code, doc, _ = self.cli("python", "S", str(not_python), click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.not_python")
+        code, doc, _ = self.cli("python", "C", sys.executable, click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.not_script")
+        code, doc, _ = self.cli("python", "S", "default")
+        self.assertEqual((code, doc["steps"][0]["python"]["chosen"]), (0, False))
+        code, doc, _ = self.cli("python", "S", sys.executable, click=True, env={"CLAUDECODE": "1"})
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.agent")
+
+    def test_interpreters_lists_this_python(self):
+        """The list holds this test's Python with its version; the default is the tool's own."""
+        code, doc, _ = self.cli("interpreters")
+        self.assertEqual((code, doc["schema"]), (0, "after-run-interpreters.v1"))
+        version = ".".join(str(n) for n in sys.version_info[:3])
+        self.assertEqual(doc["default"]["version"], version)
+        self.assertTrue(any(i["version"] == version for i in doc["interpreters"]))
+
+    def test_candidates_skip_store_alias_and_scan_roots(self):
+        """The WindowsApps alias is never offered; version-named folders in a root are scanned, others not."""
+        root = self.tmp / "roots"
+        exe = "python.exe" if os.name == "nt" else "python3"
+        for child in ("Python399", "Other"):
+            (root / child).mkdir(parents=True)
+            (root / child / exe).write_text("", encoding="utf-8")
+        found = python._candidates(lambda name: r"C:\Users\x\AppData\Local\Microsoft\WindowsApps\python.exe",
+                                   [root])
+        self.assertIn(os.path.abspath(root / "Python399" / exe), found)
+        self.assertNotIn(os.path.abspath(root / "Other" / exe), found)
+        self.assertFalse(any("WindowsApps" in p for p in found))
+
+    def test_version_spec(self):
+        """A bare version means that or newer; clauses compare as many parts as they name."""
+        self.assertTrue(python.meets("3.10", (3, 12, 1)))
+        self.assertFalse(python.meets("3.10", (3, 9, 18)))
+        self.assertTrue(python.meets(">=3.10,<3.14", (3, 13, 0)))
+        self.assertFalse(python.meets(">=3.10,<3.14", (3, 14, 0)))
+        self.assertTrue(python.meets("==3.12", (3, 12, 4)))
+        self.assertFalse(python.meets("!=3.12", (3, 12, 4)))
+
+    def test_manual_step_cannot_run_by_itself(self):
+        """when: manual refuses run automatically, with the fix; Run Now still works."""
+        self.settings([{"name": "M", "command": HELLO, "when": "manual"}])
+        self.cli("enable", "M", click=True)
+        code, doc, _ = self.cli("auto", "M", "on", click=True)
+        self.assertEqual(doc["refused"][0]["reason_key"], "after_run.refused.manual_only")
+        self.assertEqual(self.cli("run", "M", "--json", click=True)[0], 0)
+
+    def test_changing_when_needs_enabling_again(self):
+        """Moving a step from manual to before would make it run by itself, so it reads as changed."""
+        self.settings([{"name": "W", "command": HELLO, "when": "manual"}])
+        self.cli("enable", "W", click=True)
+        self.settings([{"name": "W", "command": HELLO, "when": "before"}])
+        self.assertTrue(self.cli("list")[1]["steps"][0]["changed"])
+
+    def test_phases(self):
+        """before runs only before steps; after runs after steps then checks; a failed check stops no other check."""
+        self.settings([{"name": "Check1", "command": _exit_with(3), "when": "check"},
+                       {"name": "Before", "command": HELLO, "when": "before"},
+                       {"name": "After", "command": HELLO},
+                       {"name": "Check2", "command": HELLO, "when": "check"}])
+        self.enable("Check1", "Before", "After", "Check2", auto=True)
+        code, doc, _ = self.cli("run-auto", "--when", "before", "--json")
+        self.assertEqual((code, [r["name"] for r in doc["runs"]]), (0, ["Before"]))
+        code, doc, _ = self.cli("run-auto", "--json")
+        self.assertEqual((code, [r["name"] for r in doc["runs"]]), (1, ["After", "Check1", "Check2"]))
+        self.assertEqual(doc["runs"][1]["result"], "Found problems (exit code 3)")
+        self.assertEqual(doc["runs"][2]["result"], "Passed")
+        self.assertEqual(doc["skipped"], [])
+
+    def test_failed_after_step_skips_the_checks(self):
+        """A failed after step stops the checks too: they would look at what it did not finish."""
+        self.settings([{"name": "After", "command": _exit_with(1)}, {"name": "Check", "command": HELLO, "when": "check"}])
+        self.enable("After", "Check", auto=True)
+        code, doc, _ = self.cli("run-auto", "--json")
+        self.assertEqual([s["name"] for s in doc["skipped"]], ["Check"])
 
 
 class ProjconfAndPresetTests(_Base):

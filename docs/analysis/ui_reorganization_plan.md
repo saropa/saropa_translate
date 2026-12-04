@@ -1146,6 +1146,7 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 16 | One model setting read by Translate, Review, idle runs, Compare Models; trials moved into Compare Models (4.8) | `translate.ts`, `translate.js`, `review.ts`, `review.js`, `engines.ts`, `engines.js`, `benchmark.ts`, `benchmark.js` | After 12 |
 | 17 | Idle translation made to work: A20 writable, helper autostart, job creation (9.2) | `scripts/.shared/hub/settings/catalog.py`, `extension/src/services/helper.ts`, `extension/src/extension.ts`, `scripts/.shared/daemon/*` (job creation) | After 6b |
 | 18 | After-translation steps per project (9.6) | project-config field in `scripts/.shared/hub/project_config/`, new runner in `scripts/.shared/`, Languages page section | After 6a |
+| 18b | **Project scripts** (9.6b): steps that are Python files in the project, run on demand, before a run, after it or as a check; per script a Python chosen on this PC (detected installs with versions, or a browsed path), the version requirement checked with its fix; arguments and working folder; same consent as 18. Hub part done | `scripts/.shared/hub/project_config/schema.py`, `scripts/.shared/hub/after_run/python.py` (new), `runner.py`, `steps.py`, `scripts/.shared/hub/cli/after_run.py`, `projconf.py`, `docs/contracts/after-run.v1.md`; UI: the Languages "After translation finishes" card files of item 18, the translation run start (before steps) | After 18 |
 | 19 | Shared Undo and removal of reversible confirms (6b, 9.8) | `extension/src/screens/confirm.ts`, `runService.ts`, each tab in 6b | After 4 |
 | 20 | B2 default languages (9.5), 15 setting controls (9.7), maker from history (9.9), project-wide tone (9.4) | `scripts/.shared/hub/settings/*`, `scripts/.shared/hub/project_config/*`, `settings.ts`, `settings.js`, `review.ts` | Parallel, after 6a and 6b |
 | 21 | Text list paths shown with "Change…" (4.4c) | `translate.ts`, `translate.js`, `dashboard/strings/translate.en.json` (moves with 6a) | With 6a |
@@ -1167,7 +1168,7 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 37 | **Settings developer project card** (4.3b P9): list kept, Allow Changes / Revoke for other projects removed, link to Setup > Projects. Done | `extension/src/screens/tabs/settings.ts`, `dashboard/js/screens/tabs/settings.js`, `extension/src/inventory.ts` | After 6a (approval reachable on every project's Languages page) |
 | 15 | Real screenshots of every changed tab against the score sheet, before the owner sees them | `docs/SCREEN_SCORE_SHEET.md` | After each tab |
 
-**Count:** 41 work items (1 to 5, 6a to 6d, 7 to 37, 13b). Items 32 to 37 come from the owner's Projects ruling (4.3b); 32 to 34 are done. Items 22 to 28 come from the Problems bug report (4.7a); items 29 to 31 from the owner's Problems feedback (4.7b). Items 4, 5, 11 and 25 were extended for 4.7b; the 5.7 block is applied by each tab's own item (6b, 7, 8, 9, 10, 11, 12).
+**Count:** 42 work items (1 to 5, 6a to 6d, 7 to 37, 13b, 18b). Items 32 to 37 come from the owner's Projects ruling (4.3b); 32 to 34 are done. Items 22 to 28 come from the Problems bug report (4.7a); items 29 to 31 from the owner's Problems feedback (4.7b). Items 4, 5, 11 and 25 were extended for 4.7b; the 5.7 block is applied by each tab's own item (6b, 7, 8, 9, 10, 11, 12).
 
 **Buildable before items 5 and 11:** 22 to 30 (31 needs item 5's paging). Order among them: 22, 23, 24 and 27 in parallel (22, 27 and 29 one after the other inside `document.py`); then 25 (needs 24); then 29; then 30; then 26 (needs 22, 23, 25); then the Problems part of 28 (the version compare can start at once; its Overview part waits for 10 if 10 has started). 25, 26, 28, 29 and 30 share `problems.ts` and `problems.js`, so they run one after another. Item 11, then 31, restyle and page the result and keep every element.
 
@@ -1265,6 +1266,29 @@ Source: `D:\src\contacts\scripts\l10n\README.md` and the scripts it names.
   - whether a run by this tool leaves Contacts' newest values in `lib/l10n/`, `assets/l10n/` or both, and so how the `regen_l10n.py` merge treats them;
   - how publish's own local commit combines with the Git step (9.1);
   - the behavior of `static-publish` and `--dry-run` beyond what the README and session code state.
+
+### 9.6b Project scripts: checks and optional scripts with a chosen Python (new, owner request)
+
+Owner request: running checks and optional scripts, with the Python location and version chosen, the way Saropa Workspace manages its scripts. Not its CDN upload.
+
+- **What Saropa Workspace does** (read only, `D:\src\saropa_workspace\extension\src\`):
+  - `exec/interpreters.ts:42-64`: a catalog of interpreter names per file type (`py`, `python`, `python3` for `.py`).
+  - `exec/interpreterDetect.ts:35-72, 107-164`: finds them on PATH (with PATHEXT), then scans the Windows install folders that installers leave off PATH (`%LOCALAPPDATA%\Programs\Python`, `Program Files\Python`, pyenv-win, `C:\`, `C:\Python`, `D:\Tools\Python`, `D:\Python`) for version-named folders. Labels by folder name only (`interpreterDetect.ts:169-172`); it never asks an install its version and has no version requirement.
+  - `commands/runWith.ts:47-121`: a quick pick of the detected installs (path shown), then Default, Run Directly and Browse (`runWith.ts:125`); the choice is stored per shortcut.
+  - `exec/scriptRunner.ts:23-27, 87-97`: a script's manifest `requires` (tools on PATH) checked before it runs, with a named error instead of a failure mid-run. Args and working folder come from the manifest (`model/scriptLibrary.ts:16-21`).
+- **What the hub does (built on 18, same consent):**
+  - A step may be a **project script**: `script` (a `.py` file inside the project), `args`, `cwd` (any step), `requires_python` (`>=3.10`, `3.12`, `>=3.10,<3.14`), `when` (`after` default, `before`, `check`, `manual`). Contract: `docs/contracts/after-run.v1.md`, "Project scripts".
+  - The Python is chosen **on this PC**, never in the settings file (an install folder differs per PC). Default: the Python running the tool, its standard build. Detection follows Workspace's folders, and asks each install its version (`-I -c`), naming the free-threaded build.
+  - The version is checked before the script starts; an unmet one is "did not start" with the fix ("Choose another Python in the script's Python list").
+  - Safety unchanged from 18: off by default; enabling, running and choosing a Python need the owner's click; a change to script, args, cwd or when needs enabling again; irreversible steps confirm inline; agent sessions refused.
+  - `before` steps run before a translation run the extension starts (`run-auto --when before`); a failure stops the run. `check` steps run after the after steps and read as Passed or Found problems; a failed check stops nothing. `manual` steps only run on Run Now.
+  - Checks ported from Contacts are a separate item (the hub's own checks); project scripts do not repeat them.
+- **UI (on item 18's card, Setup > Languages > "After translation finishes"; native look):**
+  - Each script row adds: "When: After a run / Before a run / As a check / Only when clicked" (read from settings, shown as text); "Python: {version} · {path}" with a dropdown of detected installs (version and path in each option), "Default (the tool's Python)", and "Browse…" (VS Code file dialog). The choice applies on pick, with the click signal.
+  - An unmet version shows one warning on the row with its fix in place: the Python dropdown.
+  - Arguments and working folder shown as text on the row; they are edited in the project settings (Add or Edit Step form), since a change needs enabling again.
+  - Output, result, time and Open Log as item 18.
+- **Defaults taken without the owner (unattended):** `when` single-valued, `after` by default (keeps 18's meaning); Python choice stored per PC, not in settings; a failed check does not stop other checks; `requires_python` does not join the enabling digest (it can only stop a run).
 
 ### 9.7 Controls for the 15 settings that have none (new)
 

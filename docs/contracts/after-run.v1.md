@@ -49,8 +49,31 @@ The project's settings list them in `after_run` (added with `projconf <folder> c
 
 `status`: `done`, `failed` or `not_started` (the program could not start). `result` is the exit result in plain words: the step's own `exit_codes` meaning when it has one, else "Done" or "Failed with exit code N". `tail` holds the last 200 output lines; the whole output is in `log`. While a step runs, its output lines go to stderr (with `--json`) and `run-auto` sends one progress line per step (contract C-A). Two runs in one folder never overlap: the second is refused with `after_run.refused.busy`.
 
-Refusal ids: `after_run.refused.agent`, `no_consent`, `not_enabled`, `changed`, `needs_confirm`, `unknown_step`, `protected`, `busy`, `unreadable`, `damaged_record`. Each text says what to do.
+Refusal ids: `after_run.refused.agent`, `no_consent`, `not_enabled`, `changed`, `needs_confirm`, `unknown_step`, `protected`, `busy`, `unreadable`, `damaged_record`, `manual_only`, `not_script`, `not_python`. Each text says what to do.
 
 ## `presets` (always JSON)
 
-`{"schema": "after-run-presets.v1", "presets": [{"id": "saropa_contacts_upload", "name", "suggested", "steps": [...]}]}`. `steps` are `after_run` entries ready for `add-after-step`; `suggested` is true when the folder has `scripts/l10n/setup_arb_translate.py`. The Contacts upload is `irreversible`, and its note says that it uploads without asking, deletes server files of languages removed locally, and commits locally even after a failed upload, without pushing.
+`{"schema": "after-run-presets.v1", "presets": [{"id": "saropa_contacts_upload", "name", "suggested", "steps": [...]}]}`.
+
+## Project scripts (work item 18b)
+
+A step may name a Python file in the project instead of a command. The Python that runs it is chosen on this PC, never in the settings (an install folder differs per PC):
+
+```json
+{"after_run": [{"name": "Check keys", "script": "tools/check_keys.py", "args": ["--strict"], "cwd": "tools",
+                "requires_python": ">=3.10", "when": "check"}]}
+```
+
+- `script`: a `.py` file inside the project (no drive, no leading slash, no `..`); never together with `command`. `args`: a list of text, one line each; only with `script`. Runs as `<python> -u <script> <args>`, without a shell.
+- `cwd` (any step): a folder inside the project; the project folder when absent. A missing folder or script is `not_started` with the fix in `result`.
+- `requires_python`: comma-separated clauses (`>=3.10`, `<3.14`, `==3.12`, `!=3.13`); a bare `3.12` means 3.12 or newer. Each clause compares as many parts as it names. Checked before the script starts; an unmet one is `not_started`.
+- `when`: `after` (default), `before` (before a translation run), `check` (after the after steps; reads as Passed or Found problems) or `manual` (Run Now only; `auto STEP on` is refused with `after_run.refused.manual_only`). Every step can run on demand with `run`.
+- The enabled digest adds `script`, `args`, `cwd` and `when` only when set, so a step enabled before 18b stays enabled. A change to any of them needs `enable` again.
+
+`list` adds, per step: `when`, `kind` (`command` or `script`), `script`, `args`, `cwd`, `requires_python`, and `python`: null for a command step, else `{"path", "chosen", "version", "free_threaded", "ok", "problem", "problem_text", "requires"}`. `chosen` is false when the script uses the default (the Python running the tool, its standard build). `problem`: `not_found`, `not_python` or `wrong_version`; `problem_text` says the fix (choose another Python in the script's Python list).
+
+`run-auto --when after|before` (default `after`): `before` runs the `before` steps set to run automatically, and the extension runs it before a translation run it starts; a failure there stops the translation run. `after` runs the `after` steps, then the `check` steps. A failed `before` or `after` step stops every step after it; a failed check stops nothing.
+
+`interpreters` (always JSON): `{"schema": "after-run-interpreters.v1", "default": {...}, "interpreters": [{"path", "version", "free_threaded", "problem"}]}`, newest first. Found on PATH (`python`, `python3`; the WindowsApps Store alias is never offered) and in the Windows install folders Saropa Workspace scans (`%LOCALAPPDATA%\Programs\Python`, `Program Files\Python`, pyenv-win, `C:\PythonNNN`, `C:\Python`, `D:\Tools\Python`, `D:\Python`). Each is asked its version with `-I -c`; nothing is installed or downloaded.
+
+`python STEP PATH|default` (always JSON, the `list` document): keeps the Python of one script on this PC (`<data>/after_run/python.json`, `after-run-python.v1`). A path needs the click or a typed yes (a Python is what runs; an agent session is refused) and must answer as a Python (`after_run.refused.not_python`); a command step is refused (`after_run.refused.not_script`). `default` needs no click. `steps` are `after_run` entries ready for `add-after-step`; `suggested` is true when the folder has `scripts/l10n/setup_arb_translate.py`. The Contacts upload is `irreversible`, and its note says that it uploads without asking, deletes server files of languages removed locally, and commits locally even after a failed upload, without pushing.
