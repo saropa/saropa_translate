@@ -20,7 +20,7 @@
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
  *   frame.setFrame(f)    header freshness, tab counts, run bar
- *   frame.syncWarnings() show or hide the header's Open Warnings button after a redraw
+ *   frame.syncWarnings() show or hide the header's Expand All button after a redraw
  *   frame.destroy()
  *
  * The project shown is the folder open in the window; it is text, never a control (plan 4, 7).
@@ -65,8 +65,9 @@
       refresh.setAttribute("aria-busy", "true");
       if (o.onRefresh) { o.onRefresh(); }
     }, { class: "screen-refresh" });
-    // Opens every closed section of the shown tab that holds a warning or error; hidden with none.
-    const openWarnings = kit.button({ label: t("kit.header.open_warnings"), title: t("kit.header.open_warnings_hint"),
+    // Expand All (plan 7, renamed from Open Warnings): opens every closed section of the shown tab;
+    // hidden with none. Nothing opens by itself on a warning any more (plan 5.3), so the header opens all.
+    const openWarnings = kit.button({ label: t("kit.header.expand_all"), title: t("kit.header.expand_all_hint"),
       icon: "unfold", busyOnClick: false, onClick: function () { openWarningSections(); } });
     openWarnings.classList.add("screen-open-warnings");
     openWarnings.hidden = true;
@@ -230,16 +231,13 @@
       tab.counter.set(has ? value : null);
       tab.button.classList.toggle("has-count", has);
       tab.counter.node.parentNode.hidden = !has;
-      // The count carries its status: border, icon, and the word read out and shown as a tooltip
-      // (a visible word would crowd the tab row). A number that asks for attention is "attention".
-      const badge = tab.counter.node.parentNode;
+      // Plan 5.4 (one marker per fact): the badge is VS Code's plain count, with no status edge or icon;
+      // the tab's headline carries the level. The word stays in the tooltip and the accessible name, so
+      // the level is still told to a screen reader. A number that asks for attention is "attention".
       const state = has ? kit.level(level) || "attention" : null;
-      kit.statusFrame(badge, state);
+      // Fix: an older redraw may have left a status edge or icon on the badge; both are taken off.
+      kit.statusFrame(tab.counter.node.parentNode, null);
       if (tab.mark) { tab.mark.remove(); tab.mark = null; }
-      if (state) {
-        tab.mark = kit.icon(state === "problem" ? "error" : state === "ok" ? "pass" : state === "checking" ? "loading" : "warning");
-        badge.insertBefore(tab.mark, tab.counter.node);
-      }
       const word = state ? t("kit.status." + state) : "";
       tab.button.setAttribute("title", word);
       tab.button.setAttribute("aria-label", has
@@ -284,9 +282,9 @@
 
     // ------------------------------------------------------------ closed warnings
 
-    /** The shown tab's closed sections that hold a warning or error. */
+    /** The shown tab's closed sections: all of them, since the header button is Expand All. */
     function warningSections() {
-      return active && tabs[active] ? kit.closedWarningSections(tabs[active].panel) : [];
+      return active && tabs[active] ? kit.closedSections(tabs[active].panel) : [];
     }
 
     /** Show the button only while there is something for it to open. */
@@ -303,7 +301,7 @@
       list.forEach(function (section) { section.open(); });
       if (list.length) {
         kit.settleMarkers(tabs[active].panel);
-        live.textContent = kit.tp("kit.header.warnings_opened", list.length);
+        live.textContent = kit.tp("kit.header.sections_opened", list.length);
         list[0].head.focus();
       }
       syncWarnings();

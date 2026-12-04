@@ -137,8 +137,8 @@
   }
 
   /**
-   * Whether the project may be written: the Allow Changes / Disallow Changes line (or the read-only
-   * sentence) and its result. Both null when writes are not known and nothing was answered. There is
+   * Whether the project may be written: the Allow Changes line (or the read-only sentence) and its result,
+   * for a card whose write is blocked (the headline no longer carries it, plan 5.1). Both null when writes are not known and nothing was answered. There is
    * no inline question: the approval button is one click each way (owner ruling), so no confirm bar
    * is ever opened for it.
    */
@@ -155,18 +155,16 @@
 
   /**
    * The Allow Changes button alone, for a card that is held back by the approval (UI guide 7.11: a
-   * warning carries its fix in its own card). It is taken from the kit's approval line so the label,
-   * the one-click token and the trusted-click check stay in one place. Null when the project is
-   * read-only (nothing can be allowed) or the approval is not known.
+   * warning carries its fix in its own card). kit.allowButton keeps the label, the one-click token and
+   * the trusted-click check in one place. Null when the project is read-only (nothing can be allowed),
+   * already allowed, or the approval is not known.
    */
   function allowButton(state, ctx) {
-    if (state.approval !== "needed") { return null; }
-    // Only the kit's line is built (not the result line or run slot of approvalParts), so no shared
-    // persistent slot is touched; it is secondary because the headline's button is the one primary action.
-    const line = kit.approvalLine({ state: state.approval, primary: false, disabled: Boolean(state.busy),
+    // Blue without the primary marker (primary: false): the safe fix of the card's warning, while the
+    // headline's button stays the tab's one primary action (plan 5.1).
+    return kit.allowButton({ state: state.approval, primary: false, disabled: Boolean(state.busy),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject", null); } });
-    return line ? line.querySelectorAll("button")[0] || null : null;
   }
 
   // ---------------------------------------------------------------- cards that replace the result
@@ -361,16 +359,12 @@
           h.action.appendChild(kit.primary(label, function () { ctx.op("primary"); }));
         }
       }
-      // The headline's button only opens a tab; while changes are not approved it steps back so
-      // Allow Changes is the one primary action.
-      const link = h.action.querySelectorAll("button")[0];
-      if (link) {
-        link.classList.toggle("btn-primary", state.approval !== "needed");
-        // Grey while Allow Changes is the tab's blue action (restored; the prior pass had dropped it).
-        link.classList.toggle("btn-secondary", state.approval === "needed");
-      }
+      // Plan 5.1 and 7 (style rules, item 4): the approval line left the headline. The headline's button only
+      // opens a tab, so the approval never holds it back and it stays the tab's one blue primary. Allow
+      // Changes is drawn only in the cards whose write it blocks (allowButton). The headline keeps the last
+      // approval click's result line and its run slot, so a click made in a card still reports here.
       h.approval.replaceChildren();
-      kit.append(h.approval, approvalParts(state, ctx));
+      kit.append(h.approval, [resultLine(state.approvalResult, "approval", ctx), kit.runSlot("approval")]);
     };
     return h;
   }

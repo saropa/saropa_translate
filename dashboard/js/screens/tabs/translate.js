@@ -284,6 +284,18 @@
     return line || error ? el("div", { class: "translate-approval" }, [line, error, kit.runSlot("approval")]) : null;
   }
 
+  /**
+   * Allow Changes inside a card whose own write it blocks (plan 5.1: inline only where an action is blocked).
+   * It replaces the sentence "Press Allow Changes at the top of this tab first", which named a fix the card
+   * did not hold (UI guide 7.11). The blue "action" kind: the tab's one primary stays where it is.
+   */
+  function cardAllow() {
+    const button = kit.allowButton({ state: state.approval, primary: false, disabled: busy(),
+      switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+      onAllow: function () { ctx.op("approveProject"); } });
+    return button ? el("div", { class: "kit-actions" }, button) : null;
+  }
+
   /** The headline above the list: how much waits, or that nothing does. */
   function drawHeadline() {
     view.headline.replaceChildren();
@@ -603,8 +615,8 @@
       !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,
       r.create.length ? el("p", { text: t("translate.regional.create", { languages: regionalNames(r.create) }) }) : null,
       r.errors ? el("p", { class: "kit-muted", text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
-      // The button is hidden until writes are allowed; say where to allow them (the line is at the top of this tab).
-      waiting && state.approval === "needed" ? el("p", { class: "kit-muted", text: t("translate.write_first") }) : null,
+      // Create Regional English is hidden until writes are allowed, so the card offers Allow Changes itself.
+      waiting && state.approval === "needed" ? cardAllow() : null,
       changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
         class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
       varietyNotes.node,
@@ -781,8 +793,8 @@
         m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
           return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
         })) : null,
-        // Update is hidden until writes are allowed; say where to allow them.
-        m.stale && state.approval === "needed" ? el("p", { class: "kit-muted", text: t("translate.write_first") }) : null,
+        // Update is hidden until writes are allowed, so the card offers Allow Changes itself.
+        m.stale && state.approval === "needed" ? cardAllow() : null,
         choose,
         view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
         // Progress, failure and the question of Update Flutter Text List appear here, under its button.

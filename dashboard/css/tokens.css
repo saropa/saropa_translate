@@ -243,6 +243,10 @@ body.vscode-high-contrast {
   --toggle-on-bg: var(--vscode-inputOption-activeBackground, Highlight);
   --toggle-on-border: var(--vscode-inputOption-activeBorder, Highlight);
   --toggle-on-fg: var(--vscode-inputOption-activeForeground, HighlightText);
+  /* Icon-only buttons use VS Code's toolbar look (plan 5.2): the icon color, the toolbar hover, no fill. */
+  --toolbar-icon-fg: var(--vscode-icon-foreground, CanvasText);
+  --toolbar-hover-bg: var(--vscode-toolbar-hoverBackground, Canvas);
+  --toolbar-active-bg: var(--vscode-toolbar-activeBackground, Canvas);
 
   /* Surfaces and text. */
   --screen-bg: var(--vscode-editor-background, Canvas);

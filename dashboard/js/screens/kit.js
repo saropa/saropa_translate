@@ -3,7 +3,7 @@
  * nine tabs look and behave as one product. Loaded by dashboard/screens.html after js/i18n.js.
  *
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
- *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, empty, stateView, confirmBar,
+ *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
  *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
  *
@@ -406,11 +406,16 @@
     return button(Object.assign({}, options || {}, { label: label, onClick: onClick, kind: "primary" }));
   }
 
-  /** A quiet toolbar icon button (Refresh, Dismiss): the label is its accessible name and tooltip. */
+  /**
+   * A quiet toolbar icon button ("...", (i), x, Refresh): the label is its accessible name and tooltip.
+   * Look (style guide 5.2, plan 5.2): VS Code's own toolbar icon, the native .tool-btn (no fill, the icon
+   * color, the toolbar hover). It used to be the filled blue .btn, so a row of (i) and x squares had the
+   * weight of an alert badge and outranked the real actions.
+   */
   function iconButton(name, label, onClick, options) {
     const o = options || {};
-    // An icon-only action button is the blue .btn, sized to its icon by .is-icon.
-    const node = el("button", { type: "button", class: names("btn", "is-icon", o.class), title: label, "aria-label": label },
+    // .is-icon stays as a hook for tests and the busy spin; it carries no look of its own.
+    const node = el("button", { type: "button", class: names("tool-btn", "is-icon", o.class), title: label, "aria-label": label },
       icon(name));
     node.addEventListener("click", function (event) {
       if (typeof onClick === "function") {
@@ -675,7 +680,7 @@
       if (event && event.preventDefault) { event.preventDefault(); }
       choose(!isOpen());
     });
-    // For the header's Open Warnings button (closedWarningSections): the same act as a click, so a
+    // For the header's Expand All button (closedSections): the same act as a click, so a
     // later redraw cannot close the section again, and where the keyboard goes afterwards.
     node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
     update({ title: s.title, count: s.count, level: s.level, word: s.word, note: s.note });
@@ -768,7 +773,7 @@
         el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
         g.body
       ]);
-      // A group is a section too: the header's Open Warnings button opens it like a fold().
+      // A group is a section too: the header's Expand All button opens it like a fold().
       g.node.saropaSection = { head: g.toggle,
         closed: function () { return g.toggle.getAttribute("aria-expanded") !== "true"; },
         open: function () { choose(true); } };
@@ -1234,12 +1239,23 @@
    * order, nested ones included. Each is {head, closed(), open()}.
    */
   function closedWarningSections(scope) {
+    return closedSections(scope, true);
+  }
+
+  /**
+   * Every closed section (fold() or list group) under scope, in page order, nested ones included: what the
+   * header's Expand All button opens (plan 7: "Open Warnings" became "Expand All", since nothing opens by
+   * itself on a warning any more and the button opens every closed part). warningsOnly keeps only those
+   * holding a warning or error (closedWarningSections). Each is {head, closed(), open()}.
+   */
+  function closedSections(scope, warningsOnly) {
     const found = [];
     /** Collect from node's children, going into closed sections as well. */
     function walk(node) {
       sectionChildren(node).forEach(function (child) {
         const section = child.saropaSection;
-        if (section && section.closed() && holdsWarning(child)) { found.push(section); }
+        // A section counts when it is closed and, for the warnings-only list, holds a warning mark.
+        if (section && section.closed() && (!warningsOnly || holdsWarning(child))) { found.push(section); }
         walk(child);
       });
     }
@@ -1474,30 +1490,23 @@
    * primary: false while a confirm bar is open); "read_only" has no button, since nothing can be
    * allowed. Any other state returns null: no line.
    * spec.switch ({allowed, token, busy?}, extension/src/screens/approval.ts approvalSwitch) with
-   * spec.onSwitch(token): the one-click button. Allowed shows a green line with Disallow Changes;
-   * not allowed shows Allow Changes. Either click is the act itself (owner ruling: one click each).
-   * Without a switch, Allow Changes calls spec.onAllow (the tab's op), which says why nothing changed.
+   * spec.onSwitch(token): Allow Changes is one click (owner ruling). Without a switch, Allow Changes
+   * calls spec.onAllow (the tab's op), which says why nothing changed.
+   * An allowed project draws NO line (plan 5.1, 5.4): the allow/disallow line no longer sits in any
+   * screen header. Disallow lives on Setup > Settings > This project as a gray control, and Allow Changes
+   * shows only where a write is blocked, beside the action it holds back.
    */
   function approvalLine(spec) {
     const s = spec || {};
     const sw = s.switch || null;
-    // Fix (owner report): once allowed there was no way back on the screen. An allowed project now
-    // shows that it is, with the one-click Disallow Changes beside it.
-    // sw.busy: the extension is acting on this button's click; it waits so a second click cannot start
-    // the same run again (the run bar shows the spinner meanwhile).
-    const waiting = Boolean(s.disabled) || Boolean(sw && sw.busy);
+    // Fix (plan 2.4): the allowed state drew a green line with a blue Disallow Changes in the headline of
+    // Overview, Translate and Review, so the way to stop writes outranked every real action. Allowed is the
+    // normal state and needs no line; the switch back is on Settings.
     if (sw && sw.allowed) {
-      return el("div", { class: "kit-approval" }, [
-        // A plain icon, not a bordered pill: the card already carries its own status edge (one signal).
-        el("p", { class: "kit-approval-text" }, [icon("pass", { tone: "ok" }), el("span", { text: t("kit.approval.allowed") })]),
-        // Owner ruling: Stop Allowing Changes is a real action and stays blue. "action" is the blue .btn
-        // with no primary marker, so the tab's one-primary count is unchanged (it was a "link" kind that
-        // only looked blue by accident; link is now the text-only look).
-        button({ label: sw.busy ? t("kit.approval.disallowing") : t("kit.approval.disallow"), kind: "action", disabled: waiting,
-          onClick: function (event) { switchClick(event, sw, s); } })
-      ]);
+      return null;
     }
     const needed = s.state === "needed";
+    // An unknown or allowed approval holds nothing back, so nothing is said.
     if (!needed && s.state !== "read_only") {
       return null;
     }
@@ -1507,10 +1516,31 @@
       // be allowed there. It is a plain fact, so it gets the untoned info icon (neutral, not a warning).
       el("p", { class: "kit-approval-text" }, [needed ? icon("warning", { tone: "warn" }) : icon("info"),
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
-      // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
-      needed ? button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "action" : "primary",  // Allow Changes is always blue (owner ruling); only the primary marker varies
-        disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
+      // Only a blocked write gets the button; a read-only project can never be allowed.
+      needed ? allowButton(s) : null
     ]);
+  }
+
+  /**
+   * The Allow Changes button alone, for a card whose own write is blocked (plan 5.1: Allow Changes shows
+   * inline only where an action is blocked). spec is approvalLine's: {state, switch, onSwitch, onAllow,
+   * disabled, primary}. Null unless the approval is "needed" and not already allowed. The label, the
+   * one-click token and the trusted-click check live here once, for the line and every card.
+   */
+  function allowButton(spec) {
+    const s = spec || {};
+    const sw = s.switch || null;
+    // Nothing to allow: already allowed, read-only, or not known.
+    if (s.state !== "needed" || (sw && sw.allowed)) {
+      return null;
+    }
+    // sw.busy: the extension is acting on this button's click; it waits so a second click cannot start
+    // the same run again (the run bar shows the spinner meanwhile).
+    const waiting = Boolean(s.disabled) || Boolean(sw && sw.busy);
+    // The safe fix of a blocked write is blue (owner ruling); only the per-tab primary marker varies.
+    // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
+    return button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "action" : "primary",
+      disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow });
   }
 
   /**
@@ -1524,10 +1554,11 @@
       if (event.currentTarget) { setBusy(event.currentTarget, false); }
       return;
     }
-    // The label changes with the click (not on the later redraw), so the click is seen within 100 ms.
+    // The label changes with the click (not on the later redraw), so the click is seen within 100 ms. The
+    // kit draws only Allow Changes now (Disallow lives on Settings with its own words), so it says Allowing.
     if (event && event.currentTarget) {
       const label = event.currentTarget.querySelectorAll(".btn-label")[0];
-      if (label) { label.textContent = sw.allowed ? t("kit.approval.disallowing") : t("kit.approval.allowing"); }
+      if (label) { label.textContent = t("kit.approval.allowing"); }
     }
     if (typeof spec.onSwitch === "function") {
       spec.onSwitch(sw.token);
@@ -1542,8 +1573,11 @@
     if (!action) { return null; }
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
+    // Owner ruling (plan 5.1): the safe button that clears a warning is blue. Every cause fix is safe (it
+    // opens a tab, a file or a folder picker, or starts the local engine): none runs a model, downloads or
+    // writes. "action" is the blue .btn without the per-tab primary marker, so the tab's one primary stays.
     if (action.token) {
-      const start = button({ label: action.label, onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
+      const start = button({ label: action.label, kind: "action", onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
       // Named on the node, so the frame can tell that a card already shows this same button (frame.hideTwin).
       start.dataset.token = action.token;
       if (!action.note && !action.slot) { return start; }
@@ -1552,7 +1586,7 @@
         action.note ? el("p", { class: "kit-muted", role: "status", text: action.note }) : null,
         action.slot ? runSlot(action.slot) : null]);
     }
-    return button({ label: action.label, busyOnClick: false, onClick: function () {
+    return button({ label: action.label, kind: "action", busyOnClick: false, onClick: function () {
       if (action.ref) { ctx.openRef(action.ref); return; }
       if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
       ctx.command(action.command);
@@ -1957,11 +1991,11 @@
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
     setBusy: setBusy, clearBusy: clearBusy,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
-    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections,
+    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
-    fixButton: fixButton, tokenClick: tokenClick, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,

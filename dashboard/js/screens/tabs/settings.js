@@ -905,7 +905,10 @@
       el("span", { text: t(a.allowed ? "settings.dev.approved" : "settings.dev.not_approved") })]);
     const label = a.busy ? t(a.allowed ? "settings.project.stopping" : "kit.approval.allowing")
       : t(a.allowed ? "settings.dev.revoke" : "settings.dev.approve");
-    const button = kit.button({ label: label, disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
+    // Plan 5.1 (item 4): Allow Changes is the safe fix of the "not allowed" warning beside it, so it is blue
+    // ("action": no per-tab primary marker). Disallow Changes stays the gray secondary: since it left every
+    // screen header, this row is the one place to stop writes, and it must never outrank the real work.
+    const button = kit.button({ label: label, kind: a.allowed ? "secondary" : "action", disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
       // Without a token (an older host) the op runs, and the extension says nothing changed beside the button.
       if (!a.token) { context.op(a.allowed ? "revoke" : "approve", { name: name, open: true }); return; }
       // A click a script makes sends nothing: only a person's click may change the approval.

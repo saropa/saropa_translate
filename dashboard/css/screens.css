@@ -307,13 +307,11 @@ body.vscode-high-contrast .kit-bar {
 /* Focus ring comes from the shared :focus-visible rule above (--screen-focus = focusBorder). */
 /* A busy button keeps full strength (it is working, not off) and shows its spinner. */
 .btn.is-busy { opacity: 1; cursor: progress; }
-.btn.is-icon.is-busy .codicon { animation: kit-spin 1s linear infinite; }
+.tool-btn.is-busy .codicon { animation: kit-spin 1s linear infinite; }
 .btn .codicon { flex: none; }
 /* A press shows at once (style guide 7.9), before the extension answers. */
 .btn:active:enabled { transform: translateY(1px); }
-/* Size modifier, not a look: an icon-only ACTION button is the blue button shrunk to its icon (its label
-   is the aria-label and the tooltip). */
-.btn.is-icon { min-width: 26px; padding: 4px; }
+/* Icon-only buttons are the toolbar look (.tool-btn in css/buttons.css), not a blue .btn (plan 5.2). */
 
 /* ONE native look for toggle-like choices (filter chip, Translate segment, progress legend key): VS Code's
    input-option look. Off is transparent with the input border; on (aria-pressed / .is-on) uses the
@@ -571,8 +569,8 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
 .kit-headline-title { flex-wrap: wrap; }
 .kit-headline-title .codicon { width: 20px; height: 20px; font-size: 20px; line-height: 20px; }
 html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25); }
-.kit-headline.tone-warn .kit-headline-title { color: var(--state-warn); }
-.kit-headline.tone-bad .kit-headline-title { color: var(--state-bad); }
+/* No colored name (plan 5.4, one marker per fact): the headline's level is its left edge plus one icon and
+   word; the title keeps the normal text color. */
 .kit-headline-detail { color: var(--screen-fg); }
 .kit-headline-time { color: var(--screen-muted); }
 /* Fix: statusFrame puts a colored border on the headline and the first-check line, and with no
@@ -666,7 +664,7 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
 .kit-card > .kit-headline-title .codicon { width: 16px; height: 16px; font-size: 16px; line-height: 16px; }
 html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: none; }
 .kit-failure { border-left: 2px solid var(--state-bad); }
-.kit-failure .kit-headline-title { color: var(--state-bad); }
+/* The failure title keeps the normal text color (plan 5.4: no colored name); the red edge and error icon mark it. */
 .kit-failed { display: grid; gap: 16px; }
 .kit-last-good { display: grid; gap: 8px; }
 .kit-last-good-label { color: var(--screen-muted); font-weight: 600; }
@@ -766,8 +764,7 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   font-size: 11px;
   line-height: 18px;
 }
-.kit-group.tone-bad .kit-group-title { color: var(--state-bad); }
-.kit-group.tone-warn .kit-group-title { color: var(--state-warn); }
+/* A group's name keeps the normal text color (plan 5.4: no colored name); its icon says the level. */
 .kit-group-detail { color: var(--screen-muted); flex: 1 1 240px; min-width: 0; }
 .kit-rows {
   margin: 0;
@@ -885,7 +882,7 @@ body.vscode-reduce-motion *::after {
 
 /* Every control keeps an edge, and hover shows VS Code's dashed outline. */
 body.vscode-high-contrast :is(.btn, .pick) { border-color: var(--screen-contrast); }
-body.vscode-high-contrast :is(.btn, .pick, .list-btn, .screen-tab):hover {
+body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):hover {
   outline: 1px dashed var(--screen-contrast-active);
   outline-offset: -1px;
 }
@@ -899,14 +896,14 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 .level-checking { --status-color: var(--status-checking); }
 /* Neutral fact (found, never run): the checking color without the spinner; never a warning. */
 .level-neutral { --status-color: var(--status-checking); }
+/* A status is a plain colored icon plus its word (plan 5.4): no pill, no outline. The bordered pill drew a
+   second container inside cards and rows that already carried the status edge. */
 .kit-status {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 0 6px;
-  border: 1px solid var(--status-color);
-  border-radius: 11px;
+  padding: 0;
   color: var(--screen-fg);
   font-size: 11px;
   font-weight: 400;
@@ -914,7 +911,6 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
   white-space: nowrap;
 }
 .kit-status .codicon { color: var(--status-color); }
-.kit-status.is-compact { padding: 0 3px; }
 .kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking, .kit-framed.level-neutral {
   /* One status edge: the colored left bar alone. A full outline on top of it was a second border
      around the same status (owner ruling: one container, one signal). Other sides keep their width
@@ -924,7 +920,7 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 }
 /* High contrast gives every control its own edge; a status edge keeps the status color. */
 body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-color); }
-.screen-tab-badge.kit-framed { display: inline-flex; align-items: center; gap: 3px; border-left-width: 1px; }
+/* The tab badge is VS Code's plain count badge (plan 5.4): no status edge or icon; the headline carries the level. */
 
 /*
  * One marker per status (owner ruling; kit.settleMarkers adds .kit-quiet). A box, badge or icon whose
@@ -939,9 +935,6 @@ body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-co
 body.vscode-high-contrast .kit-framed.kit-quiet:is(.level-attention, .level-problem) { border-color: var(--screen-contrast); }
 /* An inline confirmation inside a marked box loses the warning tint and border (the box says it). */
 .kit-confirm.kit-quiet { background: transparent; }
-/* A plain headline or group inside a marked box keeps the normal text color, not the warning one. */
-.kit-headline.kit-quiet .kit-headline-title, .kit-group.kit-quiet .kit-group-title,
-.kit-failure.kit-quiet .kit-headline-title { color: inherit; }
 .codicon.kit-quiet { display: none; }
 /* Fix: display:none also took the badge's word from screen readers, so a row inside a marked box no
    longer said that anything was wrong with it. The repeat is hidden from sight only (as .sr-only). */
@@ -1055,7 +1048,7 @@ body.vscode-high-contrast .kit-row:hover {
   outline-offset: -1px;
 }
 /* The keyboard's focus ring stays on top of those outlines. */
-body.vscode-high-contrast :is(.btn, .pick, .list-btn, .screen-tab):focus-visible {
+body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):focus-visible {
   outline: 2px solid var(--screen-focus);
   outline-offset: 1px;
 }

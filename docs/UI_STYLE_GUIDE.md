@@ -201,13 +201,18 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
   the standalone dashboard page (no second copy anywhere; inside VS Code the colors are the `--vscode-button-*`
   variables through `tokens.css`):
   - Primary (`.btn`, blue): the one action that moves the task forward, one per card or prompt: Save, Run,
-    Install, Allow Changes, Stop Allowing Changes on a project row, Start and
-    icon-only action buttons (`.btn.is-icon`, with an `aria-label` and tooltip). `--accent`
-    (`--vscode-button-background`), `--accent-fg`, hover `--accent-hover`, focus ring `--vscode-focusBorder`,
-    disabled at reduced opacity. Destructive actions use it too and are guarded by their inline confirmation
-    (7.x), not by color. Code: kit kind `primary` (adds the `.btn-primary` marker the host counts, one per tab)
-    or kind `action` (the same blue, no marker, for a card's forward step on a tab that already has its
-    marked primary). A card with two blue actions makes the lesser one secondary.
+    Install, Start. `--accent` (`--vscode-button-background`), `--accent-fg`, hover `--accent-hover`, focus
+    ring `--vscode-focusBorder`, disabled at reduced opacity. Destructive actions use it too and are guarded
+    by their inline confirmation (7.x), not by color. Code: kit kind `primary` (adds the `.btn-primary` marker
+    the host counts, one per tab) or kind `action` (the same blue, no marker, for a card's forward step on a
+    tab that already has its marked primary). A card with two blue actions makes the lesser one secondary.
+  - **The safe button that clears a warning is blue** (owner ruling): kind `action`, beside the warning, in
+    the same card. Safe means no model run, no download, and nothing written without its inline confirm.
+    `kit.fixButton` (the fix of a failure cause) is always this kind.
+  - **Allow Changes** is blue only where a write is blocked: inline in the card whose action it holds back
+    (`kit.allowButton`), or the line beside a blocked action bar. No screen header draws an allow/disallow
+    line once changes are allowed (`kit.approvalLine` returns nothing then). **Disallow** is never a header
+    button: it is a gray (secondary) control on Setup > Settings > This project.
   - Secondary (`.btn-secondary`, gray): every other standalone choice: Cancel, Dismiss, Back, Skip, Keep, Open
     log, Clear, Undo. `--vscode-button-secondaryBackground`, `-secondaryForeground`,
     `-secondaryHoverBackground`; kit kind `secondary` (the default). Cancel, Dismiss, Back, Skip and Keep are
@@ -216,6 +221,11 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
     sentence or row. No fill, no edge, `--vscode-textLink-foreground` (hover `-activeForeground`, underlined);
     kit kind `link`. Never a standalone choice: a link-kind button whose label is not a show/hide or
     more/fewer toggle fails the guard test. There is no outlined or ghost button.
+  - Icon-only buttons ("…", (i), ×, Refresh) are NOT blue: they are `.tool-btn`, VS Code's toolbar icon look.
+    No fill, the icon in `--vscode-icon-foreground`, hover `--vscode-toolbar-hoverBackground`, press
+    `--vscode-toolbar-activeBackground` (tokens `--toolbar-icon-fg`, `--toolbar-hover-bg`,
+    `--toolbar-active-bg`), an `aria-label` and tooltip. Code: `kit.iconButton`. A filled square at the end of
+    a row reads as an alert badge, so an icon button never takes the `.btn` fill.
   - List-like and selection controls are NOT buttons: they use VS Code's native list and option tokens and
     never the blue fill. A toggle-like choice (filter chip, Translate segment, progress legend key) is
     `.pick`: transparent with `--vscode-input-border` when off, `--vscode-inputOption-activeBackground`,
@@ -226,8 +236,9 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
     all: transparent, native focus ring only.
   - Classes such as `.kit-chip` or `.is-row` only lay a control out; they never set background, color or
     border. Tabs (`role` tab), switches, menu items and plain text links (`<a href>`) keep their own native
-    look. `style.guards.test.ts` fails on a fourth look in any stylesheet, a second rule for one look, a raw
-    color, or a `<button>` on the wrong base class. Action height 26 px, padding 4 px 14 px, radius 2 px, as
+    look. `style.guards.test.ts` fails on a fourth `.btn` look in any stylesheet, a second rule for one look, a
+    raw color, a filled `.tool-btn`, or a `<button>` on the wrong base class (`btn`, `pick`, `list-btn` or
+    `tool-btn`). Action height 26 px, padding 4 px 14 px, radius 2 px, as
     VS Code's own.
 - Inputs, selects and checkboxes: `--vscode-input-*`, `--vscode-dropdown-*`, `--vscode-checkbox-*`.
 - Focus: `--vscode-focusBorder`, 1 px outline, always visible, never removed.
@@ -245,10 +256,21 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
   page scroll (a wide table scrolls inside its own box).
 - Spacing on a 4 px grid: 4, 8, 12, 16, 24, 32.
 
-### 5.4 Status
+### 5.4 Status: one marker per fact
 
-Every status is shown as green, yellow or red, with a colored border **and** an icon **and** a word, so color is
-never the only signal. This holds wherever a status appears: cards, rows, the run bar, headlines and tab counts.
+Every status is green, yellow or red, shown by an icon **and** a word (or the word as tooltip and accessible
+name), so color is never the only signal. One fact is marked **once**, on the outermost element that carries it:
+
+- **The screen's level** is shown once: the headline's colored left edge plus one icon and word in the headline.
+- **The tab badge** is VS Code's plain count badge, with no color, edge or icon. The level word is in its
+  tooltip and accessible name; the headline carries the level.
+- **Rows and section headers** show a plain colored icon and word, and their fix button. No pill (a status has
+  no border or pill shape), no colored name or title, no colored edge inside a colored card
+  (`kit.settleMarkers` quiets the repeats).
+- **Red** means broken and a person must act. It is never shown for a state nothing on screen can fix.
+- **Neutral gray** for "not recorded", "not available yet" and "unknown".
+- **Green** only for something checked and fine. Never for a disabled or unavailable feature, an option turned
+  off, or a choice not set.
 
 | Level | Color token | Icon | Word |
 |---|---|---|---|
@@ -257,9 +279,12 @@ never the only signal. This holds wherever a status appears: cards, rows, the ru
 | `problem` | `--status-problem` | `error` | Problem |
 | `checking` | `--status-checking` (neutral) | spinner | Checking |
 
-Use `SaropaKit.status` and `SaropaKit.statusFrame`; never draw a status by hand. A tab count has the border and
-icon, with the word as its tooltip and accessible name. The sidebar and status bar cannot draw borders: they use
-the matching colored codicon (`extension/src/screens/status.ts`) with the word in the tooltip.
+Use `SaropaKit.status` (icon and word) and `SaropaKit.statusFrame` (the left edge of a card or headline); never
+draw a status by hand. The sidebar and status bar cannot draw borders: they use the matching colored codicon
+(`extension/src/screens/status.ts`) with the word in the tooltip.
+
+The screen header's **Expand All** button opens every closed section of the shown tab (it was "Open
+Warnings"); it is hidden when nothing is closed.
 
 ## 6. Motion and charts
 

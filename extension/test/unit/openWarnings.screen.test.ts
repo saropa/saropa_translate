@@ -1,7 +1,7 @@
 /*
- * The header's Open Warnings button (dashboard/js/screens/frame.js over kit.closedWarningSections):
- * shown only while a closed section of the shown tab holds a warning or error, and one press opens
- * every such section as the user's own choice.
+ * The header's Expand All button (dashboard/js/screens/frame.js over kit.closedSections), renamed from
+ * "Open Warnings" (plan 7, item 4): shown only while the shown tab has a closed section, and one press
+ * opens every closed section, nested ones and list groups included, as the user's own choice.
  *
  * Isolation (repo rule 2): only repository files are read; everything runs in the fake DOM.
  */
@@ -53,29 +53,27 @@ function screen(draw: (kit: Kit) => FakeElement[]) {
   return { win, holder, sent, send, redraw, button };
 }
 
-describe("header button: open every section with a warning or error", () => {
-  it("is hidden when no closed section holds one", () => {
+describe("header button: Expand All opens every closed section", () => {
+  it("is hidden when no section is closed", () => {
     const s = screen((kit) => {
-      const fine = kit.fold({ id: "fine", title: "Fine", level: "ok" });
-      // A warning in a section that is already open needs no button.
+      // Every section is open, whatever its level, so there is nothing to expand.
+      const fine = kit.fold({ id: "fine", title: "Fine", level: "ok", open: true });
       const open = kit.fold({ id: "open", title: "Open", level: "problem", open: true });
-      // A filter chip colors itself by what it filters; it is not a warning.
-      const chips = kit.fold({ id: "chips", title: "Filters",
-        children: kit.chips({ items: [{ id: "bad", label: "Broken", tone: "bad", count: 2 }] }).node });
-      return [fine.node, open.node, chips.node];
+      return [fine.node, open.node];
     });
     s.redraw(1);
     assert.equal(s.button().hidden, true);
   });
 
-  it("opens marked, nested and holding sections and list groups, remembers them and moves focus", () => {
+  it("opens marked, quiet, nested sections and list groups, remembers them and moves focus", () => {
     let made: Section[] = [];
     let list: FakeElement | null = null;
     const s = screen((kit) => {
       const marked = kit.fold({ id: "marked", title: "Marked", level: "attention" });
-      // The header says nothing, the mark is inside, and the section sits in another closed one.
+      // The mark is inside, and the section sits in another closed one.
       const inner = kit.fold({ id: "inner", title: "Inner", children: kit.status({ level: "problem" }).node });
       const outer = kit.fold({ id: "outer", title: "Outer", children: inner.node });
+      // A section with no warning opens too: the button is Expand All, not Open Warnings.
       const quiet = kit.fold({ id: "quiet", title: "Quiet" });
       const groups = kit.groupedList({ foldId: "list", groups: [] });
       groups.update([{ id: "de", title: "German", collapsed: true, rows: [{ id: "r", label: "save", level: "attention" }] },
@@ -90,22 +88,23 @@ describe("header button: open every section with a warning or error", () => {
     // A native button, so Tab reaches it and Enter or Space press it; its words come from the catalog.
     assert.equal(button.tagName, "button");
     assert.equal(button.getAttribute("type"), "button");
-    assert.equal(button.textContent, STRINGS["kit.header.open_warnings"]);
-    assert.equal(button.getAttribute("title"), STRINGS["kit.header.open_warnings_hint"]);
+    assert.equal(button.textContent, STRINGS["kit.header.expand_all"]);
+    assert.equal(button.textContent, "Expand All");
+    assert.equal(button.getAttribute("title"), STRINGS["kit.header.expand_all_hint"]);
     button.click();
-    assert.deepEqual(made.map((f) => f.isOpen()), [true, true, true, false]);
+    assert.deepEqual(made.map((f) => f.isOpen()), [true, true, true, true]);
     const toggles = list!.findAll((el) => el.classList.contains("kit-group-toggle"));
-    assert.deepEqual(toggles.map((t) => t.getAttribute("aria-expanded")), ["true", "false"]);
+    assert.deepEqual(toggles.map((t) => t.getAttribute("aria-expanded")), ["true", "true"]);
     assert.deepEqual(s.sent.filter((m) => m.type === "fold").map((m) => [m.id, m.open]),
-      [["marked", true], ["outer", true], ["inner", true], ["list:de", true]]);
+      [["marked", true], ["outer", true], ["inner", true], ["quiet", true], ["list:de", true], ["list:fr", true]]);
     assert.equal(button.hidden, true);
     const first = made[0].node.findAll((el) => el.tagName === "summary")[0];
     assert.equal(s.win.document.activeElement, first);
-    assert.ok(s.holder.textContent.includes("Opened 4 sections"));
+    assert.ok(s.holder.textContent.includes("Opened 6 sections"));
   });
 
   it("follows the shown tab", () => {
-    const s = screen((kit) => [kit.fold({ id: "a", title: "A", level: "problem" }).node]);
+    const s = screen((kit) => [kit.fold({ id: "a", title: "A" }).node]);
     s.redraw(1);
     assert.equal(s.button().hidden, false);
     s.send({ type: "activate", tab: "problems" });

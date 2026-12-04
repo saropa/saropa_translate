@@ -127,14 +127,16 @@ describe("overview screen", () => {
 
   // Changes not allowed: Allow Changes is the one primary action and no write is offered. On a read-only
   // project there is nothing to allow, so the headline link to Problems keeps its place.
-  it("offers Allow Changes in the headline while the project may not be written", () => {
+  // Plan 5.1 (item 4): the approval line left the headline; Allow Changes sits only in the cards it blocks.
+  it("offers Allow Changes only in the held cards while the project may not be written, never in the headline", () => {
     for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
       const readOnly = !exportFolder.startsWith(FOLDER);
       const l = load();
       l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
       const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
-      assert.deepEqual(primaries.map((b) => b.textContent.trim()), readOnly ? ["Open 9 Wrong Translations"] : ["Allow Changes"]);
-      assert.ok(one(one(l.panel, "ov-head"), "kit-approval"));
+      // The headline's button only opens a tab, so the approval never takes its primary place.
+      assert.deepEqual(primaries.map((b) => b.textContent.trim()), ["Open 9 Wrong Translations"]);
+      assert.equal(one(l.panel, "ov-head").findAll((el) => el.classList.contains("kit-approval")).length, 0);
       byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup").forEach((c) => {
         const buttons = c.findAll((el) => el.tagName === "button");
         // UI guide 7.11: a held card carries its fix. Not approved: one secondary Allow Changes button.
@@ -145,9 +147,7 @@ describe("overview screen", () => {
         if (readOnly) { assert.match(c.textContent, /never changes this project/); }
       });
       if (!readOnly) {
-        primaries[0].click();
-        assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
-        // The card's own button sends the same op.
+        // The card's own button sends the approval op.
         byClass(l.panel, "ov-card")[0].findAll((el) => el.tagName === "button")[0].click();
         assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
       }
