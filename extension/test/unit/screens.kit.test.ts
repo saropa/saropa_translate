@@ -266,6 +266,20 @@ describe("run bar", () => {
     assert.equal(one(bar, "kit-bar-count").textContent, "12 done");
   });
 
+  // UI plan 9.6: an after-translation step's output streams into its card while it runs, then gives way to the result.
+  it("a live-output run shows its newest lines under the bar while it runs, and not once it ended", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, output: ["Uploading de", "Uploading fr"] } } });
+    const out = one(l.screen, "run-output");
+    assert.ok(!out.hidden);
+    assert.equal(out.textContent, "Uploading de\nUploading fr");
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", output: ["Uploading de"], endedAt: new Date(NOW).toISOString() } } });
+    assert.ok(one(l.screen, "run-output").hidden);
+    // A run without output never draws the block.
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, id: "r2" } } });
+    assert.ok(one(l.screen, "run-output").hidden);
+  });
+
   it("Stop names the run and shows Stopping at once", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: RUN } });

@@ -797,3 +797,35 @@ describe("the languages the live runs write", () => {
     s.stop(s.state("run")!.id);
   });
 });
+
+describe("live output of a run (an after-translation step, UI plan 9.6)", () => {
+  it("a live-output run carries its newest plain lines on the state while it runs; progress lines never show there", async () => {
+    const { s, spawn, clock, states } = service();
+    void s.start({ tab: "languages", label: "Running Upload", script: "translate", args: ["after_run", PROJECT, "run", "Upload", "--json"],
+      log: "always", liveOutput: true });
+    // Lines more than the throttle apart are each sent at once.
+    for (let i = 1; i <= 14; i++) {
+      clock.now += 1000;
+      spawn.last.child.err(`line ${i}\n`);
+    }
+    spawn.last.child.err(progress(1, 2, 3));
+    await flush(5);
+    const shown = states.filter((x) => x.phase === "running" && x.output).map((x) => x.output!);
+    assert.deepEqual(shown[0], ["line 1"]);
+    // Only the newest lines are kept, the oldest first; the progress line is not output.
+    assert.equal(shown[shown.length - 1].length, 12);
+    assert.deepEqual([shown[shown.length - 1][0], shown[shown.length - 1][11]], ["line 3", "line 14"]);
+    spawn.last.child.close(0);
+    await flush(5);
+  });
+
+  it("a run without liveOutput never carries output lines", async () => {
+    const { s, spawn, clock, states } = service();
+    void s.start({ tab: "overview", label: "Preview", script: "translate", args: ["health", PROJECT], log: "always" });
+    clock.now += 1000;
+    spawn.last.child.err("a note\n");
+    spawn.last.child.close(0);
+    await flush(5);
+    assert.ok(states.every((x) => x.output === undefined));
+  });
+});

@@ -265,6 +265,21 @@ a:hover { color: var(--screen-link-active); }
   color: var(--screen-muted);
   min-width: 0;
 }
+/* The newest output lines of a run that shows its output live (an after-translation step, UI plan 9.6): a full-width
+   code block under the bar while the run goes, so the step's own output is readable in its card. */
+.run-output {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: 200px;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--screen-code-bg);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--text-small);
+}
 .run-actions {
   display: flex;
   align-items: center;

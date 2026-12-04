@@ -54,6 +54,7 @@ import {
 import { NO_FILTERS, ReviewFilters, cleanCheck, cleanSince, filtersOf, knownChecks, narrowed as narrowedOn,
   setFilters } from "./reviewFilters";
 import { ActionSetting, actionSettings, glossaryValue, oneLine, projconfArgs } from "./problemsModel";
+import { runBeforeSteps } from "./afterRunSteps";
 
 // ---- what the screen gets ---------------------------------------------------------------------
 
@@ -737,6 +738,14 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       return;
     }
     case "redo": {
+      // Work item 18b: a redo translates too, so the project's steps set to run before a translation run go first.
+      // Fix: only the Translate tab ran them, so a redo could translate old text. A failed one stops the redo here,
+      // with its reason and log in this tab's notice line.
+      const prior = await runBeforeSteps(ctx);
+      if (!prior.ok) {
+        notify(ctx, { tone: "problem", text: prior.line, ...(prior.log ? { ref: ctx.ref(prior.log) } : {}) });
+        return;
+      }
       const chosen = byIds(a.ids);
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       // The one run that loads a model: the owner go-ahead goes to this child only, from this click.

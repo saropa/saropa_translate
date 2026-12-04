@@ -74,6 +74,12 @@ function reviewOf(approved: boolean | null, exportFolder = path.join(FOLDER, "re
   return { approval: { approved, name: "my_app" }, exportFolder };
 }
 
+/** The project's step list (after-run-steps.v1) with the given steps; none by default. */
+function noSteps(steps: unknown[] = []): unknown {
+  return { list: { schema: "after-run-steps.v1", project: "proj", error: null, approved: true, log_folder: "L", steps, applied: false,
+    refused: [] }, presets: [] };
+}
+
 /** A host over fakes, with the real translate controller. */
 async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean;
   review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null> } = {}) {
@@ -87,12 +93,14 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   // Every check gets its own time, as two real checks never share one.
   let clock = Date.parse("2026-12-01T00:00:00Z");
   const current = { review: opts.review || (() => reviewOf(true)), facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
-    engines: opts.engines || engines() };
+    engines: opts.engines || engines(), afterRun: (): unknown => noSteps() };
   const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
     definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
       def("flutter", () => current.facts()), def("review", () => current.review()),
+      // The project's step list with no step (work item 18b), read below, so a run starts no step before it.
+      def("after_run", () => current.afterRun()),
       ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
   });
@@ -125,6 +133,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   host.open("translate");
   const message = async (raw: unknown) => { send(raw); await flush(30); };
   await message({ type: "ready" });
+  // The step list is read in this window (as the Languages page, or the run before, reads it in the extension).
+  scheduler.request("after_run", "test");
+  await flush(30);
   const state = (): TranslateState & { confirm: { id: string; text: string; action: string } | null } => {
     const tabs = posted.filter((m) => m.type === "tab" && m.tab === "translate") as unknown as { state: never }[];
     return tabs[tabs.length - 1].state;
@@ -936,6 +947,23 @@ describe("regional English: the ticked languages only (variants --locale)", () =
     assert.ok(!r.state().confirm, "rules only, with a backup and Undo: no question first");
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB", "--json"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+  });
+
+  // Work item 18b fix: a regional write skipped the project's steps set to run before a translation run.
+  it("a step set to run before a run goes first for a regional write too; the write starts after it", async () => {
+    const r = await rig({ facts: two });
+    r.current.afterRun = () => noSteps([{ name: "Fetch", command: "python fetch.py", irreversible: false, note: null, exit_codes: {},
+      enabled: true, changed: false, auto: true, last: null, when: "before" }]);
+    r.scheduler.request("after_run", "test");
+    await flush(30);
+    await r.op("regional");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+    r.spawn.last.child.out(JSON.stringify({ schema: "after-run-result.v1", project: "proj", refused: [], skipped: [],
+      runs: [{ name: "Fetch", status: "done", exit_code: 0, result: "Done", started: "s", finished: "f", seconds: 1, log: "f.log" }] }));
+    r.spawn.last.child.close(0);
+    await flush(30);
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
   });
 
   // Hardening (review): regional English writes translation files, but declared no languages, so the

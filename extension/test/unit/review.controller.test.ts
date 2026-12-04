@@ -36,6 +36,9 @@ const ok = <T>(kind: CheckKind, data: T): CheckResult<T> => ({ kind, at: AT, ok:
 const PREREQ = ok("prereq", { state: "ok" });
 const ENGINES = ok("engines", { default: { tag: "qwen3.5:9b" }, models: [
   { tag: "qwen3.5:9b", installed: true, installed_size_bytes: 6.6e9 }, { tag: "qwen3:8b", installed: true, installed_size_bytes: 5.2e9 }] });
+/** The project's step list with no step (work item 18b): read in this window, so a redo runs no step before it. */
+const NO_STEPS = { list: { schema: "after-run-steps.v1", project: "my_app", error: null, approved: true, log_folder: "L", steps: [],
+  applied: false, refused: [] }, presets: [] };
 
 /** A run the controller started, with the click flag the host would have filled in. */
 type Started = Omit<RunRequest, "tab"> & { click: boolean };
@@ -50,8 +53,10 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
   // The summaries a stopped action put on its run bar (TabContext.stopNote, steps.ts).
   const notes: Array<[string, string]> = [];
   let refreshes = 0;
+  // The step list read in this window with no step on, so a redo starts no step before it (a test that needs one sets
+  // its own after_run result).
   const checks: Partial<Record<CheckKind, CheckResult>> = { prereq: PREREQ, engines: ENGINES, review: ok("review", reviewData()),
-    ...(opts.checks || {}) };
+    after_run: ok("after_run", NO_STEPS), ...(opts.checks || {}) };
   const make = (clicked: boolean, data: unknown): TabContext => ({
     t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: opts.dev ?? false, translation: opts.translation ?? true,
     option: (key) => !!opts.options?.[key],
@@ -249,6 +254,22 @@ describe("review tab: redo", () => {
     assert.equal(run.writesProject, true);
     assert.ok(!run.args.includes("--model"));
     assert.ok(r.requested.includes("review"));
+  });
+
+  it("a step set to run before a translation run goes first; when it fails, nothing is redone and the line says why", async () => {
+    const before = { name: "Fetch", command: "python fetch.py", irreversible: false, note: null, exit_codes: {}, enabled: true,
+      changed: false, auto: true, last: null, when: "before" };
+    // The run-auto answer: the step failed. Every other run answers as usual.
+    const r = rig({ checks: { after_run: ok("after_run", { ...NO_STEPS, list: { ...NO_STEPS.list, steps: [before] } }) },
+      answer: (s) => (s.args[2] === "run-auto" ? { ok: false, code: 1, json: { schema: "after-run-result.v1", project: "my_app", refused: [],
+        skipped: [], runs: [{ name: "Fetch", status: "failed", exit_code: 1, result: "Failed with exit code 1", started: "s", finished: "f",
+          seconds: 1, log: "f.log" }] } } : {}) });
+    files.texts.set("D:\\logs\\run.log", "Redo preview\n" + facts());
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+    assert.equal(r.runs.length, 2, "the redo itself never started");
+    assert.match(r.view().notice!.text, /Not translated: a step before translation did not finish \(Fetch: Failed with exit code 1\)/);
   });
 
   it("no model from the screen is ever passed: the default, another installed one, or an invented one", async () => {

@@ -17,14 +17,16 @@
  * folder, the Python version it needs and when it runs (after, before, as a check, only when clicked). Each script card
  * has a Python list (the installs found with their versions, the default, Browse…); a path asks first in the card,
  * since the Python is the program that runs. Edit fills the form with a step; saving replaces it in place. The steps
- * set to run before a translation run are run by runBeforeSteps(), which the Translate tab calls before it translates.
+ * set to run before a translation run are run by runBeforeSteps(), called before every translation run started in this
+ * window: Translate (a translation or a regional write), a Review redo, and the regional versions card. Idle runs of
+ * the background helper run without VS Code, so no step runs before them; the step card says so.
  *
  * No vscode import.
  */
 import { AfterRunData } from "../../checks/kinds/afterRun";
 import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterRunRun, AfterRunStep, AfterRunSteps, AfterRunWhen,
   ProjectConfigChange } from "../../checks/types";
-import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, readLastRun, readWaiting } from "../../services/afterRunAuto";
+import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, listReadHere, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 
 /** The result line of one click, in the card of the step (or the section) it belongs to. */
@@ -172,7 +174,10 @@ export function afterRunView(ctx: TabContext, unsaved: boolean): AfterRunView {
   const asking = ctx.memory[ASKING] as string | undefined;
   const folder = ctx.project?.folder;
   const last = folder ? readLastRun(ctx.kept?.get(afterRunKey("last", folder))) : null;
-  const auto = { waiting: !!folder && !!readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))),
+  // A wait for the Git step is shown unless the list shows no step that runs after a run: the wait is recorded even
+  // when the list was not read in this window (run-auto decides then), and must not claim steps that are all off.
+  const afterOn = !data || data.list.steps.some((s) => s.auto && (s.when ?? "after") !== "before");
+  const auto = { waiting: !!folder && afterOn && !!readWaiting(ctx.kept?.get(afterRunKey("waiting", folder))),
     last: last ? { ...last, logRef: last.log ? ctx.ref(last.log) : null } : null };
   const base: AfterRunView = { state: "loading", error: null, listError: null, approved: false, logFolder: null, steps: [], presets: [],
     unsaved, result: own[GENERAL] ?? null, asking: asking === GENERAL, auto, draft: readDraft(ctx.memory[DRAFT]), canPick: !!ctx.pickFile };
@@ -367,6 +372,8 @@ async function runStep(ctx: TabContext, step: AfterRunStep): Promise<void> {
   const folder = ctx.project!.folder;
   const out = await ctx.run({ label: ctx.t("Running {step}", { step: step.name }), script: "translate",
     args: ["after_run", folder, "run", step.name, ...(step.irreversible ? ["--confirm-irreversible"] : []), "--json"], log: "always",
+    // The step's output streams into the bar in its card while it runs (UI plan 9.6); the card keeps the tail after.
+    liveOutput: true,
     // The step runs the project's own command in its folder, so it may change any file there.
     writesProject: true, writesLocales: "all", resultInTab: true });
   const doc = out.json as AfterRunResult | null;
@@ -651,21 +658,29 @@ export type BeforeOutcome = { ok: true } | { ok: false; line: string; log: strin
  * a step before a run is for (fetching the newest texts, say), and translating without it would translate old text.
  */
 export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
-  const data = dataOf(ctx);
   const folder = ctx.project?.folder;
-  // Only when the newest list (the after_run check, which runs with the project's checks) has a step before a run
-  // turned on: a project without one starts no extra child and shows no extra bar. Same rule as the automatic
-  // run after translation (services/afterRunAuto.ts anyAuto).
-  if (!folder || !data || !data.list.steps.some((s) => s.when === "before" && s.auto)) {
+  if (!folder) {
+    return { ok: true };
+  }
+  // Skipped only when the list read in this window has no step before a run turned on: such a project starts no
+  // extra child and shows no extra bar. Fix: a list not read yet here (the Languages page not opened in this window,
+  // or only an earlier window's cached list) counted as "none on", so a step the owner turned on was skipped and old
+  // text was translated. Not known here: run-auto is asked, and it runs only the steps that are on (same rule as the
+  // automatic run after translation, services/afterRunAuto.ts).
+  const data = listReadHere(ctx.check<AfterRunData>("after_run"));
+  if (data && !data.list.steps.some((s) => s.when === "before" && s.auto)) {
     return { ok: true };
   }
   const out = await ctx.run({ label: ctx.t("Running the steps before translation"), script: "translate",
     args: ["after_run", folder, "run-auto", "--when", "before", "--json"], log: "always", auto: true,
+    // The steps' own output streams into the bar while they run (UI plan 9.6).
+    liveOutput: true,
     // A step runs the project's own command in its folder, so it may change any file there.
     writesProject: true, writesLocales: "all" });
+  // The list is read now, so the next run in this window knows whether any step before a run is on.
   ctx.requestCheck("after_run", "steps before translation ran");
   const doc = out.json as AfterRunResult | null;
-  if (out.ok && doc?.schema === "after-run-result.v1" && doc.runs.every((r) => r.status === "done")) {
+  if (ranNothing(out) || (out.ok && doc?.schema === "after-run-result.v1" && doc.runs.every((r) => r.status === "done"))) {
     return { ok: true };
   }
   // The first reason the tool gave (a refusal, a failed step's result, a skipped step), else the run's own line.
