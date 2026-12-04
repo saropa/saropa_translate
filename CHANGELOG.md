@@ -55,7 +55,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 ### Fixed
 
 - Packaging the install file works again, and the Saropa Contacts after-translation preset starts the standard build of the Python that runs the tool instead of one PC's install folder.
-- When Ollama refuses a download because it is too old for the model, `engines pull` and the Setup download now say to update Ollama instead of showing only Ollama's error.
+- When Ollama refuses a download because it is too old for the model, `engines pull`, the Setup download and the old pipeline's automatic download now say to update Ollama instead of showing only Ollama's error; on Setup > Engine the refused download's card then looks up the newest Ollama by itself and offers Update Ollama right there, or says what to do when no newer release is out, this PC has no update command, or the lookup got no answer (Look Again), and `engines pull` at the console prints the update command after the same lookup.
 - After an update, a window still running the older version says so on every screen with Reload Window, writes no repairs until then, and no longer points the commit check back at the old version.
 - VS Code no longer warns that Saropa Translate took a very long time and blocked other extensions: a very large answer from a background check is no longer copied again and again as it arrives, and a check that prints too much is stopped.
 - Run > Review shows Approved and Locked texts in large projects again: it asks only for the rows it displays (new `levels list --review-rows`).
@@ -97,6 +97,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 ### Internal
 
 - The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
+- Ollama's "too old for this model" refusal is one shared, loosely worded match (`hub.causes.is_version_refusal`) and a new cause code `ollama_too_old`, with tests for both known wordings, likely rewordings and the Qwen4 row on the Engine screen.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.
 - Finish's Git work runs the git program VS Code's Git extension uses, without a shell or terminal prompt; tests use temporary repositories and a temporary bare remote only.
 - Groundwork for the Problems screen: the repair preview now names the text, language and reason sentence for every broken translation without a safe fix, and the extension keeps that reason on the row and separates fixes that must be read first; the screen does not show either yet.
