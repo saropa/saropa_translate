@@ -129,4 +129,43 @@ describe("failure causes: a run that fails", () => {
     assert.equal(out.ok, true);
     assert.equal(out.cause?.action?.tab, "review");
   });
+
+  it("a run that ended well names the texts it held back for a fixed number, with what to do", async () => {
+    // Owner-approved hardening: such texts are no longer sent again on every run (hub runner.held_reason).
+    const { s, spawn } = service();
+    const run = s.start({ tab: "translate", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"plural_number_held","count":3}\n').close(0);
+    const out = await run;
+    assert.equal(out.ok, true);
+    assert.equal(out.cause?.code, "plural_number_held");
+    assert.match(out.cause!.line, /^3 texts were not sent again/);
+    assert.match(out.cause!.fix, /by hand/);
+  });
+
+  it("one held text is said in the singular", () => {
+    assert.match(causeText(t, { code: "plural_number_held", facts: { count: 1 } }).line, /^1 text was not sent again/);
+  });
+
+  it("the held notice opens Problems, where each held text has its fixes", () => {
+    // The fix sentence names a place with buttons, so the card carries the button that goes there.
+    assert.equal(causeText(t, { code: "plural_number_held", facts: { count: 2 } }).action?.tab, "problems");
+  });
+
+  it("a failed run with no cause of its own never shows the held notice as its reason", async () => {
+    // Owner-approved hardening: the notice was the last cause sent, so a crash after it read as "not sent again".
+    const { s, spawn } = service();
+    const run = s.start({ tab: "translate", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"plural_number_held","count":3}\nTraceback: boom\n').close(1);
+    const out = await run;
+    assert.equal(out.ok, false);
+    assert.notEqual(out.cause?.code, "plural_number_held");
+  });
+
+  it("a failed run with a cause of its own still shows that cause after a held notice", async () => {
+    const { s, spawn } = service();
+    const run = s.start({ tab: "translate", label: "A", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.err('saropa-cause: {"v":1,"code":"plural_number_held","count":3}\nsaropa-cause: {"v":1,"code":"disk_full"}\n').close(1);
+    const out = await run;
+    assert.equal(out.cause?.code, "disk_full");
+  });
 });

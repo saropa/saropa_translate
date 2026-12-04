@@ -446,6 +446,26 @@
       }
     },
     {
+      "name": "hub_plural_forms",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/plural_forms.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/plural_forms.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
       "name": "hub_coverage",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/coverage.json",

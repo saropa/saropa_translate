@@ -44,17 +44,18 @@ from hub.adapters import base as adapter_base
 from hub.audit import levels as audit_levels
 from hub.engines import base as eb
 from hub.engines.settings import EngineSettings, ModelPlan
-from hub.memory._common import StringId
+from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PROMPT_VERSION, builder
 from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
+from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
 from . import ladder
-from .parking import ParkingLot
+from .parking import HOLD_NUMBER_OUTSIDE, ParkingLot, hold_in
 
 ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
@@ -67,6 +68,9 @@ WRITTEN, UNCHANGED, REFUSED, PARKED, NOT_SENT = "written", "unchanged", "refused
 # RunReport.stopped when the owner paused the run (execute's should_pause): not a failure, the
 # rest of the run waits for a resume.
 PAUSED = "paused"
+# plan.skipped reason of a text held back because its request already parked on a fixed number in a plural
+# form shown for other counts (held_reason); never sent again until its English, model or prompt changes.
+HELD_SHARED = "plural_number_held"
 
 
 class RunRefused(RuntimeError):
@@ -105,6 +109,16 @@ class RunPlan:
     # Strings of locales with no model chosen, kept only when plan_run was told to count them
     # (the dry run): one request_list-shaped row each, model None. A real run never gets here.
     unassigned: list[dict] = field(default_factory=list)
+    # Strings not sent again because the same request already parked on a plural form with a fixed
+    # number (held_reason): {resource, key, locale, model, english, file, line, why}, one row each, in plan
+    # order. `why` is the park's stable hold code (parking.HOLD_NUMBER_OUTSIDE); `line` is null when the
+    # language file does not hold the key (a missing text) or the adapter cannot place it.
+    held: list[dict] = field(default_factory=list)
+    # The work item of each held row with the digest its park recorded (None when unknown), in the same
+    # order. Not printed: release_held sends a held text after all once the loaded model proves different.
+    held_work: list[tuple[WorkItem, str | None]] = field(default_factory=list)
+    # The run's --limit (None: none). Held texts a run releases after all count against it (release_held).
+    limit: int | None = None
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -229,24 +243,32 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
              model_for: Callable[[str], str | None], levels: Iterable[str] = DEFAULT_LEVELS,
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
-             limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False) -> RunPlan:
+             limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
+             resources: Sequence[str] = ()) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
 
     *count_unassigned* is for the dry run only: a string whose locale has no model is
     counted in ``plan.unassigned`` instead of refusing, so a screen can show what waits
     and ask for a model, rather than failing to count anything.
+
+    *resources* narrows the run to those language files (path or resource
+    name). With *keys* it names exactly one text, so Translate Again on the
+    Problems tab never also sends a text with the same ID in another file.
     """
     wanted_locales = set(locales)
     wanted_levels = set(levels)
     skip = set(skip_locales)
-    plan = RunPlan(project)
+    plan = RunPlan(project, limit=limit)
     entries = _english_entries(project)
     refs = _refs(project)
     known_bad = KnownBadStore.for_project(project.root)
     project_modes = (project.config.extra or {}).get("placeholder_modes")
     model_plans: dict[str, ModelPlan] = {}
     all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config)
-    flt = audit_levels.Filter(keys=tuple(keys))
+    flt = audit_levels.Filter(keys=tuple(keys), resources=frozenset(resources))
+    parks = _newest_parks(project.root)
+    # Key lines per language file, read only for files with a held text (one parse each).
+    lines: dict[str, dict[str, int]] = {}
     for row in audit_levels.select(all_rows, flt):
         if row.locale not in wanted_locales:
             continue
@@ -254,10 +276,30 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
         if reason:
             plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
             continue
+        # Asked before the limit, so a text that will not be sent never takes a place under it.
+        model = plan.models.get(row.locale) or model_for(row.locale)
+        park = parks.get((row.resource, row.key, row.locale))
+        # Fix (review): a run for named keys is the owner asking for exactly those texts again, so the
+        # hold does not apply there; it is the way to try a held text once more on purpose.
+        # The plan contacts nothing, so the model's digest is unknown here: the hold is judged by tag
+        # (held_reason degrades that way); release_held checks the digest once a run has loaded the model.
+        if model and not keys and held_reason(park, row.english, model):
+            plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
+            mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
+            work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary)
+            plan.held.append({"resource": row.resource, "key": row.key, "locale": row.locale, "model": model,
+                              "english": row.english, "file": work.ref.path,
+                              "line": _line_of(project, row.resource_name, work.ref, row.key, lines),
+                              "why": hold_in(park or {}) or HOLD_NUMBER_OUTSIDE,
+                              # Feature (owner-approved): the rejected answer with the fixed number taken out,
+                              # the start of Write by Hand on Problems; null without a stored answer.
+                              "draft": without_fixed_number((park or {}).get("answer"), row.locale,
+                                                            work.request.parsed.profile)})
+            plan.held_work.append((work, (park or {}).get("model_digest") or None))
+            continue
         if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
             plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
             continue
-        model = plan.models.get(row.locale) or model_for(row.locale)
         # D7 is configuration: with no model chosen, the run refuses instead of guessing one.
         if not model:
             # The dry run counts the string instead (same fields as request_list, model None).
@@ -273,15 +315,146 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     return plan
 
 
+def _newest_parks(root) -> dict[tuple[str, str, str], dict]:
+    """The newest park record per (resource, key, locale); empty when the store cannot be read.
+
+    A damaged park store must not stop a run: the only cost is that a held
+    text is asked once more, and its next park is appended as usual.
+    """
+    newest: dict[tuple[str, str, str], dict] = {}
+    try:
+        records = ParkingLot.for_project(root).records()
+    except Exception:  # noqa: BLE001 - StoreReadError or OSError: read as no parks (see above)
+        return newest
+    for rec in records:
+        # File order is time order: a later record replaces an earlier one.
+        newest[(rec.get("resource"), rec.get("key"), rec.get("locale"))] = rec
+    return newest
+
+
+def _line_of(project: ProjectRef, resource_name: str, ref: adapter_base.ResourceRef, key: str,
+             cache: dict[str, dict[str, int]]) -> int | None:
+    """The 1-based line of *key* in *ref*'s language file, or None when the file lacks it or cannot be placed.
+
+    Read with the adapter's own parser (``key_lines``, as project-check.v1
+    places its rows), once per file. A missing text has no line; a file that
+    does not exist yet or does not parse has none either. Never a failure:
+    the line only helps a person find the place.
+    """
+    if ref.path not in cache:
+        resource = next((r for r in project.config.resources if r.name == resource_name), None)
+        try:
+            # An adapter without key_lines, or a file it cannot read, gives no lines rather than stopping the plan.
+            cache[ref.path] = dict(adapters.get(resource.adapter).ADAPTER.key_lines(project.root, ref)) if resource else {}
+        except (adapter_base.AdapterError, OSError, AttributeError, KeyError):
+            cache[ref.path] = {}
+    return cache[ref.path].get(key)
+
+
+def held_reason(park: Mapping | None, english: str, model: str, digest: str | None = None) -> bool:
+    """True when *park* says the same request already parked on ``icu.exact_form_shared`` alone.
+
+    Fix (owner-approved hardening): a model that writes a fixed number into
+    a plural form Flutter shows for other counts too ("(1 файл)") failed the
+    whole-string check, parked, and the same request went out again on every
+    run. The ladder already retries that branch once with the defect named
+    (``ladder._redo_shared``), and the request uses a fixed seed, so asking
+    again with the same English, model and prompt version gives the same
+    answer. Such a text is held (``HELD_SHARED``) and listed with what to do
+    (``engine.run.held_line``). A new English, model or prompt version asks
+    again; so does any other park reason, as before, and a run for named
+    keys (``plan_run``), which is how the owner asks for it once more.
+
+    Fix (owner-approved hardening): the case was recognized by the end of the
+    finding's English sentence, so rewording it would have sent every held
+    text again. The park's stable ``hold`` code decides now
+    (``parking.hold_in``, which still reads records from before the code).
+
+    *digest* is the model's digest when the caller knows it. Fix (owner-approved
+    hardening): only the tag was compared, so a model updated under the same
+    tag never got a held text again. When both the park and the caller know a
+    digest and they differ, the model is a different one and the text is sent.
+    When either is unknown (an older park, a plan that contacts nothing) the
+    tag alone decides, as before: holding is the safe side, since a person
+    can always ask for the text again by its key.
+    """
+    # No park, or a park about an older English, model or prompt: the request differs now.
+    if not park or park.get("source_hash") != value_hash(english) or park.get("model") != model:
+        return False
+    if park.get("prompt_version") != PROMPT_VERSION or park.get("reason") != eb.REASON_FINDINGS:
+        return False
+    # The same tag now names another build of the model: a new request in all but name.
+    if digest and park.get("model_digest") and park.get("model_digest") != digest:
+        return False
+    # Only the number-outside case, the one the ladder retries once with the defect named.
+    return hold_in(park) == HOLD_NUMBER_OUTSIDE
+
+
+def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, room: int | None = None) -> list[WorkItem]:
+    """The held texts of model *asked* to send after all, now that a run has loaded *loaded*; removed from the hold.
+
+    Called by a real run right after a model loaded, with the digest the
+    backend reports for it (``model_digest``, from the same local model list
+    the load read). A text is released when the model that loaded is not the
+    one its park recorded: another tag (a step-down to a smaller model) or
+    the same tag with another digest (the model was updated). An unknown
+    digest on either side releases nothing (``held_reason``). Released texts
+    leave ``plan.held`` and ``plan.held_work`` and the ``plural_number_held``
+    count, so what the run reports as held at its end is only what stayed held.
+
+    *room* caps how many are released (None: no cap). Fix (review): released
+    texts came on top of the planned ones, so a run asked for ``--limit N``
+    could send more than N; the caller passes what is left of the limit, and
+    the rest stay held for a later run.
+    """
+    released: list[WorkItem] = []
+    kept_rows: list[dict] = []
+    kept_work: list[tuple[WorkItem, str | None]] = []
+    for row, (work, park_digest) in zip(plan.held, plan.held_work):
+        # Another model's text, or one whose model is still the same as far as is known: stays held.
+        other = work.request.model == asked and (loaded != asked or bool(digest and park_digest and digest != park_digest))
+        # Past the limit's room the text stays held, as any text the limit leaves out waits for a later run.
+        if other and (room is None or len(released) < room):
+            released.append(work)
+        else:
+            kept_rows.append(row)
+            kept_work.append((work, park_digest))
+    plan.held, plan.held_work = kept_rows, kept_work
+    # The skip count follows the list, and goes when nothing stays held.
+    if plan.held:
+        plan.skipped[HELD_SHARED] = len(plan.held)
+    else:
+        plan.skipped.pop(HELD_SHARED, None)
+    return released
+
+
 def count_missing(project: ProjectRef, *, locales: Iterable[str],
-                  skip_locales: Iterable[str | tuple[str, str]] = ()) -> dict[str, int]:
-    """Texts per language a run at level ``missing`` takes: ``plan_run``'s rule, without building requests."""
+                  skip_locales: Iterable[str | tuple[str, str]] = (),
+                  model_for: Callable[[str], str | None] | None = None) -> dict[str, int]:
+    """Texts per language a run at level ``missing`` takes: ``plan_run``'s rule, without building requests.
+
+    With *model_for*, a held text (``held_reason``) is left out as the run
+    leaves it out. Fix (review): the Translate buttons showed held texts in
+    their count, so a run that sent nothing left the count as it was forever.
+    """
     wanted, skip = set(locales), set(skip_locales)
     out: dict[str, int] = {}
+    parks = _newest_parks(project.root) if model_for is not None else {}
+    # The model per language, asked once each. Fix (review): it was asked for every text, and the model
+    # choice can read the models table from disk each time.
+    models: dict[str, str] = {}
     # Present values are not validated: no validation result can make a text "missing".
     for row in audit_levels.collect(project.root, project.config, check=False):
-        if row.locale in wanted and _skip_reason(row, {"missing"}, skip, project.config) is None:
-            out[row.locale] = out.get(row.locale, 0) + 1
+        if row.locale not in wanted or _skip_reason(row, {"missing"}, skip, project.config) is not None:
+            continue
+        park = parks.get((row.resource, row.key, row.locale))
+        # Held texts are not sent by the run, so they are not counted for it either; only a parked text can be held.
+        if park is not None and model_for is not None:
+            if row.locale not in models:
+                models[row.locale] = model_for(row.locale) or ""
+            if held_reason(park, row.english, models[row.locale]):
+                continue
+        out[row.locale] = out.get(row.locale, 0) + 1
     return out
 
 
@@ -472,7 +645,11 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
     if result.status == eb.PARKED:
         parking.park(sid, item.request.english, result.reason or "parked", result.findings,
                      attempts=result.attempts, model=item.request.model,
-                     prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id)
+                     prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id,
+                     # Recorded so a later run can tell an updated model under the same tag (release_held).
+                     model_digest=result.meta.get("model_digest"),
+                     # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
+                     answer=result.meta.get("answer"))
         return PARKED, result.reason
     try:
         value, extra = post_edited(project, item, result.value)

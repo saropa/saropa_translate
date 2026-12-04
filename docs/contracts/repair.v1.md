@@ -29,13 +29,14 @@ unreadable select file. For `1` and `2` nothing is on stdout.
 | `resource`, `key`, `locale` | string | |
 | `before`, `after` | string | The whole value now and after |
 | `highlight` | object | `before`: list of `[start, end]`; `after`: the same. Half-open ranges to mark. Offsets are **UTF-16 code units** (JavaScript string positions). Either list may be `[]` |
-| `needs_review` | boolean | True when a person should still read it (always for `add_plural_form`) |
+| `needs_review` | boolean | True when a person should still read it (always for `add_plural_form`, which copies only a wordless `other` form, or turns a Flutter `=N` form that writes `N` in digits into its keyword with the count, or, outside ARB, builds a missing `one` from the `=1` text that writes 1 as one standalone digit, with the count (`#` or `{n}`, as the block's `other` writes it) in its place, where the language's `one` holds 1) |
 | `revalidated` | boolean | Always `true`: a repair that fails the checks is not offered |
 
 ### `skipped[]`
 
 `reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
-`repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.not_found` (a selected id that
+`repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.plural_needs_words` (a plural form
+whose words a copy cannot supply; the text stays as it is for a person), `repair.skip.not_found` (a selected id that
 no longer matches anything).
 
 Order of `repairs` and `skipped`: `locale`, `resource`, `key`.

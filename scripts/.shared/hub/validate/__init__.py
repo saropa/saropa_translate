@@ -119,6 +119,8 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     # Judged on the value alone: the overlap loses text whatever the English holds.
     if tr_parsed is not None and ctx.profile in _FLUTTER_PROFILES:
         hard += _icu.selector_overlaps(tr_parsed)
+        # Likewise on the value alone: an "=N" text Flutter also shows for other counts of the language.
+        hard += _icu.exact_spread(tr_parsed, ctx.locale)
     hard += _residue.check(english, value)
     hard += _leaks.check(english, value)
     # Translatable text only, so protected spans never count as script evidence.

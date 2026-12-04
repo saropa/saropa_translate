@@ -58,6 +58,43 @@ export interface LanguagePlan {
   preview: PlannedText[];
 }
 
+/** One held text of run-dry.v1 `held` (file is the language file; line is null when the file lacks the text). */
+export interface HeldText {
+  resource: string;
+  key: string;
+  locale: string;
+  model: string;
+  english: string;
+  file: string;
+  line: number | null;
+  /** The stable hold code (hub parking.HOLD_NUMBER_OUTSIDE, "plural_number_outside"). */
+  why: string;
+  /**
+   * The model's rejected answer with the fixed number taken out (hub icu.without_fixed_number), the start of Write by
+   * Hand on Problems; null when no answer was kept (an older park or tool), and the row then offers the plain Edit.
+   */
+  draft: string | null;
+}
+
+/**
+ * The held texts of a run-dry.v1 document, each field checked: a row from an older tool without english, file,
+ * line or why still lists (file falls back to resource, line to null), and anything not a row is dropped.
+ */
+export function heldTexts(doc: { held?: unknown }): HeldText[] {
+  const rows = Array.isArray(doc.held) ? doc.held : [];
+  const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
+  return rows.filter((r): r is Record<string, unknown> => !!r && typeof r === "object"
+    && typeof (r as Record<string, unknown>).key === "string" && typeof (r as Record<string, unknown>).locale === "string"
+    && typeof (r as Record<string, unknown>).resource === "string")
+    .map((r) => ({ resource: str(r.resource), key: str(r.key), locale: str(r.locale), model: str(r.model),
+      english: str(r.english), file: str(r.file, str(r.resource)),
+      // A line is a positive whole number or unknown; nothing else is passed on as a place to open.
+      line: typeof r.line === "number" && Number.isInteger(r.line) && r.line > 0 ? r.line : null,
+      why: str(r.why, "plural_number_outside"),
+      // Only a non-empty text is a draft; anything else (absent, null, another type) means the plain Edit.
+      draft: typeof r.draft === "string" && r.draft !== "" ? r.draft : null }));
+}
+
 /** The regional English preview (variants-dry.v1, shortened). */
 export interface RegionalFacts {
   locales: string[];
@@ -160,6 +197,12 @@ export interface TranslateFacts {
    * older tool refused the whole count instead (that shows as planError).
    */
   noModel?: string[];
+  /**
+   * Texts the run does not send again (run-dry.v1 `held`): the same request already wrote a fixed number into a
+   * plural form shown for other numbers too. Audit > Problems lists them with Edit and Translate Again.
+   * Optional: absent when none is held, or from an older tool.
+   */
+  held?: HeldText[];
   planError: string | null;
   regional: RegionalFacts | null;
   regionalError: string | null;
@@ -333,7 +376,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
 
   const plan = await ctx.cli(["run", project, "--dry-run", "--json"]);
   const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
-    no_model?: unknown }>(plan, "run-dry.v1");
+    no_model?: unknown; held?: unknown }>(plan, "run-dry.v1");
   if (planDoc) {
     facts.languages = languagePlans(planDoc);
     // Kept only when some language lacks a model, so a project with every model chosen reads as before.
@@ -346,6 +389,11 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
       .map((c) => ({ path: c.path, locale: c.locale }));
     if (create.length) {
       facts.create = create;
+    }
+    // Kept only when some text is held, so a project with none reads as before.
+    const held = heldTexts(planDoc);
+    if (held.length) {
+      facts.held = held;
     }
   } else {
     facts.planError = failureLine(plan);

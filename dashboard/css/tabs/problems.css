@@ -53,7 +53,14 @@
 /* The doubled plural form card: its heading and file list sit tight, long paths wrap at 380 px. */
 .pr-plurals-title, .pr-plurals p { margin: 0; }
 .pr-plurals-title { font-size: 14px; font-weight: 600; }
-.pr-plurals-files { margin: 0; padding-left: 20px; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); }
+.pr-plurals-files { display: grid; gap: 4px; margin: 0; overflow-wrap: anywhere; }
+/* Each change: the key, then before and after as label and text; long texts wrap at 380 px. No box of its
+   own (one container per card): rows are set apart by spacing and a thin rule only. */
+.pr-plural-changes { list-style: none; margin: 4px 0 0; padding: 0 0 0 20px; display: grid; gap: 8px; }
+.pr-plural-change { display: grid; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
+.pr-plural-key { font-family: var(--vscode-editor-font-family); overflow-wrap: anywhere; }
+.pr-plural-side { display: grid; grid-template-columns: 4.5em 1fr; gap: 6px; }
+.pr-plural-text { overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--vscode-editor-font-family); }
 
 .pr-lines { display: grid; gap: 4px; }
 .pr-lines p { margin: 0; }
@@ -120,6 +127,8 @@
 
 /* An open edit field, with the live preview under it. */
 .pr-edit { display: grid; gap: 8px; padding: 8px 0 0; }
+/* The one line above a field started from a held answer (Write by Hand): plain muted text, no box of its own. */
+.pr-edit-hint { margin: 0; }
 .pr-edit-input { width: 100%; min-height: 52px; resize: vertical; white-space: pre-wrap; }
 
 /* The pick lists of It's Fine and Keep a Word. */

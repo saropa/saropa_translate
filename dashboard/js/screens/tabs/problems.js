@@ -33,11 +33,15 @@
   const SEVERITY_TONES = { broken: "bad", warning: "warn", missing: "missing", unused: "warn" };
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
-  const ROW_BUTTONS = ["fix", "edit", "fine", "allowDiff", "removeUnused"];
+  // Translate Again is a button: with Edit it is one of the two fixes of a held text, so neither hides in a menu.
+  // Write by Hand sits next to Edit on a held row with a kept answer: the same field, started from that answer.
+  const ROW_BUTTONS = ["fix", "edit", "handEdit", "fine", "allowDiff", "removeUnused", "retry"];
   // How long the "problem is gone" line stays: it asks for nothing, so it clears itself.
   const FOCUS_NOTE_MS = 6000;
   // Kind of an uncertain text from the unused scan (problemsModel.ts MAYBE_USED): never offered for removal.
   const MAYBE_USED = "maybe_used";
+  // Kind of a text the translation run holds back (problemsModel.ts HELD): its row says why and offers its fixes.
+  const HELD = "plural_held";
   // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
   const FINE_REASONS = ["correct", "name", "same", "unit"];
 
@@ -467,8 +471,49 @@
     }
 
     /**
-     * Flutter plural forms that replace each other: the count, the files it changes, then the one button.
-     * The card stays after the fix while it holds the result line, so the result shows where the click was.
+     * One text the fix changes: its key, then the text as it is and as it will be. The texts are in the
+     * target language, so they go in <bdi> with dir auto, and long ones wrap (css .pr-plural-text).
+     */
+    function pluralChange(change, locale) {
+      /** One side of the change: its plain label and the text. */
+      function side(cls, label, text) {
+        return el("div", { class: "pr-plural-side " + cls }, [
+          el("span", { class: "pr-plural-label kit-muted", text: label }),
+          el("bdi", { class: "pr-plural-text", dir: "auto", lang: locale || null, text: text })
+        ]);
+      }
+      return el("li", { class: "pr-plural-change" }, [
+        el("code", { class: "pr-plural-key", text: change.key }),
+        side("is-before", t("problems.plurals.before"), change.before),
+        side("is-after", t("problems.plurals.after"), change.after)
+      ]);
+    }
+
+    /**
+     * One language file in the card: a collapsed section (its count on the header) holding each change
+     * before and after. Collapsed so a file with hundreds of changes does not push the problem list away;
+     * the tool lists a bounded number, and the rest of the file's count is said in one line.
+     */
+    function pluralFile(f) {
+      // An older tool lists no changes: the file and its count alone, with nothing to open.
+      if (!f.changes.length && !f.more) {
+        return el("p", { class: "pr-plurals-count", text: tp("problems.plurals.file", f.texts, { file: f.file }) });
+      }
+      const rows = f.changes.map(function (c) { return pluralChange(c, f.locale ? String(f.locale).replace(/_/g, "-") : null); });
+      const children = [el("ul", { class: "pr-plural-changes" }, rows)];
+      // Only when the tool listed fewer changes than the file has: the count of the rest, never a guess.
+      if (f.more > 0) {
+        children.push(el("p", { class: "kit-muted", text: tp("problems.plurals.more", f.more) }));
+      }
+      return kit.fold({ id: "fold.problems.plurals." + f.file, title: f.file, count: f.texts, class: "pr-plurals-file",
+        children: children }).node;
+    }
+
+    /**
+     * Flutter plural forms that replace each other: the count, each file's changes before and after (in a
+     * collapsed section per file), then the one button. Texts the fix leaves for a hand edit get one plain
+     * sentence saying what to do. The card stays after the fix while it holds the result line, so the
+     * result shows where the click was.
      */
     function drawPlurals() {
       parts.plurals.replaceChildren();
@@ -476,22 +521,25 @@
       const holdsResult = Boolean(state.notice && state.notice.anchor === "plurals");
       if (!found && !holdsResult) { return; }
       const children = [el("h3", { class: "pr-plurals-title", text: t("problems.plurals.title") })];
-      if (found) {
+      const fixable = Boolean(found && found.texts);
+      if (fixable) {
         children.push(el("p", { text: tp("problems.plurals.text", found.texts) }));
-        children.push(el("ul", { class: "pr-plurals-files" }, found.files.map(function (f) {
-          return el("li", { text: tp("problems.plurals.file", f.texts, { file: f.file }) });
-        })));
+        children.push(el("div", { class: "pr-plurals-files" }, found.files.map(pluralFile)));
         // A project the tool never writes gets the way to fix it by hand instead of a button.
         children.push(found.readOnly
           ? el("p", { class: "kit-muted", text: t("problems.plurals.read_only") })
           : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: "action",
             onClick: function () { ctx.op("fixPlurals"); } })));
       }
+      // Texts no button can fix: what to do and where, as plain information (they are rows in the list too).
+      if (found && found.left) {
+        children.push(el("p", { class: "kit-muted pr-plurals-left", text: tp("problems.plurals.left", found.left) }));
+      }
       // The question, the run bar and the result line appear here, under the button.
       children.push(kit.runSlot("plurals"));
       const card = el("section", { class: "kit-card pr-plurals" }, children);
       // Attention only while there is something this card's button clears.
-      parts.plurals.appendChild(found && !found.readOnly ? kit.statusFrame(card, "warn") : card);
+      parts.plurals.appendChild(fixable && !found.readOnly ? kit.statusFrame(card, "warn") : card);
     }
 
     /** The old tool's saved translations that fail the checks: count first, then the one button. */
@@ -617,9 +665,18 @@
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
         const exact = !filtered() && (view.showKnown || !state.known);
         const count = exact ? g.count : mine.length;
-        return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: g.kind === MAYBE_USED ? null : SEVERITY_TONES[g.severity],
+        return { id: g.id, title: t("problems.kind." + g.kind), detail: t(groupMeaning(g.kind)), tone: g.kind === MAYBE_USED ? null : SEVERITY_TONES[g.severity],
           count: count, rows: mine.map(toRow) };
       }).filter(function (g) { return g.rows.length; }));
+    }
+
+    /**
+     * The string id of a group's "what to do" sentence. Held texts name Translate Again only when the rows offer it
+     * (model runs allowed); otherwise the sentence names Edit alone, so it never points at a button that is not there.
+     */
+    function groupMeaning(kind) {
+      if (kind === HELD && !state.translation) { return "problems.meaning.plural_held_edit"; }
+      return "problems.meaning." + kind;
     }
 
     /** The first group (the worst) starts open and the rest closed; each header keeps count and status. */
@@ -761,6 +818,8 @@
       if (action === "removeUnused") { ctx.op("removeUnused", { ids: [row.id] }); return; }
       if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
+      // The extension asks first (inline): it runs a model, and only the confirm click starts it.
+      if (action === "retry") { ctx.op("retry", { id: row.id }); return; }
       if (action === "where" && row.where[0]) { ctx.openRef(row.where[0].ref); return; }
       if (action === "file" && row.file) { ctx.openRef(row.file.ref); return; }
       if (action.indexOf("where:") === 0) {
@@ -769,7 +828,12 @@
         return;
       }
       // Edit, It's Fine and Keep a Word open their own small form inside the row.
-      if (action === "edit") { editors[row.id] = editors[row.id] || { value: row.value || "" }; }
+      if (action === "edit") { editors[row.id] = editors[row.id] || { value: row.value || "", from: "edit" }; }
+      // Write by Hand: the same field, started from the held answer without its fixed number. A field already open
+      // keeps what was typed in it (opening again never throws work away); only Save Text and its confirm write.
+      if (action === "handEdit") {
+        editors[row.id] = editors[row.id] || (row.draft ? { value: row.draft, from: "handEdit", draft: true } : { value: row.value || "", from: "edit" });
+      }
       if (action === "fine" || action === "keepWord") { pickers[row.id] = { kind: action, reason: FINE_REASONS[0] }; }
       // The two project-list bars start from the row's own texts: the English as the term, the translation as is.
       if (action === "allowDiff") { bars[row.id] = { kind: "allowDiff", reason: "" }; }
@@ -850,7 +914,12 @@
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.file") }),
           el("code", { class: "pr-text pr-file-place", text: row.file.label })]));
       }
-      if (row.file && row.detail) {
+      if (row.kind === HELD) {
+        // Why this text is held, in the screen's own words (detail is the tool's stable code, not a sentence).
+        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.why") }),
+          el("span", { class: "pr-text kit-muted", text: row.model ? t("problems.held.why", { model: row.model })
+            : t("problems.held.why_unnamed") })]));
+      } else if (row.file && row.detail) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.found") }),
           el("span", { class: "pr-text kit-muted", lang: "en", text: row.detail })]));
       }
@@ -1119,15 +1188,17 @@
           if (preview) { preview.destroy(); }
           delete editors[row.id];
           drawList();
-          // The keyboard goes back to the button that opened the field.
-          focusRowButton(row.id, "edit");
+          // The keyboard goes back to the button that opened the field (Edit or Write by Hand).
+          focusRowButton(row.id, editor.from || "edit");
         } });
         editor.input.addEventListener("keydown", function (event) {
           // Escape leaves the field the way Cancel does; Ctrl+Enter saves, as in VS Code's own inputs.
           if (event.key === "Escape") { cancel.click(); }
           if (event.key === "Enter" && event.ctrlKey) { save.click(); }
         });
-        editor.node = el("div", { class: "pr-edit" }, [editor.input, preview ? preview.node : null, el("div", { class: "kit-actions" }, [save, cancel])]);
+        // A field started from the held answer says so once, so the user knows only the words need fixing (neutral info).
+        const hint = editor.draft ? el("p", { class: "kit-muted pr-edit-hint", text: t("problems.edit.draft_hint") }) : null;
+        editor.node = el("div", { class: "pr-edit" }, [hint, editor.input, preview ? preview.node : null, el("div", { class: "kit-actions" }, [save, cancel])]);
       }
       return editor.node;
     }

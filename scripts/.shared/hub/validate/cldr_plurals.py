@@ -17,6 +17,9 @@ requires it to travel with copies of the data.
 """
 from __future__ import annotations
 
+import functools
+from collections.abc import Sequence
+
 # Tag folding and the language reduction live in one place (WS27 Design 11).
 from hub.locale_tags import fold, language_of
 
@@ -241,6 +244,147 @@ def _lookup(table: dict, locale: str):
 # same argument of ``Intl.pluralLogic``, so a plural block holding both keeps
 # only the later one ("plural part ... is overridden by a later plural part").
 FLUTTER_TWINS: dict[str, str] = {"=0": "zero", "=1": "one", "=2": "two"}
+
+
+# What a Flutter app shows at run time, read from the code that decides it
+# (read only, 2026-12-03): flutter_tools ``lib/src/localizations/gen_l10n.dart``
+# (``pluralCases`` maps "=0", "=1", "=2" to the ``zero``, ``one``, ``two``
+# arguments; the parts are read last to first and the first seen is kept, so
+# the later of a pair wins) and package:intl 0.20.2 and 0.20.3 (identical)
+# ``Intl.pluralLogic`` and ``lib/src/plural_rules.dart``. pluralLogic returns
+# ``zero`` for exactly 0, ``one`` for 1 and ``two`` for 2 when given, then
+# asks the locale's rule for the category and falls back: TWO -> two, few,
+# other; every other category -> itself, other.
+#
+# The rule each target locale gets in intl, for whole numbers (the only
+# counts UI strings show). Mostly CLDR's, with one difference that matters:
+# intl gives Vietnamese no "one" at all (``_default_rule``), while CLDR 49
+# has one = 0, 1 (CARDINAL above). Lookup as ``_lookup`` (exact tag, then
+# language), which matches intl's own (``pt_PT`` has its rule, ``pt_BR`` falls
+# to ``pt``). Every entry was checked against intl 0.18.1, 0.20.2 and 0.20.3
+# (the same for these locales) on 2026-12-03; ``hub/tests/test_intl_plural_rules.py``
+# repeats that check against the newest intl in the pub cache (or the file
+# ``SAROPA_TRANSLATE_INTL_PLURAL_RULES`` names) over counts up to a trillion,
+# and fails when a later intl changes a rule.
+FLUTTER_RULE: dict[str, str] = {
+    "ar": "ar", "bn": "one_0_1", "de": "one_1", "en": "one_1", "es": "one_1_many", "fa": "one_0_1",
+    "fil": "fil", "fr": "one_0_1_many", "he": "he", "hi": "one_0_1", "id": "other", "it": "one_1_many",
+    "ja": "other", "ko": "other", "nl": "one_1", "pl": "pl", "pt": "one_0_1_many", "pt-PT": "one_1_many",
+    "ru": "ru", "sw": "one_1", "th": "other", "tr": "one_1", "uk": "ru", "ur": "one_1", "vi": "other",
+    "zh": "other",
+}
+# Counts tried when asking which text Flutter shows. Every rule above repeats
+# every 100 (or is about 0, 1 and 2), so 0-120 reaches each case; a million
+# reaches "many" in es, fr, it and pt. Both assumptions are tested over a wide
+# spread of counts (test_intl_plural_rules), for this copy and the installed intl.
+FLUTTER_SAMPLES: tuple[int, ...] = (*range(0, 121), 1_000_000)
+# The pluralLogic argument each "=N" selector fills (gen-l10n ``pluralCases``).
+# The same pairs as FLUTTER_TWINS: intl's argument per exact selector (one source, so they cannot drift).
+_FLUTTER_ARGUMENT: dict[str, str] = FLUTTER_TWINS
+# The arguments pluralLogic tries, in order, for each category.
+_FLUTTER_FALLBACK: dict[str, tuple[str, ...]] = {
+    "zero": ("zero", "other"), "one": ("one", "other"), "two": ("two", "few", "other"),
+    "few": ("few", "other"), "many": ("many", "other"), "other": ("other",),
+}
+
+
+def flutter_category(locale: str, n: int) -> str | None:
+    """The category intl's rule gives whole number *n* in *locale*, or None for a locale not in FLUTTER_RULE."""
+    rule = _lookup(FLUTTER_RULE, locale)
+    # Unknown locale: nothing is assumed about its rule.
+    if rule is None:
+        return None
+    # es, fr, it and pt: whole millions are "many" (intl: i != 0 and i % 1000000 == 0).
+    million = n != 0 and n % 1_000_000 == 0
+    if rule == "other":
+        return "other"
+    if rule in ("one_1", "one_1_many"):
+        return "one" if n == 1 else "many" if rule.endswith("_many") and million else "other"
+    if rule in ("one_0_1", "one_0_1_many"):
+        return "one" if n in (0, 1) else "many" if rule.endswith("_many") and million else "other"
+    if rule == "he":
+        return {1: "one", 2: "two"}.get(n, "other")
+    if rule == "fil":
+        # intl _ceb_rule: 1, 2, 3, and any number not ending in 4, 6 or 9 (so 0 too).
+        return "one" if n in (1, 2, 3) or n % 10 not in (4, 6, 9) else "other"
+    if rule == "ar":
+        if n in (0, 1, 2):
+            return ("zero", "one", "two")[n]
+        if 3 <= n % 100 <= 10:
+            return "few"
+        return "many" if 11 <= n % 100 <= 99 else "other"
+    few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    if rule == "pl":
+        # intl _pl_rule: whole numbers other than 1 and the "few" ones are "many".
+        return "one" if n == 1 else "few" if few else "many"
+    # "ru" (Russian and Ukrainian): 1, 21, 31 ... but not 11.
+    return "one" if n % 10 == 1 and n % 100 != 11 else "few" if few else "many"
+
+
+def flutter_arguments(selectors: Sequence[str]) -> dict[str, str]:
+    """Which selector's text fills each ``Intl.pluralLogic`` argument once gen-l10n has compiled *selectors*.
+
+    gen-l10n reads the parts last to first and keeps the first it sees for an
+    argument, so of ``=1`` and ``one`` the later in the message wins. An
+    ``=N`` other than 0, 1 and 2 is refused by gen-l10n, so it fills nothing.
+    """
+    out: dict[str, str] = {}
+    for selector in reversed(list(selectors)):
+        argument = _FLUTTER_ARGUMENT.get(selector, selector if selector in ALL_CATEGORIES else None)
+        if argument is not None and argument not in out:
+            out[argument] = selector
+    return out
+
+
+def flutter_shown(locale: str, selectors: Sequence[str], n: int) -> str | None:
+    """The selector whose text a Flutter app shows for count *n*; None for an unknown locale or no text at all."""
+    args = flutter_arguments(selectors)
+    # pluralLogic answers 0, 1 and 2 from their own arguments before the locale's rule.
+    for exact, argument in ((0, "zero"), (1, "one"), (2, "two")):
+        if n == exact and argument in args:
+            return args[argument]
+    category = flutter_category(locale, n)
+    if category is None:
+        return None
+    return next((args[a] for a in _FLUTTER_FALLBACK[category] if a in args), None)
+
+
+@functools.lru_cache(maxsize=4096)
+def flutter_exact_spread(locale: str, selectors: tuple[str, ...]) -> dict[str, tuple[int, ...]]:
+    """Each ``=N`` selector whose text Flutter also shows for counts other than N, with those counts.
+
+    Russian ``=1`` alone is shown for 21 and 31 too (it fills the ``one``
+    argument, which serves the whole category); French and Bengali ``=1`` is
+    shown for 0 unless ``=0`` or ``zero`` is there. Empty for an unknown
+    locale and where every ``=N`` text is shown for N alone (German ``=1``,
+    Vietnamese ``=1``, Arabic ``=0``). Counts come from FLUTTER_SAMPLES.
+    """
+    out: dict[str, list[int]] = {}
+    for n in FLUTTER_SAMPLES:
+        shown = flutter_shown(locale, selectors, n)
+        # Only an "=N" text shown for a count other than its own spreads.
+        if shown and shown.startswith("=") and shown[1:].isdigit() and int(shown[1:]) != n:
+            out.setdefault(shown, []).append(n)
+    return {selector: tuple(counts) for selector, counts in out.items()}
+
+
+def flutter_twin_is_exact(locale: str, name: str, explicit: frozenset[int]) -> bool:
+    """True when, in Flutter, the keyword form *name* is shown only for counts the block's ``=N`` forms name.
+
+    ``Intl.pluralLogic`` answers 0, 1 and 2 from the ``zero``, ``one`` and
+    ``two`` arguments first, then gives every other count of the locale's
+    category to the same argument. So in Russian ``one`` also serves 21 and
+    31, and in French 0 as well as 1: there the keyword text is the one that
+    reads right for those counts, and an ``=1`` text in its place would be
+    shown for them. Read from intl's own rules (FLUTTER_RULE), so Vietnamese
+    ``one``, which intl never picks, is exact. False for an unknown locale
+    (nothing is assumed).
+    """
+    # Unknown locale: whether the keyword covers more than N cannot be known.
+    if flutter_category(locale, 0) is None:
+        return False
+    # Exact only when every count the rule gives this category is one the block names with "=N".
+    return all(n in explicit for n in FLUTTER_SAMPLES if flutter_category(locale, n) == name)
 
 
 def required(locale: str, explicit: frozenset[int], ordinal: bool = False,

@@ -2,8 +2,16 @@
 
 ``flutter gen-l10n`` treats ``=0`` and ``zero``, ``=1`` and ``one`` and ``=2``
 and ``two`` as one branch, so a plural holding a pair has one text too many.
-The fix removes the keyword branch (``zero``, ``one``, ``two``) and keeps the
-exact ``=N`` branch, at any depth.
+The fix removes one branch of each pair, at any depth (``pair_choice``):
+the keyword (``zero``, ``one``, ``two``) where the language shows it for the
+``=N`` count alone (``cldr_plurals.flutter_twin_is_exact``), and the ``=N``
+branch where the keyword serves more counts and writes the number. In
+Russian ``one`` also serves 21 and 31, and in Bengali and French ``one``
+serves 0 too: keeping the ``=1`` text ("one file") there would show it for
+those counts, while the keyword text with ``{count}`` reads right for all of
+them. A pair whose wide keyword does not write the number has no safe
+removal; it is left for a person, listed by ``scan`` (``FileFix.left``) and
+stays on Problems.
 
 Why not ``commit_value``: it renders the whole value again, rewrites the file
 once per value (hundreds of times for one press) and refuses a value that has
@@ -28,12 +36,13 @@ from pathlib import Path
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
 from hub.adapters._jsontext import JsonDoc
+from hub.l10n import t
 from hub.memory import provenance as prov
 from hub.memory._common import StringId, value_hash
 from hub.memory.protected import ProtectedStore
 from hub.spans import IcuBlock, Parsed, SpanParseError, parse
-from hub.validate import VALIDATOR_VERSION
-from hub.validate.icu import overlapping, selector_overlaps
+from hub.validate import VALIDATOR_VERSION, cldr_plurals
+from hub.validate.icu import exact_spread, overlapping, selector_overlaps, shows_number
 
 from .approval import is_read_only
 from .atomic import atomic_write_bytes
@@ -62,6 +71,8 @@ class FileFix:
         original: the file's bytes as read.
         updated: the bytes with the extra forms removed.
         values: ``(key, before, after)`` of every changed text.
+        left: keys of texts with a doubled form the fix leaves for a hand
+            edit (``left_for_hand``); a file may have only these.
     """
 
     ref: adapter_base.ResourceRef
@@ -69,10 +80,59 @@ class FileFix:
     original: bytes
     updated: bytes
     values: tuple[tuple[str, str, str], ...]
+    left: tuple[str, ...] = ()
 
 
-def _drop_ranges(parsed: Parsed, text: str) -> list[tuple[int, int]]:
-    """``(start, end)`` of every keyword branch that collides with an ``=N`` branch, in *text*."""
+def pair_choice(block: IcuBlock, pair: tuple[str, str], locale: str | None) -> str | None:
+    """The selector of an overlapping pair to remove, or None when no removal is safe.
+
+    * The keyword serves only counts the block names with ``=N`` (German
+      ``one``, French ``one`` beside ``=0``): it goes and ``=N`` stays, as the
+      English has it.
+    * The keyword serves more counts (Russian ``one``: 21, 31; Bengali and
+      French ``one``: 0) and writes the number: ``=N`` goes. The keyword text
+      then reads right for every count it is shown for; an ``=N`` text in its
+      place would be shown for those counts too.
+    * The keyword serves more counts and does not write the number: neither
+      text is right for all its counts, so nothing is removed (a hand edit).
+      This holds even when the message writes the count outside the block,
+      which ``icu.exact_form_shared`` exempts: there the two texts differ in
+      words, and which of them a person meant cannot be told by rule.
+    * Unknown language (no locale or not in the tables): nothing is assumed.
+    """
+    if not locale:
+        return None
+    exact = next(s for s in pair if s.startswith("="))
+    name = next(s for s in pair if not s.startswith("="))
+    selectors = [b.selector for b in block.branches]
+    explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("=") and s[1:].isdigit())
+    # Fix (review): removing a keyword that serves more counts than "=N" (Russian one: 21, 31) changed what
+    # the app shows for those counts to the "=N" text. Only an exact twin goes this way.
+    if cldr_plurals.flutter_twin_is_exact(locale, name, explicit):
+        return name
+    # An unknown language never reaches here as "wide": flutter_twin_is_exact is False for it too.
+    if cldr_plurals.flutter_category(locale, 0) is None:
+        return None
+    body = next(b.body for b in block.branches if b.selector == name)
+    twin = next(b.body for b in block.branches if b.selector == exact)
+    # Both forms say the same thing: the app shows the same text whichever goes, so "=N" goes.
+    if _text(body) == _text(twin):
+        return exact
+    # Owner ruling: where the keyword writes the number, removing "=N" and keeping the keyword is correct.
+    return exact if shows_number(body, block.argument) else None
+
+
+def _text(body: Parsed) -> str:
+    """A branch body as written (its items' own text, nested blocks included)."""
+    return "".join(item.text for item in body.items)
+
+
+def _drop_ranges(parsed: Parsed, text: str, locale: str | None) -> list[tuple[int, int]]:
+    """``(start, end)`` of every branch of an overlapping pair that ``pair_choice`` removes, in *text*.
+
+    A pair with no safe removal is left; the overlap check in
+    ``extra_ranges`` then leaves the whole value alone.
+    """
     out: list[tuple[int, int]] = []
     for item in parsed.items:
         if not isinstance(item, IcuBlock):
@@ -81,12 +141,13 @@ def _drop_ranges(parsed: Parsed, text: str) -> list[tuple[int, int]]:
         # Same scope as the check: gen-l10n merges the pairs in "plural" only.
         if item.icu_type == "plural":
             for pair in overlapping([b.selector for b in item.branches]):
-                # The keyword goes whichever of the two comes first; "=N" is the one kept.
-                drop.update(name for name in pair if not name.startswith("="))
+                chosen = pair_choice(item, pair, locale)
+                if chosen is not None:
+                    drop.add(chosen)
         for branch in item.branches:
             # A removed branch is cut whole, so blocks nested in it need no cut of their own.
             if branch.selector not in drop:
-                out += _drop_ranges(branch.body, text)
+                out += _drop_ranges(branch.body, text, locale)
                 continue
             # branch.start is just after "{"; walk back over the spacing to the selector.
             pos = branch.start - 1
@@ -101,8 +162,8 @@ def _drop_ranges(parsed: Parsed, text: str) -> list[tuple[int, int]]:
     return out
 
 
-def extra_ranges(value: str) -> list[tuple[int, int]]:
-    """The ranges to cut from *value*, or ``[]`` when it has no overlap or cannot be fixed safely."""
+def extra_ranges(value: str, locale: str | None) -> list[tuple[int, int]]:
+    """The ranges to cut from *value* in language *locale*, or ``[]`` when it has no overlap or cannot be fixed safely."""
     # Cheap test first: most texts have no plural at all.
     if "plural" not in value:
         return []
@@ -111,16 +172,45 @@ def extra_ranges(value: str) -> list[tuple[int, int]]:
     except SpanParseError:
         # A message that does not parse is a different defect; nothing is guessed about it.
         return []
-    ranges = sorted(_drop_ranges(parsed, value))
+    ranges = sorted(_drop_ranges(parsed, value, locale))
     if not ranges:
         return []
     try:
+        after = parse(cut(value, ranges), ADAPTER)
         # The result must still parse and be clean, or the value is left for a person.
-        if selector_overlaps(parse(cut(value, ranges), ADAPTER)):
+        if selector_overlaps(after):
+            return []
+        # Nor may the cut leave an "=N" text shown for other counts that was not so before (a safety net:
+        # pair_choice keeps "=N" only where its keyword served nothing more).
+        before = {f.detail for f in exact_spread(parsed, locale)} if locale else set()
+        if locale and not {f.detail for f in exact_spread(after, locale)} <= before:
             return []
     except SpanParseError:
         return []
     return ranges
+
+
+def left_for_hand(value: str, locale: str | None, ranges: list[tuple[int, int]] | None = None) -> bool:
+    """True when *value* holds an overlapping pair the fix leaves alone (no safe removal): a hand edit.
+
+    *ranges* is ``extra_ranges(value, locale)`` when the caller already has it, so a file scan works
+    out each value's cut once instead of again here.
+    """
+    # Cheap test first: most texts have no plural at all.
+    if "plural" not in value:
+        return False
+    # Worked out here only when the caller did not pass it.
+    if ranges is None:
+        ranges = extra_ranges(value, locale)
+    # A value the fix cuts is not left for a hand edit.
+    if ranges:
+        return False
+    try:
+        parsed = parse(value, ADAPTER)
+    except SpanParseError:
+        # A message that does not parse is reported by its own check.
+        return False
+    return bool(selector_overlaps(parsed))
 
 
 def cut(text: str, ranges: list[tuple[int, int]]) -> str:
@@ -195,7 +285,7 @@ def _targets(project: ProjectRef) -> list[tuple[adapter_base.ResourceRef, adapte
 
 
 def _file_fix(project: ProjectRef, ref, source) -> FileFix | None:
-    """The fix of one language file, or None when it has nothing to remove."""
+    """The fix of one language file, or None when it has nothing to remove and nothing left for a hand edit."""
     path = Path(project.root) / ref.path
     # A language that has no file yet has nothing to fix.
     if not path.is_file():
@@ -204,9 +294,18 @@ def _file_fix(project: ProjectRef, ref, source) -> FileFix | None:
         original = path.read_bytes()
         # Fast pass with the C JSON reader: most files need no position-aware parse at all.
         plain = json.loads(original.decode("utf-8-sig"))
-        if not isinstance(plain, dict) or not any(
-                isinstance(v, str) and not k.startswith("@") and extra_ranges(v) for k, v in plain.items()):
+        if not isinstance(plain, dict):
             return None
+        texts = [(k, v) for k, v in plain.items() if isinstance(v, str) and not k.startswith("@")]
+        # Each value's cut is worked out once (each costs up to three parses and a spread check) and reused by
+        # the left list, the fast pass and the position-aware pass below. Fix (review): it was computed up to
+        # five times per text.
+        ranges_of = {v: extra_ranges(v, ref.locale) for _k, v in texts}
+        # Listed so the card can say how many stay for a hand edit, and the Problems rows stay theirs.
+        left = tuple(k for k, v in texts if left_for_hand(v, ref.locale, ranges_of[v]))
+        if not any(ranges_of.values()):
+            # Nothing to write; the file is still listed when it has texts left for a hand edit.
+            return FileFix(ref, source, original, original, (), left) if left else None
         # The adapter's own load also refuses duplicate keys and a wrong @@locale.
         doc: JsonDoc = get_adapter(ADAPTER).ADAPTER.load(project.root, ref)
     except (OSError, ValueError, adapter_base.AdapterError) as exc:
@@ -219,7 +318,10 @@ def _file_fix(project: ProjectRef, ref, source) -> FileFix | None:
         # "@key" members are metadata, not texts.
         if member.key.startswith("@") or node.kind != "string":
             continue
-        ranges = extra_ranges(node.value)
+        # The fast pass already worked out every value; the adapter decodes the same text, so this is a lookup.
+        ranges = ranges_of.get(node.value)
+        if ranges is None:
+            ranges = extra_ranges(node.value, ref.locale)
         if not ranges:
             continue
         try:
@@ -229,15 +331,18 @@ def _file_fix(project: ProjectRef, ref, source) -> FileFix | None:
         edits.append((node.start, node.end, literal))
         values.append((member.key, node.value, cut(node.value, ranges)))
     if not edits:
-        return None
+        return FileFix(ref, source, original, original, (), left) if left else None
     # From the end, so the offsets of earlier values stay valid.
     for start, end, literal in reversed(edits):
         text = text[:start] + literal + text[end:]
-    return FileFix(ref, source, original, (doc.bom + text).encode("utf-8"), tuple(values))
+    return FileFix(ref, source, original, (doc.bom + text).encode("utf-8"), tuple(values), left)
 
 
 def scan(project: ProjectRef, progress: Progress | None = None) -> list[FileFix]:
-    """Every language file with texts to fix, in path order; writes nothing."""
+    """Every language file with texts to fix or left for a hand edit, in path order; writes nothing.
+
+    A file with only texts left (``values`` empty) is never written by ``apply``.
+    """
     targets = sorted(_targets(project), key=lambda pair: pair[0].path)
     out = []
     for done, (ref, source) in enumerate(targets):
@@ -303,13 +408,17 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
     written: list[FileFix] = []
     failed: list[tuple[str, str]] = []
     for fix in fixes:
+        # A file listed only for its hand edits has nothing to write.
+        if not fix.values:
+            continue
         path = Path(project.root) / fix.ref.path
         try:
             # Invariant 4: no write without the backup.
             backup.ensure(project.root, fix.ref.path)
             # Someone saved the file since it was read: writing would undo their change.
             if path.read_bytes() != fix.original:
-                failed.append((fix.ref.path, "the file changed while the fix ran"))
+                # Fix (review): this reason reaches the screen's notice, so it is a catalog line, not fixed English.
+                failed.append((fix.ref.path, t("plural_forms.reason.changed")))
                 continue
             atomic_write_bytes(path, fix.updated)
         except (BackupError, OSError) as exc:

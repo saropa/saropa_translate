@@ -2,10 +2,22 @@
 
 `translate.py plural_forms <project> --preview --json` and `--apply --json`
 
-Removes the `zero`, `one` or `two` form of a Flutter ARB plural that also holds `=0`, `=1` or `=2`
-(check `icu.selector_overlap`), nested plurals included. Only language files; never the English
-template. `--apply` writes only into a registered project whose changes are allowed, after a backup,
-and changes no other byte of a file.
+Removes one form of each `=0`/`zero`, `=1`/`one` or `=2`/`two` pair in a Flutter ARB plural (check
+`icu.selector_overlap`), nested plurals included. Which one goes (`write.plural_forms.pair_choice`),
+from what a Flutter app shows (gen-l10n keeps the later of a pair; `package:intl` gives each argument
+its whole category, `cldr_plurals.FLUTTER_RULE`):
+
+- The keyword, where the language shows it for the `=N` count alone (German `one`; French `one` when
+  `=0` is there too). `=N` stays, as the English has it.
+- The `=N` form, where the keyword serves more counts (Russian `one`: 21, 31; Bengali, French `one`:
+  0) and its text writes the number placeholder, or both forms have the same text. The keyword text
+  then reads right for every count it is shown for.
+- Neither, where the wider keyword does not write the number, and for an unknown language. Such a
+  text is not changed and not counted in `texts`; it is counted in `left` and stays on Problems for a
+  hand edit.
+
+Only language files; never the English template. `--apply` writes only into a registered project
+whose changes are allowed, after a backup, and changes no other byte of a file.
 
 Exit code: `0` done; `1` a file could not be read or written, or the project may not be written;
 `2` unknown project, unreadable settings, or no backup possible.
@@ -16,7 +28,15 @@ Exit code: `0` done; `1` a file could not be read or written, or the project may
 |---|---|---|
 | `schema` | `"plural-forms.v1"` | |
 | `texts` | number | Texts that would change |
-| `files` | list of `{resource, locale, texts}` | One row per language file with such texts |
+| `files` | list of `{resource, locale, texts, values, more}` | One row per language file with such texts. `values`: `{key, before, after}` of its first changes (at most 100 per file and 400 in all); `more`: how many of the file's `texts` are not in `values` |
+| `left` | number | Texts with a pair the fix leaves for a hand edit |
+| `left_files` | list of `{resource, locale, count, keys}` | One row per language file with such texts; `keys` lists at most 50 |
+
+`values`, `more`, `left` and `left_files` were added later in v1; a reader must accept a document
+without them.
+
+Without `--json` the console lists every change in full, before and after, then the files with texts
+left for a hand edit and what to do with them.
 
 ## `plural-forms-apply.v1`
 

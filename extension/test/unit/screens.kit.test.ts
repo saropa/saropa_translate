@@ -313,7 +313,7 @@ describe("run bar", () => {
     assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Done");
   });
 
-  // Owner bug "need pause+resume": a translation run offers Pause, its speed and its expected end.
+  // Owner bug "need pause+resume" (plans/history/2026.12/2026.12.03/need_pause_resume.md): a translation run offers Pause, its speed and its expected end.
   const TRANSLATE = { ...RUN, id: "t1", label: "Translating Urdu", step: "Translating: Urdu", item: undefined, pausable: true,
     done: 100, total: 400, percent: 25, words: 600 };
 
