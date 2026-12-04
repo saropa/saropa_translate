@@ -64,7 +64,8 @@ export function checkRows(source: CheckSource, project: string, f: Format): Runn
     // The same line the status bar and the screen header show (activity.ts), so the three never disagree.
     const label = activityLine(activity, since(activity.since, f.nowMs), true, f.t, f.number);
     return { group: "window", icon: "sync~spin", label, description: project || undefined,
-      detail: [started(at, f), f.t("A check reads the files and changes nothing.")].filter(Boolean).join(" · "),
+      // Not "changes nothing": some checks save results in the tool's data folder. None writes a translation file.
+      detail: [started(at, f), f.t("A check writes no translation files.")].filter(Boolean).join(" · "),
       open: { tab: CHECK_TAB[kind] } };
   });
 }
@@ -169,24 +170,62 @@ function toolArgs(cmd: string): string[] | null {
   return at < 0 ? null : w.slice(at + 1);
 }
 
-/** Second words that name an act, not a project ("daemon serve", "levels list"). */
+/** Second words that name an act, not a project ("daemon serve"). */
 const VERBS = new Set(["serve", "list", "show", "status", "start", "stop"]);
 
-/** What one tool command is for, in plain words, and whether it translates with a model. */
+/** The actions of `levels`, the word before its project; not in VERBS, so other commands keep such names. */
+const LEVEL_ACTIONS = new Set(["list", "detect", "preview", "queue", "clear", "approve", "reject", "block", "unblock"]);
+
+/**
+ * True when a flag that makes a command write is given, whole or shortened: the tool accepts a shortened
+ * flag ("--ap" for "--apply"), and a missed one would label a writing command as changing nothing.
+ * `shortest` is the shortest spelling the tool cannot confuse with another flag. Flags that make a command
+ * harmless (--dry-run, --preview) are matched whole only, so a doubt always falls on the writing label.
+ */
+function writeFlag(args: string[], full: string, shortest: number): boolean {
+  return args.some((a) => a.length >= shortest && full.startsWith(a));
+}
+
+/**
+ * `levels` reads, counts or writes depending on its action and --apply. The command's name is a word banned
+ * on screens (style guide 3.3): say "review states".
+ */
+function reviewStatesPurpose(args: string[], t: Translate): string {
+  const action = args.find((a) => LEVEL_ACTIONS.has(a));
+  // Only --apply writes; without it every action is a dry run.
+  if (writeFlag(args, "--apply", 4)) {
+    // clear removes translated values from the project, more than a state change, so it is named.
+    if (action === "clear") {
+      return t("Removing translations");
+    }
+    return action === "detect" ? t("Marking translations whose English changed") : t("Changing review states");
+  }
+  return !action || action === "list" || action === "preview" ? t("Reading review states (changes nothing)")
+    : t("Counting review state changes (changes nothing)");
+}
+
+/**
+ * What one tool command is for, in plain words, and whether it translates with a model. "(changes nothing)"
+ * is said only of a command line that cannot write anything.
+ */
 function toolPurpose(args: string[], t: Translate): { label: string; model: boolean } {
   const [sub = ""] = args;
   const flag = (f: string) => args.includes(f);
   switch (sub) {
     case "daemon": return { label: t("Background helper"), model: false };
-    case "health": return { label: t("Checking project texts (changes nothing)"), model: false };
-    // A dry run counts what a run would do; only a real run sends texts to a model.
-    case "run": return flag("--dry-run") ? { label: t("Counting texts to translate (changes nothing)"), model: false }
+    // No "changes nothing": the check saves its result in the tool's data folder.
+    case "health": return { label: t("Checking project texts"), model: false };
+    // A dry run counts what a run would do; only a real run sends texts to a model. "translate" is its other name.
+    case "run":
+    case "translate": return flag("--dry-run") ? { label: t("Counting texts to translate (changes nothing)"), model: false }
       : { label: t("Translating"), model: true };
     case "repair": return flag("--preview") ? { label: t("Looking for safe repairs (changes nothing)"), model: false }
       : { label: t("Repairing texts"), model: false };
-    case "coverage_report": return { label: t("Reading the coverage report (changes nothing)"), model: false };
-    // The command is named "levels", a word banned on screens (style guide 3.3): say "review states".
-    case "levels": return { label: t("Reading review states (changes nothing)"), model: false };
+    // --readme rewrites the project's README unless it is only previewed.
+    case "coverage_report": return writeFlag(args, "--readme", 3) && !flag("--preview")
+      ? { label: t("Writing the coverage table into the README"), model: false }
+      : { label: t("Reading the coverage report (changes nothing)"), model: false };
+    case "levels": return { label: reviewStatesPurpose(args, t), model: false };
     // No "changes nothing" here: one of its options rewrites the saved baseline.
     case "catalog_check": return { label: t("Checking the text list"), model: false };
     case "mcp": return { label: t("Assistant connection"), model: false };
@@ -209,7 +248,8 @@ function toolProject(args: string[]): string {
     if (args[i - 1]?.startsWith("--") && args[i - 1] !== "--project" && !/[\\/]/.test(a)) {
       continue;
     }
-    if (!VERBS.has(a)) {
+    // "levels queue contacts": the action comes first and is not the project.
+    if (!VERBS.has(a) && !(args[0] === "levels" && i === 1 && LEVEL_ACTIONS.has(a))) {
       return base(a);
     }
   }

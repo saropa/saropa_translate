@@ -21,6 +21,9 @@ describe("the window's checks and runs", () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].label, "Checking: Reading files (3 of 7) · 1:00");
     assert.equal(rows[0].description, "contacts");
+    // A check may save results in the tool's data folder, so it never claims to change nothing.
+    assert.match(rows[0].detail!, /A check writes no translation files\./);
+    assert.doesNotMatch(rows[0].detail!, /changes nothing/);
     assert.deepEqual(rows[0].open, { tab: "overview" });
     assert.equal(rows[0].model, undefined);
   });
@@ -79,7 +82,7 @@ describe("processes on this PC", () => {
   it("drops the launcher, names each command's purpose, project and tool version, and skips the tray app", () => {
     const rows = processRows(list, f);
     assert.deepEqual(rows.map((r) => [r.label, r.description]), [
-      ["Checking project texts (changes nothing)", "contacts"],
+      ["Checking project texts", "contacts"],
       ["Background helper", undefined],
       ["Reading review states (changes nothing)", "contacts"],
       ["Reading the coverage report (changes nothing)", "contacts"],
@@ -96,6 +99,56 @@ describe("processes on this PC", () => {
     const rows = processRows([{ pid: 1, ppid: 0, name: "python.exe", start: "", cmd: `python.exe ${ext} run contacts` }], f);
     assert.equal(rows[0].label, "Translating");
     assert.equal(rows[0].model, true);
+  });
+
+  /** The row of one tool command line, as the process reader would report it. */
+  const row = (command: string) => processRows([{ pid: 1, ppid: 0, name: "python.exe", start: "", cmd: `python.exe ${ext} ${command}` }], f)[0];
+
+  it("never says a command that can write changes nothing", () => {
+    const writing: [string, string][] = [
+      ["levels queue contacts --apply", "Changing review states"],
+      ["levels approve contacts --key a --apply", "Changing review states"],
+      ["levels reject contacts --apply", "Changing review states"],
+      ["levels block contacts --apply", "Changing review states"],
+      ["levels unblock contacts --apply", "Changing review states"],
+      ["levels clear contacts --apply", "Removing translations"],
+      ["levels detect contacts --apply", "Marking translations whose English changed"],
+      // The tool accepts a shortened flag, so it must count as the write it is.
+      ["levels queue contacts --ap", "Changing review states"],
+      ["coverage_report --readme --project d:\\src\\contacts", "Writing the coverage table into the README"],
+      ["coverage_report --read", "Writing the coverage table into the README"],
+      ["repair contacts --apply --select ids.json", "Repairing texts"],
+      ["health d:\\src\\contacts --json", "Checking project texts"],
+      ["catalog_check contacts --init-baseline", "Checking the text list"],
+      ["run contacts", "Translating"],
+      ["translate contacts", "Translating"],
+    ];
+    for (const [command, label] of writing) {
+      assert.equal(row(command).label, label, command);
+      assert.doesNotMatch(row(command).label, /changes nothing/, command);
+    }
+  });
+
+  it("says changes nothing for the command lines that only read or count", () => {
+    const reading: [string, string][] = [
+      ["levels list contacts --format json", "Reading review states (changes nothing)"],
+      ["levels preview contacts", "Reading review states (changes nothing)"],
+      ["levels queue contacts", "Counting review state changes (changes nothing)"],
+      // --all-projects is not --apply.
+      ["levels detect --all-projects", "Counting review state changes (changes nothing)"],
+      ["coverage_report --project d:\\src\\contacts --json", "Reading the coverage report (changes nothing)"],
+      ["coverage_report --readme --project d:\\src\\contacts --preview", "Reading the coverage report (changes nothing)"],
+      ["repair contacts --preview --json", "Looking for safe repairs (changes nothing)"],
+      ["translate contacts --dry-run", "Counting texts to translate (changes nothing)"],
+    ];
+    for (const [command, label] of reading) {
+      assert.equal(row(command).label, label, command);
+    }
+  });
+
+  it("names the project, not the review-state action", () => {
+    assert.equal(row("levels queue contacts --apply").description, "contacts");
+    assert.equal(row("levels detect d:\\src\\contacts").description, "contacts");
   });
 
   it("reads one object, a list, or nothing from the reader", () => {
