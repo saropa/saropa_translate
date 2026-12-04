@@ -592,9 +592,48 @@ Button changes:
 
 ### 4.7 Check > Problems, Issues, Reports
 
-- **Problems:** lists collapse by group (rule 5.3). Cause chips become filter chips (`.pick`), not buttons. The primary is always named: "Fix {n} Texts" or "Nothing to Fix".
+- **Problems:** lists collapse by group (rule 5.3). Cause chips become filter chips (`.pick`), not buttons. The primary is always named (4.7a): "Fix {n} Texts by Rule", "Review {n} Plural Fixes" when every fix must be read, or "Nothing to Fix". The full Problems design, including export for an AI, is 4.7a.
 - **Issues:** "Translate {n} Texts" is handled like Overview's (D5). Of the seven blue "action" buttons per issue card, only the issue's fix stays blue; the rest become gray.
-- **Reports:** "Check Before Every Commit" moves to Translate > Finish (section 9.1). It is a commit step.
+- **Reports:** "Check Before Every Commit" moves to Translate > Finish (section 9.1). It is a commit step. "Export Report" gives the same counts as the Problems screen, or names what it leaves out (4.7a, R-P12).
+
+### 4.7a Check > Problems: export for an AI, what Fix does, Undo (bug report `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`)
+
+Owner's words: "there are known issues with my translations. i want to give it to an AI. where it the report. What does "fix" do - is it Re-translate?" Every requirement of that report is listed here as R-P1 to R-P16 and lands in a work item (section 8, items 22 to 28). Nothing on the tab is dropped: every row button, menu item, selection action, Hide Known Problems, Translate These and Translate Again stay.
+
+**Verified in code today (read-only, 2026-12-04, at `7f8740ba`):**
+- No export or copy control on Problems: `CONTROLS` in `extension/src/screens/tabs/problems.ts:73-97` has none; the row menu (`dashboard/js/screens/tabs/problems.js:832-854`) and the action bar (`problems.js:1384-1457`) have none. No `problems_export` command exists.
+- The Fix confirmation is "Write {count} fixes to {languages}? A backup is kept." (`problems.ts:641-653`). No string says Fix uses fixed rules and does not translate again; "no model" is only in the command-line help (`scripts/.shared/hub/l10n/locales/en/repair.json:2`).
+- The Fix result line names the backup and has **no Undo** (`reportFix`, `problems.ts:729-745`). Problems' Undo covers only It's Fine and Keep in English (`problems.ts:155-158, 1017-1083`). (Corrects the earlier line in 6b that said Problems shows Undo after a fix.)
+- Every plural repair is `needs_review=True` (`scripts/.shared/hub/repair/fixes.py:583`); `askFix` filters only on "has a repair" (`problems.ts:642`), so the bulk button writes flagged fixes too.
+- Skip reasons exist (`repair/engine.py:227-238, 267`; sentences in `repair.json:10-15`), but `skipped[]` holds only `problem_id` and `reason_key`, and `buildRows` never reads it (`extension/src/screens/tabs/problemsModel.ts:446-466`).
+- `repair --json` writes through `_common.print_json` with no UTF-8 reconfigure (`scripts/.shared/hub/cli/_common.py:138-140`, `cli/repair.py:106-108`); `health` forces UTF-8 (`cli/health.py:154-159`).
+- `health` rows are capped at `ROW_LIMIT = 500` per severity (`scripts/.shared/hub/health/document.py:30`); the audit block copies only `findings`, not `old_findings` (`document.py:72, 299-303`), so Reports' export has fewer warnings than the screen.
+- Import Corrections exists on Review (`review.ts`, `scripts/translate.py:244` `import_overrides`) and records imports as `manual` (`write/import_overrides.py:237`).
+- No code compares the running extension's version with the installed one (search of `extension/src` for a reload or version-compare: none). `tool.json` records the installed tool (`extension/src/extension.ts:732`, `project.ts:110`).
+- Unverified: the exact rows each Reports format prints; whether `restore --run <id> --apply` can be limited to the texts one Fix wrote when other texts of the same files changed since.
+
+**Requirements and design:**
+
+| # | Requirement (from the report) | Design on screen and in the tool | Item |
+|---|---|---|---|
+| R-P1 | Hand the problem list to an AI with one click, no dialog | Gray button **"Export for AI"** in the Problems action bar (secondary; the tab keeps one blue button). With rows ticked it reads **"Export {n} Selected for AI"**. Runs on click (read-only, writes no translation file, no model) | 26 |
+| R-P2 | Scope with a default | A two-way segment beside it, **"Shown problems / All problems"**. Default: Shown when any chip, language, kind, search or known filter is on; else All. A selection overrides both | 26 |
+| R-P3 | Result line in the action bar card | "Exported {n} problems ({scope}) to {file}." with **"Open File"** and **"Import Corrections…"** (R-P10). Counts in the line equal the chips for that scope | 26 |
+| R-P4 | No cap, same snapshot | Built from uncut rows of every severity, never the 500-row screen list. Problems, suggestions and skip reasons come from one read of the files by one tool version. If a limit is ever added, the file and the line name the limit and the number left out | 22 |
+| R-P5 | The file | One UTF-8 JSON file in `<project>\reports\` (the tool's own reports folder when changes to the project are not allowed). Fields as listed in the report: `generated_at`, `tool_version`, `validator_version`, `project`, `scope`, `filters`, `counts` (texts and rows per severity), `instructions`, `problems[]` (`id`, `language`, `locale`, `key`, `file`, `line`, `kind`, `severity`, `checks`, `detail`, `english`, `current`, `suggested`, `needs_review`, `skip_reason`), `glossary`, `register`, and an empty `overrides` list in the import format. Unused texts listed with ID and file. Project-relative paths only; no absolute path, secret or owner detail | 22 |
+| R-P6 | Instructions for the AI, in the file | Keep every placeholder, tag and plural block; give each plural form the language needs, with the right endings; never keep both `=1` and `one` (or `=0`/`zero`, `=2`/`two`); follow the project's register and glossary; answer only in `overrides`; leave out texts already right and say why separately; one answer applies to every file holding that ID in that language unless `resource` is given | 22 |
+| R-P7 | One command does the same | `translate.py problems_export <project> --out FILE [--severity S] [--kind K] [--locale TAG] [--search TEXT] [--include-known]`, a subcommand of the existing entry script (code in `scripts/.shared/`). The button runs this command. The same filters give a byte-identical problem list (timestamp aside). It does not save a new check | 22 |
+| R-P8 | UTF-8 output | `_common.print_json` forces UTF-8 on stdout (as `health` does), so `repair --json` and every JSON command are UTF-8 from any console | 22 |
+| R-P9 | Answers come back in | The exported file, once `overrides` is filled, is accepted by Import Corrections as it is (extra top-level fields ignored) | 23 |
+| R-P10 | Import from Problems, with origin and full refusals | **"Import Corrections…"** on the Problems result line, the same control and handler as Review's (no trip to Review). It reads the file and checks it at once (read-only `--dry-run`, auto-check), lists in its card what will change, and lists refused, drifted and conflicting rows **by ID with the reason**. A picker **"Answers written by: AI / A person"** (default AI) sets the provenance; AI answers get their own origin, not `manual`/owner. **"Write {n} Corrections"** writes with a backup and shows **Undo** (6b). Optional `resource` per override row | 23, 26 |
+| R-P11 | Say what Fix is, before the click | One line under the primary: "Fix edits the text by fixed rules. It does not translate again. A backup is kept, and Undo appears here." The row button's tooltip and accessible name say the same in short. The primary is renamed **"Fix {n} Texts by Rule"** | 25 |
+| R-P12 | Reports export matches the screen | Reports > Export Report counts equal the Problems chips: the audit block gains the old checks' warnings, missing text IDs and unused texts. Where any kind is still left out, the report and the result line name it and its count | 27 |
+| R-P13 | Undo after Fix | **Undo** on the Fix result line, beside the backup name. It restores exactly that run (`restore <project> --run <id> --apply`, limited to the texts written) and keeps working after the next check, until the next change to the same texts. No confirm before Fix (6b: reversible, backup + Undo) | 25 |
+| R-P14 | "Read before writing" is never written blind | The primary writes only fixes with `needs_review` false. Flagged fixes get their own button, **"Review {n} Plural Fixes"** (gray; blue only when every fix is flagged). It opens, in the action bar card, the list of each before and after with a tick per row (all ticked), then **"Write {n} Ticked Fixes"**, which writes with a backup and Undo. This is reading the content, not a confirm | 24, 25 |
+| R-P15 | Rows with no safe fix say why and what next | `skipped[]` carries `reason_key` and its sentence into the row, shown as "Why: {sentence}" with the next step as a button: **Edit**, and for `plural_needs_words` also **Translate Again** where a model run is possible (D8). The line "{n} more wrong translations have no safe fix" becomes a link, **"Show {n} Without a Fix"**, that filters to those rows | 24, 25 |
+| R-P16 | Old window protection | When the running extension is older than the installed one, the Problems action bar card shows "This window runs Saropa Translate {old}; {new} is installed." with a blue **"Reload Window"** (the warning's fix, 5.1). Every control with `fn: repair.apply` (Problems Fix, bulk Fix, Review Plural Fixes, and Overview's Repair where it calls the same command) is disabled with that reason until reload | 28 |
+
+**Acceptance (from the report, kept whole):** one click writes the export and the result line shows scope, counts, file name and Open File; text counts equal the four chips (no filter) or what the screen shows (filter or selection); more than 500 rows of one severity all export; every row has the fields of R-P5, with a skip reason for each broken row without a suggestion; the file is UTF-8 for every script, holds instructions, glossary and register and no absolute path; the filled file imports through Import Corrections with preview, backup, refused rows by reason and the chosen origin; the command writes a byte-identical list for the same filters, no translation file and no model; Problems says Fix does not translate again before the click; Fix results offer Undo; no single click writes a flagged fix unseen; every broken row without a fix shows why and what to do; every new string is in the string bundle in plain words and passes the banned-word test; every warning on the tab is listed with its fix; the control inventory test covers the new controls; tests import `_isolation` and use fixtures, focused files only.
 
 ---
 
@@ -675,8 +714,13 @@ The blue button is the next step of the job on that tab, labeled verb + count + 
 | Overview | "Two sets of English files were found" | Only on the other file | "Use This File" on both rows |
 | Overview | Read-only row badge | Sentence only | Neutral (nothing can clear it) |
 | Overview | Approval needed | "Allow Changes" | Unchanged where blocked |
-| Problems | Broken rows with no safe fix | Per-row buttons, sentence in action bar | Unchanged; the group row gets "Edit First Text" |
+| Problems | Broken rows with no safe fix | Per-row buttons, sentence in action bar (count only, no reason) | Each row shows "Why: {sentence}" with Edit (and Translate Again for `plural_needs_words`, D8); the action bar sentence becomes the link "Show {n} Without a Fix"; the group row gets "Edit First Text" (R-P15) |
 | Problems | "Not translated yet" section | "Translate These" | Unchanged |
+| Problems | Fix tag "Read before writing" on a row | none (bulk button writes it anyway) | Flagged fixes leave the bulk Fix; "Review {n} Plural Fixes" shows each with a tick, then "Write {n} Ticked Fixes" (R-P14) |
+| Problems | Fix result "Refused: {n}" | Each refused row says why, with Edit and It's Fine | Unchanged; the written part gains Undo (R-P13) |
+| Problems | (new) Running window older than the installed tool | n/a | Blue "Reload Window" in the action bar card; Fix buttons disabled with the reason until then (R-P16) |
+| Problems | (new) Export or import refused rows (drifted, conflict, refused value) | n/a | Listed by ID with the reason in the import card, each row with Edit; "Write {n} Corrections" writes the rest (R-P10) |
+| Reports | (new) Export left out a kind of problem | n/a | Neutral line naming what was left out and its count; nothing to fix once the audit block carries every kind (R-P12) |
 | Issues | Issue cards | Seven blue actions | One blue fix, rest gray |
 | Issues | Translate card under read-only project | none | "Allow Changes" in the card |
 | Reports | Blocker rows | One next step for all | Unchanged |
@@ -737,7 +781,9 @@ Grouped by what they do:
 | Push, after-run steps that upload (9.1, 9.6) | They leave the PC |
 | Commit | Stays a click on its own button (no extra confirm). Undo = "Undo Commit" while not pushed |
 
-Undo is partly in place today: Problems shows "Undo" after a fix, and Review has "Restore From Backup". A shared Undo for every action in the first table is **new behavior** (9.8).
+Problems' Fix and Write Safe Fixes lose their confirm (`problems.ts:641-653`): what the confirm said (fixed rules, no new translation, backup) moves to the line under the primary before the click, and the result line gains Undo (4.7a, R-P11, R-P13). Fixes marked "Read before writing" are not confirmed but shown for reading, with ticks (R-P14). Import Corrections checks the file first (read-only) and lists what will change and what is refused; its write then gets Undo (R-P10).
+
+Undo is partly in place today: Problems shows "Undo" after It's Fine and Keep in English only (not after a fix, `problems.ts:729-745, 1017-1083`), and Review has "Restore From Backup". A shared Undo for every action in the first table is **new behavior** (9.8).
 
 ### 6c. Removals rechecked: none may drop a feature
 
@@ -798,6 +844,15 @@ The controls each tab declares (`controls` in each controller, checked against `
 | Overview | Progress over time | Fold, closed, below the list |
 | Overview | Suggestions, settings notes, Developer | Unchanged folds |
 | Problems | All | Unchanged; groups collapsed; cause chips as filter chips |
+| Problems | Primary "Fix {n} Wrong Translations" / "Fix {n} Texts" (`repair.apply`) | Renamed "Fix {n} Texts by Rule"; writes only fixes not marked for reading; no confirm, Undo on the result line; line under it says what Fix is (4.7a) |
+| Problems | Row "Fix" | Unchanged; tooltip says "Edits by fixed rules; does not translate again" |
+| Problems | Row tag "Read before writing" | Unchanged; such rows are written through "Review {n} Plural Fixes" (new, 4.7a) |
+| Problems | Action bar line "{n} more … have no safe fix" | Becomes the filter link "Show {n} Without a Fix"; each such row gains "Why" (4.7a) |
+| Problems | Hide Known Problems, selection actions, row "…" menu, Translate These, Translate Again, Write by Hand | Unchanged |
+| (new) | Export for AI, scope segment, Open File, Import Corrections… (same control as Review's), "Answers written by" picker, Reload Window | Problems action bar card (4.7a) |
+| Review | Import Corrections… | Unchanged on Review; the same control is also on Problems; gains the origin picker and the refused-rows list (4.7a) |
+| Reports | Export Report | Unchanged place; counts match Problems or name what is left out (4.7a) |
+| (new command) | `translate.py problems_export` | Subcommand of the existing entry script; run by "Export for AI" (4.7a) |
 | Issues | All | Unchanged; one blue fix per card |
 | Reports | Check Before Every Commit / Remove Commit Check | Translate > Finish (9.1) |
 | Reports | All else | Unchanged |
@@ -852,7 +907,7 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 8 | Translate: languages fixed and open, helper and project-file cards removed (moved in 6) | `extension/src/screens/tabs/translate.ts`, `dashboard/js/screens/tabs/translate.js`, `dashboard/css/tabs/translate.css`, `dashboard/strings/translate.en.json` | After 6 |
 | 9 | Review: chips with counts only, group rows with fixes, Redo in headline, remove "Maker not recorded" and group pills | `extension/src/screens/tabs/review.ts`, `dashboard/js/screens/tabs/review.js`, `dashboard/css/tabs/review.css`, `dashboard/strings/review.en.json` | After 5; parallel with 7 and 8 |
 | 10 | Overview: collapsed language rows, cause counts as text links, chart below and closed, labels with destinations, row Translate hands over to Translate, language controls moved | `extension/src/screens/tabs/overview.ts`, `dashboard/js/screens/tabs/overview.js`, `dashboard/css/tabs/overview.css`, `dashboard/strings/overview.en.json` | After 5 and 6; parallel with 9 |
-| 11 | Problems and Issues: collapsed groups, filter chips, one blue per issue card | `problems.ts`, `problems.js`, `issues.ts`, `issues.js`, their strings and CSS | After 5; parallel with 9 and 10 |
+| 11 | Problems and Issues: collapsed groups, filter chips, one blue per issue card. Wraps the rows, "Why" lines and action bar from 25, 26 and 28 into the collapsed-row component; drops none of them | `problems.ts`, `problems.js`, `issues.ts`, `issues.js`, their strings and CSS | After 5, 25, 26 and 28; parallel with 9 and 10 |
 | 12 | Benchmark becomes Setup > Compare Models (third in Setup); results gain "Use {model} as Default" (the existing Engines default action) | `extension/src/screens/tabs/benchmark.ts`, `benchmarkSpeed.ts`, `dashboard/js/screens/tabs/benchmark.js`, `extension/src/screens/protocol.ts`, `registry.ts`, `extension/src/sidebarModel.ts` | With 3 |
 | 13 | Header activity line (check name, X of N, elapsed) shared with the status bar | `dashboard/js/screens/frame.js`, `extension/src/statusBar.ts`, `extension/src/extension.ts` | After 1; parallel with 3 onward |
 | 14 | Finish tab and Git setup card: list, diff, commit by path, auto-commit after review (opt-in), push (new, 9.1); CLAUDE.md rule wording | new controller + renderer under `extension/src/screens/tabs/` and `dashboard/js/screens/tabs/`, `extension/src/screens/registry.ts`, `protocol.ts`, `CLAUDE.md` | After 6a; needs D7 |
@@ -862,7 +917,18 @@ The controls each tab declares (`controls` in each controller, checked against `
 | 19 | Shared Undo and removal of reversible confirms (6b, 9.8) | `extension/src/screens/confirm.ts`, `runService.ts`, each tab in 6b | After 4 |
 | 20 | B2 default languages (9.5), 15 setting controls (9.7), maker from history (9.9), project-wide tone (9.4) | `scripts/.shared/hub/settings/*`, `scripts/.shared/hub/project_config/*`, `settings.ts`, `settings.js`, `review.ts` | Parallel, after 6a and 6b |
 | 21 | Text list paths shown with "Change…" (4.4c) | `translate.ts`, `translate.js`, `dashboard/strings/translate.en.json` (moves with 6a) | With 6a |
+| 22 | **Hub: `problems_export` command** (R-P4 to R-P8): one snapshot joining the uncapped health rows (every severity, no `ROW_LIMIT`) with the repair plan and skip reasons; writes the JSON of R-P5 with instructions, glossary and register; saves no check, writes no translation file, runs no model; `print_json` forces UTF-8 | `scripts/translate.py` (one `Command(...)` registration line, no new file in `scripts/`), new `scripts/.shared/hub/cli/problems_export.py`, a builder module under `scripts/.shared/hub/` beside `health/` and `repair/`, `scripts/.shared/hub/health/document.py` (an uncapped row path), `scripts/.shared/hub/cli/_common.py`, new `scripts/.shared/hub/l10n/locales/en/problems_export.json`, focused tests with `_isolation` | Any time; hub only, parallel with everything. Before 5 and 11 |
+| 23 | **Hub: Import Corrections for AI answers** (R-P9, R-P10): accepts the export file as is; origin option (AI or person) with its own provenance (AI not recorded as `manual`/owner); optional `resource` per override; refused, drifted and conflicting rows listed by ID with reason in `--json` | `scripts/.shared/hub/write/import_overrides.py`, `scripts/.shared/hub/cli/import_overrides.py`, the provenance module it uses, `scripts/.shared/hub/l10n/locales/en/` strings, focused tests | Any time; parallel with 22. Before 5 and 11 |
+| 24 | **Repair data reaches the row** (R-P14, R-P15): `skipped[]` gains `key`, `locale` and the reason sentence; `buildRows` carries the skip reason and splits fixes by `needs_review` (counts for the two buttons) | `scripts/.shared/hub/repair/engine.py`, `extension/src/screens/tabs/problemsModel.ts`, their focused tests | Any time; parallel with 22 and 23. Before 5 and 11 |
+| 25 | **Problems: what Fix does, Undo, reading flagged fixes, why no fix** (R-P11, R-P13, R-P14, R-P15): explanation line; primary "Fix {n} Texts by Rule" for unflagged fixes only, no confirm; "Review {n} Plural Fixes" with before/after and ticks, then "Write {n} Ticked Fixes"; Undo on the Fix result line from the run id (local `Undo` kind "fix", folded into the shared Undo by 19); "Why" line and next-step buttons; "Show {n} Without a Fix" link | `extension/src/screens/tabs/problems.ts`, `dashboard/js/screens/tabs/problems.js`, `dashboard/strings/problems.en.json`, `dashboard/css/tabs/problems.css`, `extension/src/inventory.ts`, `scripts/.shared/hub/cli/restore.py` (only if the run restore needs limiting to the written texts), focused tests | After 24. Before 5 and 11. Not at the same time as 26 or 28 (same files) |
+| 26 | **Problems: Export for AI and Import Corrections** (R-P1 to R-P3, R-P10 UI): gray "Export for AI" / "Export {n} Selected for AI", scope segment with default, result line with Open File and Import Corrections…, origin picker, import card with refused rows and Undo; shares Review's import handler | `problems.ts`, `problems.js`, `problemsModel.ts` (filters to command arguments), `dashboard/strings/problems.en.json`, `extension/src/inventory.ts`, `extension/src/screens/tabs/review.ts` (handler made shared, no change on Review's screen), focused tests | After 22 and 23, and after 25 (same files). Before 5 and 11 |
+| 27 | **Reports export matches the screen** (R-P12): audit block carries old-check warnings, missing text IDs and unused texts; any kind still left out is named with its count in the report and the result line | `scripts/.shared/hub/health/document.py`, `scripts/.shared/hub/audit/c5.py`, `extension/src/screens/tabs/reports.ts`, `dashboard/strings/reports.en.json`, focused tests | Any time; parallel with 22 to 26 (coordinate `document.py` with 22: one after the other). Before 5 and 11 |
+| 28 | **Old window protection** (R-P16): compare the running extension's version with the installed one (`tool.json`); Problems card with blue "Reload Window" (`workbench.action.reloadWindow`); every `repair.apply` control disabled with the reason | `extension/src/extension.ts` or `extension/src/project.ts` (version compare), `problems.ts`, `problems.js`, `dashboard/strings/problems.en.json`, `overview.ts` only if its Repair calls `repair --apply`, focused tests | The version compare any time; the Problems part after 25 and 26 (same files). Before 5 and 11 |
 | 15 | Real screenshots of every changed tab against the score sheet, before the owner sees them | `docs/SCREEN_SCORE_SHEET.md` | After each tab |
+
+**Count:** 31 work items (1 to 5, 6a to 6d, 7 to 28). Items 22 to 28 come from the Problems bug report (4.7a).
+
+**Buildable before items 5 and 11:** all of 22 to 28. Order among them: 22, 23, 24 and 27 in parallel (22 and 27 one after the other inside `document.py`); then 25 (needs 24); then 26 (needs 22, 23, 25); then the Problems part of 28 (the version compare can start at once; its Overview part waits for 10 if 10 has started). Item 11 then restyles the result and keeps every element.
 
 ---
 
@@ -982,6 +1048,14 @@ Glossary list editor, overnight time and day pickers, the pause threshold preset
   - each language row shows "Same as project" or its own exception.
 - This needs a new project-config field and its use in the run's prompt.
 
+### 9.10 Problems: export for an AI, Fix explained, Undo, reading flagged fixes (new)
+
+From `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`; design in 4.7a, work items 22 to 28.
+
+- New: the `problems_export` command and its file; the AI origin in Import Corrections; skip reasons and the `needs_review` split on rows; Undo of a Fix run; the reading step for flagged fixes; the old-window check.
+- Existing and reused: the repair engine and its skip reasons, `restore --run`, Import Corrections (`import_overrides`) with its preview and backup, the health rows.
+- Safety: the export changes no project translation file and runs no model. Fix stays model-free; nothing on the tab is renamed to imply a new translation.
+
 ### 9.3 Cheaper project check
 
 A 7-minute check is the root of the endless spinners even after item 1. Making `health` faster on 23 × 26,520 texts is tool work, not layout. Its "Looking for unused text" step (source scan) could run less often than the translation-file counts. Unverified which step dominates.
@@ -1016,3 +1090,4 @@ Also settled:
 
 Still open:
 - **D7. Branch for commits.** Recommended: the current branch. Alternative: a "Commit to a New Branch" option on Finish.
+- **D8. Translate Again on broken rows that Fix cannot repair.** Today Translate Again is offered only for held texts. Recommended: offer it as a gray row button on broken rows whose reason is `plural_needs_words` (the reason sentence already says "or translate the text again"); it is a model run, so it keeps its inline confirm (6b) and names the language and model. Alternative: Edit only, no model button on those rows.
