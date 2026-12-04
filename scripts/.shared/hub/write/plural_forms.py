@@ -27,10 +27,8 @@ refuses a read-only project itself as well.
 from __future__ import annotations
 
 import json
-import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
@@ -46,7 +44,8 @@ from hub.validate.icu import exact_spread, overlapping, selector_overlaps, shows
 
 from .approval import is_read_only
 from .atomic import atomic_write_bytes
-from .backup import BackupError, RunBackup
+from . import file_undo
+from .backup import BackupError
 from .commit import ProjectRef
 
 # Only ARB catalogs are compiled by gen-l10n, so only they have the overlap.
@@ -354,10 +353,9 @@ def scan(project: ProjectRef, progress: Progress | None = None) -> list[FileFix]
     return out
 
 
-def new_run_id() -> str:
-    """A run id for one apply: time plus a short random part (a safe backup folder name)."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    return f"plural-forms-{stamp}-{uuid.uuid4().hex[:8]}"
+# The prefix of an apply's run id (the backup folder's name, made by file_undo), so the backup list says what wrote it.
+RUN_PREFIX = "plural-forms"
+
 
 
 def _record(project: ProjectRef, fix: FileFix, run_id: str) -> None:
@@ -391,6 +389,9 @@ class Result:
     written: tuple[FileFix, ...]
     failed: tuple[tuple[str, str], ...]   # (file path, reason)
     backup: str | None
+    # The whole-file run Undo restores (``restore --run``); None when nothing was written or the record of what
+    # the apply left could not be kept (then no Undo is offered: it could not tell a later change apart).
+    backup_run: str | None = None
 
 
 def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None) -> Result:
@@ -403,18 +404,25 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
     if is_read_only(project.root):
         raise PermissionError(f"{project.name} is read only (protected)")
     fixes = scan(project, progress)
-    run_id = new_run_id()
-    backup = RunBackup(Path(backup_root), project.name, run_id)
+    # A file listed only for its hand edits has nothing to write.
+    todo = [fix for fix in fixes if fix.values]
+    if not todo:
+        return Result((), (), None)
+    # Fix (plan 9.8, undo not confirm): the files were backed up one by one with no record of what the apply
+    # left, so restore refused the run and the screen had to ask first. A whole-file run (file_undo) backs up
+    # every file before the first write and records what each one holds after, so Undo puts the files back and
+    # refuses when a later save changed one.
+    try:
+        run = file_undo.start(Path(backup_root), project.name, Path(project.root), [f.ref.path for f in todo], RUN_PREFIX)
+    except BackupError as exc:
+        # Invariant 4: no backup, no write. Every file says why.
+        return Result((), tuple((f.ref.path, str(exc)) for f in todo), None)
+    run_id = run.run_id
     written: list[FileFix] = []
     failed: list[tuple[str, str]] = []
-    for fix in fixes:
-        # A file listed only for its hand edits has nothing to write.
-        if not fix.values:
-            continue
+    for fix in todo:
         path = Path(project.root) / fix.ref.path
         try:
-            # Invariant 4: no write without the backup.
-            backup.ensure(project.root, fix.ref.path)
             # Someone saved the file since it was read: writing would undo their change.
             if path.read_bytes() != fix.original:
                 # Fix (review): this reason reaches the screen's notice, so it is a catalog line, not fixed English.
@@ -432,4 +440,13 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
             failed.append((fix.ref.path, str(exc)))
             continue
         written.append(fix)
-    return Result(tuple(written), tuple(failed), str(backup.folder.resolve()) if written else None)
+    if not written:
+        return Result((), tuple(failed), None)
+    backup_run: str | None = run_id
+    try:
+        # Only the written files are recorded: a file that failed was not changed, and Undo leaves it alone.
+        file_undo.finish(replace(run, paths=tuple(f.ref.path for f in written)))
+    except BackupError:
+        # The files are written and backed up, but without the record Undo could overwrite a later save.
+        backup_run = None
+    return Result(tuple(written), tuple(failed), str(run.backup.folder.resolve()), backup_run)

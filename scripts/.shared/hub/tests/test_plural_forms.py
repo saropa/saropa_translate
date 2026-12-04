@@ -26,6 +26,7 @@ from hub.cli import plural_forms as cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.settings import register  # noqa: E402
 from hub.validate import cldr_plurals  # noqa: E402
+from hub.write import file_undo  # noqa: E402
 from hub.write import plural_forms as engine  # noqa: E402
 from hub.write.commit import ProjectRef  # noqa: E402
 
@@ -219,6 +220,25 @@ class CommandTests(_Case):
         # A second press finds nothing and writes nothing.
         code, doc = self.run_cli("--apply")
         self.assertEqual((code, doc["texts"], doc["backup"]), (0, 0, None))
+
+    def test_apply_can_be_undone_until_the_file_changes_again(self):
+        """Plan 9.8: the apply is a whole-file run, so Undo puts the file back, and refuses after a later save."""
+        register.set_approval(self.hub, self.project.name, True)
+        code, doc = self.run_cli("--apply")
+        run_id = doc["backup_run"]
+        self.assertTrue(run_id.startswith(engine.RUN_PREFIX + "-"), doc)
+        self.assertTrue(file_undo.is_file_run(self.backups, self.project.name, run_id))
+        # A later save owns the file: Undo would overwrite it, so it refuses and changes nothing.
+        later = GERMAN_FIXED + b"\n"
+        self.german.write_bytes(later)
+        result = file_undo.undo(self.backups, self.project.name, self.project.root, run_id, apply=True)
+        self.assertEqual(result.refused, file_undo.CHANGED)
+        self.assertEqual(self.german.read_bytes(), later)
+        # As the apply left it: Undo puts the old file back.
+        self.german.write_bytes(GERMAN_FIXED)
+        result = file_undo.undo(self.backups, self.project.name, self.project.root, run_id, apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual(self.german.read_bytes(), GERMAN)
 
 
 if __name__ == "__main__":

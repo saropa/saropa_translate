@@ -48,3 +48,4 @@ left for a hand edit and what to do with them.
 | `failed` | list of `{resource, reason}` | Files not written |
 | `refused` | string or null | Why the project may not be written; then nothing was written |
 | `backup` | string or null | Absolute path of the backup folder; null when nothing was written |
+| `backup_run` | string or null | The whole-file run Undo restores (`restore <project> --run ID --apply`); it refuses when a written file changed since. Null when nothing was written or the record of what the apply left could not be kept (no Undo then) |
