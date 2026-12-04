@@ -1022,6 +1022,8 @@
     // Undo Move sits right under the Move's verdict, in this same card: one secondary button that confirms in place
     // like every other button here. It is absent once used or replaced by the next Move (the host drops it).
     if (b.undo) { children.push(el("div", { class: "kit-actions" }, [blobsButton(ctx, b.undo, "secondary")])); }
+    // Undo of the last Ignore or Use, under that action's line in this same card (both run on one click).
+    if (b.undoSetting) { children.push(el("div", { class: "kit-actions" }, [blobsButton(ctx, b.undoSetting, "secondary")])); }
     if (r) {
       // The store in use: its unused blobs (count and size said once), why they cannot change, their actions.
       children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
@@ -1074,7 +1076,7 @@
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.blobs.title") }, children);
     // One marker for the whole part, and only once there is something to report. The level is "ok"
     // (green) unless a scan is blocked or failed, so the idle card is never drawn as a warning.
-    const card = r || b.outcome || b.undo ? kit.statusFrame(box, b.level) : box;
+    const card = r || b.outcome || b.undo || b.undoSetting ? kit.statusFrame(box, b.level) : box;
     // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
     // card would be a second box.
     // tabindex -1: the heading is not a tab stop, but links to the cleanup move focus here (focusBlobs).

@@ -13,7 +13,7 @@ Command (``scripts/translate.py engines ...``)::
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
     engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH | --undo-move SOURCE DEST
-                         | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
+                         | --unignore PATH | --undo-use USED PREVIOUS | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
                          [--replace] [--close-pid PID ...] [--force-close-pid PID ...] [--format text|json]
     engines ollama-move  [--to FOLDER] [--dry-run] [--recover] [--format text|json]
 
@@ -59,6 +59,8 @@ Command (``scripts/translate.py engines ...``)::
   ``--delete`` sends files to the Recycle Bin (Windows) when the bin has room and refuses otherwise; ``--permanent``
   (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
+  Both run on one click on the page, with Undo: ``--unignore PATH`` shows the store again; ``--undo-use USED PREVIOUS``
+  puts back the folder recorded before Use (``""``: none), and refuses when a later choice replaced USED.
 
 * ``ollama-move`` (Windows) moves the Ollama PROGRAM folder by reinstalling it (``hub.engines.program_move``). With no
   flag it only says where Ollama is and whether a move stopped part way (read only). ``--to FOLDER --dry-run`` runs
@@ -213,6 +215,12 @@ def configure(parser) -> None:
             mode.add_argument("--move", default=None, metavar="FOLDER", help=t("engines.opt.blobs_move"))
             mode.add_argument("--ignore", default=None, metavar="PATH", help=t("engines.opt.blobs_ignore"))
             mode.add_argument("--use", default=None, metavar="PATH", help=t("engines.opt.blobs_use"))
+            # The Undo of the one-click Ignore and Use (plan 9.8): show the folder again, or put back the model folder
+            # recorded before Use ("" when none was chosen). Undo Use names both folders, so it refuses when a later
+            # change replaced the folder Use recorded.
+            mode.add_argument("--unignore", default=None, metavar="PATH", help=t("engines.opt.blobs_unignore"))
+            mode.add_argument("--undo-use", dest="undo_use", nargs=2, default=None, metavar=("USED", "PREVIOUS"),
+                              help=t("engines.opt.blobs_undo_use"))
             # Undo Move names the move it sends back (both folders), so a stale click can never undo a different one.
             # Removes the half-written temp files of a move that was canceled (recorded by the hub as it copies).
             mode.add_argument("--clean-copies", dest="clean_copies", action="store_true",
@@ -884,8 +892,11 @@ def _blobs_use(args, root: Path, active: Path) -> int:
         _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
         return _common.FAILED
     eventlog.write("engines.blobs.use", {"folder": str(folder)})
+    # The folder recorded before this one (None: none was chosen), so the page's Undo can put it back (plan 9.8).
+    # An unchanged value has nothing to undo: `changed` false.
+    previous = result.old if isinstance(result.old, str) and result.old.strip() else None
     doc = {"schema": blobs.SCHEMA, "action": "use", "folder": str(folder), "active": model_store.same_folder(folder, active),
-           **_use_steps(str(folder))}
+           "previous": previous, "changed": result.status == settings_store.APPLIED, **_use_steps(str(folder))}
     doc["summary"] = t("engines.blobs.use.saved", folder=str(folder))
     if args.format == "json":
         _common.print_json(doc)
@@ -894,6 +905,41 @@ def _blobs_use(args, root: Path, active: Path) -> int:
         for line in doc["steps"]:
             _say("  " + line)
         _say("  " + doc["command"])
+    return _common.OK
+
+
+def _blobs_undo_use(args, root: Path) -> int:
+    """``--undo-use USED PREVIOUS``: put back the model folder recorded before Use (``""``: none was chosen).
+
+    Why: Use runs on one click (plan 9.8, undo not confirm), so its Undo restores the earlier value exactly as it was,
+    without checking that folder again (it was valid when it was chosen, and Undo is not a new choice). A later change
+    of the setting owns it: when the recorded folder is no longer USED, nothing is written (code ``changed``).
+    Ollama itself is never touched, as Use never touches it.
+    """
+    from hub.engines import settings as engine_settings  # noqa: PLC0415
+    from hub.pc_profile import model_store  # noqa: PLC0415
+    from hub.settings import store as settings_store  # noqa: PLC0415
+
+    used, previous = args.undo_use
+    current = engine_settings.load(root).ollama_models
+    # Another folder was chosen since this Use (here or on Setup > Settings): that newer choice stays.
+    if not (isinstance(current, str) and model_store.same_folder(current, used)):
+        said = t("engines.blobs.undo_use.changed", folder=used)
+        _stopped(args, said, code="changed")
+        return _common.USAGE
+    value = previous if previous.strip() else None
+    result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": value,
+                                         "reason": "Use undone on Setup > Engine"}, root)
+    if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
+        _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
+        return _common.FAILED
+    eventlog.write("engines.blobs.undo_use", {"folder": used, "previous": value})
+    said = (t("engines.blobs.undo_use.done", folder=value) if value is not None
+            else t("engines.blobs.undo_use.cleared"))
+    if args.format == "json":
+        _common.print_json({"schema": blobs.SCHEMA, "action": "undo_use", "folder": value, "summary": said})
+    else:
+        _say(said)
     return _common.OK
 
 
@@ -1190,8 +1236,9 @@ def _blobs_models(args, root: Path, store: Path) -> int:
 
 def _blobs(args, root: Path) -> int:
     """``blobs``: scan, delete or move the Ollama files no model uses (the mode flag is required)."""
-    # Scan, Ignore and Use change no model folder and no record of one, so they never wait for the lock.
-    if args.scan or args.ignore is not None or args.use is not None:
+    # Scan, Ignore and Use (and their Undo) change no model folder and no record of one, so they never wait for the lock.
+    if (args.scan or args.ignore is not None or args.use is not None or getattr(args, "unignore", None) is not None
+            or getattr(args, "undo_use", None) is not None):
         return _blobs_run(args, root)
     import contextlib  # noqa: PLC0415
 
@@ -1241,8 +1288,20 @@ def _blobs_run(args, root: Path) -> int:
         else:
             _say(said)
         return _common.OK
+    if getattr(args, "unignore", None) is not None:
+        # Undo of Ignore: the folder is listed again by the next scan.
+        blobs.unignore(root, args.unignore)
+        eventlog.write("engines.blobs.unignore", {"path": args.unignore})
+        said = t("engines.blobs.unignored", path=args.unignore)
+        if args.format == "json":
+            _common.print_json({"schema": blobs.SCHEMA, "action": "unignore", "path": args.unignore, "summary": said})
+        else:
+            _say(said)
+        return _common.OK
     if args.use is not None:
         return _blobs_use(args, root, store)
+    if getattr(args, "undo_use", None) is not None:
+        return _blobs_undo_use(args, root)
     if args.scan:
         found = blobs.scan(store)
         found["unused_models"] = _unused_models(args, root)
