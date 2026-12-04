@@ -267,6 +267,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - `keyscan remove --json` prints one result document with `backup_run`, and its run backup is recorded as a whole-file run, so `restore --run ID --apply` puts the language files back byte for byte; `engines blobs` adds `--unignore PATH` and `--undo-use USED PREVIOUS`, and `--use` answers with `previous` and `changed`.
 - The extension's fake test page no longer lets one failed element comparison grow past 15 GB (its back links are hidden from assert's message), drops the focus of a moved element as a browser does, and the screen host leaves a focus a tab gave back during its redraw.
 - The .vsix now ships the compiled `out/src/git` folder (Finish and the automatic commit), `package.nls.fr.json` and the flag pictures' MIT notice, and the package check accepts the Windows and Python install folders the bundled tool names while the contacts source path in `garble.py` is written as a project name, so the 0.5.0 package step no longer stops.
+- Release test fixes: the kept run preview file moves to `hub/translate/preview_store.py` so the module that imports the catalog adapters writes no file, the after-run records join the source scan's list of non-catalog writers, and four tests catch up with intended behavior (projects start excluded from unnamed scans, `variants --json` is a real run with Undo, `catalog_check --init-baseline` names `backup_run` and now backs up into the test's temp folder, `bad_translations --project` reads `--undo`).
 
 ---
 

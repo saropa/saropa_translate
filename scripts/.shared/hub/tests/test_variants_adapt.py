@@ -305,8 +305,10 @@ class CliTests(unittest.TestCase):
     def test_flag_rules(self):
         """Each refused combination exits 2 and writes nothing."""
         before = self.region.read_bytes()
+        # --json alone is no longer refused: since plan 9.8 a real run with --json writes on an approved project
+        # and prints variants-run.v1 naming its Undo run (covered in test_cli_json_flags.VariantsTests).
         for args in (("--adopt-unknown",), ("--remake-adapted",), ("--adapt", "--remake-adapted", "--language", "pt"),
-                     ("--language", "xx"), ("--language", "en"), ("--json",)):
+                     ("--language", "xx"), ("--language", "en")):
             code, out = self.cli(*args)
             self.assertEqual(code, variants_cli.EXIT_USAGE, (args, out))
         self.assertEqual(self.region.read_bytes(), before)
