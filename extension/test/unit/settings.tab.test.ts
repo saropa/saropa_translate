@@ -1710,6 +1710,18 @@ describe("pause preset and overnight window (UI plan 9.7)", () => {
     const b8 = rowOf(rig({ dev: true }).state(), "B8");
     assert.equal(b8.where, "joint");
   });
+
+  // Owner complaint (polish open point): the window sat in the closed app-wide "When translation runs" group,
+  // away from the helper and idle switch whose overnight jobs it times. It is drawn on the background card now.
+  it("the overnight window is on the Background and idle runs card, after the idle switch, and not in its group", () => {
+    const state = rig().state() as Any;
+    assert.deepEqual(state.settings.idleSwitch.rows.map((r: Any) => r.id), ["A20", "B7"]);
+    const inGroups = state.settings.catalog.flatMap((g: Any) => g.rows).map((r: Any) => r.id);
+    assert.ok(!inGroups.includes("B7"));
+    // The developer view keeps the stop time and days beside the window, on the same card.
+    const dev = rig({ dev: true }).state() as Any;
+    assert.deepEqual(dev.settings.idleSwitch.rows.map((r: Any) => r.id), ["A20", "B7", "B8", "B9"]);
+  });
 });
 
 describe("notifications: one set of values (plan 4.6 item 1)", () => {

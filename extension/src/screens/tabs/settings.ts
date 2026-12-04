@@ -1283,19 +1283,27 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
       // Automatic actions: only while they are paused and this host can resume them (plan 4.2 group 9).
       && (g.id !== AUTOMATIC_GROUP || (vscodeValue(ctx, PAUSED_SETTING) === true && !!ctx.updateSetting)))
     .map((g) => {
-      // The idle switch is drawn on the "Background and idle runs" card (idleSwitchView), not in its group.
+      // The idle switch and the overnight window are drawn on the "Background and idle runs" card
+      // (idleSwitchView), not in their group.
       const rows = groupRows(ctx, data, g).filter((r) => !isIdleRow(r));
       return { id: g.id, label: g.label, about: g.about, developer: g.developer, rows, ...groupStatus(ctx, data, g, rows) };
     });
 }
 
-/** True for the idle switch's row, and for the line of a variable that overrides it ("A20:NAME"). */
+/**
+ * True for a row the "Background and idle runs" card draws: the idle switch and the overnight window (its
+ * first row B7, plus the stop time and days B8 and B9 that the developer view lists one by one), and the line
+ * of a variable that overrides one of them ("A20:NAME"). Fix (owner complaint, polish open point): the
+ * overnight window stayed in the closed app-wide "When translation runs" group, away from the helper and the
+ * idle switch whose jobs it times, so a user setting up background runs never saw it.
+ */
 function isIdleRow(row: RowView): boolean {
-  return row.id.split(":")[0] === IDLE_ROW;
+  return BACKGROUND_ROWS.indexOf(row.id.split(":")[0]) >= 0;
 }
 
 /** The "Translate when the PC is idle" switch as the "Background and idle runs" card draws it, with its status. */
 export interface IdleSwitchView {
+  /** The card's catalog rows: the idle switch, then the overnight window (BACKGROUND_ROWS). */
   rows: RowView[];
   /** Null is neutral: off, still starting, or a host that cannot say. Never green while idle runs cannot happen. */
   level: StatusLevel | null;
@@ -1335,6 +1343,11 @@ export function idleSwitchView(ctx: TabContext, data: SettingsData | null): Idle
 
 /** The catalog row of "Translate when the PC is idle", drawn on the "Background and idle runs" card. */
 const IDLE_ROW = "A20";
+/**
+ * Every catalog row drawn on the "Background and idle runs" card, all from the "schedule" group: the idle switch
+ * first, then the overnight window (B7 draws the whole window; B8 and B9 show only in the developer view).
+ */
+const BACKGROUND_ROWS: readonly string[] = [IDLE_ROW, "B7", "B8", "B9"];
 /** The one-click key of the open project's own approval button ("approval"). */
 const OPEN_APPROVAL_KEY = approvalKey();
 /** The section id of the "Background and idle runs" card (UI plan 4.3 section 2); the screen uses the same id. */

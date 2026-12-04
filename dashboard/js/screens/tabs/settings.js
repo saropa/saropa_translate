@@ -26,7 +26,8 @@
   // outside the app-wide fold. Every other section is app-wide and sits inside that one collapsed fold.
   const PROJECT = "project";
   // "Background and idle runs" (UI plan 4.3 section 2, item 6b): a fixed card under the open project's section,
-  // also outside the app-wide fold. The controller's BACKGROUND_SECTION is the same id.
+  // also outside the app-wide fold. It holds the idle switch, the overnight window and the helper's Start / Stop.
+  // The controller's BACKGROUND_SECTION is the same id.
   const BACKGROUND = "background";
   /** True for a section that stands above the app-wide fold rather than inside it. */
   function outside(id) { return id === PROJECT || id === BACKGROUND; }
@@ -931,7 +932,8 @@
     if (row.part === "words") { return draw.words(g); }
     // UI plan 9.7: the glossary editor and the overnight window.
     if (row.part === "glossary") { return draw.glossary(g); }
-    if (row.part === "overnight") { return draw.overnight(g); }
+    // The window reads the saved schedule; without it (no settings read yet) the row shows nothing rather than fail.
+    if (row.part === "overnight") { return g && g.schedule ? draw.overnight(g) : null; }
     if (row.part.indexOf("folder:") === 0) { return draw.folder(g, row.part.slice(7), row.label); }
     if (row.part === "projects") { return state.dev ? draw.projects(state.dev) : null; }
     return null;
@@ -948,12 +950,18 @@
    */
   function drawBackground(section, h, sw, idle, state) {
     const found = [];
-    // The switch's row is a settings row like any other: its (i), its outcome and its run bar come with it.
+    // The saved settings the overnight window part reads (null before the first settings check).
+    const groups = (state.settings && state.settings.groups) || null;
+    // The switch's row is a settings row like any other: its (i), its outcome and its run bar come with it. The
+    // overnight window's rows follow it (moved here from "When translation runs", owner complaint): the window
+    // times the helper's overnight jobs, so it belongs with the helper and the idle switch.
     const rows = (sw ? sw.rows : []).map(function (row) {
-      const node = drawRow(row, null, state, sw.reasons);
+      const node = drawRow(row, groups, state, sw.reasons);
       found.push({ node: node, text: searchText(row) });
       return node;
     });
+    // What the window is for, said once under the rows, only when the window is on this card.
+    const night = (sw ? sw.rows : []).some(function (row) { return row.part === "overnight"; });
     // Each part below the switch is searched by its own words, and wants attention only while blocked.
     const part = function (parts, wants) {
       if (!parts) { return null; }
@@ -968,7 +976,7 @@
     const helper = h ? part(drawHelper(h, startsAbove), false) : null;
     section.rows = found;
     section.text = section.title.toLowerCase();
-    return [rows.length ? el("ul", { class: "set-settings" }, rows) : null, status, helper];
+    return [rows.length ? el("ul", { class: "set-settings" }, rows) : null, night ? draw.schedule()[0] : null, status, helper];
   }
 
   /**
@@ -1127,7 +1135,14 @@
 
   /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
   function groupExtras(id, g, state) {
-    if (id === "schedule") { return { before: draw.schedule(), after: null }; }
+    // The overnight window's line moved with the window to the "Background and idle runs" card (drawBackground);
+    // an older extension that still sends the window in this group keeps the line beside it.
+    if (id === "schedule") {
+      const hasWindow = (state.settings && state.settings.catalog || []).some(function (group) {
+        return group.id === "schedule" && group.rows.some(function (row) { return row.part === "overnight"; });
+      });
+      return { before: hasWindow ? draw.schedule() : null, after: null };
+    }
     if (id === "folders") { return { before: null, after: draw.speed(g) }; }
     if (id === "helper" && state.dev) { return { before: null, after: draw.helper(state.dev) }; }
     return { before: null, after: null };
@@ -1686,7 +1701,9 @@
     const idleSwitch = settings.idleSwitch || null;
     const idle = settings.idle || null;
     const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length) || (idle && idle.on));
-    paint(BACKGROUND, hasBackground ? { background: state.background || null, idle: idle, idleSwitch: idleSwitch } : null, function () {
+    // The saved overnight window is part of the signature: the card draws it now, so a saved change must redraw it.
+    const schedule = settings.groups ? settings.groups.schedule || null : null;
+    paint(BACKGROUND, hasBackground ? { background: state.background || null, idle: idle, idleSwitch: idleSwitch, schedule: schedule } : null, function () {
       return drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, idle, state);
     });
     const pc = state.pc;
