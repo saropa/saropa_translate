@@ -89,6 +89,10 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Languages showed two blue buttons while a question (online services, removing a language) was open; the question's own action is now the only one, and Translate {n} Texts turns gray until it is answered.
 - Translate > Review: the headline's button lost the keyboard focus whenever the counts changed after a click; it keeps it now.
 - Translate > Finish: a commit check refused because changes are not allowed showed that warning twice; only the line with Allow Changes remains.
+- Steps before and after translation: they are no longer skipped when the step list was not read yet in this window, they also run before a Review redo and a regional write, and the step card says they do not follow idle runs.
+- Steps after translation: a step's output now shows in its card while it runs, and Allow Step, Run Now and Use This Python work when VS Code was started from an AI agent's terminal, as Allow Changes does.
+- Steps after translation: a run that crashed or was closed no longer blocks the project's steps for six hours; the next run takes its lock over at once.
+- Steps after translation: the Saropa Contacts upload steps are Python scripts in the project, so their Python is chosen in the step's Python list instead of being one PC's fixed path.
 
 ### Updated
 
