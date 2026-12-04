@@ -289,6 +289,12 @@ interface DefaultChangeMemory {
   version: string;
   previousTag: string | null;
   previousVersion: string | null;
+  /**
+   * The tag this change made the default. Undo is offered only while the status still names it as the default, so
+   * an Undo never writes over a newer change made elsewhere (the command line, another window). Absent in memory
+   * saved by an older build: then the Undo is offered as before.
+   */
+  tag?: string;
 }
 
 /** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
@@ -931,7 +937,6 @@ function onlineState(data: EnginesData): EnginesView["online"] {
 type Pending =
   | { kind: "ollama"; step: "install" | "update" | "start" }
   | { kind: "download"; tag: string; update: boolean }
-  | { kind: "goBack" }
   | { kind: "remove"; tag: string }
   | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
   | { kind: "defaultForLanguage"; locale: string }
@@ -1149,9 +1154,6 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       }
       return;
     }
-    case "goBack":
-      await ctx.run({ label: t("Going back to the previous model"), script: "translate", args: ["engines", "go-back", "--format", "json"], log: "always" });
-      break;
     case "remove":
       await ctx.run({ label: t("Removing {version} from this PC", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, repeat: "confirm", log: "always" });
@@ -1209,22 +1211,59 @@ async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
     args: ["engines", "make-default", row.tag, "--format", "json"], log: "always" });
   // Only a saved change says "Default is now X"; a failure is already on the run bar and leaves no Undo.
   if (outcome.ok) {
-    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion } satisfies DefaultChangeMemory;
+    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion, tag: row.tag } satisfies DefaultChangeMemory;
   }
   ctx.requestCheck("engines", "makeDefault");
   ctx.refresh();
 }
 
-/** The notice view of the remembered Make Default, or null. */
+/**
+ * Go Back on one click (plan 6b and 9.8, owner ruling: reversible actions run with Undo, no question).
+ *
+ * Fix: Go Back asked first in an inline bar, although it only switches the default setting back (no model is
+ * loaded, downloaded or removed) and the switch can be undone the same way Make Default is. It now runs on its
+ * click, and the same notice as Make Default offers Undo back to the default it replaced.
+ */
+async function applyGoBack(ctx: TabContext): Promise<void> {
+  const cli = engineData(ctx)?.cli;
+  // The tag Go Back returns to, from the status the button was drawn from; without one there is nothing to do.
+  const target = cli?.rollback?.available ? cli.rollback.previous?.version || null : null;
+  if (!target) {
+    ctx.refresh();
+    return;
+  }
+  // Captured before the run: afterwards the status names the restored default, so Undo needs this one now.
+  const prev = cli?.default;
+  const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== target.toLowerCase() ? prev.tag : null;
+  const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
+  // A notice from an earlier change must not stand while this one saves.
+  delete ctx.memory[DEFAULT_CHANGE];
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
+    args: ["engines", "go-back", "--format", "json"], log: "always" });
+  // Only a saved change offers Undo; a failure is already on the run bar.
+  if (outcome.ok) {
+    ctx.memory[DEFAULT_CHANGE] = { version: versionLabel(ctx, target), previousTag, previousVersion, tag: target } satisfies DefaultChangeMemory;
+  }
+  ctx.requestCheck("engines", "goBack");
+  ctx.refresh();
+}
+
+/** The notice view of the remembered Make Default or Go Back, or null. */
 function defaultChangeView(ctx: TabContext): DefaultChange | null {
   const m = ctx.memory[DEFAULT_CHANGE] as DefaultChangeMemory | undefined;
   if (!m) {
     return null;
   }
+  // The default changed since to a third model (another window, the command line): Undo would overwrite that newer
+  // change, so it is not offered. The previous tag still counts: the status read before the change may not have
+  // been refreshed yet.
+  const now = engineData(ctx)?.cli.default?.tag?.toLowerCase();
+  const current = !m.tag || !now || now === m.tag.toLowerCase() || now === m.previousTag?.toLowerCase();
   return {
     version: m.version,
     // Undo is the same one-click make-default, aimed at the previous default.
-    undo: m.previousTag && m.previousVersion
+    undo: current && m.previousTag && m.previousVersion
       ? { op: "undoDefault", args: { tag: m.previousTag }, label: "engines.default_changed.undo", params: { version: m.previousVersion }, gate: "write" } : null,
     dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" },
   };
@@ -1293,9 +1332,7 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending };
     }
     // makeDefault has no confirmation: it applies on one click (applyDefault) and offers Undo instead.
-    case "goBack":
-      return data?.cli.rollback?.available ? { text: t("Go back to the previous default model?"), action: t("Go Back"),
-        data: { kind: "goBack" } satisfies Pending } : null;
+    // goBack has no confirmation either: it applies on one click (applyGoBack) and offers Undo.
     case "remove": {
       // Never the default (the tool refuses it too).
       if (!row || row.is_default || !row.installed) {
@@ -1599,6 +1636,11 @@ export const controller: TabController = {
         ctx.open?.("benchmark", { trial: row.tag });
       }
       ctx.refresh();
+      return;
+    }
+    // Go Back applies on this click too, with the same Undo (plan 6b and 9.8).
+    if (op === "goBack") {
+      await applyGoBack(ctx);
       return;
     }
     // Make Default and its Undo apply on this click, with no confirmation (owner ruling).

@@ -500,10 +500,9 @@ describe("engines actions", () => {
     assert.equal(c.refreshed(), 1);
   });
 
-  it("download, go back and remove run their engines actions", async () => {
+  it("download and remove run their engines actions", async () => {
     const cases: [string, unknown, string[], boolean][] = [
       ["download", { kind: "download", tag: "qwen3.5:9b", update: false }, ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"], true],
-      ["changed", { kind: "goBack" }, ["engines", "go-back", "--format", "json"], false],
       ["changed", { kind: "remove", tag: "qwen3:8b" }, ["engines", "remove", "qwen3:8b", "--format", "json"], true],
     ];
     for (const [state, data, args, ownerGo] of cases) {
@@ -513,6 +512,21 @@ describe("engines actions", () => {
       assert.equal(!!c.runs[0].ownerGo, ownerGo, args.join(" "));
       assert.ok(c.requested.includes("engines"));
     }
+  });
+
+  // Plan 6b and 9.8: Go Back only switches the default setting back, so it runs on its click with the same Undo.
+  it("go back runs on one click with no question and offers Undo back to the default it replaced", async () => {
+    const c = context("changed");
+    const before = (controller.state(c.ctx) as EnginesView);
+    assert.ok(before.followUps?.goBack, "the status offers Go Back");
+    await controller.handle("goBack", null, c.ctx);
+    assert.equal(c.asked.length, 0);
+    assert.deepEqual(c.runs[0].args, ["engines", "go-back", "--format", "json"]);
+    assert.notEqual(c.runs[0].ownerGo, true);
+    assert.ok(c.requested.includes("engines"));
+    const notice = (controller.state(c.ctx) as EnginesView).defaultChange;
+    assert.ok(notice, "the notice says what the default is now");
+    assert.equal(notice!.undo?.op, "undoDefault");
   });
 
   // Owner ruling: Make Default applies on one click. Safety is visible feedback plus an inline Undo.
