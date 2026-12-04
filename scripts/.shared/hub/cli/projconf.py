@@ -1325,7 +1325,7 @@ def _needs_save(state: _State, op: str, value: str) -> bool:
 
 
 def _change(state: _State, op: str, value: str, shown: str | None = None,
-            backup_root: Path | None = None) -> tuple[dict, int]:
+            backup_root: Path | None = None, *, own_undo: bool = True) -> tuple[dict, int]:
     """``change``: edit the tool's copy; the project is not written.
 
     *shown* is the value the document echoes when *value* was read from standard input (a list of
@@ -1357,7 +1357,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
                 held = paths.hub_config_file(state.hub, name)
                 # Fix (plan 6b and 9.8): Remove Language asked first although only the tool's copy changes. The
                 # copy (or its absence) is backed up before the write, so the screen offers Undo instead.
-                if op in UNDO_CHANGE_OPS:
+                # own_undo False: the caller (Fix All) already backed up the copy in its own run, which one Undo
+                # takes back whole; a second run per change would only make Undo of that run refuse as "changed".
+                if op in UNDO_CHANGE_OPS and own_undo:
                     root = backup_root if backup_root is not None else default_root()
                     run = file_undo.start(root, name, state.folder, [], CHANGE_RUN_PREFIX, {HUB_COPY_LABEL: held})
                 # Back to what the project holds: there is nothing unsaved, so no copy.

@@ -191,7 +191,8 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `reason` | string or null | Why the batch is refused, in the UI language |
 | `applied` | boolean | true after `--apply` changed at least one item |
 | `digest` | string or null | A successful `--preview` only: fingerprint of the planned files, items, choices and settings files |
-| `backup` | string or null | The backup folder, when project files were written |
+| `backup` | string or null | The backup folder, when project files or the tool's copy of the settings were written |
+| `backup_run` | string or null | Additive (UI plan 9.8). After an apply that changed something: the whole-file run (`hub.write.file_undo`) holding every project file the batch wrote and, when a `settings` item changed it, the tool's copy of the settings (a file outside the project). `restore <project> --run ID --apply` puts all of it back, refusing when any file changed since. Null otherwise |
 | `items` | list | By issue number: `{number, rule, title, kind, choice, status, reason, changes, settings_files}` |
 
 `kind` is `files` (project files) or `settings` (`settings.manifest_not_listed`: files added to the
@@ -200,7 +201,7 @@ id of a `files` item. `status`: `planned` (preview), `fixed`, `unsaved` (added t
 Save to Project still needed), `partial` (a step is left by hand, or only some of the item's files
 were written), `failed`, `skipped` (not written; `reason` says why). An issue whose fix could only
 refuse is not an item. `--apply` passes the write approval gate once for the batch, backs up every
-file before the first write and writes each file atomically; a file that cannot be written does not
+file (and the tool's copy of the settings, when a `settings` item changes it) in one run before the first write and writes each file atomically; a file that cannot be written does not
 stop the others. Exit 1 when the batch is refused or any file or item failed.
 
 ## Fixtures

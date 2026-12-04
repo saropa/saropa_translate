@@ -463,6 +463,34 @@ class FixAllTests(_Base):
         self.assertEqual(sorted(p.name for p in Path(doc["backup"]).rglob("*") if p.suffix in (".py", ".txt")),
                          ["names.py", "requirements.txt"])
 
+    def test_undo_puts_both_files_back_and_refuses_after_a_later_edit(self):
+        """Plan 9.8: one Undo of the batch run restores both files; a file edited since makes it refuse, unchanged."""
+        before = self.snapshot()
+        digest = self.run_all("--preview")[1]["digest"]
+        doc = self.run_all("--apply", f"--expect={digest}", allowed=True)[1]
+        self.assertTrue(doc["backup_run"].startswith("issue-fix-all-"))
+        # A batch of file fixes alone keeps no copy of the tool's settings (it does not change them).
+        self.assertFalse((Path(doc["backup"]) / "_outside").exists())
+        edited = self.project / "requirements.txt"
+        edited.write_bytes(edited.read_bytes() + b"later\n")
+        undo = ["restore", "my_app", "--run", doc["backup_run"], "--apply", "--json", "--backup-root", str(self.backups)]
+        register.add(self.hub, self.project, "my_app", hub_config=True)
+        register.set_approval(self.hub, "my_app", True)
+
+        def restore() -> dict:
+            """The restore document of one Undo."""
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), *undo])
+            return json.loads(out.getvalue())
+
+        self.assertEqual(restore()["refused_reason"], "changed")
+        self.assertIn(b"later", edited.read_bytes())
+        # The later edit taken out again: the files are as the batch left them, so Undo goes ahead.
+        edited.write_bytes(edited.read_bytes().replace(b"later\n", b""))
+        self.assertEqual(restore()["refused_reason"], None)
+        self.assertEqual(self.snapshot(), before)
+
     def test_one_unwritable_file_fails_only_its_issue(self):
         """The other issue is still fixed; the failed one names the backup."""
         real = setting_fixes.atomic_write_bytes
@@ -527,10 +555,20 @@ class FixAllManifestTests(_Base):
                          [("settings", "planned", ["package.nls.json"])])
         done = line("--apply", "--expect=" + preview["digest"])
         self.assertEqual([i["status"] for i in done["items"]], ["unsaved"])
-        self.assertEqual((done["backup"], (self.project / ".saropa-translate/config.yaml").read_bytes()),
-                         (None, saved))
+        # The project's own settings file is never written by Fix All; the tool's copy is, with its backup.
+        self.assertEqual((self.project / ".saropa-translate/config.yaml").read_bytes(), saved)
+        self.assertTrue(done["backup"])
         # Asked again: nothing to add, and the step left is still said.
         self.assertEqual([i["status"] for i in line("--preview")["items"]], ["skipped"])
+        # Plan 9.8: the batch names its run, and its Undo puts the tool's copy back, so the file is left out again.
+        self.assertTrue(done["backup_run"].startswith("issue-fix-all-"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "restore", "my_app", "--run",
+                             done["backup_run"], "--apply", "--json", "--backup-root", str(self.backups)])
+        self.assertEqual((code, json.loads(out.getvalue())["refused_reason"]), (0, None))
+        self.assertEqual([(i["status"], i["settings_files"]) for i in line("--preview")["items"]],
+                         [("planned", ["package.nls.json"])])
 
 
 class FixedRulesPinTests(unittest.TestCase):
