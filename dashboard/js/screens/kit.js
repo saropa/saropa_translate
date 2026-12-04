@@ -726,7 +726,7 @@
    *   buttons), action (the row's first action, beside the line), level, word, busy, error}]}],
    *   collapsed: [groupIds], foldId (remember each group's open or closed choice under it),
    *   onSelect(ids), onRowToggle(id, open), empty: node shown when no row exists}
-   * Returns {node, update(groups), selected(), select(ids), selectAll(on), clear(), reveal(id),
+   * Returns {node, update(groups), selected(), select(ids), selectAll(on), clear(), reveal(id), openRow(id),
    *   setRowBusy(id, on), setRowError(id, text), total()}.
    */
   function groupedList(spec) {
@@ -1262,9 +1262,27 @@
       drawPage(g);
     }
 
+    /**
+     * Open a compact row's full card from the tab (a form started from the row's one-line button lives in its card).
+     * Fix: the tab searched the page for the row's toggle and clicked it, a stand-in that depended on the list's
+     * markup and missed a row not built yet (another page). This only ever opens, and never moves the list (the
+     * click came from where the reader is looking): the row is marked open, a built row is refilled at once, a row
+     * not built yet opens when it reaches a page, and onRowToggle hears of it as of the reader's own click. A row
+     * not in the list, a full (not compact) row, or one already open is left as it is.
+     */
+    function openRow(rowId) {
+      const row = data[rowId];
+      if (!row || !row.compact || openRows.has(rowId)) { return; }
+      openRows.add(rowId);
+      const r = rows[rowId];
+      // Only a built row of the same (compact) shell is refilled; drawPage builds the others open.
+      if (r && r.compact) { fillRow(r, row); }
+      if (typeof s.onRowToggle === "function") { s.onRowToggle(rowId, true); }
+    }
+
     update(s.groups);
     return {
-      node: node, update: update, selected: selected, select: select, selectAll: selectAll, reveal: reveal,
+      node: node, update: update, selected: selected, select: select, selectAll: selectAll, reveal: reveal, openRow: openRow,
       clear: function () { select([]); }, setRowBusy: setRowBusy, setRowError: setRowError,
       // The number of rows in the list on every page: the {n} of a tab's "Select All {n} in This View".
       total: function () { return order.length; }

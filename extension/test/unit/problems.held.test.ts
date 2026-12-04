@@ -118,12 +118,16 @@ describe("held texts: the tab", () => {
     const r = rig({ checks: { flutter: plan() } });
     const id = r.state().rows.find((x) => x.kind === HELD)!.id;
     await controller.handle("retry", { id }, r.ctx);
-    assert.equal(r.runs.length, 0, "nothing runs before the confirm click");
+    // Before the question only the read-only dry run of the same command (no model, no go-ahead, no write).
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args.slice(-2), ["--dry-run", "--json"]);
+    assert.equal(r.runs[0].ownerGo, undefined);
+    assert.equal(r.runs[0].writesProject, undefined);
     assert.equal(r.confirms.length, 1);
     assert.equal(r.confirms[0].action, "Translate Again");
     await r.click();
-    assert.equal(r.runs.length, 1);
-    const run = r.runs[0];
+    assert.equal(r.runs.length, 2);
+    const run = r.runs[1];
     assert.deepEqual(run.args, ["run", "my_app", "--locale", "ru", "--resource=lib/l10n/app_ru.arb", "--key=filesCount"]);
     assert.equal(run.ownerGo, true);
     assert.equal(run.writesProject, true);
@@ -143,13 +147,15 @@ describe("held texts: the tab", () => {
     const r = rig({ checks: { flutter: plan() } });
     const row = r.state().rows.find((x) => x.kind === HELD)!;
     await controller.handle("retry", { id: row.id }, r.ctx);
-    // confirmData is null without a click, so the confirm only redraws.
+    // confirmData is null without a click, so the confirm only redraws: no model run (the dry run before is read only).
     await controller.confirm!("c1", r.ctx);
-    assert.equal(r.runs.length, 0);
+    assert.equal(r.runs.filter((x) => x.ownerGo).length, 0);
   });
 
   it("a failed Translate Again says why in the row's notice", async () => {
-    const r = rig({ checks: { flutter: plan() }, outcome: () => ({ ok: false, code: 1, summary: "The run stopped.", message: "Ollama is not running." }) });
+    // The dry run before the question succeeds; the model run fails.
+    const r = rig({ checks: { flutter: plan() }, outcome: (req) => (req.args.includes("--dry-run") ? {}
+      : { ok: false, code: 1, summary: "The run stopped.", message: "Ollama is not running." }) });
     const id = r.state().rows.find((x) => x.kind === HELD)!.id;
     await controller.handle("retry", { id }, r.ctx);
     await r.click();

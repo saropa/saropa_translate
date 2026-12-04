@@ -1320,11 +1320,13 @@
       return ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); })[0];
     }
 
-    /** Open a compact row's card (its form lives there), as its own click would. */
+    /**
+     * Open a compact row's card (its form lives there). Fix: this clicked the row's toggle found in the page, a
+     * workaround that missed rows not on screen; the list's own openRow opens it wherever it is. A row of the Missing
+     * view or the walk-through is not in the list: its form is drawn in place, so nothing needs opening.
+     */
     function openCard(id) {
-      const li = Array.prototype.slice.call(parts.list.node.querySelectorAll("li.kit-row")).find(function (x) { return x.dataset.id === id; });
-      const toggle = li ? li.querySelectorAll("button.kit-row-open")[0] : null;
-      if (toggle && toggle.getAttribute("aria-expanded") === "false") { toggle.click(); }
+      if (parts.list) { parts.list.openRow(id); }
     }
 
     /** The row's name for its checkbox ("German: appTitleCount"). */
@@ -1581,6 +1583,11 @@
       if (row.file) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.file") }),
           el("code", { class: "pr-text pr-file-place", text: row.file.label })]));
+      }
+      // A row known only from the full problem list has no places of use, so no Open in Code: the card says where to
+      // look instead (plain information, not a warning; Open File below still opens its translation file).
+      if (row.placesUnknown) {
+        lines.push(el("p", { class: "kit-muted pr-places-unknown", text: t("problems.row.places_unknown", { id: row.key }) }));
       }
       if (row.kind === HELD) {
         // Why this text is held, in the screen's own words (detail is the tool's stable code, not a sentence).

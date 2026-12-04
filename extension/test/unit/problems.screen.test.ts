@@ -1098,3 +1098,47 @@ describe("Problems screen: texts not sent again (owner-approved feature)", () =>
     assert.doesNotMatch(row(scr.panel(), held.id).textContent, /Starts from the model's answer/);
   });
 });
+
+// Review fixes: the compact line's own Edit opens its card through the list (no toggle found in the page and
+// clicked), and a row known only from the full problem list says where to look for its places of use.
+describe("Problems screen: compact rows and export-only rows", () => {
+  /** A row whose first button is Edit (no fix to write or accept), on a closed card. */
+  function editFirst(state: ProblemsState) {
+    const found = state.rows.find((r) => r.severity === "broken" && !r.repair && r.actions[0] === "edit"
+      && !r.actions.includes("handEdit") && !r.actions.includes("retry"));
+    assert.ok(found, "the fixture has a broken row whose first button is Edit");
+    return found!;
+  }
+
+  it("the line's Edit opens the row's card with the field, and a second click keeps it open", () => {
+    const scr = screen();
+    const state = model();
+    const target = editFirst(state);
+    scr.show(state);
+    openGroups(scr.panel());
+    const li = scr.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === target.id)[0];
+    const toggle = li.findAll((el) => el.classList.contains("kit-row-open"))[0];
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    const line = li.findAll((el) => el.classList.contains("kit-row-action"))[0];
+    buttons(line, "Edit")[0].click();
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(li.findAll((el) => el.classList.contains("pr-edit-input") && shown(el)).length, 1);
+    // Opening is never a toggle: Edit again leaves the card open with its one field.
+    buttons(line, "Edit")[0].click();
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(li.findAll((el) => el.classList.contains("pr-edit-input") && shown(el)).length, 1);
+  });
+
+  it("a row known only from the full list says where to look; other rows do not", () => {
+    const scr = screen();
+    const state = model();
+    const [first, second] = state.rows.filter((r) => r.severity === "broken");
+    state.rows = state.rows.map((r) => (r.id === first.id ? { ...r, placesUnknown: true, where: [], actions: r.actions.filter((a) => a !== "where") } : r));
+    scr.show(state);
+    assert.match(row(scr.panel(), first.id).textContent,
+      new RegExp(`The places in the code that use this text are not listed here\. Search the code for ${first.key}\.`));
+    if (second) {
+      assert.doesNotMatch(row(scr.panel(), second.id).textContent, /are not listed here/);
+    }
+  });
+});
