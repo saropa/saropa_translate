@@ -43,12 +43,14 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(benchmark, "size", { value: "full" }), null);
   });
 
-  it("Translate: translate, regional, text list, approval and project choices each name their card", () => {
+  it("Translate: translate, regional, text list and approval each name their card", () => {
     assert.equal(at(translate, "translate"), "translate");
+    assert.equal(at(translate, "allLanguages"), "translate");
     assert.equal(at(translate, "regional"), "regional");
     assert.equal(at(translate, "manifest"), "list");
     assert.equal(at(translate, "approveProject"), "approval");
-    assert.equal(at(translate, "projectSetting", { id: "tone" }), "settings");
+    // The project choices moved to Setup > Languages (item 8): this tab has no card for them.
+    assert.equal(at(translate, "projectSetting", { id: "tone" }), null);
     // The approval button's one-click token names its card too (the host asks with op "oneClick").
     assert.equal(at(translate, "oneClick", "approval"), "approval");
     assert.equal(at(translate, "oneClick", "something else"), null);

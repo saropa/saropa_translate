@@ -118,6 +118,10 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Languages has a Git card with the two switches "After review, commit the translation files" and "Push after committing" (both Off), moved from Translate > Finish, which now shows them read-only with Change in Languages; "Check Before Every Commit" moved from Check > Reports to Finish, with its preview, inline confirm, Allow Changes and Check Again.
 - Setup > Engine lists every model in the one Models section, usable ones first; the closed "Too big for this card" and "Other models" groups inside it are gone, and a model in use that is too big is plain information on its row, with the setup step saying to pick a smaller one.
 - Setup > Languages says "From your default languages" while a project has no language list of its own and starts from the default languages, with Keep to make that list the project's own (then Save to Project writes it).
+- Translate > Translate shows the languages, the model and background runs as read-only lines with "Change Languages", "Change Model" and "Change in Projects"; the language ticks, the per-run model pick, "Try a small batch first", the project choices card and the background helper card are gone from this screen (they live on Setup > Languages, Setup > Engine, Setup > Projects and Setup > Settings).
+- Translate > Translate: a language with broken texts shows "Fix {n} Broken Texts", which opens Problems filtered to that language; a language handed over from Problems shows "Translate All Languages" beside its note.
+- Translate > Translate: the Flutter text list card shows the translation files folder and English file paths with "(found automatically)" and "Change…", instead of "Found automatically" in a closed fold; "Update Flutter Text List" and "Create Regional English" are blue as the safe fix of their card.
+- Translate > Translate: a run that wrote texts offers "Review Changes in {n} Files", which opens Translate > Finish; "Open Languages" replaces "Open Overview" when the project has no language yet.
 
 ### Internal
 

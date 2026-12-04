@@ -51,24 +51,22 @@
 
 .translate-actions { display: grid; gap: 4px; }
 
-/* Batch size and model of one run: the same input tokens as the Review model picker. */
-.translate-option { display: inline-flex; align-items: center; gap: 8px; color: var(--screen-muted); }
-.translate-limit,
-.translate-model-select {
-  min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 8px;
-  color: var(--input-fg);
-  background: var(--input-bg);
-  border: 1px solid var(--input-border);
-  border-radius: 2px;
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size);
-}
-.translate-limit { width: 80px; }
-.translate-limit:focus,
-.translate-model-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+/*
+ * The read-only lines under the headline (UI plan 4.4): label, value, and the gray button that changes it on
+ * its Setup page. They wrap under the label on a narrow window.
+ */
+.translate-summary { display: grid; gap: 4px; }
+.translate-summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.translate-summary-label { color: var(--screen-muted); min-width: 96px; }
+/* A language left out of a one-language run (hand-over from Problems) reads as muted, not as a warning. */
+.translate-row.is-out { color: var(--screen-muted); }
+.translate-row-fix:empty { display: none; }
+/* The focus note and its Translate All Languages button on one line. */
+.translate-focus-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* The text list place rows: label, path, "(found automatically)" and Change…. */
+.translate-places { display: grid; gap: 4px; }
+.translate-places > p { margin: 0; }
+.translate-place { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .translate-preview-row {
   display: flex;
   flex-wrap: wrap;
