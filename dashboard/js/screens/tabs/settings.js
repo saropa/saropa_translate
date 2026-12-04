@@ -593,6 +593,45 @@
       return [el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("settings.schedule.off") })])];
     },
 
+    /**
+     * "Translate when the PC is idle" (plan 9.2): what the switch is doing, under the switch's group. Off draws
+     * nothing (the switch says it, neutral). Blocked shows one warning marker, the plain reason and its fix in
+     * the same card (UI guide 7.11): a button where a click can clear it, else a sentence naming where to go,
+     * followed by Check Again. Ready is green only while the helper runs and every included project has its job
+     * or nothing to translate, so the screen never shows green when idle runs cannot happen.
+     */
+    idle: function (idle) {
+      if (!idle || !idle.on) { return null; }
+      if (idle.phase === "starting") {
+        return [el("p", { class: "set-row" }, [kit.spinner(),
+          el("span", { text: t("settings.idle.starting") })])];
+      }
+      if (idle.phase === "ready") {
+        return [el("p", { class: "set-row" }, [kit.status({ level: "ok", compact: true }).node,
+          el("span", { text: idle.waiting > 0 ? t("settings.idle.ready_waiting", { count: idle.waiting }) : t("settings.idle.ready_nothing") })])];
+      }
+      // Blocked: the reason, then the per-project reasons when no project can run, then the fix.
+      const lines = [el("p", { class: "set-row" }, [kit.status({ level: "attention", compact: true }).node,
+        el("span", { text: t("settings.idle.why." + idle.why) })])];
+      if (idle.why === "no_projects" && idle.skipped.length) {
+        lines.push(el("ul", { class: "set-list" }, idle.skipped.map(function (s) {
+          // The helper's reason codes are known words; an unknown one from a newer helper shows the code itself.
+          const known = ["not_included", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
+          return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why) : s.why) });
+        })));
+      }
+      // The helper's own refusal words are untrusted text, shown as text only.
+      (idle.problems || []).forEach(function (p) { lines.push(el("p", { class: "kit-muted", text: p })); });
+      // A helper that is down or did not start: the button starts it. Every other reason is cleared elsewhere
+      // (the sentence above names where), and Check Again asks the helper again afterwards.
+      const starts = idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
+      if (idle.why !== "no_tool") {
+        lines.push(el("div", { class: "set-row" }, kit.button({ label: t(starts ? "settings.idle.start" : "settings.idle.retry"),
+          icon: starts ? "debug-start" : "refresh", disabled: idle.busy, onClick: function () { context.op("idleRetry"); } })));
+      }
+      return lines;
+    },
+
     /** The overnight window controls; unused until overnight runs are ruled (O3). */
     scheduleControls: function (g) {
       const s = g.schedule;
@@ -1028,7 +1067,8 @@
 
   /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
   function groupExtras(id, g, state) {
-    if (id === "schedule") { return { before: draw.schedule(), after: null }; }
+    // The idle-runs card stands after the group's rows, below the switch it reports on.
+    if (id === "schedule") { return { before: draw.schedule(), after: draw.idle(state.settings && state.settings.idle) }; }
     if (id === "folders") { return { before: null, after: draw.speed(g) }; }
     if (id === "helper" && state.dev) { return { before: null, after: draw.helper(state.dev) }; }
     return { before: null, after: null };
@@ -1053,10 +1093,13 @@
       found.push({ node: node, text: null });
       return node;
     };
-    // No extra carries a status of its own: the helper's Start and Stop (and its stopped state) are on the
-    // Background and idle runs card since item 6b, so the developer facts are always calm.
+    // The helper's Start and Stop (and its stopped state) are on the Background and idle runs card since
+    // item 6b, so the developer facts are always calm. Only blocked idle runs want attention here: their fix
+    // is in the idle card after the schedule group's rows (plan 9.2).
+    const idle = state.settings && state.settings.idle;
+    const idleBlocked = Boolean(group.id === "schedule" && idle && idle.on && idle.phase === "blocked");
     const before = wrap(extras.before, false);
-    const after = wrap(extras.after, false);
+    const after = wrap(extras.after, idleBlocked);
     // The helper's part is kept after its Start or Stop click, when it no longer wants attention.
     if (group.id === "helper") { keep(after, "helper"); }
     section.rows = found;
@@ -1068,6 +1111,8 @@
 
   /** The part of the older view model a group's own parts read, so a group redraws only for its own data. */
   function legacyFor(id, g, state) {
+    // The schedule group redraws when idle runs change (state.settings.idle), whatever the older model holds.
+    if (id === "schedule") { return { idle: (state.settings && state.settings.idle) || null }; }
     if (!g) { return null; }
     if (id === "languages") { return { languages: g.languages, words: g.words }; }
     if (id === "folders") { return { folders: g.folders, speeds: g.speeds, canTest: g.canTest }; }

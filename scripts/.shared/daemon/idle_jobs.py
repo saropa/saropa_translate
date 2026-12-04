@@ -1,0 +1,119 @@
+"""Idle-run jobs: one waiting job per opted-in project (UI reorganization plan 9.2, work item 17).
+
+The owner turns on "Translate when the PC is idle" in the extension. That
+switch is the owner's go-ahead for these scheduled jobs (project CLAUDE.md:
+a job the owner schedules). The extension then posts one
+``jobs.queue_idle`` action to the running helper, and this module decides,
+per registered project, whether a job is queued:
+
+* ``not_included``: the registry's ``active`` switch is off (the project's
+  "Include This Project in Background Runs" choice);
+* ``changes_not_allowed``: the project's migration is not approved (D30), so
+  the write path would refuse every text; queuing it would only fail later;
+* ``already_queued``: an unfinished job for the project is in the queue, so a
+  second one would translate the same texts twice;
+* ``unreadable``: its translation files could not be read;
+* ``nothing_missing``: every text already has a translation.
+
+Otherwise one job is queued with window ``idle`` and level ``missing`` over
+the locales that have missing texts. The helper's admission rules
+(``admission.py``) keep it waiting until the PC has been idle long enough
+and power and the graphics card allow it. Nothing here starts a model.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from . import schema
+from . import status as st
+
+# Skip reasons, as codes: the extension turns each into a plain line with its fix.
+NOT_INCLUDED = "not_included"
+CHANGES_NOT_ALLOWED = "changes_not_allowed"
+ALREADY_QUEUED = "already_queued"
+UNREADABLE = "unreadable"
+NOTHING_MISSING = "nothing_missing"
+SKIP_REASONS = (NOT_INCLUDED, CHANGES_NOT_ALLOWED, ALREADY_QUEUED, UNREADABLE, NOTHING_MISSING)
+# Only missing texts: failed and outdated ones need the owner's look first (Review), not an unattended run.
+IDLE_LEVELS = ("missing",)
+
+
+@dataclass
+class IdlePlan:
+    """What one ``jobs.queue_idle`` action decided.
+
+    Fields:
+        jobs: the job records to queue (``job.v1``), one per project.
+        skipped: one ``{"project", "why"}`` per project that got no new job.
+    """
+
+    jobs: list[dict] = field(default_factory=list)
+    skipped: list[dict] = field(default_factory=list)
+
+
+def open_projects(entries: Iterable) -> set[str]:
+    """Names of projects with an unfinished job in the queue (``queue.JobEntry`` values)."""
+    # A paused or waiting job still counts: it will translate the same texts once it runs.
+    return {e.job["scope"]["project"] for e in entries if e.state not in st.FINAL_STATES}
+
+
+def missing_locales(rows: Iterable, allowed: Iterable[str] = ()) -> list[str]:
+    """Sorted locales that have at least one ``missing`` row, limited to *allowed* when it lists any.
+
+    *allowed* is the registry's ``locales`` list for the project; empty means every locale.
+    """
+    limit = {a.lower() for a in allowed}
+    found = {r.locale for r in rows if r.level in IDLE_LEVELS}
+    # The registry limit is the owner's choice of languages for that project; others are left alone.
+    return sorted(loc for loc in found if not limit or loc.lower() in limit)
+
+
+def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set[str],
+         owner: Mapping, now: datetime) -> IdlePlan:
+    """Decide the idle jobs for every registered project (*projects*: ``registry.RegisteredProject``).
+
+    *rows_for* returns a project's C12 level rows (injected so the tests read
+    no real project). Every project ends either with one job or one skip
+    reason, so the screen can say why a project is not waiting.
+    """
+    out = IdlePlan()
+    for entry in projects:
+        name = entry.name
+        # The order of checks is the order of fixes: include it, allow changes, then wait for its job.
+        if not entry.active:
+            out.skipped.append({"project": name, "why": NOT_INCLUDED})
+            continue
+        if not entry.migration_approved:
+            out.skipped.append({"project": name, "why": CHANGES_NOT_ALLOWED})
+            continue
+        if name in open_names:
+            out.skipped.append({"project": name, "why": ALREADY_QUEUED})
+            continue
+        try:
+            rows = rows_for(entry)
+        except Exception:  # noqa: BLE001 - one unreadable project must not stop the others' jobs
+            out.skipped.append({"project": name, "why": UNREADABLE})
+            continue
+        locales = missing_locales(rows, getattr(entry, "locales", ()) or ())
+        if not locales:
+            out.skipped.append({"project": name, "why": NOTHING_MISSING})
+            continue
+        # Empty keys: every missing text of those locales, read again when the job starts (levels_jobs.items_for).
+        out.jobs.append(schema.new_job(owner, name, locales, now, levels=IDLE_LEVELS, window=schema.WINDOW_IDLE))
+    return out
+
+
+def project_rows(entry) -> list:
+    """The project's level rows without the region texts that variants makes from the base (WS27 task 9).
+
+    The same filter as the job runner (``hub.translate.jobs.JobRunner.items``), so a project whose only
+    missing texts are base-covered region texts is not queued for nothing.
+    """
+    from hub import project_config  # noqa: PLC0415 - loaded on use, as hub_backend does
+    from hub.audit import levels as audit_levels  # noqa: PLC0415
+    from hub.variants import varieties  # noqa: PLC0415
+    config = project_config.load(entry.path, entry.name)
+    covered = set(varieties.engine_skip_pairs(config))
+    return [r for r in audit_levels.collect(entry.path, config) if (r.resource_name, r.locale) not in covered]

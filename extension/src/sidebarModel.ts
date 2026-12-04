@@ -473,8 +473,8 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
     run: [
       option("run.notifyOnEnd", t("Notify when a run ends while its screen is hidden")),
       option("run.confirmWrites", t("Ask before every file change")),
-      // Owner ruling O3 is open: the option shows, with its reason, and cannot be turned on.
-      option("run.backgroundWhenIdle", t("Translate in the background when the PC is idle"), t("Not available yet")),
+      // Idle runs work now (plan 9.2): a plain switch, off by default; Settings shows what stops them and the fix.
+      option("run.backgroundWhenIdle", t("Translate in the background when the PC is idle")),
     ],
   };
 }

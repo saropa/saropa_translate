@@ -37,6 +37,8 @@ export interface JobRow {
   state: string;
   priority?: number;
   position?: number;
+  /** When the job may run: "now", "idle" or "overnight" (daemon/status.py). Absent from an older helper. */
+  window?: string;
   done: number;
   failed: number;
   parked?: number;

@@ -67,6 +67,7 @@ import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
 import { failureOutcome, FINAL_JOB_STATES, jobPickItem } from "./services/cancelStuck";
 import { HelperService } from "./services/helper";
+import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
@@ -141,6 +142,8 @@ class Extension {
   private barHeading = "";
   /** Starts and stops the background helper (Translate tab, daemon.serve). */
   private readonly helperService: HelperService;
+  /** "Translate when the PC is idle" (plan 9.2): starts the helper and asks it for idle jobs while the switch is on. */
+  private readonly idleRuns: IdleRuns;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -228,6 +231,18 @@ class Extension {
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });
+    // The switch is read at each poll, so turning it on or off takes effect at the next status answer
+    // (settingsChanged polls at once). Its state redraws Settings, the one screen that shows it.
+    this.idleRuns = new IdleRuns({
+      // Fixture mode (screenshots) reads as off, so it never starts a helper or queues a job.
+      enabled: () => fixtures === null && this.config().get<boolean>("run.backgroundWhenIdle", false) === true,
+      helper: this.helperService,
+      act: (action) => this.client.act(action),
+      poll: () => void this.refresh(false),
+      now: () => Date.now(),
+      changed: () => this.screens.sendTab("settings", true),
+      log: (l) => this.log.appendLine(l),
+    });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       // Integrator fix: both services were made without their deps. RenderService then answered
@@ -286,6 +301,8 @@ class Extension {
       // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets
       // the owner go-ahead; a stopped window takes the helper it started with it (disposed below).
       helper: this.helperService,
+      // Idle runs' state and its Check Again fix, for the Settings screen's "When translation runs" group.
+      idleRuns: this.idleRuns,
       readSetting: (key) => this.config().get<unknown>(key),
       writeSetting: (key, value) => this.writeOwnSetting(key, value),
     });
@@ -1570,6 +1587,8 @@ class Extension {
     }
     this.lastStatus = doc;
     this.suite.statusChanged(doc);
+    // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
+    void this.idleRuns.tick(doc);
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
     if (fromCommand) {

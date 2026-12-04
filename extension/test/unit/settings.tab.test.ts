@@ -11,6 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
+import { IdleRunsControl, IdleRunsView } from "../../src/services/idleRuns";
 import { HelperControl, HelperOutcome } from "../../src/services/helper";
 import { runPc } from "../../src/checks/kinds/pc";
 import { CatalogRow, runSettings } from "../../src/checks/kinds/settings";
@@ -54,7 +55,9 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   /** The open project (C8-C11 rows); absent: no folder open. */
   project?: { name: string; folder: string };
   /** The helper starter the host provides; absent: no starter. */
-  helper?: HelperControl } = {}) {
+  helper?: HelperControl;
+  /** Idle runs' state and fix (plan 9.2); absent: an older host. */
+  idleRuns?: IdleRunsControl } = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
   // What the tab wrote into VS Code's settings, in order; undefined means "back to the default".
   const written: [string, unknown][] = [];
@@ -67,7 +70,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const staleKeys = new Set<string>();
   const busyKeys = new Set<string>();
   const ctx = {
-    t, tab: "settings", helper: options.helper, project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
+    t, tab: "settings", helper: options.helper, idleRuns: options.idleRuns, project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
     requestCheck: (kind: CheckKind) => { requested.push(kind); },
     run: (r: { args: string[]; script: string; ownerGo?: boolean }) => {
@@ -1218,10 +1221,10 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.equal(rowOf(s, "A7").kind, "pick");
     assert.equal(rowOf(s, "B34").where, "joint");
     assert.equal(rowOf(s, "B34").jointWith, "At most this many per hour");
-    // Background runs wait on ruling O3: a switch drawn disabled, with its reason.
+    // Idle runs work now (plan 9.2): a plain switch the person can turn on, off by default.
     assert.equal(rowOf(s, "A20").kind, "toggle");
-    assert.equal(rowOf(s, "A20").disabled, true);
-    assert.ok(rowOf(s, "A20").reason);
+    assert.ok(!rowOf(s, "A20").disabled);
+    assert.equal(rowOf(s, "A20").on, false);
     assert.deepEqual([rowOf(s, "A2").kind, rowOf(s, "A2").folders, rowOf(s, "A2").path], ["path", true, ""]);
     assert.deepEqual(rowOf(s, "A10").flags.map((f: Any) => f.locale), ["de", "es", "fr", "it", "ja", "ko", "pt-BR", "zh"]);
     // Developer rows only with developer functions; then the program row picks a file, not a folder.
@@ -1241,10 +1244,12 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.equal(rowOf(r.state(), "A14").outcome.line, "Saved.");
     await r.op("toggle", { id: "A14", on: false });
     assert.deepEqual(r.written[1], ["setup.onlyAttention", undefined]);
-    // A disabled switch, a read-only row and a value that is not on or off change nothing.
-    await r.op("toggle", { id: "A20", on: true });
+    // A value that is not on or off changes nothing.
     await r.op("toggle", { id: "A16", on: "yes" });
     assert.equal(r.written.length, 2);
+    // The idle switch saves like any other (plan 9.2); the extension's poll then acts on it.
+    await r.op("toggle", { id: "A20", on: true });
+    assert.deepEqual(r.written[2], ["run.backgroundWhenIdle", true]);
   });
 
   it("a save VS Code refuses says so in the row and turns the group red", async () => {
@@ -1356,7 +1361,7 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.deepEqual(r.written, [["corruption.pauseAutomaticActions", undefined]]);
   });
 
-  it("the screen draws the folder buttons, the flag picks and the disabled switch", () => {
+  it("the screen draws the folder buttons, the flag picks and the idle switch", () => {
     const l = screen(rig({ vscode: vscodeDefaults() }).state());
     const a2 = l.root.findAll((e) => e.getAttribute("data-row") === "A2")[0];
     a2.findAll((e) => e.tagName === "button" && e.textContent.includes("Choose Folder…"))[0].click();
@@ -1366,7 +1371,47 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     pick.dispatch("change");
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "flag", args: { locale: "de", country: "gb" } });
     const idle = l.root.findAll((e) => e.getAttribute("data-row") === "A20")[0];
-    assert.equal(idle.findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
+    assert.equal(idle.findAll((e) => e.getAttribute("role") === "switch")[0].disabled, false);
+  });
+});
+
+// Plan 9.2: "Translate when the PC is idle" is never green while it cannot run, off is neutral, and every
+// blocked state shows its reason with the fix in the same group (UI guide 7.11).
+describe("settings: idle runs state and fix (plan 9.2)", () => {
+  /** A fake idle-runs service with a fixed view; retry calls are counted. */
+  const idleWith = (view: Partial<IdleRunsView>) => {
+    const fake = { retries: 0, view: (): IdleRunsView => ({ on: true, phase: "ready", why: "", waiting: 0, skipped: [], problems: [],
+      busy: false, ...view }), retry: async () => { fake.retries += 1; } };
+    return fake;
+  };
+
+  it("off and starting are neutral, blocked is yellow with its reason, ready is green", () => {
+    const level = (view: Partial<IdleRunsView>) => groupOf(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view) }).state(), "schedule");
+    assert.equal(level({ on: false, phase: "off" }).level, null);
+    assert.equal(level({ phase: "starting" }).level, null);
+    assert.deepEqual([level({ phase: "blocked", why: "helper_down" }).level, level({ phase: "blocked", why: "helper_down" }).reasons],
+      ["attention", ["idle_blocked"]]);
+    assert.equal(level({ phase: "ready" }).level, "ok");
+    // An older host cannot say whether idle runs work: neutral, never green.
+    assert.equal(groupOf(rig({ vscode: vscodeDefaults() }).state(), "schedule").level, null);
+  });
+
+  it("a blocked card shows the reason and Start Background Helper, whose click asks the service again", async () => {
+    const idle = idleWith({ phase: "blocked", why: "helper_down" });
+    const r = rig({ vscode: vscodeDefaults(), idleRuns: idle });
+    const l = screen(r.state());
+    assert.ok(l.root.textContent.includes("the background helper is not running"));
+    l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper"))[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "idleRetry", args: null });
+    await r.op("idleRetry", {});
+    assert.equal(idle.retries, 1);
+  });
+
+  it("no project can run: each project's reason names where its fix is, with Check Again", () => {
+    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_projects",
+      skipped: [{ project: "app_one", why: "not_included" }] }) }).state());
+    assert.ok(l.root.textContent.includes("app_one: not in background runs. Turn on Include This Project in Background Runs"));
+    assert.equal(l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Check Again")).length, 1);
   });
 });
 
@@ -2022,11 +2067,10 @@ describe("settings inventory (plan step 10)", () => {
 // no command to copy.
 describe("settings tab: every warning names its fix (7.11)", () => {
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
-  // Reasons that raise a yellow or red group level; "waits" and "helper_stopped" are information or
-  // already carry their button name and are checked separately below.
-  // "no_language" and "helper_stopped" are gone (item 6b): B2 is not drawn, and the helper's state is the
-  // Background and idle runs card's, with its button.
-  for (const code of ["paused", "override", "refused", "unattended"]) {
+  // Reasons that raise a yellow or red group level. "no_language" and "helper_stopped" are gone (item 6b):
+  // B2 is not drawn, and the helper's state is the Background and idle runs card's, with its button.
+  // "idle_blocked" (plan 9.2) points at the idle card's own fix below the switch.
+  for (const code of ["paused", "override", "refused", "unattended", "idle_blocked"]) {
     it(`reason note "${code}" says what to do`, () => {
       const note = strings[`settings.reason_note.${code}`];
       assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);

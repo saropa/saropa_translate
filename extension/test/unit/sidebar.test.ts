@@ -149,10 +149,10 @@ describe("section gear and overflow menus", () => {
     assert.equal(locate?.when, "view == saropaTranslate.setup && !saropaTranslate.toolBundled");
   });
 
-  it("the gears are the contract C-F options, and the one that waits on a ruling is disabled with a reason", () => {
+  it("the gears are the contract C-F options, and none is disabled now that idle runs work (plan 9.2)", () => {
     const all = Object.values(sectionOptions(t)).flat();
     assert.deepEqual(all.map((o) => o.key).sort(), Object.keys(GEAR_OPTIONS).sort());
-    assert.deepEqual(all.filter((o) => o.disabled).map((o) => o.key), ["run.backgroundWhenIdle"]);
+    assert.deepEqual(all.filter((o) => o.disabled).map((o) => o.key), []);
     // Owner ruling O7: the daily online check is on by default.
     assert.equal(GEAR_OPTIONS["setup.onlineModelCheck"], true);
   });
