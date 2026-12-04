@@ -81,7 +81,7 @@ describe("processes on this PC", () => {
     assert.deepEqual(rows.map((r) => [r.label, r.description]), [
       ["Checking project texts (changes nothing)", "contacts"],
       ["Background helper", undefined],
-      ["Reading text levels (changes nothing)", "contacts"],
+      ["Reading review states (changes nothing)", "contacts"],
       ["Reading the coverage report (changes nothing)", "contacts"],
       ["Counting texts to translate (changes nothing)", "contacts"],
       ["Ollama server (no model loaded by this process)", undefined],
