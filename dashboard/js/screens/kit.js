@@ -1903,6 +1903,29 @@
   }
 
   /**
+   * The shared Undo line of a card (extension/src/screens/undo.ts, plan 6b and 9.8): a reversible write runs
+   * on its click without a confirm, keeps a backup, and this line offers Undo in the same card until the next
+   * change to the same files. view: {text, tone: "neutral" | "ok" | "bad", token, busy?, logRef?}.
+   * token null: nothing left to undo, so only the sentence shows (the result of the last Undo). The Undo
+   * button is gray (style guide 5.2: Undo is secondary) and sends its one-click token only for a person's
+   * click (tokenClick), so a script can never undo anything. ctx is the tab context from host.js.
+   * Null without a view.
+   */
+  function undoLine(view, ctx) {
+    if (!view) { return null; }
+    // One marker per status (style guide 5.4): done is the pass icon, a refusal the error icon, an offer none.
+    const mark = view.tone === "ok" ? icon("pass", { tone: "ok" }) : view.tone === "bad" ? icon("error", { tone: "bad" }) : icon("history");
+    const undo = view.token ? button({ label: view.busy ? t("kit.undo.undoing") : t("kit.undo.button"), kind: "secondary",
+      disabled: Boolean(view.busy), onClick: function (event) { tokenClick(event, view.token, ctx.confirm); } }) : null;
+    // A failed Undo keeps its log one click away; its sentence already says what to do.
+    const log = view.logRef ? button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+      onClick: function () { ctx.openRef(view.logRef); } }) : null;
+    return el("div", { class: "kit-undo", role: "status" }, [
+      el("p", { class: "kit-undo-text" }, [mark, el("span", { text: view.text })]),
+      undo || log ? el("div", { class: "kit-actions" }, [undo, log]) : null]);
+  }
+
+  /**
    * failure() spec fields from a failed check's error: a known cause's words and button replace the
    * screen's own; an unknown one adds the tool's error line. fallback: {line, fix}.
    */
@@ -2291,7 +2314,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
-    fixButton: fixButton, tokenClick: tokenClick, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,

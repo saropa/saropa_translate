@@ -18,6 +18,7 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
 from hub.cli import manifest as cli  # noqa: E402
+from hub.cli import restore as restore_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.write import arb_manifest as am  # noqa: E402
 
@@ -54,6 +55,8 @@ class ManifestTests(unittest.TestCase):
         register.add(self.hub, self.root, "app", hub_config=True)
         register.set_approval(self.hub, "app", True)
         self.arg = "app"
+        # Every write keeps a backup now (plan 6b); tests keep it in the temp folder, never the real one.
+        self.backups = self.root.parent / "backups"
 
     def tearDown(self):
         """Restore the date lookup and remove the temp folder."""
@@ -66,8 +69,80 @@ class ManifestTests(unittest.TestCase):
 
     def cli(self, *args):
         """Run ``manifest``; returns (exit code, stdout and stderr)."""
-        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.arg, *args])
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.arg, "--backup-root", str(self.backups), *args])
         return code, out + err
+
+    def write_json(self):
+        """A write with --json: (exit code, the manifest-check.v1 document)."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.arg, "--backup-root", str(self.backups), "--json"])
+        self.assertEqual(code, cli.EXIT_OK, err)
+        return json.loads(out)
+
+    def restore(self, run, *args):
+        """Run ``restore --run RUN --json`` (plus *args*); returns (exit code, restore.v1 document)."""
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.hub), self.arg, "--run", run,
+                                                  "--backup-root", str(self.backups), "--json", *args])
+        return code, (json.loads(out) if out.strip() else {"stderr": err})
+
+    def test_write_keeps_a_backup_and_undo_puts_the_old_list_back(self):
+        """Plan 6b: Update Flutter Text List runs without a confirm, so its backup and Undo must work."""
+        before = self.out.read_bytes()
+        data = self.write_json()
+        self.assertTrue(data["written"])
+        run = data["backup_run"]
+        self.assertTrue(run.startswith("manifest-"))
+        self.assertNotEqual(self.out.read_bytes(), before)
+        # The preview writes nothing and names the file.
+        code, doc = self.restore(run)
+        self.assertEqual((code, doc["kind"], doc["files"], doc["refused_reason"]), (0, "files", ["assets/l10n/manifest.json"], None))
+        self.assertNotEqual(self.out.read_bytes(), before)
+        code, doc = self.restore(run, "--apply")
+        self.assertEqual((code, doc["restored"], doc["refused_reason"]), (0, 1, None), doc)
+        self.assertEqual(self.out.read_bytes(), before)
+        # A second Undo refuses: it would write the old list over whatever came after the first.
+        code, doc = self.restore(run, "--apply")
+        self.assertEqual((code, doc["refused_reason"]), (1, "already"))
+        self.assertIn("already undone", doc["summary"])
+
+    def test_undo_never_overwrites_a_later_change(self):
+        """A list changed after the write belongs to that change: Undo refuses and writes nothing."""
+        run = self.write_json()["backup_run"]
+        self.out.write_text("{}", encoding="utf-8")
+        code, doc = self.restore(run, "--apply")
+        self.assertEqual((code, doc["refused_reason"], doc["changed"]), (1, "changed", ["assets/l10n/manifest.json"]))
+        self.assertIn("run the action again", doc["summary"])
+        self.assertEqual(self.out.read_text(encoding="utf-8"), "{}")
+
+    def test_undo_of_a_created_list_removes_it(self):
+        """A list that did not exist before the write is removed again by Undo."""
+        self.out.unlink()
+        run = self.write_json()["backup_run"]
+        self.assertTrue(self.out.is_file())
+        code, doc = self.restore(run, "--apply")
+        self.assertEqual(code, 0, doc)
+        self.assertFalse(self.out.exists())
+
+    def test_no_backup_means_no_write(self):
+        """A backup that cannot be made stops the write (invariant 4): the old list stays."""
+        before = self.out.read_bytes()
+        # A file where the backup folder should be: the copy cannot be made.
+        self.backups.write_text("not a folder", encoding="utf-8")
+        code, out = self.cli()
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("no backup of the old manifest could be kept", out)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_current_list_writes_no_backup(self):
+        """Nothing to write: no backup run and nothing to undo."""
+        self.cli()
+        data = self.write_json()
+        self.assertEqual((data["written"], data["backup_run"]), (False, None))
+
+    def test_json_with_dry_run_is_refused(self):
+        """--json reports a check or a write; with --dry-run it is a usage error."""
+        code, out = self.cli("--dry-run", "--json")
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("--dry-run", out)
 
     def test_schema_matches_the_consumer_generator(self):
         """Counts, floor percent, 100 for en_ variants, hash prefix; empty files left out."""

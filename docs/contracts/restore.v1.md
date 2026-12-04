@@ -28,3 +28,18 @@ sentence saying why `--apply` would be refused, or null.
 `{"schema": "restore.v1", "project", "run", "restore_run", "restored": n, "skipped": n,
 "refused": [{"key", "locale", "reason"}], "verify": [], "summary": "one sentence"}`. With nothing to
 restore, only `restored`, `skipped` and `summary`.
+
+## Whole-file runs (`kind: "files"`)
+
+A run that replaced whole files (the Flutter text list, `manifest --json` names it in `backup_run`) has a
+`written.json` beside its backup and is undone file by file (`hub.write.file_undo`). `--key`, `--locale` and
+`--resource` do not apply. Preview and `--apply` print:
+
+`{"schema": "restore.v1", "project", "run", "kind": "files", "files": ["assets/l10n/manifest.json"],
+"restored": n, "refused_reason": null, "changed": [], "summary": "one sentence"}`, and in the preview also
+`"refused"` (the write-gate sentence or null).
+
+`refused_reason`: null (done, or the preview found nothing in the way), `changed` (a file differs from what the
+run left; `changed` lists them; nothing is written), `already` (this run was undone before), `bad_backup` (a
+copy is missing or unreadable; nothing is written). Exit 1 when `refused_reason` is set; 2 for a refused write
+gate on `--apply` (nothing on stdout).

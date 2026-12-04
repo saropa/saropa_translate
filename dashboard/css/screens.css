@@ -633,6 +633,22 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
 /* Inside a headline card only the card's own padding is used. */
 .kit-headline .kit-approval { padding: 8px 0 0; }
 
+/* The shared Undo line (kit.undoLine): the sentence and its gray Undo in the card of the action it undoes. */
+.kit-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.kit-undo-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex: 1 1 280px;
+  color: var(--screen-fg);
+}
+
 .kit-card {
   display: grid;
   gap: 8px;

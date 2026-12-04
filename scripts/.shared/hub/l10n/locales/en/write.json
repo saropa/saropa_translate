@@ -76,8 +76,11 @@
   "write.check.read_only": "{project} is read only (protected): its known-problems list is not written or changed.",
   "write.set.read_only": "{project} is read only (protected): no text is written or removed in it. Only \"It's fine\" on the current text is kept, by the tool.",
   "write.check.opt.format": "text (default), or json: the result as one JSON document",
-  "write.manifest.opt.json": "with --check: print the result as JSON",
-  "write.manifest.json_needs_check": "--json needs --check.",
+  "write.manifest.opt.json": "print the result as JSON (with --check, or for a write: also the backup run that undoes it)",
+  "write.manifest.json_needs_check": "--json does not go with --dry-run; use --check --json.",
+  "write.manifest.backup": "Backup kept; undo with: translate.py restore <project> --run {run} --apply",
+  "write.manifest.backup_error": "Nothing written: no backup of the old manifest could be kept ({error}). Check that the backup folder can be written, then try again.",
+  "write.manifest.no_undo": "The manifest is written, but Undo is not available: the record of the write could not be kept ({error}). Its old copy is in the backup folder.",
   "write.set.opt.unaccept_finding": "undo an accepted finding for the current value; changes no file text",
   "write.set.unaccept_alone": "--unaccept-finding takes no value, --remove or --accept-finding.",
   "write.set.unaccepted": "The finding {finding} is no longer accepted for {string} [{locale}].",
@@ -112,5 +115,10 @@
   "write.approval.not_approved": "Nothing written: changes to {project} are not approved yet. The owner approves them with: translate.py projects approve {project}",
   "write.restore.refused": "Refused {string} [{locale}]: {reason}",
   "write.restore.done": "Restored {count} values (restore run {run}).",
-  "write.restore.skipped": "{count} values were left as they are; see the lines above."
+  "write.restore.skipped": "{count} values were left as they are; see the lines above.",
+  "write.undo.preview": "Run {run} replaced whole files; Undo puts back: {files}",
+  "write.undo.done": "Undone: {count} files are back as they were before run {run}.",
+  "write.undo.changed": "Not undone: {files} changed after this run, and Undo never overwrites a later change. To change it now, run the action again or edit the file.",
+  "write.undo.already": "Not undone: run {run} was already undone. Nothing changed.",
+  "write.undo.bad_backup": "Not undone: the backup of run {run} cannot be read, so nothing was changed. The file stays as it is now."
 }

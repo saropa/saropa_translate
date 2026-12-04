@@ -4,6 +4,8 @@
   "kit.approval.button": "Allow Changes",
   "kit.approval.allowing": "Allowing...",
   "kit.approval.read_only": "Saropa Translate never changes this project.",
+  "kit.undo.button": "Undo",
+  "kit.undo.undoing": "Undoing...",
   "kit.status.ok": "OK",
   "kit.status.attention": "Needs attention",
   "kit.status.problem": "Problem",
