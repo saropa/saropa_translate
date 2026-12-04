@@ -89,6 +89,27 @@ def _add_lines(root: Path, cfg: dict, rows: list[dict]) -> None:
             row["line"] = lines.get(row["key"])
 
 
+def _source_scan(root: Path, module, adapter_name: str, options: _scanner.ScanOptions, done: list):
+    """The format scanner's result for *options*, scanning the code only once per equal set of options.
+
+    Fix for a slow project check: a project with two catalogs of one format
+    (contacts: two ARB resources, neither with a ``key_scan`` section) had
+    the whole code base lexed and scanned once per catalog. The scan reads
+    only the code and the options (never the catalog), and every reader of
+    its result (``compare``, the ``where`` lists) only reads it, so one
+    result serves every resource with the same scanner, adapter name and
+    options. *done* holds the scans of this check; options are compared with ``==``
+    because their ``extra`` mapping makes them unhashable.
+    """
+    for seen_module, seen_adapter, seen_options, seen_found in done:
+        # Same scanner, same adapter name and equal options read the same code the same way.
+        if seen_module is module and seen_adapter == adapter_name and seen_options == options:
+            return seen_found
+    found = module.scan(root, options, adapter_name)
+    done.append((module, adapter_name, options, found))
+    return found
+
+
 def scan(root: Path, config: ProjectConfig) -> Unused:
     """Unused texts and usage places of every resource of saved settings that has a scanner."""
     return scan_resources(root, _scan.resource_cfgs(config))
@@ -108,6 +129,8 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
         raise KeyScanError("project root is not a folder")
     out = Unused()
     cfgs = list(cfgs)
+    # Source scans already done in this call: (scanner module, adapter name, options, result).
+    done: list[tuple[object, str, _scanner.ScanOptions, object]] = []
     for cfg, siblings in zip(cfgs, _scan.sibling_keys_for(root, cfgs)):
         adapter_name = cfg.get(_scan.CFG_ADAPTER)
         module = _scan.SCANNERS.get(adapter_name)
@@ -118,7 +141,7 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             _scan.scan_resource(root, cfg, out.result)
             continue
         catalog = _scan.load_catalog(root, cfg)
-        found = module.scan(root, options, adapter_name)
+        found = _source_scan(root, module, adapter_name, options, done)
         out.result.scanned_files += found.files
         before_unused = len(out.result.unused_in_source)
         before_possible = len(out.result.possibly_used)

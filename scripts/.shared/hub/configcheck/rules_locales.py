@@ -370,7 +370,9 @@ def _check_pattern(rule: Rule, pattern: re.Pattern[str], detail: str, root: Path
     out = []
     for name, text in _text_files(root):
         for number, line in enumerate(text.splitlines(), start=1):
-            if not files.is_comment(line) and pattern.search(line):
+            # The pattern first: both tests are pure, and the one C-level search rules out almost
+            # every line before the slower comment test runs (fix for a slow settings check).
+            if pattern.search(line) and not files.is_comment(line):
                 out.append(finding(rule, f"{name}:{number}", detail))
     return out
 

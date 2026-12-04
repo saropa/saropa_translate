@@ -167,6 +167,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate: Create Regional English / Create Regional Varieties, Remake with Rules and Replace With Rules run on their click with no question; the regional card offers Undo, which puts the texts back and removes language files the run created, unless they changed again since.
 - Save to Project (Overview and Setup > Languages) writes on its click with no question; it keeps a backup of the settings file and the unsaved changes, and its result line offers Undo, which puts both back unless the settings changed again since.
 - Remove Language (Overview and Setup > Languages) runs on its click with no question; the row offers Undo, which puts the language back in the list unless the settings changed again since.
+- The project check is faster with the same result (contacts: 866 s to 479 s): the unused-text scan reads the code once for catalogs with the same scan settings, the placeholder parser looks ahead for its next token instead of trying every pattern at every character, and the settings check lists the project's code files once per check.
 
 ### Internal
 
@@ -177,6 +178,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - `projconf change --op remove-locale` backs up the tool's settings copy and names `backup_run` (project-config-change.v1, `--backup-root`); `restore` skips the write gate for a run that wrote no project file.
 - `issues fix --apply` records a whole-file Undo of its backup and names `backup_run` (issues-fix.v1), so `restore --run ID --apply` undoes it file by file; its run id gains a random part, so two fixes in one second no longer share a backup folder.
 - `set --json` prints a `set.v1` document naming the backup run that `restore --run ID --apply` undoes (docs/contracts/set.v1.md); `restore --apply --json` adds `refused_reason: "changed"` when every text changed after the run, and the shared Undo can pass `--include-protected` for a person's own write.
+- `hub/tests/test_health_speed.py` proves the faster project check equal to the original paths: the look-ahead parser against per-position matching under every profile, one shared key scan against one scan per resource, and the session's code-file list and pattern-first line test against the original walk and comment-first test; measurements are in `docs/analysis/ui_reorganization_plan.md` 9.3.
 - The model list marks the Qwen4 license verified after a full read of its LICENSE file (recorded with its hash), points its license link at the plain LICENSE file so Get License Text can fetch it, and watches the guessed sizes qwen4:9b and qwen4:14b, because Ollama's registry has no tag list.
 - Ollama's "too old for this model" refusal is one shared, loosely worded match (`hub.causes.is_version_refusal`) and a new cause code `ollama_too_old`, with tests for both known wordings, likely rewordings and the Qwen4 row on the Engine screen.
 - The UI style guide (5.2, 5.4) and the style guard tests cover the toolbar icon look, the blue safe fix, one status marker per fact and the header without the allow/disallow line.

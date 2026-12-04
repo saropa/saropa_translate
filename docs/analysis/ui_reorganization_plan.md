@@ -1329,7 +1329,17 @@ From `bugs/infra_problems_tab_no_ai_export_and_unclear_fix.md`; design in 4.7a, 
 
 ### 9.3 Cheaper project check
 
-A 7-minute check is the root of the endless spinners even after item 1. Making `health` faster on 23 × 26,520 texts is tool work, not layout. Its "Looking for unused text" step (source scan) could run less often than the translation-file counts. Unverified which step dominates.
+A 7-minute check is the root of the endless spinners even after item 1. Making `health` faster on 23 × 26,520 texts is tool work, not layout. Its "Looking for unused text" step (source scan) could run less often than the translation-file counts.
+
+**Measured (2026-12-04, contacts, `health <folder> --json --incremental --doctor` as the extension runs it, first check with an empty tool data folder, on a PC shared with other work):**
+- Before: 866 s without the profiler; 1,346 s under cProfile. Three steps share the time almost equally (cProfile cumulative seconds):
+  - unused-text scan 459 s: the Dart key scan ran once per resource (contacts has two ARB resources, so twice) and lexed each of the 8,043 Dart files twice per scan (the 1,024-entry token cache is smaller than the file count), 32,172 lexer runs, 277 s;
+  - reading and judging the translation files 446 s: validators 381 s, of which the span parser 265 s; it tried every pattern at every character (259 million regex `match` calls; `_match_at` 168 s);
+  - settings check (`--doctor`) 390 s: the Chinese-locale rule 161 s, `code_files` 121 s because about twenty rules each redid the test-path, generated-file and relative-path checks over the same tree (`is_generated` 68 s, `rel` 40 s).
+- Changes (same output): one key scan per equal set of scan options (`hub/health/unused.py`); the span parser searches ahead for each pattern's next match instead of matching every pattern at every position (`hub/spans/parser.py`); the settings check builds each `code_files` list once per session and runs the line pattern before the comment test (`hub/configcheck/files.py`, `rules_locales.py`).
+- After: 479 s without the profiler (45% less); 956 s under cProfile: settings check 329 s, unused-text scan 305 s (one scan, still two lexer passes per file), translation files 251 s (span parser 95 s).
+- Same result: the before and after JSON documents of back-to-back runs were byte-equal apart from `generated_at` and `audit_file` (a profiled pair differed only where another session edited contacts files between the runs). Tests: `scripts/.shared/hub/tests/test_health_speed.py`.
+- Left: the key scan lexes each file twice by design (holding the tokens of 166 MB of Dart is not affordable), and the settings check walks the whole tree; running the unused scan less often than the counts is still open.
 
 ---
 
