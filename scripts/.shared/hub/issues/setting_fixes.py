@@ -299,6 +299,15 @@ def apply_each(root: Path, writes: dict[str, bytes], project: str, run_id: str,
     its own result. Raises BackupError (nothing written).
     """
     backup = _backed_up(root, writes, project, run_id, backup_root)
+    return backup.folder, write_each(root, writes)
+
+
+def write_each(root: Path, writes: dict[str, bytes]) -> set[str]:
+    """Write each planned file atomically, after its backup was made; returns the files that could not be written.
+
+    A failed file does not stop the others. Shared by :func:`apply_each` and Fix All's whole-file run, so both
+    write the same way.
+    """
     failed: set[str] = set()
     for rel, data in writes.items():
         try:
@@ -306,7 +315,7 @@ def apply_each(root: Path, writes: dict[str, bytes], project: str, run_id: str,
         except OSError:
             # The atomic write left the old file in place; the issues using it are reported as failed.
             failed.add(rel)
-    return backup.folder, failed
+    return failed
 
 
 def _backed_up(root: Path, writes: dict[str, bytes], project: str, run_id: str,
