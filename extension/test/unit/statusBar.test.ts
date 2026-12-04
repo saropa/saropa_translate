@@ -200,6 +200,9 @@ describe("status bar painting", () => {
 });
 
 describe("status bar trend", () => {
+  // The chart without the thin spaces between bars, so the expected shapes stay readable.
+  const drawn = (counts: number[]) => sparkline(counts).replace(/\u2009/g, "");
+
   // A stand-in for workspace state; sharing the map between two Trends is a window reload.
   const store = (map = new Map<string, unknown>()) => ({ get: (k: string) => map.get(k),
     update: (k: string, v: unknown) => map.set(k, v) });
@@ -235,8 +238,46 @@ describe("status bar trend", () => {
     }
     assert.deepEqual(trend.history("a"), [3, 4, 5, 6, 7, 8, 9, 10]);
     assert.deepEqual(trend.history("b"), []);
-    assert.equal(sparkline([0, 7, 14]), "▁▅█");
-    assert.equal(sparkline([0, 0]), "▁▁");
+    assert.equal(drawn([0, 7, 14]), "▁▃▇");
+  });
+
+  // Fix: equal counts, and counts close to the highest, were drawn as a row of full blocks (one white box).
+  it("draws no chart for counts with no shape", () => {
+    for (const counts of [[], [5], [0, 0], [5, 5, 5, 5, 5, 5, 5, 5], [1, 1, 1]]) {
+      assert.equal(sparkline(counts), "", JSON.stringify(counts));
+    }
+  });
+
+  it("shows a change near the highest count, and keeps a tiny one small", () => {
+    assert.equal(drawn([1000, 990, 980, 970, 960, 950, 940, 930]), "▇▆▆▅▅▃▃▂");
+    assert.equal(drawn([100, 93, 100, 93]), "▇▂▇▂");
+    assert.equal(drawn([100, 92, 100, 100]), "▇▂▇▇");
+    assert.equal(drawn([1000, 999]), "▇▆");
+    assert.equal(drawn([0, 10]), "▁▇");
+    // Bars are held apart, and the full block is never used.
+    assert.equal(sparkline([1, 2]).split("\u2009").length, 2);
+    assert.ok(!sparkline([0, 50, 100]).includes("█"));
+  });
+
+  it("leaves the chart line out of the tooltip for a flat history", () => {
+    const flat = barItem(quiet({ broken: 5, change: 0, history: [5, 5, 5, 5, 5, 5, 5, 5], checked: "9:27 PM" }), t)!;
+    assert.ok(flat.tooltip.endsWith("Same as at the check before\nChecked 9:27 PM"));
+    assert.doesNotMatch(flat.tooltip, /Recent checks/);
+    const moved = barItem(quiet({ broken: 4, history: [5, 4] }), t)!;
+    assert.match(moved.tooltip, /Recent checks: ▇\u2009▁/);
+  });
+
+  // Style guide 7.11: every warning the bar can show says what to do about it.
+  it("every warning tooltip says what the click does", () => {
+    assert.match(barItem(quiet({ toolFound: false }), t)!.tooltip, /Click to set the translation tool location\./);
+    assert.match(barItem(quiet({ blocked: "Python is needed." }), t)!.tooltip, /Python is needed\.\nClick to open Overview\./);
+    for (const state of ["waiting", "error"] as const) {
+      const daemon = statusModel(doc({ state }), null, t, REASONS);
+      assert.match(barItem(quiet({ daemon }), t)!.tooltip, /Click to open the status menu, then Open dashboard\./, state);
+    }
+    // A translating helper is not a warning.
+    const busy = statusModel(doc({ state: "translating" }), null, t, REASONS);
+    assert.doesNotMatch(barItem(quiet({ daemon: busy }), t)!.tooltip, /Click to open/);
   });
 
   it("says the change in the tooltip", () => {
