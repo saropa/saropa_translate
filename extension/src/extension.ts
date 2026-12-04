@@ -33,8 +33,10 @@ import { Bridge } from "./bridge";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
-import { JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage, jobAlertChoices,
-  newBrokenText, runEndedText, statusEvents } from "./notifier";
+import { EndedWork, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
+  jobAlertChoices, newBrokenNotice, runEndedText, statusEvents } from "./notifier";
+import { checkRows, helperRows, runRows } from "./running";
+import { showRunning } from "./services/runningView";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
@@ -53,7 +55,7 @@ import { SettingsData } from "./checks/kinds/settings";
 import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
-import { hoverProviders } from "./hover";
+import { hoverProviders, kindWords } from "./hover";
 import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
@@ -97,6 +99,8 @@ const t: Translate = (message, args) => (args ? vscode.l10n.t(message, args) : v
 const SECTION = "saropaTranslate";
 /** Snooze length for the toast button (plan 8.2: Snooze 24 h). */
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
+/** How many ended runs and jobs are kept for the new-broken notice; older ones predate any check compared. */
+const ENDED_KEPT = 20;
 /** How often waiting toast events are offered again (the batch window is checked inside). */
 const FLUSH_MS = 60_000;
 /** Largest output read from a hub command (a setup check is a few kilobytes). */
@@ -174,6 +178,15 @@ class Extension {
   private readonly rate: RatePrompt;
   /** Broken texts per language at the last project check, to tell what is new. */
   private broken: ReturnType<typeof brokenByLanguage> = null;
+  /** When the check behind `broken` ran (ISO), so the notice can say "since the check at ...". */
+  private brokenAt: string | null = null;
+  /**
+   * Runs and helper jobs that ended in this window, newest last (at most ENDED_KEPT), so the new-broken
+   * notice can say whether one ran between two checks instead of leaving the owner to guess.
+   */
+  private readonly ended: EndedWork[] = [];
+  /** Run ids already put in `ended`, since a run's end is reported more than once. */
+  private readonly endedIds = new Set<string>();
   /** Whether each folder holds translation files (the multi-root rule); cleared when folders change. */
   private readonly translated = new Map<string, boolean>();
   /** A redraw of the sidebar and status bar waiting for this turn to end. */
@@ -749,6 +762,8 @@ class Extension {
     // A paused run's click opens the tab whose screen shows its paused bar (with Resume); every other
     // click that opens a screen opens Overview.
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
+      // A check at work opens What Is Running, which names it, its project and its time.
+      : item.click === "running" ? "saropaTranslate.showRunning"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
         : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [paused.tab] }
           // A failed check's click opens the tab that shows it, with its failure card.
@@ -771,25 +786,55 @@ class Extension {
 
   /** Start the new-broken comparison from the last cached check of the folder now open. */
   private seedBroken(): void {
-    this.broken = brokenByLanguage(goodData<ProjectCheck>(this.scheduler.get("project"))?.data);
+    const cached = goodData<ProjectCheck>(this.scheduler.get("project"));
+    this.broken = brokenByLanguage(cached?.data);
+    // The time of the check compared with, so the notice can say "since the check at ...".
+    this.brokenAt = cached ? cached.data?.generated_at || cached.at : null;
   }
 
-  /** New broken text, found while no screen is visible (plan 4A.6). */
+  /**
+   * New broken text, found while no screen is visible (plan 4A.6). Fix (owner report 2026-12-04): the notice
+   * said only "13 more texts translated wrongly in 4 languages." while nothing was translating, and offered
+   * "Do not show again", which turned these alerts off in every project for good. It now says a check found
+   * them, since which check, what ran in between and why, offers Show These Texts only (closing it
+   * dismisses this one), and the problems stay on the sidebar and status bar either way.
+   */
   private noticeNewBroken(result: CheckResult): void {
-    const after = result.kind === "project" && result.ok ? brokenByLanguage(result.data as ProjectCheck) : null;
+    const data = result.kind === "project" && result.ok ? result.data as ProjectCheck : null;
+    const after = brokenByLanguage(data);
     // A failed or empty check keeps the earlier counts to compare with.
-    if (!after) {
+    if (!after || !data) {
       return;
     }
-    const text = newBrokenText(this.broken, after, t);
+    const time = (iso: string) => clockTime(iso, new Date(), vscode.env.language);
+    const notice = newBrokenNotice({
+      project: data.project?.name || path.basename(this.projectFolder() || ""),
+      before: this.broken, after, beforeAt: this.brokenAt, afterAt: data.generated_at || result.at,
+      ended: this.ended, reread: typeof data.incremental?.reread === "number" ? data.incremental.reread : null,
+      reused: typeof data.incremental?.reused === "number" ? data.incremental.reused : null,
+    }, t, time, (kind) => kindWords(kind, t));
     this.broken = after;
-    if (!text || this.screenVisible() || !this.config().get<boolean>("notifyNewProblems", true)) {
+    this.brokenAt = data.generated_at || result.at;
+    // A saved "off" from the old one-click button still applies; Setup > Settings marks it and turns it back on.
+    if (!notice || this.screenVisible() || !this.config().get<boolean>("notifyNewProblems", true)) {
       return;
     }
-    this.notices.offer({ text, severity: "soft", actions: [
-      { label: t("Open"), run: () => this.openScreen("problems") },
-      { label: t("Do not show again"), run: () => this.config().update("notifyNewProblems", false, vscode.ConfigurationTarget.Global) },
+    this.notices.offer({ text: notice.text, severity: "soft", actions: [
+      { label: t("Show These Texts"), run: () => this.openScreen("problems", notice.focus) },
     ] });
+  }
+
+  /** Keep one ended run or job for the new-broken notice (oldest dropped past ENDED_KEPT). */
+  private recordEnded(id: string, work: EndedWork): void {
+    // Each run reports its end more than once; one entry is enough.
+    if (this.endedIds.has(id)) {
+      return;
+    }
+    this.endedIds.add(id);
+    this.ended.push(work);
+    if (this.ended.length > ENDED_KEPT) {
+      this.ended.shift();
+    }
   }
 
   /**
@@ -827,14 +872,24 @@ class Extension {
     // Before the return below: a successful run counts whether or not its screen is visible. Not
     // awaited, and it never rejects, so it cannot delay or change what follows.
     void this.rate.runChanged(run);
+    // A run a click started (not a screen's own preview) that ended is kept, so a later new-broken notice
+    // can name it if it ended between two checks.
+    if (!run.auto && run.phase !== "running" && run.phase !== "paused") {
+      this.recordEnded(`run:${run.id}`, { label: run.label, endedAt: run.endedAt || new Date().toISOString() });
+    }
     // runEnds is asked every time, so a run seen running is recognized when it ends.
-    if (!this.runEnds.ended(run) || this.screenVisible(section) || !this.gearOptions()["run.notifyOnEnd"]) {
+    // A failed run is told even with the option off: a failure nobody sees is the dangerous case.
+    if (!this.runEnds.ended(run) || this.screenVisible(section) || (!this.gearOptions()["run.notifyOnEnd"] && run.phase !== "failed")) {
       return;
     }
-    this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions: [
-      { label: t("Open"), run: () => this.openScreen(run.tab) },
-      { label: t("Do not show again"), run: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global) },
-    ] });
+    const actions = [{ label: t("Open"), run: () => this.openScreen(run.tab) }];
+    // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
+    // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
+    if (run.phase !== "failed") {
+      actions.push({ label: t("Do not show again"),
+        run: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global) });
+    }
+    this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
   }
 
   /**
@@ -1352,6 +1407,9 @@ class Extension {
     register("saropaTranslate.openFindings", () => this.openScreen("problems"));
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
+    // One place for everything under way (owner report 2026-12-04): sidebar title button, status menu, bar click.
+    register("saropaTranslate.showRunning", () => this.showRunning());
+    register("saropaTranslate.turnAlertsOn", () => this.turnAlertsOn());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
     // Each section's gear and its overflow actions.
     // openPage is a public deep link (WS26): {page, project?, locale?} from a sibling, or a plain page id.
@@ -1668,6 +1726,14 @@ class Extension {
     for (const event of doc ? statusEvents(this.lastStatus, doc, t, this.jobAlerts().progressPct) : []) {
       this.showToast(this.limiter.offer(event));
     }
+    // A helper job seen open before and over now is kept for the new-broken notice, with its project.
+    for (const job of doc?.jobs || []) {
+      const prev = this.lastStatus?.jobs?.find((j) => j.job_id === job.job_id);
+      if (prev && !FINAL_JOB_STATES.has(prev.state) && FINAL_JOB_STATES.has(job.state)) {
+        this.recordEnded(`job:${job.job_id}`, { label: t("the background helper's translation of {project}", { project: job.project }),
+          endedAt: job.updated_at || doc!.generated_at });
+      }
+    }
     this.lastStatus = doc;
     this.suite.statusChanged(doc);
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
@@ -1713,6 +1779,59 @@ class Extension {
     return vscode.window.showInformationMessage(t("Translation notifications are snoozed for 24 hours."));
   }
 
+  /** True while any alert is off: new wrong-translation alerts saved off, or notifications snoozed. */
+  private alertsMuted(): boolean {
+    return this.config().get<boolean>("notifyNewProblems", true) === false || (TRANSLATION_FEATURES && this.limiter.snoozedTill !== null);
+  }
+
+  /**
+   * Turn Alerts Back On (owner report 2026-12-04): clears a saved "off" for new wrong-translation alerts in
+   * every scope it was saved in, and ends a snooze, then says what it did.
+   */
+  private async turnAlertsOn(): Promise<void> {
+    const inspected = this.config().inspect<boolean>("notifyNewProblems");
+    // Each scope holding a value is cleared, so the default (on) applies again wherever it was set.
+    const scopes: [unknown, vscode.ConfigurationTarget][] = [[inspected?.globalValue, vscode.ConfigurationTarget.Global],
+      [inspected?.workspaceValue, vscode.ConfigurationTarget.Workspace], [inspected?.workspaceFolderValue, vscode.ConfigurationTarget.WorkspaceFolder]];
+    for (const [value, target] of scopes) {
+      if (value !== undefined) {
+        await this.config().update("notifyNewProblems", undefined, target);
+      }
+    }
+    if (TRANSLATION_FEATURES) {
+      this.limiter.unsnooze();
+    }
+    void vscode.window.showInformationMessage(t("Alerts are back on: new wrong translations and helper notifications will be shown."));
+  }
+
+  /** What Is Running (services/runningView.ts): this window's checks and runs, the helper and the processes. */
+  private showRunning(): void {
+    const format = (nowMs: number) => ({ t, number: (value: number) => value.toLocaleString(vscode.env.language),
+      time: (iso: string) => clockTime(iso, new Date(nowMs), vscode.env.language), nowMs });
+    showRunning({ t, format,
+      rows: (nowMs) => {
+        const f = format(nowMs);
+        const folder = this.projectFolder();
+        const project = folder ? path.basename(folder) : "";
+        const runs = SECTION_IDS.map((s) => this.runs.state(s));
+        return [
+          ...checkRows({ kinds: CHECK_KINDS, isRunning: (k) => this.scheduler.isRunning(k), progress: (k) => this.scheduler.progress(k),
+            runningSince: (k) => this.scheduler.runningSince(k) }, project, f),
+          ...runRows(runs, project, f),
+          // The report build has no helper; its group then says nothing runs in the background.
+          ...helperRows(TRANSLATION_FEATURES ? this.lastStatus : null, f),
+        ];
+      },
+      open: (target) => {
+        // A row opens the tab that shows its work, or the helper's job menu.
+        if ("tab" in target) {
+          this.openScreen(target.tab);
+        } else {
+          void vscode.commands.executeCommand(target.command);
+        }
+      } });
+  }
+
   // ---- the live helper --------------------------------------------------------
 
   /** The gate to the background helper's actions (job controls, setup fix); null when it does not answer. */
@@ -1747,7 +1866,7 @@ class Extension {
   /** The status menu (services/statusMenu.ts holds its entries and flow; this only connects VS Code). */
   private statusMenu(): Promise<void> {
     return openStatusMenu({
-      t, translation: TRANSLATION_FEATURES, toolBundled: () => this.toolBundled(),
+      t, translation: TRANSLATION_FEATURES, toolBundled: () => this.toolBundled(), alertsMuted: () => this.alertsMuted(),
       lastStatus: () => this.lastStatus ?? null, barHeading: () => this.barHeading,
       stuckHeading: (doc) => statusModel(doc, null, t, this.reasons()).heading,
       quickPick: async (items, placeHolder) => vscode.window.showQuickPick(items, { placeHolder }),

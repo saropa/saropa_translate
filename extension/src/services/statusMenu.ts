@@ -24,6 +24,8 @@ export interface MenuHost {
   translation: boolean;
   /** True when the tool comes inside the extension, so it is not located by hand. */
   toolBundled(): boolean;
+  /** True while an alert is off (new wrong translations saved off, or snoozed); optional for older callers. */
+  alertsMuted?(): boolean;
   /** The status the last poll read, or null when no helper answered it. */
   lastStatus(): StatusDoc | null;
   /** The status bar item's one-line heading. */
@@ -45,6 +47,8 @@ export interface MenuHost {
 export function menuEntries(host: MenuHost, doc: StatusDoc | null): MenuEntry[] {
   const { t, translation } = host;
   const items: MenuEntry[] = [
+    // First: the one place that answers "what is running now?" (owner report 2026-12-04).
+    { label: t("What Is Running"), command: "saropaTranslate.showRunning" },
     { label: t("Open dashboard"), command: "saropaTranslate.openDashboard" },
     { label: translation ? t("Refresh status") : t("Refresh report"), command: "saropaTranslate.refresh" },
   ];
@@ -65,8 +69,11 @@ export function menuEntries(host: MenuHost, doc: StatusDoc | null): MenuEntry[] 
       { label: t("Move a job in the queue"), command: "saropaTranslate.moveJob" },
       { label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
   }
-  // Notifications come from the daemon poll, so there is nothing to snooze without it.
-  if (translation) {
+  // A muted alert is shown with its fix right here, so a past click never silences alerts unseen.
+  if (host.alertsMuted?.()) {
+    items.splice(1, 0, { label: t("Turn Alerts Back On"), description: t("Some alerts are off or snoozed"), command: "saropaTranslate.turnAlertsOn" });
+  } else if (translation) {
+    // Notifications come from the daemon poll, so there is nothing to snooze without it.
     items.push({ label: t("Snooze notifications for 24 hours"), command: "saropaTranslate.snoozeToasts" });
   }
   // First while the helper says the job it waits on cannot start: that is then the thing to do here.

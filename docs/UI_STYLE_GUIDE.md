@@ -347,8 +347,11 @@ Warnings"); it is hidden when nothing is closed.
    "Download Model, 6.6 GB"). The click is the go-ahead for that one run or download only.
 5. **No silent network calls.** Anything that goes online says so on its button or option.
 6. **Notifications**: only for something new and serious while no Saropa screen is visible, or a run
-   ending while its screen is hidden; one at a time, with **Open** and "Do not show again"; never for
-   routine results. One accepted exception: the store rating request, shown after successful runs
+   ending while its screen is hidden; one at a time, with **Open** (or a named Show button); never for
+   routine results. "Do not show again" is offered only where missing the notice is harmless (a
+   successful run's end): never on a problem alert or a failure, since one click would silence it for
+   good. Any alert that is off is marked beside its switch on Setup > Settings and in the status menu
+   (Turn Alerts Back On). A problem notice says what found it, since when and what changed. One accepted exception: the store rating request, shown after successful runs
    (even with a screen visible), with its own buttons ("Rate on Marketplace", "Rate on Open VSX",
    "Not now", "Don’t ask again"); it can appear beside a run-ended notification. Its opening words
    "Finding Saropa Translate helpful?" are also let through the banned-word check (3.3): the verb,

@@ -580,6 +580,10 @@ const BESPOKE: Record<string, string> = { B2: "languages", B6: "words", B14: "fo
 const AUTOMATIC_GROUP = "automatic";
 const PAUSED_SETTING = VSCODE_PREFIX + "corruption.pauseAutomaticActions";
 
+/** The catalog row and VS Code key of the new wrong-translation alerts switch (A21), marked while it is off. */
+const ALERTS_ROW = "A21";
+const ALERTS_KEY = "notifyNewProblems";
+
 /** Catalog rows this tab does not draw (see groupRows for why): B2, until plan 9.5 makes it work. */
 const HIDDEN_ROWS: readonly string[] = ["B2"];
 
@@ -1167,6 +1171,12 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   // Paused automatic actions are something to resume, so their group asks for attention.
   if (group.id === AUTOMATIC_GROUP) {
     add("paused", "attention");
+  }
+  // Fix (owner report 2026-12-04): the old "Do not show again" button saved new wrong-translation alerts off
+  // for every project with nothing on screen saying so. While they are off, the group holding their switch
+  // asks for attention, and that switch (marked by the screen) turns them back on.
+  if (rows.some((r) => r.id === ALERTS_ROW) && vscodeValue(ctx, VSCODE_PREFIX + ALERTS_KEY) === false) {
+    add("alerts_off", "attention");
   }
   // Fix (item 6b): "Languages and words" turned yellow while B2 was empty, but B2 is no longer drawn here and
   // nothing reads it when translating, so the warning had no fix on screen and no effect; it is gone.

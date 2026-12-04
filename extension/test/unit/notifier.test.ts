@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
-  jobAlertChoices, milestones, newBrokenText, runEndedText, statusEvents } from "../../src/notifier";
+  jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndedText, statusEvents } from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
 import { JobRow, StatusDoc } from "../../src/types";
@@ -22,6 +22,20 @@ function limiter(options: Partial<LimitOptions> = {}) {
 }
 
 const hard = (text = "hard finding"): ToastEvent => ({ source: "alert", severity: "hard", text });
+
+describe("snooze is visible and can be ended (Turn Alerts Back On)", () => {
+  it("reports when the snooze ends, and unsnooze lets the next toast show", () => {
+    const { clock, l } = limiter();
+    assert.equal(l.snoozedTill, null);
+    l.snooze(60 * MIN);
+    assert.equal(l.snoozedTill, 60 * MIN);
+    assert.equal(l.offer(hard("held")), null);
+    l.unsnooze();
+    assert.equal(l.snoozedTill, null);
+    clock.now = 1;
+    assert.equal(l.flush()!.text, "held");
+  });
+});
 
 describe("plan 8.2 limits", () => {
   it("the first event shows at once; later ones in the window wait for one summary", () => {
@@ -208,6 +222,54 @@ describe("new broken text (plan 4A.6)", () => {
     assert.equal(text(check({ de: 5 }), check({ de: 4 })), null);
     assert.equal(brokenByLanguage(check({}, "failed")), null);
     assert.equal(brokenByLanguage(undefined), null);
+  });
+});
+
+/** A project check with broken counts per reason, per language. */
+function reasoned(by: Record<string, Record<string, number>>): ProjectCheck {
+  const names: Record<string, string> = { ar: "Arabic", he: "Hebrew" };
+  return { state: "ok", languages: Object.entries(by).map(([locale, kinds]) => ({ locale, name: names[locale],
+    broken: Object.values(kinds).reduce((a, b) => a + b, 0),
+    reasons: Object.entries(kinds).map(([kind, count]) => ({ kind, severity: "broken", count })) })) } as unknown as ProjectCheck;
+}
+
+describe("the new-broken notice says it was a check, since when, and why (owner report 2026-12-04)", () => {
+  const time = (iso: string) => iso.slice(11, 16);
+  const words = (kind: string) => ({ garbage: "Damaged text", script_wrong: "Wrong writing system" }[kind] || kind);
+  const base = { project: "contacts", beforeAt: "2026-12-04T13:56:10Z", afterAt: "2026-12-04T14:29:16Z", ended: [],
+    reread: 3, reused: 20 };
+  const before = brokenByLanguage(reasoned({ ar: { garbage: 1 }, he: { garbage: 2 } }));
+  const after = brokenByLanguage(reasoned({ ar: { garbage: 2 }, he: { garbage: 4, script_wrong: 5 } }));
+
+  it("names the check, the earlier check, files changed outside the tool, and the reasons", () => {
+    const n = newBrokenNotice({ ...base, before, after }, t, time, words)!;
+    assert.match(n.text, /^Found by a check of contacts at 14:29, compared with the check at 13:56: 8 more texts translated wrongly in 2 languages\./);
+    assert.match(n.text, /3 language files were changed by something else/);
+    assert.match(n.text, /Reasons: Wrong writing system \(5\), Damaged text \(3\)\.$/);
+    // Two languages and two reasons: Problems opens on all wrong translations.
+    assert.deepEqual(n.focus, { severity: "broken" });
+  });
+
+  it("names a run of this window that ended between the two checks", () => {
+    const ended = [{ label: "Translate 4 languages", endedAt: "2026-12-04T14:10:00Z" }, { label: "old", endedAt: "2026-12-04T10:00:00Z" }];
+    const n = newBrokenNotice({ ...base, before, after, ended }, t, time, words)!;
+    assert.match(n.text, /In between, this ran in this window: Translate 4 languages, ended 14:10\./);
+  });
+
+  it("does not claim the files changed when the check read every file again", () => {
+    const n = newBrokenNotice({ ...base, before, after, reread: 23, reused: 0 }, t, time, words)!;
+    assert.match(n.text, /read every file again/);
+    assert.doesNotMatch(n.text, /were changed by something else/);
+  });
+
+  it("narrows Show These Texts to one language and one reason when only those grew", () => {
+    const n = newBrokenNotice({ ...base, before, after: brokenByLanguage(reasoned({ ar: { garbage: 4 }, he: { garbage: 2 } })) }, t, time, words)!;
+    assert.deepEqual(n.focus, { severity: "broken", locale: "ar", kind: "garbage" });
+  });
+
+  it("is null when nothing grew or there is no earlier check", () => {
+    assert.equal(newBrokenNotice({ ...base, before, after: before }, t, time, words), null);
+    assert.equal(newBrokenNotice({ ...base, before: null, after }, t, time, words), null);
   });
 });
 

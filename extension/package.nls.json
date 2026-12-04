@@ -7,6 +7,8 @@
   "command.refresh": "Refresh",
   "command.chooseRepoFolder": "Set the translation tool location",
   "command.statusMenu": "Status menu",
+  "command.showRunning": "What is running",
+  "command.turnAlertsOn": "Turn alerts back on",
   "command.runJobNow": "Run a job now",
   "command.pauseJob": "Pause a job",
   "command.resumeJob": "Resume a job",

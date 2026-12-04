@@ -139,6 +139,8 @@
     if (row.part === "projects") { return Boolean(state.dev && (state.dev.projects || []).some(projectWants)); }
     // "Acting on their own" is cleared at the level pick: B59 for all projects, C8 for the open one.
     if (row.id === "B59" || row.id === "C8") { return has("unattended"); }
+    // New wrong-translation alerts saved off: their switch (A21) is the fix, so it is the row marked.
+    if (row.id === "A21") { return has("alerts_off"); }
     return row.kind === "action" && has("paused");
   }
 
