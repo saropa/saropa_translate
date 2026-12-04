@@ -55,6 +55,8 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Languages, second in Setup: the project's languages with their share translated, Add a Language and remove, the "Changes to this project's files" switch, the translation files with the Flutter text list folder and English file shown ("found automatically") and Change…, Regional English, and how the project is translated, with its languages in background runs; whether the project takes part in background runs is shown read-only (set on Setup > Projects).
 - Setup > Engine's headline offers "Choose Languages" (opens Setup > Languages) once every engine step is done.
 - Setup > Languages has "After translation finishes": the project's own steps after a run, each with its command, Allow Step, "Run automatically after a run" (Off by default), Run Now with its result, time, output and Open Log, and Remove; steps marked as uploads ask with their note first; Add Saropa Contacts upload (suggested in that project) or any step by name and command. When a translation run ends, the steps set to run automatically run by themselves, after the automatic commit when that is on; a failed commit stops them.
+- Check > Problems finds more damaged translations, ported from the Saropa Contacts checks: broken letters from a wrong text encoding ("Ã©"), a chat reply or program code in place of the translation (these three are broken and are never written), and as warnings a word said twice, a short name turned into a sentence, two translations joined by a comma, and English kept in brackets or beside non-Latin text; each row says what it found, with Edit or Remove Translation.
+- Check > Overview notes English texts whose placeholders list a name the text no longer uses, with the file, line and the edit that fixes it.
 
 ### Fixed
 
@@ -149,6 +151,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Setup > Languages composes Overview's and Translate's existing actions (their builders are shared through SaropaOverviewParts and SaropaTranslateParts); the Flutter text list place moved from Translate's tab memory to a shared store (manifestPlace.ts); the Get Started step id is now "languages".
 - CLI: `settings pause-preset NAME`, `settings show` reports `pause_preset`, `levels list --made-by` adds each text's engine and model, and the project config gains the `set-register-all` and `use-default-languages` changes and the `locales_from_defaults` field.
 - The translation-memory database and export settings keep no screen control, since nothing in the tool reads them yet.
+- `docs/analysis/contacts_l10n_checks.md` lists every check and processing step of the Saropa Contacts localization scripts, what the tool already had and why the rest is left out; the new checks live in `hub/validate/garble.py` (validator version 7) and the rule `arb.template_placeholder_unused`, with golden rows for the three new broken checks.
 
 ---
 
