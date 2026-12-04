@@ -59,6 +59,8 @@
           "written_in_unset": 0
         },
         "outdated": 2,
+        "outdated_adapted": 1,
+        "outdated_human": 1,
         "adapt_candidates": 13,
         "engine_values": 5,
         "unknown_origin": 1,

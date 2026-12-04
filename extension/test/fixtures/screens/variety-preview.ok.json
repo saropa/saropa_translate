@@ -1,0 +1,167 @@
+{
+  "schema": "variety-preview.v1",
+  "project": "my_app",
+  "adapt_not_previewed": true,
+  "locales": [
+    {
+      "locale": "pt-PT",
+      "language": "pt",
+      "base": "pt-BR",
+      "kind": "region",
+      "counts": {
+        "locale": "pt-PT",
+        "language": "pt",
+        "base": "pt-BR",
+        "adapt": true,
+        "writes": 12,
+        "copies": 0,
+        "removals": 1,
+        "revalidations": 0,
+        "outdate_base": 1,
+        "unchanged": 300,
+        "same_as_base": 2100,
+        "waiting_for_base": {
+          "base_not_translated": 4,
+          "written_in_unset": 0
+        },
+        "outdated": 2,
+        "outdated_adapted": 1,
+        "outdated_human": 1,
+        "adapt_candidates": 13,
+        "engine_values": 5,
+        "unknown_origin": 1,
+        "adapted_kept": 3,
+        "human_kept": 2,
+        "stale": 0
+      },
+      "adapt_not_previewed": true,
+      "total_rows": 13,
+      "offset": 0,
+      "rows": [
+        {
+          "path": "lib/l10n/app_pt_PT.arb",
+          "resource": "app",
+          "fallback": "full",
+          "key": "labelBus",
+          "english": "Bus",
+          "base_text": "Ônibus",
+          "current": null,
+          "result": "Autocarro",
+          "action": "write",
+          "made_by_now": null,
+          "refusal": null,
+          "diff": [
+            {
+              "text": "Ônibus",
+              "change": "removed"
+            },
+            {
+              "text": "Autocarro",
+              "change": "added"
+            }
+          ]
+        },
+        {
+          "path": "lib/l10n/app_pt_PT.arb",
+          "resource": "app",
+          "fallback": "full",
+          "key": "labelFile",
+          "english": "Save the file",
+          "base_text": "Salve o arquivo",
+          "current": "Salve o arquivo",
+          "result": "Guarde o ficheiro",
+          "action": "write",
+          "made_by_now": "local_model",
+          "refusal": null,
+          "diff": [
+            {
+              "text": "Salve",
+              "change": "removed"
+            },
+            {
+              "text": "Guarde",
+              "change": "added"
+            },
+            {
+              "text": " o ",
+              "change": "same"
+            },
+            {
+              "text": "arquivo",
+              "change": "removed"
+            },
+            {
+              "text": "ficheiro",
+              "change": "added"
+            }
+          ]
+        },
+        {
+          "path": "lib/l10n/app_pt_PT.arb",
+          "resource": "app",
+          "fallback": "full",
+          "key": "labelOld",
+          "english": "Hello",
+          "base_text": "Olá",
+          "current": "Olá",
+          "result": null,
+          "action": "remove",
+          "made_by_now": "rule",
+          "refusal": null,
+          "diff": null
+        }
+      ]
+    },
+    {
+      "locale": "zh-TW",
+      "language": "zh",
+      "base": null,
+      "kind": "script",
+      "counts": {
+        "locale": "zh-TW",
+        "post_edits": 2,
+        "revalidations": 1,
+        "rules_changed": 1
+      },
+      "adapt_not_previewed": false,
+      "total_rows": 2,
+      "offset": 0,
+      "rows": [
+        {
+          "path": "lib/l10n/app_zh_TW.arb",
+          "resource": "app",
+          "fallback": "full",
+          "key": "labelVideo",
+          "english": "Video",
+          "base_text": "視頻",
+          "current": "視頻",
+          "result": "影片",
+          "action": "post_edit",
+          "made_by_now": "local_model",
+          "refusal": null,
+          "diff": [
+            {
+              "text": "視頻",
+              "change": "removed"
+            },
+            {
+              "text": "影片",
+              "change": "added"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fix_lists": {
+    "rules_changed": [
+      {
+        "resource": "app",
+        "key": "labelVideo",
+        "locale": "zh-TW"
+      }
+    ]
+  },
+  "fix_lists_truncated": false,
+  "errors": []
+}

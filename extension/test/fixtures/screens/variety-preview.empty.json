@@ -1,0 +1,9 @@
+{
+  "schema": "variety-preview.v1",
+  "project": "my_app",
+  "adapt_not_previewed": false,
+  "locales": [],
+  "fix_lists": {},
+  "fix_lists_truncated": false,
+  "errors": []
+}

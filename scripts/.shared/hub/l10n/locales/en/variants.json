@@ -41,5 +41,16 @@
   "variants.adapt_would": "Model adapt pass: {count} texts would be sent to the model; nothing was sent.",
   "variants.adapt_done": "Model adapt pass: {sent} texts sent, {written} written, {removed} removed (same as the base), {revalidated} rechecked, {refused} kept as they were.",
   "variants.adapt_stopped": "The model adapt pass stopped early ({reason}); the texts not sent keep their current value. Run the same command again to continue.",
-  "variants.progress.adapt": "Adapting regional texts with the model"
+  "variants.progress.adapt": "Adapting regional texts with the model",
+  "variants.preview.help": "Regional varieties side by side: the base text, the text now and the result for each text a variants run would change. Writes nothing; no model.",
+  "variants.preview.opt.limit": "rows per regional language (default 20)",
+  "variants.preview.opt.offset": "rows to skip per regional language, for the next page",
+  "variants.preview.bad_page": "--limit and --offset must be 0 or more.",
+  "variants.preview.header": "{locale} from {base}: {rows} texts would change",
+  "variants.preview.adapt_not_previewed": "  The model step is not part of the preview; these rows are the rules only.",
+  "variants.preview.row_english": "  {string}: {english}",
+  "variants.preview.row_base": "    base:   {text}",
+  "variants.preview.row_result": "    {action}: {text}",
+  "variants.preview.row_refused": "    left unchanged: the check {check} would refuse this text",
+  "variants.preview.uses_base": "(uses the base text)"
 }
