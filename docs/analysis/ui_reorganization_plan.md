@@ -301,7 +301,7 @@ Observed on contacts, read-only, at 8:28 to 8:36 AM:
 Contributing causes:
 
 - **The extension writes into the same folder after every project check.** `.saropa/diagnostics/translate.json` is written by `suiteHost.ts:203-231`. Its file time (8:28:02, 8:35:03) matches each project check's end and start.
-  - Whether Saropa Lints rewrites `lints.json` in response, closing a loop between the two extensions, is **unverified**.
+  - Checked in Saropa Lints' code (read-only): it does not watch `translate.json` (its only sibling watch is `log-capture.json`). It rewrites `lints.json` on every settled `vscode.languages.onDidChangeDiagnostics` event for any file, always with a new `generatedAt`, and never skips an unchanged write (`saropa_lints/extension/src/extension.ts` diagnostics refresh, `suite/envelope.ts` `writeLintsEnvelope`). So there is no direct loop through `translate.json`; `lints.json` changes whenever any diagnostics change in the window. Whether a `translate.json` write sets off a diagnostics event (for example from a JSON language server) is unverified. Work item 1 breaks the loop either way: `lints.json` is no longer a trigger, and no check watches `translate.json`.
 - A background run, or a run in a terminal or another window, writes `.arb` files without suspending the watch. Only runs started by this extension suspend it (`extension/src/screens/runService.ts:1088`, `extension/src/checks/watch.ts:141-144`). That also re-triggers the 7-minute check.
 - The two spinner colors: the icon is `loading~spin` in `progressBar.background` (`extension/src/screens/status.ts:66`). In a selected row VS Code draws it in the selection color (VS Code behavior, unverified).
 

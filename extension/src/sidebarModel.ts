@@ -67,18 +67,34 @@ export function badgeFor(count: number | null, enabled: boolean, t: Translate): 
 
 // ---- what the entries show -------------------------------------------------------
 
-/** The check kinds that make an entry spin while they run (its own area, plan 6). */
-export const ENTRY_CHECKS: Readonly<Record<TabId, readonly CheckKind[]>> = {
-  engines: ["engines"],
-  settings: ["pc", "settings"],
-  overview: ["project"],
-  problems: ["project", "repairs"],
-  issues: ["issues"],
-  reports: ["reports"],
-  translate: ["project", "flutter"],
-  review: ["review"],
-  benchmark: ["bench"],
+/**
+ * The one check kind that makes an entry spin while it runs (its own area, plan 6).
+ *
+ * Fix: Overview, Problems and Translate all listed the project check, and Settings listed two kinds,
+ * so one long project check spun three rows at once and a selected row showed the spinner in a second
+ * color. Each row now follows exactly one kind: the project check spins Overview only, and the step
+ * itself is told in one place (the activity line, plan section 5.6).
+ */
+export const ENTRY_CHECKS: Readonly<Record<TabId, CheckKind>> = {
+  engines: "engines",
+  // pc, not settings: the Settings count and its "Checked" time come from the PC check.
+  settings: "pc",
+  overview: "project",
+  problems: "repairs",
+  issues: "issues",
+  reports: "reports",
+  translate: "flutter",
+  review: "review",
+  benchmark: "bench",
 };
+
+/**
+ * The kind whose result time an entry's "Checked" line shows. Problems and Translate take their
+ * numbers from the project check (sidebarState), so their time is that check's, not their spin kind's.
+ */
+function checkedKind(tab: TabId): CheckKind {
+  return tab === "problems" || tab === "translate" ? "project" : ENTRY_CHECKS[tab];
+}
 
 /** What the sidebar is worked out from. */
 export interface SidebarInput {
@@ -264,9 +280,10 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     if (blocked && (tab === "overview" || tab === "engines")) {
       judged = { level: "attention", reason: blocked };
     }
-    const spinning = input.runningTabs.includes(tab) || ENTRY_CHECKS[tab].some((k) => input.running(k));
+    // A row spins for a run started from its own tab, or while its one check kind runs.
+    const spinning = input.runningTabs.includes(tab) || input.running(ENTRY_CHECKS[tab]);
     const level: StatusLevel | null = spinning ? "checking" : judged?.level || null;
-    const checked = goodData(input.check(ENTRY_CHECKS[tab][0]))?.at;
+    const checked = goodData(input.check(checkedKind(tab)))?.at;
     const dot = tab === "overview" && input.folder && !input.check("project");
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
       dot ? t("Start here.") : judged?.reason || "",

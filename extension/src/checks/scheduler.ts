@@ -7,7 +7,8 @@
  *   - order: the prerequisite check (Python, tool files, open folder) runs first; no other kind runs
  *     until it passed, because without Python nothing can run (the screen shows the card instead);
  *   - one run of each kind at a time; a trigger while it runs marks it to run once more at the end,
- *     so triggers never stack up;
+ *     so triggers never stack up; a change only to the suite's `.saropa/` folder during a run marks
+ *     the kind stale instead, so sibling tools' envelope writes cannot chain runs end to end;
  *   - file changes are debounced (watch.ts) and only rerun kinds whose patterns match;
  *   - a kind whose `after` lists another reruns when that one succeeds (history after project);
  *   - a failed run keeps the last good data beside the failure line;
@@ -99,6 +100,15 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     child.on("error", (err) => finish(null, "spawn", err.message));
     child.on("close", (code) => finish(typeof code === "number" ? code : null, timedOut ? "timeout" : "exit"));
   });
+}
+
+/**
+ * True when a relative path lies in the suite's shared `.saropa/` folder (the diagnostics envelopes of
+ * Saropa Translate, Saropa Lints and the other sibling tools). Not `.saropa-translate/`, which holds
+ * this tool's project settings and must rerun the check at once. Case-insensitive for Windows.
+ */
+export function isSuiteFile(rel: string): boolean {
+  return rel.toLowerCase().startsWith(".saropa/");
 }
 
 /** What the scheduler needs from its host. */
@@ -271,7 +281,11 @@ export class Scheduler {
       return true;
     }
     const at = Date.parse(result.at);
-    if (def.triggers.files?.length && at < (this.changedAt.get(kind) || 0)) {
+    // Compared with the run's start, not its end: a file changed while the run was under way may not
+    // be in its result (filesChanged marks such a .saropa/ change stale instead of rerunning). A
+    // cached result from before startedAt existed falls back to its end time.
+    const started = result.startedAt ? Date.parse(result.startedAt) : at;
+    if (def.triggers.files?.length && started < (this.changedAt.get(kind) || 0)) {
       return true;
     }
     const age = this.deps.now().getTime() - at;
@@ -346,11 +360,22 @@ export class Scheduler {
   private filesChanged(rel: string[]): void {
     const now = this.deps.now().getTime();
     for (const def of this.defs.values()) {
+      const matched = def.triggers.files?.length ? rel.filter((f) => matchesAny(f, def.triggers.files!)) : [];
       // Only a kind whose own patterns match goes stale and reruns.
-      if (def.triggers.files?.length && rel.some((f) => matchesAny(f, def.triggers.files!))) {
-        this.changedAt.set(def.kind, now);
-        this.request(def.kind, `files changed (${rel.length})`);
+      if (!matched.length) {
+        continue;
       }
+      this.changedAt.set(def.kind, now);
+      // Fix: a change only inside the suite's shared .saropa/ folder while the kind runs used to queue
+      // one more run at its end. Sibling tools (Saropa Lints) rewrite their envelopes there often, so a
+      // long check queued the next one forever and the sidebar kept spinning. Such a change now only
+      // marks the result stale (isStale compares against the run's start), so the next tab open or
+      // other trigger picks it up, and nothing runs back to back.
+      if (this.running.has(def.kind) && matched.every(isSuiteFile)) {
+        this.deps.log?.(`check ${def.kind}: stale, not rerun (suite file changed during run)`);
+        continue;
+      }
+      this.request(def.kind, `files changed (${matched.length})`);
     }
   }
 

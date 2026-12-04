@@ -18,7 +18,7 @@ import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { GEAR_OPTIONS, TAB_IDS, TabId } from "../../src/screens/protocol";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
-import { OVERFLOW_ACTIONS, OncePerSession, SidebarInput, badgeFor, clockTime, rowSelection, sectionOptions, sections,
+import { ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SidebarInput, badgeFor, clockTime, rowSelection, sectionOptions, sections,
   sidebarState, tabOfPage } from "../../src/sidebarModel";
 import { EXTENSION, t } from "./helpers";
 
@@ -426,10 +426,17 @@ describe("what the sidebar shows (UX plan 6)", () => {
 
   it("an entry spins while its area is checked or its tab runs something", () => {
     const s = sidebarState(input({}, { running: (k) => k === "project", runningTabs: ["benchmark"] }), t).entries;
-    for (const tab of ["overview", "problems", "translate", "benchmark"] as TabId[]) {
+    for (const tab of ["overview", "benchmark"] as TabId[]) {
       assert.equal(s[tab].icon, "loading~spin", tab);
     }
+    // One kind per row: the project check no longer spins Problems and Translate beside Overview.
+    for (const tab of ["problems", "translate"] as TabId[]) {
+      assert.notEqual(s[tab].icon, "loading~spin", tab);
+    }
     assert.equal(s.settings.level, null);
+    // Each row follows exactly one kind, so no kind spins two rows.
+    const kinds = Object.values(ENTRY_CHECKS);
+    assert.equal(new Set(kinds).size, kinds.length);
   });
 
   it("Engines warns when a better model is available or the engine is not ready", () => {
