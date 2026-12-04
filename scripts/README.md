@@ -220,6 +220,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
+| `variety_preview` | Regional varieties side by side: base text, current text and what `variants` would write, per text (WS27) | none (read only); no model |
 | `repair` | Safe mechanical repairs of broken translations: `--preview`, then `--apply --select FILE` (stub: exits 2) | `--apply` writes through `commit_value`, with a backup, approved projects only; no model |
 | `plural_forms` | Remove Flutter ARB plural forms that replace each other (`=0` and `zero`, `=1` and `one`, `=2` and `two`): `--preview`, then `--apply` | `--apply` writes language files with a backup, approved projects only; no model |
 | `guard` | The check before every commit of a project: `status`, `install`, `remove`, `--preview` (stub: exits 2) | `install` and `remove` write a git hook, approved projects only |

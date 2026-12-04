@@ -58,8 +58,12 @@ class ConfigShapeTests(unittest.TestCase):
         self.assertEqual(self.config.name, "saropa_translate")
 
     def test_locales_match_settings_default(self):
-        """Target locales equal the C15 default language list (WS21: French first)."""
-        self.assertEqual(list(self.config.locales), fields.default(fields.SHARED, "languages"))
+        """The default language list (C15, French first per WS21) leads the project's locales; Arabic follows."""
+        default = fields.default(fields.SHARED, "languages")
+        self.assertEqual(default, ["fr"])
+        # The hub-wide default is where a new setup starts; this project has since added Arabic.
+        self.assertEqual(list(self.config.locales), ["fr", "ar"])
+        self.assertEqual(list(self.config.locales[:len(default)]), default)
 
     def test_every_hub_area_is_a_resource(self):
         """A new area file (WS09 ``write``, WS10 ``engine``, ...) must get a resource entry."""
@@ -133,14 +137,19 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         files = [*(self.locales / "en").glob("*.json"), *(self.root / s for s in self.others)]
         return sum(len(json.loads(p.read_text(encoding="utf-8"))) for p in files)
 
-    def test_no_french_yet_every_key_missing(self):
-        """Before the French run (task 5, LOCAL) every key is missing, one config finding per file."""
+    def test_english_only_copy_every_key_missing(self):
+        """With no translated file copied in, every key is missing in every locale, one config finding per file."""
         block = self._audit()
-        row = {r["locale"]: r for r in block["locales"]}["fr"]
-        self.assertEqual(row["total"], self._english_count())
-        self.assertEqual(row["missing"], row["total"])
+        rows = {r["locale"]: r for r in block["locales"]}
+        locales = project_config.load(self.root, "saropa_translate").locales
+        self.assertEqual(sorted(rows), sorted(locales))
+        for locale in locales:
+            with self.subTest(locale=locale):
+                self.assertEqual(rows[locale]["total"], self._english_count())
+                self.assertEqual(rows[locale]["missing"], rows[locale]["total"])
         missing = [f for f in block["config_findings"] if f["rule_id"] == audit_run.MISSING_FILE_RULE]
-        self.assertEqual(len(missing), len(_english_areas()) + len(self.others))
+        # One finding per absent file: every English file, once per configured locale.
+        self.assertEqual(len(missing), (len(_english_areas()) + len(self.others)) * len(locales))
         self.assertEqual(block["findings"], [])
 
     def test_french_fixture_counts_and_findings(self):

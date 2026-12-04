@@ -94,6 +94,8 @@ class TranslateTableTests(unittest.TestCase):
                 "projects",
                 # WS24: rule-made English variants.
                 "variants",
+                # WS27 task 13: the read-only preview of what variants would write.
+                "variety_preview",
                 # Manual override import and the local ARB manifest rebuild.
                 "import_overrides", "manifest",
                 # WS11: the background daemon.
@@ -119,7 +121,7 @@ class TranslateTableTests(unittest.TestCase):
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
         keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
-        levels and projects are WS07's; variants is WS24's; daemon is WS11's; engines is the
+        levels and projects are WS07's; variants is WS24's; variety_preview is WS27's; daemon is WS11's; engines is the
         engine upgrade's; health, repair, render, lookup, projconf and guard serve the screens;
         run is WS10's (the retired legacy port held the name, and translate is its alias).
         check and test are build steps, not translate.py

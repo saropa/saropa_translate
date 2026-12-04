@@ -63,6 +63,8 @@ from hub.project_config import manifest_text
 from hub.project_config.schema import LANGUAGE_NAMES
 from hub.prompts import languages
 from hub.settings import paths, register, registry
+# The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
+from hub.variants import settings_rows
 
 from . import _common
 
@@ -361,7 +363,7 @@ def _variety_settings_view(folder: Path, name: str, data: Mapping) -> dict:
     from hub.variants import varieties  # noqa: PLC0415
 
     listed = list(data.get("locales", []))
-    project = _variety_project(folder, data, name)
+    project = settings_rows.settings_view(folder, data, name)
     blocks = data.get("varieties") if isinstance(data.get("varieties"), Mapping) else {}
     out: dict = {}
     for code, row in varieties.table().items():
@@ -390,19 +392,6 @@ def _variety_settings_view(folder: Path, name: str, data: Mapping) -> dict:
                                       value=varieties.written_in(project.config, code, found))
         out[code] = view
     return out
-
-
-def _variety_fallback_view(data: Mapping) -> list[dict]:
-    """Per resource: its ``variety_fallback`` (null when unset) and the adapter's default (Design 7)."""
-    from hub import adapters  # noqa: PLC0415
-
-    rows = []
-    for res in data.get("resources", []):
-        adapter = res.get("adapter")
-        # An unknown adapter is the schema's error to report; its default is simply unknown here.
-        default = adapters.get(adapter).variety_fallback_default if adapter in adapters.NAMES else None
-        rows.append({"resource": res.get("name"), "value": res.get("variety_fallback"), "default": default})
-    return rows
 
 
 def _empty_config() -> dict:
@@ -494,7 +483,7 @@ def _view(state: _State) -> dict:
                      "glossary": _glossary_view(data), "varieties": _varieties(listed),
                      # WS27 task 11 (Design 8): what the Overview row and the Translate card need.
                      "variety_settings": _variety_settings_view(state.folder, state.name, data),
-                     "variety_fallback": _variety_fallback_view(data)}
+                     "variety_fallback": settings_rows.fallback_view(data)}
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
@@ -1020,125 +1009,6 @@ def _convert_language_name(data: dict, value: str, found: list[detect.Detected])
     data["language_names"] = names
 
 
-def _variety_project(folder: Path, data: Mapping | None, name: str):
-    """A read-only ``(root, config)`` view of *data* for the varieties module, or None when it does not parse."""
-    from types import SimpleNamespace  # noqa: PLC0415
-
-    if data is None:
-        return None
-    try:
-        return SimpleNamespace(root=folder, config=project_config.parse(data, name, label=NAME))
-    except project_config.ConfigError:
-        # Settings that do not parse decide nothing; the change itself is refused elsewhere.
-        return None
-
-
-def _bare_values(project, code: str):
-    """``(StringId, value, newest record)`` of every bare-catalog value of language *code*."""
-    from hub import adapters  # noqa: PLC0415
-    from hub.adapters import base as adapter_base  # noqa: PLC0415
-    from hub.memory import provenance as prov  # noqa: PLC0415
-    from hub.memory._common import StringId  # noqa: PLC0415
-    from hub.variants import varieties  # noqa: PLC0415
-
-    newest: dict[str, dict] = {}
-    for res in project.config.resources:
-        bare = varieties.bare_tag(res, code)
-        # A resource without the bare tag has no bare catalog of this language.
-        if bare is None:
-            continue
-        newest.setdefault(bare, prov.latest_by_key(project.root, bare))
-        adapter = adapters.get(res.adapter)
-        refs = adapter.discover(project.root, res.cfg)
-        sources = [r for r in refs if r.is_source]
-        for ref in refs:
-            if ref.is_source or ref.locale != bare:
-                continue
-            for source in sources:
-                try:
-                    entries = adapter.read(project.root, ref, source)
-                except adapter_base.AdapterError:
-                    # A missing or unreadable bare file holds no text to mark.
-                    continue
-                for entry in entries:
-                    if entry.value is not None:
-                        yield StringId(ref.path, entry.key, bare), entry.value, newest[bare].get((ref.path, entry.key))
-
-
-def _stamp(value: str, rec: dict | None) -> str | None:
-    """The ``variety`` stamp that speaks for *value* (the newest record of exactly this text), else None."""
-    from hub.memory._common import value_hash  # noqa: PLC0415
-
-    return rec.get("variety") if rec is not None and rec.get("value_hash") == value_hash(value) else None
-
-
-def outdate_variety_rows(folder: Path, name: str, before: Mapping | None, after: Mapping | None) -> int:
-    """Write the ``outdate_variety`` rows a settings change puts in force (Design 6, 6b); returns the count.
-
-    Per language active in *after* (explicit base, enabled):
-
-    * the base changed while the language was already active: every bare
-      text not stamped with the new base is marked outdated (it was
-      written for the old base), so Translate rewrites it;
-    * ``written_in`` now names a variety other than the base: every
-      unstamped bare text is marked outdated.
-
-    Nothing is deleted or rewritten. A text whose level the row does not
-    take (missing, failed, outdated, blocked) is skipped: it is already
-    waiting for Translate or the owner.
-    """
-    from hub.memory.levels import OUTDATE_VARIETY, LevelStore, TransitionRefused  # noqa: PLC0415
-    from hub.variants import varieties  # noqa: PLC0415
-
-    old, new = _variety_project(folder, before, name), _variety_project(folder, after, name)
-    # Without settings in force afterwards, no language is active and nothing changes.
-    if new is None:
-        return 0
-    store = LevelStore.for_project(folder)
-    count = 0
-    for code in new.config.varieties:
-        if not varieties.active(new.config, code):
-            continue
-        new_base = varieties.base_for(new.config, code)
-        was_active = old is not None and varieties.active(old.config, code)
-        old_base = varieties.base_for(old.config, code) if was_active else None
-        old_settings = old.config.varieties.get(code) if old is not None else None
-        old_written = old_settings.written_in if old_settings is not None else None
-        new_written = new.config.varieties[code].written_in
-        base_switched = was_active and old_base != new_base
-        # Fix (task 12): a base switched while the language was off (enabled: false) wrote no rows, since
-        # only an active language is judged, and turning it back on wrote none either, because it was not
-        # active before. Texts stamped with another variety then stayed "translated" and Translate never
-        # picked them. Becoming active now marks every text stamped with a variety other than the base;
-        # a first activation has no stamps (only active languages are stamped), so it marks nothing here.
-        reactivated = not was_active
-        written_moved = bool(new_written) and new_written != old_written and new_written != new_base
-        # None of the three changes: the bare texts keep their standing.
-        if not (base_switched or written_moved or reactivated):
-            continue
-        for sid, value, rec in list(_bare_values(new, code)):
-            stamp = _stamp(value, rec)
-            if base_switched and stamp != new_base:
-                before_tag = stamp or old_written or old_base or "unknown"
-            elif reactivated and stamp is not None and stamp != new_base:
-                # A text written for the base in force before the language was turned off.
-                before_tag = stamp
-            elif written_moved and stamp is None:
-                before_tag = new_written
-            else:
-                continue
-            try:
-                store.transition(sid, OUTDATE_VARIETY, "owner", "projconf",
-                                 reason=t("projconf.variety.outdate_reason", before=before_tag, after=new_base),
-                                 value_before=value, value_after=value, initial="translated",
-                                 variety_before=before_tag, variety_after=new_base)
-            except TransitionRefused:
-                # Missing, failed, outdated or blocked: already waiting; the row does not apply.
-                continue
-            count += 1
-    return count
-
-
 def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> dict | None:
     """Change *data* in place; an already-true change leaves it equal. Returns counts for a many-op, else None."""
     # WS27 task 11: the regional variety ops (Design 8).
@@ -1263,7 +1133,7 @@ def _change(state: _State, op: str, value: str, shown: str | None = None) -> tup
                 # Without a settings file of its own the project runs on this copy, so the change is in
                 # force now: its outdate_variety rows are written in the same step (Design 6, 6b).
                 if op in VARIETY_SWITCH_OPS and state.saved is None:
-                    outdated = outdate_variety_rows(state.folder, state.name, before, data)
+                    outdated = settings_rows.outdate_variety_rows(state.folder, state.name, before, data)
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
     doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": shown if shown is not None else value,
@@ -1397,7 +1267,7 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
                     # WS27: a base or written-in change takes effect with this write, so its
                     # outdate_variety rows are written in the same step (Design 6, 6b). Without a
                     # file before, the copy was already in force and its change wrote them.
-                    outdated = outdate_variety_rows(state.folder, state.name,
+                    outdated = settings_rows.outdate_variety_rows(state.folder, state.name,
                                                     state.saved if state.saved is not None else after, after)
         # Saved (or already equal): the copy has nothing the file lacks.
         if apply and not refused and state.held is not None and state.entry is not None:
