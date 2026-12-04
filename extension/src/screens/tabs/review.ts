@@ -1286,11 +1286,24 @@ export interface ImportPlan {
 export type ImportSay = (line: { tone: "problem" | "attention" | "neutral"; text: string } | null) => void;
 
 /**
+ * What a tab changes in the shared import (item 10 of the Problems walk): its own wording for a file that is not a
+ * corrections file and for one with no corrected text (Review's lines name its spreadsheet export and column, which
+ * Problems' Export for AI does not have), and `checked`, told the read-only check's document whenever it was read, so
+ * the tab can list the rows left out even when nothing is left to write. Every field is optional: Review passes none.
+ */
+export interface ImportOptions {
+  notFile?: (file: string) => string;
+  empty?: (file: string) => string;
+  checked?: (json: unknown) => void;
+}
+
+/**
  * The shared Import Corrections handler (Review and Problems, plan 4.7a R-P10): pick the file, turn it into corrections,
  * preview it (read only), and return the question to ask, or null after saying why there is nothing to import. Each
  * tab asks with its own confirm data, so the import runs from the tab that started it.
  */
-export async function prepareImport(ctx: TabContext, project: string, say: ImportSay, origin: ImportOrigin = "person"): Promise<ImportPlan | null> {
+export async function prepareImport(ctx: TabContext, project: string, say: ImportSay, origin: ImportOrigin = "person",
+  options: ImportOptions = {}): Promise<ImportPlan | null> {
   const t = ctx.t;
   const file = await reviewHooks.pickFile(t("Corrected translations"), t("Import Corrections"));
   // Closing the picker is the user's choice: the busy button ends, nothing else changes.
@@ -1307,12 +1320,15 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
   }
   const overrides = overridesFromFile(file, text);
   const name = path.basename(file);
+  // The calling tab's own words when it gave them (Problems names its Export for AI); Review's otherwise.
   if (overrides === null) {
-    say({ tone: "problem", text: t("{file} is not a corrections file. Use Export for a Translator, fill the Corrected translation column, then import it.", { file: name }) });
+    say({ tone: "problem", text: options.notFile ? options.notFile(name)
+      : t("{file} is not a corrections file. Use Export for a Translator, fill the Corrected translation column, then import it.", { file: name }) });
     return null;
   }
   if (!overrides.length) {
-    say({ tone: "attention", text: t("{file} has no corrected texts. Fill the Corrected translation column, then import it again.", { file: name }) });
+    say({ tone: "attention", text: options.empty ? options.empty(name)
+      : t("{file} has no corrected texts. Fill the Corrected translation column, then import it again.", { file: name }) });
     return null;
   }
   const temp = reviewHooks.writeTemp("corrections.json", JSON.stringify({ overrides }));
@@ -1327,6 +1343,9 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
     say({ tone: "problem", text: outcome.summary });
     return null;
   }
+  // The check's document was read: the tab may list the rows it left out (each by ID, with the tool's reason), which
+  // the line below only counts when nothing is left to write.
+  options.checked?.(outcome.json);
   if (!facts.apply) {
     reviewHooks.removeTemp(temp);
     say({ tone: "neutral", text: t("Nothing to import from {file}: {done} texts already match, {problems} need a look.",
