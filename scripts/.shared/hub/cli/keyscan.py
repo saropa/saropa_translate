@@ -16,8 +16,9 @@ key command, so this one is ``keyscan`` (recorded as a WS23 open item).
 
 ``scan`` and ``remove --preview`` only read. ``remove`` asks for a typed
 "yes" at an interactive terminal and refuses piped input (same rule as WS22
-``setup fix``); a run started by the extension's confirm button carries that
-"yes" already (owner ruling O1, ``_common.click_confirmed``). Where a
+``setup fix``); a run started by a person's click in the extension (its
+one-click Remove button) carries that "yes" already (owner ruling O1,
+``_common.click_confirmed``; an agent session never counts). Where a
 confirmed removal goes:
 
 * this repository, or a registered project with ``migration_approved``:
@@ -26,6 +27,13 @@ confirmed removal goes:
   source, so the English files are listed for a manual edit;
 * any other project: the change set for its bug report is printed and
   nothing is written.
+
+Undo (plan 9.8, undo not confirm): the run backup of a written removal is
+also recorded as a whole-file run (``hub.write.file_undo.finish``), so
+``restore <project> --run ID --apply`` puts every language file back byte for
+byte, and refuses while a later change owns one of them. A value-level
+restore could not promise that: it re-inserts a removed key at the end of
+its object. ``--json`` prints the result with that run id (``backup_run``).
 """
 from __future__ import annotations
 
@@ -60,8 +68,8 @@ from hub.keyscan import (
 from hub.keyscan.model import REASON_SCAN_UNTRUSTED
 from hub.l10n import t
 from hub.settings import registry
-from hub.write import ProjectRef, end_run
-from hub.write.backup import BackupError
+from hub.write import ProjectRef, end_run, file_undo
+from hub.write.backup import BackupError, RunBackup, default_root
 
 from . import _common
 
@@ -201,19 +209,23 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     cfg = _resource(resource_cfgs(config), args.resource)
     preview = preview_removal(target.root, cfg, args.keys, result)
     # --preview --json: the change set as data for a screen (each file with its language); only reads.
-    if args.preview and getattr(args, "json", False):
+    as_json = bool(getattr(args, "json", False))
+    if args.preview and as_json:
         _common.print_json(preview.as_dict())
         return _common.OK
-    print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource))
-    # Nothing to change still prints a line, so the run has a visible outcome.
-    if not preview.changes:
-        print(t("keyscan.remove.no_changes"))
-    for change in preview.changes:
-        sys.stdout.write(change.diff())
-    for path in preview.missing_files:
-        print(t("keyscan.remove.missing_file", path=path))
-    for path in preview.manual_edits:
-        print(t("keyscan.remove.manual", path=path))
+    # A removal with --json prints one JSON document only (a screen parses all of stdout), so the text preview
+    # is left out; without --json the person sees the diff before the typed "yes".
+    if not as_json:
+        print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource))
+        # Nothing to change still prints a line, so the run has a visible outcome.
+        if not preview.changes:
+            print(t("keyscan.remove.no_changes"))
+        for change in preview.changes:
+            sys.stdout.write(change.diff())
+        for path in preview.missing_files:
+            print(t("keyscan.remove.missing_file", path=path))
+        for path in preview.manual_edits:
+            print(t("keyscan.remove.manual", path=path))
     # The preview only reads; it ends here.
     if args.preview:
         return _common.OK
@@ -232,6 +244,10 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     # Not approved: the change set is the whole outcome; nothing is written.
     if where == TARGET_OTHER:
         outcome = apply_removal(preview, project=target.name, target=where, confirmed_by=confirmed_by)
+        # As data: the change set, with nothing written and so no backup run to undo.
+        if as_json:
+            _common.print_json({**outcome.as_dict(), "written": False, "removed": 0, "backup_run": None})
+            return _common.OK
         print(t("keyscan.remove.changeset"))
         print()
         sys.stdout.write(outcome.as_markdown(t))
@@ -263,6 +279,14 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str)
         end_run(run_id)
         raise
     report = end_run(run_id)
+    backup_run = _record_file_run(project, preview, outcome, run_id)
+    if getattr(args, "json", False):
+        # One document for a screen: the counts, what was refused and the run its Undo restores.
+        _common.print_json({
+            "resource": preview.resource, "keys": list(preview.keys), "written": True, "removed": outcome.writes,
+            "refused": [{"key": i.key, "path": i.path, "locale": i.locale, "reason": i.reason} for i in outcome.refused],
+            "verify": list(report.restored), "source_edits": list(outcome.source_edits), "backup_run": backup_run})
+        return _common.OK if not outcome.refused and report.ok else _common.FAILED
     print(t("keyscan.remove.done", count=outcome.writes))
     for item in outcome.refused:
         print(t("keyscan.remove.value_refused", key=item.key, path=item.path, reason=item.reason))
@@ -272,6 +296,36 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str)
         print(t("keyscan.remove.manual", path=path))
     # Any refused or restored value means the removal is not complete.
     return _common.OK if not outcome.refused and report.ok else _common.FAILED
+
+
+def _record_file_run(project: ProjectRef, preview, outcome, run_id: str) -> str | None:
+    """Mark the removal's run backup as a whole-file run; its id for Undo, or None when there is none.
+
+    The write path (C6) already copied every language file into ``<backup root>/<project>/<run id>/``
+    before its first change. Recording what each written file holds now (``file_undo.finish``) lets
+    ``restore --run`` put those copies back byte for byte, and refuse while a later save owns a file.
+    Only files with at least one removed value are recorded: a file whose every value was refused was
+    not changed, so Undo leaves it alone.
+    """
+    # Nothing written: nothing to take back, so no Undo is offered.
+    if not outcome.writes:
+        return None
+    refused_per_path: dict[str, int] = {}
+    for item in outcome.refused:
+        refused_per_path[item.path] = refused_per_path.get(item.path, 0) + 1
+    # English sources are never written by C6; a language file counts when not all of its keys were refused.
+    paths = tuple(c.ref.path for c in preview.changes
+                  if not c.ref.is_source and refused_per_path.get(c.ref.path, 0) < len(c.keys))
+    root = project.backup_root if project.backup_root is not None else default_root()
+    # The same folder C6 used (RunBackup is only a name here: building it copies nothing).
+    backup = RunBackup(Path(root), project.name, run_id)
+    try:
+        file_undo.finish(file_undo.FileRun(backup, Path(project.root), paths))
+    except BackupError:
+        # The values are removed and backed up, but without the record Undo could overwrite a later save:
+        # no Undo is offered rather than an unsafe one.
+        return None
+    return run_id
 
 
 def run(args) -> int:

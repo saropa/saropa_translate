@@ -831,7 +831,7 @@
         blockKind = "missing";
       } else if (totals.unused && unused.length) {
         title = tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) });
-        const remove = function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); };
+        const remove = function () { removeUnused(unused.map(function (r) { return r.id; })); };
         const label = tp("problems.primary.remove_unused", unused.length);
         // The open question asks this very removal: its bar owns the button, so the label is not drawn twice.
         button = confirmOwns(label) ? null : off ? kit.button({ label: label, icon: "trash", onClick: remove }) : kit.primary(label, remove, { icon: "trash" });
@@ -990,13 +990,13 @@
             onClick: function () { ctx.command("saropaTranslate.openScreen", "translate"); } })]));
       }
       if (totals.unused && blockKind !== "unused") {
-        // Remove asks first, inline, with the rows it removes (the extension's own confirmation).
+        // Remove runs on its click with a backup, and the result line offers Undo (removeUnused below).
         const unused = (state.rows || []).filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
         lines.push(el("p", { class: "pr-total" }, [el("span", { text: tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) }) }),
           // When the list shows only unused texts the action bar offers the same Remove (onlyUnusedShown); one button
           // for one act.
           unused.length && !onlyUnusedShown() ? kit.button({ label: tp("problems.primary.remove_unused", unused.length), icon: "trash",
-            onClick: function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); } }) : null]));
+            onClick: function () { removeUnused(unused.map(function (r) { return r.id; })); } }) : null]));
       }
       // Kinds the check's warning total does not hold (found in code by Saropa Lints, held back by runs): listed with
       // May Be Wrong, so each is named here with its own count and said to be outside the line above.
@@ -1727,6 +1727,20 @@
       return items;
     }
 
+    /**
+     * Remove the named unused texts. With the extension's one-click token (plan 9.8: one click, backup, Undo) the
+     * button first names its rows, then sends the token, which the tool takes as its "yes"; a plain op is not a
+     * click, so without a token the extension asks first.
+     */
+    function removeUnused(ids) {
+      if (state.removeUnusedClick) {
+        ctx.op("removeUnusedAt", { ids: ids });
+        ctx.confirm(state.removeUnusedClick);
+        return;
+      }
+      ctx.op("removeUnused", { ids: ids });
+    }
+
     /** Run one row action (a button or a menu entry). */
     function rowAction(row, action) {
       if (action === "fix") { ctx.op("fix", { ids: [row.id] }); return; }
@@ -1735,7 +1749,7 @@
       if (action === "accept") { ctx.op("accept", { ids: textIds(row) }); return; }
       if (action === "reject") { ctx.op("reject", { id: row.id }); return; }
       if (action === "remove") { ctx.op("remove", { ids: [row.id] }); return; }
-      if (action === "removeUnused") { ctx.op("removeUnused", { ids: [row.id] }); return; }
+      if (action === "removeUnused") { removeUnused([row.id]); return; }
       if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
       // The extension asks first (inline): it runs a model, and only the confirm click starts it.
@@ -2341,7 +2355,7 @@
         // gray Remove names their number here; the one-step Unused block already holds it as its primary.
         if (unused.length && onlyUnusedShown() && blockKind !== "unused" && !confirmOwns(removeLabel)) {
           items.push(kit.button({ label: removeLabel, icon: "trash",
-            onClick: function () { ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) }); } }));
+            onClick: function () { removeUnused(unused.map(function (r) { return r.id; })); } }));
         }
       } else if (fixable.length || toCheck.length) {
         if (fixable.length) {
@@ -2371,7 +2385,7 @@
       // the Remove button now shows whenever every listed text is an unused one, not only under the Unused chip.
       } else if ((view.severity === "unused" || listRows().every(function (r) { return r.severity === "unused"; })) && unused.length) {
         items.push(kit.primary(removeLabel, function () {
-          ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
+          removeUnused(unused.map(function (r) { return r.id; }));
         }, { icon: "trash" }));
       } else if (handFixable(listRows())) {
         // Only for the grouped list: the Missing view has its own next step (Translate These), so a
@@ -2508,7 +2522,7 @@
       if (fine.length) { specs.push([tp("problems.bulk.fine", fine.length), "check", function () { ctx.op("fine", { ids: ids(fine), reason: FINE_REASONS[0] }); }]); }
       // One translation per text and language: the removal count is a text count too.
       if (remove.length) { specs.push([tp("problems.bulk.remove", textCount(remove)), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
-      if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { ctx.op("removeUnused", { ids: ids(unused) }); }]); }
+      if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { removeUnused(ids(unused)); }]); }
       const off = writeOff();
       const buttons = specs.map(function (spec, i) {
         // Bulk Fix and Accept are repair writes: off in an out-of-date window, with the reason as their tip (item 28).

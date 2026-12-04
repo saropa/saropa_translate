@@ -20,8 +20,10 @@
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
  *   Dismiss All            findings accept --all (the short-label group; inline confirm)
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
- *   Remove Translation     set --remove                             (inline confirm, backup)
- *   Remove Unused Text     keyscan remove                           (inline confirm; the click is the "yes", O1)
+ *   Remove Translation     set --remove                             (one click, backup, Undo: restore of its runs)
+ *   Remove Unused Text     keyscan remove --json                    (one click with a one-click token, which is the
+ *                                                                    tool's "yes" (O1); whole-file backup, Undo puts
+ *                                                                    the language files back byte for byte)
  *   Open in Code           opens the source file at the line (a token; the screen never sees a path)
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
@@ -218,6 +220,11 @@ interface Memory {
    * read (`failed`, with its log), so a failure does not start again by itself.
    */
   snapshot: { at: string; problems: ProjectCheck["problems"] | null; failed?: { log: string | null; reason?: string } } | null;
+  /**
+   * The rows a Remove Unused Text button named just before its one-click token arrived (op `removeUnusedAt`), so the
+   * click removes those rows only; used up by the click.
+   */
+  unusedAt: string[] | null;
 }
 
 /** How the last undoable action is undone. */
@@ -232,6 +239,11 @@ type Undo =
     /** Set when the run wrote a person's own texts (Write Text, a person's import): Undo includes protected texts. */
     includeProtected?: true;
     /**
+     * What wrote the run, for the Undo result sentence: absent for a Fix, "write" for Write Text, "remove" for
+     * Remove Translation. Fix: every Undo said "Fixes undone: N.", which is wrong after a removal or a person's text.
+     */
+    what?: "write" | "remove";
+    /**
      * Every run of an action that wrote one run per row (Remove), oldest first; absent for one run (`run`).
      * Undo restores them newest first, and what it did not reach stays the Undo.
      */
@@ -240,7 +252,14 @@ type Undo =
    * A whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back, or refuses when
    * one changed since. `what` picks the sentence; `locales` are the languages the files hold (none for the list).
    */
-  | { kind: "files"; run: string; what: "plurals" | "known"; locales: string[] | "all" }
+  | { kind: "files"; run: string; what: "plurals" | "known" | "unused"; locales: string[] | "all";
+    /**
+     * Remove Unused Texts writes one whole-file run per English file: every run, oldest first (absent for one,
+     * `run`). Undo restores them newest first, and what it did not reach stays the Undo.
+     */
+    runs?: string[];
+    /** The rows the runs took off the list (Remove Unused Texts): an Undo shows them again at once. */
+    ids?: string[] }
   /**
    * Remove Bad Translations: the purge's journal id (bad-translations.v1 `undo_id`). Undo puts the removed saved
    * translations back, except any saved again since.
@@ -280,7 +299,9 @@ type Pending =
   /** Translate Again: one held text, by its row (key and language). */
   | { kind: "retry"; row: RowView }
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
-  | { kind: "approveProject"; name: string; allow: boolean };
+  | { kind: "approveProject"; name: string; allow: boolean }
+  /** A Remove Unused Text button's one click: the removable rows its token was issued for (removeUnusedToken). */
+  | { kind: "removeUnusedClick"; ids: string[] };
 
 /** The tab's memory, made on first use. */
 function memoryOf(ctx: TabContext): Memory {
@@ -304,6 +325,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.exported ??= null;
   m.importRefused ??= [];
   m.snapshot ??= null;
+  m.unusedAt ??= null;
   return m as Memory;
 }
 
@@ -615,7 +637,30 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     path: pathOf(mem, data, checkRows, rows, heldBroken),
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
+    removeUnusedClick: removeUnusedToken(ctx, rows),
   };
+}
+
+/** The one-click key of every Remove Unused Text button (OneClickStore). */
+const REMOVE_UNUSED_KEY = "removeUnused";
+
+/**
+ * The one-click token every Remove Unused Text button sends (plan 9.8, undo not confirm), or null when none can act.
+ *
+ * Why a token and not the plain op: `keyscan remove` takes the click as its typed "yes" (owner ruling O1), and the
+ * extension passes that signal (and drops the marker another extension leaks) only for a run a person's click
+ * started (ctx.clicked). A plain op is not a click, so it could only ask first. The token carries the ids of every
+ * removable row now listed; the button names its rows just before the click (`removeUnusedAt`), and only rows in
+ * both are removed. The tool keeps its own protections: a project that may not be written gets a change set only,
+ * an agent session never counts as a click, and the removal runs no model.
+ */
+function removeUnusedToken(ctx: TabContext, rows: readonly RowView[]): string | null {
+  const ids = rows.filter((r) => r.actions.includes("removeUnused")).map((r) => r.id);
+  // A host without one-click tokens (tests, older hosts), or nothing removable: the buttons send the op, which asks.
+  if (!ids.length || !ctx.oneClick) {
+    return null;
+  }
+  return ctx.oneClick(REMOVE_UNUSED_KEY, { kind: "removeUnusedClick", ids } satisfies Pending);
 }
 
 /** The out-of-date window's sentence for the block, or null while this window runs the installed version. */
@@ -1312,10 +1357,28 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
   mem.gone = mem.gone.filter((id) => !undo.ids.includes(id));
   ctx.requestCheck("repairs", "fix undone");
   // Texts changed since the Fix stay as they are now; the line says so and what to do with them.
-  endUndo(ctx, entry, result.skipped ? "warn" : "ok", result.skipped
-    ? ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.",
-      { count: result.restored, skipped: result.skipped })
-    : ctx.t("Fixes undone: {count}.", { count: result.restored }));
+  endUndo(ctx, entry, result.skipped ? "warn" : "ok", fixUndoneLine(ctx, undo.what, result.restored, result.skipped));
+}
+
+/**
+ * The result sentence of an Undo of value writes, worded for the action it took back. Fix: Undo after Remove
+ * Translation said "Fixes undone: N.", the Fix wording, although no fix was made; each action now has its own
+ * sentences (whole sentences, so each reads right once translated).
+ */
+function fixUndoneLine(ctx: TabContext, what: Extract<Undo, { kind: "fix" }>["what"], count: number, skipped: number): string {
+  // Some texts changed after the action: they stay as they are now, and the sentence says to edit them by hand.
+  if (skipped) {
+    return what === "remove"
+      ? ctx.t("Translations put back: {count}. Not put back: {skipped}, changed since the removal. Edit those texts by hand.", { count, skipped })
+      : what === "write"
+        ? ctx.t("Texts put back: {count}. Not put back: {skipped}, changed since the write. Edit those texts by hand.", { count, skipped })
+        : ctx.t("Fixes undone: {count}. Not undone: {skipped}, changed since the fix. Edit those texts by hand.", { count, skipped });
+  }
+  return what === "remove"
+    ? ctx.t("Translations put back: {count}.", { count })
+    : what === "write"
+      ? ctx.t("Texts put back as they were: {count}.", { count })
+      : ctx.t("Fixes undone: {count}.", { count });
 }
 
 /**
@@ -1323,33 +1386,51 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
  * refuses when one changed since, so a later save or tidy is never overwritten.
  */
 async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { kind: "files" }>): Promise<void> {
-  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: fileUndoArgs(projectArg(ctx), undo.run),
-    writesProject: true, writesLocales: undo.locales, log: "onFailure" });
-  // Stopped: nothing was put back yet, so the same Undo stays offered.
-  if (outcome.reason === "cancel") {
-    keepUndo(ctx, entry, "neutral", ctx.t("Not undone yet. Press Undo again."));
-    return;
+  // One run for most actions; Remove Unused Texts may leave one per English file, undone newest first so a later
+  // run's copy of a shared file is never put back over an earlier one's.
+  const runs = undo.runs?.length ? undo.runs : [undo.run];
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: fileUndoArgs(projectArg(ctx), runs[i]),
+      writesProject: true, writesLocales: undo.locales, log: "onFailure" });
+    // The runs not reached stay the Undo, so the next click takes back only those.
+    const left = runs.slice(0, i + 1);
+    const rest: typeof undo = { ...undo, run: left[left.length - 1], runs: left.length > 1 ? left : undefined };
+    // Stopped: this run was not put back yet, so the same Undo (what is left of it) stays offered.
+    if (outcome.reason === "cancel") {
+      entry.undo = rest;
+      keepUndo(ctx, entry, "neutral", ctx.t("Not undone yet. Press Undo again."));
+      return;
+    }
+    const doc = record(outcome.json);
+    const reason = typeof doc.refused_reason === "string" ? doc.refused_reason : null;
+    const said = typeof doc.summary === "string" && doc.summary ? doc.summary : refusal(ctx, outcome);
+    // A refusal is final: the button would only refuse again. A changed file is a warning whose sentence says what
+    // to do (run the action again or edit the file); already undone or an unreadable backup leaves the project as it
+    // is and nothing can clear it, so that line is neutral information (UI style guide 7.11).
+    if (reason) {
+      ctx.requestCheck("project", "undo");
+      endUndo(ctx, entry, reason === "changed" ? "warn" : "neutral", said);
+      return;
+    }
+    // No answer from the tool: its own line says why, and the Undo stays offered for another try.
+    if (!outcome.ok) {
+      entry.undo = rest;
+      keepUndo(ctx, entry, "bad", said, outcome.log);
+      return;
+    }
   }
-  const doc = record(outcome.json);
-  const reason = typeof doc.refused_reason === "string" ? doc.refused_reason : null;
-  const said = typeof doc.summary === "string" && doc.summary ? doc.summary : refusal(ctx, outcome);
-  // A refusal is final: the button would only refuse again. A changed file is a warning whose sentence says what
-  // to do (run the action again or edit the file); already undone or an unreadable backup leaves the project as it
-  // is and nothing can clear it, so that line is neutral information (UI style guide 7.11).
-  if (reason) {
-    endUndo(ctx, entry, reason === "changed" ? "warn" : "neutral", said);
-    return;
-  }
-  // No answer from the tool: its own line says why, and the Undo stays offered for another try.
-  if (!outcome.ok) {
-    keepUndo(ctx, entry, "bad", said, outcome.log);
-    return;
+  // Removed unused texts that came back are listed again at once; the project check below is the truth.
+  if (undo.ids?.length) {
+    const mem = memoryOf(ctx);
+    mem.gone = mem.gone.filter((id) => !undo.ids!.includes(id));
   }
   ctx.requestCheck("repairs", "undo");
   ctx.requestCheck("project", "undo");
   endUndo(ctx, entry, "ok", undo.what === "plurals"
     ? ctx.t("Undone: the plural texts are back as they were.")
-    : ctx.t("Undone: the known-problems list is gone, so every problem shows again."));
+    : undo.what === "unused"
+      ? ctx.t("Undone: the unused texts are back in every language file.")
+      : ctx.t("Undone: the known-problems list is gone, so every problem shows again."));
 }
 
 /**
@@ -1804,6 +1885,30 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
   endUndo(ctx, entry, "ok", ctx.t("Undone."));
 }
 
+/**
+ * The rows a Remove Unused Text click removes: those its button named (`removeUnusedAt`) that its token was issued
+ * for and that are still removable now. Null when none is left or changes are not allowed; the tab then says so, so
+ * the click is never without an outcome.
+ */
+function clickedUnusedRows(ctx: TabContext, tokenIds: readonly string[]): RowView[] | null {
+  const mem = memoryOf(ctx);
+  // Used up by this click: a later click names its own rows.
+  const named = mem.unusedAt || [];
+  mem.unusedAt = null;
+  if (writeBlocked(ctx)) {
+    return null;
+  }
+  // Both lists: the button cannot widen what the extension offered, and the token cannot remove rows not clicked.
+  const ids = named.filter((id) => tokenIds.includes(id));
+  const rows = rowsOf(ctx, { ids }).filter((r) => r.actions.includes("removeUnused"));
+  if (!rows.length) {
+    // The list changed between the redraw and the click: nothing was removed, and the line says what to do.
+    setNotice(ctx, "warn", ctx.t("The list changed before the click, so nothing was removed. Press the button again."));
+    return null;
+  }
+  return rows;
+}
+
 /** The confirmed actions. */
 async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   // Each confirmed action is one action: its writes and the known-problems tidy after them share one Stop (steps.ts).
@@ -1824,7 +1929,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // the write, so Undo includes it). No backup run (the same text again) leaves nothing to take back.
       if (written.length && run) {
         setResult(ctx, "ok", ctx.t("Text written. A backup is kept."),
-          { kind: "fix", run, ids: written, locales: [data.row.locale], includeProtected: true }, subjectOf(ctx, [data.row]));
+          { kind: "fix", run, ids: written, locales: [data.row.locale], includeProtected: true, what: "write" }, subjectOf(ctx, [data.row]));
       }
       return;
     }
@@ -1849,8 +1954,9 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         // backup run, from an older tool, offers none).
         setResult(ctx, "ok", written.length === 1 ? ctx.t("1 translation removed. A backup is kept.")
           : ctx.t("{count} translations removed. A backup is kept.", { count: written.length }),
+        // `what`: the Undo result says translations were put back, not "Fixes undone".
         runs.length ? { kind: "fix", run: runs[runs.length - 1], ids: rows.map((r) => r.id), locales: localesOf(rows),
-          ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
+          what: "remove", ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
       }
       return;
     }
@@ -1864,6 +1970,12 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       plan(ctx, [...files.values()]);
       // The texts every file's removal went through, for the one result line at the end (item 21).
       let removed = 0;
+      // The whole-file backup run of each removal (keyscan remove --json `backup_run`), oldest first, and the rows
+      // they took off the list: the result line's Undo restores them (plan 9.8, undo not confirm).
+      const runs: string[] = [];
+      const removedIds: string[] = [];
+      const removedLocales = new Set<string>();
+      let anyLocales = false;
       // After Stop on any preview or removal, the later files' runs are skipped (stepped): their rows end below
       // without an error, as rows never reached.
       for (const [resource, rows] of byFile) {
@@ -1882,14 +1994,30 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         endRows(ctx, mem, outcome.ok ? ids : [], errors, ids);
         if (outcome.ok) {
           removed += ids.length;
+          removedIds.push(...ids);
+          const run = backupRunOf(outcome.json);
+          if (run) {
+            runs.push(run);
+          }
+          // The languages the Undo writes back: the same files this removal was marked as writing.
+          if (writesLocales === "all") {
+            anyLocales = true;
+          } else {
+            writesLocales.forEach((l) => removedLocales.add(l));
+          }
         }
         ctx.refresh();
       }
       // Fix (item 21): the texts left the list with no line saying what happened; one plain result line now says how
-      // many unused texts were removed and that a backup is kept. A refused file says why in its own rows.
+      // many unused texts were removed and that a backup is kept. A refused file says why in its own rows. Plan 9.8:
+      // the removal runs on one click, so the line offers Undo, which puts the language files back byte for byte.
+      // A removal from an older tool that names no backup run offers none.
       if (removed) {
-        setNotice(ctx, "ok", removed === 1 ? ctx.t("1 unused text removed. A backup is kept.")
-          : ctx.t("{count} unused texts removed. A backup is kept.", { count: removed }));
+        const rows = data.rows.filter((r) => removedIds.includes(r.id));
+        setResult(ctx, "ok", removed === 1 ? ctx.t("1 unused text removed. A backup is kept.")
+          : ctx.t("{count} unused texts removed. A backup is kept.", { count: removed }),
+        runs.length ? { kind: "files", run: runs[runs.length - 1], what: "unused", ids: removedIds,
+          locales: anyLocales ? "all" : [...removedLocales], ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
       }
       return;
     }
@@ -2093,11 +2221,20 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           : t("None of these can be removed here: the app may still build their names. Check each one in the code and delete it by hand only if nothing reads it."));
         return;
       }
+      // Only a host without one-click tokens gets here (the buttons send the token when there is one, see
+      // removeUnusedToken): a plain op is not a click, and the tool takes only a click as its "yes", so it asks.
       // Singular and plural are separate sentences, so each reads right once translated.
       ask(ctx, rows.length === 1
         ? t("Remove the unused text {id} from English and every language file? A backup is kept.", { id: rows[0].key })
         : t("Remove {count} unused texts from English and every language file? A backup is kept.", { count: rows.length }),
       rows.length === 1 ? t("Remove 1 Unused Text") : t("Remove {count} Unused Texts", { count: rows.length }), { kind: "removeUnused", rows });
+      return;
+    }
+    case "removeUnusedAt": {
+      // Sent just before a Remove Unused Text button's one-click token: the rows that button names. No redraw, so
+      // the token the screen holds stays the one the click redeems.
+      const ids = record(args).ids;
+      memoryOf(ctx).unusedAt = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : null;
       return;
     }
     case "dismissLabels": {
@@ -2383,20 +2520,34 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       }
       case "approveProject":
         return memoryOf(ctx).notice?.anchor ?? "actions";
-      case "oneClick":
+      case "oneClick": {
+        // A Remove Unused Text button: like the op, one row's button names that row, a button for many the action bar.
+        if (args === REMOVE_UNUSED_KEY) {
+          const named = memoryOf(ctx).unusedAt || [];
+          return named.length === 1 ? "row:" + named[0] : "actions";
+        }
         // The notice's Allow Changes button: its line is in the card of the click that made it.
         return typeof args === "string" && args.startsWith("approval") ? (memoryOf(ctx).notice?.anchor ?? "actions") : null;
+      }
       default:
         return null;
     }
   },
   handle,
   async confirm(_id, ctx) {
-    const data = ctx.confirmData() as Pending | null;
+    let data = ctx.confirmData() as Pending | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
       return;
+    }
+    // A Remove Unused Text one-click: it becomes the removal of the rows its button named (null: it said why).
+    if (data.kind === "removeUnusedClick") {
+      const rows = clickedUnusedRows(ctx, data.ids);
+      if (!rows) {
+        return;
+      }
+      data = { kind: "removeUnused", rows };
     }
     await confirmed(ctx, data);
   },

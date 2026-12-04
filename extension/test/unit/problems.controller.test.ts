@@ -598,7 +598,7 @@ describe("Problems actions", () => {
     // The read-only preview first (which files change), then the removal itself.
     assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--preview", "--json", "--", "my_app", "oldBanner"]);
     assert.equal(r.runs[0].writesProject, undefined);
-    assert.deepEqual(r.runs[1].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--", "my_app", "oldBanner"]);
+    assert.deepEqual(r.runs[1].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--json", "--", "my_app", "oldBanner"]);
     // No preview document from the fake: every language is marked, never none.
     assert.equal(r.runs[1].writesLocales, "all");
   });
@@ -993,7 +993,7 @@ describe("Problems Undo lines", () => {
     await controller.handle("undo", { id: undos[1].id }, r.ctx);
     assert.ok(r.runs.some((x) => x.args[0] === "restore" && x.args.includes("--run=set-r1")));
     assert.deepEqual(r.state().undos.map((u) => u.id), [undos[0].id]);
-    assert.equal(r.state().notice!.text, "Fixes undone: 1.");
+    assert.equal(r.state().notice!.text, "Texts put back as they were: 1.");
     // The close button of a line gives up that Undo alone.
     await controller.handle("dismiss", { id: undos[0].id }, r.ctx);
     assert.deepEqual(r.state().undos, []);
@@ -1304,11 +1304,50 @@ describe("Problems walk fixes", () => {
     // Newest first, each run restored once.
     assert.deepEqual(r.runs.filter((x) => x.args[0] === "restore").map((x) => x.args[2]), ["--run=set-r2", "--run=set-r1"]);
     assert.equal(r.state().undos.length, 0);
-    assert.equal(r.state().notice!.text, "Fixes undone: 2.");
+    // Fix: the Undo of a removal said "Fixes undone"; it says what came back.
+    assert.equal(r.state().notice!.text, "Translations put back: 2.");
     const u = rig();
     await controller.handle("removeUnused", { ids: u.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, u.ctx);
     await u.click();
     assert.equal(u.state().notice!.text, "1 unused text removed. A backup is kept.");
+  });
+
+  // Plan 9.8 (undo not confirm): Remove Unused Text ran only after a question, although the removal keeps a backup.
+  it("Remove Unused Text removes on its one click and offers an Undo that puts the files back", async () => {
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" && !req.args.includes("--preview")
+      ? { json: { written: true, removed: 1, backup_run: "keyscan-r1" } }
+      : req.args[0] === "restore" ? { json: { schema: "restore.v1", kind: "files", restored: 2 } } : {}) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    // The token covers every removable row; the button names its rows just before the click.
+    assert.ok(r.state().removeUnusedClick);
+    assert.deepEqual((r.oneClicks.removeUnused as { ids: string[] }).ids, ids);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.equal(r.confirms.length, 0, "no question first");
+    const removal = r.runs.find((x) => x.args[0] === "keyscan" && !x.args.includes("--preview"))!;
+    // The click is the tool's "yes": the run carries it, and --json names the backup run.
+    assert.equal(removal.clicked, true);
+    assert.ok(removal.args.includes("--json"));
+    assert.equal(r.state().undos[0].text, "1 unused text removed. A backup is kept.");
+    assert.ok(!r.state().rows.some((x) => ids.includes(x.id)));
+    await controller.handle("undo", null, r.ctx);
+    const undo = r.runs[r.runs.length - 1];
+    assert.deepEqual(undo.args, ["restore", "my_app", "--run=keyscan-r1", "--apply", "--json"]);
+    assert.equal(r.state().notice!.text, "Undone: the unused texts are back in every language file.");
+    // The rows are listed again at once.
+    assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)));
+  });
+
+  it("a Remove Unused Text click without named rows, or for rows its token did not cover, removes nothing and says so", async () => {
+    const r = rig();
+    // The state hands out the token, as a redraw does.
+    r.state();
+    await r.clickOneClick("removeUnused");
+    await controller.handle("removeUnusedAt", { ids: ["made-up"] }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.equal(r.state().notice!.text, "The list changed before the click, so nothing was removed. Press the button again.");
   });
 
   it("an export of one problem reads in the singular", async () => {
