@@ -123,6 +123,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate > Translate: a language with broken texts shows "Fix {n} Broken Texts", which opens Problems filtered to that language; a language handed over from Problems shows "Translate All Languages" beside its note.
 - Translate > Translate: the Flutter text list card shows the translation files folder and English file paths with "(found automatically)" and "Change…", instead of "Found automatically" in a closed fold; "Update Flutter Text List" and "Create Regional English" are blue as the safe fix of their card.
 - Translate > Translate: a run that wrote texts offers "Review Changes in {n} Files", which opens Translate > Finish; "Open Languages" replaces "Open Overview" when the project has no language yet.
+- Setup > Settings keeps "Translate when the PC is idle", what it is doing and its fix on the "Background and idle runs" card beside the background helper, instead of inside "When translation runs".
 
 ### Internal
 

@@ -590,7 +590,7 @@
     },
 
     /**
-     * "Translate when the PC is idle" (plan 9.2): what the switch is doing, under the switch's group. Off draws
+     * "Translate when the PC is idle" (plan 9.2): what the switch is doing, under the switch itself. Off draws
      * nothing (the switch says it, neutral). Blocked shows one warning marker, the plain reason and its fix in
      * the same card (UI guide 7.11): a button where a click can clear it, else a sentence naming where to go,
      * followed by Check Again. Ready is green only while the helper runs and every included project has its job
@@ -622,8 +622,10 @@
       // (the sentence above names where), and Check Again asks the helper again afterwards.
       const starts = idle.why === "helper_down" || idle.why === "not_started" || idle.why === "old_helper";
       if (idle.why !== "no_tool") {
+        // Starting the helper clears the warning and runs no model by itself, so it is the blue fix (UI guide 5.2).
         lines.push(el("div", { class: "set-row" }, kit.button({ label: t(starts ? "settings.idle.start" : "settings.idle.retry"),
-          icon: starts ? "debug-start" : "refresh", disabled: idle.busy, onClick: function () { context.op("idleRetry"); } })));
+          kind: starts ? "action" : "secondary", icon: starts ? "debug-start" : "refresh", disabled: idle.busy,
+          onClick: function () { context.op("idleRetry"); } })));
       }
       return lines;
     },
@@ -938,19 +940,53 @@
   // ------------------------------------------------------------ background and idle runs (UI plan 4.3 section 2)
 
   /**
-   * The background helper's card: its state in words, what it is for, and Start or Stop. Moved from the
-   * Translate tab's helper card (item 6b). Stopped is not a warning: the helper only serves background jobs,
-   * so Start is a gray choice; a click that did not work says why under the buttons.
+   * The "Background and idle runs" card (UI plan 4.3 section 2): the "Translate when the PC is idle" switch,
+   * what it is doing with its fix, then the background helper's state with Start or Stop. The switch and its
+   * status stood in the closed "When translation runs" group, two folds away from the helper they depend on.
+   * `h` is the helper's state (null from an older extension), `sw` the switch's row and reasons, `idle` what
+   * the idle service last said.
    */
-  function drawBackground(h) {
+  function drawBackground(section, h, sw, idle, state) {
+    const found = [];
+    // The switch's row is a settings row like any other: its (i), its outcome and its run bar come with it.
+    const rows = (sw ? sw.rows : []).map(function (row) {
+      const node = drawRow(row, null, state, sw.reasons);
+      found.push({ node: node, text: searchText(row) });
+      return node;
+    });
+    // Each part below the switch is searched by its own words, and wants attention only while blocked.
+    const part = function (parts, wants) {
+      if (!parts) { return null; }
+      const node = tag(el("div", { class: "set-extra" }, parts), wants);
+      found.push({ node: node, text: null });
+      return node;
+    };
+    const blocked = Boolean(idle && idle.on && idle.phase === "blocked");
+    const status = part(draw.idle(idle), blocked);
+    // When the idle fix above is itself "start the helper", the helper part must not offer a second Start.
+    const startsAbove = blocked && ["helper_down", "not_started", "old_helper"].indexOf(idle.why) >= 0;
+    const helper = h ? part(drawHelper(h, startsAbove), false) : null;
+    section.rows = found;
+    section.text = section.title.toLowerCase();
+    return [rows.length ? el("ul", { class: "set-settings" }, rows) : null, status, helper];
+  }
+
+  /**
+   * The background helper's part: its state in words, what it is for, and Start or Stop. Moved from the
+   * Translate tab's helper card (item 6b). Stopped is not a warning: the helper only serves background jobs,
+   * so Start is a gray choice; a click that did not work says why under the buttons. `startsAbove` leaves out
+   * the stopped sentence and Start, which the blocked idle status has just said and offered.
+   */
+  function drawHelper(h, startsAbove) {
+    const said = startsAbove && h.running === false;
     const words = h.running === null ? t("settings.background.checking") : h.running ? t("settings.background.running")
       : t("settings.background.stopped");
-    const start = h.canStart && h.running === false
+    const start = h.canStart && h.running === false && !said
       ? kit.button({ label: t("settings.background.start"), disabled: h.busy, onClick: function () { context.op("helperStart"); } }) : null;
     // Only a helper this window started can be stopped here; another one is stopped where it was started.
     const stop = h.canStart && h.running && h.ownedHere
       ? kit.button({ label: t("settings.background.stop"), disabled: h.busy, onClick: function () { context.op("helperStop"); } }) : null;
-    return [el("p", { text: words }),
+    return [said ? null : el("p", { text: words }),
       el("p", { class: "kit-muted", text: t("settings.background.about") }),
       h.running && !h.ownedHere && h.canStart ? el("p", { class: "kit-muted", text: t("settings.background.elsewhere") }) : null,
       // A host with no starter cannot start it from here: the plain way to start it, not a dead button.
@@ -1091,8 +1127,7 @@
 
   /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
   function groupExtras(id, g, state) {
-    // The idle-runs card stands after the group's rows, below the switch it reports on.
-    if (id === "schedule") { return { before: draw.schedule(), after: draw.idle(state.settings && state.settings.idle) }; }
+    if (id === "schedule") { return { before: draw.schedule(), after: null }; }
     if (id === "folders") { return { before: null, after: draw.speed(g) }; }
     if (id === "helper" && state.dev) { return { before: null, after: draw.helper(state.dev) }; }
     return { before: null, after: null };
@@ -1117,13 +1152,10 @@
       found.push({ node: node, text: null });
       return node;
     };
-    // The helper's Start and Stop (and its stopped state) are on the Background and idle runs card since
-    // item 6b, so the developer facts are always calm. Only blocked idle runs want attention here: their fix
-    // is in the idle card after the schedule group's rows (plan 9.2).
-    const idle = state.settings && state.settings.idle;
-    const idleBlocked = Boolean(group.id === "schedule" && idle && idle.on && idle.phase === "blocked");
+    // The helper's Start and Stop and the idle switch with its status are on the "Background and idle runs"
+    // card, so no group's own part holds a warning: all of them are calm.
     const before = wrap(extras.before, false);
-    const after = wrap(extras.after, idleBlocked);
+    const after = wrap(extras.after, false);
     // The helper's part is kept after its Start or Stop click, when it no longer wants attention.
     if (group.id === "helper") { keep(after, "helper"); }
     section.rows = found;
@@ -1135,8 +1167,6 @@
 
   /** The part of the older view model a group's own parts read, so a group redraws only for its own data. */
   function legacyFor(id, g, state) {
-    // The schedule group redraws when idle runs change (state.settings.idle), whatever the older model holds.
-    if (id === "schedule") { return { idle: (state.settings && state.settings.idle) || null }; }
     if (!g) { return null; }
     if (id === "languages") { return { languages: g.languages, words: g.words, glossary: g.glossary }; }
     // The overnight window part reads the saved window (UI plan 9.7).
@@ -1269,10 +1299,14 @@
     // alone there) and its first reason. With no folder open it is neutral: nothing there is a warning.
     const project = settings.project;
     const projectReason = project && project.reasons[0];
-    // Background and idle runs: running is checked and fine (green); stopped is an option off, so it is neutral
-    // (style guide 5.4: never green, never a warning: nothing needs the helper until idle runs work, plan 9.2).
+    // Background and idle runs: the idle switch's own level comes first (blocked, refused, ready). With the
+    // switch off, a running helper is checked and fine (green); a stopped one is an option off, so neutral
+    // (style guide 5.4: never green, never a warning).
     const bg = state.background;
-    put(BACKGROUND, null, !bg ? null : bg.running === null ? "checking" : bg.running ? "ok" : null);
+    const sw = settings.idleSwitch || null;
+    const bgReason = sw && sw.reasons[0];
+    put(BACKGROUND, null, (sw && sw.level) || (!bg ? null : bg.running === null ? "checking" : bg.running ? "ok" : null),
+      bgReason ? t("settings.reason_note." + bgReason) : null);
     put(PROJECT, null, bad || (project && project.name ? project.level : null),
       failedNote(settings) || (projectReason ? t("settings.reason_note." + projectReason) : null));
     // The app-wide header is painted by filter(), which follows every state and knows whether the fold is open.
@@ -1622,7 +1656,7 @@
     // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
-    // The background card is fixed and open: it holds a working switch-like pair (Start / Stop) for everyone.
+    // The background card is fixed and open: it holds the idle switch and the helper's Start / Stop for everyone.
     sectionFor(BACKGROUND, t("settings.background.title"));
     sections[BACKGROUND].fold.defaultOpen(true);
     order = [PROJECT, BACKGROUND].concat(order);
@@ -1648,9 +1682,12 @@
         return partNotes(settings, Boolean(settings.groups)).concat(settings.groups
           ? [el("p", { class: "kit-muted", text: t("settings.catalog_missing") })] : []);
       });
-    // The helper's state with its Start or Stop; a state without it (an older extension) draws nothing.
-    paint(BACKGROUND, state.background ? { background: state.background } : null, function () {
-      return drawBackground(state.background);
+    // The idle switch, its status and the helper's state; a state without any of them draws nothing.
+    const idleSwitch = settings.idleSwitch || null;
+    const idle = settings.idle || null;
+    const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length) || (idle && idle.on));
+    paint(BACKGROUND, hasBackground ? { background: state.background || null, idle: idle, idleSwitch: idleSwitch } : null, function () {
+      return drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, idle, state);
     });
     const pc = state.pc;
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {

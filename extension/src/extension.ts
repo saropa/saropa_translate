@@ -351,7 +351,7 @@ class Extension {
       // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets
       // the owner go-ahead; a stopped window takes the helper it started with it (disposed below).
       helper: this.helperService,
-      // Idle runs' state and its Check Again fix, for the Settings screen's "When translation runs" group.
+      // Idle runs' state and its Check Again fix, for the Settings screen's "Background and idle runs" card.
       idleRuns: this.idleRuns,
       readSetting: (key) => this.config().get<unknown>(key),
       writeSetting: (key, value) => this.writeOwnSetting(key, value),
