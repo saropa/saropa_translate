@@ -1,9 +1,13 @@
 /*
- * The shell heading and the status rule of the dashboard: every status shows its color (green,
- * yellow or red), a border, a mark and a word. Color, border and mark come from here; the word is
- * the element's own text, written by the pages. Gray and blue are kept for what is not a verdict
- * (nothing measured, working). Loaded after the other sheets so these rules win. Colors only
- * through tokens.css. Marks repeat the ones components.css already uses for outcomes and steps.
+ * The shell heading and the status rule of the browser dashboard (index.html), in the native look of
+ * docs/UI_STYLE_GUIDE.md 5.3 and 5.4: every status is ONE colored mark (check, !, cross, dot) before its
+ * word, and the word stays the text color. No colored edges, no pills, no tinted boxes, no colored titles.
+ *
+ * Fix (owner complaint: the browser pages kept the old look after the editor screens went native): this
+ * sheet used to give every badge, outcome, state box, tile, job, step and log line a border in its tone
+ * on top of the tinted fills from dashboard.css and components.css, so one fact was drawn three times
+ * (fill, edge, mark). It is loaded after the other sheets, so the rules below take those fills and edges
+ * away and leave the one colored mark. Colors only through tokens.css.
  */
 
 /* The "Saropa Translate" heading, with the mode and the current project beside it. */
@@ -11,13 +15,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 8px;
   min-width: 0;
 }
 
+/* The heading is the page's one title size (style guide 5.2: 16 px), not a display size. */
 .brand h1 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--text-title);
+  font-weight: 600;
 }
 
 .brand-project {
@@ -25,49 +31,123 @@
   overflow-wrap: anywhere;
 }
 
-/* The page title is one level under the heading; it keeps the size it had. */
+/* The page title is one level under the heading: body size, semibold, as a VS Code section title. */
 .page-head h2 {
-  margin: 20px 0 4px;
-  font-size: 1.5rem;
+  margin: 16px 0 4px;
+  font-size: var(--text-body);
+  font-weight: 600;
 }
 
-/* Badges: an edge in the text color and a mark before the word. */
+/* ------------------------------------------------------------------ sections: flat, no boxes */
+
+/* A section is a title plus space, parted from the one above by a hairline (style guide 5.3). */
+.card {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  padding: 12px 0 0;
+  margin: 16px 0;
+}
+
+/* A section's level is its mark, not a colored left edge. */
+.card.tone-ok,
+.card.tone-warn,
+.card.tone-bad,
+.card.tone-muted {
+  border-left: 0;
+}
+
+/* A project's block in Configuration: indented content, no colored rule. */
+.project-block {
+  border-left: 0;
+  padding-left: 0;
+}
+
+/* A table is a list: hairlines between rows, no frame around it and no striped fill. */
+.table-scroll {
+  border: 0;
+  border-radius: 0;
+}
+
+tbody tr:nth-child(even) {
+  background: none;
+}
+
+/* A clean row says so in its badge; the green inset edge was a second mark of the same fact. */
+tr.row-clean td:first-child {
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ badges: mark + word */
+
+/* The word is plain text; the colored mark before it is the status. */
 .badge {
-  border: 1px solid currentColor;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  white-space: nowrap;
 }
 
 .badge::before {
   display: inline-block;
-  margin-right: 0.35em;
+  margin-right: 4px;
   content: "\25CB";
+  color: var(--color-muted);
+  font-weight: 600;
 }
 
-.badge-ok::before { content: "\2713"; }
-.badge-warn::before { content: "!"; }
-.badge-bad::before { content: "\2715"; }
-.badge-info::before { content: "\25CF"; }
+.badge-ok::before { content: "\2713"; color: var(--color-ok); }
+.badge-warn::before { content: "!"; color: var(--color-warn); }
+.badge-bad::before { content: "\2715"; color: var(--color-bad); }
+.badge-info::before { content: "\25CF"; color: var(--color-info); }
+/* Not measured or not available is gray information, never a verdict (style guide 5.4). */
+.badge-muted { color: var(--color-muted); }
 
-/* Outcome lines after a click: components.css marks ok, warn, bad and busy; info gets its mark here. */
+/* ------------------------------------------------------------------ outcome lines after a click */
+
+/* One line: the colored mark, then the words in the text color. */
 .outcome {
   width: fit-content;
   max-width: 100%;
-  padding: 2px 8px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--color-text);
 }
+
+.outcome-ok::before { color: var(--color-ok); }
+.outcome-warn::before { color: var(--color-warn); }
+.outcome-bad::before { color: var(--color-bad); }
 
 .outcome-info::before {
   display: inline-block;
   width: 1.4em;
   content: "\25CF";
+  color: var(--color-info);
 }
 
-/* State boxes. The busy box already has its spinner as the mark. */
-.message-ok { border-color: var(--color-ok); color: var(--color-ok); background: var(--color-ok-bg); }
-.message-error { border-color: var(--color-bad); }
+/* ------------------------------------------------------------------ state boxes: flat lines */
+
+/* A state message is a line with its mark, not a tinted box. */
+.message,
+.message-ok,
+.message-error,
 .message-info,
-.message-busy { border-color: var(--color-info); }
-.message-empty { border-color: var(--color-muted); }
+.message-busy,
+.message-empty {
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--color-text);
+}
+
+.message-empty { color: var(--color-muted); }
 
 .message-ok p:first-child::before,
 .message-error p:first-child::before,
@@ -78,46 +158,84 @@
   content: "\25CB";
 }
 
-.message-ok p:first-child::before { content: "\2713"; }
-.message-error p:first-child::before { content: "\2715"; }
-.message-info p:first-child::before { content: "\25CF"; }
+.message-ok p:first-child::before { content: "\2713"; color: var(--color-ok); }
+.message-error p:first-child::before { content: "\2715"; color: var(--color-bad); }
+.message-info p:first-child::before { content: "\25CF"; color: var(--color-info); }
 
-/* Count tiles and job panels: the whole edge takes the tone. */
+/* ------------------------------------------------------------------ count tiles and job panels */
+
+/* A count tile is a number over its label, flat; the mark before a nonzero count carries its color. */
 .tile {
-  border-color: var(--tone);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 12px 4px 0;
 }
 
-.job {
-  border-color: var(--tone);
+.tile-value {
+  color: var(--color-text);
+  font-size: var(--text-title);
+  font-weight: 600;
 }
 
 .tile.tone-ok .tile-value::before,
 .tile.tone-warn .tile-value::before,
 .tile.tone-bad .tile-value::before {
-  margin-right: 0.25em;
+  margin-right: 4px;
   content: "\2713";
+  color: var(--tone);
 }
 
 .tile.tone-warn .tile-value::before { content: "!"; }
 .tile.tone-bad .tile-value::before { content: "\2715"; }
 
-/* Job steps: components.css gives each its mark and the pages its word. */
-.step {
-  padding: 0 6px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
+/* A job is a section like any other: a hairline above it, no frame and no colored edge. */
+.job {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  padding: 8px 0;
 }
 
-/* Activity log lines: a full edge and a mark; the line's text names the state. */
+/* ------------------------------------------------------------------ steps, log lines, failed counts */
+
+/* A step: its colored mark (components.css) and its word in the text color; no frame. */
+.step {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.step-done,
+.step-current,
+.step-warning,
+.step-failed { color: var(--color-text); }
+
+.step-done::before { color: var(--color-ok); }
+.step-current::before { color: var(--color-info); }
+.step-warning::before { color: var(--color-warn); }
+.step-failed::before { color: var(--color-bad); }
+
+/* The log is a plain scrolling list; each line's colored mark is its state. */
+.log {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+}
+
 .log-line {
   margin: 2px 0;
-  border: 1px solid var(--tone);
+  border: 0;
+  padding-left: 0;
 }
 
 .log-line::before {
   display: inline-block;
   width: 1.4em;
   content: "\25CB";
+  color: var(--tone);
 }
 
 .log-line.tone-ok::before { content: "\2713"; }
@@ -125,14 +243,16 @@
 .log-line.tone-bad::before { content: "\2715"; }
 .log-line.tone-info::before { content: "\25CF"; }
 
-/* A job's failed count is empty when nothing failed, and then draws nothing. */
+/* A job's failed count is empty when nothing failed, and then draws nothing; otherwise mark + count. */
 .job-failed:not(:empty) {
-  padding: 0 6px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--color-text);
 }
 
 .job-failed:not(:empty)::before {
-  margin-right: 0.35em;
+  margin-right: 4px;
   content: "\2715";
+  color: var(--color-bad);
 }
