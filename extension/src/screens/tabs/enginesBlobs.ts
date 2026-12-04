@@ -6,7 +6,9 @@
  *   - Per store: the folder size and its actions. The store in use offers Delete, Move and Keep for its unused
  *     blobs only; any other store offers Move, Delete, Ignore and "Use this folder for Ollama" for its model
  *     folders. Installed models nothing uses go through the existing remove command, never by file.
- *   - Every change button confirms IN PLACE: the first click turns that same button into the confirm label
+ *   - Ignore and Use run on their first click (plan 9.8, undo not confirm): they change only the tool's own record,
+ *     and the card offers Undo (show the folder again; put back the folder chosen before).
+ *   - Every other change button confirms IN PLACE: the first click turns that same button into the confirm label
  *     (one string key, SURE_KEY); the second click runs it; Escape or a click elsewhere puts the label back. There
  *     is no separate confirm block and no Cancel link. Delete, Move and Remove carry a one-click token (the same
  *     mechanism as the approval buttons), so only a real click runs the change and the command receives what was
@@ -173,6 +175,8 @@ export interface BlobsView {
   outcome: { text: string; ok: boolean; logRef: string | null; fixed?: boolean; blockedAt?: string } | null;
   /** Undo Move for the last move: its button (armed after the first click), or null when no move is remembered. */
   undo: BlobsButton | null;
+  /** Undo of the last Ignore or Use (one click), or null when neither is remembered. */
+  undoSetting: BlobsButton | null;
   result: null | {
     /** Unused blobs of the store in use: the count and size are said once, here. */
     unused: null | { say: Say; items: BlobsFile[]; more: number };
@@ -258,6 +262,12 @@ interface Memory {
    * the next successful Move; the tool keeps the file list and checks that these two folders match its record.
    */
   undo: { source: string; dest: string } | null;
+  /**
+   * The last Ignore (the row as it was listed, put back by Undo) or Use (the folder it recorded and the one recorded
+   * before, null for none), or null. Both run on one click (plan 9.8), so the card offers their Undo until it is used
+   * or replaced by the next Ignore or Use.
+   */
+  undoSetting: { what: "ignore"; store: ScanStore } | { what: "use"; folder: string; previous: string | null } | null;
   /** Checked model names per folder (folderKey). Nothing is checked until the person checks it. */
   picked: Record<string, string[]>;
   /** The Move destination chosen per folder (folderKey); absent means the folder Ollama uses. */
@@ -374,6 +384,7 @@ function mem(ctx: TabContext): Memory {
     held.picked = held.picked || {};
     held.dests = held.dests || {};
     held.rows = held.rows || {};
+    held.undoSetting = held.undoSetting ?? null;
     // A restored scan was made under one Ollama model folder setting. When the setting now says another folder, the
     // listed files belong to a folder Ollama no longer uses, so the result is dropped. The setting is read when its
     // check has loaded; until then (null) nothing is compared, and the re-scan before any change covers the gap.
@@ -386,7 +397,7 @@ function mem(ctx: TabContext): Memory {
     return held;
   }
   const fresh: Memory = { phase: "idle", scan: null, scannedAt: null, restored: false, savedFolder: null, ask: null, outcome: null, use: null, undo: null,
-    picked: {}, dests: {}, rows: {} };
+    undoSetting: null, picked: {}, dests: {}, rows: {} };
   ctx.memory[KEY] = fresh;
   // First use in this session (a reloaded panel or a restart): take the saved scan back so the row and the card show
   // it with its real age instead of asking for a scan. Bad data was already discarded by readSaved.
@@ -428,7 +439,10 @@ export function blobsView(ctx: TabContext): BlobsView {
   // Undo Move is part of the card whether or not a scan is held: a Move drops the scan (its list is out of date), but
   // the move can still be sent back, so the button and its confirming state cannot depend on the scan.
   const undo = undoButton(ctx, m);
-  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: shownOutcome(ctx, m.outcome), use: m.use, undo, restored: m.restored };
+  // Undo of the last Ignore or Use: one plain click (it changes only the tool's own record, nothing on disk).
+  const undoSetting: BlobsButton | null = m.undoSetting ? { op: "blobsUndoSetting", label: "engines.blobs.undo_setting" } : null;
+  const base = { scan: scanBtn, busy: m.phase === "idle" ? null : m.phase, outcome: shownOutcome(ctx, m.outcome), use: m.use, undo, undoSetting,
+    restored: m.restored };
   if (!m.scan) {
     return { ...base, summary: { state: "unscanned" as const, size: null, age: null, old: false }, result: null,
       ask: m.ask?.what === "undo" && m.undo ? { say: null, path: null } : null, level: m.outcome && !m.outcome.ok ? "attention" : "ok" };
@@ -449,10 +463,7 @@ export function blobsView(ctx: TabContext): BlobsView {
     if (!ask || !isTarget(b, ask)) {
       return b;
     }
-    // Ignore and Use run through their own ops (nothing is deleted); the rest go through the token.
-    if (ask.what === "ignore" || ask.what === "use") {
-      return { op: ask.what === "ignore" ? "blobsIgnore" : "blobsUse", args: { path: ask.path }, label: SURE_KEY, armed: true };
-    }
+    // Ignore and Use never arm (they run on their first click, with Undo); the rest go through the token.
     // A host that issues no one-click token cannot run the confirmed click (blobsDo without a token only refreshes,
     // silently), so the button is not armed: it keeps its own label rather than promising an action that never runs.
     return armedToken ? { op: "blobsDo", label: SURE_KEY, token: armedToken, armed: true } : b;
@@ -1068,10 +1079,90 @@ async function runUndo(m: Memory, ctx: TabContext): Promise<void> {
   ctx.refresh();
 }
 
+/**
+ * Ignore on its one click: the tool remembers the folder as hidden, the row leaves the list, and the card offers Undo
+ * (`--unignore`), which puts the same row back. No silent action: success says the tool's sentence, failure its error.
+ */
+async function runIgnore(ctx: TabContext, m: Memory, path: string): Promise<void> {
+  const store = storeOf(m.scan, path);
+  const outcome = await ctx.run({ label: ctx.t("Hiding a folder from the list"), script: "translate",
+    args: ["engines", "blobs", "--ignore", path, "--format", "json"], log: "onFailure", resultInTab: true });
+  if (outcome.ok && m.scan) {
+    m.scan = { ...m.scan, stores: m.scan.stores.filter((s) => s.path.toLowerCase() !== path.toLowerCase()) };
+    persist(ctx, m);
+    // The row as it was listed, so Undo can show it again without a new scan.
+    m.undoSetting = store ? { what: "ignore", store } : null;
+  }
+  settle(ctx, m, outcome);
+}
+
+/**
+ * Use on its one click: the tool records the folder as the hub's Ollama model folder (Ollama itself is not touched),
+ * the card shows the steps, and offers Undo (`--undo-use`), which puts back the folder recorded before.
+ */
+async function runUse(ctx: TabContext, m: Memory, path: string): Promise<void> {
+  const outcome = await ctx.run({ label: ctx.t("Recording the Ollama model folder"), script: "translate",
+    args: ["engines", "blobs", "--use", path, "--format", "json"], log: "onFailure", resultInTab: true });
+  const doc = outcome.json as { folder?: string; steps?: string[]; command?: string; previous?: unknown; changed?: unknown } | null;
+  if (outcome.ok && doc?.folder && Array.isArray(doc.steps) && doc.command && m.scan) {
+    m.use = { folder: doc.folder, steps: doc.steps, command: doc.command };
+    m.scan = { ...m.scan, configured_folder: doc.folder };
+    // The saved copy records the folder the scan now belongs to, so it is not dropped as "folder changed".
+    persist(ctx, m);
+    // Setup > Settings "Ollama model folder" (B61) reads the same saved value, so it is re-read now and
+    // both places show the one folder instead of a stale copy.
+    ctx.requestCheck("settings", "Ollama model folder recorded");
+    // Undo only when the tool changed the setting (the same folder again has nothing to take back). An older tool that
+    // does not say `changed` or `previous` offers none, rather than an Undo that could clear a real choice.
+    m.undoSetting = doc.changed === true && "previous" in doc
+      ? { what: "use", folder: doc.folder, previous: typeof doc.previous === "string" && doc.previous ? doc.previous : null } : null;
+    m.outcome = null;
+  } else {
+    settle(ctx, m, outcome);
+  }
+}
+
+/**
+ * Undo the last Ignore (show the folder again) or Use (put back the folder chosen before, or none). Done: the Undo goes.
+ * Refused because a later choice replaced the folder (code `changed`): that newer choice stays and the Undo goes, since
+ * it could only refuse again; the tool's sentence says what to do. Any other failure keeps the Undo for another try.
+ */
+async function runUndoSetting(ctx: TabContext, m: Memory, undo: NonNullable<Memory["undoSetting"]>): Promise<void> {
+  const args = undo.what === "ignore"
+    ? ["engines", "blobs", "--unignore", undo.store.path, "--format", "json"]
+    : ["engines", "blobs", "--undo-use", undo.folder, undo.previous ?? "", "--format", "json"];
+  const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args, log: "onFailure", resultInTab: true });
+  settle(ctx, m, outcome);
+  if (outcome.ok) {
+    m.undoSetting = null;
+    if (undo.what === "ignore") {
+      // The row comes back as it was listed (unless a newer scan already lists it again).
+      if (m.scan && !storeOf(m.scan, undo.store.path)) {
+        m.scan = { ...m.scan, stores: [...m.scan.stores, undo.store] };
+        persist(ctx, m);
+      }
+    } else {
+      // The steps were for the folder Use chose; they no longer apply.
+      m.use = null;
+      if (m.scan) {
+        m.scan = { ...m.scan, configured_folder: undo.previous };
+        persist(ctx, m);
+      }
+      ctx.requestCheck("settings", "Ollama model folder undone");
+    }
+    return;
+  }
+  // A later choice owns the setting: final, and its sentence already says what to do and where.
+  if ((outcome.json as { code?: unknown } | null)?.code === "changed") {
+    m.undoSetting = null;
+    (m.outcome as Memory["outcome"])!.fixed = true;
+  }
+}
+
 /** Handle one op of this part; true when the op was this part's (the caller returns). */
 export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext): Promise<boolean> {
-  if (!["blobsScan", "blobsAsk", "blobsCancel", "blobsKeep", "blobsIgnore", "blobsUse", "blobsDo", "blobsPick", "blobsPickAll", "blobsDest",
-    "blobsOpen"].includes(op)) {
+  if (!["blobsScan", "blobsAsk", "blobsCancel", "blobsKeep", "blobsIgnore", "blobsUse", "blobsUndoSetting", "blobsDo", "blobsPick",
+    "blobsPickAll", "blobsDest", "blobsOpen"].includes(op)) {
     return false;
   }
   const m = mem(ctx);
@@ -1234,8 +1325,12 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
       const tag = text(args, "tag");
       m.ask = tag && m.scan?.unused_models.some((u) => u.tag === tag) ? { what: "model", tag } : null;
     } else if ((kind === "ignore" || kind === "use") && path && storeOf(m.scan, path)) {
-      // Arms the row's own button; the second click (blobsIgnore / blobsUse) does the work.
-      m.ask = { what: kind, path, dest: null };
+      // Fix (plan 9.8, undo not confirm): Ignore and Use asked for a second click, although each only changes a
+      // record in the tool's own settings and the card now offers Undo (show the folder again, or put back the
+      // folder chosen before). They run on this click.
+      await (kind === "ignore" ? runIgnore(ctx, m, path) : runUse(ctx, m, path));
+      ctx.refresh();
+      return true;
     } else if ((kind === "delete" || kind === "move") && m.scan && (!path || storeOf(m.scan, path))) {
       if (kind === "move") {
         // The folder is chosen in VS Code's own picker, opened by this click; cancelling asks nothing.
@@ -1258,44 +1353,17 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     ctx.refresh();
     return true;
   }
-  if (op === "blobsIgnore") {
-    const path = text(args, "path");
-    // Runs only as the second click of an armed Ignore on this very folder; a stray op does nothing.
-    const armed = m.ask?.what === "ignore" && m.ask.path === path;
+  if (op === "blobsIgnore" || op === "blobsUse") {
+    // The second click of the old two-click Ignore and Use (a page drawn by an older build). Both run on their first
+    // click now (blobsAsk); a stray op of this kind only redraws, so nothing runs without a click on the row's button.
     m.ask = null;
-    if (armed && storeOf(m.scan, path) && path) {
-      const outcome = await ctx.run({ label: t("Hiding a folder from the list"), script: "translate",
-        args: ["engines", "blobs", "--ignore", path, "--format", "json"], log: "onFailure", resultInTab: true });
-      if (outcome.ok && m.scan) {
-        m.scan = { ...m.scan, stores: m.scan.stores.filter((s) => s.path.toLowerCase() !== path.toLowerCase()) };
-        persist(ctx, m);
-      }
-      // No silent action: on success the row vanishes and on failure the part shows the error, so both say the result.
-      settle(ctx, m, outcome);
-    }
     ctx.refresh();
     return true;
   }
-  if (op === "blobsUse") {
-    const path = text(args, "path");
-    // Same rule as Ignore: only the second click of an armed Use on this folder runs.
-    const armed = m.ask?.what === "use" && m.ask.path === path;
-    m.ask = null;
-    if (armed && storeOf(m.scan, path) && path) {
-      const outcome = await ctx.run({ label: t("Recording the Ollama model folder"), script: "translate",
-        args: ["engines", "blobs", "--use", path, "--format", "json"], log: "onFailure", resultInTab: true });
-      const doc = outcome.json as { folder?: string; steps?: string[]; command?: string } | null;
-      if (outcome.ok && doc?.folder && Array.isArray(doc.steps) && doc.command && m.scan) {
-        m.use = { folder: doc.folder, steps: doc.steps, command: doc.command };
-        m.scan = { ...m.scan, configured_folder: doc.folder };
-        // The saved copy records the folder the scan now belongs to, so it is not dropped as "folder changed".
-        persist(ctx, m);
-        // Setup > Settings "Ollama model folder" (B61) reads the same saved value, so it is re-read now and
-        // both places show the one folder instead of a stale copy.
-        ctx.requestCheck("settings", "Ollama model folder recorded");
-      } else {
-        settle(ctx, m, outcome);
-      }
+  if (op === "blobsUndoSetting") {
+    // Undo of the last Ignore or Use (plan 9.8): only while one is remembered and nothing else runs.
+    if (m.undoSetting && m.phase === "idle") {
+      await runUndoSetting(ctx, m, m.undoSetting);
     }
     ctx.refresh();
     return true;
