@@ -1003,6 +1003,25 @@ describe("overview and the project's write approval", () => {
     assert.equal(run.writesLocales, undefined);
   });
 
+  // Fix: Remove Language ran on an unapproved project (tool copy only), but its Undo answered "Allow changes to
+  // this project first", although restore needs no approval for a settings-copy run.
+  it("not approved: the Undo of Remove Language runs, as the change itself did", async () => {
+    const checks = notApproved();
+    const memory = {};
+    const removed = { ...fixture<Record<string, unknown>>("project-config-change.ok.json"), backup_run: "projconf-change-r1" };
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: removed }] });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "remove_language" }, ctx);
+    assert.equal(rec.runs.length, 1);
+    // Drawing the line issues the Undo button's token, as a redraw does.
+    assert.ok(overviewState(ctx).languages.find((l) => l.locale === "de")!.result!.undo!.token);
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:lang:de"],
+      outcomes: [{ json: { schema: "restore.v1", kind: "files", restored: 1, refused_reason: null, summary: "x" } }] });
+    await controllerWith(rec).confirm!("tok:undo:lang:de", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["restore", "my_app", "--run", "projconf-change-r1", "--apply", "--json"]);
+    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).languages.find((l) => l.locale === "de")!.result!.undo!.text,
+      "Undone: German is back in the project's languages.");
+  });
+
   it("Allow Changes is one click: no confirm bar, the approval is recorded and checked again", async () => {
     const checks = notApproved();
     const memory: Record<string, unknown> = {};

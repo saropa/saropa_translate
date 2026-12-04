@@ -1069,7 +1069,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // Each undoable change names what Undo brings back: the language (Remove Language), or the files left out
         // of the settings again (Add to Settings and Add All, plan 9.8).
         const resources = op === "add-resource" || op === "add-resources";
+        // toolCopyOnly: the change wrote only the tool's settings copy (no approval asked), so its Undo asks none.
         offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
+          toolCopyOnly: true,
           text: resources ? ctx.t("The settings before this change are kept as a backup.")
             : ctx.t("The language list before this change is kept as a backup."),
           done: resources ? ctx.t("Undone: the files are left out of the settings again.")
@@ -1476,7 +1478,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           ? (written === 1
             ? ctx.t("{written} safe fix written, {refused} refused: {reason}", refusedArgs)
             : ctx.t("{written} safe fixes written, {refused} refused: {reason}", refusedArgs))
-          : plural(ctx, written, "{count} safe fix written. A backup is kept.", "{count} safe fixes written. A backup is kept.");
+          // Fix (style guide 7.12): "A backup is kept." here repeated the Undo line drawn right under it ("The texts
+          // before the fixes are kept as a backup."), so the result line states the count only. Direct t() calls,
+          // so npm run l10n puts both sentences in the bundle.
+          : written === 1 ? ctx.t("{count} safe fix written.", { count: written }) : ctx.t("{count} safe fixes written.", { count: written });
         // The fixes kept a backup (repair-apply.v1 backup, whose folder name is the run): the line offers Undo of
         // exactly that run, as Problems' Fix does. Nothing written, or no backup named: nothing to take back.
         const backup = typeof applied?.backup === "string" && applied.backup ? path.basename(applied.backup) : null;
