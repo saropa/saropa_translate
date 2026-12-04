@@ -245,7 +245,7 @@ describe("screen host", () => {
     r.host.open("audit");
     r.host.open("problems");
     assert.equal(r.panels.made.length, 1);
-    assert.equal(r.panels.made[0].title, "Saropa Translate: Audit");
+    assert.equal(r.panels.made[0].title, "Saropa Translate: Check");
     assert.equal(r.host.activeTab("audit"), "problems");
     r.host.open("engines");
     assert.equal(r.panels.made.length, 2);

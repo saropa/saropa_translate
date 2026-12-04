@@ -202,7 +202,7 @@ describe("status bar painting", () => {
 });
 
 // The restart advice must also hold for a helper this window did not start.
-const RESTART = /Stop the helper where it started\. Then start it on Run > Translate\./;
+const RESTART = /Stop the helper where it started\. Then start it on the Translate tab\./;
 
 describe("status bar helper waits", () => {
   // The helper's own source, so a new way for a wait to end fails here instead of reaching a user as unknown.

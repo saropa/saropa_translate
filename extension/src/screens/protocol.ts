@@ -3,7 +3,9 @@
  * dashboard/js/screens/host.js (the screen side cannot import TypeScript), so every change here is a
  * contract change and must be reported.
  *
- * Three screens, one webview panel each (Setup, Audit, Run), each with its tabs. The extension holds
+ * Three screens, one webview panel each (Setup, Translate, Check, in job order), each with its tabs. The ids
+ * stay "setup", "run" and "audit": they name views, commands and saved settings, so a rename would reset the
+ * person's layout and options; only the shown names changed (registry.sectionLabel). The extension holds
  * one controller per tab; the screen only draws the view model it is sent and sends back what the user
  * did. The screen never sends a file path or a command line: paths reach it only as opaque tokens
  * (openRef) and commands only from an allow-list.
@@ -12,23 +14,26 @@
  */
 import { StatusLevel } from "./status";
 
-/** Every tab, in sidebar order. */
-export const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "benchmark"] as const;
+/** Every tab, in sidebar order (job order: set up, translate, then check; UI plan 4.1). */
+export const TAB_IDS = ["engines", "settings", "translate", "review", "benchmark", "overview", "problems", "issues", "reports"] as const;
 export type TabId = typeof TAB_IDS[number];
 
-/** The three screens. */
-export const SECTION_IDS = ["setup", "audit", "run"] as const;
+/**
+ * The three screens, in job order: Setup, Translate ("run"), Check ("audit"). Checking used to come before
+ * translating, which put the job's last stage first (UI plan section 3).
+ */
+export const SECTION_IDS = ["setup", "run", "audit"] as const;
 export type SectionId = typeof SECTION_IDS[number];
 
 /**
- * Which tabs each screen holds, in display order (owner ruling: Setup is about the tooling only; the open
- * folder needs no page). Issues sits beside Problems: the tool's own record of what it found, kept per
- * project in its data folder (owner requirement, plans/history/2026.12/2026.12.01/issues_page_per_project.md).
+ * Which tabs each screen holds, in display order. Issues sits beside Problems: the tool's own record of
+ * what it found, kept per project in its data folder (owner requirement,
+ * plans/history/2026.12/2026.12.01/issues_page_per_project.md).
  */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   setup: ["engines", "settings"],
-  audit: ["overview", "problems", "issues", "reports"],
   run: ["translate", "review", "benchmark"],
+  audit: ["overview", "problems", "issues", "reports"],
 };
 
 /** The screen a tab belongs to. */
@@ -165,7 +170,8 @@ export interface Frame {
    */
   paused?: RunState | null;
   /** level: the status of the count (green, yellow or red); absent means the screen's default. */
-  tabs: { id: TabId; count: number | null; level?: StatusLevel }[];
+  // languages: how many languages the count spans (Translate only), read by the sidebar tooltip.
+  tabs: { id: TabId; count: number | null; level?: StatusLevel; languages?: number }[];
 }
 
 /**

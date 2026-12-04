@@ -1033,6 +1033,8 @@ export const controller: TabController = {
   // The number of texts waiting; none when everything is translated or not yet counted.
   count: (ctx) => languageRows(ctx).reduce((sum, r) => sum + r.total, 0) || null,
   level: (ctx) => (languageRows(ctx).some((r) => r.total > 0) ? "attention" : null),
+  // The languages that count covers (rows with texts to do), for the sidebar's "in {k} languages".
+  countLanguages: (ctx) => languageRows(ctx).filter((r) => r.total > 0).length || null,
   /**
    * The card that owns each control, so its run bar, failure and question open beside the clicked
    * button instead of at the top of the screen. The approval button's one-click key maps to the

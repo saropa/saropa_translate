@@ -1,8 +1,10 @@
 /*
- * The sidebar's shape and what it shows (owner rule R36, UX plan 6): three sections, Setup, Audit and
- * Run, each a list of entries with an icon and one plain word. The only extra text is a number that
- * asks for attention. Status is shown by the matching colored codicon (screens/status.ts) with the
- * word in the tooltip. The Audit section carries one badge, the problem count. Each section's title
+ * The sidebar's shape and what it shows (owner rule R36, UI reorganization plan 4.1): three sections in
+ * job order, Setup, Translate and Check, each a list of entries with an icon and a plain name. The only
+ * extra text is a number that asks for attention, and only four entries have one (Translate, Review,
+ * Problems, Issues), each always in the same unit, named in its tooltip. Status is shown by the matching
+ * colored codicon (screens/status.ts) with the word in the tooltip. The Check section carries one badge,
+ * the problem count. The blue dot marks the first stage of the job that is not done. Each section's title
  * bar has a gear (its options, shown as checkboxes) and an overflow menu.
  *
  * Pure data and pure functions, no vscode import, so the unit tests check it and package.json
@@ -28,24 +30,28 @@ export interface Section {
   entries: Entry[];
 }
 
-/** The three sections in display order. */
+/**
+ * The three sections in display order: the order of the job (set up, translate, then check). The titles
+ * are the screen titles word for word (registry.sectionLabel; a test holds them equal). The section ids
+ * and view ids stay "run" and "audit" so the person's saved layout and options survive the rename.
+ */
 export function sections(t: Translate): Section[] {
   return [
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
       { tab: "engines", icon: "server-process", label: t("Engines") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
     ] },
-    { id: "audit", view: "saropaTranslate.audit", title: t("Audit"), entries: [
+    { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
+      { tab: "translate", icon: "globe", label: t("Translate") },
+      { tab: "review", icon: "checklist", label: t("Review") },
+      { tab: "benchmark", icon: "pulse", label: t("Benchmark") },
+    ] },
+    { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       { tab: "overview", icon: "dashboard", label: t("Overview") },
       { tab: "problems", icon: "warning", label: t("Problems") },
       // The tool's own record of the project's issues; its number is the open broken issues.
       { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
-    ] },
-    { id: "run", view: "saropaTranslate.run", title: t("Run"), entries: [
-      { tab: "translate", icon: "globe", label: t("Translate") },
-      { tab: "review", icon: "checklist", label: t("Review") },
-      { tab: "benchmark", icon: "pulse", label: t("Benchmark") },
     ] },
   ];
 }
@@ -103,8 +109,11 @@ export interface SidebarInput {
   running(kind: CheckKind): boolean;
   /** The tabs with a run under way. */
   runningTabs: readonly TabId[];
-  /** Each tab controller's own count and level (the same numbers the tab strips show). */
-  tabs: readonly { id: TabId; count: number | null; level?: StatusLevel }[];
+  /**
+   * Each tab controller's own count and level (the same numbers the tab strips show). `languages` is how
+   * many languages a count spans, given only by Translate, for its tooltip.
+   */
+  tabs: readonly { id: TabId; count: number | null; level?: StatusLevel; languages?: number }[];
   /** A C-F gear option. */
   option(key: string): boolean;
   /** True when a folder is open. */
@@ -126,13 +135,13 @@ export interface EntryState {
   /** The number beside the label, or "" for none. */
   count: string;
   tooltip: string;
-  /** The blue "start here" dot (Overview, until the first check has run). */
+  /** The blue "next step" dot: on the first entry of the job that is not done (firstUnfinished). */
   dot: boolean;
 }
 
 export interface SidebarState {
   entries: Record<TabId, EntryState>;
-  /** The Audit badge count, or null. */
+  /** The Check badge count, or null. */
   badge: number | null;
   /** The problem count of the project (broken, plus warnings when that option is on), or null. */
   problems: number | null;
@@ -231,8 +240,10 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
     return null;
   }
   if (tab === "translate") {
-    return totals.missing > 0 ? { level: "attention", reason: t("Texts not translated yet: {count}", { count: n(totals.missing) }) }
-      : { level: "ok", reason: t("Every text is translated.") };
+    // Yellow comes only from the Translate tab's own level, which its Translate button clears (plan 4.1:
+    // a row is yellow only when its tab shows the same level with the fix). The project totals count
+    // texts the next run may not cover, so here they only give the green of a fully translated project.
+    return totals.missing === 0 ? { level: "ok", reason: t("Every text is translated.") } : null;
   }
   // Overview and Problems: wrong translations are red, doubtful or not yet translated ones yellow.
   if (totals.broken > 0) {
@@ -247,20 +258,96 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
   return problems === 0 ? { level: "ok", reason: t("No texts are translated wrongly.") } : null;
 }
 
-/** Every entry's icon, color, number and tooltip, plus the Audit badge. */
+/**
+ * The tabs that show a number, each always in one unit (plan 4.1): Translate the texts its next run would
+ * translate, Review the texts waiting, Problems the wrong translations, Issues the open issues. Nothing
+ * else gets a number: a Settings or Overview count in a unit nobody could name read as noise.
+ */
+export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "problems", "issues"];
+
+/**
+ * The tooltip line that names a number's unit, so "499" beside Translate is never a guess. One text has
+ * its own sentence, since "1 texts" is wrong English.
+ */
+function unitLine(tab: TabId, count: number, languages: number | undefined, warnings: boolean, input: SidebarInput,
+  t: Translate): string {
+  const n = input.number(count);
+  switch (tab) {
+    case "translate":
+      // The language count is known only from the Translate tab's own plan; without it the unit still holds.
+      if (languages === undefined || languages <= 0) {
+        return count === 1 ? t("1 text to translate") : t("{count} texts to translate", { count: n });
+      }
+      if (languages === 1) {
+        return count === 1 ? t("1 text to translate in 1 language") : t("{count} texts to translate in 1 language", { count: n });
+      }
+      return count === 1 ? t("1 text to translate in {languages} languages", { languages: input.number(languages) })
+        : t("{count} texts to translate in {languages} languages", { count: n, languages: input.number(languages) });
+    case "review":
+      return count === 1 ? t("1 text waiting for review") : t("{count} texts waiting for review", { count: n });
+    case "problems":
+      // With the gear option on, the number also holds texts that may be wrong, and the unit says so.
+      if (warnings) {
+        return count === 1 ? t("1 text translated wrongly or that may be wrong")
+          : t("{count} texts translated wrongly or that may be wrong", { count: n });
+      }
+      return count === 1 ? t("1 text translated wrongly") : t("{count} texts translated wrongly", { count: n });
+    default:
+      return count === 1 ? t("1 open issue") : t("{count} open issues", { count: n });
+  }
+}
+
+/**
+ * The entry that gets the blue dot: the first entry of the first stage of the job that is not done (plan
+ * 4.1), or null when nothing known is left to do. A stage whose state is not known yet is passed over, so
+ * the dot never guesses.
+ *
+ *   1. Setup: the engine is not ready, or the tool cannot run (a missing prerequisite).
+ *   2. Translate: texts to translate, then texts waiting for review.
+ *   3. Check: the project was never checked (where a new user starts), then wrong translations.
+ *
+ * Compare Models and Settings are never a stage: both are optional.
+ */
+function firstUnfinished(levels: Partial<Record<TabId, StatusLevel | null>>, counts: Partial<Record<TabId, number | null>>,
+  input: SidebarInput, blocked: boolean): TabId | null {
+  const engine = levels.engines;
+  // A spinning engine row has no verdict yet; only a known warning or failure keeps Setup open.
+  if (blocked || engine === "attention" || engine === "problem") {
+    return "engines";
+  }
+  // Every later stage is about the open project; without a folder there is nothing to point at.
+  if (!input.folder) {
+    return null;
+  }
+  if ((counts.translate ?? 0) > 0) {
+    return "translate";
+  }
+  if ((counts.review ?? 0) > 0) {
+    return "review";
+  }
+  if (!input.check("project")) {
+    return "overview";
+  }
+  return (counts.problems ?? 0) > 0 ? "problems" : null;
+}
+
+/** Every entry's icon, color, number and tooltip, plus the Check badge. */
 export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
   const totals = input.folder ? projectTotals(input.check("project")) : null;
-  const problems = totals ? totals.broken + (input.option("audit.warningsAsProblems") ? totals.warnings : 0) : null;
+  const warnings = input.option("audit.warningsAsProblems");
+  const problems = totals ? totals.broken + (warnings ? totals.warnings : 0) : null;
   const blocked = prereqReason(input.check("prereq"), t);
-  const entries = {} as Record<TabId, EntryState>;
-  for (const entry of sections(t).flatMap((s) => s.entries)) {
+  const all = sections(t).flatMap((s) => s.entries);
+  // Worked out for every entry first, so the dot can look across stages before any row is drawn.
+  const parts = all.map((entry) => {
     const tab = entry.tab;
     const own = input.tabs.find((x) => x.id === tab);
-    // Problems and Translate come from the project check; every other number is the tab's own.
-    let count: number | null = tab === "problems" && problems !== null ? problems
-      : tab === "translate" && totals ? totals.missing : own?.count ?? null;
+    // Problems comes from the project check; Translate, Review and Issues are their tabs' own numbers.
+    // Fix (plan 2.3): Translate showed the project's missing slots summed over every language (190,740),
+    // while its tab showed what the next run does (499); the row now shows the tab's number.
+    let count: number | null = !COUNTED_TABS.includes(tab) ? null : tab === "problems" ? problems : own?.count ?? null;
     // Without a folder there is no project, so no number may linger from the last one.
-    if (!input.folder && tab !== "engines" && tab !== "settings") {
+    if (!input.folder) {
       count = null;
     }
     let judged: Judged | null = null;
@@ -269,7 +356,8 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     } else if (input.folder && (tab === "overview" || tab === "problems" || tab === "translate")) {
       judged = fromProject(tab, input, problems, t);
     } else if (tab === "review" && count !== null) {
-      judged = count > 0 ? { level: "attention", reason: t("Texts waiting for review: {count}", { count: input.number(count) }) }
+      // No reason line beside a number: the unit line below already says how many texts wait.
+      judged = count > 0 ? { level: "attention", reason: "" }
         : { level: "ok", reason: t("Nothing is waiting.") };
     }
     // A tab that states its own level knows more than the totals do.
@@ -283,16 +371,28 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // A row spins for a run started from its own tab, or while its one check kind runs.
     const spinning = input.runningTabs.includes(tab) || input.running(ENTRY_CHECKS[tab]);
     const level: StatusLevel | null = spinning ? "checking" : judged?.level || null;
+    return { entry, own, count, judged, level };
+  });
+  const levels = Object.fromEntries(parts.map((p) => [p.entry.tab, p.judged?.level ?? null]));
+  const counts = Object.fromEntries(parts.map((p) => [p.entry.tab, p.count]));
+  const next = firstUnfinished(levels, counts, input, !!blocked);
+  const entries = {} as Record<TabId, EntryState>;
+  for (const { entry, own, count, judged, level } of parts) {
+    const tab = entry.tab;
     const checked = goodData(input.check(checkedKind(tab)))?.at;
-    const dot = tab === "overview" && input.folder && !input.check("project");
+    const dot = tab === next;
+    const shown = count !== null && count > 0;
+    // The unit line names the number; it says what the reason would, so the reason goes when it shows
+    // (one fact once per tooltip).
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
-      dot ? t("Start here.") : judged?.reason || "",
+      shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || "",
+      dot ? t("Next step.") : "",
       checked ? t("Checked {time}", { time: input.time(checked) }) : ""];
     entries[tab] = {
       tab, level, dot,
       icon: level ? STATUS_ICONS[level].icon : entry.icon,
       color: level ? STATUS_ICONS[level].color : null,
-      count: count !== null && count > 0 ? input.number(count) : "",
+      count: shown ? input.number(count) : "",
       tooltip: lines.filter(Boolean).join("\n"),
     };
   }
@@ -400,26 +500,33 @@ export function tabOfPage(id: unknown): TabId | null {
 
 /** The overflow (...) actions of each section's title bar, in menu order: command id suffixes. */
 export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = {
-  // The last one is shown only while the tool does not come inside the extension (package.json `when`).
-  setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder"],
-  audit: ["refreshAudit", "openReport", "openLogs"],
+  // chooseRepoFolder is shown only while the tool does not come inside the extension (package.json `when`).
+  // Get Started is the first stage's guide, so it lives in Setup's menu (plan 4.1), last as the optional item.
+  setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder", "getStarted"],
   // Pause and Resume sit beside Stop: the same run, the same menu (owner bug "need pause+resume"). Pause After
   // This Language shows only while a run over several languages goes (package.json `when`).
-  run: ["refreshRun", "stopRun", "pauseRun", "pauseRunAfterLanguage", "keepRunGoing", "resumeRun", "openLastLog", "getStarted"],
+  run: ["refreshRun", "stopRun", "pauseRun", "pauseRunAfterLanguage", "keepRunGoing", "resumeRun", "openLastLog"],
+  audit: ["refreshAudit", "openReport", "openLogs"],
 };
 
 /**
  * The optional Get Started walkthrough (plan choice C4). Its `when` clause in package.json is this key,
- * which only the Run menu item sets: until then VS Code has no walkthrough to list or open by itself.
+ * which only the Setup menu item sets: until then VS Code has no walkthrough to list or open by itself.
  */
 export const GET_STARTED_CONTEXT = "saropaTranslate.getStarted";
+
+/**
+ * The third openScreen argument of a sidebar row's click. Only that click clears the sidebar's selection
+ * afterwards; links, the palette and notifications open screens without touching the sidebar.
+ */
+export const SIDEBAR_CLICK = "sidebar";
 
 /** The walkthrough id in package.json; VS Code addresses it as "<extension id>#<this>". */
 export const WALKTHROUGH_ID = "getStarted";
 
 /**
  * The key set when a tab is opened; a walkthrough step is done when its tab's key is set. Needed
- * because all four step buttons run the same command, so completion by command would tick all four.
+ * because every step button runs the same command, so completion by command would tick them all.
  */
 export function openedContext(tab: string): string {
   return `saropaTranslate.opened.${tab}`;

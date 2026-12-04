@@ -77,7 +77,7 @@ const TABS = [{ id: "overview", label: "Overview", count: null }, { id: "problem
 const FRAME = { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: new Date(NOW - 2 * MIN).toISOString(),
   rechecking: null, run: null, tabs: [{ id: "problems", count: 162 }] };
 
-/** A loaded screen after init for the Audit section. */
+/** A loaded screen after init for the Check section (id "audit"). */
 function audit(options: { reduceMotion?: boolean; frames?: boolean; frame?: object; stub?: boolean } = {}): Loaded {
   const l = load(options);
   // The stub-state tests need a stub tab; Overview is a real tab since W2-2, so a stub stands in for it.
@@ -134,7 +134,7 @@ describe("header", () => {
   it("says Saropa Translate, the section, the project and how fresh the data is", () => {
     const l = audit();
     const head = one(l.screen, "screen-head");
-    assert.ok(head.textContent.startsWith("Saropa Translate·Audit"), head.textContent);
+    assert.ok(head.textContent.startsWith("Saropa Translate·Check"), head.textContent);
     assert.equal(one(head, "screen-project").textContent, "my_app");
     assert.equal(one(head, "screen-project").getAttribute("title"), "D:\\src\\my_app");
     assert.equal(one(head, "screen-fresh").textContent, "Checked 2 min ago");
@@ -704,7 +704,8 @@ describe("tab API: register, ctx, services, confirmations", () => {
     const before = l.win.pendingTimers();
     l.send({ type: "init", section: "run", tabs: [{ id: "translate", label: "Translate", count: 408 }], active: "translate", frame: FRAME });
     assert.equal(l.win.pendingTimers(), before);
-    assert.ok(one(l.screen, "screen-head").textContent.includes("Run"));
+    // The "run" screen is titled Translate now; the section name follows the product name.
+    assert.ok(one(l.screen, "screen-head").textContent.startsWith("Saropa Translate·Translate"));
     assert.equal(l.screen.findAll((el) => el.getAttribute("role") === "tab").length, 1);
   });
 });
@@ -909,8 +910,8 @@ describe("files: strings and guards", () => {
   });
 
   it("the catalog has no vague time estimates, no first person and no banned words", () => {
-    // "Audit" is the owner's own name for that section, so only that one entry may hold the word.
-    const words = Object.entries(kitStrings()).filter(([key]) => key !== "kit.section.audit").map(([, v]) => v).join("\n");
+    // No exception: the section once named "Audit" is now "Check" (UI plan 4.1), so every entry is checked.
+    const words = Object.values(kitStrings()).join("\n");
     assert.ok(!/\b(remaining|eta|estimate[sd]?|about \d|left to go)\b/i.test(words));
     assert.ok(!/\b(I|we|our|my)\b/.test(words));
     assert.ok(!/\b(audit|scan|doctor|hub|registry|register(ed)?|locale|catalog|resource|finding|severity|baseline|provenance|endpoint|daemon|dry run|purge)\b/i.test(words),
