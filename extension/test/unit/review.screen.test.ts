@@ -252,6 +252,26 @@ describe("review screen", () => {
     assert.deepEqual(s.win.warnings, []);
   });
 
+  // Overview's Review Waiting Texts on a language row hands its language over; the picker shows it chosen.
+  it("the Language picker offers every listed language by name, shows the chosen one and sends a change", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const box = byClass(s.screen, "review-language")[0];
+    assert.ok(shown(box));
+    const select = byClass(box, "review-language-select")[0];
+    assert.deepEqual(select.findAll((o) => o.tagName === "option").map((o) => o.textContent),
+      ["Every language", "French", "German", "Japanese", "Spanish"]);
+    assert.equal(select.value, "");
+    s.tab({ ...(viewOf(READY) as object), language: "es" });
+    assert.equal(select.value, "es");
+    select.value = "ja";
+    select.dispatch("change");
+    assert.deepEqual(s.ops().pop()!.args, { language: "ja" });
+    // One language listed and none chosen: nothing to choose, so no picker.
+    s.tab({ ...(viewOf(READY) as object), languages: ["fr"], language: "" });
+    assert.equal(shown(box), false);
+  });
+
   it("each closed group shows its own fix, with no tone, pill or status word (plan 4.5, 5.3)", () => {
     const s = load();
     s.tab(viewOf(READY));
