@@ -1066,15 +1066,13 @@ function languagesOf(ctx: TabContext, rows: readonly Row[]): string {
   return names.length <= 1 ? names.join("") : ctx.t("{first} and {last}", { first: names.slice(0, -1).join(", "), last: names[names.length - 1] });
 }
 
-/** The model a redo uses, from the picker's choice: a tag only when it differs from the default. */
-function chosenModel(ctx: TabContext, args: unknown): string | null {
-  const wanted = String((args as Record<string, unknown> | null)?.model ?? "");
-  const picker = modelPicker(enginesData(ctx));
-  // Only a model the picker offered is passed on; the webview cannot name any other.
-  if (!wanted || wanted === picker.defaultTag || !picker.choices.some((c) => c.tag === wanted)) {
-    return null;
-  }
-  return wanted;
+/**
+ * The model a redo uses: always the one model setting of Setup > Engine (UI plan 4.8, item 16), so no --model.
+ * Fix: Review had its own model picker, a second place to choose the model beside Engine; a model sent by an
+ * older screen is ignored. Trying another model is Setup > Compare Models.
+ */
+function chosenModel(_ctx: TabContext, _args: unknown): string | null {
+  return null;
 }
 
 /**

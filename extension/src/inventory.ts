@@ -223,11 +223,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("redo.attention", "review"),
   // Read only, so it runs by itself and warns developers when the old generator would undo texts.
   auto("redo.check", "review", { dev: true }),
-  // The model picker, "Made by" (the old model) and "Old text found in" (the source) narrow the chosen texts.
-  control("redo.preview", "review", { flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" },
+  // "Made by" (the old model) and "Old text found in" (the source) narrow the chosen texts. The redo's model is
+  // the one setting of Setup > Engine (UI plan 4.8, item 16), so Review no longer passes --model.
+  control("redo.preview", "review", { flags: [
     { flag: "--old-model", by: "screens/tabs/reviewModel.ts" }, { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
   control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead",
-    flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" }, { flag: "--old-model", by: "screens/tabs/reviewModel.ts" },
+    flags: [{ flag: "--old-model", by: "screens/tabs/reviewModel.ts" },
       { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
   // The Earlier Redos card reads by itself when opened or filtered: one redo or all, and one decision.
   control("redo.review", "review", { flags: [{ flag: "--run", by: "screens/tabs/reviewModel.ts" },

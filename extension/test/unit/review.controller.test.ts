@@ -232,7 +232,8 @@ describe("review tab: redo", () => {
     const preview = r.runs[0];
     assert.equal(preview.args[1], "preview");
     assert.ok(!preview.ownerGo);
-    assert.deepEqual(preview.args.slice(preview.args.indexOf("--model"), preview.args.indexOf("--model") + 2), ["--model", "qwen3:8b"]);
+    // The redo uses the one model setting (UI plan 4.8): a model sent by the screen is not passed on.
+    assert.ok(!preview.args.includes("--model"));
     // The selection file names the two old-engine texts and is removed after the preview.
     const selection = JSON.parse([...files.temp.values()][0]);
     assert.equal(selection.length, 2);
@@ -246,11 +247,11 @@ describe("review tab: redo", () => {
     assert.equal(run.ownerGo, true);
     assert.equal(run.click, true);
     assert.equal(run.writesProject, true);
-    assert.ok(run.args.includes("qwen3:8b"));
+    assert.ok(!run.args.includes("--model"));
     assert.ok(r.requested.includes("review"));
   });
 
-  it("the default model, or one the picker never offered, passes no --model", async () => {
+  it("no model from the screen is ever passed: the default, another installed one, or an invented one", async () => {
     const r = rig();
     files.texts.set("D:\\logs\\run.log", facts({ models: ["qwen3.5:9b"] }));
     await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3.5:9b" }, r.ctx);
@@ -258,6 +259,8 @@ describe("review tab: redo", () => {
     assert.match(r.confirms[0].text, /Qwen 3\.5 9B/);
     await controller.handle("redo", { chip: "old_engine", ids: [], model: "evil:1b" }, r.ctx);
     assert.ok(!r.runs[1].args.includes("--model"));
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    assert.ok(!r.runs[2].args.includes("--model"));
   });
 
   it("Made by and Old text found in narrow the redo as --old-model and --source; anything unlisted is dropped", async () => {
