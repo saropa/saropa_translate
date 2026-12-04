@@ -346,6 +346,11 @@ def _run_auto(hub: Path, project: steps.Project, sink, phase: str = "after") -> 
     if refused is not None:
         return _result_doc(project, [], [refused], []), _common.FAILED
     chain = _chain(project, steps.enabled_record(hub, project.folder), phase)
+    # Nothing set to run at this moment: answer at once, without the folder lock. Fix: the extension now asks
+    # run-auto even when it has not read the step list in this window, and an empty chain that took the lock
+    # would refuse a translation run as busy while an unrelated step ran in the folder.
+    if not chain:
+        return _result_doc(project, [], [], []), _common.OK
     runs: list[dict] = []
     # Set by a failed before or after step only: a failed check is a finding, so the other checks still run.
     stopped = False

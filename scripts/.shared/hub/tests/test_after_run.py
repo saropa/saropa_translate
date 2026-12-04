@@ -259,6 +259,54 @@ class RunTests(_Base):
             code, doc, _ = self.cli("run", "Hello", "--json", click=True)
         self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "after_run.refused.busy"))
 
+    def lock_path(self) -> Path:
+        """The folder's lock file, found by holding the lock once (its name is a digest of the folder)."""
+        project = steps.load_project(self.hub, self.folder)
+        with runner.folder_lock(self.hub, project):
+            found = list((steps.data_folder(self.hub) / "locks").glob("*.lock"))
+        return found[0]
+
+    def test_lock_of_a_gone_process_is_taken_over(self):
+        """A lock left by a crashed run (its process gone) no longer blocks for hours: the next run takes it over."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        path = self.lock_path()
+        path.write_text("12345 67890\n", encoding="utf-8")
+        # The holder is reported gone: the run goes ahead at once and leaves no lock behind.
+        with mock.patch.object(runner, "_holder_alive", return_value=False):
+            code, doc, _ = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual((code, doc["runs"][0]["status"]), (0, "done"))
+        self.assertFalse(path.exists())
+
+    def test_lock_of_a_live_process_still_refuses(self):
+        """A lock whose process still runs is a real run: refused as busy, the lock left in place."""
+        self.settings([{"name": "Hello", "command": HELLO}])
+        self.cli("enable", "Hello", click=True)
+        path = self.lock_path()
+        path.write_text("12345 67890\n", encoding="utf-8")
+        with mock.patch.object(runner, "_holder_alive", return_value=True):
+            code, doc, _ = self.cli("run", "Hello", "--json", click=True)
+        self.assertEqual((code, doc["refused"][0]["reason_key"]), (1, "after_run.refused.busy"))
+        self.assertTrue(path.exists())
+
+    def test_holder_is_read_from_the_lock(self):
+        """The lock names this process and its start; an id-only (older) lock reads with stamp 0; junk is None."""
+        path = self.tmp / "x.lock"
+        path.write_text("42 7\n", encoding="utf-8")
+        self.assertEqual(runner._holder(path), (42, 7))
+        path.write_text("42\n", encoding="utf-8")
+        self.assertEqual(runner._holder(path), (42, 0))
+        path.write_text("", encoding="utf-8")
+        self.assertIsNone(runner._holder(path))
+        # An unreadable lock is treated as held, so a lock being written by a starting run is never stolen.
+        self.assertTrue(runner._holder_alive(None))
+        # This very process is alive.
+        project = steps.load_project(self.hub, self.folder)
+        with runner.folder_lock(self.hub, project):
+            held = runner._holder(next((steps.data_folder(self.hub) / "locks").glob("*.lock")))
+        self.assertEqual(held[0], os.getpid())
+        self.assertTrue(runner._holder_alive(held))
+
     def test_child_does_not_inherit_the_go_ahead(self):
         """The owner go-ahead and the click signal never reach a step."""
         env = runner.child_env({"SAROPA_TRANSLATE_OWNER_GO": "run-it", "SAROPA_TRANSLATE_CLICK": "confirmed",
@@ -282,6 +330,18 @@ class AutoTests(_Base):
         self.cli("enable", "Hello", click=True)
         code, doc, _ = self.cli("run-auto", "--json")
         self.assertEqual((code, doc["runs"], doc["skipped"]), (0, [], []))
+
+    def test_nothing_to_run_ignores_the_lock(self):
+        """With nothing set to run, run-auto answers at once even while another step holds the folder's lock.
+
+        The extension asks run-auto before every translation run when it has not read the list yet; an empty
+        answer must not refuse the translation as busy.
+        """
+        self.settings([{"name": "Hello", "command": HELLO}])
+        project = steps.load_project(self.hub, self.folder)
+        with runner.folder_lock(self.hub, project):
+            code, doc, _ = self.cli("run-auto", "--when", "before", "--json")
+        self.assertEqual((code, doc["refused"], doc["runs"]), (0, [], []))
 
     def test_failure_stops_the_rest(self):
         """The chain runs in settings order; after a failure the later steps are listed as not run."""
@@ -535,9 +595,11 @@ class ProjconfAndPresetTests(_Base):
         self.assertTrue(found[0]["suggested"])
         cfg = project_config.parse(_config(found[0]["steps"]), "fixture")
         self.assertEqual([s.irreversible for s in cfg.after_run], [False, True])
-        self.assertIn("publish", cfg.after_run[1].command)
-        # Both steps start the one interpreter found at run time, so no machine's install folder is in the code.
-        self.assertEqual({s.command[0] for s in cfg.after_run}, {presets._translation_python()})
+        # Project scripts, not commands: the settings hold no PC's Python path; the card's Python list chooses it.
+        self.assertEqual([s.script for s in cfg.after_run], ["scripts/l10n/regen_l10n.py", "scripts/l10n/setup_arb_translate.py"])
+        self.assertEqual([s.command for s in cfg.after_run], [None, None])
+        self.assertEqual(cfg.after_run[1].args, ("--run-mode", "publish"))
+        self.assertNotIn(presets._translation_python(), json.dumps(found[0]["steps"]))
 
     def test_preset_python_is_the_standard_build(self):
         """A free-threaded interpreter is swapped for the python.exe beside it; without one it is kept."""

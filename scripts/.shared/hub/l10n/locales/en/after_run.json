@@ -27,7 +27,7 @@
   "after_run.result.check_failed": "Found problems (exit code {code})",
   "after_run.result.no_folder": "Did not start: the working folder {folder} is not in the project. Create it, or change cwd in the step's settings.",
   "after_run.result.no_script": "Did not start: {script} is not in the project. Restore the file, or change script in the step's settings.",
-  "after_run.refused.agent": "An agent session cannot enable or run project steps ({names} is set). Enable or run the step from the screen or your own terminal.",
+  "after_run.refused.agent": "An agent session cannot enable or run project steps ({names} is set). Click the step's Allow Step or Run Now on Setup > Languages, or run it from your own terminal.",
   "after_run.refused.no_consent": "Not confirmed. Click the step's button on the screen, or type yes at the prompt in a terminal.",
   "after_run.refused.not_enabled": "\"{step}\" is not enabled on this PC. Read its command, then click Enable.",
   "after_run.refused.changed": "The command of \"{step}\" changed since it was enabled on this PC. Read the new command, then click Enable again.",

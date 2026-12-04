@@ -41,16 +41,20 @@ def _translation_python() -> str:
 
 
 def _contacts_steps() -> list[dict]:
-    """The two Contacts steps in run order, each as a settings-file ``after_run`` entry."""
-    # One lookup, so both steps always start the same interpreter.
-    python = _translation_python()
+    """The two Contacts steps in run order, each as a settings-file ``after_run`` entry.
+
+    Fix (UI plan 9.6b): the steps used to be commands holding the full path of the Python that added them, so
+    the settings file carried one PC's install folder and the card offered no Python list. They are now
+    project scripts: the Python is chosen on each PC in the step's card (default: the tool's own standard
+    build, ``_translation_python``), and the settings hold only paths inside the project.
+    """
     return [
         {"name": t("after_run.preset.contacts.regen.name"),
-         # Relative script path: the step runs in the project folder, wherever Contacts is checked out.
-         "command": [python, r"scripts\l10n\regen_l10n.py"],
+         # Inside the project, forward slashes: the step runs wherever Contacts is checked out, on any PC.
+         "script": "scripts/l10n/regen_l10n.py",
          "note": t("after_run.preset.contacts.regen.note")},
         {"name": t("after_run.preset.contacts.publish.name"),
-         "command": [python, r"scripts\l10n\setup_arb_translate.py", "--run-mode", "publish"],
+         "script": "scripts/l10n/setup_arb_translate.py", "args": ["--run-mode", "publish"],
          # Uploads to the server and deletes server files: a manual run confirms inline first.
          "irreversible": True,
          "note": t("after_run.preset.contacts.publish.note"),

@@ -106,17 +106,53 @@ def log_folder(hub: Path, project: _steps.Project) -> Path:
     return _steps.data_folder(hub) / "logs" / _safe(project.name)
 
 
+def _holder(path: Path) -> tuple[int, int] | None:
+    """The ``(pid, start stamp)`` a lock file names, or None when it cannot be read.
+
+    A lock written before the start stamp was kept holds the id alone; its
+    stamp reads as 0, which the liveness test counts as "same process" (so an
+    old lock is only taken over once its process is gone).
+    """
+    try:
+        parts = path.read_text(encoding="utf-8").split()
+        return int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _holder_alive(holder: tuple[int, int] | None) -> bool:
+    """True while the very process that took the lock (same id AND start) still runs.
+
+    Fix: a run killed with its window (or a crash) left its lock behind, and
+    every later run was refused as busy for six hours with no way to clear
+    it. The holder is now asked: a lock whose process is gone is taken over
+    at once. An unreadable lock is treated as held, so a half-written lock of
+    a run that is just starting is never stolen; the age limit still frees it.
+    """
+    if holder is None:
+        return True
+    # Imported on use: the same process test the model copier uses (OpenProcess on Windows, never os.kill there).
+    from hub.engines import blobs  # noqa: PLC0415
+
+    return blobs.pid_alive(*holder)
+
+
 @contextlib.contextmanager
 def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
     """Hold this folder's run lock for the block; raises ``Busy`` when another run holds it.
 
     A file created exclusively: it works across processes (two windows, the
-    extension and a console). A lock older than ``STALE_LOCK_SECONDS`` is taken
-    over, so a crash cannot block the steps for good.
+    extension and a console). It names the holder's process id and start
+    time; a lock whose process no longer runs (a crash, a killed window) is
+    taken over at once, and any lock older than ``STALE_LOCK_SECONDS`` too,
+    so a crash cannot block the steps.
     """
     name = hashlib.sha256(_steps.folder_key(project.folder).encode("utf-8")).hexdigest()[:16]
     path = _steps.data_folder(hub) / "locks" / f"{name}.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Imported on use, like in _holder_alive: the start stamp defeats a reused process id.
+    from hub.engines import blobs  # noqa: PLC0415
+
     # Two tries: the second follows the removal of a stale lock.
     for attempt in range(2):
         try:
@@ -127,12 +163,14 @@ def folder_lock(hub: Path, project: _steps.Project) -> Iterator[None]:
             except OSError:
                 # Removed between the two calls: the other run just ended, so try again.
                 age = STALE_LOCK_SECONDS + 1
-            if attempt == 0 and age > STALE_LOCK_SECONDS:
+            # A lock left by a process that is gone, or an old one, is taken over on the first try only.
+            if attempt == 0 and (age > STALE_LOCK_SECONDS or not _holder_alive(_holder(path))):
                 path.unlink(missing_ok=True)
                 continue
             raise Busy(str(path)) from None
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(f"{os.getpid()}\n")
+            # Process id and start stamp (0 when it cannot be read): the next run asks whether this one still runs.
+            out.write(f"{os.getpid()} {blobs._process_stamp(os.getpid()) or 0}\n")
         break
     try:
         yield
