@@ -587,6 +587,26 @@
       }
     },
     {
+      "name": "hub_problems_export",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/problems_export.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/problems_export.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
       "name": "hub_profile",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/profile.json",
