@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-12-04
 
 Saropa Translate is reorganized around the job (set up, translate, check) with a native VS Code look and new Projects and Languages setup pages; Problems reaches every text, with a guided fix path and an export for AI help; many changes now run on one click with Undo; translating while the PC is idle works; a project can commit its translation files and run its own steps after a run; new checks catch more damaged translations; and the project check is faster.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-0)
