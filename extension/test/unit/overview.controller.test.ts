@@ -857,18 +857,30 @@ describe("overview actions", () => {
     assert.equal(overviewState(ctx).result?.level, "problem");
   });
 
-  it("Save to Project asks with the change count, then writes; a refusal says why", async () => {
+  // Plan 6b and 9.8: the save keeps a backup of what it changes and names the run, so it writes on its click.
+  it("Save to Project writes on its click and offers Undo of that save; a refusal says why", async () => {
     const checks = results();
     checks.projconf = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
       save_preview: { diff: fixture<{ diff: [] }>("project-config-save.preview.json").diff, refused: [] } });
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory });
+    const written = { ...fixture<Record<string, unknown>>("project-config-save.written.json"), backup_run: "projconf-save-20261204T000000Z-abcd1234" };
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: written }] });
     await controllerWith(rec).handle("save", null, ctx);
-    assert.match(rec.confirms[0].text, /^Write \d+ changes? to \.saropa-translate\/config\.yaml in the project\?$/);
-    assert.equal(rec.confirms[0].action, "Save to Project");
-    await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, json: fixture("project-config-save.refused.json") }] });
+    assert.equal(rec.confirms.length, 0, "no question first");
     assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "save", "--apply", "--json"]);
-    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).saveResult?.level, "problem");
+    const line = overviewState(ctx).saveResult!;
+    assert.equal(line.level, "ok");
+    assert.equal(line.undo!.text, "The settings before this save are kept as a backup.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:save"],
+      outcomes: [{ json: { schema: "restore.v1", kind: "files", restored: 2, refused_reason: null, summary: "x" } }] });
+    await controllerWith(rec).confirm!("tok:undo:save", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["restore", "my_app", "--run", "projconf-save-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    assert.match(overviewState(ctx).saveResult!.undo!.text, /back as they were before the save/);
+    // A refused save says why on the bar, and offers no Undo.
+    const refused = fakeCtx(checks, { outcomes: [{ ok: false, code: 1, json: fixture("project-config-save.refused.json") }] });
+    await controllerWith(refused.rec).handle("save", null, refused.ctx);
+    assert.equal(overviewState(refused.ctx).saveResult?.level, "problem");
+    assert.equal(overviewState(refused.ctx).saveResult?.undo, undefined);
   });
 
   it("Choose Translation File uses the picker and keeps only a file inside the project", async () => {

@@ -774,8 +774,9 @@
       allow ? el("div", { class: "kit-actions" }, allow) : null,
       readOnly ? el("p", { class: "kit-muted", text: t("overview.save.read_only") }) : null,
       confirmFor(state, "save", ctx),
-      // With no button, the reason a stale Save click did not start shows here.
-      blocked ? resultLine(state.saveResult, "save", ctx) : null,
+      // With no button, the reason a stale Save click did not start shows here. A line with Undo shows too
+      // (plan 9.8): after an Undo the changes are unsaved again, so the bar is back with how the Undo ended.
+      blocked || (state.saveResult && state.saveResult.undo) ? resultLine(state.saveResult, "save", ctx) : null,
       // Progress or failure of Save to Project appears under its button.
       kit.runSlot("save")
     ]), readOnly ? "neutral" : "attention");

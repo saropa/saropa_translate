@@ -4,7 +4,7 @@ Command (``scripts/translate.py projconf ...``)::
 
     projconf <folder> show --json
     projconf <folder> change --op OP --value V --json
-    projconf <folder> save --preview|--apply --json
+    projconf <folder> save --preview|--apply --json [--backup-root DIR]
     projconf <folder> manifest-text --preview|--apply --json
 
 Settings UI plan step 8 (section 4.5, ruling O-S2) adds the project choices
@@ -27,6 +27,12 @@ level rows for the bare texts they affect, so Translate rewrites them in the
 base. ``show`` sends ``variety_settings`` (per language: base, default,
 choices, region tags, switches, written-in detection) and
 ``variety_fallback`` (per resource).
+
+Save to Project keeps a whole-file backup before it writes (UI plan 6b and
+9.8): the project's settings file, the tool's copy it removes, and the level
+history when the save marks texts outdated. The document names the run
+(``backup_run``) that ``restore <project> --run ID --apply`` undoes, so the
+screen offers Undo instead of asking first. No backup, no write.
 
 UI plan 9.6 (work item 18) adds ``add-after-step`` (a JSON step: ``name``,
 ``command``, ``irreversible``, ``note``, ``exit_codes``; the same name
@@ -58,6 +64,7 @@ and always refused for protected folders.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 import datetime as _dt
 import json
@@ -70,6 +77,8 @@ from hub import project_config
 from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.locale_tags import fold, language_of
+from hub.memory._common import STATE_FOLDER
+from hub.memory.levels import FILE_NAME as LEVELS_FILE
 from hub.project_config import detect
 from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 from hub.project_config import manifest_text
@@ -78,6 +87,8 @@ from hub.prompts import languages
 from hub.settings import paths, register, registry
 # The variety code that reads catalogs lives apart: this module writes settings files and must not import adapters.
 from hub.variants import settings_rows
+from hub.write import file_undo
+from hub.write.backup import BackupError, default_root
 
 from . import _common
 
@@ -156,6 +167,13 @@ INVALID = "projconf.refused.invalid_value"
 UNREADABLE = "projconf.refused.unreadable"
 CHANGED = "projconf.refused.changed"
 NO_DIGEST = "projconf.refused.no_digest"
+NO_BACKUP = "projconf.refused.no_backup"
+# The backup run prefix of Save to Project (the backup list names the kind of write).
+SAVE_RUN_PREFIX = "projconf-save"
+# The label of the tool's own settings copy in a save's backup (a file outside the project).
+HUB_COPY_LABEL = "hub-config"
+# The project's level history (project-relative), which a save that marks texts outdated appends to.
+SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
 # these, so every other key of the project's file survives.
 MANAGED = ("locales", "resources", "dnt_terms", "english_only",
@@ -186,6 +204,9 @@ def configure(parser) -> None:
     mode.add_argument("--preview", action="store_true", help=t("projconf.opt.preview"))
     mode.add_argument("--apply", action="store_true", help=t("projconf.opt.apply"))
     save.add_argument("--json", action="store_true", help=t("projconf.opt.json"))
+    # Where the save's backup goes (default under LOCALAPPDATA, where restore looks); tests pass a temp folder.
+    save.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                      help=t("projconf.opt.backup_root"))
     # The one-click fix of literal manifest text: a preview (the diff), then the approved write.
     text = actions.add_parser("manifest-text", help=t("projconf.manifest_text.help"))
     text_mode = text.add_mutually_exclusive_group(required=True)
@@ -1380,8 +1401,29 @@ def _diff(state: _State, after: dict | None, target: str) -> list[dict]:
     return rows
 
 
-def _save(state: _State, apply: bool) -> tuple[dict, int]:
-    """``save``: preview, or write the settings into an approved project."""
+def _save_backup(state: _State, target: Path, backup_root: Path | None) -> file_undo.FileRun:
+    """Back up what Save to Project changes, before it writes; BackupError means nothing may be written.
+
+    The project's settings file (absent when the save creates it) and the tool's copy the save removes (a file
+    outside the project). The level history is copied too when the save can mark texts outdated (a settings file
+    existed before), and is added to what Undo checks only when it does.
+    """
+    relative = target.resolve().relative_to(state.folder).as_posix()
+    outside = {}
+    # Only a registered project has a copy in the tool's data folder; the save removes it once saved.
+    if state.held is not None and state.entry is not None:
+        outside[HUB_COPY_LABEL] = paths.hub_config_file(state.hub, state.entry.name)
+    root = backup_root if backup_root is not None else default_root()
+    run = file_undo.start(root, state.name, state.folder, [relative], SAVE_RUN_PREFIX, outside)
+    # Without a file before, the copy was already in force and its change wrote the rows, so this save writes
+    # none and the history (which can be large) is not copied.
+    if state.saved is not None:
+        run.backup.ensure(state.folder, SAVE_LEVELS)
+    return run
+
+
+def _save(state: _State, apply: bool, backup_root: Path | None = None) -> tuple[dict, int]:
+    """``save``: preview, or write the settings into an approved project (with a backup Undo restores)."""
     # An existing file keeps its name (config.yaml or config.json).
     target = state.file or state.folder / project_config.CONFIG_DIR / project_config.CONFIG_NAMES[0]
     relative = _relative(state, target)
@@ -1389,6 +1431,9 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
     diff: list[dict] = []
     written = None
     outdated = 0
+    # The backup run of this save; None when nothing was written (or the Undo record could not be kept).
+    backup_run = None
+    run = None
     if state.unreadable:
         refused.append(_reason(UNREADABLE))
     else:
@@ -1411,6 +1456,13 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
                 except project_config.ConfigError:
                     refused.append(_reason(UNREADABLE))
                 else:
+                    # Fix (UI plan 6b and 9.8): the save had no backup, so it kept its confirm. The files it
+                    # changes are copied first (no backup, no write), and the document names the run Undo restores.
+                    try:
+                        run = _save_backup(state, target, backup_root)
+                    except (BackupError, ValueError) as exc:
+                        refused.append({**_reason(NO_BACKUP), "detail": str(exc)})
+                if run is not None:
                     write_json_atomic(target, after)
                     written = relative
                     # WS27: a base or written-in change takes effect with this write, so its
@@ -1418,10 +1470,24 @@ def _save(state: _State, apply: bool) -> tuple[dict, int]:
                     # file before, the copy was already in force and its change wrote them.
                     outdated = settings_rows.outdate_variety_rows(state.folder, state.name,
                                                     state.saved if state.saved is not None else after, after)
+                    # Rows written: Undo puts the level history back with the settings, so the texts are no
+                    # longer marked outdated for a base the project no longer has.
+                    if outdated:
+                        run = dataclasses.replace(run, paths=(*run.paths, SAVE_LEVELS))
         # Saved (or already equal): the copy has nothing the file lacks.
         if apply and not refused and state.held is not None and state.entry is not None:
             paths.hub_config_file(state.hub, state.entry.name).unlink(missing_ok=True)
+        if run is not None:
+            try:
+                file_undo.finish(run)
+                backup_run = run.run_id
+            except BackupError as exc:
+                # The save is done, but without the record Undo cannot tell a later change from this one.
+                _common.err(t("projconf.save.no_undo", error=str(exc)))
     doc = {"schema": SAVE_SCHEMA, "diff": diff, "written": written, "refused": refused}
+    # Additive (plan 9.8): a written save names the backup run that undoes it (null when none could be kept).
+    if written:
+        doc["backup_run"] = backup_run
     # Additive (WS27): only a save that marked bare texts outdated says how many.
     if outdated:
         doc["outdated"] = outdated
@@ -1485,7 +1551,7 @@ def run(args) -> int:
         elif args.action == "manifest-text":
             doc, code = _manifest_text(state, args.apply, args.expect)
         else:
-            doc, code = _save(state, args.apply)
+            doc, code = _save(state, args.apply, args.backup_root)
     except registry.RegistryError as exc:
         # The tool's own list of projects is damaged: nothing can be decided safely.
         _common.err(t("projects.damaged", detail=str(exc)))

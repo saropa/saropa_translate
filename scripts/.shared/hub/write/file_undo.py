@@ -19,14 +19,22 @@ This module gives such a write the same promise in file form:
 
 ``restore <project> --run ID --apply`` is the one command that undoes either
 kind of run: it asks ``is_file_run`` first and comes here for a whole-file run.
+
+A write may also change a file outside the project (Save to Project removes
+the tool's own copy of the settings once the project holds them). Such a file
+is named by a label and its absolute path (``outside``): its copy is kept in
+the run folder under ``_outside/<label>``, and Undo checks and puts it back
+the same way, so the project and the tool's data return together.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import shutil
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,8 +45,12 @@ from .backup import BackupError, RunBackup, _rel, safe_name
 WRITTEN = "written.json"
 # The record of a finished Undo; its presence makes a second Undo refuse.
 UNDONE = "undone.json"
-# Bumped when the shape of WRITTEN changes, so an older build never misreads a newer record.
+# Bumped when the shape of WRITTEN changes, so an older build never misreads a newer record. Version 2 adds
+# ``outside`` (files outside the project); a record without them is still written as version 1.
 VERSION = 1
+VERSION_OUTSIDE = 2
+# The folder of the run backup that holds the copies of files outside the project, one per label.
+OUTSIDE = "_outside"
 
 # Why an Undo refused; the CLI words each one with what to do (write.undo.* strings).
 CHANGED = "changed"            # a file differs from what the run left: a later change owns it
@@ -53,6 +65,8 @@ class FileRun:
     backup: RunBackup
     project_root: Path
     paths: tuple[str, ...]
+    # label -> {"path": absolute path, "present": whether the file existed before the write}.
+    outside: dict[str, dict] = field(default_factory=dict)
 
     @property
     def run_id(self) -> str:
@@ -101,17 +115,32 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def start(backup_root: Path, project: str, project_root: Path, paths: list[str], prefix: str) -> FileRun:
+def start(backup_root: Path, project: str, project_root: Path, paths: list[str], prefix: str,
+          outside: Mapping[str, Path] | None = None) -> FileRun:
     """Copy every file the write may touch before it writes; BackupError means the write must not happen.
 
-    *paths* are project-relative. Copied first, all of them, so the write never starts on a half-made backup
-    (invariant 4: no backup, no write).
+    *paths* are project-relative. *outside* maps a label (a safe folder name) to an absolute path outside the
+    project that the write also changes. Copied first, all of them, so the write never starts on a half-made
+    backup (invariant 4: no backup, no write).
     """
     backup = RunBackup(Path(backup_root), project, new_run_id(prefix))
     keys = tuple(_rel(p).as_posix() for p in paths)
     for key in keys:
         backup.ensure(Path(project_root), key)
-    return FileRun(backup, Path(project_root), keys)
+    kept: dict[str, dict] = {}
+    for label, path in (outside or {}).items():
+        copy = backup.folder / OUTSIDE / safe_name(label, "outside label")
+        source = Path(path)
+        try:
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            # A missing file is a valid state before the write: Undo then removes what the write made.
+            present = source.is_file()
+            if present:
+                shutil.copy2(source, copy)
+        except OSError as exc:
+            raise BackupError(f"cannot back up {source} to {copy}: {exc}") from exc
+        kept[label] = {"path": str(source.resolve()), "present": present}
+    return FileRun(backup, Path(project_root), keys, kept)
 
 
 def finish(run: FileRun) -> None:
@@ -121,8 +150,13 @@ def finish(run: FileRun) -> None:
     there is no safe Undo, and the caller must say so rather than offer one.
     """
     files = {key: _digest(run.project_root.joinpath(*_rel(key).parts)) for key in run.paths}
+    record: dict = {"version": VERSION, "run_id": run.run_id, "files": files}
+    # Files outside the project: each with the hash the write left (None: the write removed or never made it).
+    if run.outside:
+        record["version"] = VERSION_OUTSIDE
+        record["outside"] = {label: {**info, "hash": _digest(Path(info["path"]))} for label, info in run.outside.items()}
     try:
-        _write_json(run.backup.folder / WRITTEN, {"version": VERSION, "run_id": run.run_id, "files": files})
+        _write_json(run.backup.folder / WRITTEN, record)
     except OSError as exc:
         raise BackupError(f"cannot record the written files of run {run.run_id}: {exc}") from exc
 
@@ -133,21 +167,28 @@ def is_file_run(backup_root: Path, project: str, run_id: str) -> bool:
     return (folder / WRITTEN).is_file()
 
 
-def _written(folder: Path) -> dict[str, str | None]:
-    """The files the run left and their hashes; BackupError for a damaged or newer record."""
+def _written(folder: Path) -> tuple[dict[str, str | None], dict[str, dict]]:
+    """``(project files and their hashes, outside files by label)``; BackupError for a damaged or newer record."""
     path = folder / WRITTEN
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupError(f"record of the written files unreadable: {path}: {exc}") from exc
     # A record of another shape (damaged, or written by a newer build) is never guessed at.
-    if not (isinstance(data, dict) and data.get("version") == VERSION and isinstance(data.get("files"), dict)):
+    if not (isinstance(data, dict) and data.get("version") in (VERSION, VERSION_OUTSIDE)
+            and isinstance(data.get("files"), dict)):
         raise BackupError(f"not a record of written files this version can read: {path}")
     files = data["files"]
     # Every value is a hash or None; anything else would make the comparison below meaningless.
     if not all(isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in files.items()):
         raise BackupError(f"damaged record of written files: {path}")
-    return files
+    outside = data.get("outside", {}) if data["version"] == VERSION_OUTSIDE else {}
+    # Each outside file needs its path, whether it existed and its hash; a partial entry is never guessed at.
+    if not isinstance(outside, dict) or not all(
+            isinstance(info, dict) and isinstance(info.get("path"), str) and isinstance(info.get("present"), bool)
+            and (info.get("hash") is None or isinstance(info.get("hash"), str)) for info in outside.values()):
+        raise BackupError(f"damaged record of written files: {path}")
+    return files, outside
 
 
 def undo(backup_root: Path, project: str, project_root: Path, run_id: str, *, apply: bool) -> UndoResult:
@@ -160,23 +201,26 @@ def undo(backup_root: Path, project: str, project_root: Path, run_id: str, *, ap
     from .restore import load_run  # noqa: PLC0415 - restore imports the catalog layer; loaded on use only
 
     backup = load_run(Path(backup_root), project, run_id)
-    files = _written(backup.folder)
-    keys = tuple(sorted(files))
+    files, outside = _written(backup.folder)
+    # Outside files are shown by their full path; the project's by their project-relative one.
+    keys = tuple(sorted(files)) + tuple(info["path"] for _label, info in sorted(outside.items()))
     # A second Undo would write the old state over whatever came after the first one.
     if (backup.folder / UNDONE).is_file():
         return UndoResult(keys, refused=ALREADY)
     root = Path(project_root)
-    changed = tuple(k for k in keys if _digest(root.joinpath(*_rel(k).parts)) != files[k])
+    changed = tuple(k for k in sorted(files) if _digest(root.joinpath(*_rel(k).parts)) != files[k]) \
+        + tuple(info["path"] for _label, info in sorted(outside.items()) if _digest(Path(info["path"])) != info["hash"])
     if changed:
         return UndoResult(keys, refused=CHANGED, changed=changed)
     # Read every copy before writing any file, so a missing copy refuses before the project is touched.
     try:
-        before = {k: backup.original_bytes(k) for k in keys}
+        before = {k: backup.original_bytes(k) for k in files}
+        outside_before = {label: _outside_bytes(backup.folder, label, info) for label, info in outside.items()}
     except BackupError:
         return UndoResult(keys, refused=BAD_BACKUP)
     restored: list[str] = []
     removed: list[str] = []
-    for key in keys:
+    for key in sorted(files):
         target = root.joinpath(*_rel(key).parts)
         data = before[key]
         if data is None:
@@ -188,7 +232,29 @@ def undo(backup_root: Path, project: str, project_root: Path, run_id: str, *, ap
             restored.append(key)
             if apply:
                 atomic_write_bytes(target, data)
+    for label, info in sorted(outside.items()):
+        target, data = Path(info["path"]), outside_before[label]
+        # The same two cases as a project file: the write made the file (remove it), or changed it (put it back).
+        if data is None:
+            removed.append(info["path"])
+            if apply:
+                target.unlink(missing_ok=True)
+        else:
+            restored.append(info["path"])
+            if apply:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_bytes(target, data)
     if apply:
         _write_json(backup.folder / UNDONE, {"run_id": run_id,
                                              "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     return UndoResult(keys, tuple(restored), tuple(removed))
+
+
+def _outside_bytes(folder: Path, label: str, info: dict) -> bytes | None:
+    """The bytes of an outside file before the write, None when it had no file; BackupError when the copy is gone."""
+    if not info["present"]:
+        return None
+    try:
+        return (folder / OUTSIDE / safe_name(label, "outside label")).read_bytes()
+    except OSError as exc:
+        raise BackupError(f"backup of {info['path']} is unreadable: {exc}") from exc
