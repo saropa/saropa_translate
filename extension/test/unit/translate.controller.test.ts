@@ -956,14 +956,13 @@ describe("regional English: the ticked languages only (variants --locale)", () =
       enabled: true, changed: false, auto: true, last: null, when: "before" }]);
     r.scheduler.request("after_run", "test");
     await flush(30);
-    await r.op("regional");
-    await r.confirm();
+    await r.regional();
     assert.deepEqual(r.spawn.last.args.slice(1), ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
     r.spawn.last.child.out(JSON.stringify({ schema: "after-run-result.v1", project: "proj", refused: [], skipped: [],
       runs: [{ name: "Fetch", status: "done", exit_code: 0, result: "Done", started: "s", finished: "f", seconds: 1, log: "f.log" }] }));
     r.spawn.last.child.close(0);
     await flush(30);
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--json"]);
   });
 
   // Hardening (review): regional English writes translation files, but declared no languages, so the
