@@ -722,6 +722,12 @@ describe("overview screen", () => {
     dev.tab(state({}, {}, { dev: true }));
     dev.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Every Project")[0].click();
     assert.deepEqual(ops(dev.posted).at(-1), { type: "op", tab: "overview", op: "checkAll", args: null });
+    // The result and its fix are drawn in the Developer section, beside the button.
+    dev.tab(state({}, {}, { dev: true, devResult: { level: "attention", line: "Nothing was checked.",
+      action: { label: "Open Projects", tab: "projects" } } }));
+    const section = one(dev.panel, "ov-dev");
+    assert.ok(section.textContent.includes("Nothing was checked."));
+    assert.ok(section.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Open Projects").length === 1);
   });
 });
 

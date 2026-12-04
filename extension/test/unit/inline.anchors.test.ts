@@ -72,7 +72,7 @@ describe("every tab anchors its controls to their own card", () => {
   it("Overview: a language row, a suggestion card, the general line, Save and the approval name their place", () => {
     assert.equal(at(overview, "menu", { locale: "de", item: "repair" }), "lang:de");
     assert.equal(at(overview, "card", { id: "repairs" }), "card:repairs");
-    for (const op of ["addLanguage", "useSource", "addResource", "pickSource", "checkAll"]) {
+    for (const op of ["addLanguage", "useSource", "addResource", "pickSource"]) {
       assert.equal(at(overview, op, {}), "general", op);
     }
     assert.equal(at(overview, "save"), "save");

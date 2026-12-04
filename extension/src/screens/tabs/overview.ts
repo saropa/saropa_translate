@@ -212,6 +212,8 @@ export interface OverviewState {
   result: ResultLine | null;
   /** The result of Save to Project, shown where the save bar was. */
   saveResult: ResultLine | null;
+  /** The outcome of the developer's Check Every Project, drawn in the Developer section. */
+  devResult: ResultLine | null;
   /** The result of the notes card's Add All, shown in that card. */
   notesResult: ResultLine | null;
   /**
@@ -591,6 +593,8 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null, hubRepo: false,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
+    // Drawn through shownResult: its line can carry the button that clears it (Open Projects).
+    devResult: shownResult(ctx, "dev"),
     // The save line carries its Undo (plan 9.8), so it is drawn through shownResult like a row's line.
     saveResult: shownResult(ctx, "save"), notesResult: m.results?.notes || null,
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
@@ -1240,14 +1244,21 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     await change(ctx, "general", "set-source", rel.split(path.sep).join("/"));
   }
 
-  /** Developer only: check every project this PC has checked (slow, so it stays a click). */
+  /**
+   * Developer only: check every project this PC has checked (slow, so it stays a click). The result is said in
+   * the Developer section beside the button. Fix: `scan` also exits 0 when it chose no project, and the screen
+   * said "Every project was checked."; the tool's notice now gives the true line and the button that clears it.
+   */
   async function checkAll(ctx: TabContext): Promise<void> {
     if (!ctx.dev) {
       ctx.refresh();
       return;
     }
-    const outcome = await runFor(ctx, "general", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always" });
-    setResult(ctx, "general", outcomeLine(ctx, outcome, ctx.t("Every project was checked.")));
+    // The line below says the outcome and draws the cause's button, so the run bar steps aside when it ends.
+    const outcome = await runFor(ctx, "dev", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always",
+      resultInTab: true, ownFix: true });
+    // modelResult words a run that ended well with a notice as attention, with the notice's fix on the line.
+    modelResult(ctx, "dev", outcome, ctx.t("Every project was checked."));
     ctx.requestCheck("history", "every project checked");
   }
 
@@ -1532,8 +1543,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "useSource":
         case "addResource":
         case "pickSource":
-        case "checkAll":
           return "general";
+        case "checkAll":
+          // The Developer section holds the button, so its run bar and result open there.
+          return "dev";
         case "addAllResources":
           // The notes card holds the button, so its question, run bar and result open there.
           return "notes";

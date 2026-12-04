@@ -21,11 +21,13 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import contextlib  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import os  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 from typing import ClassVar  # noqa: E402
+from unittest import mock  # noqa: E402
 
-from hub import audit, cli  # noqa: E402
+from hub import audit, causes, cli  # noqa: E402
 
 AUDIT = _hub_env.fixture_dir("audit")
 CONFIGCHECK = _hub_env.fixture_dir("configcheck")
@@ -119,6 +121,13 @@ class ScanNothingIncludedTests(_HubFolder):
         self.assertNotIn("No projects registered", out)
         self.assertFalse((self.root / "audits").exists())
 
+    def test_every_project_excluded_sends_the_cause(self):
+        """A screen cannot tell from exit 0 that nothing was checked, so the cause line says it."""
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}):
+            code, _, err = self.cli("scan")
+        self.assertEqual(code, 0)
+        self.assertIn('"code":"none_included"', err)
+
 
 class ScanNoProjectsTests(_HubFolder):
     """An empty registry."""
@@ -130,6 +139,13 @@ class ScanNoProjectsTests(_HubFolder):
         code, out, _ = self.cli("scan")
         self.assertEqual(code, 0)
         self.assertIn("translate.py projects add", out)
+
+    def test_empty_registry_sends_the_cause(self):
+        """The same for a screen when no project is registered."""
+        with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}):
+            code, _, err = self.cli("scan")
+        self.assertEqual(code, 0)
+        self.assertIn('"code":"none_registered"', err)
 
 
 class DoctorTests(_HubFolder):

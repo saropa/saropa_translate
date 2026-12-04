@@ -60,6 +60,9 @@ CODES: tuple[str, ...] = (
     # Texts not sent again: the same request already put a fixed number in a plural form shown for other
     # numbers (hub.translate.runner.held_reason). A notice on a run that ended well.
     "plural_number_held",
+    # ``scan`` chose no project, so it checked nothing and still ended well (exit 0): every registered
+    # project is excluded, or none is registered. A notice, so a screen never reads the exit code as a finished check.
+    "none_included", "none_registered",
     UNKNOWN,
 )
 

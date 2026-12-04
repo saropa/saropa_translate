@@ -224,6 +224,16 @@ describe("reports: export and browser", () => {
     assert.deepEqual(browserCommand("a.html", "linux"), ["xdg-open", ["a.html"]]);
   });
 
+  it("writes no all-projects report from an older check when the check chose no project", async () => {
+    // Exit 0 with the tool's notice: no check file was written, so a report would read the one before it.
+    const cause = { code: "none_included", line: "Nothing was checked.", fix: "Set one to On." };
+    const r = rig({}, [{ ok: true, code: 0, cause }]);
+    (r.ctx as { dev: boolean }).dev = true;
+    await r.op("exportAll");
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["scan"]);
+    assert.equal(r.view().export.allNote, null);
+  });
+
   it("writes the all-projects report only for a developer, into the tool's folder", async () => {
     const r = rig();
     await r.op("exportAll");

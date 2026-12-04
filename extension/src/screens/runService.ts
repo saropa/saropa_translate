@@ -33,7 +33,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { CauseText, NOTICE_CODES, SUCCESS_ONLY_CODES, causeText, cleanDetail, pickCause } from "../causes";
+import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, causeText, cleanDetail, pickCause } from "../causes";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { changesApproval, childEnvFor } from "../pageGate";
@@ -1280,6 +1280,10 @@ export class RunService {
           state.fix = cause.action;
         }
         state.phase = reason === "cancel" ? "stopped" : reason === "paused" ? "paused" : ok ? "done" : "failed";
+        // A run that ended well and did nothing must not wear the green of finished work (NOTHING_DONE_CODES).
+        if (ok && cause && NOTHING_DONE_CODES.has(cause.code)) {
+          state.nothingDone = true;
+        }
         const endedAt = this.deps.now();
         state.endedAt = endedAt.toISOString();
         delete state.pausing;

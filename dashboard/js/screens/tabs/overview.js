@@ -1543,6 +1543,8 @@
     v.progressKey = null;
     v.notes = el("div", { class: "ov-notes-holder" });
     v.dev = el("div", { class: "ov-dev" });
+    // One node kept across redraws, where Check Every Project's run bar appears.
+    v.devSlot = kit.runSlot("dev");
     // UI plan 4.6: the headline, then the languages as a fixed section of collapsed rows (no fold around
     // them: one level of nesting only, plan 5.3), then the chart, closed, below the list (not beside it),
     // then the suggestions, notes and developer folds, closed. Adding languages, the file choices and the
@@ -1620,6 +1622,10 @@
     v.dev.replaceChildren();
     if (state.dev) {
       v.dev.appendChild(kit.button({ label: t("overview.dev.check_all"), icon: "checklist", onClick: function () { ctx.op("checkAll"); } }));
+      // The outcome and its fix stay in the section that holds the button, never at the top of the screen.
+      kit.append(v.dev, [resultLine(state.devResult, "dev", ctx), v.devSlot]);
+      // A section closed while the check ran opens again, so the result is never hidden.
+      if (state.devResult) { v.devFold.reveal(); }
     }
   }
 
