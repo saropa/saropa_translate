@@ -26,11 +26,15 @@ or file error (nothing on stdout, except after a part-written run, which prints 
 | `counts` | object | Status to count; only statuses that occur. Statuses: `apply`, `record`, `done`, `orphan`, `drift`, `conflict`, `refused`, `unknown_locale`, `missing_file`, `unknown_resource` |
 | `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status; `detail` is the exact cause |
 | `changes` | list | `{status, locale, key, path, row, from (string or null), to}` for every `apply` and `record` item: the text before and the answer |
-| `run_id` | string | Only for a real run: the backup run, for `restore --run` |
+| `run_id` | string | Only for a real run that wrote at least one text (an `apply` item): the backup run, for `restore --run`. Absent when no file changed (nothing for Undo to put back) |
 | `restored` | list of strings | Lines of the run-end check that put old values back |
 | `error`, `not_attempted` | string, integer | Only for an interrupted run |
 
 `apply` rows are values to write; `record` rows only record the value's origin; `done` need nothing.
+
+A text that changes between the plan and its write is not overwritten: the item ends as `drift`. The
+input file is read as UTF-8 (a BOM is allowed) and refused (exit 2) above 50 MiB or when nested too deep to
+parse.
 
 ## Fixtures
 
