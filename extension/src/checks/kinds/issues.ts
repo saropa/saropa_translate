@@ -188,6 +188,8 @@ export interface IssuesFixAll {
   digest: string | null;
   backup: string | null;
   items: IssuesFixAllItem[];
+  /** Additive (plan 9.8): the whole-file run one Undo takes back (`restore --run`), after an apply that changed something. */
+  backup_run?: string | null;
 }
 
 /** True for an issues-fix-all.v1 document. */

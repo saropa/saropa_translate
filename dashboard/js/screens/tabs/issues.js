@@ -393,7 +393,7 @@
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
         state.busy, (state.issues || []).length, state.trend || null, state.fixAll, state.allResult, state.allNote,
         askingAll(), state.approval, state.approvalSwitch, state.approvalError, state.approvalAt, leadKey(), Boolean(state.confirm),
-        state.translation], drawSummary);
+        state.translation, allUndo()], drawSummary);
       drawFilters();
       const rows = filtered();
       // The list's shape (which rows, in which order, which still need work) redraws it; each expander
@@ -588,6 +588,11 @@
       ];
     }
 
+    /** Fix All's Undo line (plan 9.8): the tab's one Undo when it belongs to the summary card (number 0), else null. */
+    function allUndo() {
+      return state.undo && state.undo.number === 0 ? state.undo.line : null;
+    }
+
     /** True while Fix All's question is open. */
     function askingAll() {
       return Boolean(state.confirm) && state.confirm.anchor === "fixall";
@@ -632,10 +637,13 @@
       const note = state.allNote;
       const results = state.allResult ? el("ul", { class: "is-list is-all-result", role: "list" }, state.allResult.map(allRow)) : null;
       // The slot is always there: Fix All's run and the top block's Allow Changes both report in it.
+      const undo = allUndo();
       return el("div", { class: "is-part is-all" }, [offer, kit.runSlot("fixall"),
         note ? noteLine(ctx, note, null) : null,
         // A result row's own button stays gray while the top block holds the blue one.
-        lead ? quiet(results) : results]);
+        lead ? quiet(results) : results,
+        // The batch's one Undo, under its results (it takes back every file and setting the batch changed).
+        undo ? kit.undoLine(undo, ctx) : null]);
     }
 
     /** True while the Fix All button itself can be drawn: two or more fixes and a project that allows them. */

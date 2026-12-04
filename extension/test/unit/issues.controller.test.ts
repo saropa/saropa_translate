@@ -189,26 +189,46 @@ describe("Issues actions", () => {
     assert.equal(r.state().notes.detail!.code, "noted");
   });
 
-  it("Mark Fixed: only a hand-made open issue, after the inline confirm in its card", async () => {
-    const r = rig({ outcome: () => ({ json: { ...fixture<object>("issues-change.add.json"), action: "close" } }) });
-    // An automatic issue closes by itself: the card says so and asks nothing.
+  // Plan 6b and 9.8: Mark Fixed can be taken back (issues undo), so it runs on its click and offers Undo.
+  it("Mark Fixed: only a hand-made open issue, on its click, with Undo of exactly that change in its card", async () => {
+    const r = rig({ outcome: (run) => (run.args[1] === "undo"
+      ? { json: { ...fixture<object>("issues-change.add.json"), action: "undo", event_id: null } }
+      : { json: { ...fixture<object>("issues-change.add.json"), action: "close", event_id: 41 } }) });
+    // An automatic issue closes by itself: the card says so and nothing runs.
     await controller.handle("close", { number: 1 }, r.ctx);
-    assert.equal(r.confirms.length, 0);
+    assert.equal(r.runs.length, 0);
     assert.equal(r.state().notes.detail!.code, "refused");
     await controller.handle("close", { number: 6 }, r.ctx);
-    assert.equal(r.confirms.length, 1);
-    assert.equal(r.confirms[0].action, "Mark Fixed");
-    assert.equal(r.confirms[0].anchor, "issue-6");
-    assert.equal(r.runs.length, 0, "nothing is written before the confirm click");
-    await r.click();
+    assert.equal(r.confirms.length, 0, "no question: the change can be undone");
     assert.deepEqual(r.runs[0].args, closeArgs(FOLDER, 6));
     assert.equal(r.state().notes.detail!.code, "closed");
+    const undo = r.state().undo!;
+    assert.equal(undo.number, 6);
+    assert.equal(undo.line.text, "Issue 6 was marked fixed.");
+    await r.clickOneClick("undo:issue-6");
+    // The Undo names the event the close wrote, and writes no project file (no approval, nothing to commit).
+    assert.deepEqual(r.runs[1].args, ["issues", "undo", FOLDER, "6", "--event", "41", "--json"]);
+    assert.equal(r.runs[1].writesProject, undefined);
+    assert.deepEqual(r.state().undo!.line, { text: "Undone: issue 6 is back as it was.", tone: "ok", token: null });
+  });
+
+  it("an Undo the tool refuses (the issue changed since) says so and offers no button", async () => {
+    const r = rig({ outcome: (run) => (run.args[1] === "undo"
+      ? { ok: false, code: 1, json: { ...fixture<object>("issues-change.refused.json"), action: "undo",
+        reason_key: "issues.refuse.changed_since", reason: "This issue changed after that action, so Undo was not done. Use the issue's own buttons instead." } }
+      : { json: { ...fixture<object>("issues-change.add.json"), action: "close", event_id: 7 } }) });
+    await controller.handle("close", { number: 6 }, r.ctx);
+    // The screen draws the line first, which issues the button's token.
+    assert.ok(r.state().undo!.line.token);
+    await r.clickOneClick("undo:issue-6");
+    const line = r.state().undo!.line;
+    assert.equal(line.token, null);
+    assert.equal(line.text, "This issue changed after that action, so Undo was not done. Use the issue's own buttons instead.");
   });
 
   it("a refusal from the tool is shown in the card with the tool's own line", async () => {
     const r = rig({ outcome: () => ({ ok: false, code: 1, json: fixture("issues-change.refused.json") }) });
     await controller.handle("close", { number: 6 }, r.ctx);
-    await r.click();
     assert.deepEqual(r.state().notes.detail, { code: "refused", text: "This issue closes by itself when the check that found it passes.", number: 6 });
   });
 
@@ -338,7 +358,7 @@ describe("Issues: each card's own fix", () => {
     assert.deepEqual(two.state().open, [1]);
   });
 
-  it("left-out manifest files are added to the tool's settings after the question", async () => {
+  it("left-out manifest files are added to the tool's settings on the click, in one change with Undo", async () => {
     // No settings file in the project: the tool's copy is what the check reads, so the change is done.
     const config = fixture("project-config.ok.json") as { saved: Record<string, unknown> };
     const r = rig({ checks: { issues: listWith(1, { rule: "settings.manifest_not_listed", samples: [{ evidence: "android/strings.xml" }] }),
@@ -346,11 +366,22 @@ describe("Issues: each card's own fix", () => {
       outcome: () => ({ json: fixture("project-config-change.ok.json") }) });
     r.ctx.memory.open = [1];
     await controller.handle("manifest", { number: 1 }, r.ctx);
-    assert.equal(r.runs.length, 0);
-    assert.equal(r.confirms[0].action, "Add to Settings");
-    await r.click();
-    assert.deepEqual(r.runs[0].args, addResourceArgs(FOLDER, "android/strings.xml"));
+    assert.equal(r.confirms.length, 0, "no question: the change keeps a backup and offers Undo");
+    assert.deepEqual(r.runs[0].args, addResourceArgs(FOLDER, ["android/strings.xml"]));
     assert.equal(r.state().notes.detail!.code, "fixed");
+  });
+
+  it("Add to Settings offers Undo of the change's backup run", async () => {
+    const config = fixture("project-config.ok.json") as { saved: Record<string, unknown> };
+    const r = rig({ checks: { issues: listWith(1, { rule: "settings.manifest_not_listed", samples: [{ evidence: "android/strings.xml" }] }),
+      projconf: passed("projconf", { ...config, saved: { exists: false, file: null, in_hub: true } }) },
+      outcome: (run) => (run.args[0] === "restore" ? { json: { schema: "restore.v1", refused_reason: null, summary: "Undone." } }
+        : { json: { ...(fixture("project-config-change.ok.json") as object), backup_run: "projconf-change-1" } }) });
+    r.ctx.memory.open = [1];
+    await controller.handle("manifest", { number: 1 }, r.ctx);
+    assert.equal(r.state().undo!.line.text, "The settings before this change are kept as a backup.");
+    await r.clickOneClick("undo:issue-1");
+    assert.deepEqual(r.runs[1].args.slice(0, 4), ["restore", "my_app", "--run", "projconf-change-1"]);
   });
 
   it("Add to Settings says Save to Project is still needed when the tool's answer says so", async () => {
@@ -361,7 +392,6 @@ describe("Issues: each card's own fix", () => {
       outcome: () => ({ json: { ...(fixture("project-config-change.ok.json") as object), needs_save: true } }) });
     r.ctx.memory.open = [1];
     await controller.handle("manifest", { number: 1 }, r.ctx);
-    await r.click();
     assert.equal(r.state().notes.detail!.code, "unsaved");
   });
 
@@ -422,7 +452,7 @@ describe("Fix All Mechanical Issues", () => {
   const item = (number: number, status: string) => ({ number, rule: "r", title: `Issue ${number}`, kind: "files", choice: "apply", status,
     reason: null, settings_files: [], changes: [{ file: "a.py", line: number, before: null, after: "x" }] });
   const doc = (applied: boolean) => ({ schema: "issues-fix-all.v1", ok: true, reason: null, applied, digest: applied ? null : "d1", backup: null,
-    items: [item(1, applied ? "fixed" : "planned"), item(2, applied ? "failed" : "planned")] });
+    items: [item(1, applied ? "fixed" : "planned"), item(2, applied ? "failed" : "planned")], backup_run: applied ? "issue-fix-all-1" : null });
 
   it("is counted from the open issues with a tool fix, with a picker entry only where there is a choice", () => {
     const all = rig({ checks: { issues: twoFixes() } }).state().fixAll;
@@ -430,21 +460,27 @@ describe("Fix All Mechanical Issues", () => {
     assert.deepEqual(all.picks.map((p) => [p.number, p.choices]), [[1, ["br", "pt"]]]);
   });
 
-  it("previews once, asks once in its own slot, and writes only from that click with the digest", async () => {
-    const r = rig({ checks: { issues: twoFixes() }, outcome: (run) => ({ json: doc(run.args.includes("--apply")) }) });
+  // Plan 6b and 9.8: the batch keeps one backup run of everything it changes, so it writes on its click with Undo.
+  it("previews once, then writes exactly the previewed plan on the same click and offers one Undo", async () => {
+    const r = rig({ checks: { issues: twoFixes() }, outcome: (run) => (run.args[0] === "restore"
+      ? { json: { schema: "restore.v1", refused_reason: null, summary: "Undone." } } : { json: doc(run.args.includes("--apply")) }) });
     await controller.handle("fixAll", { choices: { 1: "pt", 2: "zz" } }, r.ctx);
     assert.deepEqual(r.runs[0].args, fixAllArgs("my_app", false, ["1=pt"]));
     assert.equal(r.runs[0].writesProject, undefined);
     assert.equal(r.runs[0].ownerGo, undefined);
-    assert.deepEqual([r.confirms[0].action, r.confirms[0].anchor], ["Fix 2 Issues", "fixall"]);
-    assert.equal(r.state().allPreview!.length, 2);
-    await r.click();
+    assert.equal(r.confirms.length, 0, "no question: the batch can be undone");
     assert.deepEqual(r.runs[1].args, fixAllArgs("my_app", true, ["1=pt"], "d1"));
     assert.equal(r.runs[1].writesProject, true);
     assert.equal(r.runs[1].ownerGo, undefined, "no model is ever started");
     assert.deepEqual(r.state().allResult!.map((i) => i.status), ["fixed", "failed"]);
     assert.equal(r.state().allPreview, null);
     assert.ok(r.requested.includes("project"));
+    const undo = r.state().undo!;
+    assert.equal(undo.number, 0);
+    assert.equal(controller.anchor!("oneClick", "undo:fixall", r.ctx), "fixall");
+    await r.clickOneClick("undo:fixall");
+    assert.deepEqual(r.runs[2].args.slice(0, 4), ["restore", "my_app", "--run", "issue-fix-all-1"]);
+    assert.equal(r.state().undo!.line.tone, "ok");
   });
 
   it("a refusal says why where the button is; a choice the tool did not offer falls back to the default", async () => {
@@ -670,7 +706,8 @@ describe("Issues: Ignore and Stop Ignoring", () => {
     assert.deepEqual(d.events.map((e) => [e.action, e.ignoreReason]), [["opened", null], ["ignored", "Placeholder renamed on purpose for German grammar"]]);
   });
 
-  it("Ignore asks for a one-line reason first, then confirms inline in its card, then runs", async () => {
+  // Plan 6b and 9.8: the reason is the one step; the Ignore runs on its click and offers Undo (issues undo).
+  it("Ignore asks for a one-line reason first, then runs on its click with Undo in its card", async () => {
     const r = ignoredRig(() => ({ json: fixture("issues-change.ignore.json") }));
     for (const bad of ["", "   ", "two\nlines", "x".repeat(301)]) {
       await controller.handle("ignore", { number: 3, reason: bad }, r.ctx);
@@ -678,12 +715,7 @@ describe("Issues: Ignore and Stop Ignoring", () => {
     }
     assert.equal(r.confirms.length, 0, "no question without a reason");
     await controller.handle("ignore", { number: 3, reason: "  Known, fixed upstream  " }, r.ctx);
-    assert.equal(r.confirms.length, 1);
-    assert.equal(r.confirms[0].action, "Ignore Issue");
-    assert.equal(r.confirms[0].anchor, "issue-3");
-    assert.equal(r.state().pending, "ignore");
-    assert.equal(r.runs.length, 0, "nothing is written before the confirm click");
-    await r.click();
+    assert.equal(r.confirms.length, 0, "no second question after the reason");
     assert.deepEqual(r.runs[0].args, ignoreArgs(FOLDER, 3, "Known, fixed upstream"));
     assert.deepEqual(r.runs[0].args, ["issues", "ignore", FOLDER, "3", "--reason=Known, fixed upstream", "--json"]);
     assert.deepEqual(r.state().notes.detail, { code: "ignored", number: 3 });
@@ -714,7 +746,6 @@ describe("Issues: Ignore and Stop Ignoring", () => {
       reason: "This issue is already ignored." };
     const r = ignoredRig(() => ({ ok: false, code: 1, json: refused }));
     await controller.handle("ignore", { number: 3, reason: "known" }, r.ctx);
-    await r.click();
     assert.deepEqual(r.state().notes.detail, { code: "refused", text: "This issue is already ignored.", number: 3 });
   });
 

@@ -37,19 +37,19 @@ import { causeCard } from "../../causes";
 import * as fs from "fs";
 import * as path from "path";
 
-import { IssueEvent, IssuesDoc, IssuesFixAllItem, isChange, isFix, isFixAll } from "../../checks/kinds/issues";
+import { IssueEvent, IssuesDoc, isChange, isFix, isFixAll } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { approvalName, approvalOpLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { plan, stepped, stopLine } from "../steps";
-import { UndoData, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
+import { stepped } from "../steps";
+import { UndoData, UndoOffer, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
   DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
-  trendView, unignoreArgs,
+  trendView, undoArgs, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
 
@@ -110,7 +110,8 @@ interface Memory {
 }
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
-type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number }
+// Mark Fixed and Ignore are no longer here: they run on their click and offer Undo (plan 6b and 9.8).
+type Pending = { kind: "qaClose"; count: number }
   | { kind: "fix"; number: number; choice: string; project: string; digest?: string }
   | { kind: "fixAll"; project: string; choices: string[]; digest: string }
   | { kind: "manifest"; number: number; files: string[] }
@@ -521,8 +522,14 @@ async function note(ctx: TabContext, args: unknown): Promise<void> {
   ctx.refresh();
 }
 
-/** Mark Fixed: only a hand-made, open issue; the inline bar asks first, in the detail card. */
-function askClose(ctx: TabContext, args: unknown): void {
+/**
+ * Mark Fixed: only a hand-made, open issue; it runs on its click and the card offers Undo.
+ *
+ * Fix (plan 6b and 9.8, owner ruling): this asked first in an inline bar, although the change can be taken back.
+ * The tool now names the history record it wrote (issues-change.v1 event_id), and `issues undo` restores the
+ * status the issue had, refusing when anything changed it since.
+ */
+async function askClose(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const row = rowOf(ctx, args);
   if (!row) {
@@ -536,13 +543,11 @@ function askClose(ctx: TabContext, args: unknown): void {
     ctx.refresh();
     return;
   }
-  mem.pending = "close";
   mem.detailNote = null;
-  ctx.askConfirm({ text: ctx.t("Mark issue {number} as fixed? It opens again if a check finds the problem.", { number: row.number }),
-    action: ctx.t("Mark Fixed"), anchor: anchorFor(row.number), data: { kind: "close", number: row.number } as Pending });
+  await close(ctx, row.number);
 }
 
-/** The confirmed Mark Fixed. */
+/** Mark Fixed on its click; a done change offers Undo in the issue's card. */
 async function close(ctx: TabContext, number: number): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -550,21 +555,45 @@ async function close(ctx: TabContext, number: number): Promise<void> {
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Marking the issue fixed"), script: "translate", args: closeArgs(ctx.project.folder, number),
+  const out = await ctx.run({ label: ctx.t("Marking the issue fixed"), script: "translate", args: closeArgs(folder, number),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
   mem.detailNote = { ...changeNote(ctx, out, { code: "closed" }), number };
+  offerRecordUndo(ctx, mem, folder, number, out.json, ctx.t("Issue {number} was marked fixed.", { number }),
+    ctx.t("Undone: issue {number} is back as it was.", { number }));
   delete mem.history[number];
   ctx.requestCheck("issues", "issue closed");
   ctx.refresh();
 }
 
+/**
+ * Offer Undo of a Mark Fixed or Ignore in the issue's card (plan 6b and 9.8). The issue history is the backup: the
+ * change names the event it wrote, and `issues undo` takes back exactly that event, refusing when the issue changed
+ * since. No event (a refusal or a failed run): nothing to undo, and an older Undo of this card no longer applies.
+ */
+function offerRecordUndo(ctx: TabContext, mem: Memory, folder: string, number: number, json: unknown, text: string, done: string): void {
+  const event = (json as { ok?: unknown; event_id?: unknown } | null);
+  const id = event?.ok === true && typeof event.event_id === "number" ? event.event_id : null;
+  if (id === null) {
+    clearUndo(ctx, anchorFor(number));
+    return;
+  }
+  offerTabUndo(ctx, mem, number, { run: `issue-${number}-event-${id}`, project: folder, recheck: ["issues"],
+    command: undoArgs(folder, number, id), text, done });
+}
+
 /** Longest ignore reason the card accepts: one short line (the tool takes up to 500 characters). */
 const MAX_REASON = 300;
 
-/** Ignore: an open issue with a typed reason; the inline bar asks first, in the detail card. */
-function askIgnore(ctx: TabContext, args: unknown): void {
+/**
+ * Ignore: an open issue with a typed reason; it runs on its click and the card offers Undo.
+ *
+ * Fix (plan 6b and 9.8): the typed reason and the Ignore button were followed by a second question, although the
+ * ignore is taken back exactly by `issues undo` (and Stop Ignoring stays the way back later).
+ */
+async function askIgnore(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const row = rowOf(ctx, args);
   if (!row) {
@@ -586,13 +615,11 @@ function askIgnore(ctx: TabContext, args: unknown): void {
     ctx.refresh();
     return;
   }
-  mem.pending = "ignore";
   mem.detailNote = null;
-  ctx.askConfirm({ text: ctx.t("Ignore issue {number}? It moves to Ignored and stops counting as open. Checks still update it.", { number: row.number }),
-    action: ctx.t("Ignore Issue"), anchor: anchorFor(row.number), data: { kind: "ignore", number: row.number, reason } as Pending });
+  await ignore(ctx, row.number, reason);
 }
 
-/** The confirmed Ignore. */
+/** Ignore on its click; a done change offers Undo in the issue's card. */
 async function ignore(ctx: TabContext, number: number, reason: string): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -600,11 +627,14 @@ async function ignore(ctx: TabContext, number: number, reason: string): Promise<
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(ctx.project.folder, number, reason),
+  const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(folder, number, reason),
     log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
   mem.detailNote = { ...changeNote(ctx, out, { code: "ignored" }), number };
+  offerRecordUndo(ctx, mem, folder, number, out.json, ctx.t("Issue {number} was ignored.", { number }),
+    ctx.t("Undone: issue {number} counts as open again.", { number }));
   // The history gained an ignored event: it is read again when the issue is next opened.
   delete mem.history[number];
   ctx.requestCheck("issues", "issue ignored");
@@ -760,8 +790,17 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   ctx.refresh();
 }
 
-/** Fix All Mechanical Issues: one preview of every tool fix (nothing written), then one question. */
+/**
+ * Fix All Mechanical Issues: one preview of every tool fix (nothing written), then the write on the same click.
+ *
+ * Fix (plan 6b and 9.8, owner ruling): the preview opened a confirm bar although the batch can be taken back. The
+ * tool now keeps one whole-file run of every file the batch changes, the tool's copy of the settings included
+ * (issues-fix-all.v1 `backup_run`), so the summary card offers one Undo of the whole batch instead. The preview's
+ * digest still ties the write to exactly what the tool planned.
+ */
 async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
+  // A preview, then the write: Stop on the preview keeps the write from starting (steps.ts).
+  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const rows = toolFixable(issuesState(ctx).issues);
   mem.allNote = null;
@@ -807,22 +846,10 @@ async function askFixAll(ctx: TabContext, args: unknown): Promise<void> {
     ctx.refresh();
     return;
   }
-  mem.allPreview = doc.items;
-  mem.pending = "fixAll";
-  ctx.askConfirm({ text: fixAllQuestion(ctx, planned),
-    action: planned.length === 1 ? ctx.t("Fix 1 Issue") : ctx.t("Fix {count} Issues", { count: planned.length }),
-    anchor: anchorFor(0), data: { kind: "fixAll", project, choices, digest: doc.digest } as Pending });
+  await applyFixAll(ctx, { kind: "fixAll", project, choices, digest: doc.digest });
 }
 
-/** The one question of Fix All: how many issues, lines and files, and the files added to the settings. */
-function fixAllQuestion(ctx: TabContext, planned: IssuesFixAllItem[]): string {
-  const changes = planned.flatMap((i) => i.changes);
-  const settings = planned.reduce((sum, i) => sum + i.settings_files.length, 0);
-  return ctx.t("Apply these fixes? Issues: {issues}. Project lines: {lines}. Project files: {files}. Files added to the tool's settings: {settings}. A backup of changed project files is kept.",
-    { issues: planned.length, lines: changes.length, files: new Set(changes.map((c) => c.file)).size, settings });
-}
-
-/** The confirmed Fix All: the tool writes only the previewed plan and answers per issue. */
+/** Fix All's write: the tool writes only the previewed plan, answers per issue, and names the run Undo takes back. */
 async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixAll" }>): Promise<void> {
   const mem = memoryOf(ctx);
   mem.pending = null;
@@ -838,14 +865,43 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   } else {
     mem.allNote = doc ? { code: "refused", text: doc.reason || out.summary } : failedNote(ctx, out);
   }
+  // Plan 6b and 9.8: the batch's one backup run is offered as Undo in the summary card (anchor "fixall"), which
+  // puts back every project file and the tool's settings copy it changed, or refuses when one changed since.
+  const run = doc?.ok && doc.applied ? backupRunOf(out.json) : null;
+  if (run) {
+    offerTabUndo(ctx, mem, 0, { run, project: data.project, recheck: ["projconf", "project"],
+      text: ctx.t("The files and settings before these fixes are kept as a backup."),
+      done: ctx.t("Undone: the files and settings are back as they were before the fixes.") });
+  } else if (doc?.ok && doc.applied) {
+    // Written without a run (its record failed): an older Undo line no longer speaks of the newest write.
+    clearUndo(ctx, anchorFor(0));
+  }
   // A settings item changes only the tool's copy, which a project write does not announce.
   ctx.requestCheck("projconf", "project setting changed");
   ctx.requestCheck("project", "issues fixed");
   ctx.refresh();
 }
 
-/** Add to Settings: the left-out manifest files go into the tool's own settings, after the inline question. */
-function askManifest(ctx: TabContext, args: unknown): void {
+/**
+ * Offer Undo in one card of this tab (0: the summary card's Fix All). One Undo per tab, as everywhere on this tab:
+ * the newest write is the one offered, so an older card's line goes.
+ */
+function offerTabUndo(ctx: TabContext, mem: Memory, number: number, offer: UndoOffer): void {
+  if (mem.undoAt !== null && mem.undoAt !== number) {
+    clearUndo(ctx, anchorFor(mem.undoAt));
+  }
+  mem.undoAt = number;
+  offerUndo(ctx, anchorFor(number), offer);
+}
+
+/**
+ * Add to Settings: the left-out manifest files go into the tool's own settings on this click, in one change.
+ *
+ * Fix (plan 6b and 9.8): it asked first in an inline bar and then ran one change per file, so no single backup
+ * covered the whole step. `add-resources` adds every file in one change that backs up the tool's copy first
+ * (project-config-change.v1 `backup_run`), and the issue's card offers Undo of exactly that change.
+ */
+async function askManifest(ctx: TabContext, args: unknown): Promise<void> {
   const mem = memoryOf(ctx);
   const d = detailOf(ctx, args);
   if (d?.next.kind !== "manifest" || !ctx.project) {
@@ -854,48 +910,39 @@ function askManifest(ctx: TabContext, args: unknown): void {
     return;
   }
   mem.detailNote = null;
-  mem.pending = "manifest";
-  ctx.askConfirm({ text: ctx.t("Add these files to Saropa Translate's settings for this project? {files}", { files: d.next.files.join(", ") }),
-    action: ctx.t("Add to Settings"), anchor: anchorFor(d.number), data: { kind: "manifest", number: d.number, files: d.next.files } as Pending });
+  await addManifest(ctx, { kind: "manifest", number: d.number, files: d.next.files });
 }
 
-/** The confirmed Add to Settings: one change per file, stopping at the first the tool refuses. */
+/** Add to Settings' one change; the issue's card says what happened and offers Undo of it. */
 async function addManifest(ctx: TabContext, data: Extract<Pending, { kind: "manifest" }>): Promise<void> {
-  // One run per file: Stop on one file's run starts no further file's (steps.ts). The loop's own stop at a
-  // refused file stays: a failure is not a Stop, and the card names the file that failed.
-  ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   mem.pending = null;
   if (!ctx.project) {
     ctx.refresh();
     return;
   }
+  const folder = ctx.project.folder;
   startBusy(ctx, mem, "detail");
-  mem.detailNote = { code: "fixed", number: data.number };
-  let needsSave = false;
-  // Each file is one item of the summary after Stop, named before the first run (steps.ts).
-  plan(ctx, data.files.map((file) => ({ id: file, name: file })));
-  for (const file of data.files) {
-    const out = await ctx.run({ label: ctx.t("Adding {file} to the settings", { file }), script: "translate",
-      args: addResourceArgs(ctx.project.folder, file), log: "onFailure", resultInTab: true, item: { id: file, name: file } });
-    // Stopped with two or more files: the summary on the run bar (shown in this card) replaces the card's own
-    // "Stopped." line. With one file the card keeps that line, since the bar of an in-card result hides.
-    if (out.reason === "cancel" && stopLine(ctx)) {
-      mem.detailNote = needsSave ? { code: "unsaved", number: data.number } : null;
-      break;
-    }
-    if (!out.ok) {
-      mem.detailNote = { ...failedNote(ctx, out), number: data.number };
-      break;
-    }
-    // The tool says it from the files as they are after this change; without its word nothing is "done".
-    needsSave = needsSave || (out.json as ProjectConfigChange | null)?.needs_save !== false;
-  }
+  const out = await ctx.run({ label: ctx.t("Adding the files to the settings"), script: "translate",
+    args: addResourceArgs(folder, data.files), log: "onFailure", resultInTab: true });
   endBusy(mem, "detail");
-  // A project with its own settings file is checked from that file: the change counts only after
-  // Save to Project, so the card says so instead of reporting the issue as fixed.
-  if (mem.detailNote?.code === "fixed" && needsSave) {
-    mem.detailNote = { code: "unsaved", number: data.number };
+  const doc = out.json as (ProjectConfigChange & { backup_run?: unknown; refused?: { reason?: string }[] }) | null;
+  if (out.reason === "cancel") {
+    // Stopped: the run bar in this card says so; nothing was changed (the tool writes the copy at the end).
+    mem.detailNote = null;
+  } else if (!out.ok) {
+    mem.detailNote = doc?.refused?.[0]?.reason ? { code: "refused", text: doc.refused[0].reason, number: data.number }
+      : { ...failedNote(ctx, out), number: data.number };
+  } else {
+    // A project with its own settings file is checked from that file: the change counts only after
+    // Save to Project, so the card says so instead of reporting the issue as fixed.
+    mem.detailNote = { code: doc?.needs_save !== false ? "unsaved" : "fixed", number: data.number };
+    const run = backupRunOf(out.json);
+    if (run) {
+      offerTabUndo(ctx, mem, data.number, { run, project: approvalName(ctx) || folder, recheck: ["projconf", "project"],
+        text: ctx.t("The settings before this change are kept as a backup."),
+        done: ctx.t("Undone: the files are left out of the settings again.") });
+    }
   }
   ctx.requestCheck("projconf", "project setting changed");
   ctx.requestCheck("project", "project setting changed");
@@ -945,7 +992,7 @@ async function leadFix(ctx: TabContext, args: unknown): Promise<void> {
   showIssue(mem, row.number);
   const next = row.next;
   if (next.kind === "manifest") {
-    askManifest(ctx, { number: row.number });
+    await askManifest(ctx, { number: row.number });
   } else if (next.kind === "settings" && next.choices.length === 1 && approvalState(ctx) === "ok_or_unknown") {
     await askFix(ctx, { number: row.number, choice: next.choices[0] });
   } else {
@@ -1032,7 +1079,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await askFix(ctx, args);
       return;
     case "manifest":
-      askManifest(ctx, args);
+      await askManifest(ctx, args);
       return;
     case "fixAll":
       await askFixAll(ctx, args);
@@ -1065,10 +1112,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await note(ctx, args);
       return;
     case "close":
-      askClose(ctx, args);
+      await askClose(ctx, args);
       return;
     case "ignore":
-      askIgnore(ctx, args);
+      await askIgnore(ctx, args);
       return;
     case "unignore":
       await unignore(ctx, args);
@@ -1185,11 +1232,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       await runUndo(ctx, data);
       return;
     }
-    if (data.kind === "close") {
-      await close(ctx, data.number);
-    } else if (data.kind === "ignore") {
-      await ignore(ctx, data.number, data.reason);
-    } else if (data.kind === "fix") {
+    if (data.kind === "fix") {
       await applyFix(ctx, data);
     } else if (data.kind === "fixAll") {
       await applyFixAll(ctx, data);
