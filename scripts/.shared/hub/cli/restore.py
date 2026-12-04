@@ -10,6 +10,9 @@ Commands (``scripts/translate.py restore ...``)::
 (docs/contracts/restore.v1.md); the VS Code Review screen reads it.
 
 ``--key``, ``--locale`` and ``--resource`` narrow the preview and the apply.
+A locale file the run created is removed again after the apply when it
+holds no value any more (plan 9.8: Undo of Create Regional English), and
+only without those filters, since a narrowed restore leaves other values.
 Values go back through ``commit_value`` (``hub.write.restore``); a value
 changed since the run is left alone, and a protected value needs
 ``--include-protected``. ``--apply`` writes only into a registered project
@@ -179,6 +182,9 @@ def run(args) -> int:
             return _list(project, backup_root, args.json)
         backup = restore.load_run(backup_root, project.name, args.run_id)
         items = restore.plan(project, backup, keys=args.keys, locales=args.locales, resource=args.resource)
+        # A narrowed restore leaves other values in a created file, so only a whole-run restore removes files.
+        narrowed = bool(args.keys or args.locales or args.resource)
+        created = [] if narrowed else restore.created_files(project, backup)
         refusal = repair_engine.write_refusal(target, hub)
     except BackupError as exc:
         _common.err(t("write.restore.backup_error", error=str(exc)))
@@ -193,9 +199,10 @@ def run(args) -> int:
         refused_text = t(f"write.restore.{key}", project=target.name)
     # The JSON preview is one document, empty or not; the text lines below are not mixed into it.
     if args.json and not args.apply:
-        _document(project.name, run=args.run_id, items=[_item(i) for i in items], refused=refused_text)
+        _document(project.name, run=args.run_id, items=[_item(i) for i in items], refused=refused_text,
+                  created=created)
         return _common.OK
-    if not items:
+    if not items and not created:
         if args.json:
             _document(project.name, run=args.run_id, restored=0, skipped=0,
                       summary=t("write.restore.nothing", run=args.run_id))
@@ -204,6 +211,8 @@ def run(args) -> int:
         return _common.OK
     if not args.json:
         _preview(items, args.include_protected)
+        for path in created:
+            _say(t("write.restore.created_row", path=path))
     if not args.apply:
         # The preview says up front when an apply would be refused.
         if refused_text:
@@ -225,9 +234,20 @@ def run(args) -> int:
     except (StoreReadError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return _common.USAGE
+    # The values are back: a file the run created that now holds none is removed, so the project has the
+    # files it had before the run (plan 9.8). One that holds later values is kept and named.
+    removed: list[str] = []
+    kept: list[str] = []
+    if created:
+        try:
+            removed, kept = restore.remove_created(project, backup, apply=True)
+        except OSError as exc:
+            _common.err(t("write.config.error", error=str(exc)))
+            return _common.USAGE
     # Anything left that differs from before the run is a failure the owner must see.
     skipped = [i for i in items if i.status in (restore.CHANGED, restore.GONE, restore.BAD_BACKUP)
                or (i.status == restore.PROTECTED and not args.include_protected)]
+    # A kept created file is not a failure: it holds values written after the run, which Undo never takes.
     code = _common.FAILED if skipped or outcome.refused or outcome.verify else _common.OK
     done = t("write.restore.done", count=len(outcome.restored), run=run_id)
     if args.json:
@@ -236,12 +256,17 @@ def run(args) -> int:
         # refused the same way on every click. It now names the cause as a whole-file run does
         # (refused_reason "changed", with the sentence that says what to do), so Undo is withdrawn.
         later = [i for i in skipped if i.status in (restore.CHANGED, restore.GONE)]
-        all_later = not outcome.restored and not outcome.refused and bool(later) and len(later) == len(skipped)
-        summary = t("write.undo.changed", files=", ".join(sorted({i.resource for i in later})), run=args.run_id)             if all_later else done
+        all_later = (not outcome.restored and not removed and not outcome.refused and bool(later)
+                     and len(later) == len(skipped))
+        summary = t("write.undo.changed", files=", ".join(sorted({i.resource for i in later})), run=args.run_id) \
+            if all_later else done
+        # A created file that stays is named in the sentence, so the screen says why the file is still there.
+        if kept and not all_later:
+            summary = f"{summary} {t('write.restore.kept_file', path=', '.join(kept))}"
         _document(project.name, run=args.run_id, restore_run=run_id, restored=len(outcome.restored),
                   skipped=len(skipped), refused=[{"key": i.key, "locale": i.locale, "reason": why}
                                                  for i, why in outcome.refused],
-                  verify=list(outcome.verify), summary=summary,
+                  verify=list(outcome.verify), summary=summary, removed_files=removed, kept_files=kept,
                   **({"refused_reason": "changed"} if all_later else {}))
         return code
     for item, why in outcome.refused:
@@ -249,6 +274,10 @@ def run(args) -> int:
     for line in outcome.verify:
         _say(t("write.set.verify_failed", line=line))
     _say(done)
+    for path in removed:
+        _say(t("write.restore.removed_file", path=path))
+    for path in kept:
+        _say(t("write.restore.kept_file", path=path))
     if skipped:
         _say(t("write.restore.skipped", count=len(skipped)))
     return code

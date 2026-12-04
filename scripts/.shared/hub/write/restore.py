@@ -16,6 +16,11 @@ it wrote (``run_id``, the hash before and after). Restore uses both:
 Every change goes through ``commit_value``: validation, a backup of the
 restore run itself (so a restore can be undone), provenance and level
 history. A file is never copied back over the project.
+
+A file the run created (recorded as absent in its backup: a translation
+run's first write, or ``create_locale_file`` with the run id) is removed
+again once it holds no value (``remove_created``), so an Undo leaves no
+empty file behind. A created file that holds values written since is kept.
 """
 from __future__ import annotations
 
@@ -205,7 +210,10 @@ def plan(project: ProjectRef, backup: RunBackup, *, keys: Collection[str] = (), 
         base = {"resource": sid.resource, "key": sid.key, "locale": sid.locale}
         found = _locate(project, sid)
         if found is None:
-            items.append(Item(status=GONE, **base))
+            # The run created the file and it is gone again (an earlier Undo removed it): the pre-run state,
+            # no file, is what the project has, so it reads as already restored rather than changed since.
+            gone_again = sid.resource in backup.absent and not (Path(project.root) / sid.resource).exists()
+            items.append(Item(status=SAME if gone_again else GONE, **base))
             continue
         adapter, ref, source, current = found
         # The records name a file the backup never saved: nothing trustworthy to restore from.
@@ -294,3 +302,48 @@ def apply(project: ProjectRef, items: list[Item], *, source_run: str, run_id: st
         # The run is closed even when a write raised, so what was written is re-verified.
         verify = end_run(run_id).restored
     return Outcome(tuple(restored), tuple(refused), verify)
+
+
+def _file_values(project: ProjectRef, path: str) -> bool | None:
+    """True when the locale file *path* holds a value, False when it holds none, None when it cannot be read.
+
+    The file is found the way ``commit_value`` finds it (the adapter's discovery from the config), so only a
+    configured locale file is ever judged; a file the config no longer names cannot be read here (None).
+    """
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        refs = adapter.discover(project.root, res.cfg)
+        sources = [r for r in refs if r.is_source]
+        for ref in refs:
+            # English is never a created file; only the locale file the backup names.
+            if ref.is_source or ref.path != path or not sources:
+                continue
+            try:
+                return any(e.value is not None for e in adapter.read(project.root, ref, sources[0]))
+            except adapter_base.AdapterError:
+                return None
+    return None
+
+
+def created_files(project: ProjectRef, backup: RunBackup) -> list[str]:
+    """The files *backup*'s run created (absent before it) that are in the project now."""
+    return [key for key in sorted(backup.absent) if (Path(project.root) / key).is_file()]
+
+
+def remove_created(project: ProjectRef, backup: RunBackup, *, apply: bool) -> tuple[list[str], list[str]]:
+    """``(removed, kept)``: the run's created files that hold no value are removed (with *apply*), the rest kept.
+
+    Called after the values are put back. Fix (plan 9.8): Undo of a run that created a locale file took its
+    values out but left the empty file, so the project had a language file it did not have before. A file
+    that holds a value now (written after the run) or cannot be read is kept: Undo never destroys later work.
+    """
+    removed: list[str] = []
+    kept: list[str] = []
+    for key in created_files(project, backup):
+        if _file_values(project, key) is False:
+            removed.append(key)
+            if apply:
+                (Path(project.root) / key).unlink(missing_ok=True)
+        else:
+            kept.append(key)
+    return removed, kept

@@ -57,6 +57,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [profile-storage.md](profile-storage.md) | `profile_storage <folder>... --json` | W2-15 |
 | [bench-report.v1.md](bench-report.v1.md) | `bench_report --in DIR --json` | W2-15 |
 | [variants-dry.v1.md](variants-dry.v1.md) | `variants <project> --dry-run --json` | W2-15 |
+| [variants-run.v1.md](variants-run.v1.md) | `variants <project> --json` (a real run; names the backup run Undo restores) | 9.8 |
 | [dismiss.v1.md](dismiss.v1.md) | `findings accept\|unaccept <folder> --format json` | Problems screen |
 | [restore.v1.md](restore.v1.md) | `restore <project> [--run ID [--apply]] --json` | Review screen |
 | [import.v1.md](import.v1.md) | `import_overrides <project> <file> --dry-run --json` | exists |

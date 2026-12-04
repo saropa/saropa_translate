@@ -133,7 +133,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
   // Update Flutter Text List is one click (plan 6b): its button's own token is the act, no confirm bar.
   const update = () => message({ type: "confirm", tab: "translate", confirmId: state().manifestUpdate!.token });
-  return { host, spawn, posted, message, state, op, confirm, update, current, scheduler, runs, created };
+  // Create Regional English / Varieties is one click too (plan 6b and 9.8): its token is the act.
+  const regional = () => message({ type: "confirm", tab: "translate", confirmId: state().regionalWrite!.token });
+  return { host, spawn, posted, message, state, op, confirm, update, regional, current, scheduler, runs, created };
 }
 
 describe("translate and the project's write approval", () => {
@@ -906,16 +908,10 @@ describe("translate tab runs", () => {
 
   it("regional English and the text list run without the go-ahead", async () => {
     const r = await rig();
-    for (const [op, args] of [["regional", ["variants", "proj"]], ["manifest", ["manifest", "proj", "--json"]]] as const) {
-      // The text list has no confirm bar any more (plan 6b): its one click runs it.
-      if (op === "manifest") {
-        await r.update();
-        assert.ok(!r.state().confirm, "the update asks nothing first");
-      } else {
-        await r.op(op);
-        assert.ok(r.state().confirm);
-        await r.confirm();
-      }
+    for (const [op, args] of [["regional", ["variants", "proj", "--json"]], ["manifest", ["manifest", "proj", "--json"]]] as const) {
+      // Neither has a confirm bar any more (plan 6b): each one click runs it.
+      await (op === "manifest" ? r.update() : r.regional());
+      assert.ok(!r.state().confirm, "the write asks nothing first");
       const call = r.spawn.last;
       assert.deepEqual(call.args.slice(1), args);
       assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
@@ -936,12 +932,9 @@ describe("regional English: the ticked languages only (variants --locale)", () =
     assert.deepEqual(r.state().regional!.off, []);
     await r.op("regionalTick", { locale: "en-AU", on: false });
     assert.deepEqual(r.state().regional!.off, ["en-AU"]);
-    await r.op("regional");
-    // The bar names only the ticked language (the project check names en-GB "English (UK)").
-    assert.match(r.state().confirm!.text, /English \(UK\)/);
-    assert.doesNotMatch(r.state().confirm!.text, /en-AU/);
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB"]);
+    await r.regional();
+    assert.ok(!r.state().confirm, "rules only, with a backup and Undo: no question first");
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB", "--json"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
   });
 
@@ -950,16 +943,14 @@ describe("regional English: the ticked languages only (variants --locale)", () =
   // every one ticked (no --locale on the command line) it still names each, never "every language".
   it("the run says which regional languages it writes while it goes", async () => {
     const r = await rig({ facts: two });
-    await r.op("regional");
-    await r.confirm();
+    await r.regional();
     assert.deepEqual(r.runs.writing(), { all: false, locales: ["en-AU", "en-GB"] });
     r.spawn.last.child.close(0);
     await flush(60);
     assert.deepEqual(r.runs.writing(), { all: false, locales: [] });
     const one = await rig({ facts: two });
     await one.op("regionalTick", { locale: "en-AU", on: false });
-    await one.op("regional");
-    await one.confirm();
+    await one.regional();
     assert.deepEqual(one.runs.writing(), { all: false, locales: ["en-GB"] });
   });
 
@@ -967,15 +958,62 @@ describe("regional English: the ticked languages only (variants --locale)", () =
     const r = await rig({ facts: two });
     await r.op("regionalTick", { locale: "en-AU", on: false });
     await r.op("regionalTick", { locale: "en-AU", on: true });
-    await r.op("regional");
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
+    await r.regional();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--json"]);
     const none = await rig({ facts: two });
     await none.op("regionalTick", { locale: "en-AU", on: false });
     await none.op("regionalTick", { locale: "en-GB", on: false });
+    // None ticked: no token at all, and the plain op writes nothing.
+    assert.equal(none.state().regionalWrite, null);
     await none.op("regional");
     assert.ok(!none.state().confirm);
     assert.equal(none.spawn.calls.length, 0);
+  });
+
+  it("a token issued before a tick changed writes nothing; a plain op writes nothing and says to click again", async () => {
+    const r = await rig({ facts: two });
+    const old = r.state().regionalWrite!.token;
+    await r.op("regionalTick", { locale: "en-AU", on: false });
+    await r.message({ type: "confirm", tab: "translate", confirmId: old });
+    assert.equal(r.spawn.calls.length, 0, "the old token was for both languages");
+    await r.op("regional");
+    assert.equal(r.spawn.calls.length, 0, "an op is not a click");
+    assert.match(r.state().result!.line, /out of date, so nothing changed/);
+  });
+});
+
+describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
+  it("the run offers Undo in the regional card; Undo restores that run and its created files", async () => {
+    const r = await rig();
+    assert.equal(r.state().regionalUndo, null);
+    await r.regional();
+    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: ["l10n/x.en-GB.json"],
+      refused: 0, backup_run: "variants-20261204T000000Z-abcd1234", summary: "Wrote 2 values." }));
+    r.spawn.last.child.close(0);
+    await flush(60);
+    const line = r.state().regionalUndo!;
+    assert.match(line.text, /kept as a backup/);
+    await r.message({ type: "confirm", tab: "translate", confirmId: line.token! });
+    const call = r.spawn.last;
+    assert.deepEqual(call.args.slice(1), ["restore", "proj", "--run", "variants-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    call.child.out(JSON.stringify({ schema: "restore.v1", restored: 2, skipped: 0, refused: [], verify: [], summary: "x",
+      removed_files: ["l10n/x.en-GB.json"], kept_files: [] }));
+    call.child.close(0);
+    await flush(60);
+    assert.deepEqual([r.state().regionalUndo!.tone, r.state().regionalUndo!.token], ["ok", null]);
+    assert.match(r.state().regionalUndo!.text, /files this run created are removed/);
+    // The result card no longer claims the regional texts were written.
+    assert.equal(r.state().result, null);
+  });
+
+  it("a run that changed nothing offers no Undo", async () => {
+    const r = await rig();
+    await r.regional();
+    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 0, created: [], refused: 0,
+      backup_run: null, summary: "Wrote 0 values." }));
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.equal(r.state().regionalUndo, null);
   });
 });
 
@@ -1205,17 +1243,15 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.equal(regional.otherLanguages, true);
     // The region version is made by rules, so it is not a row of the translation list; zh-TW is not listed here.
     assert.ok(!r.state().languages.some((l) => l.locale === "pt-PT"));
-    await r.op("regional");
-    assert.equal(r.state().confirm!.action, "Create Regional Varieties");
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
+    await r.regional();
+    assert.ok(!r.state().confirm, "rules only, with a backup and Undo: no question first");
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--json"]);
     r.spawn.last.child.close(0);
     await flush(60);
     const narrow = await rig({ facts: () => withVarieties() });
     await narrow.op("regionalTick", { locale: "en-GB", on: false });
-    await narrow.op("regional");
-    await narrow.confirm();
-    assert.deepEqual(narrow.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--locale", "zh-TW"]);
+    await narrow.regional();
+    assert.deepEqual(narrow.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--locale", "zh-TW", "--json"]);
     assert.equal((narrow.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
   });
 
@@ -1234,22 +1270,34 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.deepEqual(fixesOf(r.state().varieties!.languages.find((l) => l.locale === "zh")!.notes), { rules_changed: ["translateAgain"] });
   });
 
-  it("Remake with Rules and Replace With Rules ask first and run variants for one version, without the go-ahead", async () => {
+  it("Remake with Rules and Replace With Rules run on their click for one version, with Undo and no go-ahead", async () => {
     const r = await rig({ facts: () => withVarieties({ outdated_adapted: 2, unknown_origin: 3 }) });
-    await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
-    assert.match(r.state().confirm!.text, /every model-adapted text[^]*2 are outdated/);
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--remake-adapted"]);
+    const fix = (id: string) => r.state().varieties!.languages.find((l) => l.locale === "pt")!.tags[0].notes
+      .find((n) => n.id === id)!.fixes[0];
+    // Plan 6b and 9.8: rules only with a backup, so the button's own token is the act (no confirm bar).
+    await r.message({ type: "confirm", tab: "translate", confirmId: fix("outdated_adapted").token! });
+    assert.ok(!r.state().confirm);
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--remake-adapted", "--json"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: [], refused: 0,
+      backup_run: "variants-r1", summary: "Wrote 2 values." }));
     r.spawn.last.child.close(0);
     await flush(60);
-    await r.op("varietyFix", { fix: "replaceRules", locale: "pt", tag: "pt-PT" });
-    await r.confirm();
-    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--adopt-unknown"]);
-    // A fix the card did not offer for that version runs nothing.
+    // The regional card offers Undo of exactly that run.
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().regionalUndo!.token! });
+    assert.deepEqual(r.spawn.last.args.slice(1), ["restore", "proj", "--run", "variants-r1", "--apply", "--json"]);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    await r.message({ type: "confirm", tab: "translate", confirmId: fix("unknown_origin").token! });
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--adopt-unknown", "--json"]);
+    // A plain op (no token) is not a click: nothing runs, and the line says to click again.
     const calls = r.spawn.calls.length;
     r.spawn.last.child.close(0);
     await flush(60);
+    await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-PT" });
+    assert.equal(r.spawn.calls.length, calls);
+    assert.match(r.state().result!.line, /out of date, so nothing changed/);
+    // A fix the card did not offer for that version runs nothing.
     await r.op("varietyFix", { fix: "remake", locale: "pt", tag: "pt-XX" });
     assert.equal(r.spawn.calls.length, calls);
   });

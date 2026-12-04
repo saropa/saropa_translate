@@ -40,7 +40,7 @@ import { projectEntry } from "./projectSettings";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
-import { VARIETY_ANCHOR, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, pickVariety, startVarietyRun,
+import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 
 /** Preview rows shown in all. */
@@ -225,6 +225,14 @@ export interface TranslateState {
   /** The shared Undo line of the list card (screens/undo.ts): Undo of the last update, or its result. */
   listUndo: UndoLine | null;
   /**
+   * Create Regional English / Varieties as one click (plan 6b and 9.8: rules only, a backup is kept and the run
+   * is undone from the card, so no confirm). Null when nothing waits, none is ticked or the project may not be
+   * written.
+   */
+  regionalWrite: { token: string; busy?: true } | null;
+  /** The shared Undo line of the regional card: Undo of the last rules run (Create, Remake, Replace), or its result. */
+  regionalUndo: UndoLine | null;
+  /**
    * The language another tab (Problems > Translate These) asked for, or null. `seq` is new for every
    * request so the screen scrolls to the row once per request. Selection only: nothing is started.
    */
@@ -258,7 +266,8 @@ interface Ended {
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
   | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
-  | { kind: "regional" }
+  /** Create Regional English / Varieties' one click, with the languages ticked when its token was issued. */
+  | { kind: "regional"; ticked: string[] }
   /**
    * Update Flutter Text List's one click, with the folder and file it writes with, so a token issued for
    * another choice of folder never writes with the new one.
@@ -758,6 +767,8 @@ export function translateState(ctx: TabContext): TranslateState {
       found: foundManifestPlace(dataOf(ctx.check<ProjectConfig>("projconf"))) },
     manifestUpdate: manifestUpdate(ctx),
     listUndo: undoLine(ctx, LIST_CARD),
+    regionalWrite: regionalWrite(ctx),
+    regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
   };
 }
 
@@ -808,31 +819,48 @@ function askTranslate(ctx: TabContext): void {
   ctx.askConfirm({ text, action, data });
 }
 
-/** Ask before writing regional English; the card above the bar shows the before and after. */
-function askRegional(ctx: TabContext): void {
+/** The one-click key of Create Regional English / Varieties. */
+const REGIONAL_KEY = "regional";
+
+/** Whether Create Regional has something to write now, for ticked languages, in a project that may be written. */
+function regionalWritable(ctx: TabContext): boolean {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
-  const regional = facts?.regional;
-  // Nothing to write, or a project that may not be written: the redraw shows which.
-  if (!regional || (!regionalWrites(facts) && !regionalCreates(facts).length) || approvalState(ctx) !== "ok_or_unknown") {
+  return !!facts?.regional && (regionalWrites(facts) > 0 || regionalCreates(facts).length > 0)
+    && regionalTicked(ctx).length > 0 && approvalState(ctx) === "ok_or_unknown";
+}
+
+/**
+ * The one-click token of Create Regional English / Varieties, or null when there is nothing to write.
+ *
+ * Fix (plan 6b and 9.8): the click opened a confirm bar although the run is reversible. The run uses fixed rules
+ * (no model), keeps a backup of every value under one run, and records each file it creates in that backup, so
+ * `restore --run` takes the values back and removes the new files. It now runs on its click and the card offers
+ * Undo. The token carries the ticked languages, so a token issued before a tick changed never writes others.
+ */
+function regionalWrite(ctx: TabContext): TranslateState["regionalWrite"] {
+  // A host without one-click tokens (tests, older hosts) gets no token; its op only says to click again.
+  if (!regionalWritable(ctx) || !ctx.oneClick) {
+    return null;
+  }
+  const data: ConfirmData = { kind: "regional", ticked: regionalTicked(ctx) };
+  const busy = ctx.oneClickStatus ? ctx.oneClickStatus(REGIONAL_KEY).busy : false;
+  return { token: ctx.oneClick(REGIONAL_KEY, data), ...(busy ? { busy: true as const } : {}) };
+}
+
+/**
+ * The visible outcome of a write op that came without its one-click token (Create Regional, Remake with Rules,
+ * Replace With Rules): nothing written, and why. An op is not a click, so it never writes.
+ */
+function regionalOpLine(ctx: TabContext): void {
+  // Nothing to write or a blocked project: the card already says which, so a redraw is the outcome.
+  if (!regionalWritable(ctx) && approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
-  const names = languageNames(ctx);
-  // Only the ticked languages are written; none ticked has nothing to ask (the button is off then).
-  const ticked = regionalTicked(ctx);
-  if (!ticked.length) {
-    ctx.refresh();
-    return;
-  }
-  const languages = ticked.map((l) => names.get(l) || l).join(", ");
-  // WS27: with regional versions of other languages the card is Create Regional Varieties; English alone keeps its words.
-  const varieties = varietyTags(facts).region.length + varietyTags(facts).script.length > 0;
-  ctx.askConfirm({
-    text: varieties ? ctx.t("Write regional versions for {languages} by rules? No model runs. A backup is kept.", { languages })
-      : ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
-    action: varieties ? ctx.t("Create Regional Varieties") : ctx.t("Create Regional English"),
-    data: { kind: "regional" } as ConfirmData,
-  });
+  const line = ctx.t("The screen was out of date, so nothing changed. Click the button again.");
+  ctx.memory.ended = { kind: "regional", previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
+    view: { kind: "regional", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
+  ctx.refresh();
 }
 
 /** The card (data-anchor) of the Flutter text list: its update, Undo and run bar show there. */
@@ -972,11 +1000,15 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // Fix: every regional language was always written. --locale limits the run to the ticked ones; it is
     // left out when all are ticked, so an untouched card runs the same command as before.
     const ticked = regionalTicked(ctx);
-    if (!ticked.length) {
+    // The click was for the languages ticked when its token was issued; a tick changed since writes nothing.
+    if (!ticked.length || ticked.join() !== data.ticked.join()) {
       ctx.refresh();
       return;
     }
-    args = ["variants", facts.project, ...(ticked.length < regionalLocales(facts).length ? ticked.flatMap((l) => ["--locale", l]) : [])];
+    // --json: the tool answers with the backup run that undoes this run (variants-run.v1 backup_run).
+    args = ["variants", facts.project, ...(ticked.length < regionalLocales(facts).length ? ticked.flatMap((l) => ["--locale", l]) : []), "--json"];
+    // A new run replaces the card's Undo: the newest write is the one to take back.
+    clearUndo(ctx, VARIETY_ANCHOR);
   } else {
     label = ctx.t("Updating the Flutter text list");
     // A folder or file picked by hand goes to the tool as --arb-dir / --template (absolute, so it wins
@@ -1038,6 +1070,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     offerUndo(ctx, LIST_CARD, { run: backupRun, project: facts.project,
       text: ctx.t("The old Flutter text list is kept as a backup."),
       done: ctx.t("Undone: the Flutter text list is back as it was before the update."), recheck: ["flutter"] });
+  }
+  // The rules run kept a backup (also of a run with a refused value: what it wrote can still be taken back), so
+  // the regional card offers Undo of that run; the files it created go too (plan 9.8).
+  const regionalRun = data.kind === "regional" ? backupRunOf(outcome.json) : null;
+  if (regionalRun) {
+    offerRegionalUndo(ctx, facts.project, regionalRun);
   }
   // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
   // card of its own: the same fact twice would be repeated text. The counts are read again, since the
@@ -1146,6 +1184,10 @@ export const controller: TabController = {
         if (args === MANIFEST_KEY || args === undoKey(LIST_CARD)) {
           return LIST_CARD;
         }
+        // Create Regional, Remake and Replace With Rules, and their Undo, report in the regional card.
+        if (args === REGIONAL_KEY || args === undoKey(VARIETY_ANCHOR) || args.startsWith(VARIETY_KEY_PREFIX)) {
+          return VARIETY_ANCHOR;
+        }
         return args.startsWith("approval") ? "approval" : null;
       default:
         return null;
@@ -1207,13 +1249,15 @@ export const controller: TabController = {
     } else if (op === "translate") {
       askTranslate(ctx);
     } else if (op === "regional") {
-      askRegional(ctx);
+      // Create Regional is a one-click token now (regionalWrite); a plain op is not a click and writes nothing.
+      regionalOpLine(ctx);
     } else if (op === "varietyFix") {
       // A regional note's fix; Translate <language> hands the language to the Translate card's own question.
+      // Remake and Replace With Rules write on their one-click token; their op only says to click again.
       await handleVarietyFix(args, ctx, { translateLanguage: (locale) => {
         selectOnly(ctx, locale);
         askTranslate(ctx);
-      } });
+      }, staleClick: () => regionalOpLine(ctx) });
     } else if (op === "adapt") {
       askAdapt(ctx);
     } else if (op === "varietyPick") {
@@ -1247,8 +1291,10 @@ export const controller: TabController = {
     // The list card's Undo (screens/undo.ts). Undo is a write too, so the approval is checked by the tool.
     if (isUndoData(data)) {
       await runUndo(ctx, data);
-      // Undone: the list is back as before, so the result card's "updated" line no longer holds.
-      if (undoLine(ctx, data.card)?.tone === "ok" && (ctx.memory.ended as Ended | undefined)?.kind === "manifest") {
+      // Undone: the list or the regional texts are back as before, so the result card's line no longer holds.
+      const endedKind = (ctx.memory.ended as Ended | undefined)?.kind;
+      if (undoLine(ctx, data.card)?.tone === "ok" && ((data.card === LIST_CARD && endedKind === "manifest")
+        || (data.card === VARIETY_ANCHOR && endedKind === "regional"))) {
         delete ctx.memory.ended;
         ctx.refresh();
       }

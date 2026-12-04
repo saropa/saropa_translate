@@ -19,6 +19,11 @@ What it does, and why:
   source. If it cannot (a format whose locale file is not a JSON object),
   the file is deleted again and ``RefusedWrite`` is raised, so a file the
   hub cannot read is never left behind.
+* With a *run_id*, the file is first recorded as absent in that run's
+  backup (the same ``RunBackup`` ``commit_value`` fills), so
+  ``restore --run`` of the run removes the file again once its values are
+  taken back (plan 6b and 9.8: Undo of Create Regional English takes away
+  the files it made).
 """
 from __future__ import annotations
 
@@ -28,7 +33,17 @@ from pathlib import Path
 from hub.adapters import base as adapter_base
 
 from .atomic import atomic_write_bytes
-from .commit import MISSING_FILE, PROTECTED_FOLDER, SOURCE_LOCALE, ProjectRef, RefusedWrite, _resolve, is_read_only
+from .commit import (
+    MISSING_FILE,
+    PROTECTED_FOLDER,
+    SOURCE_LOCALE,
+    ProjectRef,
+    RefusedWrite,
+    _backup,
+    _resolve,
+    _run,
+    is_read_only,
+)
 
 # The ARB key naming the file's locale (hub.adapters.arb.LOCALE_KEY); kept
 # here as text so this module does not reach into one adapter's internals.
@@ -45,8 +60,12 @@ def empty_catalog(adapter_name: str, ref: adapter_base.ResourceRef, newline: str
     return text.replace("\n", newline).encode("utf-8")
 
 
-def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef) -> Path | None:
+def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef,
+                       run_id: str | None = None) -> Path | None:
     """Create *resource*'s empty file; returns its path, or None when it already exists.
+
+    *run_id* names the run the file belongs to: the file is recorded as absent in that run's backup before it
+    is written, so an Undo of the run knows it made the file. BackupError (no backup) stops before the write.
 
     Raises RefusedWrite for the source file, for a ref the config does not
     name, and when the adapter cannot read the new file.
@@ -69,6 +88,11 @@ def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef) 
         raise RefusedWrite(f"{resource.path}: the resource has no source file", reasons=[MISSING_FILE])
     source_bytes = adapter_base.read_bytes(project.root, sources[0])
     newline = "\r\n" if b"\r\n" in source_bytes else "\n"
+    # Fix (plan 9.8): a created file was not in the run's backup, so an Undo of the run put the values back but
+    # left the new file behind. Recorded as absent first (in the run's own backup object, so commit_value's
+    # later copies of other files keep this record), the restore of the run knows to take the file away.
+    if run_id is not None:
+        _backup(_run(run_id), project).ensure(project.root, resource.path)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(path, empty_catalog(resource.adapter, resource, newline))
     try:

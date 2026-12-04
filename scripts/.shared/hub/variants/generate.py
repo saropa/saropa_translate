@@ -265,19 +265,21 @@ def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str,
     return result
 
 
-def create_missing(project: ProjectRef, plan: VariantPlan) -> tuple[list[str], list[tuple[str, str, str]]]:
+def create_missing(project: ProjectRef, plan: VariantPlan,
+                   run_id: str | None = None) -> tuple[list[str], list[tuple[str, str, str]]]:
     """Create every missing variant file of *plan* as an empty catalog.
 
     Returns (created paths, ``(path, locale, reason)`` per refusal). The
     caller plans again afterwards, because the plan made before the files
-    existed holds no values for them.
+    existed holds no values for them. With *run_id* each file is recorded
+    in that run's backup first, so an Undo of the run removes it again.
     """
     created: list[str] = []
     refused: list[tuple[str, str, str]] = []
     for ref in plan.missing_refs:
         try:
             # None means another step made the file meanwhile; it still counts as present.
-            if create_locale_file(project, ref) is not None:
+            if create_locale_file(project, ref, run_id) is not None:
                 created.append(ref.path)
         except RefusedWrite as exc:
             refused.append((ref.path, ref.locale, str(exc)))
