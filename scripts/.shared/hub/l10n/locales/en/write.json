@@ -63,6 +63,7 @@
   "write.check.opt.fail_on": "new: fail on findings not in the baseline; any: fail on every hard finding",
   "write.check.opt.shrink": "remove baseline entries whose value is fixed (never adds one)",
   "write.check.opt.init": "write the first baseline from the current findings (refused if one exists)",
+  "write.check.opt.backup_root": "folder for the backup of the first baseline, so it can be undone (default under LOCALAPPDATA)",
   "write.check.opt.fail_on_missing": "also fail on keys a locale file lacks (keys under english_only in the config are skipped)",
   "write.check.opt.fail_on_orphans": "also fail on keys a locale file holds that the English does not have",
   "write.check.orphans": "check: {count} orphan translation keys; the commit is blocked.",
