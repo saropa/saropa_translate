@@ -23,6 +23,7 @@
   "cli.scan.opt.scope": "Comma-separated scopes: catalogs, cache, database (default: catalogs).",
   "cli.scan.error.scope": "Unknown or empty scope: {scopes}. Known scopes: {known}.",
   "cli.scan.scope_unavailable": "Scope {scope} is not available yet and was not scanned.",
+  "cli.scan.none_included": "Nothing was checked: every project is excluded ({projects}). Include one on Setup > Projects (Background runs: On) or with: translate.py projects set-active NAME on. To check one without including it: translate.py scan --project NAME",
   "cli.progress.help": "Show the recorded progress history of one project or all of them.",
   "cli.progress.opt.project": "Project name (default: every project with history or audits).",
   "cli.progress.opt.json": "Print the chart data as JSON.",
