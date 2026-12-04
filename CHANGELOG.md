@@ -75,6 +75,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 - Translate's "Open Overview" for adding a regional language now opens Setup > Languages, so a translation task no longer sends the user to a Check page.
 - Review's "Made by" line on approved and locked texts now names the engine and model from the language's history file, and a text with no recorded maker shows no line instead of "not recorded".
 - What Is Running no longer says a command that can write "changes nothing": applying review state changes, writing the README coverage table and project checks are labeled for what they do.
+- The settings history now records a model folder picked on the Engine screen as "chosen on Setup > Engine", the screen's current name.
 
 ### Updated
 

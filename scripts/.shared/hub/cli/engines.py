@@ -281,7 +281,7 @@ def _failure(args, exc: Exception, otherwise: str) -> None:
     down = isinstance(exc, OllamaUnavailable) and not exc.timeout
     if down:
         # Fix (owner bug report): only the summary sentence reached the page, so its card had no button and
-        # sent the person to Setup > Engines. The cause code lets the page offer Start Ollama in place.
+        # sent the person to Setup > Engine. The cause code lets the page offer Start Ollama in place.
         causes.report_handled(exc)
     _stopped(args, t("engines.ollama_down") if down else otherwise)
 
@@ -375,7 +375,7 @@ def gather_status(args, root: Path) -> dict:
     # Free graphics memory against each installed model, only while the server can say what it holds.
     status["memory"] = (load_memory(_read_client(), resources, LoadedSizes(root), engine_settings.load(root).num_ctx)
                         if local.state == upgrade.RUNNING else [])
-    # The program-folder card (Setup > Engines): whether a move can be offered here and whether one stopped part way.
+    # The program-folder card (Setup > Engine): whether a move can be offered here and whether one stopped part way.
     # Reads one small file of the tool's own; nothing of Ollama's is read or changed.
     status["program_move"] = {"windows": _platform() == commands.WINDOWS,
                               "unfinished": program_move.load_journal(_program_state_dir(root))}
@@ -879,7 +879,7 @@ def _blobs_use(args, root: Path, active: Path) -> int:
     if model_store.inside_git_repo(folder) and not model_store.holds_store(folder):
         return _blobs_refused(args, blobs.Refused("in_project", str(folder)))
     result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": str(folder),
-                                         "reason": "chosen on Setup > Engines"}, root)
+                                         "reason": "chosen on Setup > Engine"}, root)
     if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
         _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
         return _common.FAILED
