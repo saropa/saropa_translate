@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.4.3] - Unreleased
+## [0.4.3] - 2026-12-03
 
 Flutter plural messages whose forms silently replace each other are now caught, and each language says which of its texts are translated wrongly or may be wrong, why, and offers the fix.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-4-3)
