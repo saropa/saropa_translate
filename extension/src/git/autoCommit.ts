@@ -176,6 +176,12 @@ export class AutoCommit {
   private readonly seen = new Set<string>();
   /** One attempt at a time: a check finishing during a commit waits for the next one. */
   private busy = false;
+  /**
+   * Set when a try was asked for while one was under way. Fix: a write that ended during a commit, and the Review
+   * check after it, both landed on a busy try and were dropped, so the newer record waited for some later Review
+   * check that might never come. The try under way runs once more when it ends.
+   */
+  private again = false;
 
   constructor(private readonly deps: AutoCommitDeps) {}
 
@@ -216,7 +222,12 @@ export class AutoCommit {
   async attempt(): Promise<void> {
     const folder = this.deps.folder();
     const run = this.deps.git();
-    if (!folder || !run || this.busy) {
+    if (!folder || !run) {
+      return;
+    }
+    // One try at a time; this ask is kept for when the one under way ends.
+    if (this.busy) {
+      this.again = true;
       return;
     }
     const pendingKey = keptKey("pending", folder);
@@ -331,6 +342,12 @@ export class AutoCommit {
       }
       this.deps.requestCheck("git", "automatic commit after review");
       this.deps.changed();
+      // A try asked for meanwhile (a newer write's end, a Review check) runs now; it reads the record afresh and
+      // returns at once when nothing new waits, so this cannot loop.
+      if (this.again) {
+        this.again = false;
+        void this.attempt();
+      }
     }
   }
 

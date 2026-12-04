@@ -1038,6 +1038,8 @@ describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
     await r.message({ type: "confirm", tab: "translate", confirmId: line.token! });
     const call = r.spawn.last;
     assert.deepEqual(call.args.slice(1), ["restore", "proj", "--run", "variants-20261204T000000Z-abcd1234", "--apply", "--json"]);
+    // Fix: the Undo declared no language, so the automatic commit and the steps after translation never followed it.
+    assert.deepEqual(r.runs.state("run")?.wrote, ["en-GB"]);
     call.child.out(JSON.stringify({ schema: "restore.v1", restored: 2, skipped: 0, refused: [], verify: [], summary: "x",
       removed_files: ["l10n/x.en-GB.json"], kept_files: [] }));
     call.child.close(0);

@@ -742,6 +742,11 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       // Fix: only the Translate tab ran them, so a redo could translate old text. A failed one stops the redo here,
       // with its reason and log in this tab's notice line.
       const prior = await runBeforeSteps(ctx);
+      // Stopped on the steps' run bar: the bar says so, and no redo starts; a problem line would only repeat it.
+      if (!prior.ok && prior.stopped) {
+        ctx.refresh();
+        return;
+      }
       if (!prior.ok) {
         notify(ctx, { tone: "problem", text: prior.line, ...(prior.log ? { ref: ctx.ref(prior.log) } : {}) });
         return;

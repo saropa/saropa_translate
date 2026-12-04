@@ -398,6 +398,13 @@ describe("languages: project scripts (18b)", () => {
       line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > Languages, then translate again." });
     assert.deepEqual(on.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
     assert.ok(!on.rec.runs[0].ownerGo);
+    // Asked before every run: an answer with nothing set to run leaves no trace (no log, no bar).
+    const quietWhen = (on.rec.runs[0] as { quietWhen?: (json: unknown) => boolean }).quietWhen;
+    assert.ok(quietWhen?.({ schema: "after-run-result.v1", project: "my_app", runs: [], refused: [], skipped: [] }));
+    // Stop on the steps: the run bar says so; no "did not finish" problem line, and no translation follows.
+    const stopped = fakeCtx(results());
+    stopped.ctx.run = async () => ({ ok: false, code: null, reason: "cancel", log: null, summary: "Stopped.", json: null }) as RunOutcome;
+    assert.deepEqual(await runBeforeSteps(stopped.ctx), { ok: false, stopped: true, line: "", log: null });
   });
 
   it("the screen draws the Python list, the version need and the when line; a pick sends afterPython", () => {
