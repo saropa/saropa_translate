@@ -137,11 +137,11 @@ class AddTests(_Folders):
     """Registry and config writes."""
 
     def test_add_writes_registry_and_config(self):
-        """A new project: registry entry not approved, config written, the audit reads it."""
+        """A new project: registry entry not approved and not in background runs, config written, the audit reads it."""
         result = register.add(self.root, self.project)
         self.assertEqual((result.status, result.config), (register.ADDED, register.CONFIG_WRITTEN))
         [entry] = registry.load(self.root)
-        self.assertEqual((entry.name, entry.active, entry.migration_approved), ("app", True, False))
+        self.assertEqual((entry.name, entry.active, entry.migration_approved), ("app", False, False))
         self.assertEqual(entry.path, self.project.resolve())
         self.assertTrue((self.root / "registry.yaml").is_file())
         loaded = project_config.load(self.project, "app")

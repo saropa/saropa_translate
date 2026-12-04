@@ -70,6 +70,7 @@ The Settings sidebar icon is yellow or red only while a setup item is open.
 
 ### Updated
 
+- Projects now start left out of background and idle runs: registering a project (including the silent registration on its first check) no longer includes it, so a project joins unattended runs only when the owner turns it on.
 - The screen header and the status bar (while no screen is on view) now say what is running, how far it is and the time spent; a failed check ends there with its name, the time and its fix.
 - Icon-only buttons ("…", (i), ×, Refresh) use VS Code's quiet toolbar look instead of a filled blue square, so they no longer read as alerts.
 - Each status is marked once: a plain icon and word with no pill outline, no colored names or titles, and tab counts in VS Code's plain badge (the headline carries the level).

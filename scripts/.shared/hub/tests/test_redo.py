@@ -422,7 +422,8 @@ class ApproveTests(_Case):
         self.assertEqual(code, 0)
         self.assertFalse(self.approved())
         entry = registry.find(registry.load(self.hub), self.project.name)
-        self.assertTrue(entry.active)
+        # Still excluded from background runs, as registered: approving never includes a project.
+        self.assertFalse(entry.active)
 
     def test_protected_project_refused(self):
         """A project inside a saropa_lints folder is never approved."""

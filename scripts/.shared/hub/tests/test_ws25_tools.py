@@ -71,7 +71,8 @@ class ReadTests(_Hub):
     def test_hub_status(self):
         """Projects with their level, no paths, the default access level, no daemon."""
         got = self.call("hub_status")
-        self.assertEqual(got["projects"], [{"name": "app", "active": True, "editable": True,
+        # "active" false: the test hub never includes the project in background runs, the default.
+        self.assertEqual(got["projects"], [{"name": "app", "active": False, "editable": True,
                                             "agents_access": "user_directed"}])
         self.assertEqual(got["agents"]["access"], "user_directed")
         self.assertFalse(got["daemon"]["running"])

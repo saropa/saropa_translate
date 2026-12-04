@@ -151,7 +151,7 @@ class DispatchTests(unittest.TestCase):
     def test_status_lists_projects_and_last_audit_without_writing(self):
         """With a registry and an audit file, status shows both and changes no file."""
         registry = {"schema": "registry.v1", "projects": {
-            "seeded_app": {"path": str(FIXTURES / "seeded"), "migration_approved": True},
+            "seeded_app": {"path": str(FIXTURES / "seeded"), "active": True, "migration_approved": True},
             "other": {"path": str(self.root / "missing"), "active": False}}}
         (self.root / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
         (self.root / "audits").mkdir()

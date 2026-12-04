@@ -67,7 +67,8 @@ class _Base(unittest.TestCase):
 
     def register(self, **extra):
         """Write the registry; *extra* maps a name to fields overriding its entry."""
-        entries = {name: {"path": str(self.roots[name]), "migration_approved": ok, **extra.get(name, {})}
+        # Included explicitly: a registry entry without "active" is out of every-project runs.
+        entries = {name: {"path": str(self.roots[name]), "active": True, "migration_approved": ok, **extra.get(name, {})}
                    for name, ok in self.projects.items()}
         (self.hub / "registry.json").write_text(json.dumps({"schema": "registry.v1", "projects": entries}),
                                                 encoding="utf-8")
