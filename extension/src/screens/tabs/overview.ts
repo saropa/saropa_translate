@@ -400,7 +400,12 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
     const blocked = approvalState(ctx) !== "ok_or_unknown";
-    row.menu = menuFor(row, listed.has(l.locale)).filter((item) => !blocked || !WRITE_ITEMS.includes(item));
+    // Fix (UI guide 7.11): a read-only project still offered Translate (menu item and row button), a run that
+    // can never write there. "needed" keeps it, since Translate asks for the approval itself. The row
+    // says to edit the file by hand instead.
+    const readOnly = approvalState(ctx) === "read_only";
+    row.menu = menuFor(row, listed.has(l.locale)).filter((item) =>
+      (!blocked || !WRITE_ITEMS.includes(item)) && !(readOnly && item === "translate_missing"));
     for (const item of row.menu) {
       // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
       if (MODEL_ITEMS.includes(item) && !ctx.translation) {
@@ -471,7 +476,9 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
     busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
     // Only Repairs writes the project from here. Cleanup changes only the tool's saved copy, and Few texts
     // left hands over to Translate (UI plan 4.6), so neither needs the approval on this screen.
-    blocked: id === "repairs" && approvalState(ctx) !== "ok_or_unknown",
+    // The finish card is held only on a read-only project, where the Translate it opens could never write.
+    blocked: (id === "repairs" && approvalState(ctx) !== "ok_or_unknown")
+      || (id === "finish" && approvalState(ctx) === "read_only"),
   });
   const cards: SuggestionCard[] = [];
   // Few texts left: most texts are there, a few are missing; the fewest missing first.
@@ -673,7 +680,8 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: failed ? "failed" : "result",
     level: headlineLevel(check, ctx),
     change: changeNote(check),
-    primary: primaryOf(check, reviewTotal, ctx.translation),
+    // On a read-only project translating can never run, so the headline skips it like a build without runs.
+    primary: primaryOf(check, reviewTotal, ctx.translation && approvalState(ctx) !== "read_only"),
     languages: sortRows(rows, base.sort),
     cards: suggestionCards(rows, bad, ctx),
     history: history?.progress ? { name: history.name, progress: history.progress } : null,
@@ -1085,6 +1093,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const target = "card:" + shown.id;
     // Only the repairs card writes the project from here (cleanup writes the tool's copy; finish hands over).
     if (shown.id === "repairs" && (refused(ctx, target) || outdatedRefused(ctx, target))) {
+      return;
+    }
+    // A finish card drawn before the project was known to be read-only: say why nothing opens.
+    if (shown.id === "finish" && shown.blocked && refused(ctx, target)) {
       return;
     }
     if (shown.off) {
