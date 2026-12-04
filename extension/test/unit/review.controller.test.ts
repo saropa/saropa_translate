@@ -321,7 +321,7 @@ describe("review tab: redo", () => {
     files.texts.set("D:\\logs\\run.log", facts({ approved: false }));
     await controller.handle("redo", { chip: "old_engine", ids: [] }, refused.ctx);
     assert.equal(refused.confirms.length, 0);
-    assert.match(refused.view().notice!.text, /not approved yet/);
+    assert.match(refused.view().notice!.text, /Allow changes to this project first/);
   });
 
   it("approved and locked texts are never redone; a single row says 1 text", async () => {
@@ -476,10 +476,10 @@ describe("review tab: other actions", () => {
     files.pick = "C:\\Users\\me\\back.csv";
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
     assert.equal(r.confirms.length, 0);
-    assert.match(r.view().notice!.text, /not approved yet\. Press Allow Changes at the top of this tab first/);
+    assert.match(r.view().notice!.text, /Allow changes to this project first: use Allow Changes on this screen/);
     await controller.handle("import", null, r.ctx);
     assert.equal(r.runs.length, 0);
-    assert.match(r.view().notice!.text, /not approved yet/);
+    assert.match(r.view().notice!.text, /Allow changes to this project first/);
     // The approval line's one-click Allow Changes is what is offered instead; the op alone does nothing.
     assert.deepEqual(r.view().approvalSwitch, { allowed: false, token: "tok:approval" });
     await controller.handle("approveProject", null, r.ctx);
@@ -497,7 +497,7 @@ describe("review tab: other actions", () => {
   // says now, so the person knows what a new click does.
   // An allowed project draws no approval button, so its line names none and is neutral.
   it("a stale approval click names the button that is drawn, or states that changes are allowed", () => {
-    for (const [approved, tone, rest] of [[false, "attention", "The button now says Allow Changes."],
+    for (const [approved, tone, rest] of [[false, "attention", "Click Allow Changes on this screen."],
       [true, "neutral", "Changes to this project are allowed."]] as const) {
       const r = rig({ checks: { review: ok("review", reviewData(approved)) } });
       r.staleKeys.add("approval");
