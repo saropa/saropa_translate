@@ -19,7 +19,7 @@
  *
  * No vscode import.
  */
-import { ProjectConfig } from "../../checks/types";
+import { ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { TAB_IDS } from "../protocol";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -114,12 +114,21 @@ export interface LanguagesState {
    * committing, both Off by default; `saveFailed` when the last switch click could not be saved in this window.
    */
   git: FinishView["settings"] & { saveFailed: boolean };
+  /**
+   * UI plan 9.5: the list is the default languages for new projects, not yet the project's own; the list card
+   * says "From your default languages" with Keep (use-default-languages).
+   */
+  fromDefaults: boolean;
+  /** The outcome of the last Keep click, drawn by that line. */
+  defaultsNote: { level: "ok" | "problem"; line: string } | null;
 }
 
 /** Every control this tab offers, by inventory id (owner rule R34). */
 export const CONTROLS: ControlSpec[] = [
   { fn: "projconf.change", label: "Add a Language", gate: "write" },
   { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  // UI plan 9.5: "Keep" (the default languages as the project's own list) runs projconf.change with the op
+  // use-default-languages, so it is covered by the projconf.change row above.
   { fn: "projects.approve", label: "Changes to this project's files: Allowed", gate: "write" },
   { fn: "projects.revoke", label: "Changes to this project's files: Not allowed", gate: "write" },
   // The project choices: regional English (the project's settings), tone, online services and reuse (the
@@ -138,6 +147,38 @@ function resultAt(ctx: TabContext): "list" | "files" {
 function configOf(ctx: TabContext): ProjectConfig | null {
   const result = ctx.check<ProjectConfig>("projconf");
   return result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+}
+
+/**
+ * Keep the default languages as the project's own list (UI plan 9.5): `projconf change --op use-default-languages`.
+ * Like every language change it writes only the tool's copy; the Save to Project bar then offers the write. The
+ * result line says what happened, so the click is never silent.
+ */
+async function keepDefaults(ctx: TabContext): Promise<void> {
+  const folder = ctx.project?.folder;
+  ctx.memory.defaultsNote = null;
+  // The line is drawn only while the list comes from the defaults; a stale click (already kept) changes nothing.
+  if (!folder || configOf(ctx)?.config?.locales_from_defaults !== true) {
+    ctx.requestCheck("projconf", "default languages");
+    ctx.refresh();
+    return;
+  }
+  const out = await ctx.run({ label: ctx.t("Keeping the default languages"), script: "translate",
+    args: ["projconf", folder, "change", "--op", "use-default-languages", "--value", "keep", "--json"], log: "onFailure" });
+  const refused = (out.json as ProjectConfigChange | null)?.refused;
+  if (out.reason === "cancel") {
+    // Stopped by the person: the run bar says so; no line repeats it.
+    ctx.memory.defaultsNote = null;
+  } else if (refused && refused.length) {
+    ctx.memory.defaultsNote = { level: "problem", line: refused[0].reason };
+  } else if (!out.ok) {
+    ctx.memory.defaultsNote = { level: "problem", line: out.summary || ctx.t("The languages could not be kept. Open the log, then try again.") };
+  } else {
+    ctx.memory.defaultsNote = { level: "ok", line: ctx.t("Kept as this project's languages. Save to the project to keep it.") };
+  }
+  // The list (no longer from the defaults) and the save bar follow the change.
+  ctx.requestCheck("projconf", "default languages kept");
+  ctx.refresh();
 }
 
 /** The whole view model. Overview's state is built with this tab's context, so its results are this tab's. */
@@ -165,6 +206,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     place: { chosen: manifestPlace(ctx), found, canPick: !!ctx.pickFile, flutter },
     placeNote: (ctx.memory.placeNote as string | undefined) || "",
     git: { ...gitSettingsOf(ctx), saveFailed: ctx.memory.gitSaveFailed === true },
+    fromDefaults: config?.config?.locales_from_defaults === true,
+    defaultsNote: (ctx.memory.defaultsNote as LanguagesState["defaultsNote"] | undefined) || null,
   };
 }
 
@@ -199,6 +242,7 @@ export const controller: TabController = {
       case "addToList":
         return typeof a.locale === "string" ? "lang:" + a.locale : null;
       case "addLanguage":
+      case "keepDefaults":
         return "list";
       case "pickSource":
       case "useSource":
@@ -298,6 +342,9 @@ export const controller: TabController = {
         ctx.refresh();
         return;
       }
+      case "keepDefaults":
+        await keepDefaults(ctx);
+        return;
       case "openTranslate":
         // The headline's Translate {n} Texts: the run itself starts on Translate, from its own question.
         ctx.open?.("translate");

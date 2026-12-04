@@ -319,6 +319,11 @@ export interface ProjectConfigFields {
   variety_settings?: Record<string, VarietySettings>;
   /** WS27: per translation file, its "Regional files" choice (null when unset) and the format's default. */
   variety_fallback?: { resource: string; value: "full" | "base" | null; default: "full" | "base" | null }[];
+  /**
+   * UI plan 9.5: true while `locales` is the default languages for new projects (nothing saved for the project
+   * yet). `projconf change --op use-default-languages` (or any language change) keeps the list as its own.
+   */
+  locales_from_defaults?: boolean;
 }
 
 /**

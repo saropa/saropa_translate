@@ -21,6 +21,7 @@
  *
  * Warnings on this page and their fix, in the same part (style guide 7.11):
  *   - no languages yet: Add a Language (the list's blue button);
+ *   - the list is the default languages, not yet the project's own: neutral info with Keep (UI plan 9.5);
  *   - changes not allowed: the switch itself;
  *   - no translation file found: Choose File… (the fold opens by itself);
  *   - two English file sets: Use This File; a file left out: Add to Settings;
@@ -119,6 +120,22 @@
     ]);
   }
 
+  /**
+   * "From your default languages" with Keep (UI plan 9.5): shown while the project has no list of its own and
+   * starts from the defaults. Neutral info: the list works as it is; Keep makes it the project's own.
+   */
+  function defaultsLine(state, ctx) {
+    if (!state.fromDefaults && !state.defaultsNote) { return null; }
+    const n = state.defaultsNote;
+    return el("div", { class: "lang-defaults" }, [
+      state.fromDefaults ? el("p", { class: "set-row lang-background" }, [el("span", { text: t("languages.defaults.line") }),
+        kit.button({ label: t("languages.defaults.keep"), kind: "secondary", disabled: Boolean(state.busy),
+          onClick: function () { ctx.op("keepDefaults"); } })]) : null,
+      state.fromDefaults ? el("p", { class: "kit-muted", text: t("languages.defaults.about") }) : null,
+      n ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line })]) : null
+    ]);
+  }
+
   /** The Languages part: the rows, Add a Language, and the Save to Project bar. */
   function languagesPart(state, ctx) {
     const p = parts();
@@ -128,6 +145,7 @@
     return card(t("languages.list.title"), rows.length ? null : "attention", [
       rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
         : el("p", { text: t("languages.list.none") }),
+      defaultsLine(state, ctx),
       add,
       state.resultAt === "list" ? p.resultLine(state.result, "general", ctx) : null,
       kit.runSlot("list"),

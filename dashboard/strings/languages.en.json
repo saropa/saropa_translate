@@ -44,5 +44,8 @@
   "languages.git.push_needs_commit": "Applies only when the automatic commit above is on.",
   "languages.git.history": "The tool's history files are never committed by themselves. Translate > Finish lists them, unticked.",
   "languages.git.saving": "Saving...",
-  "languages.git.values_only": "These choices cannot be saved in this window."
+  "languages.git.values_only": "These choices cannot be saved in this window.",
+  "languages.defaults.line": "From your default languages",
+  "languages.defaults.keep": "Keep",
+  "languages.defaults.about": "This project has no language list of its own yet. Keep makes this list its own; adding or removing a language does too."
 }
