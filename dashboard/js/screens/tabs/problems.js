@@ -99,6 +99,8 @@
     let causeFocus = null;
     // The language and check whose own list was last asked for, so a redraw does not ask again.
     let askedLanguage = "";
+    // The check whose uncut list was last asked for (item 31), so a redraw does not ask again.
+    let askedAll = "";
     let focusNote = null;
     let firstNode = null;
     let placeConfirm = null;
@@ -294,6 +296,9 @@
         // Plan 5.3 (item 11): every group starts closed as a summary row with its count, spread and one gray action;
         // the reader's open or closed choice per group is remembered (foldId). Nothing opens by itself on a warning.
         closed: true,
+        // Item 31: an open group shows 50 rows a page ("Showing 1-50 of N", Show More, Previous and Next), so
+        // thousands of rows cost one page of nodes.
+        paged: true,
         onSelect: function (ids) {
           selection = ids;
           drawActions();
@@ -432,6 +437,7 @@
       drawFilters();
       drawListHead(status);
       drawLines();
+      loadEverything();
       loadLanguage();
       // Nothing to list: the green headline says so; the chips, search and list step aside.
       const clean = status === "success";
@@ -1097,15 +1103,37 @@
       ctx.op("loadLanguage", { locale: view.locale });
     }
 
-    /** One-line facts under the filters: rows left out by the check, the unused search still running. */
+    /**
+     * The check's list was cut (500 rows per kind): the uncut list is asked for once per check (item 31), so every
+     * text can be reached and no "not every text is listed" line is needed. Read only.
+     */
+    function loadEverything() {
+      if (state.status !== "attention" || !state.truncated || state.snapshot === "failed") { return; }
+      const asked = "all|" + state.checkedAt;
+      if (asked === askedAll) { return; }
+      askedAll = asked;
+      ctx.op("loadAll");
+    }
+
+    /** One-line facts under the filters: the uncut list being read or failed, the unused search still running. */
     function drawLines() {
       parts.lines.replaceChildren();
-      // Fix: "Only the first 500 of each kind are listed" showed for the Missing kind too, a dead end with
-      // thousands of untranslated texts. The Missing view now says per language that Translate These
-      // covers every one, so this line stays only for a kind of the grouped list that was cut short.
-      // A language whose own list was read answers for itself: the group counts cover every language.
-      const own = view.locale && view.locale === state.rowsLocale && typeof state.rowsCut === "boolean";
-      if (own ? state.rowsCut : state.truncated && cutKinds()) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
+      // Item 31: "Not every text is listed" is gone; the uncut list is read instead, and this line says so meanwhile.
+      if (state.snapshot === "loading") {
+        parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.listing_all") })]));
+      }
+      // The uncut list could not be read: the warning with its fix in the same line (style guide 7.11).
+      const all = state.snapshot === "failed" ? state.snapshotFailed || {} : null;
+      if (all) {
+        parts.lines.appendChild(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+          kit.status({ level: "attention", compact: true }).node,
+          el("span", { class: "pr-notice-text", text: all.reason ? t("problems.line.all_failed") + " " + all.reason : t("problems.line.all_failed") }),
+          kit.button({ label: t("problems.line.try_again"), kind: "action", icon: "refresh",
+            onClick: function () { ctx.op("loadAll", { retry: true }); } }),
+          all.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.openRef(all.logRef); } }) : null
+        ]), "attention"));
+      }
       // The shown language's own list could not be read: the warning sits where its rows would be, with its
       // fix in the same line (style guide 7.11): Try Again reads it once more; Open Log when a log was written.
       const failed = state.rowsFailed;
@@ -1127,18 +1155,6 @@
       }
     }
 
-    /**
-     * True when a kind of the grouped list (not Missing) has fewer rows than the check counted, that is
-     * the check left some out. Known rows count as listed: they are only hidden by a filter.
-     */
-    function cutKinds() {
-      const rows = state.rows || [];
-      return (state.groups || []).some(function (g) {
-        if (g.severity === "missing") { return false; }
-        return g.count > rows.filter(function (r) { return r.group === g.id; }).length;
-      });
-    }
-
     // ------------------------------------------------------------ the list
 
     /** The list groups for the current filters and grouping (the missing texts are drawn by drawMissing). */
@@ -1147,7 +1163,10 @@
       const errors = state.errors || {};
       const busy = state.busy || [];
       const toRow = function (row) {
-        return { id: row.id, label: rowLabel(row), content: rowContent(row), busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null,
+        // Item 31: one compact line per row (flag, language, ID, a short problem and the first action); a click opens
+        // the full card, which is built only then, so a page of 50 rows costs 50 lines.
+        return { id: row.id, label: rowLabel(row), compact: compactLine(row), action: firstAction(row),
+          content: function () { return rowContent(row, { skip: firstActionId(row) }); }, busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null,
           // Maybe-used rows are neutral information (nothing here is wrong): no status border and no badge, so the
           // group is not a pile of warnings the person cannot clear.
           // Broken rows carry no marker either (plan 4.7b, 5.4): the top block is the one marker for broken texts.
@@ -1266,6 +1285,48 @@
       return row.skip.reason || t("problems.why.none");
     }
 
+    /** A row's one line (item 31): flag and language, the text ID, and its problem in a few words. */
+    function compactLine(row) {
+      const lang = languageName(row.locale);
+      const what = row.severity === "unused" || row.kind === MAYBE_USED ? t("problems.kind." + row.kind)
+        : row.skip ? whyText(row) : row.repair ? t("problems.kind." + row.kind) : row.detail || t("problems.kind." + row.kind);
+      return el("span", { class: "pr-compact" }, [
+        row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
+        row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),
+        el("code", { class: "pr-id kit-muted", text: row.key }),
+        el("span", { class: "pr-compact-what kit-muted", text: what })]);
+    }
+
+    /**
+     * The first action a row offers, as a small button on its one line (item 31). Writes off in an out-of-date window,
+     * as on the card. Null when the row offers no button.
+     */
+    function firstAction(row) {
+      const action = firstActionId(row);
+      if (!action) { return null; }
+      const off = writeOff();
+      const blocked = Boolean(off) && (action === "fix" || action === "accept");
+      const button = kit.button({ label: t("problems.button." + action), disabled: blocked, title: blocked ? off : null,
+        ariaLabel: t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) }),
+        busyOnClick: action === "fix" || action === "accept" || action === "removeUnused",
+        onClick: function () { rowAction(currentRow(row.id) || row, action); } });
+      button.dataset.row = row.id;
+      button.dataset.act = action;
+      return button;
+    }
+
+    /** The id of the first action a row offers as a button, or undefined. */
+    function firstActionId(row) {
+      return ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); })[0];
+    }
+
+    /** Open a compact row's card (its form lives there), as its own click would. */
+    function openCard(id) {
+      const li = Array.prototype.slice.call(parts.list.node.querySelectorAll("li.kit-row")).find(function (x) { return x.dataset.id === id; });
+      const toggle = li ? li.querySelectorAll("button.kit-row-open")[0] : null;
+      if (toggle && toggle.getAttribute("aria-expanded") === "false") { toggle.click(); }
+    }
+
     /** The row's name for its checkbox ("German: appTitleCount"). */
     function rowLabel(row) {
       return row.severity === "unused" ? row.key : t("problems.row.label", { language: languageName(row.locale), id: row.key });
@@ -1357,6 +1418,13 @@
     function attachMenus() {
       parts.list.node.querySelectorAll("li.kit-row").forEach(function (li) {
         const id = li.dataset.id;
+        // Item 31: a compact row's card (where its menu was made) is built only when opened, so the menu of a row on
+        // the page is made here; only built rows (one page per open group) get one.
+        const data = currentRow(id);
+        if (!menus[id] && data) {
+          menus[id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(data) }), items: menuItems(data),
+            onSelect: function (choice) { rowAction(currentRow(id) || data, choice); } });
+        }
         const menu = menus[id];
         if (menu && li.dataset.menu !== "on") {
           menu.attach(li);
@@ -1422,6 +1490,8 @@
       if (action === "allowDiff") { bars[row.id] = { kind: "allowDiff", reason: "" }; }
       if (action === "glossary") { bars[row.id] = { kind: "glossary", term: row.english, translation: row.value || "" }; }
       redrawRows();
+      // A form opened from a compact line lives in the row's card: the card opens with it.
+      openCard(row.id);
       focusForm(row.id);
     }
 
@@ -1525,7 +1595,8 @@
       const named = function (action) {
         return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
       };
-      const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a); }).map(function (action) {
+      // The compact line already carries the first action (item 31): its card does not repeat that button.
+      const buttons = ROW_BUTTONS.filter(function (a) { return rowOffers(row, a) && a !== (opts && opts.skip); }).map(function (action) {
         // Fix says what it is before the click (R-P11): by fixed rules, no new translation, a backup and Undo.
         const fixTip = action === "fix" ? t("problems.button.fix_tip") : null;
         // An out-of-date window keeps Fix and Accept off, with the reason as their tip (item 28).
@@ -2013,6 +2084,11 @@
       // Hide Known Problems is a quiet secondary choice beside the primary (plan 7.5).
       if (state.canHideKnown) {
         items.push(kit.button({ label: t("problems.action.hide_known"), icon: "eye-closed", onClick: function () { ctx.op("hideKnown"); } }));
+      }
+      // Item 31: a filtered view selects every row on every page in one click; the bulk buttons then name that number.
+      if (filtered() && parts.list.total() > 0) {
+        items.push(kit.button({ label: tp("problems.bulk.select_all", parts.list.total(), { count: kit.number(parts.list.total()) }), icon: "check-all",
+          busyOnClick: false, onClick: function () { parts.list.selectAll(true); } }));
       }
       items.push(exportControls());
       kit.append(parts.actions, items.concat(exportResult()));

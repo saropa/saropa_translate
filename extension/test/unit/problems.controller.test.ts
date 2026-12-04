@@ -1015,3 +1015,58 @@ describe("Problems export for AI and import", () => {
     }
   });
 });
+
+// Plan 4.7b requirement 3 (item 31): a cut check list is completed from the uncut export, once per check, so every
+// text is reachable; a failed read says so with Try Again and does not start again by itself.
+describe("Problems uncut list", () => {
+  it("reads every problem once, merges the rows the check left out, and is no longer cut", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) } });
+    const saved = { ...problemsFiles };
+    const extra = { id: "p-extra", language: "German", locale: "de", key: "extraText", file: "lib/l10n/app_de.arb", line: 40, kind: "plural_broken",
+      severity: "broken", checks: [], detail: "", english: "{n} items", current: "{n} Dinge", suggested: null, needs_review: false, skip_reason: "x",
+      known: false };
+    try {
+      problemsFiles.tempName = () => "ALL.json";
+      problemsFiles.readText = () => JSON.stringify({ schema: "problems-export.v1", problems: [extra, { id: data.problems[0].id }] });
+      problemsFiles.removeTemp = () => undefined;
+      assert.equal(r.state().snapshot, "loading");
+      await controller.handle("loadAll", {}, r.ctx);
+      assert.deepEqual(r.runs[0].args, ["problems_export", "my_app", "--include-known", "--out", "ALL.json", "--json"]);
+      const s = r.state();
+      assert.equal(s.truncated, false);
+      assert.equal(s.snapshot, null);
+      const added = s.rows.find((x) => x.id === "p-extra")!;
+      assert.equal(added.resource, "lib/l10n/app_de.arb");
+      assert.equal(added.value, "{n} Dinge");
+      // A row the check listed keeps its own data (one row per id).
+      assert.equal(s.rows.filter((x) => x.id === data.problems[0].id).length, 1);
+      await controller.handle("loadAll", {}, r.ctx);
+      assert.equal(r.runs.length, 1, "read once per check");
+    } finally {
+      Object.assign(problemsFiles, saved);
+    }
+  });
+
+  it("a failed read shows as failed and only Try Again reads it again", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", { ...data, problems_truncated: true }) },
+      outcome: () => ({ ok: false, code: 1, reason: "exit", log: "D:/x.log", summary: "Failed." }) });
+    const saved = { ...problemsFiles };
+    try {
+      problemsFiles.tempName = () => "ALL.json";
+      problemsFiles.readText = () => null;
+      problemsFiles.removeTemp = () => undefined;
+      await controller.handle("loadAll", {}, r.ctx);
+      assert.equal(r.state().snapshot, "failed");
+      assert.ok(r.state().snapshotFailed!.logRef);
+      assert.equal(r.state().truncated, true);
+      await controller.handle("loadAll", {}, r.ctx);
+      assert.equal(r.runs.length, 1);
+      await controller.handle("loadAll", { retry: true }, r.ctx);
+      assert.equal(r.runs.length, 2);
+    } finally {
+      Object.assign(problemsFiles, saved);
+    }
+  });
+});

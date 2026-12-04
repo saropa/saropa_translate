@@ -232,3 +232,6 @@
 .pr-export, .pr-export-scope, .pr-export-origin { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .pr-export-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; min-width: 0; }
 .pr-import-refused { flex-basis: 100%; margin: 0; padding-left: 16px; }
+/* A compact row (item 31): flag, language, ID and a short problem on one line, cut with an ellipsis. */
+.pr-compact { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.pr-compact-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
