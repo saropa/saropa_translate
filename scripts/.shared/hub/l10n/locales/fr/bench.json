@@ -1,0 +1,3 @@
+{
+  "bench": {"progress": {"compare": "Comparaison des modèles", "load": "Préparation du premier modèle", "read": "Lecture des résultats", "write": "Écriture des fichiers", "speed": "Calibrer les paramètres"}}
+}

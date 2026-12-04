@@ -1,0 +1,434 @@
+{
+  "action": {"approve": "Approuver", "block": "Bloc", "cancel": "Annuler", "cancelled": "Annulé ; rien n'a changé.", "clear": "Effacer", "counting": "Comptage des chaînes concernées...", "failed": "L'action a échoué ; rien n'a été modifié.", "queue": "File", "refused": "Le nœud a refusé l'action ; rien n'a été modifié.", "reject": "Rejeter", "save": "Sauvegarder", "saving": "Sauvegarde en cours...", "unblock": "Débloquer", "working": "Traitement en cours..."},
+  "alert": {
+    "error": "erreur",
+    "info": "infos",
+    "warning": "avertissement"
+  },
+  "app": {
+    "noscript": "Ce rapport nécessite JavaScript pour afficher ses pages. Les mêmes nombres sont présents dans les rapports Markdown et CSV.",
+    "project": "Projet : {name}"
+  },
+  "col": {
+    "check_id": "Vérifier",
+    "clean": "Nettoyer",
+    "clean_pct": "Partage propre",
+    "config_findings": "Résultats de configuration",
+    "count": "Compter",
+    "detail": "Détail",
+    "domain": "Domaine",
+    "engine": "Moteur",
+    "english": "Anglais",
+    "english_fallback": "Anglais par défaut",
+    "evidence": "Preuve",
+    "failed": "Échoué",
+    "field": "Champ",
+    "file": "Fichier",
+    "fix": "Que faire",
+    "gap_id": "Écart",
+    "hard": "Résultats solides",
+    "identical_allowed": "Identique à l'anglais (autorisé)",
+    "judge": "Jugé par",
+    "key": "Clé",
+    "kind": "Genre",
+    "level": "Niveau",
+    "line": "Ligne",
+    "locale": "Langue",
+    "locales": "Langues",
+    "metric": "Mesurer",
+    "missing": "Manquant",
+    "pattern": "Motif",
+    "pick": "Choisir",
+    "present": "Présenter",
+    "project": "Projet",
+    "resource": "Ressource",
+    "rule_id": "Règle",
+    "sample_size": "Taille de l'échantillon",
+    "severity": "Sévérité",
+    "soft": "Constatations douces",
+    "state": "État",
+    "status": "Statut",
+    "test_date": "Date de test",
+    "value": "Valeur"
+  },
+  "config": {
+    "error": "Les paramètres du concentrateur ne pouvaient pas être lus.",
+    "no_projects": "Aucun projet n'est enregistré.",
+    "projects": "Projets",
+    "read_only": "Lecture seule.",
+    "read_only_reason": "Raison : {reason}. Un changement est enregistré sous forme d'ensemble de changements à la place.",
+    "shared": "Paramètres partagés",
+    "static_note": "Ceci est une capture instantanée. Les paramètres peuvent être modifiés sur le tableau de bord en direct.",
+    "unavailable": "Les paramètres ne sont pas disponibles dans ce rapport."
+  },
+  "filter": {
+    "all": "Tous"
+  },
+  "findings": {
+    "count": "Affichage de {count} sur {all} résultats."
+  },
+  "fmt": {
+    "gb": "{value} Go",
+    "measured_at": "à {at}",
+    "no_keys": "aucune clé",
+    "unknown": "inconnu",
+    "unset": "(non défini)"
+  },
+  "job": {
+    "done": "fait",
+    "failed": "échoué",
+    "paused": "en pause",
+    "queued": "en file",
+    "running": "en cours",
+    "stopped": "arrêté"
+  },
+  "jobs": {
+    "alerts": "Alertes",
+    "as_of": "Statut au {at}",
+    "elapsed": "Temps écoulé : {time}",
+    "failed_count": "{count} échoué",
+    "log": "Journal d'activité",
+    "log_line": "{time} - {state} : {done} sur {total}",
+    "no_alerts": "Aucune alerte.",
+    "none": "Aucun travail.",
+    "not_started": "Non commencé",
+    "progress": "{done} sur {total} ({pct})",
+    "refresh_failed": "Le statut de la tâche n'a pas pu être actualisé ; les valeurs affichées sont obsolètes.",
+    "step": {
+      "finished": "Terminé",
+      "queued": "En attente",
+      "running": "En cours d'exécution"
+    },
+    "step_state": {
+      "current": "en cours",
+      "done": "fait",
+      "failed": "échoué",
+      "pending": "non commencé",
+      "warning": "a besoin d'un coup d'œil"
+    },
+    "steps": "Étapes",
+    "title": "Emplois",
+    "unavailable": "Aucun statut de tâche : le service d'arrière-plan n'est pas en cours d'exécution."
+  },
+  "keys": {
+    "action": {
+      "delete": "Supprimer",
+      "replace": "Remplacer",
+      "set": "Ajouter"
+    },
+    "confirm_delete": "Supprimer la clé stockée pour {engine} ?",
+    "deleted": "La clé pour {engine} a été supprimée.",
+    "empty": "Aucune touche n'a été tapée ; rien n'a été envoyé.",
+    "none": "Aucun moteur dans le tableau des modèles n'a besoin d'une clé API.",
+    "rule": "Seul le fait qu'une clé soit stockée est affiché. Une clé stockée n'est jamais affichée.",
+    "saved": "La clé pour {engine} a été stockée.",
+    "status": {
+      "present": "présenter"
+    },
+    "title": "Clés API",
+    "unavailable": "Le magasin de clés n'est pas disponible sur ce système.",
+    "value": "Nouvelle clé pour {engine}"
+  },
+  "keyscan": {
+    "kind": {
+      "missing_from_catalog": "Utilisé dans le code, absent du catalogue ({count})",
+      "possibly_used": "Éventuellement utilisé, non proposé pour suppression ({count})",
+      "undetermined_calls": "Appels dont la clé ne peut être déterminée ({count})",
+      "unused_in_source": "Dans le catalogue, non utilisé dans le code ({count})"
+    },
+    "kind_name": {
+      "missing_from_catalog": "Manquant du catalogue",
+      "possibly_used": "Éventuellement utilisé",
+      "undetermined_calls": "Appels indéterminés",
+      "unused_in_source": "Non utilisé dans le code"
+    },
+    "meta": "{files} fichiers analysés, analyseur {version}",
+    "no_scans": "Aucun projet n'a encore de balayage de clé.",
+    "none": "Aucun.",
+    "pick": "Choisissez {key}",
+    "pick_first": "Choisissez au moins une touche en premier.",
+    "preview_remove": "Aperçu Suppression",
+    "remove": "Supprimer",
+    "removed": "{count} clés supprimées.",
+    "source_edits": "La source en anglais des États-Unis n'est jamais modifiée par le hub. Retirez ces clés manuellement :",
+    "unscanned": "Non scanné : {list}",
+    "would_remove": "Supprimer {count} clés modifie :"
+  },
+  "languages": {
+    "add": "Ajouter des langues (balises séparées par des virgules)",
+    "add_hint": "par exemple : pt-BR",
+    "current": "Maintenant : {list}",
+    "targets": "Cibles langues",
+    "ui": "Langue de l'interface",
+    "ui_current": "Maintenant : {value}",
+    "ui_system": "Suivez le système"
+  },
+  "level": {
+    "blind_approved": "Approuvé sans examen",
+    "blocked": "Bloqué",
+    "failed": "Échoué",
+    "missing": "Manquant",
+    "native_approved": "Approuvé natif",
+    "outdated": "Dépassé",
+    "translated": "Traduit"
+  },
+  "levels": {
+    "act_title": "Agir sur les niveaux",
+    "applied": "Terminé : {count} chaînes modifiées.",
+    "confirm": "{action} {count} chaînes de caractères",
+    "jobs_queued": "{count} traductions ont été mises en file d'attente.",
+    "key_pattern": "Motif de clé (* et ? autorisés)",
+    "none": "Aucun niveau de qualité n'est encore enregistré.",
+    "none_here": "Aucun niveau de qualité n'est enregistré ici.",
+    "nothing": "Rien ne changerait.",
+    "pick": "Choisissez {key} ({locale})",
+    "preview": "{action} : {affected} de {matched} chaînes correspondantes seraient modifiées ; {blocked} les chaînes bloquées sont ignorées.",
+    "reason": "Raison",
+    "reason_needed": "Cette action nécessite une raison.",
+    "refused": "{count} pièces ont été refusées :",
+    "static_note": "Les actions sur les niveaux sont disponibles uniquement sur le tableau de bord en direct.",
+    "strings": "Chaînes"
+  },
+  "meta": {
+    "generated": "Données générées {at} (UTC)"
+  },
+  "meter": {
+    "counts": "{clean} sur {total} propres, {missing} manquants"
+  },
+  "metric": {
+    "awkward_rate": "Malaisé",
+    "good_rate": "Bon",
+    "hard_fail_after_retry_rate": "Échec après les tentatives de redémarrage",
+    "icu_break_count": "Défaillances de l'UCI",
+    "median_s_per_string": "Secondes médianes par chaîne",
+    "prompt_leak_count": "Fuites de prompts",
+    "wrong_rate": "Faux"
+  },
+  "mode": {
+    "live": "En direct",
+    "static": "Rapport statique"
+  },
+  "models": {
+    "all_locales": "Toutes les langues",
+    "any_version": "toute version",
+    "approximate": "à propos de {value}",
+    "choose": "Choisissez {tag}",
+    "measured": "mesuré",
+    "n_of_m": "{n} sur {m}",
+    "no_sample": "non publié",
+    "not_tested": "Non testé.",
+    "records": "Résultats",
+    "rule": "Seuls les résultats mesurés sont affichés, chacun avec son essai, sa date, sa taille d'échantillon et son domaine. Les notes des fournisseurs sont étiquetées « fournisseur ». Un choix sans résultat affiche « non testé ».",
+    "selected": "Sélectionné ({version})",
+    "status": {
+      "measured": "Mesuré",
+      "not_tested": "Non testé",
+      "vendor_only": "Notes des fournisseurs uniquement"
+    },
+    "unavailable": "Les résultats de qualité du modèle ne sont pas encore disponibles.",
+    "vendor": "fournisseur"
+  },
+  "nav": {
+    "findings": "Résultats",
+    "jobs": "Emplois et alertes",
+    "keyscan": "Balayage de touche",
+    "levels": "Niveaux de qualité",
+    "models": "Choix du modèle",
+    "overview": "Aperçu",
+    "pc": "Profil PC",
+    "setup": "Installation"
+  },
+  "none": {
+    "config": "Aucune découverte de vérification de configuration.",
+    "findings": "Aucun résultat."
+  },
+  "overview": {
+    "all_projects": "Tous les projets",
+    "live_only": "Dernière exécution et la prochaine fenêtre planifiée apparaissent sur le tableau de bord en direct une fois que le service d'arrière-plan s'exécute."
+  },
+  "page": {
+    "findings": "Résultats",
+    "jobs": "Emplois et alertes",
+    "keyscan": "Balayage de touche",
+    "language": "Langue : {locale}",
+    "levels": "Niveaux de qualité",
+    "models": "Choix du modèle",
+    "overview": "Aperçu",
+    "pc": "Profil et lacunes de configuration PC",
+    "project": "Projet : {name}",
+    "setup": "Installation"
+  },
+  "pc": {
+    "created": "Profil collecté {at}. Les valeurs marquées avec une heure n'étaient vraies qu'à ce moment-là.",
+    "empty": "Aucun profil de PC n'a encore été collecté. Exécutez : python scripts/translate.py pc_profile --write",
+    "error": "Le profil PC ne peut pas être utilisé.",
+    "gaps": "Paramètres des intervalles",
+    "no_gaps": "Aucun écart de configuration.",
+    "point_in_time": "{value} (mesuré à {at})",
+    "probe_failed": "Cette vérification a échoué.",
+    "section": {
+      "disk": "Disques",
+      "environment": "Variables d'environnement",
+      "gpu": "Carte graphique",
+      "model_store": "Magasin de modèles",
+      "ollama_settings": "Ollama paramètres",
+      "ram": "Mémoire",
+      "system": "Système",
+      "tools": "Outils"
+    },
+    "section_meta": "Mesuré {at}, source : {source}"
+  },
+  "progress": {
+    "all_languages": "Toutes les langues",
+    "breakdown_language": "Détail pour",
+    "chart_label": "{metric} par langue. Les touches fléchées gauche et droite parcourent chaque mesure.",
+    "col": {
+      "count": "Chaînes",
+      "part": "Pièce",
+      "share": "Partager",
+      "source": "À partir de",
+      "time": "Mesuré"
+    },
+    "donut": {
+      "coverage": "Couverture maintenant",
+      "engines": "Mélange de moteur maintenant",
+      "none": {
+        "coverage": "Aucune couverture mesurée encore.",
+        "engines": "Le mélange du moteur est enregistré à partir de la prochaine vérification.",
+        "review": "Les états de révision sont enregistrés à partir de l'audit suivant."
+      },
+      "review": "Revoir l'état maintenant"
+    },
+    "empty": "Aucun historique pour le moment. L'historique commence avec la prochaine vérification.",
+    "hard_soft": "{hard} dur, {soft} doux",
+    "language_limit": "Jusqu'à {count} langues en même temps. Désactivez-en une pour afficher une autre.",
+    "languages": "Langues",
+    "line_title": "Progrès au fil du temps",
+    "metric": "Mesurer",
+    "no_language": "Aucune langue sélectionnée.",
+    "not_measured": "non mesuré",
+    "one": "Une mesure pour le moment. La ligne commence avec la prochaine vérification.",
+    "range": "Plage",
+    "slice": {
+      "blind_approved": "Modèle aveugle approuvé",
+      "blocked": "Bloqué",
+      "clean": "Nettoyer",
+      "english_fallback": "Anglais par défaut",
+      "failed": "Échoué",
+      "flagged": "Avec les problèmes",
+      "missing": "Manquant",
+      "native_approved": "Approuvé natif",
+      "not_recorded": "Non enregistré",
+      "other": "Autre",
+      "outdated": "Dépassé",
+      "translated": "Traduit"
+    },
+    "source": {
+      "run": "exécution de la traduction"
+    },
+    "table": "Afficher sous forme de tableau",
+    "title": "Saropa progrès",
+    "total": "chaînes"
+  },
+  "project": {
+    "all_locales": "Toutes les langues"
+  },
+  "proposals": {
+    "agent": "un agent",
+    "approve": "Approuver",
+    "by": "Proposé par {client} à {time}",
+    "intro": "Un agent a demandé ces modifications. Rien ne change tant que vous n'avez pas approuvé l'une d'elles.",
+    "none": "Aucune demande d'agent n'est en attente.",
+    "reject": "Rejeter",
+    "sending": "Envoi de la décision...",
+    "state": {
+      "done": "Approuvé et fait.",
+      "queued": "Approuvé : le travail {job} est mis en file d'attente.",
+      "refused": "Non terminé.",
+      "rejected": "Rejeté. Rien n'a changé."
+    },
+    "title": "Demandes des agents",
+    "tool": {
+      "make_variants": "Créer des variantes en anglais dans {project}",
+      "other": "{tool} dans {project}",
+      "remove_keys": "Supprimer les textes inutilisés dans {project} : {count}",
+      "remove_value": "Supprimer {key} [{locale}] dans {project}",
+      "set_value": "Définir {key} [{locale}] dans {project}",
+      "translate": "Traduire {project} vers {locales}"
+    },
+    "unavailable": "Les demandes de l'agent ne peuvent pas être lues.",
+    "value": "Nouvelle valeur : {value}"
+  },
+  "rule": {
+    "clean": "Propre signifie présent et non marqué par aucun contrôle. Une part est arrondie vers le bas, de sorte que 100 % n'apparaît que lorsque chaque clé est présente et propre. La sortie d'une machine n'est jamais considérée comme correcte."
+  },
+  "section": {
+    "by_check": "Résultats par vérification",
+    "config": "Résultats de la vérification de configuration",
+    "coverage": "Couverture par langue",
+    "coverage_projects": "Couverture par projet",
+    "findings": "Résultats",
+    "languages": "Langues",
+    "levels": "Niveaux de qualité",
+    "locales": "Langues de ce projet",
+    "projects": "Projets"
+  },
+  "setting": {
+    "allow_cloud_engines": "Autoriser les moteurs cloud",
+    "daemon": "Traduction de fond",
+    "do_not_translate": "Termes non traduisibles",
+    "glossary": "Glossaire",
+    "languages": "Cibles langues",
+    "limits": "Limites des tâches",
+    "locales": "Langues",
+    "model_selection": "Modèle et version",
+    "parity_exceptions": "Exceptions de parité",
+    "schedule": "Planification des tâches",
+    "storage": "Emplacements de stockage"
+  },
+  "settings": {
+    "not_json": "La valeur n'est pas un JSON valide ; rien n'a été envoyé.",
+    "reason": "Raison (facultatif)",
+    "result": {
+      "applied": "Sauvé.",
+      "change_set": "Non enregistré : ce projet est en lecture seule, donc le changement a été préparé comme un ensemble de modifications.",
+      "failed": "Non enregistré.",
+      "invalid": "Non enregistré : la valeur n'est pas valide.",
+      "refused": "Non enregistré : ce changement est refusé.",
+      "unchanged": "Aucun changement : la valeur était déjà définie."
+    }
+  },
+  "setup": {
+    "admin": "nécessite des droits d'administrateur",
+    "apply": "Réparer",
+    "done": "Corrigé.",
+    "download": "Taille du téléchargement : {size}",
+    "show_preview": "Afficher les modifications apportées par la correction",
+    "unavailable": "Aucun contrôle de configuration n'a encore été exécuté.",
+    "would_change": "Correction de ceci modifie :"
+  },
+  "severity": {
+    "hard": "dur",
+    "soft": "doux"
+  },
+  "state": {
+    "audit_error": "Le fichier d'audit ne peut pas être lu, donc aucune complétude ou aucun constat ne peut être affiché.",
+    "load_failed": "Cette page n'a pas pu être chargée.",
+    "loading": "Chargement...",
+    "no_projects": "Aucun projet n'est encore audité. Enregistrez un projet et lancez une vérification.",
+    "not_found_language": "Aucun projet vérifié ne possède cette langue.",
+    "not_found_project": "Ce projet n'est pas dans l'audit."
+  },
+  "status": {
+    "bad": "Cassé",
+    "muted": "Rien à vérifier",
+    "ok": "Bon",
+    "warn": "Besoin de travail"
+  },
+  "theme": {
+    "dark": "Thème : sombre",
+    "label": "Changer de thème (maintenant {theme})",
+    "light": "Thème : clair",
+    "system": "Thème : système"
+  }
+}

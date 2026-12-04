@@ -1,0 +1,3 @@
+{
+  "render": {"error": {"bad_request": "La demande ne peut pas être lue.", "english_unreadable": "Le texte anglais ne peut pas être lu.", "failed": "La prévisualisation n'a pas pu être générée pour ce texte.", "file": "Impossible de lire le fichier de demande : {path}"}, "help": "Afficher une traduction avec des valeurs d'échantillon pour chaque forme plurielle (sans modèle)", "opt": {"json": "imprimer la réponse au format JSON", "request": "fichier contenant une demande", "serve": "lire une requête par ligne et répondre à chacune"}, "text": {"finding": "Problème : {detail}", "placeholder": "Placeholder {name} : {status}", "status": {"missing": "manquant", "ok": "fin", "wrong": "cassé"}}}
+}
