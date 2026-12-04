@@ -1082,7 +1082,11 @@ export class ScreenHost {
         }
         const at = request.anchor ?? anchor ?? undefined;
         const source = this.repeatSource(tab, repeat, redeemed, started === 0, at);
-        started += 1;
+        // Fix: the steps before a translation run counted as the click's first run, so the translation run after
+        // them was a "later" one and was never offered as Run Again.
+        if (!request.beforeTranslation) {
+          started += 1;
+        }
         const outcome = await this.deps.runs.start({ ...request, tab, click: clicked, anchor: at });
         // A fresh preview made while asking again is not a newer run of the card: its offer stays.
         if (!keepOffer) {

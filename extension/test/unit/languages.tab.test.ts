@@ -377,23 +377,24 @@ describe("languages: project scripts (18b)", () => {
     assert.equal(rec.runs[1].args[6], "Check keys");
   });
 
-  it("the steps before a translation run run only when one is on, and a failure says why", async () => {
-    // Read in this window with no before step on: nothing starts.
-    const off = fakeCtx(withScript({}, "after"));
-    assert.deepEqual(await runBeforeSteps(off.ctx), { ok: true });
-    assert.equal(off.rec.runs.length, 0);
-    // Fix: the same list from an earlier window (the check cache) is not known here, so run-auto is asked and
-    // decides, rather than a step the owner turned on being skipped.
+  it("the tool is asked for the steps before every translation run, and a failure says why", async () => {
+    // Fix: a list showing no step before a run on (read in this window, an earlier one, or never) skipped the
+    // run; the switch can be turned on from a console, so the tool is asked whatever the list says.
     const cachedResults = withScript({}, "after");
     cachedResults.after_run = { ...cachedResults.after_run!, cached: true };
-    const cached = fakeCtx(cachedResults);
-    await runBeforeSteps(cached.ctx);
-    assert.deepEqual(cached.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
-    assert.equal(cached.rec.runs[0].liveOutput, true, "the steps' output shows in the bar while they run");
-    // No list at all (the Languages page never opened on this PC): asked too.
-    const none = fakeCtx(results());
-    await runBeforeSteps(none.ctx);
-    assert.deepEqual(none.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+    for (const known of [withScript({}, "after"), cachedResults, results()]) {
+      const asked = fakeCtx(known);
+      await runBeforeSteps(asked.ctx);
+      assert.deepEqual(asked.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
+      assert.equal(asked.rec.runs[0].liveOutput, true, "the steps' output shows in the bar while they run");
+      // Marked, so the automatic commit and the steps after translation do not follow it.
+      assert.equal((asked.rec.runs[0] as { beforeTranslation?: boolean }).beforeTranslation, true);
+    }
+    // Nothing on: the tool's empty answer lets the translation run start.
+    const empty = fakeCtx(results());
+    empty.ctx.run = async () => ({ ok: true, code: 0, reason: "exit", log: "L.log", summary: "Finished.",
+      json: { schema: "after-run-result.v1", project: "my_app", runs: [], refused: [], skipped: [] } }) as RunOutcome;
+    assert.deepEqual(await runBeforeSteps(empty.ctx), { ok: true });
     const on = fakeCtx(withScript({}, "before"));
     assert.deepEqual(await runBeforeSteps(on.ctx), { ok: false, log: "L.log",
       line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > Languages, then translate again." });

@@ -132,7 +132,10 @@ export class AfterRunAuto {
     // Only an ended, successful translation run of this window; anything else leaves nothing to follow up.
     // Fix (finish review): a read-only run of Translate or Review (reading a backup, a glossary add) also ended
     // "done" and started the project's own steps; only a run that wrote translation files counts now.
-    if (!folder || run.phase !== "done" || !run.writesTranslations || !WRITING_TABS.has(run.tab) || this.seen.has(run.id)) {
+    // Fix: the steps before a translation run also end "done" here, and started the steps after translation before
+    // anything had been translated; their run is marked and passed over.
+    if (!folder || run.phase !== "done" || !run.writesTranslations || run.beforeTranslation || !WRITING_TABS.has(run.tab)
+      || this.seen.has(run.id)) {
       return;
     }
     this.seen.add(run.id);

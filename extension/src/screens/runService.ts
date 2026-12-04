@@ -75,6 +75,11 @@ interface RunRequestBase {
    * shown like any other, but is not counted as a use by the rating request.
    */
   auto?: boolean;
+  /**
+   * The steps run ahead of a translation run (runBeforeSteps). They may write translation files, so rows and the
+   * commit hold still count them, but their end is not a translation run's end.
+   */
+  beforeTranslation?: boolean;
   /** Text written to the child's stdin, then closed. Never logged (a key may travel this way). */
   stdin?: string;
   log: "always" | "onFailure";
@@ -1071,6 +1076,10 @@ export class RunService {
       if (from.speed) {
         state.speed = from.speed;
       }
+    }
+    // The automatic commit and the steps after translation must not follow the steps before a run.
+    if (request.beforeTranslation) {
+      state.beforeTranslation = true;
     }
     // Carried on the state because the change handler sees only that, never the request.
     if (request.auto) {

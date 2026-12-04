@@ -19,7 +19,7 @@ import { ServiceRouter } from "../../src/screens/services";
 import { TranslateState } from "../../src/screens/tabs/translate";
 import { HELPER_ARGS, HelperControl, helperCommand } from "../../src/services/helper";
 import { ToScreen } from "../../src/screens/protocol";
-import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
+import { FakeChild, FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
 
 /**
@@ -94,12 +94,25 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   let clock = Date.parse("2026-12-01T00:00:00Z");
   const current = { review: opts.review || (() => reviewOf(true)), facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
     engines: opts.engines || engines(), afterRun: (): unknown => noSteps() };
+  // The tool is asked for the steps before every translation run. With none on in the list it answers at once,
+  // as the real tool does; those children are kept apart so spawn.calls holds the runs a test is about.
+  const befores: string[][] = [];
+  const spawnRun: FakeSpawn["spawn"] = (file, args, options) => {
+    const list = current.afterRun() as { list: { steps: { when?: string; auto: boolean }[] } };
+    if (!args.includes("run-auto") || list.list.steps.some((s) => s.when === "before" && s.auto)) {
+      return spawn.spawn(file, args, options);
+    }
+    befores.push(args.slice(1));
+    const child = new FakeChild();
+    setImmediate(() => child.out(JSON.stringify({ schema: "after-run-result.v1", project: "proj", runs: [], refused: [], skipped: [] })).close(0));
+    return child as unknown as ReturnType<FakeSpawn["spawn"]>;
+  };
   const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
     definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
       def("flutter", () => current.facts()), def("review", () => current.review()),
-      // The project's step list with no step (work item 18b), read below, so a run starts no step before it.
+      // The project's step list with no step (work item 18b).
       def("after_run", () => current.afterRun()),
       ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
@@ -111,7 +124,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     env: () => ({ [OWNER_GO_ENV]: "leaked", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_TMPDIR: "D:\\t" }),
     // The checks' clock, as in the extension: whether a check began after a run ended compares the two.
     now: () => new Date((clock += 1000)), suspendWatch: () => scheduler.suspendWatch(), requestCheck: (k, r) => scheduler.request(k, r),
-    onChange: (section) => host.runChanged(section), spawn: spawn.spawn, newId: () => `r${++n}`,
+    onChange: (section) => host.runChanged(section), spawn: spawnRun, newId: () => `r${++n}`,
     writeLog: (root) => path.join(root, "reports", "x.log"),
   });
   const factory: PanelFactory = {
@@ -146,7 +159,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const update = () => message({ type: "confirm", tab: "translate", confirmId: state().manifestUpdate!.token });
   // Create Regional English / Varieties is one click too (plan 6b and 9.8): its token is the act.
   const regional = () => message({ type: "confirm", tab: "translate", confirmId: state().regionalWrite!.token });
-  return { host, spawn, posted, message, state, op, confirm, update, regional, current, scheduler, runs, created };
+  return { host, spawn, befores, posted, message, state, op, confirm, update, regional, current, scheduler, runs, created };
 }
 
 describe("translate and the project's write approval", () => {
@@ -947,6 +960,8 @@ describe("regional English: the ticked languages only (variants --locale)", () =
     assert.ok(!r.state().confirm, "rules only, with a backup and Undo: no question first");
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB", "--json"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+    // Fix: the list shows no step before a run, and the tool is still asked before the write.
+    assert.deepEqual(r.befores, [["after_run", FOLDER, "run-auto", "--when", "before", "--json"]]);
   });
 
   // Work item 18b fix: a regional write skipped the project's steps set to run before a translation run.

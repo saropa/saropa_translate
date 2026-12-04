@@ -203,6 +203,18 @@ describe("automatic commit after review", () => {
   const ended = (id: string, endedAt: string): RunState => ({ id, tab: "translate", label: "Translate", phase: "done", startedAt: endedAt, endedAt,
     writesTranslations: true });
 
+  // Fix: the steps before a translation run end "done" on the Translate screen; nothing is translated yet.
+  it("the end of the steps before a translation run leaves nothing to commit", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), beforeTranslation: true });
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
+    assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
+  });
+
   it("does nothing for a project that did not turn it on", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
