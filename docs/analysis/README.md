@@ -14,3 +14,4 @@ Each file is a snapshot of what was found on its date. It is not kept current; c
 | [dependency_alert_check.md](dependency_alert_check.md) | 2026-11-29 | The `minimatch` security alert |
 | [run_failure_causes.md](run_failure_causes.md) | 2026-12-02 | Why runs fail, and the words and fix per cause (kept current) |
 | [screen_review_2026.11.30.md](screen_review_2026.11.30.md) | 2026-11-30 | Screen ratings before the 0.2.1 release |
+| [contacts_l10n_checks.md](contacts_l10n_checks.md) | 2026-12-04 | Saropa Contacts localization checks and steps: what the tool has, what was built, what is left out |
