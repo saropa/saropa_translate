@@ -31,7 +31,9 @@
  *                                                                   (inline bar in the row; settings UI plan 4.5)
  *   Add to Glossary        projconf change --op add-glossary        (inline bar with term and translation; O-S2)
  *   Translate Again        run <project> --locale L --key=K         (a held text, or a broken plural form that needs new
- *                                                                    words (D8), once more; model run, inline confirm)
+ *                                                                    words (D8), once more; model run, inline confirm;
+ *                                                                    first the same run with --dry-run, read only, so a
+ *                                                                    text the run would leave out is said, not asked)
  *   Write by Hand          set <value>                              (Edit started from the held answer minus its
  *                                                                    fixed number; Edit's own Save and inline confirm)
  *
@@ -74,7 +76,8 @@ import {
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
-  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems,
+  PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
+  retryCheckArgs, retryPlan,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs } from "./reviewModel";
@@ -512,16 +515,22 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
   // uncut list is there (that one already holds every language).
   const own = !uncut && mem.language && mem.language.at === at ? mem.language : null;
   const seen = new Set(data.problems.map((p) => p.id));
-  const listed: ProjectCheck = uncut ? { ...data, problems: [...data.problems, ...uncut.filter((p) => !seen.has(p.id))] }
+  // The rows only the uncut list has: they carry no places of use (the export names none).
+  const exportOnly = uncut ? uncut.filter((p) => !seen.has(p.id)) : [];
+  const listed: ProjectCheck = uncut ? { ...data, problems: [...data.problems, ...exportOnly] }
     : own?.data ? { ...data, problems: [...data.problems.filter((p) => p.locale !== own.locale), ...own.data.problems] } : data;
   const held = buildHeldRows(heldOf(ctx), (file, line) => refFor(ctx, mem, file, line), ctx.translation);
   // A held text is also a missing (or broken) text of the project check. One text is one row: the held row says why
   // and carries both fixes, so the check's row of the same file, ID and language steps aside, like a written one.
   const heldTexts = new Set(held.map((r) => textOf(r)));
   // Turned-down suggestions leave their rows as texts to write by hand (R-P14); model runs decide Translate Again (D8).
-  const checkRows = withoutRejected(buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev, ctx.translation),
-    new Set(mem.rejected)).map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
+  // Rows known only from the export say where to look for their places of use (they have no Open in Code).
+  const checkRows = withPlacesUnknown(withoutRejected(buildRows(listed, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev,
+    ctx.translation), new Set(mem.rejected)), new Set(exportOnly.map((p) => p.id))).map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
   checkRows.filter((r) => heldTexts.has(textOf(r))).forEach((r) => gone.add(r.id));
+  // Held rows standing in for a broken text of the check: the guided path counts them as broken (brokenSteps).
+  const brokenTexts = new Set(checkRows.filter((r) => r.severity === "broken").map(textOf));
+  const heldBroken = new Set(held.filter((r) => brokenTexts.has(textOf(r))).map((r) => r.id));
   const all = [...checkRows, ...held];
   const rows = all.filter((r) => !gone.has(r.id));
   // Rows written (or listed as held) from each group, so a group's count drops at once and the numbers move with the rows.
@@ -550,7 +559,7 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name,
       missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length) })),
     groups, rows, known,
-    path: pathOf(mem, data, checkRows, rows),
+    path: pathOf(mem, data, checkRows, rows, heldBroken),
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
   };
@@ -565,11 +574,12 @@ function outdatedView(ctx: TabContext): ProblemsState["outdated"] {
 /**
  * The guided path (plan 4.7b): broken texts while any is left, else the warnings. `listed` are every row the check
  * listed (written ones included), so `unlisted` is only what the check counted but did not list. The remembered total
- * keeps progress across writes; it resets once a level has nothing left.
+ * keeps progress across writes; it resets once a level has nothing left. `heldBroken`: held rows that stand in for a
+ * broken text (their check row is hidden but still in `listed`, so the text is not counted twice).
  */
-function pathOf(mem: Memory, data: ProjectCheck, listed: RowView[], rows: RowView[]): PathView | null {
+function pathOf(mem: Memory, data: ProjectCheck, listed: RowView[], rows: RowView[], heldBroken: ReadonlySet<string>): PathView | null {
   const brokenListed = countTexts(listed.filter((r) => r.severity === "broken"));
-  const broken = pathView("broken", brokenSteps(rows), Math.max(0, data.totals.broken - brokenListed), mem.pathTotals.broken);
+  const broken = pathView("broken", brokenSteps(rows, heldBroken), Math.max(0, data.totals.broken - brokenListed), mem.pathTotals.broken);
   mem.pathTotals.broken = broken ? broken.total : 0;
   if (broken) {
     return broken;
@@ -936,9 +946,13 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   const select = ids.length ? problemsFiles.writeTemp(JSON.stringify(ids)) : null;
   let outcome: RunOutcome;
   try {
+    // Fix: `select` came first and the screen's filters were spread over it, so a "select" key among the filters could
+    // replace the temp file with any path. The tab's own file now wins. The kinds come from the check's groups too:
+    // its row list may be cut, and a kind with no listed row was dropped from the filter, exporting every kind.
     outcome = await ctx.run({ label: ctx.t("Exporting problems for an AI"), script: "translate", log: "onFailure",
-      args: exportArgs(projectArg(ctx), scope === "all" ? {} : { select, ...filters },
-        (data?.languages || []).map((l) => l.locale), [...new Set((data?.problems || []).map((p) => p.kind))]) });
+      args: exportArgs(projectArg(ctx), scope === "all" ? {} : { ...filters, select },
+        (data?.languages || []).map((l) => l.locale),
+        [...new Set([...(data?.groups || []).map((g) => g.kind), ...(data?.problems || []).map((p) => p.kind)])]) });
   } finally {
     if (select) {
       problemsFiles.removeTemp(select);
@@ -1096,8 +1110,10 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, jso
  */
 async function undoFix(ctx: TabContext, undo: Extract<Undo, { kind: "fix" }>): Promise<void> {
   const mem = memoryOf(ctx);
+  // Fix: an import whose languages were not known recorded an empty list, which declares "no translation file" and
+  // left every language unmarked while the restore wrote them. Unknown languages are "all", as the import itself ran.
   const outcome = await ctx.run({ label: ctx.t("Undoing the fixes"), script: "translate", args: fixUndoArgs(projectArg(ctx), undo.run, !!undo.includeProtected),
-    writesProject: true, writesLocales: undo.locales, log: "always" });
+    writesProject: true, writesLocales: undo.locales.length ? undo.locales : "all", log: "always" });
   // Stopped: the run bar says so; what was not undone can still be undone from the same line.
   if (outcome.reason === "cancel") {
     setNotice(ctx, "neutral", ctx.t("The rest can still be undone."), undo);
@@ -1249,6 +1265,23 @@ function retryModel(ctx: TabContext, row: RowView): string | null {
   const data = result?.ok ? result.data : result?.lastGood?.data || null;
   const tag = data?.languages?.find((l) => l.locale === row.locale)?.model || null;
   return tag ? modelLabel(tag) : null;
+}
+
+/**
+ * Why Translate Again would send nothing for a row, with the fix in the same sentence (style guide 7.11): Edit on the
+ * row for a text a run leaves out, or Setup > Engine for a language with no model.
+ */
+function retryRefusal(ctx: TabContext, row: RowView, why: "level" | "no_model" | "other"): string {
+  const words = { id: row.key, language: languageList(ctx, [row]) };
+  // A language with no model: the run would refuse; choosing one clears it, and Translate Again then sends the text.
+  if (why === "no_model") {
+    return ctx.t("No model is chosen for {language}. Choose one on Setup > Engine, then use Translate Again.", words);
+  }
+  // A text already written and recorded as fine: a run never sends it again, so writing it by hand is the way.
+  if (why === "level") {
+    return ctx.t("Translate Again cannot send {id} in {language}: a run sends only texts that are missing or marked as failed. Write it with Edit.", words);
+  }
+  return ctx.t("Translate Again cannot send {id} in {language}: the run leaves this text out. Write it with Edit.", words);
 }
 
 /** The one check id of a row (from the project check; rows offer "fine" only with exactly one). */
@@ -1839,8 +1872,30 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
-      // D8: the question names the language and the model that will run, so the click is an informed go-ahead.
-      const model = retryModel(ctx, row);
+      // Fix: a run sends only missing, failed or outdated texts, so for a text written and recorded as fine (a broken
+      // plural form the hub wrote) the confirmed model run sent nothing and still said "Sent once more". A dry run of
+      // the same command (read only: no model, nothing written) says first whether the text would be sent.
+      const check = await ctx.run({ label: t("Checking what Translate Again would send"), script: "translate",
+        args: retryCheckArgs(projectArg(ctx), row), log: "onFailure" });
+      // Stopped by the person: the run bar says so; nothing is asked.
+      if (check.reason === "cancel") {
+        ctx.refresh();
+        return;
+      }
+      if (!check.ok) {
+        // The read itself failed: its words, the log when written, and the row's Translate Again tries again.
+        setNotice(ctx, "bad", ctx.t("{reason} Use Translate Again to try once more.", { reason: check.message || refusal(ctx, check) }),
+          null, false, check.log);
+        return;
+      }
+      const plan = retryPlan(check.json);
+      if (plan && !plan.send) {
+        setNotice(ctx, "warn", retryRefusal(ctx, row, plan.why));
+        return;
+      }
+      // D8: the question names the language and the model that will run, so the click is an informed go-ahead. The
+      // dry run names the model the run will use; without its answer the row's or the plan's model stands in.
+      const model = plan?.send ? modelLabel(plan.model) : retryModel(ctx, row);
       ask(ctx, model
         ? t("Send {id} in {language} to {model} once more? Files in this project change. A backup is kept.",
           { id: row.key, language: languageList(ctx, [row]), model })

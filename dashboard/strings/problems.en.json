@@ -158,6 +158,7 @@
   "problems.row.english": "English",
   "problems.row.fix": "Suggested",
   "problems.row.file": "File",
+  "problems.row.places_unknown": "The places in the code that use this text are not listed here. Search the code for {id}.",
   "problems.row.found": "Found",
   "problems.row.why": "Why",
   "problems.held.why": "{model} put a fixed number into a plural form that is also shown for other numbers, twice.",

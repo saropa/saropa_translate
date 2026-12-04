@@ -16,7 +16,8 @@ import { RunOutcome } from "../../src/screens/runService";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
 import { reviewHooks } from "../../src/screens/tabs/review";
-import { FIX_UNDO_REASON, RowView, brokenSteps, keepWords, parseFocus, pathView, unusedId, warningSteps } from "../../src/screens/tabs/problemsModel";
+import { FIX_UNDO_REASON, HELD, RowView, brokenSteps, keepWords, parseFocus, pathView, retryCheckArgs, retryPlan, unusedId, warningSteps,
+  withPlacesUnknown } from "../../src/screens/tabs/problemsModel";
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 import { flush } from "./fakeChild";
 
@@ -435,6 +436,59 @@ describe("Problems actions", () => {
     // Without model runs the row offers Edit alone.
     const off = rig({ translation: false, checks: { repairs: passed("repairs", repairsData({ skipped })) } });
     assert.ok(!off.state().rows.find((x) => x.id === "p-07a8a3536d3d47fe")!.actions.includes("retry"));
+  });
+
+  // Review fix: a run sends only missing, failed or outdated texts; the dry run says so before any question.
+  it("Translate Again checks with a dry run first: a text the run would leave out is said, never asked", async () => {
+    const skipped = [{ problem_id: "p-07a8a3536d3d47fe", reason_key: "repair.skip.plural_needs_words", reason: "Needs words." }];
+    const dry = (doc: unknown) => rig({ checks: { repairs: passed("repairs", repairsData({ skipped })) },
+      outcome: (req) => (req.args.includes("--dry-run") ? { json: doc } : {}) });
+    const empty = (skippedBy: Record<string, number>) => ({ schema: "run-dry.v1", project: "my_app",
+      estimate: { strings: 0, locales: {}, skipped: skippedBy }, requests: [], held: [] });
+    // Recorded as fine: no question, the reason and its fix (Edit) instead.
+    const level = dry(empty({ level: 1 }));
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, level.ctx);
+    assert.equal(level.confirms.length, 0);
+    assert.equal(level.runs.length, 1);
+    assert.deepEqual(level.runs[0].args.slice(-2), ["--dry-run", "--json"]);
+    // Read only: no go-ahead and no write declared.
+    assert.equal(level.runs[0].ownerGo, undefined);
+    assert.equal(level.runs[0].writesProject, undefined);
+    assert.equal(level.state().notice?.tone, "warn");
+    assert.match(level.state().notice!.text, /only texts that are missing or marked as failed\. Write it with Edit\.$/);
+    // Left out for another reason: still said with Edit.
+    const other = dry(empty({ blocked: 1 }));
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, other.ctx);
+    assert.match(other.state().notice!.text, /the run leaves this text out\. Write it with Edit\.$/);
+    // No model chosen: the fix is Setup > Engine.
+    const noModel = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: null }] });
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, noModel.ctx);
+    assert.equal(noModel.confirms.length, 0);
+    assert.match(noModel.state().notice!.text, /Choose one on Setup > Engine, then use Translate Again\.$/);
+    // Sent: the question names the model the dry run will use.
+    const send = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: "qwen3.5:9b" }] });
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, send.ctx);
+    assert.match(send.confirms[0].text, /^Send greetingName in German to Qwen 3\.5 9B once more\?/);
+    // A failed read says so with the way to try again, and asks nothing.
+    const failed = rig({ checks: { repairs: passed("repairs", repairsData({ skipped })) },
+      outcome: () => ({ ok: false, code: 2, summary: "The run did not start.", log: "D:/r.log" }) });
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, failed.ctx);
+    assert.equal(failed.confirms.length, 0);
+    assert.equal(failed.state().notice?.tone, "bad");
+    assert.equal(failed.state().notice?.text, "The run did not start. Use Translate Again to try once more.");
+    assert.ok(failed.state().notice?.logRef);
+  });
+
+  it("the plan of a dry run answer: sent with its model, or why not; null for anything else", () => {
+    assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [{ model: "m:1" }] }), { send: true, model: "m:1" });
+    assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [{ model: null }] }), { send: false, why: "no_model" });
+    assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [], estimate: { skipped: { level: 2 } } }), { send: false, why: "level" });
+    assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [] }), { send: false, why: "other" });
+    for (const doc of [null, "x", { schema: "run.v1", requests: [] }, { schema: "run-dry.v1" }]) {
+      assert.equal(retryPlan(doc), null);
+    }
+    assert.deepEqual(retryCheckArgs("my_app", { key: "k", locale: "de", resource: "a.arb" }),
+      ["run", "my_app", "--locale", "de", "--resource=a.arb", "--key=k", "--dry-run", "--json"]);
   });
 
   it("written rows come back only if a newer check still has them", async () => {
@@ -915,6 +969,37 @@ describe("Problems guided path", () => {
     assert.deepEqual(steps.map((s) => [s.id, s.texts, s.ids]), [["rule", 1, ["a1"]], ["check", 1, ["b1", "b2"]], ["hand", 1, ["c1", "c2"]]]);
   });
 
+  // Review fix: a held row stands in for a broken text (one text, one row); the text stays on the path, by hand.
+  it("a held row standing in for a broken text counts in the hand step; other held rows do not", () => {
+    const rows = [pathRow("a1", "a", { repair: fixOf(false) }), pathRow("h1", "h", { severity: "warning", kind: HELD }),
+      pathRow("h2", "x", { severity: "warning", kind: HELD })];
+    const steps = brokenSteps(rows, new Set(["h1"]));
+    assert.deepEqual(steps.map((s) => [s.id, s.texts, s.ids]), [["rule", 1, ["a1"]], ["check", 0, []], ["hand", 1, ["h1"]]]);
+  });
+
+  it("marks only rows from the export that have no place of use", () => {
+    const rows = [pathRow("e1", "a"), pathRow("e2", "b", { where: [{ label: "x:1", ref: "r" }] }), pathRow("c1", "c")];
+    const marked = withPlacesUnknown(rows, new Set(["e1", "e2"]));
+    assert.deepEqual(marked.map((r) => r.placesUnknown), [true, undefined, undefined]);
+    // Nothing from the export: the same rows, unmarked.
+    assert.deepEqual(withPlacesUnknown(rows, new Set()), rows);
+  });
+
+  it("the tab's broken path keeps a held broken text in its total", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const broken = check.problems.find((p) => p.severity === "broken")!;
+    const held = { resource: broken.resource, key: broken.key, locale: broken.locale, model: "qwen3.5:9b", english: broken.english,
+      file: broken.resource, line: 3, why: "plural_number_outside", draft: null };
+    const flutter = passed("flutter", { project: "my_app", languages: [], planError: null, regional: null, regionalError: null,
+      flutter: true, manifest: null, manifestError: null, held: [held] } as unknown);
+    const r = rig({ checks: { flutter } });
+    const path = r.state().path!;
+    // The check's row stepped aside for the held row, and the counts still add up to the check's broken total.
+    assert.equal(path.steps.reduce((n, s) => n + s.texts, 0) + path.unlisted, r.state().totals.broken);
+    const heldRow = r.state().rows.find((x) => x.kind === HELD)!;
+    assert.ok(path.steps.find((s) => s.id === "hand")!.ids.includes(heldRow.id));
+  });
+
   it("orders warning steps by size, counts each text once, and folds past three kinds into Other", () => {
     const rows = [
       pathRow("e1", "e1", { severity: "warning", kind: "english_left" }), pathRow("e2", "e2", { severity: "warning", kind: "english_left" }),
@@ -1048,6 +1133,12 @@ describe("Problems uncut list", () => {
       assert.equal(added.value, "{n} Dinge");
       // A row the check listed keeps its own data (one row per id).
       assert.equal(s.rows.filter((x) => x.id === data.problems[0].id).length, 1);
+      // The export names no places of use: the added row says where to look and keeps Open File (its file and line).
+      assert.equal(added.placesUnknown, true);
+      assert.equal(added.actions.includes("where"), false);
+      assert.equal(added.file?.label, "lib/l10n/app_de.arb:40");
+      // A row the check listed is never marked.
+      assert.equal(s.rows.find((x) => x.id === data.problems[0].id)!.placesUnknown, undefined);
       await controller.handle("loadAll", {}, r.ctx);
       assert.equal(r.runs.length, 1, "read once per check");
     } finally {

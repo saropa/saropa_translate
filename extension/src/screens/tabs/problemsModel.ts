@@ -147,6 +147,12 @@ export interface RowView {
   where: { label: string; ref: string }[];
   /** The translation file holding the text, with its line when known ("lib/l10n/app_de.arb:12"). */
   file?: { label: string; ref: string } | null;
+  /**
+   * True on a row known only from the uncut list (problems_export, item 31): that file names no places of use, so
+   * the row has no Open in Code and its card says where to look instead (its translation file is still Open File).
+   * Absent on every other row.
+   */
+  placesUnknown?: boolean;
   repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
   /**
    * Why the repair tool offers no safe fix for this row: its reason key (which decides the next step) and its
@@ -645,10 +651,15 @@ function rowsByText(rows: readonly RowView[]): RowView[][] {
  * to the broken texts listed. Rule: every broken row of the text has a fix that needs no check. Hand: any row has no
  * fix (a rejected suggestion included, since Reject takes the fix off). Check: the rest, fixes with a plural
  * suggestion a person reads first.
+ *
+ * `heldBroken`: ids of held rows (severity "warning", kind HELD) whose text the check calls broken. Fix: such a row
+ * replaces the check's broken row of the same text (one text, one row), so the text dropped out of every step and
+ * out of the "unlisted" count too, and the path's total fell short of the check's broken total. It now counts in
+ * "hand": a held row has no fix by rule, and its Edit (or Translate Again) is the way out.
  */
-export function brokenSteps(rows: readonly RowView[]): PathStep[] {
+export function brokenSteps(rows: readonly RowView[], heldBroken: ReadonlySet<string> = new Set()): PathStep[] {
   const steps: Record<string, RowView[][]> = { rule: [], check: [], hand: [] };
-  for (const text of rowsByText(rows.filter((r) => r.severity === "broken"))) {
+  for (const text of rowsByText(rows.filter((r) => r.severity === "broken" || heldBroken.has(r.id)))) {
     // The order of the tests is the step order backwards: no fix wins over a suggestion to check.
     const id = text.some((r) => !r.repair) ? "hand" : text.some((r) => r.repair!.needsReview) ? "check" : "rule";
     steps[id].push(text);
@@ -711,7 +722,8 @@ export function snapshotArgs(project: string, out: string): string[] {
 /**
  * The problems of a problems-export.v1 file in the project check's row shape, or null for another document. The export
  * has no `resource` (its `file` is the project-relative language file the check names as resource) and no places of
- * use, so a row known only from it offers no Open in Code.
+ * use, so a row known only from it offers no Open in Code; the tab marks such a row `placesUnknown` (withPlacesUnknown),
+ * and its card says where to look. Its language file and line still give it Open File.
  */
 export function snapshotProblems(json: unknown): ProjectCheck["problems"] | null {
   const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
@@ -727,6 +739,19 @@ export function snapshotProblems(json: unknown): ProjectCheck["problems"] | null
     ...(Array.isArray(p.checks) ? { checks: p.checks.map(String) } : {}),
     file: typeof p.file === "string" ? p.file : undefined, line: typeof p.line === "number" ? p.line : null,
   }));
+}
+
+/**
+ * The rows with those known only from the uncut list (`exportOnly`, problem ids) marked `placesUnknown`. Fix: such a
+ * row had no Open in Code and nothing said why or where to look. Only a row without any place of use is marked: one
+ * that still has a place (a plural hand edit names its own language line) keeps its Open in Code and needs no note.
+ */
+export function withPlacesUnknown(rows: readonly RowView[], exportOnly: ReadonlySet<string>): RowView[] {
+  // Nothing came from the export: the rows as they are (no copies on every redraw).
+  if (!exportOnly.size) {
+    return rows.slice();
+  }
+  return rows.map((r) => (exportOnly.has(r.id) && !r.where.length ? { ...r, placesUnknown: true } : r));
 }
 
 /** Example text IDs kept on a "maybe still used" summary row. */
@@ -822,6 +847,41 @@ export function exactKeyPattern(key: string): string {
  */
 export function retryArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">): string[] {
   return ["run", project, "--locale", row.locale, `--resource=${row.resource}`, `--key=${exactKeyPattern(row.key)}`];
+}
+
+/**
+ * The same run as a dry run (run-dry.v1): what Translate Again would send, read only. It contacts no model and writes
+ * nothing, so it needs neither the go-ahead nor a confirm.
+ */
+export function retryCheckArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">): string[] {
+  return [...retryArgs(project, row), "--dry-run", "--json"];
+}
+
+/**
+ * What a Translate Again run would do, read from its dry run: `send` with the model tag it would use, or why it
+ * would send nothing. "level": a run sends only texts that are missing, failed or outdated, and a text already
+ * written and recorded as fine is none of them (a broken plural form the hub wrote and recorded is the usual case);
+ * "no_model": no model is chosen for the language, so the run would refuse; "other": left out for another reason
+ * (a blocked text, a language made by rules). Null for anything but a run-dry.v1 answer (the run then says itself).
+ */
+export type RetryPlan = { send: true; model: string } | { send: false; why: "level" | "no_model" | "other" };
+
+/** The RetryPlan of a run-dry.v1 answer; see RetryPlan. */
+export function retryPlan(json: unknown): RetryPlan | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  if (doc?.schema !== "run-dry.v1" || !Array.isArray(doc.requests)) {
+    return null;
+  }
+  const requests = (doc.requests as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
+  if (requests.length) {
+    // The run names one text, so one request; a request with no model is a language with none chosen.
+    const model = requests.map((r) => r.model).find((m): m is string => typeof m === "string" && !!m);
+    return model ? { send: true, model } : { send: false, why: "no_model" };
+  }
+  const estimate = doc.estimate && typeof doc.estimate === "object" ? doc.estimate as Record<string, unknown> : {};
+  const skipped = estimate.skipped && typeof estimate.skipped === "object" ? estimate.skipped as Record<string, unknown> : {};
+  // runner._skip_reason's "level": the text's level is not one a run sends.
+  return { send: false, why: Number(skipped.level) > 0 ? "level" : "other" };
 }
 
 /** The group headers, in the check's order, with the unused group last when it has rows. */
