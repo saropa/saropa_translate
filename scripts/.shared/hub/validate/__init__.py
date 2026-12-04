@@ -160,10 +160,12 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     # repeat their words ("файл файла файлов") and inflate word counts, so ICU values are left out.
     if not _has_icu(en_parsed) and not _has_icu(tr_parsed):
         # A three-times loop already says it; the doubled check is for the two-times case only.
+        # Spans as line ends: words on two sides of a placeholder or tag are not neighbors.
+        split_text = _script.split_text(tr_parsed)
         if not loops:
-            soft += _garble.doubled(en_text, tr_text, ctx.locale)
+            soft += _garble.doubled(en_text, split_text, ctx.locale)
         soft += _garble.label_sentence(en_text, tr_text, ctx.locale)
-        soft += _garble.label_alternatives(en_text, tr_text)
+        soft += _garble.label_alternatives(en_text, split_text, ctx.locale)
     soft += _garble.bracketed(en_text, tr_text)
     soft += _garble.word_kept(en_text, tr_text, ctx.locale, ctx.dnt_terms)
     return _order(hard) + soft

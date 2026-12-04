@@ -173,6 +173,20 @@ class ForeignScriptTests(unittest.TestCase):
         self.assertNotIn("script.foreign_letters", found("Open {name}", "खोलें {name}", "hi"))
 
 
+    def test_written_script_subtag_and_region_decide(self):
+        """A locale that names its script (or Pakistani Punjabi) is judged by that script, not the default."""
+        for locale, value in (("pa-PK", "ترتیبات"), ("az-Arab", "ترتیبات"), ("sr_Latn", "Podešavanja"),
+                              ("az-Cyrl", "Параметрләр")):
+            with self.subTest(locale=locale):
+                self.assertNotIn("script.foreign_letters", found("Settings", value, locale))
+        self.assertIn("script.foreign_letters", found("Settings", "ترتیبات", "pa"))
+
+    def test_lone_greek_symbol_passes(self):
+        """A unit or math symbol is not a mixed-in script; a Greek word still is."""
+        self.assertNotIn("script.foreign_letters", found("Time in microseconds", "Zeit in μs, Δ und π"))
+        self.assertIn("script.foreign_letters", found("Settings", "Ρυθμίσεις"))
+
+
 class TagAndChatTests(unittest.TestCase):
     """tag.invented, and the report's chat commentary under leak.commentary."""
 
