@@ -48,7 +48,9 @@ def default_root() -> Path:
 def safe_name(value: str, what: str) -> str:
     """*value* when it is a safe single folder name, else BackupError."""
     # A separator or ".." in a project name or run id would write outside the root.
-    if not isinstance(value, str) or not _SAFE.match(value) or value in (".", ".."):
+    # Fix: _SAFE.match let "run\n" through, because "$" also matches before a final line break, so a
+    # name with a trailing newline became a folder name. fullmatch takes the whole text or nothing.
+    if not isinstance(value, str) or not _SAFE.fullmatch(value) or value in (".", ".."):
         raise BackupError(f"{what} must be letters, digits, '.', '-' or '_': {value!r}")
     return value
 

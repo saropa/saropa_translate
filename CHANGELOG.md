@@ -132,6 +132,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Translate in the background when the PC is idle no longer reads "starting" forever when the background helper never answers: after one minute Setup > Settings says so and offers Restart Background Helper.
 - Translate in the background when the PC is idle is now a user setting only, so a workspace value can no longer make two windows queue and cancel the same idle jobs.
 - Stop now ends the whole action where one click starts more than one run: no translation or regional run starts after Stop on the steps before it, no write follows a stopped check or preview, and adding a preset of steps after translation says which steps were not added.
+- Project settings still open when hand-edited settings hold a broken file list, and a settings check no longer stops on a file the disk cannot describe.
 
 ### Updated
 
@@ -232,6 +233,7 @@ Saropa Translate is reorganized around the job (set up, translate, check) with a
 - Backup paths that carry a drive letter are refused, so a copy or restore cannot leave the run folder or the project.
 - The hub's translation settings list the finish and languages dashboard text files; the unused French text `variants.json_needs_dry_run` is removed; the project list contract and screen fixture include `rank`.
 - Packaging the install file works again: the after-translation presets no longer carry one PC's paths, which the package leak check refuses.
+- Backup folder names refuse a trailing line break, and the project view lists only real, non-empty file-name spellings.
 
 ---
 

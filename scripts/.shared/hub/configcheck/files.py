@@ -141,7 +141,7 @@ def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[P
             continue
         for entry in children:
             # Links are skipped entirely (see docstring).
-            if entry.is_symlink():
+            if _is_link(entry):
                 continue
             if _is_folder(entry):
                 if not _skipped_dir(entry.name):
@@ -154,6 +154,18 @@ def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[P
             if suffixes is not None and child.suffix.lower() not in suffixes:
                 continue
             yield child
+
+
+def _is_link(entry: os.DirEntry) -> bool:
+    """True when *entry* is a link; an entry the disk refuses to describe is not one.
+
+    Fix: Path.is_symlink (the walk before scandir) answered False on a disk
+    error, but DirEntry.is_symlink may raise one, which ended the whole walk.
+    """
+    try:
+        return entry.is_symlink()
+    except OSError:
+        return False
 
 
 def _is_folder(entry: os.DirEntry) -> bool:
