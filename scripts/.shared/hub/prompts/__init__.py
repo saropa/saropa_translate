@@ -21,6 +21,9 @@ from . import builder, encode, languages, modes, units
 #    zh-CN), and the WS27 Spanish and French region varieties are named.
 # 6: ARB "=N" forms Flutter shows for other counts are asked for as their keyword, or (count written
 #    outside the block) told to hold no number; a retry line names that defect.
-PROMPT_VERSION: str = "6"
+# 7: answer parsing turns typed backslash-n into real line breaks when they stand one for one for the
+#    English breaks; retry lines name typed line breaks, letters of another alphabet, invented tags
+#    and chat replies.
+PROMPT_VERSION: str = "7"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

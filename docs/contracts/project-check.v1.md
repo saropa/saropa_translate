@@ -90,9 +90,9 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 |---|---|
 | `placeholder_changed` | `parity.count` (placeholder spans), `brace.imbalance` |
 | `plural_broken` | `icu.parse`, `icu.skeleton`, `icu.categories`, `icu.hash_count`, `icu.keyword_translated`, `icu.selector_overlap`, `icu.exact_form_shared`, `icu.categories_extra` (warning) |
-| `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count` |
+| `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count`, `newline.escaped` |
 | `english_left` | `english.leftover`, `english.bracketed`, `english.word_kept` (warnings) |
-| `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `invented.phrase`, `known_bad`, `encoding.mojibake`, `leak.commentary`, `leak.code`; warnings: `loop.repeat`, `loop.doubled`, `length.ratio`, `label.infinitive`, `label.sentence`, `label.alternatives` |
+| `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `tag.invented`, `invented.phrase`, `known_bad`, `encoding.mojibake`, `leak.commentary`, `leak.code`; warnings: `loop.repeat`, `loop.doubled`, `length.ratio`, `label.infinitive`, `label.sentence`, `label.alternatives` |
 | `short_label` | `label.suspicious` (warning): the old short-label rule, dismissable with `findings accept` |
 | `brand_changed` | `dnt.count`, `parity.count` (span kind `dnt`) |
 | `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong` (warning) |

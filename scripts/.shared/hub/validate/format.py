@@ -1,6 +1,7 @@
 """Whole-value checks: empty, brace balance, known-bad, length ratio, button labels.
 
-Hard (plan 3.10): ``empty``, ``brace.imbalance``, ``known_bad``.
+Hard (plan 3.10): ``empty``, ``brace.imbalance``, ``known_bad``; and
+``newline.escaped``, a line break typed as backslash and "n".
 Soft (plan 4.1, WS03 task 7): ``length.ratio`` outside 0.3-3.0 and
 ``label.infinitive`` for es, fr, it and pt button labels, where UI
 convention is the infinitive ("Guardar", "Enregistrer", "Salvare").
@@ -45,6 +46,33 @@ def braces(english: str, value: str) -> list[Finding]:
     if want == got:
         return []
     return [finding("brace.imbalance", f"net braces: English {want:+d}, value {got:+d}", expected=want, actual=got)]
+
+
+# A backslash followed by "n" that is not itself an escaped backslash ("\\n").
+TYPED_NEWLINE = re.compile(r"(?<!\\)\\n")
+
+
+def typed_newline_count(text: str) -> int:
+    """How many line breaks *text* holds as the two characters backslash and "n"."""
+    return len(TYPED_NEWLINE.findall(text))
+
+
+def escaped_newlines(english: str, value: str) -> list[Finding]:
+    """newline.escaped (hard): more typed backslash-n sequences than English has.
+
+    Fix for a consumer report (583 refused ARB values): an engine answered
+    with "\\n" typed as two characters where English has a real line break.
+    The span parser counts real and escaped newlines alike (one ``newline``
+    kind, so a catalog that stores escapes still parses), which let
+    ``parity.newline_count`` pass these values and the app show a literal
+    backslash. The count is raw and relative to English, so a source that
+    really shows "\\n" (a help text about escapes) sets its own baseline.
+    """
+    want, got = typed_newline_count(english), typed_newline_count(value)
+    if got <= want:
+        return []
+    return [finding("newline.escaped", f"line breaks typed as backslash-n: English {want}, value {got}",
+                    span_kind="newline", expected=want, actual=got)]
 
 
 def known_bad(value: str, ctx: ValidateContext) -> list[Finding]:

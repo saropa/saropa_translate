@@ -30,6 +30,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from hub.validate import Finding, icu
+# One typed-newline rule shared with the newline.escaped check, so the swap and the check never disagree.
+from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 
 from . import languages
 from .encode import Encoded
@@ -344,10 +346,18 @@ def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Findin
             lines.append(f"Your answer had {breaks} line breaks; the English has {encoded.newlines}.")
     if "parity.pair_order" in ids:
         lines.append("Keep each opening and closing marker in the same order and nesting as the English.")
-    if ids & {"leak.prompt", "leak.think_token"}:
+    # Chat commentary (leak.commentary, "**Note:** ...") is a note like a leaked instruction: the same line asks for none.
+    if ids & {"leak.prompt", "leak.think_token", "leak.commentary"}:
         lines.append("Return only the translated text, with no notes and no instructions.")
-    if ids & {"residue.mask", "residue.qmark"}:
+    # An invented tag is a made-up marker, like a mangled stand-in.
+    if ids & {"residue.mask", "residue.qmark", "tag.invented"}:
         lines.append("Your answer contained broken or invented markers. Copy each fixed element exactly as written.")
+    # The count line above only says a break is missing; this one names the typed "\n" that replaced it.
+    if "newline.escaped" in ids:
+        lines.append("Write each line break as a real new line, not as the characters \\n.")
+    # Named per language, so the model knows which alphabet the stray letters broke.
+    if "script.foreign_letters" in ids:
+        lines.append(f"Your answer mixed in letters of another alphabet; write it in {lang} letters only.")
     # The check behind the number-outside hint (units.NUMBER_OUTSIDE_HINT): the retry names the same rule.
     # Fix (review): only for the number-outside case; elsewhere the form must become its keyword, which a
     # retry of its text cannot do, so "write only the words" would be wrong advice there.
@@ -390,6 +400,7 @@ def parse_answer(content: str, output: str, encoded: Encoded) -> tuple[str | Non
         if not isinstance(data, dict) or not isinstance(data.get("translation"), str):
             return None, FORMAT_JSON
         content = data["translation"]
+    content = _real_line_breaks(content, encoded)
     text = content.strip()
     lines = text.split("\n")
     # Preamble line: only when the answer has more lines than the English.
@@ -405,6 +416,25 @@ def parse_answer(content: str, output: str, encoded: Encoded) -> tuple[str | Non
     if not text:
         return None, FORMAT_EMPTY
     return text, None
+
+
+def _real_line_breaks(content: str, encoded: Encoded) -> str:
+    """*content* with each typed backslash-n made a real line break, only where that is certain.
+
+    Fix for a consumer report (372 ARB values showed a literal "\\n"): a
+    model often answers a multi-line source with the escape typed as two
+    characters, an answer-format slip like a JSON wrapper or a preamble. The
+    swap happens only when the English has real line breaks and no typed
+    one, the answer has no real line break, and the typed ones number
+    exactly the English line breaks, so each one stands for one English
+    break. Any other mix is left as it is for ``newline.escaped`` to refuse
+    and the retry to name.
+    """
+    typed = typed_newline_count(content)
+    if (encoded.newlines and typed == encoded.newlines and "\n" not in content
+            and typed_newline_count(encoded.text) == 0):
+        return TYPED_NEWLINE.sub("\n", content)
+    return content
 
 
 def estimate_tokens(text: str) -> int:

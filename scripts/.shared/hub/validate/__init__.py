@@ -6,11 +6,12 @@ call this package; none of them keeps its own placeholder or residue rule.
 
 ``validate(english, value, ctx)`` runs every check and returns the
 findings; ``is_hard_clean`` says whether the value may be written. One
-module per check family: ``format`` (empty, braces, known-bad, length,
-labels), ``parity`` (span multiset per level), ``icu`` with
-``cldr_plurals``, ``residue``, ``leaks``, ``brands`` (do-not-translate
+module per check family: ``format`` (empty, braces, known-bad, typed
+backslash-n line breaks, length, labels), ``parity`` (span multiset per
+level), ``icu`` with ``cldr_plurals``, ``residue``, ``leaks`` (prompt
+wording, control tokens, invented tags), ``brands`` (do-not-translate
 count), ``script`` (script share, Simplified characters in Traditional
-Chinese, foreign letters in Urdu, leftover English), ``invented`` (known
+Chinese, letters of another script, leftover English), ``invented`` (known
 invented phrases), ``loops`` and ``garble`` (machine-translation garble
 ported from the contacts value gate: broken encoding, chat replies, code,
 doubled words, labels turned into sentences or lists, English kept beside
@@ -125,14 +126,20 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
         hard += _icu.selector_overlaps(tr_parsed)
         # Likewise on the value alone: an "=N" text Flutter also shows for other counts of the language.
         hard += _icu.exact_spread(tr_parsed, ctx.locale)
+    # Raw strings: the span parser reads a typed "\n" as a newline, so only the raw text tells them apart.
+    hard += _format.escaped_newlines(english, value)
     hard += _residue.check(english, value)
     hard += _leaks.check(english, value)
+    # Raw strings: a non-ASCII tag is plain text to the parser.
+    hard += _leaks.invented_tags(english, value)
     # Translatable text only, so protected spans never count as script evidence.
     en_text = _script.run_text(en_parsed) if en_parsed is not None else english
     tr_text = _script.run_text(tr_parsed) if tr_parsed is not None else value
     # Excused against the whole English, which may carry the character inside a span.
     hard += _script.simplified_in_traditional(english, tr_text, ctx.locale)
     hard += _script.urdu_foreign_letters(english, value, ctx.locale)
+    # Text runs, so a URL or code span in another script is never evidence; English excuses its own scripts.
+    hard += _script.foreign_script_letters(english, tr_text, ctx.locale)
     # Whole value on purpose: some invented phrases are broken placeholder text.
     hard += _invented.check(english, value, ctx.locale)
     # Raw value on purpose: broken characters, chat text and code are damage wherever they sit.

@@ -21,6 +21,9 @@ spans of the English and the value line up one way and no other.
   is built the same way from the block's ``=1`` text, where the language's
   ``one`` holds 1. Anything else is left unchanged
   (``repair.skip.plural_needs_words``). Always marked for review.
+* ``line_break_fix``: a line break typed as backslash-n made real
+  (``restore_line_break``), only when the typed ones stand one for one for
+  the English line breaks.
 
 The caller re-validates every result (``engine.revalidate``) before it is
 offered; these functions only build the candidate text.
@@ -37,6 +40,7 @@ from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span, SpanParseError, pa
 from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
 from hub.validate import ValidateContext, cldr_plurals
+from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 from hub.validate.icu import exact_spread, own_number_at
 
 from .kinds import PLACEHOLDER_SPANS
@@ -45,6 +49,8 @@ from .kinds import PLACEHOLDER_SPANS
 RENAME = "restore_placeholder_name"
 LOST = "restore_lost_placeholder"
 PLURAL_FORM = "add_plural_form"
+# A line break typed as backslash-n made real again (line_break_fix).
+LINE_BREAK = "restore_line_break"
 
 # repair.v1 skip reasons (catalog keys in hub/l10n/locales/en/repair.json).
 NO_SAFE_FIX = "repair.skip.no_safe_fix"
@@ -581,6 +587,25 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     if not edits:
         raise NoFix(NO_SAFE_FIX)
     return apply_edits(value, edits, PLURAL_FORM, needs_review=True)
+
+
+def line_break_fix(english: str, value: str) -> Fix:
+    """Each typed backslash-n of *value* made a real line break (``restore_line_break``).
+
+    Fix for a consumer report: 372 stored ARB values held "\\n" typed as two
+    characters, which the app shows as text. Mechanical only under the same
+    rule the answer parser uses (``prompts.builder._real_line_breaks``): the
+    English has real line breaks and no typed one, the value has no real
+    line break, and the typed ones number exactly the English breaks, so each
+    stands for one English break. Any other mix has no safe fix.
+    """
+    breaks = english.count("\n")
+    typed = [m.span() for m in TYPED_NEWLINE.finditer(value)]
+    # One typed escape per English break, nothing real beside them, English with no escape of its own.
+    if not breaks or len(typed) != breaks or "\n" in value or typed_newline_count(english):
+        raise NoFix(NO_SAFE_FIX)
+    edits = [Edit(start, end, "\n") for start, end in typed]
+    return apply_edits(value, edits, LINE_BREAK, needs_review=False)
 
 
 def apply_edits(value: str, edits: Sequence[Edit], kind: str, *, needs_review: bool) -> Fix:
