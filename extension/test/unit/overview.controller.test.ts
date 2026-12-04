@@ -591,16 +591,29 @@ describe("overview actions", () => {
     assert.deepEqual(rec.runs[before].args.slice(0, 4), ["run", "my_app", "--level", "failed"]);
   });
 
-  it("cleanup removes the bad saved translations of the whole project, after the confirm", async () => {
+  // Plan 9.8 (undo, not confirm): the purge journals what it removes, so it runs on its click and offers Undo.
+  it("cleanup removes the bad saved translations of the whole project on its click and offers Undo", async () => {
     const checks = results();
     const memory = {};
-    const { ctx, rec } = fakeCtx(checks, { memory });
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: { undo_id: "abc123def456" } }] });
     await controllerWith(rec).handle("card", { id: "cleanup" }, ctx);
-    assert.match(rec.confirms[0].text, /^Remove 2 bad saved translations, in every language\?/);
-    await clickConfirm(checks, rec, memory);
+    assert.equal(rec.confirms.length, 0, "no question first");
     assert.deepEqual(rec.runs[0].args, ["bad_translations", "--purge", "--project", FOLDER, "--json"]);
     assert.ok(!rec.runs[0].ownerGo);
+    assert.ok(!rec.runs[0].writesProject, "only the tool's saved copy changes");
     assert.deepEqual(rec.requested, ["history"]);
+    const line = overviewState(ctx).cards.find((c) => c.id === "cleanup")!.result!;
+    assert.equal(line.line, "2 bad saved translations were removed in every language.");
+    assert.equal(line.undo!.text, "The removed translations are kept, so they can be put back.");
+    const undo = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!["undo:card:cleanup"],
+      outcomes: [{ ok: false, code: 1, json: { ok: false, restored: 0, kept: 0, refused_reason: "already" } }] });
+    await controllerWith(rec).confirm!("tok:undo:card:cleanup", undo.ctx);
+    assert.deepEqual(rec.runs[1].args, ["bad_translations", "--undo", "abc123def456", "--project", FOLDER, "--json"]);
+    const after = overviewState(ctx).cards.find((c) => c.id === "cleanup")!.result!;
+    // Already undone: nothing can clear it, so the line is neutral information without a button (7.11).
+    assert.equal(after.undo!.text, "These saved translations were already put back.");
+    assert.equal(after.undo!.tone, "neutral");
+    assert.equal(after.undo!.token, null);
   });
 
   it("an off model action says why instead of asking", async () => {

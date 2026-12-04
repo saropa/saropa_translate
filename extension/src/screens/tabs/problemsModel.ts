@@ -1071,6 +1071,14 @@ export function forgetBadArgs(project: string): string[] {
   return ["bad_translations", "--purge", "--project", project, "--json"];
 }
 
+/**
+ * `bad_translations --undo ID --project P --json`: put back the saved translations one purge removed (its
+ * journal, bad-translations.v1 `undo_id`). Keys saved again since stay as they are now.
+ */
+export function forgetBadUndoArgs(project: string, id: string): string[] {
+  return ["bad_translations", "--undo", id, "--project", project, "--json"];
+}
+
 /** `semantic_check --project P --locales L --json`: compare meaning with a model (bge-m3). */
 export function meaningArgs(project: string, locales: string[]): string[] {
   return ["semantic_check", "--project", project, "--locales", locales.join(","), "--json"];
