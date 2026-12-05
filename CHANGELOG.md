@@ -122,6 +122,7 @@ A translation of a large project can be started and watched again: the Translate
 - Accept as Is: one check (`parking.accept_held_refusal`) decides for `set --accept-held` and the dry run's held rows (`run-dry.v1` `held[].acceptable`, `acceptable_reason`, `kept`, `answer_hash`, `current_hash`); the extension sends the tool's hashes back unchanged and no longer hashes answers itself; an old park's stand-in record is the newest by time (`_common.ordered`), a record at the park's instant counts as after it, and one inside a 2-second clock margin before it is refused as unknown; tests run the printed command through real PowerShell and Git Bash.
 - Hub strings: `write.set.held_accepted` in `l10n/locales/en/write.json` has the space after its colon, like every other entry.
 - Held answers: the newest park of a text is read by time, then file order (`parking.newest_parks`, public, shared by the run, the dry run's held rows and `set`; `ParkingLot.open_parks` too), and every refusal code in `parking.ACCEPT_REFUSAL_CODES` is tested to have a hub line and a dashboard sentence that name a fix.
+- The screenshot command's tab test follows the translate-first redesign (Overview is no longer a tab) and now compares the parsed tab list with the tabs each screen shows; the `build.py screens` usage example names a tab that exists.
 
 ---
 

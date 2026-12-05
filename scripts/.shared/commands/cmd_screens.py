@@ -4,7 +4,7 @@
 Run (from the repo root):
     py -3 scripts/build.py screens                      every tab, theme and width, one built-in state
     py -3 scripts/build.py screens --fixtures DIR       one state per subfolder of DIR
-    py -3 scripts/build.py screens --tabs overview --themes dark --widths 1280
+    py -3 scripts/build.py screens --tabs problems --themes dark --widths 1280
 
 How it works (Windows only):
   * compile the extension, then start the installed VS Code (``code.cmd``) with
