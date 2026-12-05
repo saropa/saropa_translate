@@ -199,3 +199,26 @@ Closed. Remaining limits:
 - Flutter 3.32.8, intl 0.20.2
 - Nothing was run to file this; the analysis is from source, the patch and the generated Dart.
 - Fix tests: `D:\Tools\Python\Python314\python.exe -m unittest <files>` in `scripts/.shared/hub/tests`.
+
+---
+
+## Finish Report (2026-12-05)
+
+Covers `422d597c`, `fc9905e1`, `721c5744`, `ab2ea310` and the review pass `d57b4e73`.
+
+- `422d597c`: the MCP fix text for `icu.selector_overlap` no longer advises removing the only singular form.
+- `fc9905e1`: `icu.exact_form_shared` also flags a `zero`, `one` or `two` form that writes its own number as a digit where Flutter shows it for other counts (validator version 11). It's Fine is honored by audit, scan and levels. The defect where a run writes a `one` form from English `other` was filed.
+- `721c5744`: a keyword swapped in for an ARB `=N` (and an English literal `one{1 file}`) is asked with the `=N` words and the count placeholder. Engine writes that word every form of a pair like `other` over an old text with its own wording are refused (`singular_wording_lost`). Prompt version 8.
+- `ab2ea310`: the bug file was set to Fix Ready.
+- Review pass `d57b4e73`. Nine findings were verified; all nine were confirmed and fixed:
+  1. The `=N` source is used only when its placeholders, tags, line breaks and edge spaces match English `other`.
+  2. The guard is narrowed to ARB languages whose keyword also serves other numbers, an English with its own wording, and an unchanged English. Refused answers are held (`plural_singular_kept`) instead of being retried every run.
+  3. The `=N` source is restricted to the ARB cardinal swap; `zero` and `two` get their own hint.
+  4. Same-argument blocks pair by order in the guard.
+  5. It's Fine acceptances are read from the run's own settings folder through `collect`, `record_audit`, `plan_run` and their callers.
+  6. A damaged `protected.jsonl` becomes `AuditError` in audit and scan.
+  7. Fix by rule skips forms accepted for `icu.exact_form_shared`.
+  8. An English keyword with its own digit beside an outside count gets the number-outside rule on its first request.
+  9. The refusal is a plain sentence with its fix wherever it is shown, including a new `plural_singular_held` notice.
+- Tests: 42 hub test files and 3 bench test files were run one process each with an isolated cache. All passed except `test_translate_idle_gap`, which failed 2 of 3 runs on the same tree. It exercises only `memory/_jsonl` caching, which no change here touched. Ten extension unit test files pass (496 tests). `scripts/build.py check` passed.
+- No model or translation run was made. Open item: `bugs/infra_translate_one_form_written_from_english_other.md` stays Fix Ready until an owner-approved run shows the model's answers to the new `one` request.

@@ -67,6 +67,21 @@ Build the swapped keyword from the English `=N` body with the count placeholder 
 ## Commits
 
 - `721c5744` fix: one form for an ARB =1 is asked with singular words and a run keeps old singular text
+- `ab2ea310` docs: one form from English other bug is fix ready
+- `d57b4e73` fix: review pass on plural one forms, the singular guard and It's Fine
+
+---
+
+## Review Pass (2026-12-05)
+
+Nine review findings on 422d597c..ab2ea310 were verified; all nine were confirmed and fixed in `d57b4e73`:
+
+- The `=N` source is used only for an ARB cardinal swap (`units._swapped_exact`) and only when its frame matches English `other` (`units._same_frame`); otherwise `other` stays the source, because the answer is checked against it.
+- `zero` and `two` get their own keep-the-words hint (`units._with_count_hint`); an English keyword with its own digit beside an outside count gets `NUMBER_OUTSIDE_HINT` on the first request (`units._kept_spread`).
+- The guard is narrowed to ARB languages whose keyword also serves other numbers, an English with its own wording for the pair, and an English unchanged since the old text (`commit._singular_lost`). Same-argument blocks pair by order (`singular_guard._indexed`).
+- A refused answer is parked with hold `plural_singular_kept` (`parking.HOLD_SINGULAR_KEPT`) and held from later runs. Problems lists it with the answer as the Write by Hand draft, and every screen names it in plain words with its fix: run line, preview row, held line, the `plural_singular_held` notice and the Problems held sentence.
+
+Tests: `scripts/.shared/hub/tests/test_singular_one_source.py` now has 28 tests.
 
 ---
 
