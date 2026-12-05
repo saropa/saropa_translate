@@ -855,17 +855,22 @@ export function heldId(resource: string, key: string, locale: string): string {
  * (when the file holds the text), the model whose answer is held (`model`, by name) and why (`detail`, the stable
  * hold code the screen words). Edit is always offered (the fix by hand); Write by Hand only when the tool kept the
  * held answer (`draft`), so it never opens an empty shortcut; Accept as Is only when that answer was held for using
- * the same words for one as for many (HOLD_SINGULAR_KEPT), the one hold whose answer can be right as it is; Translate
- * Again only when model runs are allowed (`translation`), since it runs a model.
+ * the same words for one as for many (HOLD_SINGULAR_KEPT), the one hold whose answer can be right as it is, and only
+ * when the tool said what the file holds now (`current`, the row's value), so the card shows both texts before the
+ * click; Translate Again only when model runs are allowed (`translation`), since it runs a model.
  */
 export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translation: boolean): RowView[] {
   return held.map((h) => {
+    // The text the file holds now (run-dry.v1 `current`), null when none or from an older tool.
+    const current = typeof h.current === "string" ? h.current : null;
     // The fixes in button order: Edit, then Write by Hand when there is a draft, then Accept as Is, then Translate Again.
     const actions: RowAction[] = ["edit"];
     if (h.draft) {
       actions.push("handEdit");
       // The number-outside hold's draft is a repaired answer, never one to write unread; only this hold's is.
-      if (h.why === HOLD_SINGULAR_KEPT) {
+      // Fix (review): Accept as Is replaced a text the card never showed. It is offered only when the card can show
+      // both the held answer (draft) and the text it replaces (current); without the text, Write by Hand remains.
+      if (h.why === HOLD_SINGULAR_KEPT && current !== null) {
         actions.push("acceptHeld");
       }
     }
@@ -874,7 +879,9 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
     }
     return {
       id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
-      key: h.key, locale: h.locale, resource: h.resource, english: h.english, value: null, detail: h.why, known: false,
+      // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and
+      // Edit starts from, as on every other row; null only when the file holds none or the tool did not say.
+      key: h.key, locale: h.locale, resource: h.resource, english: h.english, value: current, detail: h.why, known: false,
       where: [], file: translationPlace({ file: h.file, resource: h.resource, line: h.line } as Problem, ref),
       repair: null, dynamic: false, words: [], allow: null,
       actions, issue: null,
@@ -1039,12 +1046,25 @@ export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale
 }
 
 /**
- * `set --resource FILE --accept-held --json -- <project> <id> <language>`: Accept as Is, the held answer written as it
- * is. The tool reads the answer from its own held record, so no text travels on the command line, and it refuses when
- * the English or the text changed since the answer was held. --json (set.v1) names the backup run Undo restores.
+ * The hash the tool gives a text (hub memory._common.value_hash): "sha256:" and the hex SHA-256 of its UTF-8 bytes.
+ * Both sides must spell it the same way, so a held answer the card shows can be named to `set --answer-hash`.
  */
-export function acceptHeldArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">): string[] {
-  return ["set", "--resource", row.resource, "--accept-held", "--json", "--", project, row.key, row.locale];
+export function answerHash(text: string): string {
+  return "sha256:" + crypto.createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * `set --resource FILE --accept-held --answer-hash H --json -- <project> <id> <language>`: Accept as Is, the held
+ * answer written as it is. The tool reads the answer from its own held record, so no text travels on the command line,
+ * and it refuses when the English or the text changed since the answer was held. --json (set.v1) names the backup run
+ * Undo restores. Fix (review): the tool wrote its newest held answer even when a later run had parked another one
+ * than the card showed. The hash of the answer the card shows (`draft`) goes with the command, and the tool refuses
+ * any other answer.
+ */
+export function acceptHeldArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource" | "draft">): string[] {
+  // Only a row with its answer offers Accept as Is (buildHeldRows); an empty one names no answer and is refused.
+  return ["set", "--resource", row.resource, "--accept-held", "--answer-hash", answerHash(row.draft ?? ""), "--json", "--",
+    project, row.key, row.locale];
 }
 
 /** `set ... --remove --reason R --json`: remove a translation, so the app shows English. */

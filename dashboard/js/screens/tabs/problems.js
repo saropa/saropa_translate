@@ -1910,7 +1910,16 @@
             : row.repair ? marked(row.value, row.repair.highlight.before) : el("span", { class: "pr-text", text: row.value });
           // The translation is marked with its language, so a screen reader reads it in that language.
           if (row.value !== null) { value.setAttribute("lang", row.locale); }
-          lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: lang }), value]));
+          // Fix (review): a held row said "Not translated yet" over the text its file holds. That text is now on the
+          // row, named "Kept text" (the run kept it and did not write its answer); the language name labels the rest.
+          const valueLabel = row.kind === HELD && row.value !== null ? t("problems.row.kept_text") : lang;
+          lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: valueLabel }), value]));
+          // Fix (review): Accept as Is wrote an answer the card never showed (it was drawn only in Edit's field). The
+          // answer it writes is shown here, beside the text it replaces, so the click saves what was read.
+          if (rowOffers(row, "acceptHeld") && row.draft) {
+            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }),
+              el("span", { class: "pr-text", lang: row.locale, text: row.draft })]));
+          }
         }
         if (row.repair) {
           const fix = marked(row.repair.after, row.repair.highlight.after);

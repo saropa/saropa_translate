@@ -786,11 +786,14 @@ describe("Problems screen strings", () => {
 });
 
 describe("Problems screen: Accept as Is on a held row", () => {
+  /** The held answer (its one form worded like other) and the older text the run kept in the file. */
+  const ANSWER_BN = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}";
+  const KEPT_BN = "{n, plural, one{একটি ফাইল} other{{n}টি ফাইল}}";
   /** The view model with one text held for using the same words for one item as for many, its answer kept. */
-  function heldModel(why: string): ProblemsState {
+  function heldModel(why: string, current: string | null = KEPT_BN): ProblemsState {
     const held = [{ resource: "lib/l10n/app_bn.arb", key: "filesCount", locale: "bn", model: "qwen3.5:9b",
       english: "{n, plural, =1{1 file} other{{n} files}}", file: "lib/l10n/app_bn.arb", line: 4, why,
-      draft: "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}" }];
+      draft: ANSWER_BN, current }];
     return model({ checks: { flutter: passed("flutter", { project: "my_app", languages: [], planError: null, regional: null,
       regionalError: null, flutter: true, manifest: null, manifestError: null, held }) } });
   }
@@ -810,6 +813,37 @@ describe("Problems screen: Accept as Is on a held row", () => {
     assert.equal(accept.length, 1);
     accept[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "acceptHeld", args: { id } });
+  });
+
+  it("the card shows the held answer and the kept text it would replace, each in its language", () => {
+    // Review fix: the answer was drawn only in Edit's field and the card said "Not translated yet" over the kept text,
+    // so the one click saved an answer the person never saw.
+    const s = screen();
+    const state = heldModel("plural_singular_kept");
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), id);
+    assert.ok(r.textContent.includes("Held answer"));
+    assert.ok(r.textContent.includes(ANSWER_BN));
+    assert.ok(r.textContent.includes("Kept text"));
+    assert.ok(r.textContent.includes(KEPT_BN));
+    assert.equal(r.textContent.includes("Not translated yet"), false);
+    // Each text is marked with its language for a screen reader.
+    const marked = r.findAll((el) => el.classList.contains("pr-text") && el.getAttribute("lang") === "bn").map((el) => el.textContent);
+    assert.ok(marked.includes(ANSWER_BN) && marked.includes(KEPT_BN));
+  });
+
+  it("without the kept text (an older tool) the card offers no Accept as Is and shows no held answer line", () => {
+    const s = screen();
+    const state = heldModel("plural_singular_kept", null);
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), id);
+    assert.equal(buttons(r, "Accept as Is").length, 0);
+    assert.equal(buttons(r, "Write by Hand").length >= 1, true);
+    assert.equal(r.textContent.includes("Held answer"), false);
   });
 
   it("a row held for a fixed number has no Accept as Is", () => {

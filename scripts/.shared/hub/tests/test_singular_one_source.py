@@ -604,12 +604,16 @@ class AcceptHeldTests(unittest.TestCase):
         self.assertIn("changed since the answer was held", out)
         self.assertEqual(self.stored(), EDITED)
 
-    def test_park_without_a_pin_is_judged_by_the_english(self):
-        """A park from before previous_hash has no pinned text: the English alone decides, and it is written."""
+    def test_park_without_a_pin_and_no_history_is_refused(self):
+        """Review: a park from before previous_hash was judged by the English alone, so a later hand edit was
+        overwritten. With no provenance record from before the park nothing is written, and Write by Hand is named.
+        The other stand-in cases (a record before the park, a later save or write) are in test_accept_held_pins."""
         self.hold(previous=None)
         self.assertIsNone(self.lot.records()[-1]["previous_hash"])
-        self.assertEqual(self.accept()[0], set_cli.EXIT_OK)
-        self.assertEqual(self.stored(), COLLAPSED)
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("Write by Hand", out)
+        self.assertEqual(self.stored(), OLD)
 
     def test_validators_still_run(self):
         """An owner write is not guarded for singular words, but a damaged answer is still refused."""
