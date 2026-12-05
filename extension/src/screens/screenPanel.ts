@@ -22,7 +22,7 @@ import { FixWhere, causeText, cleanDetail, ended, screenFix } from "../causes";
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
 import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
-import { Translate } from "../types";
+import { JobRow, Translate } from "../types";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
@@ -137,6 +137,13 @@ export interface ScreenHostDeps {
    * for TabContext.git. Absent in tests and older hosts: Finish then says Git is not available.
    */
   git?: FinishGit;
+  /**
+   * UX redesign W7: the background helper's open jobs for the home's "Also running" (extension.ts: the last status
+   * poll). Absent in tests and older hosts: TabContext.jobs then lists none.
+   */
+  jobs?(): JobRow[];
+  /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
+  jobAction?(kind: string, jobId: string): Promise<void>;
 }
 
 /** The remembered open (true) or closed (false) sections. */
@@ -459,6 +466,11 @@ export class ScreenHost {
 
   /** The run service changed a screen's run bar; the frame carries it. */
   runChanged(section: SectionId): void {
+    // W7: the home draws the finished state of a translation or redo (its verdict, next step and Undo This Run) from
+    // the run itself, whichever tab started it, so its state is sent again when a run of the Translate screen ends.
+    if (section === "run" && !this.deps.runs.busy(section)) {
+      this.sendTab("translate", true);
+    }
     if (this.deps.runs.busy(section)) {
       // A new run is a new event: an "out of date" line from an earlier click no longer says anything.
       this.dropStaleNotes();
@@ -698,6 +710,14 @@ export class ScreenHost {
         }
         return;
     }
+  }
+
+  /**
+   * W7: the background helper's jobs changed (a status poll), so the home's "Also running" is drawn again. An unchanged
+   * state is dropped by sendTab, so a poll that changed nothing posts nothing.
+   */
+  helperChanged(): void {
+    this.sendTab("translate", true);
   }
 
   /** The installed version changed under this window: every open screen takes its header and tab again. */
@@ -1139,6 +1159,13 @@ export class ScreenHost {
       writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },
       // W6: whether a model run would be refused now (optional on run service test doubles: then nothing waits).
       modelBusy: () => this.deps.runs.modelWaits?.() ?? false,
+      // W7 (the run panel): the screen's newest and paused runs, what Undo This Run restores, and the helper's jobs.
+      // Optional on run service test doubles: then no run is known and nothing can be undone.
+      runState: () => this.deps.runs.state(sectionOf(tab)),
+      pausedRun: () => this.deps.runs.pausedState?.(sectionOf(tab)) ?? null,
+      undoPlan: (runId) => this.deps.runs.undoPlan?.(runId) ?? null,
+      jobs: () => this.deps.jobs?.() ?? [],
+      jobAction: this.deps.jobAction ? (kind, jobId) => this.deps.jobAction!(kind, jobId) : undefined,
       whenIdle: (callback) => {
         const section = sectionOf(tab);
         const waits = this.idleWaits.get(section) ?? [];

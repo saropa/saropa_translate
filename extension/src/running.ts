@@ -14,7 +14,7 @@
 import { CHECK_TAB, activityLine, checkActivity, since, spent } from "./activity";
 import { CheckKind } from "./checks/types";
 import { ProgressEvent } from "./progressLine";
-import { RunState, TabId } from "./screens/protocol";
+import { RunState, TabId, panelTab } from "./screens/protocol";
 import { JobRow, StatusDoc, Translate } from "./types";
 
 /** One row of the list. */
@@ -91,7 +91,8 @@ export function runRows(runs: readonly (RunState | null | undefined)[], project:
         .filter(Boolean).join(" · "),
       // Only a pausable run is a real translation that uses a model; previews and repairs do not.
       model: run.phase === "running" && !!run.pausable,
-      open: { tab: run.tab } };
+      // W7: a translation or redo is shown by the home's run panel, whichever tab started it.
+      open: { tab: panelTab(run) } };
   });
 }
 
@@ -114,7 +115,10 @@ export interface SidebarRun {
   /** The child row's pace: "212 words a minute · ends about 9:40 PM". Absent until the run service measured one. */
   pace?: string;
   tooltip: string;
-  /** A window run: its id, the tab whose screen shows it (the row's click opens it), and whether Pause applies. */
+  /**
+   * A window run: its id, the tab whose screen shows it (the row's click opens it), and whether Pause applies. W7: a
+   * helper job's row has a tab too (the home, whose run panel lists it under "Also running").
+   */
   runId?: string;
   tab?: TabId;
   pausable?: boolean;
@@ -187,7 +191,8 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
       // The run's own name first, then what the row stands for and the way to it.
       tooltip: [run.label, run.step && run.step !== run.label ? run.step : "", counts ? t("{counts} texts", { counts }) : "",
         pace || "", started(run.startedAt, f), t("Click to open the run.")].filter(Boolean).join("\n"),
-      runId: run.id, tab: run.tab, pausable: !!run.pausable,
+      // W7: the click opens the home's run panel for a translation or redo, whichever tab started it.
+      runId: run.id, tab: panelTab(run), pausable: !!run.pausable,
       ...((run.languages ?? 0) > 1 && run.phase === "running" ? { multiLanguage: true } : {}) });
   }
   for (const job of doc?.jobs || []) {
@@ -203,7 +208,9 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
       description: [job.project, locales, progress].filter(Boolean).join(" · "),
       tooltip: [t("The background helper's translation of {project}", { project: job.project }), locales,
         job.updated_at ? t("Last change {time}", { time: f.time(job.updated_at) }) : ""].filter(Boolean).join("\n"),
-      jobId: job.job_id });
+      // W7: the click opens the home, whose run panel lists the job with Pause, Resume, Stop and Run Next (it opened
+      // the status menu, a passing list).
+      jobId: job.job_id, tab: "translate" });
   }
   return rows;
 }

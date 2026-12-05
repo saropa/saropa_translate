@@ -18,6 +18,16 @@ Two record kinds:
 Entry numbers (``number``) are positions in the file's ``redo`` records,
 counted from 1, so the owner can name strings by number in the page and on
 the command line; ``id`` is the stable identity.
+
+Pending runs (UX redesign W7): a redo run writes its plan (every string it
+may change, with the old value) to ``<hub>/redo/<project>.pending/<run>.json``
+before the first model loads, and removes it once it has journaled its
+changes. Why: the journal was written only after every model finished, so a
+redo that was stopped (the screen's Stop ends the process at once) or cut off
+by the editor closing left its finished part out of the journal, and that
+part could never be listed or undone. A pending file left behind by a process
+that no longer runs is settled by the next ``redo`` command: every planned
+string whose value changed is journaled under the run's id, then the file goes.
 """
 from __future__ import annotations
 
@@ -26,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hub.memory._common import new_id, utc_now
-from hub.project_config._io import append_jsonl, read_jsonl
+from hub.project_config._io import JsonFileError, append_jsonl, read_jsonl, read_object, write_json_atomic
 
 FOLDER = "redo"
 SCHEMA = "redo-journal.v1"
@@ -128,3 +138,68 @@ def newest_run(all_entries: Iterable[Entry]) -> str | None:
     for e in all_entries:
         last = e.record.get("run_id")
     return last
+
+
+# ---- pending runs (UX redesign W7) ------------------------------------------------------------
+
+PENDING_SCHEMA = "redo-pending.v1"
+
+
+def pending_folder(hub_root: Path, project: str) -> Path:
+    """``<hub>/redo/<project>.pending``: one file per redo run that has not journaled its changes yet."""
+    return Path(hub_root) / FOLDER / f"{project}.pending"
+
+
+def write_pending(hub_root: Path, project: str, run_id: str, items: list[dict], *, pid: int, stamp: int) -> Path:
+    """Record a redo run's plan before it writes anything, and return the file.
+
+    *items* are the strings the run may change, each with its old value (the
+    fields of ``add_redo`` except ``new_value``). *pid* and *stamp* (the
+    process start time) say which process owns the run, so another command
+    never settles a run that is still going.
+    """
+    path = pending_folder(hub_root, project) / f"{run_id}.json"
+    # Written whole or not at all: a half file could not be settled.
+    write_json_atomic(path, {"schema": PENDING_SCHEMA, "run_id": run_id, "project": project, "pid": pid,
+                             "stamp": stamp, "time": utc_now(), "items": items})
+    return path
+
+
+def pending_runs(hub_root: Path, project: str) -> list[tuple[Path, dict]]:
+    """Every pending run file of the project with its document, oldest name first.
+
+    A file that cannot be read or is not a pending document is removed: it is
+    the hub's own bookkeeping, nothing in it can be settled, and kept it would
+    be read again by every command.
+    """
+    folder = pending_folder(hub_root, project)
+    # No folder: no redo has ever been cut off.
+    if not folder.is_dir():
+        return []
+    out: list[tuple[Path, dict]] = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            doc = read_object(path, label=path.name)
+        except JsonFileError:
+            doc = None
+        # Damaged or foreign: dropped (see above); a file held open by a scanner is left for the next command.
+        if not doc or doc.get("schema") != PENDING_SCHEMA or not isinstance(doc.get("items"), list):
+            drop_pending(path)
+            continue
+        out.append((path, doc))
+    return out
+
+
+def drop_pending(path: Path) -> None:
+    """Remove a pending file once its run is journaled; one that cannot go now is settled again later (no duplicates)."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        # Held open (a virus scanner): the next settle journals nothing twice (journaled() skips them) and tries again.
+        pass
+
+
+def journaled(hub_root: Path, project: str, run_id: str) -> set[tuple[str, str, str]]:
+    """(resource, key, locale) of every string already journaled for *run_id*, so a settle never adds one twice."""
+    return {(str(e.record.get("resource")), str(e.record.get("key")), str(e.record.get("locale")))
+            for e in entries(hub_root, project) if e.record.get("run_id") == run_id}

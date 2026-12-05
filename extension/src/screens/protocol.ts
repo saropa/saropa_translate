@@ -47,6 +47,15 @@ export function sectionOf(tab: TabId): SectionId {
   return (SECTION_IDS.find((s) => SECTION_TABS[s].includes(tab)) || "audit") as SectionId;
 }
 
+/**
+ * The tab that shows a run (UX redesign W7): a translation run or a redo (pausable, on the Translate screen) is shown by
+ * the home's run panel, whichever tab started it, so the status bar, the sidebar's run rows and Show It open the home;
+ * any other run is shown on its own tab.
+ */
+export function panelTab(run: { tab: TabId; pausable?: boolean }): TabId {
+  return run.pausable && sectionOf(run.tab) === "run" ? "translate" : run.tab;
+}
+
 /** True for a known tab id (messages from the webview are untrusted). */
 export function isTabId(value: unknown): value is TabId {
   return typeof value === "string" && (TAB_IDS as readonly string[]).includes(value);
@@ -106,6 +115,20 @@ export interface RunState {
   pauseRefused?: number;
   /** English words of the finished texts, over every part of a resumed run. */
   words?: number;
+  /**
+   * UX redesign W7 (the run panel): texts finished per language code over every part of a resumed run, and when the
+   * newest of them finished (ISO), from the progress lines' `item`. Absent for a run whose lines name no language.
+   */
+  perLocale?: Record<string, { done: number; at: string }>;
+  /** W7: the language code of the newest finished text, so the panel can name the language under way. */
+  locale?: string;
+  /** W7: the ID of the newest finished text, for the panel's "Now:" line. */
+  text?: string;
+  /**
+   * W7: the backup run id of every part of a translation run or redo (a resumed run has one per part), from the
+   * progress lines' `run`, so Undo This Run restores all of them. Absent until the tool names one.
+   */
+  parts?: string[];
   /**
    * The measured speed: texts and words finished over `ms` of work, counted from the first finished text
    * (so a model's load time does not count). Absent until there is enough to measure; the screen then
@@ -319,6 +342,9 @@ export type FromScreen =
  */
 export const SHOW_RUNNING_COMMAND = "saropaTranslate.showRunning";
 
+/** The newest log of the project and the tool, in an editor tab (UX redesign W7: on the home's run panel). */
+export const OPEN_LAST_LOG_COMMAND = "saropaTranslate.openLastLog";
+
 /**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
  * the project; anything else a screen wants goes through an op of its tab, which the controller checks.
@@ -334,6 +360,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "workbench.view.scm",
   // What Is Running: a read-only list (UX redesign W6, the background helper's Show It).
   SHOW_RUNNING_COMMAND,
+  // W7: the home's run panel offers Open Last Log (moved from the sidebar's "..." menu); it opens a log, writes nothing.
+  OPEN_LAST_LOG_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

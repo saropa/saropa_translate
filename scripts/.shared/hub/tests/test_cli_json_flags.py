@@ -355,6 +355,26 @@ class ProgressTests(_Temp):
                          [("translate", 0, 2), ("translate", 1, 2), ("translate", 2, 2)])
         self.assertEqual(records[-1]["item"], "de")
 
+    def test_item_reporter_names_text_and_run(self):
+        """W7: each line names the finished text's ID and the backup run; a preview (no run id) names no run."""
+        item = mock.Mock(key="appTitle", locale="de")
+        with mock.patch.dict(os.environ, {_common.PROGRESS_ENV: _common.PROGRESS_MODE}):
+            def go():
+                """One run with a backup id, then one without (a preview)."""
+                report = run_cli._item_reporter(1, {"de": 1}, "run-20261204T000000Z-abc")
+                report(None)
+                report(item, "written")
+                run_cli._item_reporter(1)(item, "written")
+                return 0
+
+            _, _, err = capture(go)
+        records = progress_records(err)
+        # The starting line has no text yet; every line of the real run names its backup run.
+        self.assertNotIn("key", records[0])
+        self.assertEqual([r.get("run") for r in records[:2]], ["run-20261204T000000Z-abc"] * 2)
+        self.assertEqual(records[1]["key"], "appTitle")
+        self.assertNotIn("run", records[2])
+
     def test_silent_without_the_variable(self):
         """A person at a console sees no machine lines."""
         project = wp.make_project(self.tmp, {"a": "Save"}, {"de": {}})

@@ -36,6 +36,10 @@ export interface ProgressEvent {
   words?: number;
   /** Languages a translation run has not finished yet, the one under way included; absent from other commands. */
   languages?: number;
+  /** The ID of the text a translation run just finished (UX redesign W7: the run panel's "Now:" line). */
+  key?: string;
+  /** The backup run id of this translation run or resumed part (W7: Undo This Run restores every part). */
+  run?: string;
 }
 
 /** A finite count of zero or more, else undefined (a bad number must not reach a bar). */
@@ -104,6 +108,15 @@ export function parseProgressLine(line: string): ProgressEvent | null {
   const languages = count(d.languages);
   if (languages !== undefined && languages > 0) {
     event.languages = languages;
+  }
+  // Additive fields (W7): the finished text's ID and the run's backup id; a missing or bad value is left out.
+  const key = text(d.key);
+  if (key !== undefined) {
+    event.key = key;
+  }
+  const run = text(d.run);
+  if (run !== undefined) {
+    event.run = run;
   }
   return event;
 }

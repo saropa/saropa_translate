@@ -44,7 +44,7 @@ import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { wroteNothing } from "./wroteNothing";
-import { PauseAt, RunFix, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
+import { PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf } from "./protocol";
 import type { KeptStore } from "./tab";
 
 /**
@@ -343,6 +343,10 @@ export interface PausedRun {
   locales?: string[];
   /** The files the command reads that Resume needs again (RunRequest.files); removed when the run ends for good. */
   files?: string[];
+  /** W7: texts finished per language over every part so far (RunState.perLocale), so the panel counts on after Resume. */
+  perLocale?: Record<string, { done: number; at: string }>;
+  /** W7: the backup run id of every part so far (RunState.parts), so Undo This Run also takes back the paused parts. */
+  parts?: string[];
 }
 
 /** Remove files a run owned (RunRequest.files); one already gone or held open is left to the system's temp cleanup. */
@@ -535,8 +539,12 @@ export function readPaused(value: unknown): PausedRun | null {
   }
   // The W5 fields are optional, but when present they must be lists of text: a damaged one is dropped whole.
   const texts = (x: unknown) => x === undefined || (Array.isArray(x) && x.every((v) => typeof v === "string"));
-  if (!texts(r.locales) || !texts(r.files)) {
+  if (!texts(r.locales) || !texts(r.files) || !texts(r.parts)) {
     return null;
+  }
+  // W7: a damaged per-language count is dropped alone (the panel then counts from Resume on); the run still resumes.
+  if (r.perLocale !== undefined && !validPerLocale(r.perLocale)) {
+    delete (r as Partial<PausedRun>).perLocale;
   }
   // Only a real translation run is ever resumed from a kept entry, whatever the entry says.
   if (!isPausable({ script: "translate", args: r.args })) {
@@ -544,6 +552,26 @@ export function readPaused(value: unknown): PausedRun | null {
   }
   // Every record leaves here as a v 2, so Resume and the store only ever see first-started args.
   return migratePaused(r as PausedRun);
+}
+
+/** True for a per-language count as RunState.perLocale holds it: a code to a whole count and an ISO time. */
+function validPerLocale(value: unknown): value is Record<string, { done: number; at: string }> {
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value as Record<string, unknown>).every((v) => {
+    const e = v as { done?: unknown; at?: unknown } | null;
+    return !!e && typeof e.done === "number" && Number.isFinite(e.done) && e.done >= 0 && typeof e.at === "string";
+  });
+}
+
+/**
+ * What Undo This Run of an ended translation run or redo restores (RunService.undoPlan, UX redesign W7): which command
+ * takes it back, the project argument the run was given, every part's backup run id (newest first, so a later part is
+ * taken back before an earlier one), and the languages whose files that writes back.
+ */
+export interface UndoPlan {
+  kind: "run" | "redo";
+  project: string;
+  parts: string[];
+  locales: string[] | "all";
 }
 
 /** Progress updates sent at most this often; phase changes are always sent. */
@@ -959,7 +987,9 @@ export class RunService {
     // startedAt and endedAt are the same moment, so the elapsed time is exactly the kept working time.
     const state: RunState = { id: rec.id, tab: rec.tab, label: rec.label, phase: "paused", startedAt: rec.pausedAt,
       endedAt: rec.pausedAt, done: rec.done, total: rec.total, percent: percentOf(rec), words: rec.words,
-      priorMs: rec.activeMs, pausable: true, ...(rec.speed ? { speed: rec.speed } : {}), ...(rec.anchor ? { anchor: rec.anchor } : {}) };
+      priorMs: rec.activeMs, pausable: true, ...(rec.speed ? { speed: rec.speed } : {}), ...(rec.anchor ? { anchor: rec.anchor } : {}),
+      // W7: the panel's per-language counts and the parts Undo This Run restores carry over the pause.
+      ...(rec.perLocale ? { perLocale: rec.perLocale } : {}), ...(rec.parts?.length ? { parts: [...rec.parts] } : {}) };
     return { state, section: sectionOf(rec.tab), log: null, cancel: () => undefined, paused: rec, project: rec.project };
   }
 
@@ -975,7 +1005,9 @@ export class RunService {
       ...(s.speed ? { speed: s.speed } : {}), activeMs, pausedAt: endedAt.toISOString(),
       // W5: a redo's declared languages (its args name none) and its --select file, both needed by Resume.
       ...(request.writesProject && Array.isArray(request.writesLocales) && isRedoRun(request) ? { locales: [...request.writesLocales] } : {}),
-      ...(request.files?.length ? { files: [...request.files] } : {}) };
+      ...(request.files?.length ? { files: [...request.files] } : {}),
+      // W7: per-language counts and every part's backup run, so the panel and Undo This Run survive a restart.
+      ...(s.perLocale ? { perLocale: { ...s.perLocale } } : {}), ...(s.parts?.length ? { parts: [...s.parts] } : {}) };
   }
 
   /**
@@ -1217,6 +1249,13 @@ export class RunService {
       if (from.speed) {
         state.speed = from.speed;
       }
+      // W7: the earlier parts' per-language counts and backup runs, so the panel and Undo cover the whole run.
+      if (from.perLocale) {
+        state.perLocale = { ...from.perLocale };
+      }
+      if (from.parts?.length) {
+        state.parts = [...from.parts];
+      }
     }
     // The automatic commit and the steps after translation must not follow the steps before a run.
     if (request.beforeTranslation) {
@@ -1256,6 +1295,8 @@ export class RunService {
     const hold = request.writesProject ? this.deps.suspendWatch() : null;
     this.deps.onChange(section, { ...state });
     let lastSent = 0;
+    // W7: the newest `done` of this part's progress, so each finished text counts once for its language.
+    let lastDone = 0;
     // The tool's step id under way (contract C-A): a stopped translation says how far its "translate" step got.
     let stepId = "";
     // True while the translate step's newest count is "no texts at all" (a held text released later raises it).
@@ -1272,6 +1313,25 @@ export class RunService {
         nothingToSend = !!event.none;
       }
       state.step = item ? `${event.label}: ${item}` : event.label;
+      // W7 (the run panel): a translation run's line for a finished text names its language and text; each one
+      // counts for its language, so the panel shows per-language progress. The delta of `done`, not 1, so a line
+      // the reader dropped never loses a count. The backup run id is kept once per part for Undo This Run.
+      if (pausable && event.step === "translate") {
+        if (event.item && event.done !== undefined && event.done > lastDone) {
+          const was = state.perLocale?.[event.item]?.done ?? 0;
+          state.perLocale = { ...(state.perLocale ?? {}), [event.item]: { done: was + event.done - lastDone, at: this.deps.now().toISOString() } };
+          state.locale = event.item;
+          if (event.key) {
+            state.text = event.key;
+          }
+        }
+        if (event.run && !(state.parts ?? []).includes(event.run)) {
+          state.parts = [...(state.parts ?? []), event.run];
+        }
+      }
+      if (event.done !== undefined) {
+        lastDone = event.done;
+      }
       // Counted on from an earlier part (base is zero for a first run); an unknown count stays unknown.
       state.done = event.done === undefined ? undefined : base.done + event.done;
       state.total = event.total === undefined ? undefined : base.done + event.total;
@@ -1393,11 +1453,12 @@ export class RunService {
         // hides this line, resultInTab).
         const counted = reason === "cancel" && stepId === "translate" && state.total && state.done !== undefined;
         // Fix (review): a redo run got the translation run's "Press the same button again to translate the rest.",
-        // which is not true for it. `run` picks only texts still to translate, so pressing again does the rest;
-        // `redo run` (hub/cli/redo.py _run) writes its journal only after every model finished, so a stopped redo
-        // is missing from the earlier redos, and a second Redo may pick texts the stopped one already changed.
+        // which is not true for it: `run` picks only texts still to translate, so pressing again does the rest, while a
+        // redo's selection is fixed. A redo says where its written part is listed and how to take it back instead.
         const translated = !counted ? null : request.args[0] === "redo"
-          ? t("Stopped after {done} of {total} texts. A stopped redo is not listed in the earlier redos; check the texts before redoing them again.",
+          // Fix (W7): the redo journals its plan before writing (hub/redo/journal.py pending runs), so the part a stopped
+          // redo wrote is listed in the earlier redos once the list is read again, and Undo This Run takes it back.
+          ? t("Stopped after {done} of {total} texts. The redone texts are listed in the earlier redos; Undo This Run takes them back.",
             { done: state.done!, total: state.total! })
           : t("Stopped after {done} of {total} texts. Press the same button again to translate the rest.", { done: state.done!, total: state.total! });
         const summary = translated ?? this.summary(reason, code, own, cause);
@@ -1596,14 +1657,39 @@ export class RunService {
    * The model run under way in this window (isModelRun), or null: its id, the tab whose screen shows it and the
    * project it started in. The host uses it to hold back a background job's Run Now on the same project (W6).
    */
-  modelRunning(): { id: string; tab: TabId; project: string | null } | null {
+  modelRunning(): { id: string; tab: TabId; project: string | null; pausable: boolean } | null {
     for (const run of this.live.values()) {
       // Ended, stopped and paused runs hold no model; a report (no request) is no run.
       if (run.state.phase === "running" && run.request && isModelRun(run.request)) {
-        return { id: run.state.id, tab: run.state.tab, project: run.project ?? null };
+        return { id: run.state.id, tab: run.state.tab, project: run.project ?? null, pausable: isPausable(run.request) };
       }
     }
     return null;
+  }
+
+  /**
+   * What Undo This Run of an ended run restores (UX redesign W7), or null when it cannot be undone: the run is gone,
+   * still running or paused, is not a translation run or redo, or the tool named no backup run (nothing was written,
+   * or a tool older than W7). The project argument is the one the run was given: `run <project>` and
+   * `redo run <project>`; for a resumed run the paused record's args, which are the same.
+   */
+  undoPlan(runId: string): UndoPlan | null {
+    const run = this.live.get(runId);
+    const request = run?.request;
+    const phase = run?.state.phase;
+    // Only an ended run: a running or paused one is still writing, or may write more on Resume.
+    if (!run || !request || !isPausable(request) || (phase !== "done" && phase !== "stopped" && phase !== "failed")) {
+      return null;
+    }
+    const parts = run.state.parts ?? [];
+    const redo = isRedoRun(request);
+    const project = request.args[redo ? 2 : 1];
+    // No backup run named, or no project argument: there is nothing Undo could name.
+    if (!parts.length || !project || project.startsWith("-")) {
+      return null;
+    }
+    const written = writtenLocales(request);
+    return { kind: redo ? "redo" : "run", project, parts: [...parts].reverse(), locales: written === null ? [] : written };
   }
 
   /**
@@ -1622,8 +1708,12 @@ export class RunService {
    */
   private modelBusy(): Cause | null {
     const running = this.modelRunning();
+    // W7: a translation run or redo of the Translate screen is shown by the home's run panel, whichever tab of it
+    // started it, so Show It opens the home (panelTab); any other model run (Problems' Translate Again, Compare Models,
+    // the meaning check) is shown on its own tab. Fix: every pausable run named the home, which shows only the
+    // Translate screen's runs, so Show It of a Problems run opened a tab without it.
     if (running) {
-      return { code: "model_busy", facts: { tab: running.tab } };
+      return { code: "model_busy", facts: { tab: panelTab(running) } };
     }
     return this.deps.helperTranslating?.() ? { code: "model_busy", facts: { by: "helper" } } : null;
   }

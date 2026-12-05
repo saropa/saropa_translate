@@ -655,21 +655,6 @@
           "command": "saropaTranslate.refreshRun",
           "when": "view == saropaTranslate.run",
           "group": "1_actions@1"
-        },
-        {
-          "command": "saropaTranslate.pauseRunAfterLanguage",
-          "when": "view == saropaTranslate.run && saropaTranslate.multiLanguageRun",
-          "group": "1_actions@2"
-        },
-        {
-          "command": "saropaTranslate.keepRunGoing",
-          "when": "view == saropaTranslate.run && saropaTranslate.pauseAfterLanguagePending",
-          "group": "1_actions@3"
-        },
-        {
-          "command": "saropaTranslate.openLastLog",
-          "when": "view == saropaTranslate.run",
-          "group": "1_actions@4"
         }
       ]
     },

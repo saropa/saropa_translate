@@ -576,10 +576,10 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // Get Started is the first stage's guide, so it lives in Setup's menu (plan 4.1), last as the optional item.
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder", "getStarted"],
   // W4 (UX redesign 7.1): Stop, Pause and Resume left this menu, where they were listed whether or not anything ran;
-  // they are icons on each run row now (view/item/context) and stay in the Command Palette. Pause After This Language
-  // and Keep Going show only while they apply (package.json `when`); with Open Last Log they stay here until the
-  // home's run panel (W7) carries them.
-  run: ["refreshRun", "pauseRunAfterLanguage", "keepRunGoing", "openLastLog"],
+  // they are icons on each run row now (view/item/context) and stay in the Command Palette. W7: Pause After This
+  // Language, Keep Going and Open Last Log moved to the home's run panel (its run bar and its Open Last Log button);
+  // they stay in the Command Palette, and Pause After This Language also on a run row's context menu.
+  run: ["refreshRun"],
   audit: ["refreshAudit", "openReport", "openLogs"],
 };
 

@@ -49,6 +49,8 @@ A translation of a large project can be started and watched again: the Translate
 - Sidebar: the Translate row has a play icon when nothing blocks a run; it opens Translate and asks the same question as the Translate button. When something blocks, the row says the first step in a few words ("Start Ollama first") and its tooltip says what is wrong; the click opens Translate, where that step's fix is.
 - `translate.py redo run` takes `--pause-file` (the same pause and pause-after-language words as `run`) and `--started-at TIME`, which leaves out the texts the hub's own engine wrote since that time, so running the same command again resumes a paused redo without redoing its finished texts.
 - `translate.py run <project> --dry-run --json --summary` prints the same `run-dry.v1` document with per-language counts (`by_locale`), the first 50 texts of each language with `requests_total`, and the first 50 held texts with `held_total`, instead of every planned request (contract `docs/contracts/run-dry.v1.md`).
+- Translate: the run panel at the top of the Translate tab shows a translation run or a Redo with its progress, words a minute, expected end, start time, the text under way ("Now: German, appTitle"), Pause, Pause After {language} and Stop, a progress bar per language, the background helper's other jobs under "Also running" with Pause, Resume, Stop and Run Next, and Open Last Log. On Review and Finish the run is one line ("Translating · 340 of 1,204 · ends about 9:40 PM") with **Show**.
+- Translate: a finished translation run or Redo says when it ended and how long it worked, and offers **Undo This Run**, which takes back every part of a paused and resumed run, newest first.
 
 ### Fixed
 
@@ -58,11 +60,18 @@ A translation of a large project can be started and watched again: the Translate
 - Translate: when something blocks a run, the numbered steps (Ollama installed and running, the model chosen, downloaded and small enough, the languages, changes allowed) now stand where the Translate button is, instead of an engine checklist at the bottom of the tab; only the next step has a blue button, a later step says which step it waits for, and the Translate button returns when the last step clears. Allow Changes is one of these steps, and in the regional and Flutter text list cards it is a gray button.
 - Review: a Redo now shows as a translation run: words a minute, the expected end, Pause, Pause After This Language and Resume (also after an editor restart), in the run bar, the sidebar's run row and the status bar. Resume redoes only the texts left, and the paused part is listed in the earlier redos.
 - Sidebar: Stop, Pause and Resume were listed in the Translate section's "..." menu whether or not anything ran; they are now icons on each run's row, and stay in the Command Palette. The What Is Running icon, which VS Code showed only while the pointer was over the section, is gone from the sidebar title; What Is Running stays in the Command Palette and the status menu.
-- One model run at a time: a Translate run, a Review Redo, Problems' Translate Again and Check Meaning, a regional adapt, Compare Models and its speed test, and a model trial could all load models at once on one graphics card. A second one, or a Resume, started from any screen while another goes is now refused with "A translation is running." and **Show It**, which opens the running one; a model run in this project also waits while the background helper translates it (its Show It opens What Is Running), and a background job's Run Now or Resume waits while this window translates the same project. Nothing is queued, and the helper's own scheduled jobs run as before.
+- One model run at a time: a Translate run, a Review Redo, Problems' Translate Again and Check Meaning, a regional adapt, Compare Models and its speed test, and a model trial could all load models at once on one graphics card. A second one, or a Resume, started from any screen while another goes is now refused with "A translation is running." and **Show It**, which opens the running one; a model run in this project also waits while the background helper translates it (its Show It opens the Translate tab, where the job is listed), and a background job's Run Now or Resume waits while this window translates the same project. Nothing is queued, and the helper's own scheduled jobs run as before.
+- Review: a Redo stopped before its end, or cut off by closing the editor, left its finished texts out of the earlier redos, so they could not be undone; the next redo command now lists them under that run.
+- Sidebar: a click on a background helper job's row opened the status menu; it now opens the Translate tab's run panel, as **Show It** for a helper job and the status bar's run click do.
 
 ### Updated
 
 - Sidebar: the sections are now Translate, Check, then Setup, and Setup starts collapsed; the blue "next step" dot is gone (the status icon and the number remain). The "Set the translation tool location" item moved to the Translate section so it is not hidden in the collapsed Setup.
+- Sidebar: Pause After This Language, Keep Going and Open Last Log left the Translate section's "..." menu for the run panel; they stay in the Command Palette.
+
+### Internal
+
+- Progress lines (`saropa-progress`) carry `key` (the finished text's ID) and `run` (the backup run id of the part), and a redo writes a pending record (`<hub>/redo/<project>.pending/<run>.json`) before it writes, which the next redo command journals when its process is gone.
 
 ---
 

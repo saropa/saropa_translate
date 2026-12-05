@@ -1925,7 +1925,7 @@
   /**
    * The shared Undo line of a card (extension/src/screens/undo.ts, plan 6b and 9.8): a reversible write runs
    * on its click without a confirm, keeps a backup, and this line offers Undo in the same card until the next
-   * change to the same files. view: {text, tone: "neutral" | "ok" | "bad", token, busy?, logRef?}.
+   * change to the same files. view: {text, tone: "neutral" | "ok" | "bad", token, busy?, logRef?, label?}.
    * token null: nothing left to undo, so only the sentence shows (the result of the last Undo). The Undo
    * button is gray (style guide 5.2: Undo is secondary) and sends its one-click token only for a person's
    * click (tokenClick), so a script can never undo anything. ctx is the tab context from host.js.
@@ -1935,7 +1935,8 @@
     if (!view) { return null; }
     // One marker per status (style guide 5.4): done is the pass icon, a refusal the error icon, an offer none.
     const mark = view.tone === "ok" ? icon("pass", { tone: "ok" }) : view.tone === "bad" ? icon("error", { tone: "bad" }) : icon("history");
-    const undo = view.token ? button({ label: view.busy ? t("kit.undo.undoing") : t("kit.undo.button"), kind: "secondary",
+    // view.label (W7): "Undo This Run" for an Undo of every part of a translation run; else the plain Undo.
+    const undo = view.token ? button({ label: view.busy ? t("kit.undo.undoing") : view.label || t("kit.undo.button"), kind: "secondary",
       disabled: Boolean(view.busy), onClick: function (event) { tokenClick(event, view.token, ctx.confirm); } }) : null;
     // A failed Undo keeps its log one click away; its sentence already says what to do.
     // Fix (style guide 5.2): Open Log was drawn as a link, a look kept for inline show/hide toggles only; it is

@@ -9,13 +9,13 @@
 import { OutdatedWindow } from "../outdated";
 import type { ScreenFix } from "../causes";
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
-import { Translate } from "../types";
+import { JobRow, Translate } from "../types";
 import type { Change } from "../git/finishModel";
 import type { GitRun } from "../git/gitCli";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
-import { DistributiveOmit, RunInput, RunOutcome, RunWriting } from "./runService";
-import { SectionId, TabId } from "./protocol";
+import { DistributiveOmit, RunInput, RunOutcome, RunWriting, UndoPlan } from "./runService";
+import { RunState, SectionId, TabId } from "./protocol";
 import { StatusLevel } from "./status";
 
 /**
@@ -111,6 +111,27 @@ export interface TabContext {
    * contexts: nothing is known to be in the way.
    */
   modelBusy?(): boolean;
+  /**
+   * UX redesign W7 (the run panel): this tab's screen's newest run (running or ended; the paused one is pausedRun), as
+   * the frame shows it. The home uses it for the finished state of a translation or redo, whichever tab started it.
+   * Absent in older hosts and test contexts: the tab then knows of no run.
+   */
+  runState?(): RunState | null;
+  /** W7: the screen's paused translation run waiting for Resume, or null. Absent like runState. */
+  pausedRun?(): RunState | null;
+  /** W7: what Undo This Run of an ended run restores (RunService.undoPlan), or null. Absent like runState. */
+  undoPlan?(runId: string): UndoPlan | null;
+  /**
+   * W7: the background helper's open jobs (queued, running, paused), for the home's "Also running". Absent, or an empty
+   * list, when the helper does not answer: nothing is known to run in the background.
+   */
+  jobs?(): JobRow[];
+  /**
+   * W7: one job control from the home's "Also running" (jobs.pause, jobs.resume, jobs.cancel, jobs.run_now) on one job,
+   * through the same path as the status menu (its setup check and the one-model-run rule included). Called only from
+   * a click's handler. Absent: the rows show no buttons.
+   */
+  jobAction?(kind: string, jobId: string): Promise<void>;
   /**
    * Call back once no run is under way on this tab's screen (at once when none is). A read refused because
    * another run was going uses it to try again by itself when that run ends.
