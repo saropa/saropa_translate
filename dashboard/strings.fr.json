@@ -49,7 +49,8 @@
     "state": "État",
     "status": "Statut",
     "test_date": "Date de test",
-    "value": "Valeur"
+    "value": "Valeur",
+    "found_by": "Trouvé par"
   },
   "config": {
     "error": "Les paramètres du concentrateur ne pouvaient pas être lus.",
@@ -240,7 +241,8 @@
   },
   "none": {
     "config": "Aucune découverte de vérification de configuration.",
-    "findings": "Aucun résultat."
+    "findings": "Aucun résultat.",
+    "other": "Aucun."
   },
   "overview": {
     "all_projects": "Tous les projets",
@@ -371,7 +373,8 @@
     "languages": "Langues",
     "levels": "Niveaux de qualité",
     "locales": "Langues de ce projet",
-    "projects": "Projets"
+    "projects": "Projets",
+    "other": "Aussi sur l'écran des problèmes"
   },
   "setting": {
     "allow_cloud_engines": "Autoriser les moteurs cloud",
@@ -430,5 +433,15 @@
     "label": "Changer de thème (maintenant {theme})",
     "light": "Thème : clair",
     "system": "Thème : système"
+  },
+  "other": {
+    "intro": "Problèmes détectés par les contrôles qui ne figurent pas dans la liste ci-dessus. L'écran Problèmes de Saropa Translate les compte également.",
+    "list": {
+      "missing_texts": "Textes non encore traduits",
+      "more_warnings": "Avertissements des vérifications plus anciennes",
+      "not_in_catalog": "Textes que le code utilise mais qui manquent au fichier anglais",
+      "unused_texts": "Textes que le code n'utilise pas"
+    },
+    "not_listed": "Non répertorié pour {project} : la vérification à partir de laquelle ce rapport a été généré ne les a pas enregistrés. Consultez l'écran Problèmes dans Saropa Translate."
   }
 }

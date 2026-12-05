@@ -79,5 +79,16 @@
   "walkthrough.review.title": "Examinez les résultats",
   "walkthrough.title": "Commencer avec Saropa Translate",
   "walkthrough.translate.media": "média/passage/translation.md",
-  "walkthrough.translate.title": "Traduire les textes manquants"
+  "walkthrough.translate.title": "Traduire les textes manquants",
+  "command.keepRunGoing": "Gardez l'exécution de la traduction en cours au-delà de cette langue",
+  "command.pauseRun": "Mettre en pause l'exécution de la traduction actuelle",
+  "command.pauseRunAfterLanguage": "Mettre en pause l'exécution de la traduction après cette langue",
+  "command.resumeRun": "Reprendre l'exécution de la traduction en pause",
+  "command.translateNow": "Traduisez les textes d'attente",
+  "view.audit": "Vérifier",
+  "walkthrough.benchmark.description": "Essayez les modèles sur ce PC et utilisez le meilleur comme par défaut.\n[Ouvert Comparer Modèles](command:saropaTranslate.openScreen?%5B%22benchmark%22%5D)",
+  "walkthrough.benchmark.media": "média/passage/étalon.md",
+  "walkthrough.benchmark.title": "Comparer les modèles (facultatif)",
+  "walkthrough.languages.media": "média/passage/les-langues.md",
+  "walkthrough.languages.title": "Choisir les langues"
 }
