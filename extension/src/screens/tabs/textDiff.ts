@@ -26,11 +26,16 @@ export const MAX_CELLS = 120_000;
 
 /**
  * Fallback cutter when Intl.Segmenter is missing (an old runtime): a whitespace run, a run of letters, marks and
- * digits (so a word keeps its combining marks), or one other character with any marks and zero-width-joined parts
- * after it (so an emoji sequence or an accented symbol stays whole). The "u" flag keeps surrogate pairs together.
- * Scripts without spaces then compare as whole runs: coarser, never wrong.
+ * digits (so a word keeps its combining marks), a flag (a pair of regional indicators), or one other character with
+ * its marks, an emoji skin tone and tag characters (subdivision flags), plus any zero-width-joined parts after it
+ * (so a family emoji or an accented symbol stays whole). The joiner is written as an escape, never as the invisible
+ * character itself. The "u" flag keeps surrogate pairs together. Scripts without spaces then compare as whole runs:
+ * coarser, never wrong.
+ * Fix (review): the skin tone (Emoji_Modifier, not a mark) and the second half of a flag were cut off as pieces
+ * of their own, so a range could split one visible emoji.
  */
-const FALLBACK = /\s+|[\p{L}\p{M}\p{N}]+|\P{M}\p{M}*(?:‍\P{M}\p{M}*)*/gu;
+const FALLBACK =
+  /\s+|[\p{L}\p{M}\p{N}]+|\p{Regional_Indicator}\p{Regional_Indicator}|\P{M}\p{M}*\p{Emoji_Modifier}?[\u{E0020}-\u{E007F}]*(?:\u{200D}\P{M}\p{M}*\p{Emoji_Modifier}?[\u{E0020}-\u{E007F}]*)*/gu;
 
 /**
  * The word segmenter for a language, or null when the runtime has none. The project's language codes may use "_"
@@ -119,7 +124,59 @@ function ranges(text: string, pieces: string[], changed: boolean[]): Range[] {
       out.push([start, at]);
     }
   }
-  return out;
+  // Fix (review): with spaces weighing nothing, an unmatched space can sit at a range's edge (" the file"), so a mark
+  // began or ended with a shaded blank. Edge whitespace is dropped, except from a range of whitespace alone (a
+  // changed line break, which the screen shows with its own symbol) and except a space carrying a combining mark,
+  // which is one grapheme and must not be split.
+  return out.map(([start, end]) => {
+    const piece = text.slice(start, end);
+    if (blank(piece)) {
+      return [start, end] as Range;
+    }
+    const lead = (/^(?:\s(?!\p{M}))*/u.exec(piece) as RegExpExecArray)[0].length;
+    const trail = (/\s*$/u.exec(piece) as RegExpExecArray)[0].length;
+    return [start + lead, end - trail] as Range;
+  });
+}
+
+/** How much a shared piece counts when the table picks what both texts keep: a word 1, whitespace nothing. */
+function weight(piece: string): number {
+  return blank(piece) ? 0 : 1;
+}
+
+/**
+ * Scripts written right to left (ISO 15924), for the direction of a held text. Fix (review): dir="auto" took the
+ * direction from the first strong letter, which in "{n, plural, ...}" is the Latin "n", so an Arabic or Hebrew text
+ * was laid out left to right.
+ */
+const RTL_SCRIPTS = new Set(["Arab", "Hebr", "Syrc", "Thaa", "Nkoo", "Adlm", "Rohg", "Mand", "Samr", "Mend", "Yezi"]);
+
+/** Base languages written right to left, for a runtime that cannot work out a language's script. */
+const RTL_LANGUAGES = new Set(["ar", "he", "iw", "fa", "ur", "ps", "yi", "dv", "sd", "ug", "ckb", "syr"]);
+
+/**
+ * The writing direction of a language ("rtl" or "ltr"), from its script: an explicit script subtag wins
+ * ("ku_Arab" is right to left, "ku" is not), else the likely script of the language (Intl.Locale.maximize). A tag the
+ * runtime rejects falls back to its base language against a short list.
+ */
+export function textDirection(locale: string | null | undefined): "rtl" | "ltr" {
+  const tag = (locale || "").replace(/_/g, "-");
+  // No language: left to right, the screen's own direction.
+  if (!tag) {
+    return "ltr";
+  }
+  try {
+    const script = new Intl.Locale(tag).maximize().script;
+    // maximize() always fills a script for a known language; only an unknown one leaves it empty.
+    if (script) {
+      return RTL_SCRIPTS.has(script) ? "rtl" : "ltr";
+    }
+  } catch {
+    // An invalid tag throws RangeError; the base-language list below decides.
+  }
+  // The leading letters are the base language, even in a malformed tag ("ar!!" is Arabic).
+  const base = (/^[A-Za-z]+/.exec(tag) || [""])[0].toLowerCase();
+  return RTL_LANGUAGES.has(base) ? "rtl" : "ltr";
 }
 
 /**
@@ -153,15 +210,19 @@ export function textDiff(before: string, after: string, locale?: string | null):
   if (n * m > MAX_CELLS) {
     return null;
   }
-  // lcs[i * (m + 1) + j]: length of the longest common run of a[head+i..] and b[head+j..] (suffix form, so the walk
-  // below goes forward and prefers keeping the earliest equal pieces).
+  // lcs[i * (m + 1) + j]: the most words a[head+i..] and b[head+j..] keep in common (suffix form, so the walk below
+  // goes forward and prefers keeping the earliest equal pieces).
+  // Fix (review): spaces counted like words, so "Delete the file" against "Remove a b c Delete" kept two shared
+  // spaces instead of the shared word and marked "Delete" on both sides. Whitespace now weighs nothing, and a match
+  // is taken only where it is part of the best total (with a zero weight it no longer always is).
   const width = m + 1;
   const lcs = new Uint32Array((n + 1) * width);
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
+      const skip = Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
       lcs[i * width + j] = a[head + i] === b[head + j]
-        ? lcs[(i + 1) * width + j + 1] + 1
-        : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+        ? Math.max(lcs[(i + 1) * width + j + 1] + weight(a[head + i]), skip)
+        : skip;
     }
   }
   // Every piece starts changed; the walk clears the ones both texts keep (plus the equal start and end).
@@ -170,8 +231,9 @@ export function textDiff(before: string, after: string, locale?: string | null):
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    // A shared piece is kept on both sides; otherwise step the side whose skip keeps the longer common run.
-    if (a[head + i] === b[head + j]) {
+    // A shared piece is kept on both sides when keeping it is part of the best total (a shared space is kept
+    // whenever that costs no word); otherwise step the side whose skip keeps more words in common.
+    if (a[head + i] === b[head + j] && lcs[i * width + j] === lcs[(i + 1) * width + j + 1] + weight(a[head + i])) {
       changedA[head + i] = false;
       changedB[head + j] = false;
       i++;

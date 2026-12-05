@@ -101,13 +101,34 @@
 
   /**
    * One side of a held card's comparison: marked() with the ranges the row model found (text nodes only, so no text is
-   * read as markup). The direction follows the text (dir auto), so a right-to-left answer whose ICU braces come first
-   * still reads in its own order; pr-held-diff drops the mark's side padding, which would break cursive joining.
+   * read as markup); pr-held-diff drops the mark's side padding, which would break cursive joining. The direction is
+   * set by the caller from the row's language (heldDirection).
+   * Fix (review): a mark holding only a line break drew nothing visible. It gets pr-mark-break, whose CSS draws a
+   * return symbol as generated content: not part of the text, so copying the text copies it unchanged, and with
+   * empty alternative text, so a screen reader does not read the symbol.
    */
   function heldMarked(text, ranges) {
     const node = marked(text, ranges);
-    node.setAttribute("dir", "auto");
     node.classList.add("pr-held-diff");
+    // node.children holds the marks (a real DOM lists only elements; the test DOM also text nodes, skipped here).
+    Array.prototype.forEach.call(node.children || [], function (child) {
+      // Only a mark whose whole text is whitespace with a line break in it is otherwise invisible.
+      if (child.tagName && child.tagName.toLowerCase() === "mark" && /^\s+$/.test(child.textContent) && /[\r\n\u2028\u2029]/.test(child.textContent)) {
+        child.classList.add("pr-mark-break");
+      }
+    });
+    return node;
+  }
+
+  /**
+   * Sets a held text's language and writing direction from its row. Fix (review): dir="auto" took the direction from
+   * the first strong letter, the Latin "n" of "{n, plural, ...}", so Arabic or Hebrew was laid out left to right; the
+   * row model now gives the language's own direction (textDir), set on both texts, marked or not.
+   */
+  function heldDirection(node, row) {
+    node.setAttribute("lang", row.locale);
+    // An older host sends no textDir; the text's own first letter is then the best guess left.
+    node.setAttribute("dir", row.textDir || "auto");
     return node;
   }
 
@@ -1935,6 +1956,8 @@
             : el("span", { class: "pr-text", text: row.value });
           // The translation is marked with its language, so a screen reader reads it in that language.
           if (row.value !== null) { value.setAttribute("lang", row.locale); }
+          // A held row's text also takes its language's direction, marked or not (heldDirection).
+          if (row.kind === HELD && row.value !== null) { heldDirection(value, row); }
           // Fix (review): a held row said "Not translated yet" over the text its file holds. That text is now on the
           // row, named "Kept text" (the run kept it and did not write its answer); the language name labels the rest.
           // Fix (second harden pass): a text changed after the park (or one the tool cannot vouch for) is not the text
@@ -1948,8 +1971,8 @@
           // sentence below asks to compare are both on the card.
           if ((rowOffers(row, "acceptHeld") || row.heldBlocked) && row.draft) {
             // The answer's side of the comparison: its own changed words marked, the rest plain.
-            const answer = row.heldMarks ? heldMarked(row.draft, row.heldMarks.after) : el("span", { class: "pr-text", text: row.draft });
-            answer.setAttribute("lang", row.locale);
+            const answer = heldDirection(row.heldMarks ? heldMarked(row.draft, row.heldMarks.after)
+              : el("span", { class: "pr-text", text: row.draft }), row);
             lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer]));
           }
           // Fix (second harden pass, item 2): Accept as Is was offered where the tool would always refuse. Without the

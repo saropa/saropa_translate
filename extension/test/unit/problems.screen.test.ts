@@ -848,9 +848,9 @@ describe("Problems screen: Accept as Is on a held row", () => {
     const r = row(s.panel(), id);
     const sides = r.findAll((el) => el.classList.contains("pr-held-diff"));
     assert.equal(sides.length, 2);
-    // Both sides keep their full text, their language and dir auto (a right-to-left text reads in its own order).
+    // Both sides keep their full text, their language and their language's direction (Bengali: left to right).
     assert.deepEqual(sides.map((el) => el.textContent).sort(), [ANSWER_BN, KEPT_BN].sort());
-    assert.ok(sides.every((el) => el.getAttribute("dir") === "auto" && el.getAttribute("lang") === "bn"));
+    assert.ok(sides.every((el) => el.getAttribute("dir") === "ltr" && el.getAttribute("lang") === "bn"));
     // The kept text's changed word is marked, and the shared "other" branch is not.
     const marks = (el: FakeElement) => el.findAll((m) => m.tagName === "mark").map((m) => m.textContent);
     const kept = sides.find((el) => el.textContent === KEPT_BN)!;
@@ -874,6 +874,51 @@ describe("Problems screen: Accept as Is on a held row", () => {
     assert.ok(sides.every((side) => side.findAll((el) => el !== side && el.tagName !== "mark").length === 0));
     assert.ok(r.textContent.includes("<img src=x onerror=alert(1)> {n}"));
     assert.ok(r.textContent.includes("<b>old</b> {n}"));
+  });
+
+  /** The view model with one Arabic one-form held row (its answer and file text given), Accept as Is offered. */
+  function arabicModel(current: string, draft: string): ProblemsState {
+    const held = [{ resource: "lib/l10n/app_ar.arb", key: "filesCount", locale: "ar", model: "qwen3.5:9b",
+      english: "{n, plural, =1{1 file} other{{n} files}}", file: "lib/l10n/app_ar.arb", line: 4, why: "plural_singular_kept",
+      draft, current, acceptable: true, acceptableReason: null, kept: true, answerHash: "sha256:" + "a".repeat(64),
+      currentHash: "sha256:" + "b".repeat(64) }];
+    return model({ checks: { flutter: passed("flutter", { project: "my_app", languages: [], planError: null, regional: null,
+      regionalError: null, flutter: true, manifest: null, manifestError: null, held }) } });
+  }
+
+  it("a right-to-left text starting with an ICU brace is laid out right to left, marked or not", () => {
+    // Review fix: dir="auto" read the Latin "n" of "{n, plural" first and laid Arabic out left to right.
+    for (const [current, draft] of [["{n, plural, one{ملف واحد} other{{n} ملفات}}", "{n, plural, one{{n} ملفات} other{{n} ملفات}}"],
+      ["{n, plural, one{ملف} other{{n} ملفات}}", "{n, plural, one{ملف} other{{n} ملفات}}"]]) {
+      const s = screen();
+      const state = arabicModel(current, draft);
+      const held = state.rows.find((r) => r.kind === "plural_held")!;
+      // The first pair differs (marks), the second is equal (no marks): both get the language's direction.
+      assert.equal("heldMarks" in held, current !== draft);
+      s.show(state);
+      openGroups(s.panel());
+      const r = row(s.panel(), held.id);
+      const texts = r.findAll((el) => el.classList.contains("pr-text") && el.getAttribute("lang") === "ar");
+      assert.equal(texts.length, 2, current);
+      assert.ok(texts.every((el) => el.getAttribute("dir") === "rtl"), current);
+    }
+  });
+
+  it("a changed line break alone gets the return-symbol mark, and the text itself is unchanged", () => {
+    // Review fix: a mark holding only "\n" showed nothing. The symbol is CSS generated content, never in the text.
+    const s = screen();
+    const state = arabicModel("{n, plural, one{ملف}\nother{{n} ملفات}}", "{n, plural, one{ملف} other{{n} ملفات}}");
+    const held = state.rows.find((r) => r.kind === "plural_held")!;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), held.id);
+    const breaks = r.findAll((el) => el.classList.contains("pr-mark-break"));
+    assert.equal(breaks.length, 1);
+    assert.equal(breaks[0].textContent, "\n");
+    // The other side's changed space is a visible shaded blank, not a line break: no symbol there.
+    assert.ok(r.textContent.includes("{n, plural, one{ملف}\nother{{n} ملفات}}"));
+    const css = fs.readFileSync(path.join(DASHBOARD, "css", "tabs", "problems.css"), "utf8");
+    assert.match(css, /\.pr-held-diff \.pr-mark-break::before \{ content: "\\21B5"; content: "\\21B5" \/ ""; \}/);
   });
 
   it("without the kept text (an older tool) the card offers no Accept as Is and shows no held answer line", () => {

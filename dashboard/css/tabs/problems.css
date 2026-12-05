@@ -119,6 +119,10 @@
    sit inside a run of Thai or Chinese written without spaces, where padding would open a gap and break cursive
    joining in Arabic. The underline, not the fill alone, carries the difference. */
 .pr-held-diff .pr-mark { padding: 0; border-radius: 0; }
+/* Fix (review): a changed line break alone marked nothing visible. A return symbol is drawn as generated content, so
+   copying the text never picks it up; the "/ ''" form gives it empty alternative text for screen readers, and the
+   plain declaration before it serves a browser without that form. */
+.pr-held-diff .pr-mark-break::before { content: "\21B5"; content: "\21B5" / ""; }
 /* Fix: the green of a passed state on this 12 px word was far under 4.5:1 in light themes; the word
    "Fix" and the green underline of the changed part carry the meaning. */
 .pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }
