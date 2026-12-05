@@ -278,7 +278,7 @@ describe("Problems screen: the list", () => {
     assert.equal(primary[0].textContent, "Fix 1 Text by Rule");
     assert.ok(s.panel().textContent.includes("Fix edits the text by fixed rules. It does not translate again."));
     primary[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f"] } });
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f"], from: "block" } });
     // The link filters the list to the broken texts without a fix, each saying why.
     const link = s.panel().findAll((el) => el.tagName === "button" && /^Show \d+ Without a Fix$/.test(el.textContent) && shown(el))[0];
     assert.ok(link, "the no-fix link is shown");
@@ -298,7 +298,7 @@ describe("Problems screen: the list", () => {
     assert.ok(!r.textContent.includes("Read before writing"));
     assert.equal(buttons(r, "Fix").length, 0);
     buttons(r, "Accept")[0].click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"] } });
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"], row: "p-7690cf30b2fb2895" } });
     buttons(r, "Reject")[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "reject", args: { id: "p-7690cf30b2fb2895" } });
     assert.equal(buttons(r, "Edit").length, 1);
@@ -580,7 +580,7 @@ describe("Problems screen: guided path and critical block", () => {
     openGroups(s.panel());
     assert.ok(!rowIds(s.panel()).includes("p-7690cf30b2fb2895"));
     accept.click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"] } });
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "accept", args: { ids: ["p-7690cf30b2fb2895"], row: "p-7690cf30b2fb2895" } });
     // Close goes back to the steps.
     buttons(b, "Close")[0].click();
     assert.ok(block(s.panel())!.textContent.includes("After step 1"));
@@ -699,6 +699,25 @@ describe("Problems screen: export for AI", () => {
     person.dispatch("change");
     buttons(s.panel(), "Import Corrections…")[0].click();
     assert.deepEqual(s.ops().pop()!.args, { origin: "person" });
+  });
+
+  // Bug: the action bar's run slot moved into the top block, so Export for AI's progress, result and error showed at
+  // the top of the screen instead of under the clicked button (style guide 7.14).
+  it("the export's progress, errors and import Undo open under the action bar, never in the top block", () => {
+    const s = screen();
+    s.show({ ...model(), notice: { tone: "bad", text: "Export failure line.", anchor: "actions" },
+      undos: [{ id: "undo-9", tone: "ok", text: "Corrections imported: 1.", subject: "German", anchor: "actions" }] });
+    const slot = (name: string) => s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === name)[0];
+    const block = s.panel().findAll((el) => el.classList.contains("pr-block"))[0];
+    assert.ok(!block.textContent.includes("Export failure line.") && !block.textContent.includes("Corrections imported"));
+    assert.ok(slot("actions").textContent.includes("Export failure line.") && slot("actions").textContent.includes("Corrections imported"));
+    // The slot follows the action bar directly.
+    const body = s.panel().findAll((el) => el.classList.contains("pr-body"))[0];
+    const children = Array.from(body.children) as unknown[];
+    const bar = s.panel().findAll((el) => el.classList.contains("pr-actions-bar"))[0];
+    assert.equal(children.indexOf(slot("actions")), children.indexOf(bar) + 1);
+    // The block's own buttons keep a slot of their own inside it.
+    assert.ok(block.findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "block").length === 1);
   });
 
   it("ticked rows export as Export {n} Selected for AI", () => {

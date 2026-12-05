@@ -356,14 +356,20 @@
       parts.filters = kit.filterChips({ items: [], onRemove: removeFilter });
       parts.lines = el("div", { class: "pr-lines" });
       parts.actions = el("div", { class: "pr-actions-bar kit-actions" });
-      // The action bar's run bar, question and result line (fix many, remove many, hide known) appear here.
+      // The action bar's run bar, question and result line (export, import, fix many, remove many, hide known) appear
+      // here. Fix: this slot used to move into the top block, so Export for AI's progress and errors showed at the top
+      // of the screen. It now stays directly under the action bar (style guide 7.14).
       parts.actionsSlot = kit.runSlot("actions");
+      // The same for the top block's own buttons (drawHead keeps it in the block, or in its place without one) and
+      // for the totals line's Remove, each under the button that started the run.
+      parts.blockSlot = kit.runSlot("block");
+      parts.totalsSlot = kit.runSlot("totals");
       // Keeps the open question and the notice line inside the card that owns them across redraws.
       placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; });
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.notice, parts.confirm, parts.plurals, parts.repairs, parts.actions,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.totalsSlot, parts.notice, parts.confirm, parts.plurals, parts.repairs, parts.actions,
         parts.actionsSlot, parts.toolbar, parts.filters.node, parts.listHead, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
@@ -719,7 +725,8 @@
       const off = writeOff();
       const n = step.texts;
       if (step.id === "rule") {
-        const run = function () { ctx.op("fix", { ids: step.ids }); };
+        // "from" keeps the run bar and result in the block that holds this button (style guide 7.14).
+        const run = function () { ctx.op("fix", { ids: step.ids, from: "block" }); };
         // While rows are being written the button is off: the run bar says why and offers Stop.
         const opts = { icon: "wrench", disabled: Boolean(off) || Boolean((state.busy || []).length), title: off || t("problems.button.fix_tip") };
         const label = lead ? tp("problems.primary.fix_rule", n) : t("problems.step.start");
@@ -887,7 +894,7 @@
           if (current && current.id === "rule") { children.push(el("p", { class: "kit-muted pr-explain", text: t("problems.primary.explain") })); }
         }
         // The fix's run bar, result line and Undo appear here, in the block that started them.
-        children.push(parts.actionsSlot);
+        children.push(parts.blockSlot);
       }
       blockKind = path.level;
       blockPrimary = true;
@@ -915,7 +922,7 @@
         blockKind = "missing";
       } else if (totals.unused && unused.length) {
         title = tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) });
-        const remove = function () { removeUnused(unused.map(function (r) { return r.id; })); };
+        const remove = function () { removeUnused(unused.map(function (r) { return r.id; }), "block"); };
         const label = tp("problems.primary.remove_unused", unused.length);
         // The open question asks this very removal: its bar owns the button, so the label is not drawn twice.
         button = confirmOwns(label) ? null : off ? kit.button({ label: label, icon: "trash", onClick: remove }) : kit.primary(label, remove, { icon: "trash" });
@@ -928,13 +935,14 @@
         el("h2", { class: "pr-block-title" }, [el("span", { text: title })]), button])];
       // Only the out-of-date window has its sentence here (a failed check never draws this block).
       if (isOutdated()) { children.push(outdatedLine(false)); }
-      children.push(parts.actionsSlot);
+      children.push(parts.blockSlot);
       return kit.statusFrame(el("section", { class: "pr-block", "aria-label": title }, children), "attention");
     }
 
     /**
      * The top of the tab: the critical block when something is left to do (it keeps an open editor's focus across
-     * the redraw), else the headline. The action bar's run slot goes back under the action bar when no block took it.
+     * the redraw), else the headline. The block's run slot stays in the top part when no block holds it, so a result
+     * or Undo of a block button is never lost.
      */
     function drawHead(status) {
       walkIds = [];
@@ -946,8 +954,8 @@
         const block = pathBlock() || oneStepBlock();
         if (block) {
           parts.head.replaceChildren(block);
-          // A one-line block holds no run slot: the slot goes back under the action bar, so a result is never lost.
-          if (!parts.body.contains(parts.actionsSlot)) { parts.body.insertBefore(parts.actionsSlot, parts.toolbar); }
+          // A one-line block holds no run slot: the slot goes under it, so a result is never lost.
+          if (!parts.head.contains(parts.blockSlot)) { parts.head.appendChild(parts.blockSlot); }
           // The editor node is kept across redraws; moving it drops focus, so it is given back.
           if (editing && holder.contains(editing) && editing.focus) {
             editing.focus();
@@ -957,9 +965,9 @@
         }
       }
       walk = null;
-      // No block: the run slot sits under the action bar again, where its results were shown before the block.
-      if (parts.actionsSlot.parentNode !== parts.body) { parts.body.insertBefore(parts.actionsSlot, parts.toolbar); }
       drawHeadline(status);
+      // No block: what its buttons started (a fix that cleared the last broken text) stays where the block was.
+      parts.head.appendChild(parts.blockSlot);
     }
 
     /** The headline: the clean verdict, or the worst kind's verdict when no block applies; nothing under a failure. */
@@ -1080,7 +1088,7 @@
           // When the list shows only unused texts the action bar offers the same Remove (onlyUnusedShown); one button
           // for one act.
           unused.length && !onlyUnusedShown() ? kit.button({ label: tp("problems.primary.remove_unused", unused.length), icon: "trash",
-            onClick: function () { removeUnused(unused.map(function (r) { return r.id; })); } }) : null]));
+            onClick: function () { removeUnused(unused.map(function (r) { return r.id; }), "totals"); } }) : null]));
       }
       // Kinds the check's warning total does not hold (found in code by Saropa Lints, held back by runs): listed with
       // May Be Wrong, so each is named here with its own count and said to be outside the line above.
@@ -1233,12 +1241,13 @@
 
     /**
      * The slot a line goes to: the card of its action. A card that is gone or out of sight (the row was written
-     * and left the list) hands the line to the action bar's card, never to a banner at the top of the tab.
+     * and left the list) hands the line to the walk-through's block while one goes, else to the action bar's card.
      */
     function slotOf(anchor) {
       const slots = Array.prototype.slice.call(holder.querySelectorAll(".run-slot"));
       const own = slots.filter(function (node) { return node.dataset.anchor === anchor && inView(node); })[0];
-      return own || parts.actionsSlot;
+      // A text written from the walk-through leaves its card; its line stays in the block being worked in.
+      return own || (walk && inView(parts.blockSlot) ? parts.blockSlot : parts.actionsSlot);
     }
 
     /**
@@ -1882,13 +1891,15 @@
      * button first names its rows, then sends the token, which the tool takes as its "yes"; a plain op is not a
      * click, so without a token the extension asks first.
      */
-    function removeUnused(ids) {
+    function removeUnused(ids, from) {
+      // "from" names a button outside the rows and the action bar (the block, the totals line), so the run shows there.
+      const where = from ? { ids: ids, from: from } : { ids: ids };
       if (state.removeUnusedClick) {
-        ctx.op("removeUnusedAt", { ids: ids });
+        ctx.op("removeUnusedAt", where);
         ctx.confirm(state.removeUnusedClick);
         return;
       }
-      ctx.op("removeUnused", { ids: ids });
+      ctx.op("removeUnused", where);
     }
 
     /** Run one row action (a button or a menu entry). */
@@ -1896,7 +1907,8 @@
       if (action === "fix") { ctx.op("fix", { ids: [row.id] }); return; }
       // Accept writes the suggestion the person just read; Reject sets it aside (nothing is written).
       // Every row of the text goes along, so the text's fixes by rule are written with it (it leaves the path whole).
-      if (action === "accept") { ctx.op("accept", { ids: textIds(row) }); return; }
+      // "row" names the card of the click: a text with two problems sends two ids, and its run still shows there.
+      if (action === "accept") { ctx.op("accept", { ids: textIds(row), row: row.id }); return; }
       if (action === "reject") { ctx.op("reject", { id: row.id }); return; }
       if (action === "remove") { ctx.op("remove", { ids: [row.id] }); return; }
       if (action === "removeUnused") { removeUnused([row.id]); return; }
