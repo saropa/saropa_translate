@@ -21,9 +21,11 @@
  *   - git not found / not a repository: neutral sentences saying what to do (install Git, or Initialize
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
- *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Change
- *     in Languages for a damaged file); no pattern at all: neutral, with Change in Languages;
- *   - a translation writing now: neutral, with Open Translate;
+ *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Open
+ *     Settings File / Open Tool's Copy for a damaged one, which opens at the failing line; saving the file checks
+ *     it again, and settingsMarks.ts marks that line in the editor); no pattern at all: neutral, naming the settings
+ *     file, with Change in Languages;
+ *   - a translation writing now: neutral, with Open Translate; just ended: a neutral wait for the next Git read;
  *   - the automatic commit refused: its message with the Commit button of the same card;
  *   - texts still waiting in Review: Open Review;
  *   - the commit check off: Check Before Every Commit; refused for approval: Allow Changes inline; any other
@@ -35,6 +37,8 @@ import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
 import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch,
   pushTarget, readLast, readSettings, translationPatterns, undoCommit, UndoRefusal } from "../../git/finishModel";
+import { failingPlace } from "../../settingsMarks";
+import { JobRow } from "../../types";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { CommitCheckView, GuardConfirm, approvalByOp, approveForGuard, askGuard, commitCheckView, forgetGuardQuestion,
   writeGuard } from "./commitCheck";
@@ -78,10 +82,21 @@ export interface FinishView {
    * "ok" may say that every translation file matches the last commit.
    */
   patterns: "ok" | "reading" | "failed" | "unreadable" | "none";
-  /** Why the settings could not be read (failed, unreadable), with the log token when one was written. */
-  patternsError: { line: string; logRef: string | null } | null;
+  /**
+   * Why the settings could not be read (failed, unreadable), with the log token when one was written. A damaged
+   * file adds what is wrong with it: its problems, and the line and column (null when the reader gave none).
+   */
+  patternsError: { line: string; logRef: string | null; problems?: string[]; at?: { line: number; column: number } | null } | null;
   /** True while a translation writes this project's files, so the list can still grow or change. */
   writing: boolean;
+  /** True after writing ended and until Git has been read again, so the list may miss the last writes. */
+  rereading: boolean;
+  /**
+   * The project's settings file, for the lines that say where to repair or name files: its project-relative
+   * path (null when the project has none), whether the tool holds its own copy, whether that copy is the
+   * damaged file, and a token that opens the file the line is about.
+   */
+  settingsFile: { name: string | null; inHub: boolean; copyDamaged: boolean; ref: string | null };
   files: FinishRow[];
   history: FinishRow[];
   /** The prefilled commit message for the ticked translation files. */
@@ -105,6 +120,11 @@ export interface FinishView {
 const TICKS = "finish.ticks";
 const NOTE = "finish.note";
 const BUSY = "finish.busy";
+const WAS_WRITING = "finish.wasWriting";
+const WRITING_ENDED = "finish.writingEnded";
+const ASKED = "finish.askedGit";
+/** The helper stamps whole seconds, so a job may have ended this much after its stamp says. */
+const STAMP_SLACK_MS = 999;
 
 /** The project's language names by tag (projconf), for the rows and the message. */
 function namesOf(config: ProjectConfig | null): Record<string, string> {
@@ -155,21 +175,107 @@ function patternsOf(ctx: TabContext): Pick<FinishView, "patterns" | "patternsErr
   }
   // A damaged settings file answers with empty lists, which must not read as "nothing changed".
   if (config.error) {
-    return { patterns: "unreadable", patternsError: { line: config.error.reason, logRef: null } };
+    return { patterns: "unreadable", patternsError: { line: config.error.reason, logRef: null,
+      problems: config.error.problems ?? [], at: failingPlace(config.error) } };
   }
   const usable = translationPatterns(config).some((r) => r.pattern.includes("{file_tag}"));
   return { patterns: usable ? "ok" : "none", patternsError: null };
 }
 
+/** The settings file of the newest projconf answer (FinishView.settingsFile). */
+function settingsFileOf(ctx: TabContext): FinishView["settingsFile"] {
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  const name = config?.saved?.file || null;
+  // The damaged tool copy is named by the tool with its full path; otherwise the project's own file, when
+  // there is one in an open folder.
+  const copy = config?.error?.copy_path || null;
+  const file = copy || (name && ctx.project ? joinPath(ctx.project.folder, name) : null);
+  // Opening a damaged file lands on the failing line when there is one; otherwise at the top.
+  const at = config?.error ? failingPlace(config.error) : null;
+  return { name, inHub: !!config?.saved?.in_hub, copyDamaged: !!copy, ref: file ? ctx.ref(file, at?.line) : null };
+}
+
+/**
+ * True for a helper job of the open project. The helper names jobs by the tool's registry name, so that name
+ * alone counts once the settings answer gave it (another listed project may carry this folder's name); an
+ * unlisted folder, or an answer not read yet, goes by the folder name.
+ */
+function ownJob(ctx: TabContext): (job: JobRow) => boolean {
+  const name = dataOf(ctx.check<ProjectConfig>("projconf"))?.registered_name || ctx.project?.name || "";
+  const want = name.toLowerCase();
+  return (job) => !!want && String(job.project || "").toLowerCase() === want;
+}
+
 /** True while a run of this window, or a background helper job of this project, writes translation files. */
 function writingNow(ctx: TabContext): boolean {
   const runs = ctx.writing?.();
-  if (runs && (runs.all || runs.locales.length)) {
+  // Between the runs of one multi-write click no run is live, yet more files are still to come.
+  if ((runs && (runs.all || runs.locales.length)) || ctx.writingAction?.()) {
     return true;
   }
-  const name = ctx.project?.name.toLowerCase();
   // A queued or paused job writes nothing until it runs.
-  return (ctx.jobs?.() ?? []).some((job) => job.state === "running" && job.project.toLowerCase() === name);
+  const own = ownJob(ctx);
+  return (ctx.jobs?.() ?? []).some((job) => job.state === "running" && own(job));
+}
+
+/** The newest end of writing known for the open project, epoch milliseconds, or null. */
+function lastWriteEnd(ctx: TabContext): number | null {
+  const own = ownJob(ctx);
+  // A job that wrote texts and then paused or went back to waiting also stopped writing, with no final state.
+  const stopped = (ctx.jobs?.() ?? []).filter((job) => job.state !== "running" && job.done > 0);
+  const jobs = [...(ctx.endedJobs?.() ?? []), ...stopped].filter(own)
+    .map((job) => Date.parse(job.updated_at ?? "") + STAMP_SLACK_MS);
+  const seen = [ctx.memory[WRITING_ENDED] as number | undefined, ctx.writeEndedAt?.() ?? undefined, ...jobs];
+  // A stamp that does not parse, or lies far ahead, cannot be waited for: no read would ever be newer.
+  const ends = seen.filter((at): at is number => typeof at === "number" && at <= Date.now() + 2 * STAMP_SLACK_MS);
+  return ends.length ? Math.max(...ends) : null;
+}
+
+/**
+ * Whether files are being written, or were until after the newest Git read began. Fix: when a helper job ended,
+ * the tab was redrawn at once with the Git read from before the job's last writes and said every file matched
+ * the last commit. A read that began before the newest known end (seen by this tab, by the window, or stamped
+ * on an ended job, so one that came and went before the tab was drawn counts) is asked for again and waited for.
+ */
+function writeState(ctx: TabContext): Pick<FinishView, "writing" | "rereading"> {
+  if (writingNow(ctx)) {
+    // When writing was last seen, so a stamp from the window or the helper can be told from an older one.
+    ctx.memory[WAS_WRITING] = Date.now();
+    return { writing: true, rereading: false };
+  }
+  // The end this tab saw itself, used only when neither the window nor the helper stamped it: "now" is when the
+  // tab noticed, which can be long after, and would call reads made in between too old.
+  const watched = ctx.memory[WAS_WRITING] as number | undefined;
+  if (watched !== undefined) {
+    ctx.memory[WAS_WRITING] = undefined;
+    const stamped = lastWriteEnd(ctx);
+    if (stamped === null || stamped < watched) {
+      ctx.memory[WRITING_ENDED] = Date.now();
+    }
+  }
+  const ended = lastWriteEnd(ctx);
+  const result = ctx.check<GitData>("git");
+  // No read at all yet: the first one is on its way and begins after the end.
+  if (ended === null || !result) {
+    return { writing: false, rereading: false };
+  }
+  // Compared with the read's start: one under way while the last file was written may have missed it. Results
+  // cached before startedAt existed fall back to their end.
+  const began = Date.parse(result.startedAt ?? result.at);
+  // A read that began after the end answers; when it failed, the failure line with Try Again says so, and
+  // nothing is under way to wait for (the screen draws no "files match" from the older answer then).
+  if (began >= ended) {
+    return { writing: false, rereading: false };
+  }
+  // Asked once for each end, and again for each good read that still began too early; a failing read is not
+  // asked for in a loop.
+  const asked = `${ended}|${result.ok ? result.startedAt ?? result.at : "failed"}`;
+  if (ctx.memory[ASKED] !== asked) {
+    // Remembered before the request, which may redraw this tab at once.
+    ctx.memory[ASKED] = asked;
+    ctx.requestCheck("git", "finish writing ended");
+  }
+  return { writing: false, rereading: true };
 }
 
 /** The ticked files of both lists, in the commit. */
@@ -201,7 +307,8 @@ function pushedOf(last: LastCommit, data: GitData): boolean {
 function state(ctx: TabContext): FinishView {
   const settings = { ...settingsOf(ctx), canSave: !!ctx.kept && !!ctx.project };
   const base: FinishView = { status: "loading", checkedAt: null, error: null, lastGood: false, branch: null, patterns: "reading",
-    patternsError: null, writing: false, files: [], history: [],
+    patternsError: null, writing: false, rereading: false, settingsFile: { name: null, inHub: false, copyDamaged: false, ref: null },
+    files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
     last: null, push: null, settings, auto: null, guard: commitCheckView(ctx) };
   if (!ctx.project) {
@@ -210,6 +317,8 @@ function state(ctx: TabContext): FinishView {
   if (!ctx.git) {
     return { ...base, status: "no_host" };
   }
+  // Before Git is read below: asking for a new read here must not leave an older answer in hand.
+  const writes = writeState(ctx);
   const { result, data } = gitOf(ctx);
   if (!result) {
     return base;
@@ -236,7 +345,7 @@ function state(ctx: TabContext): FinishView {
   const pending = readPending(ctx.kept?.get(keptKey("pending", ctx.project.folder)));
   return {
     ...base, status: "ok", checkedAt: result.at, error, lastGood: !result.ok, branch: data.branch,
-    ...patternsOf(ctx), writing: writingNow(ctx),
+    ...patternsOf(ctx), ...writes, settingsFile: settingsFileOf(ctx),
     files, history: history.map((f) => row(f, own[f.path] === true)),
     message: defaultMessage(ctx.t, translation.filter((f) => own[f.path] !== false), names),
     last: last ? { sha: last.sha.slice(0, 7), message: last.message, files: last.files.length, at: last.at, auto: last.auto, pushed,
@@ -472,6 +581,7 @@ export const controller: TabController = {
   section: "run",
   // The prerequisite first on every tab; projconf gives the translation file patterns and language names;
   // reports holds the commit check's state and preview; review says whether changes are allowed (Allow Changes).
+  // The project check is left out on purpose: it takes seconds, and projconf gives the registered name.
   checks: ["prereq", "git", "projconf", "reports", "review"],
   controls,
   state,

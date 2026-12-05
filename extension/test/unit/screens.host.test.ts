@@ -730,6 +730,27 @@ describe("a click that writes", () => {
     assert.equal(r.host.writingAction(), false);
     assert.equal(ended, 1);
   });
+
+  // Finish reads Git again after this time, so it must be kept though Finish was never drawn.
+  it("remembers when writing last ended, for the open project only", async () => {
+    const r = rig();
+    let seen: TabContext | null = null;
+    r.custom.state = (ctx) => { seen = ctx; return { hello: ctx.tab }; };
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    assert.equal(seen!.writeEndedAt!(), null);
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    const before = Date.now();
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    r.spawn.last.child.out('{"written":2}').close(0);
+    await flush();
+    assert.ok(seen!.writeEndedAt!()! >= before);
+    assert.equal(seen!.writingAction!(), false);
+    r.host.projectChanged();
+    assert.equal(seen!.writeEndedAt!(), null);
+  });
 });
 
 describe("run service (contract C-C)", () => {

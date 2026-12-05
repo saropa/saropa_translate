@@ -2,8 +2,14 @@
   "schema": "project-config.v1",
   "error": {
     "reason_key": "projconf.refused.unreadable",
-    "reason": "The settings file of the project cannot be read."
+    "reason": "The settings file of the project cannot be read.",
+    "problems": [
+      "Expecting property name enclosed in double quotes (the file is read as JSON)"
+    ],
+    "line": 1,
+    "column": 3
   },
+  "registered_name": null,
   "saved": {
     "exists": true,
     "file": ".saropa-translate/config.yaml",

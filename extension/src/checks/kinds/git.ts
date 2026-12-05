@@ -38,7 +38,7 @@ export const kind: CheckDefinition<GitData> = {
   run: (ctx) => runGit(ctx),
   triggers: {
     after: ["project", "review"],
-    files: [".saropa-translate/levels.jsonl", ".saropa-translate/provenance/**"],
+    files: [".saropa-translate/levels.jsonl", ".saropa-translate/parked.jsonl", ".saropa-translate/provenance/**"],
     focus: true,
     everyMs: EVERY_MS,
   },

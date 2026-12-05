@@ -71,7 +71,7 @@ import datetime as _dt
 import json
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub import project_config
@@ -249,6 +249,10 @@ class _State:
     held: dict | None = None
     # True when either of the two exists and cannot be used.
     unreadable: bool = False
+    # The tool's copy when it is the damaged one; None when the project's file is (or nothing is).
+    damaged_copy: Path | None = None
+    # What is wrong with the damaged file (``_problem``); empty when nothing is.
+    problem: dict = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -282,21 +286,41 @@ def _load(hub: Path, folder: Path) -> _State:
     """Read the registry entry, the project's file and the tool's copy."""
     state = _State(folder, hub, _entry_for(hub, folder))
     state.file = project_config.config_path(folder)
+    # Set only once the project's own file was read, so a failure says which of the two is damaged.
+    copy_read = None
     try:
         if state.file is not None:
             state.saved = _read_config(state.file, state.name, _relative(state, state.file))
         # Only a registered folder has a copy: an unregistered one must not
         # pick up the copy of another project with the same folder name.
         if state.entry is not None:
-            held = paths.hub_config_file(hub, state.entry.name)
-            state.held = _read_config(held, state.name, held.name)
-    except (JsonFileError, project_config.ConfigError):
+            copy_read = paths.hub_config_file(hub, state.entry.name)
+            state.held = _read_config(copy_read, state.name, copy_read.name)
+    except (JsonFileError, project_config.ConfigError) as exc:
         state.unreadable = True
+        state.damaged_copy = copy_read
+        state.problem = _problem(exc)
     return state
 
 
+def _problem(exc: JsonFileError | project_config.ConfigError) -> dict:
+    """``{problems, line, column}`` of a settings file that cannot be used.
+
+    A schema refusal lists every problem and has no line (the checks run on
+    the parsed object); ``line`` and ``column`` are present only when the
+    JSON reader gave them, so no screen ever marks a guessed line.
+    """
+    if isinstance(exc, project_config.ConfigError):
+        return {"problems": list(exc.problems)}
+    out: dict = {"problems": [exc.detail] if exc.detail else []}
+    # Both come from the same parser answer, so they are present or absent together.
+    if exc.line is not None:
+        out.update(line=exc.line, column=exc.column)
+    return out
+
+
 def _relative(state: _State, path: Path) -> str:
-    """A project-relative path with forward slashes (documents never hold absolute paths)."""
+    """A project-relative path with forward slashes (documents hold no absolute path but ``error.copy_path``)."""
     return path.relative_to(state.folder).as_posix()
 
 
@@ -556,11 +580,24 @@ def _reason(key: str) -> dict:
     return {"reason_key": key, "reason": t(key)}
 
 
+def _view_error(state: _State) -> dict | None:
+    """The view's ``error``: the refusal, what is wrong where, and the tool's copy's path when that copy is damaged."""
+    if not state.unreadable:
+        return None
+    error = {**_reason(UNREADABLE), **state.problem}
+    # The one absolute path in the document: the copy lives outside the project, and a screen opens it.
+    if state.damaged_copy is not None:
+        error["copy_path"] = str(state.damaged_copy)
+    return error
+
+
 def _view(state: _State) -> dict:
     """The ``project-config.v1`` document."""
     doc: dict = {
         "schema": VIEW_SCHEMA,
-        "error": _reason(UNREADABLE) if state.unreadable else None,
+        "error": _view_error(state),
+        # The name the background helper's jobs go by, which can differ from the folder name.
+        "registered_name": state.entry.name if state.entry else None,
         "saved": {"exists": state.file is not None,
                   "file": _relative(state, state.file) if state.file else None,
                   "in_hub": state.entry is not None

@@ -136,6 +136,40 @@
       onClick: function () { ctx.op("openLanguages"); } });
   }
 
+  /** Open Settings File, or Open Tool's Copy when that copy is the damaged one: opens the file the line names. */
+  function settingsFileButton(s, ctx) {
+    return kit.button({ label: t(s.copyDamaged ? "finish.settings.open_copy" : "finish.settings.open_file"), icon: "go-to-file",
+      kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.openRef(s.ref); } });
+  }
+
+  /**
+   * Where to repair a damaged settings file. Fix: "Repair the settings file" named no file, and Change in
+   * Languages opens a page that cannot repair one.
+   */
+  function repairLine(s) {
+    // The tool says when its own copy is the damaged file; with no project file nothing else can be.
+    if (s.copyDamaged || !s.name) { return t("finish.patterns.unreadable_copy"); }
+    return t("finish.patterns.unreadable_fix", { file: s.name });
+  }
+
+  /**
+   * What is wrong with a damaged settings file: the first problem (the others counted), at its line when the
+   * reader gave one, else said plainly to have none, so nobody looks for a mark that is not there.
+   */
+  function problemLine(e) {
+    const list = e.problems || [];
+    const message = list.length > 1 ? tp("finish.patterns.more", list.length - 1, { message: list[0] }) : list[0] || "";
+    if (e.at) { return t("finish.patterns.at_line", { line: e.at.line, column: e.at.column, message: message }); }
+    return message ? t("finish.patterns.no_line", { message: message }) : t("finish.patterns.no_line_bare");
+  }
+
+  /** Where to name the translation files when none is known: the file in force, which a tool-held copy overrides. */
+  function noneLine(s) {
+    if (s.inHub) { return t("finish.patterns.none_copy"); }
+    return t("finish.patterns.none_detail", { file: s.name || ".saropa-translate/config.yaml" });
+  }
+
   /**
    * The files card's first lines. Fix: with no known file pattern, or while a run was still writing, an empty
    * list said "Every translation file matches the last commit", which the tab could not know.
@@ -143,30 +177,42 @@
   function filesHead(state, ctx) {
     const n = state.files.length;
     const p = state.patterns;
+    const s = state.settingsFile || { name: null, inHub: false, copyDamaged: false, ref: null };
     if (p === "failed" || p === "unreadable") {
       const e = state.patternsError || {};
       return [kit.failure({ line: e.line || t("finish.patterns.failed"),
-        fix: t(p === "unreadable" ? "finish.patterns.unreadable_fix" : "finish.patterns.failed_fix"),
+        reason: p === "unreadable" ? problemLine(e) : null,
+        fix: p === "unreadable" ? repairLine(s) : t("finish.patterns.failed_fix"),
         retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
         onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
-      p === "unreadable" ? el("div", { class: "kit-actions" }, languagesButton(ctx)) : null];
+      p === "unreadable" && s.ref ? el("div", { class: "kit-actions" }, settingsFileButton(s, ctx)) : null];
     }
     // The settings check runs by itself; this is a wait, not a result.
     if (p === "reading") {
       return kit.headline({ tone: "info", title: t("finish.patterns.reading") });
     }
     if (p === "none") {
-      return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: t("finish.patterns.none_detail"), checkedAt: state.checkedAt }),
+      return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: noneLine(s), checkedAt: state.checkedAt }),
         el("div", { class: "kit-actions" }, languagesButton(ctx))];
     }
     if (n) {
       return [kit.headline({ tone: "info", title: tp("finish.files.headline", n), checkedAt: state.checkedAt,
         detail: state.branch ? t("finish.files.detail", { branch: state.branch }) : t("finish.files.detail_detached") }),
-      state.writing ? noteLine(null, t("finish.writing.changed"), translateButton(ctx)) : null];
+      state.writing ? noteLine(null, t("finish.writing.changed"), translateButton(ctx)) : null,
+      state.rereading ? noteLine(null, t("finish.writing.rereading")) : null];
     }
     if (state.writing) {
       return [kit.headline({ tone: "info", title: t("finish.writing.none"), detail: t("finish.writing.none_detail"), checkedAt: state.checkedAt }),
         el("div", { class: "kit-actions" }, translateButton(ctx))];
+    }
+    // Fix: after a failed read the older, empty list still said every file matched, under the failure line,
+    // which with Try Again is all this card can say.
+    if (state.lastGood) {
+      return null;
+    }
+    // Writing just ended: the next Git read, already asked for, answers; nothing to click.
+    if (state.rereading) {
+      return kit.headline({ tone: "info", title: t("finish.writing.rereading") });
     }
     return kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail"), checkedAt: state.checkedAt });
   }
@@ -221,7 +267,8 @@
     };
     const n = state.note;
     const own = n && ["undone", "undo_refused", "undo_failed", "pushed", "push_failed"].indexOf(n.code) >= 0;
-    const pushFailed = l && l.pushError !== null && !(own && n.code === "push_failed");
+    // Fix: a commit pushed later from Source Control still showed the old push failure, with nothing to clear it.
+    const pushFailed = l && !l.pushed && l.pushError !== null && !(own && n.code === "push_failed");
     return card(t("finish.last.title"), [
       l ? [
         el("p", { text: l.message }),
@@ -231,7 +278,9 @@
         l.canUndo ? el("p", { class: "kit-muted", text: t("finish.undo.about") }) : null
       ] : null,
       // A push the automatic commit tried and git refused: its words, and the button that tries again.
-      pushFailed ? noteLine("attention", t("finish.push.failed", { message: l.pushError }), p && p.target ? pushButton(t("finish.push.again")) : null) : null,
+      // With no target (a detached head) the way on is Source Control; with no remote the line below carries it.
+      pushFailed ? noteLine("attention", t("finish.push.failed", { message: l.pushError }),
+        p && p.target ? pushButton(t("finish.push.again")) : p ? null : scmButton(ctx)) : null,
       p && p.ahead ? el("p", { class: "kit-muted", text: tp("finish.push.waiting", p.ahead) }) : null,
       // No remote: neutral, with the place that can add one.
       p && !p.target ? noteLine(null, t("finish.push.no_remote"), scmButton(ctx)) : null,
@@ -241,7 +290,9 @@
           kind: "secondary", disabled: busy, busyOnClick: true, onClick: function () { ctx.op("undo"); } }) : null
       ]),
       own ? noteLine(noteLevel(n.code), noteWords(n),
-        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : null) : null
+        n.code === "push_failed" && p && p.target ? pushButton(t("finish.push.again")) : null) : null,
+      // A failed undo says what to do next, as a refused commit does.
+      own && n.code === "undo_failed" ? el("p", { class: "kit-muted", text: t("finish.note.undo_failed_fix") }) : null
     ]);
   }
 
@@ -265,7 +316,8 @@
     if (!n) { return null; }
     const words = n.code === "installed" ? t("finish.guard.installed") : n.code === "removed" ? t("finish.guard.removed")
       : n.code === "refused" ? (n.text || t("finish.guard.failed")) + " " + t("finish.guard.refused_fix")
-        : n.text || t("finish.guard.failed");
+        // A failed change is cleared by trying again; the line says so, since Open Log alone fixes nothing.
+        : (n.text || t("finish.guard.failed")) + " " + t("finish.guard.failed_fix");
     const ok = n.code === "installed" || n.code === "removed";
     return noteLine(ok ? "ok" : "attention", words, n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.openRef(n.logRef); } }) : null);
@@ -392,7 +444,8 @@
       }
       // A failed recheck keeps the last good lists under the failure line with Try Again.
       const files = [state.files, state.history, state.branch, state.busy, state.note, state.auto, state.checkedAt, state.message,
-        state.patterns, state.patternsError, state.writing];
+        state.patterns, state.patternsError, state.writing, state.rereading,
+        state.settingsFile];
       slots.files.draw(files, function () {
         return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
           retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null, filesCard(state, ctx)];

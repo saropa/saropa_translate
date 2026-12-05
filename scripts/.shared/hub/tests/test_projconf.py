@@ -125,6 +125,65 @@ class ShowTests(_Case):
         # Detection alone does not find this layout.
         self.assertNotIn("web/strings.{file_tag}.json", [r["pattern"] for r in doc["detected"]["resources"]])
 
+    def test_view_error_names_the_damaged_copy(self):
+        """Only the tool's damaged copy is sent as a path; the project's own file is named in ``saved``."""
+        from hub.cli import projconf
+        folder = self.project
+        # Nothing damaged: no error at all.
+        self.assertIsNone(projconf._view_error(projconf._State(folder, self.hub, None)))
+        project_file = projconf._State(folder, self.hub, None, unreadable=True)
+        self.assertNotIn("copy_path", projconf._view_error(project_file))
+        copy = self.hub / "project_configs" / "my_app.json"
+        damaged = projconf._State(folder, self.hub, None, unreadable=True, damaged_copy=copy)
+        self.assertEqual(projconf._view_error(damaged)["copy_path"], str(copy))
+
+    def test_load_tells_which_settings_file_is_damaged(self):
+        """A damaged project file leaves the copy unnamed; a damaged copy beside a good file names the copy."""
+        from unittest import mock
+        from hub.cli import projconf
+        from hub.settings import paths
+        entry = mock.Mock()
+        entry.name = "my_app"
+        copy = paths.hub_config_file(self.hub, "my_app")
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text("{broken", encoding="utf-8")
+        with mock.patch.object(projconf, "_entry_for", return_value=entry):
+            self.assertEqual(projconf._load(self.hub, self.project).damaged_copy, copy)
+            (self.project / SETTINGS).parent.mkdir(parents=True, exist_ok=True)
+            (self.project / SETTINGS).write_text("{broken", encoding="utf-8")
+            state = projconf._load(self.hub, self.project)
+        self.assertEqual((state.unreadable, state.damaged_copy), (True, None))
+
+    def test_view_error_says_where_a_damaged_file_fails(self):
+        """The JSON reader's line is sent; a schema problem or a file of the wrong shape has none, so none is sent."""
+        path = self.project / SETTINGS
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        def error(text: str) -> dict:
+            """The view's error for a settings file holding *text*."""
+            path.write_text(text, encoding="utf-8")
+            code, doc, _err = self.cli("show", "--json")
+            self.assertEqual(code, 1)
+            return doc["error"]
+
+        # A missing comma: the reader names the line where it stopped.
+        broken = error('{\n  "schema": "project-config.v1"\n  "locales": []\n}\n')
+        self.assertEqual((broken["line"], broken["column"]), (3, 3))
+        self.assertEqual(broken["problems"], ["Expecting ',' delimiter (the file is read as JSON)"])
+        schema = error('{"schema": "project-config.v1", "locales": "fr", "resources": [], "typo": 1}')
+        self.assertNotIn("line", schema)
+        self.assertNotIn("column", schema)
+        self.assertIn("typo: unknown key", schema["problems"])
+        shape = error("[]")
+        self.assertNotIn("line", shape)
+        self.assertEqual(shape["problems"], ["expected a JSON object at the top level"])
+        # A file that is not text: no line, and no absolute path in the words.
+        path.write_bytes(b"\xff\xfe\x00")
+        encoding = self.cli("show", "--json")[1]["error"]
+        self.assertNotIn("line", encoding)
+        self.assertTrue(encoding["problems"][0].startswith("cannot read: "))
+        self.assertNotIn(str(self.project), encoding["problems"][0])
+
     def test_resources_view_skips_malformed_rows(self):
         """Hand-edited settings with broken rows still give a view."""
         from hub.cli import projconf
