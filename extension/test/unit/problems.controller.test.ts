@@ -1784,7 +1784,7 @@ describe("Problems walk fixes", () => {
     await controller.handle("removeUnused", { ids: r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, r.ctx);
     await r.click();
     assert.equal(r.state().notice!.text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand."
-      + " The code of web was not checked, because no key scan runs for it. Search it for the text ID before deleting the English line.");
+      + " The code of web was not checked for unused texts. Search it for each text's ID before deleting its English line.");
   });
 
   // Before (data loss): a translation two texts shared (one English) was deleted with the unused one. After: the tool
