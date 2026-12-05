@@ -23,6 +23,8 @@ from .model import (
     UNUSED,
     KeyScanError,
     KeyScanResult,
+    # Its own error so a screen can say what clears a resource the settings do not name.
+    UnknownResource,
 )
 from .remove import (
     TARGET_APPROVED,
@@ -37,7 +39,7 @@ from .remove import (
     c6_writer,
     preview_removal,
 )
-from .scan import SCANNERS, resource_cfgs, scan_config, scan_project
+from .scan import SCANNERS, matching_resources, resource_cfgs, scan_config, scan_project
 
 __all__ = [
     "C17_KEY",
@@ -58,8 +60,10 @@ __all__ = [
     "RemovalPreview",
     "RefusedValue",
     "RemovalRefused",
+    "UnknownResource",
     "apply_removal",
     "c6_writer",
+    "matching_resources",
     "preview_removal",
     "resource_cfgs",
     "scan_config",

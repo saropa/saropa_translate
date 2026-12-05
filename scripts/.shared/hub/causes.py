@@ -50,6 +50,8 @@ CODES: tuple[str, ...] = (
     # The project and its files.
     "project_not_found", "project_settings_invalid", "file_unreadable", "file_missing", "file_locked",
     "source_unparsable",
+    # A command named an English file or resource that the project settings do not list exactly once.
+    "resource_unknown",
     # This PC and the tool's own data.
     "disk_full", "backup_failed", "pc_memory", "python_package_missing", "tool_settings_damaged",
     "tool_records_damaged", "helper_running", "key_unreadable", "git_failed", "network",
@@ -94,6 +96,7 @@ _BY_CLASS: dict[str, str] = {
     "KeyStoreError": "key_unreadable", "ProtectorError": "key_unreadable",
     "GitError": "git_failed",
     "OnlineError": "network",
+    "UnknownResource": "resource_unknown",
     "UnicodeDecodeError": "file_unreadable", "JSONDecodeError": "file_unreadable",
     "FileNotFoundError": "file_missing",
     "KeyboardInterrupt": "canceled",
@@ -228,6 +231,12 @@ def _facts(code: str, exc: BaseException) -> dict:
         named = getattr(exc, "filename", None)
         # The system names the file in a field; the tool's own errors name it in the message.
         facts.update({"file": str(named)} if named else file_facts(message))
+    # What was asked for, and the settings file to open: the console sentence holds both only as words.
+    if code == "resource_unknown":
+        facts["resource"] = str(getattr(exc, "resource", "") or "")
+        settings_file = str(getattr(exc, "settings_file", "") or "")
+        if settings_file:
+            facts["file"] = settings_file
     if code == "python_package_missing":
         module = str(getattr(exc, "name", "") or "")
         if module:

@@ -56,6 +56,7 @@ Meaning check: a refused connection is `ollama_not_running`. Any other failure o
 | `file_missing` | A needed file or folder is absent | {file} is missing. | Restore the file from version control or a backup. | none |
 | `file_locked` | File held by a program or read-only | {file} is open in another program or write-protected. | Close the other program, or clear the file's read-only setting. | none |
 | `source_unparsable` | An English text does not parse | An English text cannot be read: {detail} | Correct that English text in the project. | none |
+| `resource_unknown` | `keyscan remove --resource` names no resource and no English file of the settings, or a file several resources share | The project's translation settings do not match one set of texts to {resource}. | List that English file exactly once in the project's translation settings file. | Open File, else Open Settings |
 
 ## This PC and the tool's data
 
