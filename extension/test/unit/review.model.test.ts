@@ -203,6 +203,11 @@ describe("review model: command lines", () => {
     assert.ok(m.queueArgs("P", "s.json").includes("--include-translated"));
     assert.deepEqual(m.importArgs("P", "c.json", true), ["import_overrides", "P", "c.json", "--dry-run", "--json"]);
     assert.deepEqual(m.importArgs("P", "c.json", false), ["import_overrides", "P", "c.json", "--json"]);
+    // A write named before it starts (--run-id); a preview writes nothing, so it never carries one.
+    assert.deepEqual(m.importArgs("P", "c.json", false, "person", false, "import-1"), ["import_overrides", "P", "c.json", "--run-id", "import-1", "--json"]);
+    assert.deepEqual(m.importArgs("P", "c.json", true, "person", false, "import-1"), ["import_overrides", "P", "c.json", "--dry-run", "--json"]);
+    // The tool's own form: UTC time to the second, then 8 hex digits.
+    assert.equal(m.newImportRunId(new Date("2026-12-05T14:03:09.123Z"), () => 0.75), "import-20261205T140309Z-cccccccc");
     assert.deepEqual(m.detectArgs("P"), ["levels", "detect", "P", "--apply"]);
     assert.deepEqual(m.approveProjectArgs("my_app"), ["projects", "approve", "my_app", "--yes"]);
     assert.deepEqual(m.attentionArgs("P"), ["redo", "attention", "P", "--format", "json"]);

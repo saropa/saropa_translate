@@ -3,7 +3,7 @@
 Commands (``scripts/translate.py import ...``)::
 
     import <project> <file> [--origin person|ai] [--accept-english all|ROW[,ROW...]] [--dry-run] [--json]
-           [--backup-root DIR]
+           [--backup-root DIR] [--run-id ID]
 
 The module is not called ``import.py`` because that is a Python keyword, so
 ``import`` is the entry table's alias of ``import_overrides``.
@@ -21,7 +21,10 @@ of them, or the rows named by their index in ``overrides``. Every other check
 still applies; an accepted row is written as the owner's decision with the
 English-copy finding accepted for that value. In ``--json`` each such row
 that is still refused says ``same_as_english`` and carries ``override``, the
-exact answer to import again with ``--accept-english all``.
+exact answer to import again with ``--accept-english all``. ``--run-id``
+names the backup run before the write (a new, safe folder name; an id
+already used is refused), so a caller that stops the run part-way can
+still preview and undo what it wrote with ``restore --run ID``.
 
 Exit codes: 0 every row is imported (or would be); 1 some rows need the
 owner (orphan keys, drift, conflicts, refused values, unknown languages);
@@ -38,11 +41,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from hub.adapters.base import AdapterError
-from hub.l10n import t
+from hub.l10n import get_localizer, t
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.write import import_overrides as overrides
-from hub.write.backup import BackupError
+from hub.write.backup import BackupError, RunBackup, default_root, safe_name
 from hub.write import commit
 from hub.write.commit import ProjectRef
 
@@ -69,6 +72,23 @@ def configure(parser) -> None:
     parser.add_argument("--json", action="store_true", help=t("write.import.opt.json"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
+    # The caller names the run before the write starts, so a run stopped part-way (its process ended, no report
+    # printed) can still be found and undone by that id (the Problems tab's Stop during an import).
+    parser.add_argument("--run-id", dest="run_id", metavar="ID", default=None, help=t("write.import.opt.run_id"))
+
+
+def given_run_id(project: ProjectRef, value: str) -> str:
+    """The caller's run id when it is a new, safe one; BackupError otherwise (exit 2, nothing written).
+
+    Two runs must never share one backup folder: an Undo of the later run would put back the earlier run's
+    files too. So an id whose backup folder already exists is refused, as a name that is not a safe folder
+    name is (``safe_name``).
+    """
+    safe_name(value, "run id")
+    root = project.backup_root if project.backup_root is not None else default_root()
+    if RunBackup(Path(root), project.name, value).folder.exists():
+        raise BackupError(t("write.import.run_id_taken", run=value))
+    return value
 
 
 def new_run_id() -> str:
@@ -108,9 +128,15 @@ def _check_sentence(check: str) -> str | None:
         return t("write.import.why.english_copy")
     # One source of truth: the same plain "what" sentence the explain_check tool gives for a check id.
     key = f"mcp.check.{check}.what"
-    text = t(key)
-    # t() returns the key itself when there is no sentence; a check id must never reach the screen.
-    return None if text == key else text
+    # Fix: the probe called t(), which returns the key itself when there is no sentence but also records the key
+    # as missing in English, so every refused row of such a check added a false entry to the missing-key report.
+    # has() only asks; a check id with no sentence must never reach the screen.
+    localizer = get_localizer()
+    if not localizer.has(key):
+        return None
+    # Fix (review): t(key) with no parameters recorded a false "missing parameter" for a sentence that names a
+    # placeholder as an example (parity.count: "A placeholder such as {name} ..."); the sentence is shown as written.
+    return localizer.literal(key)
 
 
 def _reason(item) -> str:
@@ -169,13 +195,18 @@ def _summary(counts: dict, problems: list, restored: list, dry_run: bool,
     # Answers kept although they match the English are named, so the owner sees the acceptance took effect.
     if accepted:
         parts.append(t("write.import.summary.accepted", count=accepted))
-    # Left-out rows are counted with what to do, so the line is never a warning without its fix.
-    if problems:
-        parts.append(t("write.import.summary.left_out", count=len(problems)))
     same = sum(1 for p in problems if p.get("same_as_english"))
-    # Rows refused only for matching the English have a second fix: accept them as translated.
-    if same:
-        parts.append(t("write.import.summary.same_as_english", count=same))
+    # Fix: when every left-out row only matched the English, the summary still said "Change those rows in the file",
+    # which is wrong for answers that are right as they are; such a run names only Accept as Translated.
+    if problems and same == len(problems):
+        parts.append(t("write.import.summary.left_out_english", count=same))
+    else:
+        # Left-out rows are counted with what to do, so the line is never a warning without its fix.
+        if problems:
+            parts.append(t("write.import.summary.left_out", count=len(problems)))
+        # Rows refused only for matching the English have a second fix: accept them as translated.
+        if same:
+            parts.append(t("write.import.summary.same_as_english", count=same))
     # Texts put back by the end-of-run check are a separate fact with their own fix.
     if restored:
         parts.append(t("write.import.summary.restored", count=len(restored)))
@@ -232,7 +263,8 @@ def run(args) -> int:
         # The old texts are read before any write, so the report shows what each write replaced.
         current = _current_values(project, items)
         if not args.dry_run:
-            run_id = new_run_id()
+            # A run id the caller chose (--run-id) is checked before any write; without one the tool makes it.
+            run_id = given_run_id(project, args.run_id) if args.run_id else new_run_id()
             items, restored = overrides.apply(project, items, run_id, args.origin)
     except overrides.ImportInterrupted as exc:
         # Part of the work is on disk: report it below instead of returning only the error.

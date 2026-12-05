@@ -1,7 +1,14 @@
 # `import.v1`
 
-`translate.py import_overrides <project> <file> [--origin person|ai] [--accept-english all|ROW[,ROW...]] [--dry-run] --json`
+`translate.py import_overrides <project> <file> [--origin person|ai] [--accept-english all|ROW[,ROW...]] [--run-id ID] [--dry-run] --json`
 (alias `import`). Exists today.
+
+`--run-id` names the backup run before the write: a safe folder name (letters, digits, `.`, `-`, `_`) whose backup
+does not exist yet; anything else is exit `2` with nothing written. A caller that stops the run part-way (the
+process ends, no document) can still read what was written with `restore <project> --run <ID> --json` (a preview of
+every text the run recorded) and undo it with `--apply`. The Problems tab names every write this way. Constraint: a
+text written in the instant between its file write and its provenance record is not in the preview; its file is
+still in the backup.
 
 The input file: `{"overrides": [{"locale", "key", "from_value" (string or null), "new_value",
 "reason", "resource" (optional)}]}`. Every other field, at the top level or in a row, is ignored, so
@@ -45,6 +52,12 @@ or file error (nothing on stdout, except after a part-written run, which prints 
 | `error`, `not_attempted` | string, integer | Only for an interrupted run |
 
 `apply` rows are values to write; `record` rows only record the value's origin; `done` need nothing.
+
+The Problems tab tells rows apart by `locale`, `path` and `key` together (in `problems`, `changes` and the
+`override`'s `resource`), so two files holding the same key in one language stay two rows. It reads `changes` to
+know which accepted rows were written; a chosen row in neither `changes` nor `problems` of a finished run ended as
+`done`. `test_import_overrides.AcceptAsTranslatedTests.test_contract_rows_carry_the_identity_the_screen_matches`
+pins these fields.
 
 A text that changes between the plan and its write is not overwritten: the item ends as `drift`. The
 input file is read as UTF-8 (a BOM is allowed) and refused (exit 2) above 50 MiB or when nested too deep to

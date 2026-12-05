@@ -1293,6 +1293,48 @@ export function restoreResult(json: unknown): { restored: number; skipped: numbe
   return { restored: doc.restored, skipped: Number(doc.skipped) || 0 };
 }
 
+/**
+ * `restore <project> --run=ID --json` without --apply: a preview that writes nothing. Read after a Stop part-way
+ * through an import, to say what the stopped run wrote (its process ended before it could report).
+ */
+export function runPreviewArgs(project: string, run: string): string[] {
+  return ["restore", project, `--run=${run}`, "--json"];
+}
+
+/** One text of a restore.v1 preview: what the run wrote there, and whether Undo can still put it back (status). */
+export interface RunPreviewItem {
+  resource: string;
+  key: string;
+  locale: string;
+  status: string;
+}
+
+/** The texts a restore.v1 preview lists (every text the run wrote), or null for any other document. */
+export function runPreview(json: unknown): RunPreviewItem[] | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  // Only a preview carries `items`; an apply answer carries counts, and a whole-file run carries `files`.
+  if (doc?.schema !== "restore.v1" || !Array.isArray(doc.items)) {
+    return null;
+  }
+  return doc.items.filter((i): i is Record<string, unknown> => Boolean(i) && typeof i === "object")
+    .map((i) => ({ resource: String(i.resource ?? ""), key: String(i.key ?? ""), locale: String(i.locale ?? ""), status: String(i.status ?? "") }));
+}
+
+/** `restore <project> --json`: the runs that have a backup (read only). */
+export function runListArgs(project: string): string[] {
+  return ["restore", project, "--json"];
+}
+
+/** The run ids a restore.v1 run list names, or null for any other document. */
+export function listedRuns(json: unknown): string[] | null {
+  const doc = json && typeof json === "object" ? json as Record<string, unknown> : null;
+  // Only the run list carries `runs`; anything else (no document, a preview) cannot say whether the run is there.
+  if (doc?.schema !== "restore.v1" || !Array.isArray(doc.runs)) {
+    return null;
+  }
+  return doc.runs.map((r) => (r && typeof r === "object" ? String((r as Record<string, unknown>).run ?? "") : "")).filter((r) => r);
+}
+
 // ---- project list values (settings UI plan 4.5) -------------------------------------------------
 
 /** Longest reason, term or translation the inline bars accept (one short line each). */
