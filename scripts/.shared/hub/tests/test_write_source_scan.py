@@ -53,6 +53,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/store_models.py": "Ollama model files moved between model folders (hash-checked copy of blobs and manifests); never a catalog",
     "engines/nllb.py": "the old NLLB engine's model-folder path file in the engine config folder (path only); never a catalog",
     "engines/eventlog.py": "engine event log under reports/ (PLAN_engine_upgrade.md B10); never a catalog",
+    "engines/llamacpp/server.py": "the hub's llama-server log in the hub logs folder (its output, for a failed start); never a catalog",
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
     # The project's settings file is its one write into a project, behind the D30 approval.

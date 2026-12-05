@@ -24,6 +24,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 
 from hub.cli import redo as redo_cli  # noqa: E402
 from hub.cli import run as run_cli  # noqa: E402
+from hub.engines import route  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.ollama import OllamaBackend  # noqa: E402
 from hub.pc_profile import live  # noqa: E402
@@ -50,7 +51,15 @@ class BackendBuilderTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def assert_real_resources(self, backend):
-        """The backend holds a SystemResources built with a context (the crashed call)."""
+        """The backend holds a SystemResources built with a context (the crashed call).
+
+        Every builder now returns the routing backend (Ollama plus the hub's llama.cpp server for
+        @llama.cpp models); its Ollama part is the backend this regression is about, and the
+        llama.cpp part is built only when a llama.cpp model is asked for.
+        """
+        self.assertIsInstance(backend, route.RoutingBackend)
+        self.assertIsNone(backend._llamacpp, "the llama.cpp backend was built without a llama.cpp model")
+        backend = backend.ollama
         self.assertIsInstance(backend, OllamaBackend)
         resources = next((v for v in vars(backend).values() if isinstance(v, live.SystemResources)), None)
         self.assertIsNotNone(resources, "backend keeps no SystemResources")
