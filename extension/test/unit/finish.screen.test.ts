@@ -100,6 +100,15 @@ describe("finish screen", () => {
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "undo", args: null });
   });
 
+  // W10 (UX redesign 3.4): with only history files ticked, Commit was blue and Push was blue too.
+  it("Push is not blue while a history file is ticked to commit; Commit keeps the one primary", () => {
+    const d = show(view({ files: [], history: [{ path: ".saropa-translate/levels.jsonl", change: "modified", language: null, ticked: true }],
+      push: { target: "origin/main", ahead: 1 },
+      last: { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: false, pushed: false, pushError: null, canUndo: true } }));
+    assert.deepEqual(d.primaries().map((b) => b.textContent), ["Commit 1 Translation File"]);
+    assert.equal(d.buttons("Push to origin/main").length, 1);
+  });
+
   it("a failed push shows git's words with Push Again; no remote names where to add one", () => {
     const failed = show(view({ push: { target: "origin/main", ahead: 1 }, note: { code: "push_failed", text: "rejected: fetch first" },
       last: { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: false, pushed: false, pushError: "rejected: fetch first", canUndo: true } }));

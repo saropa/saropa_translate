@@ -87,15 +87,15 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Translate, Check, then Setup (W4); Languages then Compare Models sit between Engine and Settings", () => {
+  it("Translate, Check, then Setup (W4); the optional Compare Models is the last Setup row (W10)", () => {
     const s = sections(t);
     // W4 (owner decision D2): the daily task first, the one-time setup last.
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
-    // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third; Projects
-    // (the tool-wide list, UI plan 4.3b) is last.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Finish"],
+    // Languages is the project's own setup, second (UI plan 4.3a); W10 (UX redesign 7.6): Compare Models is optional,
+    // so it is last, after Projects. W10 (D4): Finish is named Commit.
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Commit"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Issues", "Reports"], ["Engine", "Languages", "Compare Models", "Settings", "Projects"]]);
+      ["Problems", "Issues", "Reports"], ["Engine", "Languages", "Settings", "Projects", "Compare Models"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);

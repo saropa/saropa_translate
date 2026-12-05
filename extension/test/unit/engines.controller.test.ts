@@ -304,7 +304,7 @@ describe("engines view: models and the upgrade", () => {
     const dl = view("download").upgrade!;
     assert.equal(dl.step.op, "download");
     assert.equal(dl.command, "ollama pull qwen3.5:9b");
-    // The upgrade is optional: with setup done it never takes the primary from Choose Languages (UI plan 4.2).
+    // The upgrade is optional: with setup done it never takes the primary from Open Translate (W10).
     assert.equal(view("download").primary, null);
   });
 
@@ -373,6 +373,20 @@ describe("engines view: every engine on screen", () => {
     await controller.handle("nllbShow", null, c.ctx);
     assert.equal("nllbHidden" in c.settings, false);
     assert.ok((controller.state(c.ctx) as EnginesView).engines.some((e) => e.id === "nllb"));
+  });
+
+  // W10 (UX redesign 7.6): no translation files offers Choose English File…, which opens Setup > Languages with its
+  // picker; only English still opens that page to add languages.
+  it("no translation files offers Choose English File…; only English offers Open Languages", () => {
+    const stepOf = (state: string) => {
+      const c = context("current");
+      const project = c.checks.get("project")!;
+      c.checks.set("project", { ...project, data: { ...(project.data as object), state } });
+      return (controller.state(c.ctx) as EnginesView).flow.find((n) => n.id === "files")!;
+    };
+    assert.deepEqual(stepOf("no_files").clear, { op: "command", label: "engines.action.choose_english_file",
+      command: "saropaTranslate.openScreen", commandArg: ["languages", { pick: "source" }] });
+    assert.equal(stepOf("only_english").clear?.label, "engines.action.open_languages");
   });
 
   it("every yellow or red setup card carries an inline control that clears it, or has a step already", () => {

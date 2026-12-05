@@ -348,12 +348,14 @@
     // Two verdicts only (finished or not); the badge beside it carries the severity.
     const title = ctx.t(failed ? "engines.flow.failed" : view.blocked ? "engines.flow.problem" : checking ? "engines.flow.checking" : "engines.flow.ready");
     const button = headlinePrimary(view);
-    // UI plan 4.2: with every step done the next step of the job is the project's languages, so the
-    // headline's primary opens Setup > Languages. Only when ready (not blocked, failed or checking) and no
-    // setup step holds the primary, so the tab never shows two; an open question's bar is the primary then.
+    // With every step done the headline's primary leads on to translating. W10 (UX redesign 7.6): it opened Setup >
+    // Languages ("Choose Languages"), another setup page, not the work; it now opens the Translate home, which shows
+    // any step still missing (no language chosen included) with its fix in place of its button. Only when ready (not
+    // blocked, failed or checking) and no setup step holds the primary, so the tab never shows two; an open
+    // question's bar is the primary then.
     const done = !button && !view.blocked && !failed && !checking && Boolean(ready) && !view.primary && !view.confirm;
-    const next = done ? kit.primary(ctx.t("engines.flow.choose_languages"), function () {
-      ctx.command("saropaTranslate.openScreen", "languages");
+    const next = done ? kit.primary(ctx.t("engines.flow.open_translate"), function () {
+      ctx.command("saropaTranslate.openScreen", "translate");
     }, { icon: "arrow-right", busyOnClick: false }) : null;
     return el("div", { class: "engines-flow-head" }, [
       el("h2", { class: "engines-section-title engines-headline" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
@@ -1496,14 +1498,26 @@
       kit.nextFrame(function () { select.focus(); });
     }
 
-    /** The prerequisite card (plan 4.2): Python or the tool files missing. */
+    /**
+     * The prerequisite card (plan 4.2): Python or the tool files missing. Fix (W10, UX redesign 3.9): the tool-files
+     * card had no button (a warning without its fix); it now offers Choose Tool Folder… (VS Code's folder picker, the
+     * extension checks the folder before keeping it). Python's card keeps Get Python and adds Check Again.
+     */
     function unavailableCard(ctx, u) {
       const key = "engines.unavailable." + u.reason;
+      const python = u.reason === "no_python" || u.reason === "old_python";
+      const actions = python
+        ? [pageLink(ctx, "engines.unavailable.get_python", "https://www.python.org/downloads/"),
+          kit.button({ label: ctx.t("engines.unavailable.check_again"), icon: "refresh", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "refresh" }); } })]
+        // Any other reason is the tool files (the card is drawn only for these two prerequisites).
+        : [kit.primary(ctx.t("engines.unavailable.choose_tool"), function () { ctx.command("saropaTranslate.chooseRepoFolder"); },
+          { icon: "folder-opened", busyOnClick: false })];
       return kit.statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
         el("h2", { class: "kit-headline-title" }, [kit.icon("circle-slash", { tone: "missing" }), el("span", { text: ctx.t(key + ".title") }),
           kit.status({ level: u.level }).node]),
         el("p", { text: ctx.t(key + ".why", { minimum: u.minimum }) }),
-        u.reason === "no_python" || u.reason === "old_python" ? pageLink(ctx, "engines.unavailable.get_python", "https://www.python.org/downloads/") : null
+        el("div", { class: "kit-actions" }, actions)
       ]), u.level);
     }
 

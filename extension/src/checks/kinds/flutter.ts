@@ -3,9 +3,10 @@
  * kind id; besides the Flutter text list it reads what a run would translate and the regional English
  * preview, because those are only shown on this tab.
  *
- *   translate.py run <project> --dry-run --json --summary
+ *   translate.py run <project> --dry-run --json --summary --all-held
  *                                                      what a run would send (contacts nothing): counts per
- *                                                      language and the first texts of each (W1)
+ *                                                      language and the first texts of each (W1), and every
+ *                                                      held text (W10: Problems lists them all)
  *   translate.py variants <project> --dry-run --json   regional English that spelling rules would write, and
  *                                                      (WS27) the regional varieties made from each base
  *   translate.py variety_preview <project> --json --limit 20
@@ -409,7 +410,9 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   // Fix (W1): the full request list of a large project (contacts) printed more than the 50,000,000-character check
   // cap, the check was stopped, and Translate stayed disabled with Count Again failing the same way. --summary
   // prints per-language counts and the first texts of each language instead, so the count fits on any project.
-  const plan = await ctx.cli(["run", project, "--dry-run", "--json", "--summary"]);
+  // Fix (W10): the summary also cut held texts to 50, and Audit > Problems lists only the held texts this check gives
+  // it, so on a project with more the rest could not be reached. --all-held keeps every held row (each is short).
+  const plan = await ctx.cli(["run", project, "--dry-run", "--json", "--summary", "--all-held"]);
   const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
     no_model?: unknown; held?: unknown; held_total?: unknown }>(plan, "run-dry.v1");
   if (planDoc) {

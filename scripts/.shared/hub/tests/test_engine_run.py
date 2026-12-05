@@ -181,6 +181,17 @@ class DryRunTests(_ProjectCase):
         self.assertEqual((len(data["held"]), data["held_total"]), (cap, cap + 3))
         # The fields a summary does not touch pass through as they are.
         self.assertEqual((data["no_model"], data["would_create"]), (["ja"], []))
+        # W10: --all-held keeps every held row (Problems lists them all); the request list stays cut.
+        every = run_cli.summary_document(document, all_held=True)
+        self.assertEqual((len(every["held"]), every["held_total"]), (cap + 3, cap + 3))
+        self.assertEqual(len(every["requests"]), 2 * cap + 1)
+
+    def test_summary_all_held_flag_is_accepted(self):
+        """W10: the CLI takes --all-held with --summary and prints the same document (nothing held here)."""
+        code, out, err = self.cli("--model", "m:1", "--dry-run", "--json", "--summary", "--all-held")
+        self.assertEqual(code, run_cli.EXIT_OK, err)
+        data = json.loads(out)
+        self.assertEqual((data["held"], data["held_total"]), ([], 0))
 
     def test_model_from_settings(self):
         """engine.model in the C15 settings is used when --model is not given."""

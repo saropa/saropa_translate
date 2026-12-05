@@ -19,7 +19,8 @@ import { StatusLevel } from "./status";
  * D3): Overview is no longer a tab. Its language table and Progress over time are the Translate home's, its repair
  * card is on Problems, its project notes are on Setup > Languages, and Check Every Project is on Reports.
  */
-export const TAB_IDS = ["engines", "languages", "benchmark", "settings", "projects", "translate", "review", "finish", "problems", "issues", "reports"] as const;
+// W10: Compare Models ("benchmark") moved to the end of Setup, so it follows Projects here too.
+export const TAB_IDS = ["engines", "languages", "settings", "projects", "benchmark", "translate", "review", "finish", "problems", "issues", "reports"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -53,12 +54,13 @@ export type SectionId = typeof SECTION_IDS[number];
  * plans/history/2026.12/2026.12.01/issues_page_per_project.md).
  */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
-  // Compare Models (tab id "benchmark") is an optional setup step between the engine and the first run
-  // (UI plan 4.1); it was the last tab of Translate.
   // Languages (UI plan 4.3a) is the project's own setup, second: after the engine, before the first run.
   // Projects (UI plan 4.3b, owner ruling) is the one tool-wide list: on/off for background runs and priority.
-  setup: ["engines", "languages", "benchmark", "settings", "projects"],
-  // Finish (UI plan 9.1) closes the job: see, compare and commit the translation files a run changed.
+  // Compare Models (tab id "benchmark") is optional (UI plan 4.1); W10 (UX redesign 7.6) puts it last, where it no
+  // longer reads as a required step between Languages and Settings.
+  setup: ["engines", "languages", "settings", "projects", "benchmark"],
+  // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
+  // run changed. The id stays "finish": links and saved state name it.
   run: ["translate", "review", "finish"],
   // W9: Overview left this screen; its language table is the Translate home's.
   audit: ["problems", "issues", "reports"],
@@ -365,6 +367,9 @@ export type FromScreen =
  */
 export const SHOW_RUNNING_COMMAND = "saropaTranslate.showRunning";
 
+/** VS Code's folder picker for the tool's own folder (the saropa_translate download), W10: from the home's card. */
+export const CHOOSE_TOOL_COMMAND = "saropaTranslate.chooseRepoFolder";
+
 /** The newest log of the project and the tool, in an editor tab (UX redesign W7: on the home's run panel). */
 export const OPEN_LAST_LOG_COMMAND = "saropaTranslate.openLastLog";
 
@@ -385,6 +390,10 @@ export const SCREEN_COMMANDS: readonly string[] = [
   SHOW_RUNNING_COMMAND,
   // W7: the home's run panel offers Open Last Log (moved from the sidebar's "..." menu); it opens a log, writes nothing.
   OPEN_LAST_LOG_COMMAND,
+  // W10: Choose Tool Folder... on the home's "tool files not found" card (UX redesign 7.2). It writes nothing in the
+  // project: VS Code's folder picker, then the extension checks the folder holds the tool and asks before keeping it
+  // as the user's tool location (extension.ts chooseRepoFolder). It takes no arguments.
+  CHOOSE_TOOL_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

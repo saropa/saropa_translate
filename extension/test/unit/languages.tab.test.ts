@@ -89,8 +89,23 @@ function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
 }
 
 describe("languages controller", () => {
-  it("is second in Setup, after Engines and before Compare Models", () => {
-    assert.deepEqual(SECTION_TABS.setup.slice(0, 3), ["engines", "languages", "benchmark"]);
+  it("is second in Setup, after Engines; the optional Compare Models is last (W10)", () => {
+    assert.deepEqual(SECTION_TABS.setup, ["engines", "languages", "settings", "projects", "benchmark"]);
+  });
+
+  // W10: Choose English File… on the Translate home and Setup > Engine opens this page with { pick: "source" }.
+  it("opened with pick source, runs VS Code's picker and sets the chosen English file; other focus does nothing", async () => {
+    const { ctx, rec } = fakeCtx(results(), { picked: path.join(FOLDER, "lib", "l10n", "app_en.arb") });
+    controller.focus!({ pick: "source" }, ctx);
+    // The focus call returns at once; the picker and the change run on.
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(rec.runs.at(-1)!.args.slice(2, 6), ["change", "--op", "set-source", "--value"]);
+    assert.equal(rec.runs.at(-1)!.args[6], "lib/l10n/app_en.arb");
+    const other = fakeCtx(results());
+    controller.focus!({ locale: "de" }, other.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(other.rec.runs.length, 0);
   });
 
   it("lists the languages by name with their share, the texts still to do and the text list place found", () => {
@@ -540,19 +555,19 @@ describe("languages screen", () => {
     assert.ok(!/languages\.after\./.test(s.root.textContent));
   });
 
-  it("the last automatic run's failed Git step says so with Open Finish; waiting is plain info", () => {
+  it("the last automatic run's failed Git step says so with Open Commit; waiting is plain info", () => {
     const base = languagesState(fakeCtx(withSteps()).ctx);
     const failed = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: false,
       last: { at: "2026-12-04T15:00:00Z", outcome: "git_failed", lines: ["hook said no"], runs: [], log: null, logRef: null } } } }));
     assert.ok(failed.root.textContent.includes("the automatic commit failed"));
-    failed.buttons("Open Finish")[0].click();
+    failed.buttons("Open Commit")[0].click();
     assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "switchTab", tab: "finish" });
     const waiting = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, last: null } } }));
     assert.ok(waiting.root.textContent.includes("wait for the automatic commit after review"));
     // Waiting for the work under way is plain information too, with no Finish to open.
     const put = screen(stateFor({ afterRun: { ...base.afterRun, auto: { waiting: true, forRun: true, last: null } } }));
     assert.ok(put.root.textContent.includes("start when the current work ends"));
-    assert.equal(put.buttons("Open Finish").length, 0);
+    assert.equal(put.buttons("Open Commit").length, 0);
   });
 
   it("languages in background runs (E3) are ticks in How this project is translated, sent as Overview's choice", () => {

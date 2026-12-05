@@ -188,31 +188,40 @@
    * never reads as the next step of a blocked or failed check. Null when ready (Export is primary).
    */
   function nextStep(r, ctx) {
+    // A step that acts on this tab (a new check) is the blue button.
     const make = function (label, onClick, busy) {
       return kit.button({ label: label, kind: "primary", busyOnClick: Boolean(busy), onClick: onClick });
+    };
+    // W10 (UX redesign 7.5): a step that only opens another tab is a text link, so this page's one blue button acts on
+    // its own work (Export Report) and the page never reads as a place to start work. Marked `navigates` for exportRow.
+    const link = function (label, onClick) {
+      const node = kit.button({ label: label, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: onClick });
+      node.navigates = true;
+      return node;
     };
     if (r.state === "failed") {
       return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
     }
     if (r.state === "no_files") {
       // W9: the translation file is chosen on Setup > Languages (Overview's place is gone), on another screen.
-      return make(t("reports.release.go_overview"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
+      return link(t("reports.release.go_overview"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
     }
     // Languages are chosen only on Setup > Languages; this sent the reader to Overview.
     if (r.state === "only_english") {
-      return make(t("reports.release.choose_languages"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
+      return link(t("reports.release.choose_languages"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
     }
     // Blocked with no rows to open: the only honest fix is a new check, never a headline with no action.
     if (r.state === "blocked" && !r.blockers.length) {
       return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
     }
     if (r.state !== "blocked") { return null; }
+    // "fix" opens Problems or Translate (reports.ts fix): navigation only, so a link.
     const open = function () { ctx.op("fix"); };
     const broken = sum(r.blockers, function (k) { return SOFT_KINDS.indexOf(k) < 0; });
-    if (broken) { return make(tp("reports.next.fix", broken), open); }
+    if (broken) { return link(tp("reports.next.fix", broken), open); }
     const missing = sum(r.blockers, function (k) { return k === "missing"; });
-    if (missing) { return make(tp("reports.next.translate", missing), open); }
-    return make(tp("reports.next.unused", sum(r.blockers, function () { return true; })), open);
+    if (missing) { return link(tp("reports.next.translate", missing), open); }
+    return link(tp("reports.next.unused", sum(r.blockers, function () { return true; })), open);
   }
 
   /** The words for where reports are kept; the full path is never shown. */
@@ -228,7 +237,9 @@
     select.value = x.format;
     select.addEventListener("change", function () { ctx.op("format", { format: select.value }); });
     const step = nextStep(r, ctx);
-    const primary = !step && r.state === "ready";
+    // Export is the blue button when ready, and (W10) also when the next step is only a link to another tab and a
+    // report can be written; a recheck step keeps the one blue button for itself.
+    const primary = (!step && r.state === "ready") || Boolean(step && step.navigates && x.ready);
     const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: primary ? "primary" : "secondary",
       disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
     const words = function (n, place) {

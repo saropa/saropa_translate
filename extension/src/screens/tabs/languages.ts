@@ -410,7 +410,8 @@ export const controller: TabController = {
         await keepDefaults(ctx);
         return;
       case "openTranslate":
-        // The headline's Translate {n} Texts: the run itself starts on Translate, from its own question.
+        // The headline's Translate {n} Texts opens the Translate home (UX redesign 7.6, W10 checked): the run starts
+        // there from its own button, and any step still missing (engine, approval) shows there with its fix.
         ctx.open?.("translate");
         ctx.refresh();
         return;
@@ -422,6 +423,20 @@ export const controller: TabController = {
   /** Overview's Run Again (a failed save or removal) asks again in its own part. */
   repeat(request, ctx, blocked) {
     return overview.repeat ? overview.repeat(request, ctx, blocked) : undefined;
+  },
+  /**
+   * W10 (UX redesign 7.2 and 7.6): "Choose English File..." on the Translate home and on Setup > Engine opens this
+   * page with `{ pick: "source" }`, and VS Code's file picker opens at once. The choice, its result line and Save to
+   * Project live here (the files part), so the other pages carry no copy of them. Any other focus is ignored.
+   */
+  focus(args, ctx) {
+    if ((args as { pick?: unknown } | null)?.pick !== "source") {
+      return;
+    }
+    // The host's focus call is synchronous, so the picker runs on by itself. A cancel, a file outside the project and
+    // a failed change each end in the files part's own line (pickSource); an unexpected throw only redraws the page,
+    // which still has its Choose File... button, rather than leaving an unhandled rejection.
+    void controller.handle("pickSource", null, ctx).catch(() => ctx.refresh());
   },
   async confirm(id, ctx) {
     // One answer is one action, whichever part of the page asked: a Stop starts no further run (steps.ts).

@@ -328,7 +328,7 @@ describe("translate check kind", () => {
     const data = await runTranslateFacts(context({ run: { json: doc },
       variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], changes: [], errors: [] } },
     }, false, calls), () => null);
-    assert.deepEqual(calls[0], ["run", FOLDER, "--dry-run", "--json", "--summary"]);
+    assert.deepEqual(calls[0], ["run", FOLDER, "--dry-run", "--json", "--summary", "--all-held"]);
     const [de, fr] = data.languages!;
     assert.deepEqual([de.locale, de.missing, de.changed, de.broken, de.model], ["de", 9_000, 2_000, 1_000, "qwen3:8b"]);
     assert.deepEqual([fr.locale, fr.missing, fr.broken], ["fr", 0, 3]);

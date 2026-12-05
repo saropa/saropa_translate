@@ -66,7 +66,7 @@ const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Create Regional English",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
-  failed: "Open Log", not_available: "Open Languages", confirm: "Translate 114 Texts",
+  failed: "Open Log", not_available: "Choose Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
 };
 
@@ -795,11 +795,27 @@ describe("translate screen: handover walk fixes", () => {
     assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Adapt with the Model").length, 1);
   });
 
-  it("the Python card names the setting and its button names where it opens", () => {
+  // W10 (UX redesign 7.2, blocked states): each prerequisite card carries the act that fixes it.
+  it("the Python card links to Get Python with Check Again; the setting is still named", () => {
     const l = show("not_available", { unavailable: "no_python" });
     assert.match(l.panel.textContent, /Saropa Translate: Python Path/);
-    button(l.panel, "Open VS Code Settings").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "workbench.action.openSettings" });
+    const get = l.panel.querySelectorAll("a").filter((a) => a.textContent === "Get Python")[0];
+    assert.equal(get.getAttribute("href"), "https://www.python.org/downloads/");
+    assert.ok(get.classList.contains("btn-primary"));
+    button(l.panel, "Check Again").click();
+    assert.deepEqual(l.posted.at(-1), { type: "refresh" });
+  });
+
+  it("missing tool files offer Choose Tool Folder…, no files Choose English File…, only English Choose Languages", () => {
+    const tool = show("not_available", { unavailable: "no_tool" });
+    assert.deepEqual(primaries(tool.panel).map((b) => b.textContent), ["Choose Tool Folder…"]);
+    primaries(tool.panel)[0].click();
+    assert.deepEqual(tool.posted.at(-1), { type: "command", command: "saropaTranslate.chooseRepoFolder" });
+    const files = show("not_available", { unavailable: "no_files" });
+    primaries(files.panel)[0].click();
+    assert.deepEqual(files.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { pick: "source" }] });
+    const english = show("not_available", { unavailable: "only_english" });
+    assert.deepEqual(primaries(english.panel).map((b) => b.textContent), ["Choose Languages"]);
   });
 
   // UX redesign W7: the home's run panel, its top section, holds a translation run's bar with the current text, the

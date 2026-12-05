@@ -247,13 +247,16 @@
       c.off.textContent = data.off ? t("overview.off." + data.off) : "";
       c.running.hidden = !data.busy;
       // The approval is part of the key: the Allow button inside a held card must follow the approval.
-      const key = [data.total, data.busy, Boolean(data.off), state.busy, Boolean(data.blocked), state.approval,
+      // `only` (W10, Problems with one language chosen) is in the key too, so the button never acts on a language
+      // the card no longer shows.
+      const key = [data.total, data.only || "", data.busy, Boolean(data.off), state.busy, Boolean(data.blocked), state.approval,
         // The one-click token and its busy flag too, so the button never sends an outdated token.
         JSON.stringify(state.approvalSwitch || null)].join(":");
       if (key !== c.key) {
         c.key = key;
         const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : id === "repairs" ? "wrench" : "globe",
-          onClick: function () { ctx.op("card", { id: id }); } });
+          // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
+          onClick: function () { ctx.op("card", data.only ? { id: id, locale: data.only } : { id: id }); } });
         // While any run of this screen is under way a second start would be refused, so it waits.
         button.disabled = Boolean(data.off) || Boolean(state.busy);
         // A write the tool would refuse is not offered; the card keeps its languages and counts.

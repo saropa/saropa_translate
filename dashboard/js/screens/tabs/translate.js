@@ -26,6 +26,8 @@
   const kit = root.SaropaKit;
   const t = root.SaropaI18n.t;
   const el = kit.el;
+  /** Python's download page, the target of Get Python (W10: the home's Python card links to it again). */
+  const PYTHON_URL = "https://www.python.org/downloads/";
 
   let view = null;
   let state = null;
@@ -1388,18 +1390,38 @@
     view.placeConfirm(ctx, c);
   }
 
-  /** The not-available card and its one button. */
+  /**
+   * The not-available card: what is missing and the control that fixes it (UX redesign 7.2, blocked states table).
+   * Fix (W10): W3 left Python and the tool files with "Open VS Code Settings" only, W9 dropped Overview's Get Python
+   * from the home, and no translation files opened Setup > Languages without a picker. Each state now has its own act.
+   */
   function unavailableCard() {
     const id = state.unavailable;
-    // Python and tool-file cards: the sentence above names the setting; the button opens VS Code's settings.
-    let action = { label: t("translate.unavailable.settings"), command: "workbench.action.openSettings" };
-    if (id === "no_folder") { action = { label: t("translate.unavailable.no_folder.action"), command: "vscode.openFolder" }; }
-    // Fix (UI plan 4.4c): adding a language opened Audit > Overview, a Check page; it is on Setup > Languages.
-    if (id === "no_files" || id === "only_english") {
-      action = { label: t("translate.unavailable.languages"), command: "saropaTranslate.openScreen", args: "languages" };
+    const run = function (command, args) { return function () { ctx.command(command, args); }; };
+    let actions;
+    if (id === "no_python" || id === "old_python") {
+      // Get Python is a link: a webview opens a page only from a link, and nothing runs in the extension. Check Again
+      // reads the setup again (the prerequisite check also runs by itself when VS Code gets focus back).
+      actions = [el("a", { class: "btn btn-primary tr-link-button", href: PYTHON_URL, title: PYTHON_URL }, [kit.icon("link-external"),
+        el("span", { class: "btn-label", text: t("translate.unavailable.get_python") })]),
+        kit.button({ label: t("translate.unavailable.check_again"), icon: "refresh", busyOnClick: false,
+          onClick: function () { ctx.send({ type: "refresh" }); } })];
+    } else if (id === "no_tool") {
+      // VS Code's folder picker; the extension checks the folder holds the tool before it keeps the choice.
+      actions = [kit.primary(t("translate.unavailable.choose_tool"), run("saropaTranslate.chooseRepoFolder"), { icon: "folder-opened", busyOnClick: false })];
+    } else if (id === "no_folder") {
+      actions = [kit.primary(t("translate.unavailable.no_folder.action"), run("vscode.openFolder"), { busyOnClick: false })];
+    } else if (id === "no_files") {
+      // The English file is chosen on Setup > Languages, where Save to Project keeps it; the picker opens on arrival.
+      actions = [kit.primary(t("translate.unavailable.choose_english"), run("saropaTranslate.openScreen", ["languages", { pick: "source" }]),
+        { icon: "folder-opened", busyOnClick: false })];
+    } else {
+      // Only English: languages are chosen on Setup > Languages (the one language page, owner ruling); that page's
+      // Translate button returns here.
+      actions = [kit.primary(t("translate.unavailable.choose_languages"), run("saropaTranslate.openScreen", "languages"), { busyOnClick: false })];
     }
     return kit.unavailable({ title: t("translate.unavailable." + id + ".title"), why: t("translate.unavailable." + id + ".why"),
-      action: { label: action.label, onClick: function () { ctx.command(action.command, action.args); } } });
+      actions: actions });
   }
 
   /** Draw the whole state into the kept boxes. */

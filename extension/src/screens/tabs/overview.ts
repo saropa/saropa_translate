@@ -120,6 +120,12 @@ interface StoredResult extends ResultLine {
   fixOf?: Fix;
   /** Set when the run failed because Ollama was not running: when it ended. */
   ollamaDown?: { failedAt: string };
+  /**
+   * W10: set on the "changes are not allowed" line of a refused write. The line is dropped on the next draw once
+   * changes are allowed (shownResult), whichever button allowed them: the Repairs needed card's own Allow Changes on
+   * Problems left it standing until it was closed or the card was clicked again.
+   */
+  approval?: true;
 }
 
 /** One row of the language list. */
@@ -814,7 +820,12 @@ function shownResult(ctx: TabContext, target: string): ResultLine | null {
   if (!stored) {
     return null;
   }
-  const { fixOf, ollamaDown, ...line } = stored;
+  const { fixOf, ollamaDown, approval, ...line } = stored;
+  // Fix (W10): a "not allowed" line outlived the Allow Changes click that cleared its cause. Derived on every draw,
+  // never written back: once changes are allowed the line has nothing left to say, so it is not shown.
+  if (approval && approvalState(ctx) === "ok_or_unknown") {
+    return null;
+  }
   // Derived on every draw, never written back: if Ollama stops again, the line offers Start Ollama again.
   if (ollamaDown && ollamaUpSince(ctx.check("engines"), ollamaDown.failedAt)) {
     const again = ctx.runAgain?.(target);
@@ -1001,7 +1012,8 @@ function refused(ctx: TabContext, target: string): boolean {
   }
   // Fix (UI guide 7.11): a read-only project can never be allowed, so its line is a plain fact (neutral);
   // the "not approved yet" line stays yellow because Allow Changes clears it.
-  setResult(ctx, target, { level: state === "read_only" ? "neutral" : "attention", line: approvalRefusal(ctx, state) });
+  // Marked as an approval line, so it clears itself once changes are allowed (W10, shownResult).
+  setResult(ctx, target, { level: state === "read_only" ? "neutral" : "attention", line: approvalRefusal(ctx, state), approval: true });
   return true;
 }
 
@@ -1241,7 +1253,16 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       setResult(ctx, target, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
       return;
     }
-    const locales = shown.languages.map((l) => l.locale);
+    // Fix (W10): the home's per-language Write Safe Fixes and Retranslate moved into this card on Problems (W9), which
+    // acted on every language. A click from a card narrowed to one language names it, and only that language is
+    // repaired. A named language the card no longer lists (stale or forged) does nothing but redraw: falling back to
+    // every language would write more than the click asked for.
+    const asked = (args as { locale?: unknown } | null)?.locale;
+    if (asked !== undefined && !(typeof asked === "string" && shown.languages.some((l) => l.locale === asked))) {
+      ctx.refresh();
+      return;
+    }
+    const locales = typeof asked === "string" ? [asked] : shown.languages.map((l) => l.locale);
     if (shown.id === "finish") {
       // Plain translating hands over to Translate (UI plan 4.6); nothing runs from this card.
       handOver(ctx, locales);

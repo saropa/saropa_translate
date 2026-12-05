@@ -165,7 +165,10 @@
     if (!l && !p) { return null; }
     const busy = Boolean(state.busy);
     // Push is the forward step once nothing is left to commit; otherwise Commit keeps the one primary.
-    const pushKind = state.files.length ? "action" : "primary";
+    // Fix (W10, UX redesign 3.4): only waiting translation files counted, so with history files ticked (Commit drawn,
+    // blue) Push was blue too. Push is blue only when the files card draws no Commit button, i.e. nothing waits.
+    const commitShown = state.files.length > 0 || tickedPaths(state).length > 0;
+    const pushKind = commitShown ? "action" : "primary";
     const pushButton = function (label) {
       return kit.button({ label: state.busy === "push" ? t("finish.push.busy") : label, kind: pushKind, icon: "cloud-upload",
         disabled: busy, busyOnClick: true, onClick: function () { ctx.op("push"); } });
