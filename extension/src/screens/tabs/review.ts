@@ -1358,7 +1358,7 @@ export interface ImportPlan {
 }
 
 /** What a tab shows for an import step: a line with its tone, or null to clear the last one. */
-export type ImportSay = (line: { tone: "problem" | "attention" | "neutral"; text: string } | null) => void;
+export type ImportSay = (line: { tone: "problem" | "attention" | "neutral"; text: string; log?: string | null } | null) => void;
 
 /**
  * What a tab changes in the shared import (item 10 of the Problems walk): its own wording for a file that is not a
@@ -1370,6 +1370,13 @@ export interface ImportOptions {
   notFile?: (file: string) => string;
   empty?: (file: string) => string;
   checked?: (json: unknown) => void;
+  /** The line for a file that cannot be read, in the tab's words (with its fix). */
+  unreadable?: (reason: string) => string;
+  /**
+   * The line for a check that did not finish. A tab that gives it says the failure itself, so the check's run bar
+   * shows only progress and the line carries the log.
+   */
+  failed?: (reason: string) => string;
 }
 
 /**
@@ -1390,7 +1397,8 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
   try {
     text = reviewHooks.readText(file);
   } catch (err) {
-    say({ tone: "problem", text: t("The file could not be read: {reason}", { reason: String((err as Error).message || err) }) });
+    const reason = String((err as Error).message || err);
+    say({ tone: "problem", text: options.unreadable ? options.unreadable(reason) : t("The file could not be read: {reason}", { reason }) });
     return null;
   }
   const overrides = overridesFromFile(file, text);
@@ -1410,12 +1418,13 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
   say(null);
   const outcome = await ctx.run({ label: pl(overrides.length, t("Checking 1 correction"),
     t("Checking {count} corrections", { count: overrides.length })), script: "translate",
-    args: importArgs(project, temp, true, origin), log: "onFailure" });
+    args: importArgs(project, temp, true, origin), log: "onFailure", ...(options.failed ? { resultInTab: true } : {}) });
   const facts = importFacts(outcome.json);
   // Exit 1 is "some rows need a person": the document is still there and still a preview.
   if (!facts) {
     reviewHooks.removeTemp(temp);
-    say({ tone: "problem", text: outcome.summary });
+    // A tab with its own words adds the fix and keeps the log, since its run bar stepped aside.
+    say(options.failed ? { tone: "problem", text: options.failed(outcome.summary), log: outcome.log } : { tone: "problem", text: outcome.summary });
     return null;
   }
   // The check's document was read: the tab may list the rows it left out (each by ID, with the tool's reason), which

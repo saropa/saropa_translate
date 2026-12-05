@@ -284,6 +284,11 @@ except a spinner. Under reduce motion nothing moves.
     translates the open project, a second model run is refused, not queued, on the clicked card's own line:
     "A translation is running." with **Show It**, which opens where the run is shown: the Translate home's run
     panel for a translation, a Redo or a background helper job (never What Is Running), else the run's own tab.
+14. **Progress, results and errors open where the click was.** The run bar, question, result line, error and Undo of
+    a button show in that button's own card or step, directly under it: never at the top of the screen, in a banner or
+    in another block. A card keeps its slot while the screen redraws; a card that left the screen hands its line to the
+    nearest list of actions. While a tab says a run's result itself, the run bar shows only the progress. The one
+    exception is a translation run, drawn in the run panel (4).
 
 ## 8. Before a screen goes to the owner
 
