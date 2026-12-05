@@ -81,6 +81,7 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 
 - `import_overrides` takes `--run-id ID` (a new, safe backup run name; a used one is refused) so a caller can undo a run stopped part-way with `restore --run`; `docs/contracts/import.v1.md` documents it and the row identity (locale, path, key) the Problems tab relies on, pinned by a contract test.
 - The tool's message lookup gained `Localizer.has(key)`; the import's per-check sentences use it, so a check with no sentence no longer adds a false "missing in English" entry to the missing-key report; `Localizer.literal(key)` shows a sentence that names a placeholder as an example (such as `{name}`) without a false "missing parameter" entry.
+- The extension's packaging tool now resolves `minimatch` 11.0.10 instead of 11.0.9, fixing security alert GHSA-3924-r96c-gp9w in a development-only dependency.
 
 ---
 
