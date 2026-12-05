@@ -269,6 +269,32 @@ card-size choice is remembered as `{"version": ..., "auto": true}`; going back t
 The default globs are every family older than the default's (from the registry `replaces` chain). Old-cache
 values cannot tell qwen2.5 from qwen3, so they are counted apart.
 
+## `translate.py llamacpp` (the hub's own llama.cpp server)
+
+For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card, system memory and disk
+(`plans/PLAN_qwen4_llamacpp_8gb.md`). A run reaches them through the same model choice as an Ollama tag.
+
+`status --format json` (read only, offline):
+
+```jsonc
+{
+  "model": "qwen4-35b-a3b@llama.cpp", "folder": "<hub folder>/llamacpp",
+  "next": "install",                    // no_fit | install | upgrade | download | ready
+  "fit_reason": null,                   // no_card | ram_unknown | card_too_small | ram_too_small when no quant fits
+  "quant": "UD-IQ4_XS", "quant_source": "memory",   // or "setting" (engine.llamacpp_quant)
+  "card": {"name": "...", "total_gb": 8.6, "free_gb": 7.9},
+  "ram": {"total_gb": 29.0, "free_gb": 20.1},
+  "server": {"exe": ".../bin/llama-server.exe", "build": null, "min_build": 12973, "new_enough": false},
+  "disk": {"kind": "nvme", "root": "D:\\", "warning": null, "free_gb": 410.2},  // warning: not_nvme | hdd
+  "quants": [{"quant": "UD-IQ4_XS", "download_gb": 32.04, "fits": true, "n_cpu_moe": 33, "card_gb": 7.5,
+              "ram_need_gb": 21.4, "small": false, "downloaded": false, "missing": [], "chosen": true}]
+}
+```
+
+`install --format jsonl` and `download [--quant Q] --format jsonl` print `{"event": "progress", "file", "done",
+"total"}` lines, then `{"event": "done", ...}` or `{"event": "refused", "code", "detail"}` (codes `no_go_ahead`,
+`no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`). Both need the owner go-ahead for the run.
+
 ## Log
 
 Every check, request, download, trial and default change appends one line to

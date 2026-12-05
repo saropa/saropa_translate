@@ -174,6 +174,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection`/`clear-locale`, `quality`/`quality-import` (C11) | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
 | `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`; JSON shapes in `docs/ENGINES_CLI.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
+| `llamacpp` | llama.cpp runner for `@llama.cpp` models (Qwen4-35B-A3B on 8 GB): `status` (card, memory, quant that fits, build, files, drive, next step), `install` (llama.cpp from its latest release), `download` (model files from Hugging Face, resumable and checked) | install and download: owner go-ahead; status read only |
 
 ### Benchmarks
 
@@ -256,7 +257,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `guard`, `mcp`, `issues`, `problems_export`, `after_run`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `plural_forms`, `guard`, `mcp`, `issues`, `problems_export`, `after_run`, `llamacpp`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
