@@ -123,6 +123,8 @@ describe("bench preview text", () => {
     assert.equal(modelName("hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"), "Index-Translate, 9B");
     assert.equal(modelName("hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"), "Hy-MT2, 7B");
     assert.equal(modelName("translategemma:4b"), "TranslateGemma, 4B");
+    // A model the tool runs through its own llama.cpp server: its active size stays with the total.
+    assert.equal(modelName("qwen4-35b-a3b@llama.cpp"), "Qwen 4, 35B-A3B");
   });
 
   it("lists the same contestants as the Python table", () => {

@@ -210,6 +210,21 @@ class SourcesTests(unittest.TestCase):
         with self.assertRaises(sources.NoBuild):
             sources.pick({"assets": []}, self.folder, None)
 
+    def test_newest_skips_releases_without_windows_builds(self):
+        """A versioned release with no Windows files (GitHub's "latest") and drafts are passed over."""
+        versioned = {"tag_name": "v0.7.0", "assets": [{"name": "llama.cpp-v0.7.0.tar.gz"}]}
+        draft = {**release_json(), "draft": True}
+        older = release_json(number=12975)
+        got = sources.newest([versioned, draft, older, release_json()], self.folder, None)
+        self.assertEqual(got.build, 12980)
+        with self.assertRaises(sources.NoBuild) as caught:
+            sources.newest([versioned], self.folder, None)
+        self.assertIn("recent releases", str(caught.exception))
+        # A driver too old for every build says so instead of "no build".
+        with self.assertRaises(sources.NoBuild) as caught:
+            sources.newest([versioned, release_json()], self.folder, (11, 8))
+        self.assertIn("driver", str(caught.exception))
+
     def test_driver_cuda_from_nvidia_smi(self):
         """The header's CUDA Version is read; no output is None."""
         text = "| NVIDIA-SMI 580.12   Driver Version: 580.12   CUDA Version: 13.0     |"
@@ -430,7 +445,9 @@ class CliTests(unittest.TestCase):
         rel = {"tag_name": "b12980", "assets": [
             {"name": "llama-b12980-bin-win-cuda-12.4-x64.zip", "size": len(archive),
              "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12980/main.zip"}]}
-        self.opener.table[sources.RELEASE_URL] = lambda u, h: FakeResponse(json.dumps(rel).encode(), 200, u)
+        # The answer is the release list; GitHub's "latest" (v0.7.0) has no Windows files.
+        listing = [{"tag_name": "v0.7.0", "assets": []}, rel]
+        self.opener.table[sources.RELEASE_URL] = lambda u, h: FakeResponse(json.dumps(listing).encode(), 200, u)
         self.opener.table[rel["assets"][0]["browser_download_url"]] = serve(archive, rel["assets"][0]["browser_download_url"])
         code, out, _err = self.cli("install", "--format", "jsonl")
         self.assertEqual(code, 0, out)
