@@ -51,8 +51,11 @@ export interface ViewAction {
   gate?: "download" | "model" | "online" | "write" | "delete";
   /** A VS Code command the click runs on the screen's side, with no op (Open Folder, open another tab). */
   command?: string;
-  /** The one argument handed to `command` (the tab to open). */
-  commandArg?: string;
+  /**
+   * The argument handed to `command`: the tab to open, or the tab and its focus (W10: `["languages", { pick: "source" }]`
+   * opens Setup > Languages with VS Code's file picker for the English file).
+   */
+  commandArg?: string | [string, Record<string, string>];
   /** The click scrolls to this part of the tab (a warning whose fix is the list further down). */
   scrollTo?: string;
   /** A page the action opens in the browser; drawn as a link (the only way a webview opens one). */
@@ -572,9 +575,14 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
     } else if (n.word === "engines.node.files.failed") {
       // The files step reads the project, so its re-check is the project check.
       clear = stepCheck(RECHECK_FILES, n.id);
+    } else if (n.word === "engines.node.files.no_files") {
+      // W10 (UX redesign 7.6): no translation files is cleared by naming the English file, so the button says that
+      // act and opens VS Code's picker on Setup > Languages, where the choice and Save to Project live. W9 had it
+      // open that page with no picker ("Open Languages"), and before that Overview.
+      clear = { op: "command", label: "engines.action.choose_english_file", command: "saropaTranslate.openScreen",
+        commandArg: ["languages", { pick: "source" }] };
     } else {
-      // No files, or only the source language: Setup > Languages chooses the English file and adds languages. W9:
-      // this opened Overview, which is gone; its file choice and language list live on that page.
+      // Only the source language: Setup > Languages adds languages (the one language page, owner ruling).
       clear = { op: "command", label: "engines.action.open_languages", command: "saropaTranslate.openScreen", commandArg: "languages" };
     }
   }

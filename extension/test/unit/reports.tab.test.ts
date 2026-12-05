@@ -372,11 +372,13 @@ describe("reports: screen", () => {
     }
   });
 
-  it("makes the fix the primary button while blocked, and Export Report when ready", () => {
+  // W10 (UX redesign 7.5): a step that only opens another tab is a text link; Export Report keeps the blue button.
+  it("draws the blocked release's fix as a link to Problems, with Export Report the primary", () => {
     const s = screen({ ...rig().view(), confirm: null });
-    assert.deepEqual(s.primaries().map((x) => x.textContent), [s.primaries()[0].textContent]);
-    assert.match(s.primaries()[0].textContent, /^Fix \d+ in Problems$/);
-    s.primaries()[0].click();
+    assert.deepEqual(s.primaries().map((x) => x.textContent), ["Export Report"]);
+    const fix = s.buttons().find((b) => /^Fix \d+ in Problems$/.test(b.textContent))!;
+    assert.ok(fix.classList.contains("btn-link"));
+    fix.click();
     s.button("Export Report")!.click();
     assert.equal(s.button("Check Before Every Commit"), undefined, "the commit check is on Finish now");
     s.button("Update README Progress Table")!.click();

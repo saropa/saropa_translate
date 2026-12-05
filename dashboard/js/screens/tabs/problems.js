@@ -832,7 +832,9 @@
         title = tp("problems.totals.missing", totals.missing, { count: kit.number(totals.missing) });
         const go = function () { ctx.command("saropaTranslate.openScreen", "translate"); };
         const label = tp("problems.block.translate", totals.missing, { count: kit.number(totals.missing) });
-        button = off ? kit.button({ label: label, icon: "play", busyOnClick: false, onClick: go }) : kit.primary(label, go, { icon: "play", busyOnClick: false });
+        // W10 (UX redesign 7.5): this only opens the Translate home, where the run starts, so it is a text link and
+        // never this tab's blue button (each tab's blue button acts on its own list).
+        button = kit.button({ label: label, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: go });
         blockKind = "missing";
       } else if (totals.unused && unused.length) {
         title = tp("problems.totals.unused", totals.unused, { count: kit.number(totals.unused) });
@@ -1255,15 +1257,33 @@
      * are not allowed, its result line and run bar. The screen's placer puts its question into the card's run slot.
      */
     function drawRepairs() {
-      const view = state.repairs || { cards: [] };
+      /**
+       * The card as it applies to the chosen language: only that language's line, its count as the total, and `only`
+       * naming it so the button's click acts on it alone (overview.ts card). Null when that language has nothing here.
+       * Without a chosen language the card is drawn as it came.
+       */
+      function languageCard(data) {
+        if (!view.locale) { return data; }
+        const mine = (data.languages || []).filter(function (l) { return l.locale === view.locale; });
+        if (!mine.length) { return null; }
+        return Object.assign({}, data, { languages: mine, total: mine[0].count, more: false, only: view.locale });
+      }
+      // Named `repairs`, not `view`: languageCard reads the screen's own view choices (view.locale), which a local
+      // `view` would hide.
+      const repairs = state.repairs || { cards: [] };
       const builder = root.SaropaOverviewParts;
       const seen = {};
       if (builder) {
         // The card reads the approval, the busy flag and the open question the way Overview's cards did.
-        const cardState = { approval: view.approval, approvalSwitch: view.approvalSwitch || null, busy: view.busy,
-          confirm: state.confirm || null, confirmFor: state.confirm && state.confirm.anchor ? state.confirm.anchor : view.confirmFor,
+        const cardState = { approval: repairs.approval, approvalSwitch: repairs.approvalSwitch || null, busy: repairs.busy,
+          confirm: state.confirm || null, confirmFor: state.confirm && state.confirm.anchor ? state.confirm.anchor : repairs.confirmFor,
           placed: true };
-        (view.cards || []).forEach(function (data) {
+        (repairs.cards || []).forEach(function (raw) {
+          // Fix (W10): the home's per-language Write Safe Fixes and Retranslate were folded into this card (W9), which
+          // always acted on every language. With one language chosen ("Fix {n} in Problems" from the home sets it), the
+          // card lists and acts on that language alone; a card with nothing in it is not drawn.
+          const data = languageCard(raw);
+          if (!data) { return; }
           seen[data.id] = true;
           const part = parts.repairCards[data.id] || (parts.repairCards[data.id] = builder.makeCard(data.id, ctx));
           part.update(data, cardState);
@@ -2016,10 +2036,6 @@
           }
         });
       }
-      // The first language's button is the tab's one primary only when the missing texts are all that is
-      // shown: the action bar then offers nothing, while any other row may bring its own primary (Fix,
-      // Remove Unused) and two primaries would compete. An open question keeps its own button the primary.
-      const leadPrimary = !state.confirm && !listRows().length && !blockPrimary;
       const next = el("p", { class: "pr-miss-next" }, [
         el("span", { text: t("problems.missing.next") }),
         // The recheck shows in the screen header (spinner and step); the button turns busy at once. Fix (item 8): it
@@ -2027,8 +2043,9 @@
         kit.button({ label: t("problems.missing.check_again"), kind: "secondary", icon: "refresh", busyOnClick: true,
           onClick: function () { ctx.send({ type: "refresh" }); } })
       ]);
-      const list = el("ul", { class: "pr-miss-langs", role: "list" }, langs.map(function (l, i) {
-        return missingLanguage(l, i === 0 && leadPrimary);
+      const list = el("ul", { class: "pr-miss-langs", role: "list" }, langs.map(function (l) {
+        // W10: each language's Translate These is a text link (it opens the Translate home), so none is primary.
+        return missingLanguage(l);
       }));
       kit.append(node, [el("h3", { class: "pr-miss-title", text: t("problems.kind.missing") }), next, list,
         // The run bar and the result line of Translate These (a refused open) appear here.
@@ -2050,10 +2067,12 @@
      * One language of the Missing view: the count line (with the gray not-translated icon),
      * Translate These, the Show Texts toggle and, when open, its listed texts.
      */
-    function missingLanguage(lang, primary) {
+    function missingLanguage(lang) {
       const id = "pr-miss-" + String(lang.locale).replace(/[^A-Za-z0-9_-]/g, "_");
       const area = el("div", { class: "pr-miss-area", id: id, hidden: true });
-      const translate = kit.button({ label: t("problems.missing.translate"), icon: "play", kind: primary ? "primary" : "secondary",
+      // W10 (UX redesign 7.5): Translate These only opens the Translate home with this language (its Translate Only
+      // {language} starts the run), so it is a text link, never the tab's blue button.
+      const translate = kit.button({ label: t("problems.missing.translate"), icon: "arrow-right", kind: "link", busyOnClick: false,
         ariaLabel: t("problems.missing.translate_aria", { language: lang.name }),
         // Opens Run > Translate; nothing runs from here.
         onClick: function () { ctx.op("translateMissing", { locale: lang.locale }); } });

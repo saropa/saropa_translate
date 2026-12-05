@@ -1341,3 +1341,25 @@ describe("Problems screen: walk fixes", () => {
     assert.equal(buttons(s.panel(), "Fix 2 by Rule").length, 0);
   });
 });
+
+// W10: the home's per-language Write Safe Fixes and Retranslate live in the Repairs needed card; with one language
+// chosen (Fix {n} in Problems on the Translate home), the card lists and repairs that language alone.
+describe("problems screen: the Repairs needed card follows the chosen language", () => {
+  it("names every language without a choice, and only the chosen one with it", () => {
+    const s = screen();
+    const m = model();
+    const data = (m as unknown as { repairs: { cards: { id: string; languages: { locale: string }[] }[] } }).repairs.cards
+      .find((c) => c.id === "repairs")!;
+    const card = () => s.panel().findAll((el) => el.getAttribute("data-card") === "repairs" && shown(el))[0];
+    const press = () => card().findAll((el) => el.tagName === "button" && shown(el) && el.textContent !== "")
+      .filter((b) => !b.classList.contains("tool-btn"))[0].click();
+    s.show(m);
+    press();
+    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs" });
+    const one = data.languages[0].locale;
+    s.show({ ...m, focus: { seq: 1, locale: one, severity: "broken" } });
+    assert.equal(card().findAll((el) => el.tagName === "li").length, 1, "only the chosen language is listed");
+    press();
+    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", locale: one });
+  });
+});

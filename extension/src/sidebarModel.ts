@@ -51,8 +51,9 @@ export function sections(t: Translate): Section[] {
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
       // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). No number: the
-      // sidebar counts only Translate, Review, Problems and Issues (style guide 2.2).
-      { tab: "finish", icon: "git-commit", label: t("Finish") },
+      // sidebar counts only Translate, Review, Problems and Issues (style guide 2.2). W10 (owner decision D4): the
+      // label says the act, "Commit" (was "Finish"); the tab id stays "finish".
+      { tab: "finish", icon: "git-commit", label: t("Commit") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       // W9: no Overview row; its language table is the Translate home's (owner decision D3).
@@ -65,12 +66,13 @@ export function sections(t: Translate): Section[] {
       { tab: "engines", icon: "server-process", label: t("Engine") },
       // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
       { tab: "languages", icon: "list-unordered", label: t("Languages") },
-      // Optional; the tooltip says so (plan 4.1).
-      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
-        hint: t("Optional: compare models on this PC before the first translation.") },
       { tab: "settings", icon: "settings-gear", label: t("Settings") },
       // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
       { tab: "projects", icon: "list-ordered", label: t("Projects") },
+      // Optional; the tooltip says so (plan 4.1). W10 (UX redesign 7.6): last, after the steps every setup needs; it
+      // sat third, between Languages and Settings, and read as a required step.
+      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
+        hint: t("Optional: compare models on this PC before the first translation.") },
     ] },
   ];
 }

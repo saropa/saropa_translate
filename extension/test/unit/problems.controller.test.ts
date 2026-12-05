@@ -1451,4 +1451,33 @@ describe("problems: the Repairs needed card", () => {
     assert.equal(typeof (r.ctx.memory as Record<string, unknown>).repairCard, "object");
     assert.ok(Array.isArray((r.ctx.memory as Record<string, unknown>).busy));
   });
+
+  // W10: the home's per-language Write Safe Fixes and Retranslate live in this card; a card narrowed to one language
+  // (Problems filtered to it) names it, and only that language is repaired.
+  it("repairs one language when the click names it, and nothing for a language the card does not list", async () => {
+    const r = rig();
+    const state = controller.state(r.ctx) as { repairs: { cards: { id: string; languages: { locale: string }[] }[] } };
+    const one = state.repairs.cards.find((c) => c.id === "repairs")!.languages[0].locale;
+    await controller.handle("card", { id: "repairs", locale: one }, r.ctx);
+    const args = r.runs[0].args;
+    assert.deepEqual(args.filter((_a, i) => args[i - 1] === "--locale"), [one]);
+    const stale = rig();
+    await controller.handle("card", { id: "repairs", locale: "xx" }, stale.ctx);
+    assert.equal(stale.runs.length, 0, "a language the card does not list writes nothing");
+  });
+
+  // W10: after Allow Changes, the card's "not allowed" line stayed until closed or clicked again.
+  it("the card's not-allowed line clears itself once changes are allowed", async () => {
+    const review = (approved: boolean) => passed("review", { approval: { approved, name: "my_app" },
+      exportFolder: path.join(FOLDER, "reports") } as unknown);
+    const r = rig({ checks: { review: review(false) } });
+    const cardOf = () => (controller.state(r.ctx) as { repairs: { cards: { id: string; result: { line: string } | null }[] } })
+      .repairs.cards.find((c) => c.id === "repairs")!;
+    await controller.handle("card", { id: "repairs" }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.match(cardOf().result!.line, /Allow/);
+    // The Review check reads the new approval after the click (changeApproval); the line goes on the next draw.
+    r.checks.review = review(true);
+    assert.equal(cardOf().result, null);
+  });
 });

@@ -527,15 +527,22 @@
       const make = function (label, icon, onClick) {
         return kit.button({ label: label, icon: icon, kind: "primary", disabled: busy, busyOnClick: false, onClick: onClick });
       };
+      // W10 (UX redesign 7.5): a lead that only opens another tab (Problems, Translate) is a text link, not the blue
+      // button: this tab's blue buttons act on its own list.
+      const link = function (label, onClick) {
+        return kit.button({ label: label, icon: "arrow-right", kind: "link", disabled: busy, busyOnClick: false, onClick: onClick });
+      };
       const op = function (name) { return function () { ctx.op(name, { number: d.number }); }; };
       const next = d.next;
       const allowed = state.approval === "ok_or_unknown";
       // Missing texts a run would take none of are only listed on Problems, so no "Fix" is promised there.
       if (next.kind === "problems" && !(d.rule === "missing" && d.translatable === 0)) {
-        return make(tp("issues.lead.problems", d.count), "wrench", op("fix"));
+        // "fix" opens Problems at the issue's texts (issues.ts goFix): navigation only.
+        return link(tp("issues.lead.problems", d.count), op("fix"));
       }
       if (next.kind === "translate" && state.translation && allowed) {
-        return make(tp("issues.action.translate", typeof d.translatable === "number" ? d.translatable : d.count), "play", op("translate"));
+        // "translate" opens the Translate home (issues.ts goTranslate): navigation only.
+        return link(tp("issues.action.translate", typeof d.translatable === "number" ? d.translatable : d.count), op("translate"));
       }
       if (next.kind === "manifest") { return make(t("issues.action.add_manifest"), "add", op("lead")); }
       // One choice is the tool's fix as it is; with more, the card's picker has to be seen first.

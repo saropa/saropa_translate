@@ -1990,15 +1990,20 @@
   /**
    * Not available: a card with the title, one line why and one button to fix it (never a disabled
    * screen without a reason). spec: {title, why, action: {label, onClick}}. The button is the tab's
-   * primary, since nothing else on the tab can be done.
+   * primary, since nothing else on the tab can be done. W10: `actions` (nodes the tab built, the first its primary)
+   * replaces `action` where the fix is more than one control: Get Python is a link to the download page (a webview
+   * opens pages only from links), with Check Again beside it.
    */
   function unavailable(spec) {
     const s = spec || {};
+    // The tab's own controls when it gave them; else the one primary button of `action`.
+    const actions = s.actions && s.actions.length ? el("div", { class: "kit-actions" }, s.actions)
+      : s.action ? primary(s.action.label, s.action.onClick) : null;
     return statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
       // One mark, leading the title (style guide 5.4): the status icon; the separate blocked icon was a second.
       el("h2", { class: "kit-headline-title" }, [status({ level: "attention" }).node, el("span", { text: s.title })]),
       el("p", { text: s.why }),
-      s.action ? primary(s.action.label, s.action.onClick) : null
+      actions
     ]), "attention");
   }
 

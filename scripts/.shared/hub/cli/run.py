@@ -8,7 +8,7 @@ row aliases), because the first WS10 runs and docs used that name.
 Command (``scripts/translate.py run ...``)::
 
     run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
-                  [--limit N] [--model TAG] [--dry-run] [--json [--summary]] [--backup-root DIR]
+                  [--limit N] [--model TAG] [--dry-run] [--json [--summary [--all-held]]] [--backup-root DIR]
                   [--pause-file PATH] [--preview | --accept-preview ID]
 
 Preview (UI plan 4.8, owner ruling): ``--preview`` runs the model on the
@@ -110,6 +110,10 @@ def configure(parser) -> None:
     # character output cap on a large project (contacts), so the Translate tab could not count at all. --summary
     # keeps the same run-dry.v1 document but cuts the long lists and adds per-language counts (summary_document).
     parser.add_argument("--summary", action="store_true", help=t("engine.run.opt.summary"))
+    # W10: the summary cut held texts to the first 50, and Audit > Problems lists only the held texts it is given, so on
+    # a project with more held texts the rest could not be reached. Held rows are short (no prompt or modes), so the
+    # editor's check asks for all of them while the long request list stays cut.
+    parser.add_argument("--all-held", dest="all_held", action="store_true", help=t("engine.run.opt.all_held"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("engine.run.opt.backup_root"))
     # The pause request travels as a file, not a signal: Windows has no signal a child can catch
@@ -208,7 +212,7 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     return project, settings, plan
 
 
-def summary_document(document: dict) -> dict:
+def summary_document(document: dict, all_held: bool = False) -> dict:
     """The ``--summary`` form of a run-dry.v1 *document*: per-language counts and short lists (W1).
 
     Why: the full document lists every planned request with its modes, and on a
@@ -219,6 +223,10 @@ def summary_document(document: dict) -> dict:
     language (so a preview of any ticked languages still has rows) with
     ``requests_total``, and the first ``SUMMARY_ROWS`` held rows with
     ``held_total``. Every other field is unchanged.
+
+    *all_held* (``--all-held``, W10) keeps every held row: Audit > Problems
+    lists only the held texts it receives, so a cut list left the rest out of
+    reach. ``held_total`` is still given.
     """
     by_locale: dict[str, dict] = {}
     kept: list[dict] = []
@@ -232,8 +240,10 @@ def summary_document(document: dict) -> dict:
         if slot["missing"] + slot["changed"] + slot["broken"] <= SUMMARY_ROWS:
             kept.append(row)
     held = document["held"]
+    # Held rows are cut only when the reader did not ask for all of them (--all-held).
+    shown = held if all_held else held[:SUMMARY_ROWS]
     return {**document, "requests": kept, "requests_total": len(document["requests"]),
-            "by_locale": dict(sorted(by_locale.items())), "held": held[:SUMMARY_ROWS], "held_total": len(held)}
+            "by_locale": dict(sorted(by_locale.items())), "held": shown, "held_total": len(held)}
 
 
 def _print_estimate(plan: runner.RunPlan) -> None:
@@ -279,7 +289,8 @@ def run(args) -> int:
                     "held": plan.held,
                     "no_model": plan.no_model_locales()}
         # Only --summary changes the document; without it the output is exactly as before (W1).
-        _common.print_json(summary_document(document) if getattr(args, "summary", False) else document)
+        _common.print_json(summary_document(document, all_held=getattr(args, "all_held", False))
+                           if getattr(args, "summary", False) else document)
         return EXIT_OK
     # A preview (UI plan 4.8) runs the model but writes nothing to the project; it has its own path below.
     if getattr(args, "preview", False) and not args.dry_run:

@@ -113,11 +113,11 @@ describe("engines screen: flowchart", () => {
     assert.equal(byClass(l.screen, "has-step").length, 0, "nothing to do: no step");
     // Every step's status is the shared component, with its word.
     assert.equal(byClass(nodes[0], "kit-status").length, 1);
-    // UI plan 4.2: with every step done the one primary is the job's next step, Setup > Languages.
+    // W10: with every step done the one primary leads on to translating: the Translate home (was Setup > Languages).
     const primary = primaries(l.screen);
-    assert.deepEqual(primary.map((b) => b.textContent), ["Choose Languages"]);
+    assert.deepEqual(primary.map((b) => b.textContent), ["Open Translate"]);
     primary[0].click();
-    assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "translate" });
   });
 
   it("a broken step makes the later steps wait; Start Ollama is the one primary, with its command", () => {
@@ -286,9 +286,9 @@ describe("engines screen: models, upgrade and engines", () => {
     const notNow = card.findAll((el) => el.tagName === "button" && el.textContent === "Not Now")[0];
     notNow.click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "notNow", args: { tag: "qwen3.5:9b" } });
-    // The offer is optional: its download is not the tab's primary, which stays Choose Languages (UI plan 4.2).
+    // The offer is optional: its download is not the tab's primary, which stays Open Translate (W10).
     assert.equal(primaries(card).length, 0);
-    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), ["Choose Languages"]);
+    assert.deepEqual(primaries(l.screen).map((b) => b.textContent), ["Open Translate"]);
   });
 
   it("after a one-click make default the notice says the new default and Undo posts one op", () => {
@@ -723,6 +723,22 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     assert.equal(byClass(l.screen, "engines-blobs").length, 0, "the card is gone while blocked");
     // Nothing in the closed sections can run without Python either: they are hidden.
     assert.equal(section(l, "folders").hidden, true);
+  });
+
+  // W10 (UX redesign 3.9): the tool-files card had no button; Python's card had Get Python only.
+  it("the tool-files card offers Choose Tool Folder…; Python's card offers Get Python and Check Again", () => {
+    const l = showing("current");
+    const block = (reason: string, version: number) => l.send({ type: "tab", tab: "engines", version,
+      state: { ...(stateOf("current") as Record<string, unknown>), status: "unavailable", flow: [], unavailable: { reason, minimum: "3.11", level: "problem" } } });
+    block("no_tool", 3);
+    const choose = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Choose Tool Folder…");
+    assert.equal(choose.length, 1);
+    choose[0].click();
+    assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.chooseRepoFolder" });
+    block("no_python", 4);
+    assert.equal(l.screen.findAll((el) => el.tagName === "a" && el.textContent === "Get Python").length, 1);
+    l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Check Again")[0].click();
+    assert.deepEqual(l.posted.pop(), { type: "refresh" });
   });
 
   it("the Set Model Folder result carries an icon, not only a colored edge", () => {
