@@ -24,6 +24,9 @@ from . import builder, encode, languages, modes, units
 # 7: answer parsing turns typed backslash-n into real line breaks when they stand one for one for the
 #    English breaks; retry lines name typed line breaks, letters of another alphabet, invented tags
 #    and chat replies.
-PROMPT_VERSION: str = "7"
+# 8: a "one" (or "zero", "two") form asked for in place of an ARB "=N", or from an English literal "one{1 file}",
+#    is sent the singular words with the count in place of the digit, not the English "other" text, with a
+#    hint saying to keep them.
+PROMPT_VERSION: str = "8"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

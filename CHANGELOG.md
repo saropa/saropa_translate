@@ -80,6 +80,7 @@ A translation of a large project can be started and watched again: the Translate
 - Every tab shows one blue button: fixes beside warnings (Start Ollama, Allow Changes, Try Again, Check Again, Add or Replace Key, Use {model} as Default and the rest) were blue beside the tab's own blue button and are gray now; each warning keeps its fix button.
 - Status bar: the expected end reads "ends about 9:40 PM", as in the sidebar and the run panel.
 - A background job's Run Now or Resume refused while a Redo from Review runs: **Show It** opens the Translate home's run panel, where the run is shown, not the Review tab.
+- Translate and Redo: a Flutter `one` form that stands in for English `=1` ("=1{1 other record}") is now asked for with the singular words and the number placeholder ("{count} other record"), not the plural `other` text, and a run no longer writes over an older singular text with a `one` worded exactly like `other`: that text is kept and the write is reported as refused (`singular_wording_lost`; prompt version 8).
 
 ### Updated
 

@@ -52,7 +52,9 @@ from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
 from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
-from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, commit_value, end_run
+from hub.write import singular_guard
+from hub.write.commit import (MISSING_FILE, SINGULAR_LOST, ProjectRef, RefusedWrite, blocking_findings, commit_value,
+                              end_run)
 
 from . import ladder
 from .parking import HOLD_NUMBER_OUTSIDE, ParkingLot, hold_in
@@ -744,6 +746,11 @@ def _keep(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, kept:
         # A language file that does not exist yet cannot be judged by key here, but accepting creates it
         # (as a real run does); the ladder already checked the answer. Any other refusal holds it back.
         blocking = [] if MISSING_FILE in exc.reasons else (list(exc.reasons) or [str(exc)])
+    # The write path's singular guard judges old text against new, which blocking_findings (one value) cannot:
+    # without this a preview showed the row as ready and Accept was then refused.
+    profile = item.request.validate.profile if item.request.validate is not None else "generic"
+    if not blocking and singular_guard.lost_singular(item.previous, value, profile):
+        blocking = [SINGULAR_LOST]
     if blocking:
         # The write path would refuse it: shown as held, with the check that holds it, so accept never tries it.
         kept.append(preview_row(item, result, value, PREVIEW_HELD, ", ".join(blocking), extra))
