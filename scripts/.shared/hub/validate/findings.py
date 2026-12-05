@@ -37,7 +37,10 @@ from typing import Literal
 #    only Urdu
 # 9: a stray "**" beside a bold pair the English has is hard (leak.commentary);
 #    a joined brand name written spaced ("Duck Duck Go") is no loop.doubled
-VALIDATOR_VERSION: str = "9"
+# 10: an ARB "one" in place of an English "=1" (likewise zero, two) is no lost
+#    selector where the language's "=1" alone would be shown for other counts,
+#    even with "=0" beside it (French, Portuguese "=0{...} one{{n} ...}")
+VALIDATOR_VERSION: str = "10"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"

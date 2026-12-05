@@ -56,6 +56,8 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Fixed
 
+- Fix Plural Texts: where French, Portuguese, Russian, Bengali and other languages also show the `one` form for other numbers, the `=1` text was removed whenever `one` wrote the number, even when `one` was plural wording, so the only correct singular was lost and the finding with it. `=1` is now removed only when `one` says the same words with the number placeholder; any other pair is left for a hand edit. A `=1` text worded like `other` is no longer kept over a different `one`.
+- Checks: French and Portuguese `=0{…} one{{count} …}` in place of English `=0` and `=1` is accepted; it was refused as a lost `=1` form (validator version 10).
 - Translate: on a large project (about 200,000 texts on Saropa Contacts) the texts could not be counted, so Translate stayed disabled and Count Again failed the same way; the count now asks for the summary form and fits on any project.
 - Status bar: while a run goes, the bar shows its progress words even with a Saropa screen open, adds the expected end once the speed is measured ("ends 9:40 PM"), and a click opens the run's own tab instead of Overview.
 - Translate and Redo: a text that Ollama refuses because its answer keeps repeating ("token repeat limit reached") is held back in Review as a runaway, and the run goes on with the other texts instead of stopping (a Redo of 7,219 texts had stopped at 1,076). Any other Ollama server error is tried again, and stops the run only after three in a row.
