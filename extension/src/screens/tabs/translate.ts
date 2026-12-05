@@ -15,6 +15,10 @@
  *     owner go-ahead can be handed on, and only to that child (the run service enforces it);
  *   - the engine checklist, the languages, regional English and the text list are separate parts; one
  *     failing or finishing never hides another;
+ *   - W3 (UX redesign 7.2): while anything blocks a run, the numbered steps (blockSteps) stand where the
+ *     Translate button is: the engine's lines, the languages and the approval, with only the first unmet
+ *     step's fix blue. Start Ollama, Use {model}, Use {model} Instead and Download {model} run in place;
+ *     Allow Changes is one of the steps, never the screen's prominent button otherwise;
  *   - while the project's changes are not approved, the headline offers Allow Changes and no button
  *     that writes the project is shown (screens/approval.ts);
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
@@ -47,8 +51,78 @@ import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askA
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
 
-/** The engine card's run slot (data-anchor): Start Ollama's progress and result show in that card. */
+/**
+ * The run slot (data-anchor) of the blocked steps (W3): Start Ollama, Use {model} and Download {model} show
+ * their progress and result under the step that offered them. The name stays "engine" so a run started from an
+ * older screen still finds its slot.
+ */
 export const ENGINE_ANCHOR = "engine";
+
+/**
+ * One-click keys of the in-place model fixes of the blocked steps (W3). One key per act and model, so two
+ * buttons on one draw never replace each other's token; the prefix maps every one of them to ENGINE_ANCHOR.
+ */
+const MODEL_KEY_PREFIX = "model:";
+const USE_MODEL_KEY = `${MODEL_KEY_PREFIX}use`;
+const SMALLER_MODEL_KEY = `${MODEL_KEY_PREFIX}smaller:`;
+const DOWNLOAD_MODEL_KEY = `${MODEL_KEY_PREFIX}download:`;
+
+/**
+ * A blocked step's fix as the screen draws it (W3, UX redesign 7.2). The screen words the label from `act`
+ * (translate.en.json), so only names and sizes travel here.
+ *   start     Start Ollama in place (one-click token, shared ollamaStart.ts handler)
+ *   use       Use {model}: make the model that fits the default (one-click token, engines make-default)
+ *   smaller   Use {model} Instead: the same act for a smaller model that fits this graphics card
+ *   download  Download {model}, {size}: the click is the go-ahead for that download (owner decision D6)
+ *   allow     Allow Changes (the approval switch's one-click token; no token: the op says why nothing changed)
+ *   engine    Open Engine, for what only Setup > Engine can do (install Ollama, a start this PC cannot run)
+ *   choose    Choose a Model: Setup > Engine, where every model is listed (no model is known to fit)
+ *   others    Other Models…: the same place, as the text action beside Use {model}
+ *   recheck   Check Again: the header's refresh, for an engine that could not be checked
+ *   languages Change Languages: Setup > Languages
+ */
+export interface StepFix {
+  act: "start" | "use" | "smaller" | "download" | "allow" | "engine" | "choose" | "others" | "recheck" | "languages";
+  /** The one-click token the click sends back as a confirm; absent for a button that only opens a place. */
+  token?: string;
+  /** Present (true) while this button's click is being acted on: the screen shows it waiting. */
+  busy?: true;
+  /** Why the last click on this button started nothing (Start Ollama's refusal line); absent otherwise. */
+  note?: string;
+  /** The model the label names, and its download size ("6.6 GB") for Download. */
+  model?: string;
+  size?: string;
+}
+
+/**
+ * One numbered step before the first run (W3, UX redesign 7.2 "First run: blocked steps"). The list stands
+ * where the Translate button is while any step is unmet, and only the first unmet step's fix is blue.
+ *   done     met: a check icon and the fact, with an optional text action (`fix`)
+ *   blocked  the first unmet step: its fix is the one blue button and runs in place
+ *   waiting  a later unmet step: `waitsFor` names the earlier step it needs, else its fix is a text action
+ *   checking its check has not answered yet: no fix
+ */
+export interface BlockStep {
+  id: "engine_checked" | "ollama_installed" | "ollama_running" | "model_chosen" | "model_downloaded" | "model_fits" | "languages" | "approval";
+  state: "done" | "blocked" | "waiting" | "checking";
+  /** The 1-based number of the unmet step this one needs first; the screen says "Waits for step {n}". */
+  waitsFor?: number;
+  /** The model the row names (downloaded, too big), or the model that fits for "No model is chosen". */
+  model?: string;
+  /** How many languages are chosen (the languages row). */
+  count?: number;
+  /** The project's name (the approval row). */
+  project?: string;
+  fix?: StepFix;
+  /** A second, text-only action beside the fix (Other Models... beside Use {model}). */
+  more?: StepFix;
+  /** Why the last in-place fix of this step started nothing (another run was under way); absent otherwise. */
+  error?: string;
+}
+
+/** What a one-click model fix carries back to confirm() (kept in the extension, never sent). */
+// Two members, one literal kind each, so a check on `kind` narrows them out of ConfirmData in confirm().
+type ModelFixData = { kind: "useModel"; tag: string; from: BlockStep["id"] } | { kind: "downloadModel"; tag: string; from: BlockStep["id"] };
 
 /** A model as the screen states it (owner ruling: version, tag, size, installed build and date). */
 export interface ModelView {
@@ -174,6 +248,11 @@ export interface TranslateState {
      * fix where it is shown (UI style guide 7.11). Absent when Ollama runs or this PC has no start command.
      */
     start?: ScreenFix };
+  /**
+   * W3: the numbered steps before the first run, drawn where the Translate button is. Empty when nothing blocks
+   * the run (or nothing can run: translation off, a read-only project, nothing waiting).
+   */
+  steps: BlockStep[];
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
@@ -288,7 +367,9 @@ type ConfirmData =
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approve"; name: string; allow: boolean }
   /** The list card's Undo button (screens/undo.ts). */
-  | UndoData;
+  | UndoData
+  /** W3: Use {model}, Use {model} Instead and Download {model} of the blocked steps, each one click. */
+  | ModelFixData;
 
 /** The data of a check: this run's, else the last good one kept beside a failure. */
 function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -626,6 +707,181 @@ function engineView(ctx: TabContext, rows: LanguageRow[], result: ResultView | n
   return memory.length ? { ...withStart, level: "attention", memory } : withStart;
 }
 
+/** "6.6 GB" for a model's size in GB, or undefined when the engine check does not know it. */
+function sizeText(gb: number | null | undefined): string | undefined {
+  return gb ? `${gb.toFixed(1)} GB` : undefined;
+}
+
+/**
+ * The model the "No model is chosen" step offers to use: the tool's own default when it fits this graphics
+ * card, else the largest model that fits (the best quality this PC can run). Null when none is known to fit:
+ * the step then opens Setup > Engine instead of guessing.
+ */
+function modelToUse(engines: EnginesStatus): EnginesStatus["models"][number] | null {
+  const fitting = engines.models.filter((m) => m.fits);
+  const own = engines.default?.model ? fitting.find((m) => m.tag.toLowerCase() === engines.default.model.toLowerCase()) : undefined;
+  return own || [...fitting].sort((a, b) => (b.size_gb || 0) - (a.size_gb || 0))[0] || null;
+}
+
+/**
+ * A smaller model that fits this graphics card, for "{model} needs more graphics card memory" (Use {model}
+ * Instead). The largest one that fits, so the swap gives up as little quality as it can; null when none fits.
+ */
+function smallerModel(engines: EnginesStatus, tag: string): EnginesStatus["models"][number] | null {
+  const big = engines.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase());
+  const fitting = engines.models.filter((m) => m.fits && m.tag.toLowerCase() !== tag.toLowerCase()
+    // Without the big model's size any fitting model is smaller in the sense that matters: it loads.
+    && (!big?.size_gb || !m.size_gb || m.size_gb < big.size_gb));
+  return [...fitting].sort((a, b) => (b.size_gb || 0) - (a.size_gb || 0))[0] || null;
+}
+
+/** A one-click model fix's token and busy mark, or undefined when this host issues no tokens (tests, older hosts). */
+function modelToken(ctx: TabContext, key: string, data: ModelFixData): Pick<StepFix, "token" | "busy"> | undefined {
+  if (!ctx.oneClick) {
+    return undefined;
+  }
+  const busy = ctx.oneClickStatus ? ctx.oneClickStatus(key).busy : false;
+  return { token: ctx.oneClick(key, data), ...(busy ? { busy: true as const } : {}) };
+}
+
+/**
+ * The numbered steps before the first run (W3, UX redesign 7.2). Fix (UX redesign B4): the engine checklist
+ * was the last fold of the tab and the button at the top said only "Finish the engine checklist first.", so
+ * the fix was out of view. The steps now stand where the button is, with the language and approval steps
+ * beside the engine's, and the first unmet step carries the one blue fix, which runs in place.
+ *
+ * Empty when nothing blocks (the Translate button is shown), when nothing can run at all (translation off, a
+ * read-only project: no warning without a fix), and when nothing waits to be translated.
+ */
+function blockSteps(ctx: TabContext, rows: LanguageRow[], engine: TranslateState["engine"], sw: ApprovalSwitch | null,
+  uncounted: boolean): BlockStep[] {
+  const approval = approvalState(ctx);
+  // Nothing can start a run here, so a step list would be warnings without a fix (UI style guide 7.11).
+  if (!ctx.translation || approval === "read_only") {
+    return [];
+  }
+  // Nothing waits: the "Nothing to translate" state has no steps. A failed count still lists them, since a
+  // missing engine or model is a common reason the count failed on a fresh setup.
+  if (!uncounted && !rows.some((r) => r.total > 0)) {
+    return [];
+  }
+  const engines = dataOf(ctx.check<EnginesStatus>("engines"));
+  // `met` false is unmet, null still being checked; `needs` names the step whose fix must come first.
+  const drafts: { step: Omit<BlockStep, "state" | "waitsFor">; met: boolean | null; needs?: BlockStep["id"] }[] = [];
+  const has = (id: ChecklistItem["id"]) => engine.items.find((i) => i.id === id);
+  if (has("checking")) {
+    drafts.push({ step: { id: "engine_checked" }, met: null });
+  } else if (has("unreadable")) {
+    drafts.push({ step: { id: "engine_checked", fix: { act: "recheck" } }, met: false });
+  }
+  if (engines) {
+    // Installing Ollama downloads and installs a program: it stays on Setup > Engine, which asks first.
+    drafts.push({ step: { id: "ollama_installed", ...(has("not_installed") ? { fix: { act: "engine" as const } } : {}) }, met: !has("not_installed") });
+    // A start this PC cannot run (no start command) opens Setup > Engine, whose card says how to start it by hand.
+    if (engines.ollama.installed) {
+      const start = engine.start;
+      drafts.push({ step: { id: "ollama_running", ...(has("not_running")
+        ? { fix: start?.token ? { act: "start" as const, token: start.token, ...(start.note ? { note: start.note } : {}) } : { act: "engine" as const } }
+        : {}) }, met: !has("not_running"), needs: "ollama_installed" });
+    }
+    if (has("no_model")) {
+      // Use {model} acts in place; Other Models... opens the full list on Setup > Engine (UX redesign 7.2).
+      const pick = modelToUse(engines);
+      const token = pick ? modelToken(ctx, USE_MODEL_KEY, { kind: "useModel", tag: pick.tag, from: "model_chosen" }) : undefined;
+      drafts.push({ step: pick && token
+        ? { id: "model_chosen", model: pick.name, fix: { act: "use", model: pick.name, ...token }, more: { act: "others" } }
+        : { id: "model_chosen", fix: { act: "choose" } }, met: false });
+    }
+    // Model lines only once Ollama is there to hold the models, as the checklist does.
+    if (engines.ollama.installed) {
+      for (const model of engine.models) {
+        const tooBig = engine.items.some((i) => i.id === "model_too_big" && i.model === model.name);
+        if (tooBig) {
+          const smaller = smallerModel(engines, model.tag);
+          const token = smaller ? modelToken(ctx, `${SMALLER_MODEL_KEY}${model.tag}`, { kind: "useModel", tag: smaller.tag, from: "model_fits" }) : undefined;
+          drafts.push({ step: { id: "model_fits", model: model.name,
+            fix: smaller && token ? { act: "smaller", model: smaller.name, ...token } : { act: "choose" } }, met: false });
+          continue;
+        }
+        const missing = engine.items.some((i) => i.id === "model_missing" && i.model === model.name);
+        const size = sizeText(model.size_gb);
+        // A download needs the Ollama server, so it waits for the running step.
+        const token = missing ? modelToken(ctx, `${DOWNLOAD_MODEL_KEY}${model.tag}`, { kind: "downloadModel", tag: model.tag, from: "model_downloaded" }) : undefined;
+        drafts.push({ step: { id: "model_downloaded", model: model.name, ...(missing
+          ? { fix: token ? { act: "download" as const, model: model.name, ...(size ? { size } : {}), ...token } : { act: "engine" as const } } : {}) },
+          met: !missing, needs: "ollama_running" });
+      }
+    }
+  }
+  // The languages are chosen on Setup > Languages; a project with none to translate into is the whole-tab card.
+  if (rows.length) {
+    drafts.push({ step: { id: "languages", count: rows.length, fix: { act: "languages" } }, met: true });
+  }
+  // Allow Changes is a step like the others: blue only when it is the first unmet one (owner brief for W3).
+  const project = ctx.project?.name || "";
+  if (approval === "needed") {
+    drafts.push({ step: { id: "approval", project, fix: { act: "allow", ...(sw && !sw.allowed ? { token: sw.token, ...(sw.busy ? { busy: true as const } : {}) } : {}) } },
+      met: false });
+  } else if (sw?.allowed) {
+    drafts.push({ step: { id: "approval", project }, met: true });
+  }
+  // Nothing unmet (all met, or only a check still under way): the Translate button stands, no list.
+  if (!drafts.some((d) => d.met === false)) {
+    return [];
+  }
+  const error = ctx.memory.stepError as { id: BlockStep["id"]; line: string } | undefined;
+  let first = true;
+  return drafts.map((d, i) => {
+    let state: BlockStep["state"] = d.met === null ? "checking" : d.met ? "done" : "waiting";
+    // Only the first unmet step carries the blue fix (UX redesign 5, style guide 7.11 amended).
+    if (state === "waiting" && first) {
+      state = "blocked";
+      first = false;
+    }
+    const need = d.needs ? drafts.findIndex((x) => x.step.id === d.needs && x.met === false) : -1;
+    const waits = state === "waiting" && need >= 0 && need < i ? { waitsFor: need + 1 } : {};
+    return { ...d.step, state, ...waits, ...(error && error.id === d.step.id && state !== "done" ? { error: error.line } : {}) };
+  });
+}
+
+/**
+ * Use {model} or Download {model} of a blocked step, after its one click (W3). The same commands the Engine tab
+ * runs (engines make-default, engines pull); the click is the go-ahead for the download (owner decision D6),
+ * handed on only to that child by the run service. The tag is checked against the newest engine check, so a
+ * token issued before the models changed does not act on a model the screen no longer offers.
+ */
+async function modelFix(ctx: TabContext, data: ModelFixData): Promise<void> {
+  const engines = dataOf(ctx.check<EnginesStatus>("engines"));
+  const model = engines?.models.find((m) => m.tag.toLowerCase() === data.tag.toLowerCase());
+  // A model gone from the list, a use of one that no longer fits, or a download of one already here: the
+  // redraw shows the steps as they are now, which is the click's visible outcome.
+  if (!model || (data.kind === "useModel" && !model.fits) || (data.kind === "downloadModel" && model.installed)) {
+    ctx.refresh();
+    return;
+  }
+  // The step the click came from, so a refusal line stands under the button that was clicked.
+  const id = data.from;
+  // An old refusal line must not read as the answer to this click.
+  delete ctx.memory.stepError;
+  ctx.refresh();
+  const outcome = data.kind === "downloadModel"
+    ? await ctx.run({ label: ctx.t("Downloading {version}", { version: model.name }), script: "translate",
+      args: ["engines", "pull", model.tag, "--format", "jsonl"], ownerGo: true, repeat: "never", log: "always" })
+    // Only the default setting is written: no model is loaded or downloaded, so no go-ahead is handed on.
+    : await ctx.run({ label: ctx.t("Making {version} the default", { version: model.name }), script: "translate",
+      args: ["engines", "make-default", model.tag, "--format", "json"], log: "always" });
+  // A start refused before it ran shows no run bar, so its sentence goes on the step that was clicked.
+  if (outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled") {
+    ctx.memory.stepError = { id, line: outcome.summary };
+  }
+  // The steps tick themselves off from the next engine check; a new default also changes the count's models.
+  ctx.requestCheck("engines", `translate step ${data.kind}`);
+  if (data.kind === "useModel") {
+    ctx.requestCheck("flutter", "translate step useModel");
+  }
+  ctx.refresh();
+}
+
 /**
  * The result card's cause. Once Ollama answers after a run it blocked, the card says so and offers Run
  * Again in place of Start Ollama. Worded on every draw from the checks alone: nothing waits for the count
@@ -770,6 +1026,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
   const result = currentResult(ctx, resultView(ctx, rows));
+  const engine = engineView(ctx, rows, result);
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
@@ -784,7 +1041,9 @@ export function translateState(ctx: TabContext): TranslateState {
     approvalLogRef: sw?.stale ? null : (ctx.memory.approvalLogRef as string | undefined) ?? null,
     approvalDone: sw?.stale ? "" : (ctx.memory.approvalDone as string | undefined) || "",
     approvalSwitch: sw,
-    engine: engineView(ctx, rows, result),
+    engine,
+    // W3: the blocked steps share the engine card's lines and the approval switch, so both say one thing.
+    steps: blockSteps(ctx, rows, engine, sw, uncounted),
     languages: rows,
     focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -1011,7 +1270,7 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | VarietyRunData | UndoData | ModelFixData>): Promise<void> {
   // The steps before translation, then the run: once Stop ended the steps, no translation starts (steps.ts).
   ctx = stepped(ctx);
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
@@ -1198,6 +1457,10 @@ export const controller: TabController = {
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+    // W3: the blocked steps offer the Engine tab's own operations in place: Use {model} (and Use {model} Instead)
+    // and Download {model}, {size}, whose click is the go-ahead for that download (owner decision D6).
+    { fn: "engines.make_default", label: "Use This Model", gate: "write" },
+    { fn: "engines.pull", label: "Download Model", gate: "download" },
     // Moved off this tab (UI plan 4.4, items 6a, 6b and 35): the background helper (daemon.serve) to Setup >
     // Settings, the project choices (projconf.change, settings.set) to Setup > Languages, and the background-run
     // switch (projects.set_active) to Setup > Projects; this tab shows that switch read-only with a link.
@@ -1250,6 +1513,10 @@ export const controller: TabController = {
         // Create Regional, Remake and Replace With Rules, and their Undo, report in the regional card.
         if (args === REGIONAL_KEY || args === undoKey(VARIETY_ANCHOR) || args.startsWith(VARIETY_KEY_PREFIX)) {
           return VARIETY_ANCHOR;
+        }
+        // W3: Use {model} and Download {model} report under the blocked step that offered them.
+        if (args.startsWith(MODEL_KEY_PREFIX)) {
+          return ENGINE_ANCHOR;
         }
         return args.startsWith("approval") ? "approval" : null;
       default:
@@ -1373,6 +1640,11 @@ export const controller: TabController = {
     }
     if (data.kind === "approve") {
       await approve(ctx, data.name, data.allow);
+      return;
+    }
+    // W3: a blocked step's Use {model} or Download {model}. Neither writes the project, so no approval is asked.
+    if (data.kind === "useModel" || data.kind === "downloadModel") {
+      await modelFix(ctx, data);
       return;
     }
     // WS27: a regional fix's run; the approval is checked again at the click like every write.

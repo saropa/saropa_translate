@@ -52,6 +52,20 @@
 .translate-actions { display: grid; gap: 4px; }
 
 /*
+ * W3: the numbered steps before the first run, in the Translate button's place (UX redesign 7.2). A plain list
+ * like a tree view: number, one status icon, the sentence, then the fix at the row's end; it wraps under the
+ * sentence at 380 px. No box and no colored edge: the icon carries the level (style guide 5.3, 5.4).
+ */
+.translate-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.translate-step { display: grid; gap: var(--space-1); }
+.translate-step > p { margin: 0 0 0 var(--space-5); }
+.translate-step-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--row-height); }
+.translate-step-number { min-width: var(--space-3); color: var(--screen-muted); font-variant-numeric: tabular-nums; text-align: right; }
+.translate-step-fix { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+/* A met step reads quieter than the open ones, so the eye lands on the next step. */
+.translate-step.is-done .translate-grow { color: var(--screen-muted); }
+
+/*
  * The read-only lines under the headline (UI plan 4.4): label, value, and the gray button that changes it on
  * its Setup page. They wrap under the label on a narrow window.
  */

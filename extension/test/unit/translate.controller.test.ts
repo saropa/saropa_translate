@@ -1520,3 +1520,124 @@ describe("translate: handover walk fixes", () => {
     assert.equal(controller.level!({ ...ctx, translation: false } as never), null);
   });
 });
+
+// W3 (UX redesign 7.2): while anything blocks a run, numbered steps stand where the Translate button is; only the
+// first unmet step has the blue fix, and Use {model} and Download {model} run in place from their one click.
+describe("translate blocked steps", () => {
+  /** An engine status with the given models; `fits` false marks a model too big for this graphics card. */
+  function withModels(models: { tag: string; name: string; size_gb: number; installed: boolean; fits: boolean }[], def: string | null,
+    over: Partial<EnginesStatus["ollama"]> = {}): EnginesStatus {
+    const base = engines(over);
+    return { ...base, default: { model: def, state: "current", replaced_by: null, evidence: [] },
+      models: models.map((m) => ({ ...base.models[0], ...m, in_use: m.tag === def })) } as unknown as EnginesStatus;
+  }
+
+  it("a ready engine and an allowed project have no steps: the Translate button stands", async () => {
+    const r = await rig();
+    assert.deepEqual(r.state().steps, []);
+  });
+
+  it("Ollama stopped and the model missing: Start Ollama is the next step, the download waits for it", async () => {
+    const r = await rig({ engines: engines({ running: false }, false) });
+    const steps = r.state().steps;
+    assert.deepEqual(steps.map((s) => [s.id, s.state, s.waitsFor ?? null]), [["ollama_installed", "done", null],
+      ["ollama_running", "blocked", null], ["model_downloaded", "waiting", 2], ["languages", "done", null], ["approval", "done", null]]);
+    // The first step's fix is the shared in-place start, the token the engine card's start carries.
+    assert.equal(steps[1].fix!.act, "start");
+    assert.equal(steps[1].fix!.token, r.state().engine.start!.token);
+    // The download names the model and its size; its token is issued, but the screen shows only "Waits for step 2".
+    assert.deepEqual([steps[2].model, steps[2].fix!.act, steps[2].fix!.size], ["Qwen 3 8B", "download", "5.2 GB"]);
+    assert.equal(steps[3].count, 3);
+    assert.equal(r.spawn.calls.length, 0, "drawing the steps starts nothing");
+  });
+
+  it("Download {model}: one click pulls the model with the go-ahead for that child only", async () => {
+    const r = await rig({ engines: engines({}, false) });
+    const step = r.state().steps.find((s) => s.id === "model_downloaded")!;
+    assert.equal(step.state, "blocked");
+    // An op is not a click: nothing runs from a made-up token.
+    await r.message({ type: "confirm", tab: "translate", confirmId: "forged" });
+    assert.equal(r.spawn.calls.length, 0);
+    await r.message({ type: "confirm", tab: "translate", confirmId: step.fix!.token });
+    assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "pull", "qwen3:8b", "--format", "jsonl"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "the click is the go-ahead for this download");
+    // Its run bar opens under the step that offered it.
+    assert.equal(r.runs.state("run")!.anchor, "engine");
+    // While it runs the button waits, and a second click starts nothing.
+    const again = r.state().steps.find((s) => s.id === "model_downloaded")!;
+    assert.equal(again.fix!.busy, true);
+    await r.message({ type: "confirm", tab: "translate", confirmId: again.fix!.token });
+    assert.equal(r.spawn.calls.length, 1);
+    // Downloaded: the next engine check ticks the step off and the list goes.
+    r.current.engines = engines();
+    r.spawn.last.child.close(0);
+    await flush(30);
+    assert.deepEqual(r.state().steps, []);
+  });
+
+  it("a download token for a model that is here by now runs nothing", async () => {
+    const r = await rig({ engines: engines({}, false) });
+    const token = r.state().steps.find((s) => s.id === "model_downloaded")!.fix!.token!;
+    r.current.engines = engines();
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
+    assert.equal(r.spawn.calls.length, 0);
+  });
+
+  it("no model chosen: Use {model} makes the model that fits the default, with no go-ahead; Other Models opens Engine", async () => {
+    const plans = languagePlans({ requests: [], by_locale: { de: { missing: 2, model: null } } });
+    const r = await rig({ facts: () => ({ ...facts([]), languages: plans, noModel: ["de"] }),
+      engines: withModels([{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, fits: true },
+        { tag: "qwen3.5:9b", name: "Qwen 3.5 9B", size_gb: 6.6, installed: false, fits: true }], null) });
+    const step = r.state().steps.find((s) => s.id === "model_chosen")!;
+    // The largest model that fits is offered (the tool named no default).
+    assert.deepEqual([step.state, step.model, step.fix!.act, step.fix!.model, step.more!.act], ["blocked", "Qwen 3.5 9B", "use", "Qwen 3.5 9B", "others"]);
+    await r.message({ type: "confirm", tab: "translate", confirmId: step.fix!.token });
+    assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "make-default", "qwen3.5:9b", "--format", "json"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], undefined, "a setting change carries no go-ahead");
+    r.spawn.last.child.close(0);
+    await flush(30);
+  });
+
+  it("a model too big for the card offers the largest smaller one that fits", async () => {
+    const r = await rig({ engines: withModels([{ tag: "big:14b", name: "Big 14B", size_gb: 9, installed: true, fits: false },
+      { tag: "mid:9b", name: "Mid 9B", size_gb: 6.6, installed: true, fits: true },
+      { tag: "small:4b", name: "Small 4B", size_gb: 3, installed: true, fits: true }], "big:14b"),
+      facts: () => ({ ...facts([["de", "missing", 2]]), languages: languagePlans({ requests: [], by_locale: { de: { missing: 2, model: "big:14b" } } }) }) });
+    const step = r.state().steps.find((s) => s.id === "model_fits")!;
+    assert.deepEqual([step.state, step.model, step.fix!.act, step.fix!.model], ["blocked", "Big 14B", "smaller", "Mid 9B"]);
+    await r.message({ type: "confirm", tab: "translate", confirmId: step.fix!.token });
+    assert.deepEqual(r.spawn.last.args.slice(-5), ["engines", "make-default", "mid:9b", "--format", "json"]);
+    r.spawn.last.child.close(0);
+    await flush(30);
+  });
+
+  it("a refused start says why in the step's own row", async () => {
+    const r = await rig({ engines: engines({}, false) });
+    const other = r.runs.start({ tab: "review", label: "Other", script: "translate", args: ["export"], log: "onFailure" });
+    const child = r.spawn.last.child;
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().steps.find((s) => s.id === "model_downloaded")!.fix!.token });
+    assert.equal(r.spawn.calls.length, 1, "nothing else started");
+    assert.ok(r.state().steps.find((s) => s.id === "model_downloaded")!.error);
+    child.close(0);
+    await other;
+    await flush(30);
+  });
+
+  it("changes not allowed: Allow Changes is a step with the switch's token; read-only and translation off have none", async () => {
+    const r = await rig({ review: () => reviewOf(false) });
+    const last = r.state().steps.at(-1)!;
+    assert.deepEqual([last.id, last.state, last.fix!.act, last.fix!.token], ["approval", "blocked", "allow", r.state().approvalSwitch!.token]);
+    const readOnly = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")), engines: engines({ running: false }) });
+    assert.deepEqual(readOnly.state().steps, []);
+    const off = await rig({ translation: false, engines: engines({ running: false }) });
+    assert.deepEqual(off.state().steps, []);
+  });
+
+  it("nothing waiting to translate: no steps, even with the engine stopped", async () => {
+    const r = await rig({ engines: engines({ running: false }), facts: () => facts([["de", "missing", 0]]) });
+    assert.equal(r.state().total, 0);
+    assert.deepEqual(r.state().steps, []);
+  });
+});

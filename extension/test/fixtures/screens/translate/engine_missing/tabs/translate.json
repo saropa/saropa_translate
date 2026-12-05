@@ -132,5 +132,39 @@
     "model": "",
     "models": [],
     "picked": 0
-  }
+  },
+  "steps": [
+    {
+      "id": "ollama_installed",
+      "state": "done"
+    },
+    {
+      "id": "ollama_running",
+      "state": "blocked",
+      "fix": {
+        "act": "start",
+        "token": "start-engine"
+      }
+    },
+    {
+      "id": "model_downloaded",
+      "state": "waiting",
+      "waitsFor": 2,
+      "model": "Qwen 3 8B",
+      "fix": {
+        "act": "download",
+        "token": "download-qwen",
+        "model": "Qwen 3 8B",
+        "size": "5.2 GB"
+      }
+    },
+    {
+      "id": "languages",
+      "state": "done",
+      "count": 4,
+      "fix": {
+        "act": "languages"
+      }
+    }
+  ]
 }
