@@ -11,7 +11,7 @@
   "finish.patterns.failed_fix": "Without them, changed translation files cannot be listed. Choose Try Again.",
   "finish.patterns.unreadable_fix": "Without it, changed translation files cannot be listed. Repair the settings file, then choose Try Again.",
   "finish.patterns.none": "No translation files are set up",
-  "finish.patterns.none_detail": "No language files are named or found, so none can be listed. List them under resources in .saropa-translate/config.yaml, or check Setup > Languages.",
+  "finish.patterns.none_detail": "No language files are named or found, so none can be listed. List the language files in the project settings file (.saropa-translate/config.yaml), or check Setup > Languages.",
   "finish.writing.none": "No translation files changed yet",
   "finish.writing.none_detail": "A translation is running for this project. Its files appear here as it writes them.",
   "finish.writing.changed": "A translation is still running, so these files can change. A commit now holds them as they are; commit again when it ends.",
