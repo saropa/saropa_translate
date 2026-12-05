@@ -30,6 +30,8 @@ import * as path from "path";
 
 import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_CANDIDATES, SIZES, modelName, parseTotal,
   realFiles, sheetsFolder } from "../../checks/kinds/bench";
+import { CliLlama } from "../../checks/kinds/engines";
+import { isLlamaTag, llamaUseArgs } from "./enginesLlamacpp";
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { TabContext, TabController } from "../tab";
@@ -170,7 +172,13 @@ export function knownRequests(sel: Selection, dev: boolean, data: BenchData, cou
 /** What the installed-engine check knows about a model tag, or null. */
 function installedOf(ctx: TabContext, tag: string): { installed: boolean | null; bytes: number | null } {
   const engines = ctx.check<{ models?: { tag?: string; installed?: boolean | null; installed_size_bytes?: number | null;
-    download_bytes?: number | null; size_gb?: number }[] }>("engines");
+    download_bytes?: number | null; size_gb?: number }[]; llamacpp?: CliLlama | null }>("engines");
+  const llama = engines?.data?.llamacpp;
+  // A model the hub runs through its own llama.cpp server: ready once llama.cpp and the chosen quant's files are there.
+  if (llama && llama.model === tag) {
+    const quant = llama.quants.find((q) => q.chosen);
+    return { installed: llama.next === "ready", bytes: quant ? quant.download_gb * 1e9 : null };
+  }
   const row = engines?.data?.models?.find((m) => m.tag === tag);
   const bytes = row ? row.installed_size_bytes ?? row.download_bytes ?? (row.size_gb ? row.size_gb * 1e9 : null) : null;
   return { installed: row?.installed ?? null, bytes: bytes ?? null };
@@ -218,7 +226,12 @@ export function defaultPick(ctx: TabContext, run: BenchRun): DefaultPick | null 
     return null;
   }
   // Tags are compared without case, as the Engine tab does (Ollama treats them so).
-  const engine = ctx.check<{ default?: { model?: string } }>("engines")?.data?.default?.model || "";
+  const engines = ctx.check<{ default?: { model?: string }; llamacpp?: CliLlama | null }>("engines")?.data;
+  // A llama.cpp model is the default when the engine's model setting names it (llamacpp status in_use).
+  if (isLlamaTag(best.tag)) {
+    return { tag: best.tag, name: modelName(best.tag), current: engines?.llamacpp?.in_use === true };
+  }
+  const engine = engines?.default?.model || "";
   return { tag: best.tag, name: modelName(best.tag), current: engine.toLowerCase() === best.tag.toLowerCase() };
 }
 
@@ -268,7 +281,8 @@ async function useDefault(ctx: TabContext, data: BenchData, a: Record<string, un
   memoryOf(ctx).note = null;
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: pick.name }), script: "translate",
-    args: ["engines", "make-default", pick.tag, "--format", "json"], log: "always" });
+    // A llama.cpp model is chosen through the engine's model setting, as its Engine card does.
+    args: isLlamaTag(pick.tag) ? llamaUseArgs(pick.tag) : ["engines", "make-default", pick.tag, "--format", "json"], log: "always" });
   // Engines reads the new default (and offers Undo there); this card's button goes once it has.
   ctx.requestCheck("engines", "makeDefault");
   // A failure is already on the run bar beside the button, so only success adds a line.

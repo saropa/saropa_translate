@@ -25,6 +25,16 @@ const KEY = "engines.llamacpp";
 /** The engine setting that names the model for every language (C15, catalog row B37). */
 const MODEL_PATH = "shared.engine.model";
 
+/** True for a model id the hub runs through its own llama.cpp server (hub.engines.llamacpp.catalog SUFFIX). */
+export function isLlamaTag(tag: string): boolean {
+  return /@llama\.cpp$/i.test(tag);
+}
+
+/** The command that makes *model* the engine's model, or goes back to the model table's choice for null. */
+export function llamaUseArgs(model: string | null): string[] {
+  return ["settings", "set", "shared", MODEL_PATH, JSON.stringify(model)];
+}
+
 /** A button: its op, its string key and its words. */
 export interface LlamaButton { op: string; label: string; params?: Record<string, string | number> }
 
@@ -152,7 +162,7 @@ async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   m.outcome = null;
   ctx.refresh();
   const outcome = await ctx.run({ label: model ? ctx.t("Choosing the larger model") : ctx.t("Going back to the model table's choice"),
-    script: "translate", args: ["settings", "set", "shared", MODEL_PATH, JSON.stringify(model)], log: "onFailure", resultInTab: true });
+    script: "translate", args: llamaUseArgs(model), log: "onFailure", resultInTab: true });
   m.busy = false;
   m.outcome = outcome.ok ? null : { text: outcome.message || outcome.summary, ok: false, logRef: outcome.log ? ctx.ref(outcome.log) : null };
   ctx.requestCheck("engines", "llama.cpp model choice");

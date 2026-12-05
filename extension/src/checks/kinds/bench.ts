@@ -26,7 +26,7 @@ export type BenchSize = typeof SIZES[number];
  * The contestants `bench_run` can run (scripts/.shared/bench/adapters/__init__.py CANDIDATES). The
  * command has no machine list of them; a test fails when this copy and the Python table differ.
  */
-export const CANDIDATE_IDS = ["A", "A0", "B", "R", "C", "C0", "C5", "D"] as const;
+export const CANDIDATE_IDS = ["A", "A0", "B", "R", "C", "C0", "C5", "D", "Q4"] as const;
 
 /** What `bench_run` compares when no contestant is named, per size (cmd_bench_run SIZE_DEFAULTS). */
 export const DEFAULT_CANDIDATES: Readonly<Record<BenchSize, readonly string[]>> = {
@@ -240,12 +240,13 @@ export function parsePlan(output: string): BenchPlan | null {
  * every model shown states its version plainly). An unknown shape is shown as the tag's own name.
  */
 export function modelName(tag: string): string {
-  // A download address keeps only its last part, without the file format suffix.
-  const [pathPart, variant = ""] = String(tag).split("/").pop()!.split(":");
+  // A download address keeps only its last part, without the file format suffix; a model the hub runs
+  // through its own llama.cpp server ("qwen4-35b-a3b@llama.cpp") is named without that suffix.
+  const [pathPart, variant = ""] = String(tag).replace(/@llama\.cpp$/i, "").split("/").pop()!.split(":");
   const base = pathPart.replace(/-GGUF$/i, "");
-  // The size is either in the name ("Hy-MT2-7B") or after the colon ("qwen3.5:9b").
-  const inName = /^(.*?)-(\d+(?:\.\d+)?)[bB]$/.exec(base);
-  const size = inName ? inName[2] : (/^(\d+(?:\.\d+)?)b$/i.exec(variant) || [])[1];
+  // The size is either in the name ("Hy-MT2-7B", "qwen4-35b-a3b" with its active part) or after the colon ("qwen3.5:9b").
+  const inName = /^(.*?)-(\d+(?:\.\d+)?[bB](?:-[aA]\d+(?:\.\d+)?[bB])?)$/.exec(base);
+  const size = inName ? inName[2].toUpperCase().replace(/B$/, "") : (/^(\d+(?:\.\d+)?)b$/i.exec(variant) || [])[1];
   let name = inName ? inName[1] : base;
   name = name.replace(/^qwen(\d)/i, "Qwen $1").replace(/^translategemma$/i, "TranslateGemma");
   name = name.charAt(0).toUpperCase() + name.slice(1);

@@ -205,8 +205,18 @@ def _registry_problems(record: dict, known: dict[str, set]) -> list[str]:
 
 
 def known_models(registry: list[dict]) -> dict[str, set]:
-    """Map registry model ids to the set of their version tags."""
-    return {m["id"]: {v["tag"] for v in m["versions"] if v.get("tag")} for m in registry}
+    """Map registry model ids to the set of their version tags.
+
+    A model the hub runs through its own llama.cpp server (``hub/models/llamacpp_models.json``)
+    counts as a version of its registry model, so Compare Models records for it can be imported.
+    """
+    known = {m["id"]: {v["tag"] for v in m["versions"] if v.get("tag")} for m in registry}
+    from hub.engines.llamacpp import catalog  # noqa: PLC0415 - read only when a registry is checked
+    for entry in catalog.models():
+        # Only under a registry model that exists; a fixture registry without it gains nothing.
+        if entry.registry_id in known:
+            known[entry.registry_id].add(entry.id)
+    return known
 
 
 def _identity(record: dict) -> tuple:

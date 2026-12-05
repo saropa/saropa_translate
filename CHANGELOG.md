@@ -39,11 +39,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.6.1] - Unreleased
 
-Removing unused texts from the Problems tab works again.
+Qwen4-35B-A3B through llama.cpp installs again and can be compared with the other models, and removing unused texts from the Problems tab works again.
 [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-1)
+
+### Added
+
+- Compare Models lists Qwen 4, 35B-A3B (split across card and memory, llama.cpp) beside the other models: a comparison starts the tool's own llama.cpp server for it, runs it split across the graphics card and system memory instead of skipping it, and stops the server after its turn. Try a Model offers it once llama.cpp and its files are on this PC, and Use as Default chooses it the same way as the Engine card.
 
 ### Fixed
 
+- Install llama.cpp said "no Windows CUDA build in the release": llama.cpp now marks its numbered builds as pre-releases, so GitHub's latest release is a version with no Windows files. The install now reads the recent releases and takes the newest build with a Windows CUDA archive your driver runs.
 - Problems: removing unused texts stopped with "No resource named lib/l10n/app_en.arb"; `translate.py keyscan remove --resource` now takes a resource's name or the path of its English file, and when the settings list neither, the card names the settings file to correct instead of saying to press the button again.
 
 ---
