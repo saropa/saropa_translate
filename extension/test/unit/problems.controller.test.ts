@@ -21,6 +21,9 @@ import { FIX_UNDO_REASON, HELD, RowView, brokenSteps, keepWords, parseFocus, pat
 import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 import { flush } from "./fakeChild";
 
+/** A removal answer that wrote and names the fixture's one unused text (oldBanner) as removed. */
+const REMOVED_BANNER = { written: true, removed: 1, removed_items: [{ resource: "lib/l10n/app_en.arb", key: "oldBanner" }] };
+
 /** Replace the selection file writer for one test; returns what was written. */
 function captureSelect(): { texts: string[]; removed: string[]; restore(): void } {
   const saved = { ...problemsFiles };
@@ -608,16 +611,21 @@ describe("Problems actions", () => {
     assert.equal(r.state().notice!.tone, "bad");
   });
 
-  it("Remove Unused Text asks, then removes per English file; a name the app may build is never offered", async () => {
+  it("Remove Unused Text asks, then removes every picked text in one run; a name the app may build is never offered", async () => {
     const r = rig();
     const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
     await controller.handle("removeUnused", { ids }, r.ctx);
     assert.equal(r.confirms[0].action, "Remove 1 Unused Text");
     await r.click();
     // The read-only preview first (which files change), then the removal itself.
-    assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--preview", "--json", "--", "my_app", "oldBanner"]);
+    // Each text goes with its English file, so texts of several files are one removal (review finding 2); the list
+    // travels on stdin, never as arguments (review items 3 and 6).
+    const list = JSON.stringify([{ resource: "lib/l10n/app_en.arb", key: "oldBanner" }]);
+    assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--items", "-", "--preview", "--json", "--", "my_app"]);
+    assert.equal(r.runs[0].stdin, list);
     assert.equal(r.runs[0].writesProject, undefined);
-    assert.deepEqual(r.runs[1].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--json", "--", "my_app", "oldBanner"]);
+    assert.deepEqual(r.runs[1].args, ["keyscan", "remove", "--items", "-", "--json", "--", "my_app"]);
+    assert.equal(r.runs[1].stdin, list);
     // No preview document from the fake: every language is marked, never none.
     assert.equal(r.runs[1].writesLocales, "all");
   });
@@ -634,8 +642,9 @@ describe("Problems actions", () => {
     assert.deepEqual(r.runs[1].writesLocales, ["de"]);
   });
 
-  // Review fix: Stop during the preview still ran the removal, and a stopped removal let the next file's start.
-  it("Stop during Remove Unused ends it: no removal after a stopped preview, no next file after a stopped removal", async () => {
+  // Review fix: Stop during the preview still ran the removal. Every file is now one preview and one removal (review
+  // finding 2), so a Stop at either ends the action with no row left spinning.
+  it("Stop during Remove Unused ends it: no removal after a stopped preview, no row left busy", async () => {
     const data = fixture<ProjectCheck>("project-check.ok.json");
     const twoFiles = { ...data, unused: [...data.unused, { key: "oldFooter", resource: "lib/l10n/more_en.arb", dynamic: false,
       reason: "", where: [], file: "lib/l10n/more_en.arb", line: 4 }] } as ProjectCheck;
@@ -646,11 +655,10 @@ describe("Problems actions", () => {
       const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
       await controller.handle("removeUnused", { ids }, r.ctx);
       await r.click();
-      // Not stopped: both files, a preview and a removal each. Stopped preview: one run and no removal.
-      // Stopped removal: the first file's preview and removal only.
+      // Not stopped or stopped removal: one preview and one removal for both files. Stopped preview: no removal.
       const label = String(stopAt);
-      assert.equal(r.runs.length, stopAt === null ? 4 : stopAt === "--preview" ? 1 : 2, label);
-      assert.equal(r.runs.filter((x) => x.writesProject).length, stopAt === null ? 2 : stopAt === "--preview" ? 0 : 1, label);
+      assert.equal(r.runs.length, stopAt === "--preview" ? 1 : 2, label);
+      assert.equal(r.runs.filter((x) => x.writesProject).length, stopAt === "--preview" ? 0 : 1, label);
       // No row is left spinning.
       assert.deepEqual(r.state().busy.filter((id) => ids.includes(id)), [], label);
     }
@@ -1351,11 +1359,192 @@ describe("Problems walk fixes", () => {
     assert.equal(r.state().undos.length, 0);
     // Fix: the Undo of a removal said "Fixes undone"; it says what came back.
     assert.equal(r.state().notice!.text, "Translations put back: 2.");
-    const u = rig();
+    const u = rig({ outcome: (req) => (req.args[0] === "keyscan" && !req.args.includes("--preview") ? { json: REMOVED_BANNER } : {}) });
     await controller.handle("removeUnused", { ids: u.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, u.ctx);
     await u.click();
     // The tool never writes English, so the line says the English line is deleted by hand.
     assert.equal(u.state().notice!.text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.");
+  });
+
+  // Before: nothing said that a resource sharing the text was never scanned. After: the result line says what to do.
+  it("Remove Unused Text names a resource whose code was not checked, in the same result line", async () => {
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" ? { json: { ...REMOVED_BANNER, unchecked: ["web"],
+      files: [{ path: "lib/l10n/app_de.arb", locale: "de" }] } } : {}) });
+    await controller.handle("removeUnused", { ids: r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, r.ctx);
+    await r.click();
+    assert.equal(r.state().notice!.text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand."
+      + " The code of web was not checked, because no key scan runs for it. Search it for the text ID before deleting the English line.");
+  });
+
+  // Before (data loss): a translation two texts shared (one English) was deleted with the unused one. After: the tool
+  // keeps it, and the result line says which texts still need it, once even when preview and result both list it.
+  it("Remove Unused Text says which translation stays because other texts still need it", async () => {
+    const kept = [{ path: "l10n/bundle.l10n.de.json", locale: "de", entry: "On", keys: ["panel.copy"],
+      needed_by: [{ resource: "registry", key: "panel.state.on" }] }];
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" ? { json: { ...REMOVED_BANNER, kept,
+      files: [{ path: "lib/l10n/app_de.arb", locale: "de" }] } } : {}) });
+    await controller.handle("removeUnused", { ids: r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id) }, r.ctx);
+    await r.click();
+    assert.equal(r.state().notice!.text, "1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand."
+      + " The translation of \"On\" stays in the language files: other texts still need it (panel.state.on).");
+  });
+
+  // Review finding 1. Before: a text whose every translation is kept for other texts was told "No translation of
+  // oldBanner is left to remove". After: the line says its translation stays and which texts need it.
+  it("Remove Unused Text reports a text whose translation is kept as kept, never as having none left", async () => {
+    const kept = [{ path: "lib/l10n/app_de.arb", locale: "de", entry: "oldBanner", keys: ["oldBanner"],
+      needed_by: [{ resource: "web", key: "oldBanner" }] }];
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" && req.args.includes("--preview")
+      ? { json: { kept, removed_keys: [], files: [{ path: "lib/l10n/app_en.arb", locale: "en" }] } } : {}) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.doesNotMatch(r.state().notice!.text, /No translation of/);
+    assert.match(r.state().notice!.text, /stays in the language files: other texts still need it \(oldBanner\)/);
+    assert.match(r.state().notice!.text, /Delete (it|them) from the English file by hand\./);
+  });
+
+  // Review findings 2, 5 and 9: texts of two English files go in one removal; the count and Undo cover only the texts
+  // whose translations left; a caveat comes only from the removal that ran, never from a preview or a failed run.
+  it("Remove Unused Text over two files runs once, counts only removed texts and says caveats only from the removal", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const twoFiles = { ...data, unused: [...data.unused, { key: "oldFooter", resource: "lib/l10n/more_en.arb", dynamic: false,
+      reason: "", where: [], file: "lib/l10n/more_en.arb", line: 4 }] } as ProjectCheck;
+    const kept = [{ path: "lib/l10n/app_de.arb", locale: "de", entry: "Footer", keys: ["oldFooter"],
+      needed_by: [{ resource: "app", key: "footer" }] }];
+    const r = rig({ checks: { project: passed("project", twoFiles) },
+      outcome: (req) => (req.args[0] !== "keyscan" ? {}
+        : req.args.includes("--preview") ? { json: { unchecked: ["web"], kept, removed_keys: ["oldBanner"],
+          files: [{ path: "lib/l10n/app_de.arb", locale: "de" }] } }
+          : { json: { written: true, removed: 1, backup_run: "keyscan-r1", unchecked: [], kept, removed_keys: ["oldBanner"] } }) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    assert.equal(ids.length, 2);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    const removals = r.runs.filter((x) => x.args[0] === "keyscan" && !x.args.includes("--preview"));
+    assert.equal(removals.length, 1, "one removal for both files");
+    assert.deepEqual(removals[0].args, ["keyscan", "remove", "--items", "-", "--json", "--", "my_app"]);
+    assert.deepEqual(JSON.parse(removals[0].stdin!), [{ resource: "lib/l10n/app_en.arb", key: "oldBanner" },
+      { resource: "lib/l10n/more_en.arb", key: "oldFooter" }]);
+    const undo = r.state().undos[0];
+    assert.match(undo.text, /^1 unused text removed/);
+    assert.doesNotMatch(undo.text, /was not checked/);
+    assert.match(undo.text, /The translation of "Footer" stays/);
+    // The kept text stays listed; the removed one leaves the list.
+    const footer = ids.find((id) => r.state().rows.some((x) => x.id === id && x.key === "oldFooter"));
+    assert.ok(footer, "the kept text is still listed");
+    assert.equal(r.state().rows.filter((x) => ids.includes(x.id)).length, 1);
+  });
+
+  // Before: the second file's preview named "web" and its removal failed, yet the first file's result line said "web was
+  // not checked". After: caveats come from the removal that ran, so a failed one adds none.
+  it("a failed Remove Unused Text run adds no caveat from its preview", async () => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const twoFiles = { ...data, unused: [...data.unused, { key: "oldFooter", resource: "lib/l10n/more_en.arb", dynamic: false,
+      reason: "", where: [], file: "lib/l10n/more_en.arb", line: 4 }] } as ProjectCheck;
+    const r = rig({ checks: { project: passed("project", twoFiles) }, outcome: (req) => (req.args[0] !== "keyscan" ? {}
+      : req.args.includes("--preview") ? { json: { unchecked: ["web"], files: [{ path: "lib/l10n/app_de.arb", locale: "de" }] } }
+        : (req.stdin || "").includes("lib/l10n/more_en.arb") ? { ok: false, reason: "exit", summary: "The run did not finish." }
+          : { json: { written: true, removed: 1 } }) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.ok(!(r.state().notice?.text || "").includes("was not checked"));
+  });
+
+  /** The project check with extra unused texts (key, English file) beside the fixture's oldBanner. */
+  const withUnused = (...extra: [string, string][]): ProjectCheck => {
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    return { ...data, unused: [...data.unused, ...extra.map(([key, file]) => ({ key, resource: file, dynamic: false,
+      reason: "", where: [], file, line: 4 }))] } as ProjectCheck;
+  };
+
+  // Review item 1. Before: one refused value made the run exit 1, every row turned red and no Undo was offered,
+  // though the other text was deleted. After: only the refused row is red (with its fix), the removed one is
+  // counted, and Undo has the backup run.
+  it("a Remove Unused Text with one refused value marks only that row and keeps the Undo", async () => {
+    const r = rig({ checks: { project: passed("project", withUnused(["oldFooter", "lib/l10n/more_en.arb"])) },
+      outcome: (req) => (req.args[0] !== "keyscan" || req.args.includes("--preview") ? {}
+        : { ok: false, code: 1, reason: "exit", summary: "The run did not finish.", json: { written: true, removed: 1, backup_run: "keyscan-r1",
+          removed_items: [{ resource: "lib/l10n/app_en.arb", key: "oldBanner" }], kept_items: [], kept: [],
+          refused_items: [{ resource: "lib/l10n/more_en.arb", key: "oldFooter", path: "lib/l10n/more_de.arb", locale: "de",
+            reason: "oldFooter [de] is blocked", codes: ["blocked"] }] } }) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    const footer = ids.find((id) => r.state().rows.some((x) => x.id === id && x.key === "oldFooter"))!;
+    assert.ok(footer, "the refused text stays listed");
+    assert.ok(!r.state().rows.some((x) => ids.includes(x.id) && x.key === "oldBanner"), "the removed text leaves the list");
+    assert.match(r.state().errors[footer], /locked\. Unlock it on Review, then remove it again\./);
+    const undo = r.state().undos[0];
+    assert.match(undo.text, /^1 unused text removed/);
+    assert.match(undo.text, /oldFooter was not removed; its row says why\./);
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[r.runs.length - 1].args, ["restore", "my_app", "--run=keyscan-r1", "--apply", "--json"]);
+  });
+
+  // Review item 2. Before: removed_keys named the bare ID, so both rows of "oldBanner" (two English files) left the
+  // list though one translation stayed. After: rows are matched by English file and ID.
+  it("Remove Unused Text tells two rows with one ID apart by their English file", async () => {
+    const r = rig({ checks: { project: passed("project", withUnused(["oldBanner", "lib/l10n/more_en.arb"])) },
+      outcome: (req) => (req.args[0] !== "keyscan" || req.args.includes("--preview") ? {}
+        : { json: { written: true, removed: 1, backup_run: "keyscan-r1", removed_keys: ["oldBanner"],
+          removed_items: [{ resource: "lib/l10n/app_en.arb", key: "oldBanner" }],
+          kept_items: [{ resource: "lib/l10n/more_en.arb", key: "oldBanner" }],
+          kept: [{ path: "lib/l10n/more_de.arb", locale: "de", entry: "oldBanner", keys: ["oldBanner"], needed_by: [{ resource: "legacy", key: "oldBanner" }] }] } }) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    assert.equal(ids.length, 2);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    const left = r.state().rows.filter((x) => ids.includes(x.id));
+    assert.deepEqual(left.map((x) => [x.key, x.resource]), [["oldBanner", "lib/l10n/more_en.arb"]]);
+    assert.match(r.state().undos[0].text, /^1 unused text removed/);
+  });
+
+  // Review items 3 and 6. Before: one --item FILE KEY per text, past the Windows command line limit at a few hundred
+  // texts, and an ID starting with "-" read as an option. After: one short command, the list on stdin.
+  it("Remove Unused Text sends any number of texts, and IDs starting with a dash, on stdin", async () => {
+    const extra: [string, string][] = Array.from({ length: 600 }, (_, i) => [`spareText${i}`, `lib/l10n/part${i % 7}_en.arb`]);
+    extra.push(["-dash", "lib/l10n/app_en.arb"]);
+    const r = rig({ checks: { project: passed("project", withUnused(...extra)) } });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    assert.equal(ids.length, 602);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    const removal = r.runs.find((x) => x.args[0] === "keyscan" && !x.args.includes("--preview"))!;
+    assert.ok(removal.args.join(" ").length < 100, "the command line does not grow with the texts");
+    assert.ok(!removal.args.includes("-dash"));
+    const sent = JSON.parse(removal.stdin!) as { resource: string; key: string }[];
+    assert.equal(sent.length, 602);
+    assert.ok(sent.some((i) => i.key === "-dash" && i.resource === "lib/l10n/app_en.arb"));
+  });
+
+  // Review item 4. Before: a project whose changes are not allowed answered written false with exit 0, and the screen
+  // said the texts were removed and hid them. After: the rows stay and the line says nothing was written, with its fix.
+  it("Remove Unused Text that wrote nothing keeps the rows and says how to allow changes", async () => {
+    const answer = { json: { written: false, not_written: "not_approved", removed: 0, removed_keys: [], removed_items: [], backup_run: null,
+      files: [{ path: "lib/l10n/app_de.arb", locale: "de" }] } };
+    const r = rig({ outcome: (req) => (req.args[0] === "keyscan" && !req.args.includes("--preview") ? answer : {}) });
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.ok(r.runs.some((x) => x.args[0] === "keyscan" && !x.args.includes("--preview")), "the removal ran");
+    assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)), "the rows stay listed");
+    assert.equal(r.state().undos.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.doesNotMatch(r.state().notice!.text, /removed from the language files/);
+    assert.match(r.state().notice!.text, /^Nothing was removed: .* Allow Changes/);
+  });
+
+  // Safety: a removal whose answer could not be read (no document) was counted as removing every picked text.
+  it("Remove Unused Text with no readable answer claims nothing and keeps the rows", async () => {
+    const r = rig();
+    const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
+    await controller.handle("removeUnusedAt", { ids }, r.ctx);
+    await r.clickOneClick("removeUnused");
+    assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)));
+    assert.equal(r.state().undos.length, 0);
+    assert.match(r.state().notice!.text, /could not be read\. Click Refresh at the top of this screen/);
   });
 
   // Fix: after a removal English still holds the text, so the next check lists it with Remove again; a second press
@@ -1376,7 +1565,7 @@ describe("Problems walk fixes", () => {
   // Plan 9.8 (undo not confirm): Remove Unused Text ran only after a question, although the removal keeps a backup.
   it("Remove Unused Text removes on its one click and offers an Undo that puts the files back", async () => {
     const r = rig({ outcome: (req) => (req.args[0] === "keyscan" && !req.args.includes("--preview")
-      ? { json: { written: true, removed: 1, backup_run: "keyscan-r1" } }
+      ? { json: { ...REMOVED_BANNER, backup_run: "keyscan-r1" } }
       : req.args[0] === "restore" ? { json: { schema: "restore.v1", kind: "files", restored: 2 } } : {}) });
     const ids = r.state().rows.filter((x) => x.actions.includes("removeUnused")).map((x) => x.id);
     // The token covers every removable row; the button names its rows just before the click.

@@ -1143,9 +1143,23 @@ export function unacceptArgs(project: string, row: Pick<RowView, "key" | "locale
   return ["set", "--resource", row.resource, "--unaccept-finding", check, "--", project, row.key, row.locale];
 }
 
-/** `keyscan remove ... --preview --json`: what the removal would change, each file with its language (read only). */
-export function removeUnusedPreviewArgs(project: string, resource: string, keys: string[]): string[] {
-  return ["keyscan", "remove", "--resource", resource, "--preview", "--json", "--", project, ...keys];
+/** One unused text to remove: the English file the check names for it and its ID. */
+export type UnusedItem = { resource: string; key: string };
+
+/**
+ * The picked texts as the JSON list `keyscan remove --items -` reads on stdin. Review finding 2: one removal per
+ * English file kept an entry two picked texts of two files share, so every picked text goes into the one removal.
+ * Review items 3 and 6: one `--item FILE KEY` per text on the command line passed the Windows limit (32767
+ * characters) at a few hundred texts, and an ID starting with "-" was read as an option; as data on stdin, neither
+ * the count nor the spelling of an ID matters.
+ */
+export function unusedItemsText(items: UnusedItem[]): string {
+  return JSON.stringify(items.map((i) => ({ resource: i.resource, key: i.key })));
+}
+
+/** `keyscan remove --items - --preview --json`: what the removal would change, each file with its language (read only). The texts go on stdin (unusedItemsText). */
+export function removeUnusedPreviewArgs(project: string): string[] {
+  return ["keyscan", "remove", "--items", "-", "--preview", "--json", "--", project];
 }
 
 /**
@@ -1166,11 +1180,147 @@ export function removalLocales(json: unknown): string[] | null {
 }
 
 /**
- * `keyscan remove <project> <keys...> --resource R --json`: remove unused texts from every language file. `--json`
- * makes the tool answer with the removal's whole-file backup run (`backup_run`), which Undo restores byte for byte.
+ * Resources that list the removed texts while no key scan reads their code (`unchecked` of a removal preview or
+ * result). Empty for a document without the field.
  */
-export function removeUnusedArgs(project: string, resource: string, keys: string[]): string[] {
-  return ["keyscan", "remove", "--resource", resource, "--json", "--", project, ...keys];
+export function uncheckedResources(json: unknown): string[] {
+  const names = json && typeof json === "object" ? (json as { unchecked?: unknown }).unchecked : undefined;
+  return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && n !== "") : [];
+}
+
+/**
+ * Translations a removal leaves in place because other texts still read them (`kept` of a removal preview or
+ * result): each English entry once, with the IDs of the texts that need it. Fix (data loss): a removal deleted a
+ * translation two texts with one English shared; the tool now keeps it, and the result line must say so or the
+ * count reads as covering it. Empty for a document without the field (an older tool).
+ */
+export function keptTranslations(json: unknown): { text: string; ids: string[] }[] {
+  const kept = json && typeof json === "object" ? (json as { kept?: unknown }).kept : undefined;
+  if (!Array.isArray(kept)) {
+    return [];
+  }
+  const byText = new Map<string, Set<string>>();
+  for (const item of kept) {
+    // A damaged item names no entry: skipped rather than shown as an empty quote.
+    const text = item && typeof item === "object" ? (item as { entry?: unknown }).entry : undefined;
+    if (typeof text !== "string" || text === "") {
+      continue;
+    }
+    const ids = byText.get(text) ?? new Set<string>();
+    const needed = (item as { needed_by?: unknown }).needed_by;
+    // One entry is listed per language file; the line names it once with every text that needs it.
+    for (const who of Array.isArray(needed) ? needed : []) {
+      const key = who && typeof who === "object" ? (who as { key?: unknown }).key : undefined;
+      if (typeof key === "string" && key !== "") {
+        ids.add(key);
+      }
+    }
+    byText.set(text, ids);
+  }
+  return [...byText].map(([text, ids]) => ({ text, ids: [...ids] }));
+}
+
+/**
+ * `keyscan remove --items - --json -- <project>`: remove unused texts from every language file in one removal, the
+ * texts on stdin (unusedItemsText). `--json` makes the tool answer with the removal's whole-file backup run
+ * (`backup_run`), which Undo restores byte for byte.
+ */
+export function removeUnusedArgs(project: string): string[] {
+  return ["keyscan", "remove", "--items", "-", "--json", "--", project];
+}
+
+/** The `{resource, key}` items of one list field of a removal answer; null when the field is absent (an older tool). */
+function itemList(json: unknown, field: "removed_items" | "kept_items"): UnusedItem[] | null {
+  const list = json && typeof json === "object" ? (json as Record<string, unknown>)[field] : undefined;
+  if (!Array.isArray(list)) {
+    return null;
+  }
+  // A damaged item is skipped rather than matched against every row.
+  return list.filter((i): i is UnusedItem => !!i && typeof i === "object"
+    && typeof (i as UnusedItem).resource === "string" && typeof (i as UnusedItem).key === "string");
+}
+
+/**
+ * The picked texts whose translations leave (preview) or left (result) a language file, as (English file, ID) the
+ * way the screen sent them (`removed_items`). Review item 2: bare IDs (`removed_keys`) could not tell two rows with
+ * one ID apart. Null for an answer without the field (an older tool): the caller falls back to removedKeys.
+ */
+export function removedItems(json: unknown): UnusedItem[] | null {
+  return itemList(json, "removed_items");
+}
+
+/** The picked texts some of whose translations stay for other texts (`kept_items`); null without the field. */
+export function keptItems(json: unknown): UnusedItem[] | null {
+  return itemList(json, "kept_items");
+}
+
+/** One picked text whose translation the write path refused to remove (`refused_items`), with the reason codes. */
+export type RefusedItem = UnusedItem & { path: string; locale: string; reason: string; codes: string[] };
+
+/**
+ * The picked texts a removal could not take out of a file (`refused_items`): blocked, or refused by the write path.
+ * Review item 1: one refusal made the run fail and every row turned red, though the others were deleted; these let
+ * the screen mark only these rows. Empty for an answer without the field.
+ */
+export function refusedItems(json: unknown): RefusedItem[] {
+  const list = json && typeof json === "object" ? (json as { refused_items?: unknown }).refused_items : undefined;
+  return (Array.isArray(list) ? list : []).flatMap((i) => {
+    const item = i && typeof i === "object" ? i as Record<string, unknown> : null;
+    // Without its file and ID the refusal cannot be placed on a row.
+    if (!item || typeof item.resource !== "string" || typeof item.key !== "string") {
+      return [];
+    }
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+    const codes = Array.isArray(item.codes) ? item.codes.filter((c): c is string => typeof c === "string") : [];
+    return [{ resource: item.resource, key: item.key, path: text(item.path), locale: text(item.locale), reason: text(item.reason), codes }];
+  });
+}
+
+/**
+ * Whether a removal answer says it wrote: true, false (nothing was written: the project's changes are not allowed,
+ * so the tool made a change set instead), or null when the answer does not say (an older tool, or no document).
+ * Review item 4: a written-false answer exited OK and the screen said the texts were removed.
+ */
+export function removalWritten(json: unknown): boolean | null {
+  const written = json && typeof json === "object" ? (json as { written?: unknown }).written : undefined;
+  return typeof written === "boolean" ? written : null;
+}
+
+/** The number of language values a removal wrote (`removed`); 0 when the answer does not say. */
+export function removedCount(json: unknown): number {
+  const count = json && typeof json === "object" ? (json as { removed?: unknown }).removed : undefined;
+  return typeof count === "number" ? count : 0;
+}
+
+/** The lines the run-end check put back (`verify`): values found changed on disk after the removal wrote them. */
+export function removalPutBack(json: unknown): string[] {
+  const lines = json && typeof json === "object" ? (json as { verify?: unknown }).verify : undefined;
+  return Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [];
+}
+
+/** The key a row and a removal item share: its English file and ID together (review item 2). */
+export function unusedItemKey(item: UnusedItem): string {
+  return `${item.resource}\u001f${item.key}`;
+}
+
+/**
+ * The picked text IDs whose translations leave (preview) or left (result) a language file: `removed_keys`. Null for
+ * a document without the field (an older tool), so the caller counts every text as before. Review finding 5: the
+ * count and Undo named texts whose translations were all kept.
+ */
+export function removedKeys(json: unknown): string[] | null {
+  const keys = json && typeof json === "object" ? (json as { removed_keys?: unknown }).removed_keys : undefined;
+  return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : null;
+}
+
+/** The picked text IDs some of whose translations are kept for other texts (`kept[].keys`). Empty without the field. */
+export function keptKeys(json: unknown): string[] {
+  const kept = json && typeof json === "object" ? (json as { kept?: unknown }).kept : undefined;
+  const keys = (Array.isArray(kept) ? kept : []).flatMap((item) => {
+    const ids = item && typeof item === "object" ? (item as { keys?: unknown }).keys : undefined;
+    return Array.isArray(ids) ? ids.filter((k): k is string => typeof k === "string") : [];
+  });
+  return [...new Set(keys)];
 }
 
 /** The projconf change ops the Problems and Review tabs send (project-config-change.v1). */

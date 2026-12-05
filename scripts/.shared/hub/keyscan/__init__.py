@@ -23,6 +23,8 @@ from .model import (
     UNUSED,
     KeyScanError,
     KeyScanResult,
+    # Settings whose resources cannot be told apart safely; its own cause on a screen.
+    ResourceClash,
     # Its own error so a screen can say what clears a resource the settings do not name.
     UnknownResource,
 )
@@ -37,6 +39,8 @@ from .remove import (
     RemovalRefused,
     apply_removal,
     c6_writer,
+    file_selections,
+    plan_removal,
     preview_removal,
 )
 from .scan import SCANNERS, matching_resources, resource_cfgs, scan_config, scan_project
@@ -60,10 +64,13 @@ __all__ = [
     "RemovalPreview",
     "RefusedValue",
     "RemovalRefused",
+    "ResourceClash",
     "UnknownResource",
     "apply_removal",
     "c6_writer",
     "matching_resources",
+    "file_selections",
+    "plan_removal",
     "preview_removal",
     "resource_cfgs",
     "scan_config",

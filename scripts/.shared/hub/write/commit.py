@@ -209,16 +209,20 @@ class _Run:
 _RUNS: dict[str, _Run] = {}
 
 
-def _resolve(project: ProjectRef, resource: adapter_base.ResourceRef):
+def _resolve(project: ProjectRef, resource: adapter_base.ResourceRef, name: str | None = None):
     """The adapter module, the English refs and the config resource for *resource*.
 
     The ref must be one the adapter discovers from the config: a hand-built
     ref pointing elsewhere is refused (writes stay inside configured files).
+    *name* picks the config resource that owns the value when several list
+    the same language file. Fix (review): the first resource listing the
+    file always won, so a key of a second resource with its own English file
+    was looked up in the wrong English file and refused as unknown.
     """
     adapter = get_adapter(resource.adapter)
     for res in project.config.resources:
-        # Only resources of the same adapter can describe this file.
-        if res.adapter != resource.adapter:
+        # Only resources of the same adapter can describe this file; a named owner narrows it to that one.
+        if res.adapter != resource.adapter or (name is not None and res.name != name):
             continue
         refs = adapter.discover(project.root, res.cfg)
         if any(r.path == resource.path and r.locale == resource.locale for r in refs):
@@ -298,7 +302,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                  carry: Mapping | None = None, revalidate: bool = False,
                  base_text: str | None = None, rule_rows: Sequence[str] = (),
                  rule_set_hash: str | None = None, expect_previous: object = None,
-                 check_previous: bool = False) -> CommitResult:
+                 check_previous: bool = False, resource_name: str | None = None,
+                 source_path: str | None = None) -> CommitResult:
     """Validate and write one catalog value, or raise RefusedWrite (C6).
 
     *create_missing* (translation runs only) lets the first value that passes
@@ -342,6 +347,13 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     (what the caller planned against), else ``changed_since_plan``: a text
     edited by hand between a plan and its write is never overwritten or
     pruned by a decision made about the old text.
+
+    *resource_name* (additive) names the config resource that owns *key*
+    when several resources list the same language file (``_resolve``).
+
+    *source_path* (additive) names the English file whose entry for *key*
+    is meant (``_only_source``): one ts_registry ID written in two English
+    files with different English has one language entry per file.
     """
     # A removal kind the write path does not know would silently become a clear.
     if removal not in REMOVALS:
@@ -359,8 +371,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     if resource.is_source or locale != resource.locale:
         raise RefusedWrite(f"{resource.path} is not the {locale} file", reasons=[SOURCE_LOCALE])
     run = _run(run_id)
-    adapter, sources, res = _resolve(project, resource)
-    entry, source = _entry(project, adapter, resource, sources, key, create_missing)
+    adapter, sources, res = _resolve(project, resource, resource_name)
+    entry, source = _entry(project, adapter, resource, _only_source(sources, source_path), key, create_missing)
     sid = StringId(resource.path, key, locale)
     protected = ProtectedStore.for_project(project.root)
     known_bad = KnownBadStore.for_project(project.root)
@@ -449,6 +461,55 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                                    _before_run(run, project, resource, key, previous)))
     return CommitResult(changed, resource.path, previous, value, soft, rec["level_from"] if rec else level,
                         rec["level_to"] if rec else level, backup_path)
+
+
+def _only_source(sources: list, source_path: str | None) -> list:
+    """*sources* narrowed to the English file *source_path* names; all of them when it names none.
+
+    Why: ``_entry`` takes the first English file that defines the key, so the
+    language entry of a second English file with other English for the same
+    ID (ts_registry) could never be reached. An unknown path leaves no file,
+    so the write is refused as an unknown key rather than aimed elsewhere.
+    """
+    if not source_path:
+        return sources
+    wanted = source_path.replace("\\", "/")
+    return [s for s in sources if s.path == wanted]
+
+
+def check_clear(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
+                provenance: prov.Provenance, *, resource_name: str | None = None,
+                source_path: str | None = None) -> None:
+    """Raise the RefusedWrite ``commit_value`` would raise for removing *key* now; writes nothing.
+
+    Why: several text IDs can read one language entry (ts_registry bundles are
+    keyed by the English). Removing it through one ID deletes it for all, so a
+    caller asks first whether any of them is refused (blocked, approved,
+    protected). Fix (review): the second ID's refusal came after the first had
+    already deleted the entry it protects. The guards are the ones
+    ``commit_value`` applies before writing a removal (value None), in its order.
+    """
+    # Same order as commit_value: the project, the file, the key, then the value's level.
+    if is_read_only(project.root):
+        raise RefusedWrite(f"{project.name} is read only (protected); nothing is written into it",
+                           reasons=[PROTECTED_FOLDER])
+    if resource.is_source or locale != resource.locale:
+        raise RefusedWrite(f"{resource.path} is not the {locale} file", reasons=[SOURCE_LOCALE])
+    adapter, sources, _res = _resolve(project, resource, resource_name)
+    # The same English file commit_value would be pointed at (*source_path*), so the check asks about that entry.
+    entry, _source = _entry(project, adapter, resource, _only_source(sources, source_path), key)
+    # Nothing on disk: removing it changes nothing, so commit_value returns before any value guard.
+    if entry.value is None:
+        return
+    sid = StringId(resource.path, key, locale)
+    levels = lv.LevelStore.for_project(Path(project.root))
+    level = levels.level(sid, "translated")
+    # Blocked strings are never cleared until unblocked (C12), whoever asks.
+    if level == "blocked":
+        raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=[BLOCKED])
+    # A machine (agent) removal also stops at approved and protected values, as in commit_value.
+    if provenance.actor != "owner":
+        _machine_guards(sid, level, levels, ProtectedStore.for_project(project.root), False)
 
 
 def _machine_guards(sid: StringId, level: str, levels: lv.LevelStore, protected: ProtectedStore,

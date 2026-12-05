@@ -50,8 +50,14 @@ CODES: tuple[str, ...] = (
     # The project and its files.
     "project_not_found", "project_settings_invalid", "file_unreadable", "file_missing", "file_locked",
     "source_unparsable",
-    # A command named an English file or resource that the project settings do not list exactly once.
+    # A command named an English file or resource that the project settings do not list.
     "resource_unknown",
+    # A removal named texts the scan no longer reports as unused: the screen's list is older than the code.
+    "unused_list_old",
+    # A removal asked for texts only resources with the key scan turned off (or without a scanner) define.
+    "resource_not_scanned",
+    # Resources of the settings that cannot be told apart safely (one name twice, one language file in two formats).
+    "resource_clash",
     # This PC and the tool's own data.
     "disk_full", "backup_failed", "pc_memory", "python_package_missing", "tool_settings_damaged",
     "tool_records_damaged", "helper_running", "key_unreadable", "git_failed", "network",
@@ -97,6 +103,7 @@ _BY_CLASS: dict[str, str] = {
     "GitError": "git_failed",
     "OnlineError": "network",
     "UnknownResource": "resource_unknown",
+    "ResourceClash": "resource_clash",
     "UnicodeDecodeError": "file_unreadable", "JSONDecodeError": "file_unreadable",
     "FileNotFoundError": "file_missing",
     "KeyboardInterrupt": "canceled",
@@ -216,6 +223,15 @@ def _code_of(exc: BaseException) -> str:
         if "no model chosen" in message:
             return "no_model"
         return "source_unparsable" if "does not parse" in message else UNKNOWN
+    # Fix (review): a removal refused for an out-of-date list fell to the unknown cause, which said to press
+    # the button again; only a new check changes the list. The refusal type also covers reasons a new check
+    # cannot clear, so these two (hub.keyscan.remove REASON_*) are picked by name.
+    if "RemovalRefused" in names and getattr(exc, "reason", "") in ("not_unused", "not_in_catalog"):
+        return "unused_list_old"
+    # Fix (review finding 8): texts only unscanned resources define were sent as unused_list_old, whose
+    # Check Again can never clear it; the settings decide, so the cause names the resource and the file.
+    if "RemovalRefused" in names and getattr(exc, "reason", "") == "not_scanned":
+        return "resource_not_scanned"
     # resolve_project raises a plain LookupError (its subclasses KeyError and IndexError are code bugs).
     if type(exc) is LookupError:
         return "project_not_found"
@@ -234,6 +250,20 @@ def _facts(code: str, exc: BaseException) -> dict:
     # What was asked for, and the settings file to open: the console sentence holds both only as words.
     if code == "resource_unknown":
         facts["resource"] = str(getattr(exc, "resource", "") or "")
+        settings_file = str(getattr(exc, "settings_file", "") or "")
+        if settings_file:
+            facts["file"] = settings_file
+    # The settings file to open; the detail sentence names the resources or the file at fault.
+    if code == "resource_clash":
+        settings_file = str(getattr(exc, "settings_file", "") or "")
+        if settings_file:
+            facts["file"] = settings_file
+    # The texts the removal refused, bounded like any detail.
+    if code in ("unused_list_old", "resource_not_scanned"):
+        facts["keys"] = ", ".join(getattr(exc, "keys", ()))[:MAX_DETAIL]
+    # The resources whose scan is off, and the settings file where it is turned on.
+    if code == "resource_not_scanned":
+        facts["resource"] = ", ".join(getattr(exc, "resources", ()))[:MAX_DETAIL]
         settings_file = str(getattr(exc, "settings_file", "") or "")
         if settings_file:
             facts["file"] = settings_file

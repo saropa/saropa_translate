@@ -260,9 +260,36 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // Fix (owner bug report): this fell to the unknown cause, which said to press the button again; the
       // settings do not change by pressing, so the sentence names the settings file and offers to open it.
       const resource = word("resource");
-      return made(resource ? t("The project's translation settings do not match one set of texts to {resource}.", { resource })
+      // The fix covers a name or a file, since either may have been asked for (or neither is known here), and
+      // it only ever adds: two entries listing one English file are valid, so none is to be deleted.
+      return made(resource ? t("The project's translation settings have no resource or English file {resource}.", { resource })
         : t("The project's translation settings do not match the texts that were asked for."),
-      then(t("List that English file exactly once in the project's translation settings file.")), openFile() || settings());
+      then(t("Add the missing resource name or English file to the project's translation settings file.")),
+      openFile() || settings());
+    }
+    case "resource_clash":
+      // Only the settings file can clear this, so the sentence says what to change there and the button opens it.
+      return made(withDetail(t("Nothing was removed: two resources in the project's translation settings clash."),
+        t("Nothing was removed: two resources in the project's translation settings clash: {detail}", { detail })),
+      then(t("In the project's translation settings file, give each resource its own name and each language file one format.")),
+      openFile() || settings());
+    case "unused_list_old": {
+      // Pressing Remove again sends the same old list, so the fix is a new check: the button runs it, and the
+      // sentence says where, for a red row that shows these words without the button.
+      const keys = word("keys");
+      return made(keys ? t("Not removed, because the scan no longer reports these as unused: {keys}.", { keys })
+        : t("Not removed, because the list of unused texts is out of date."),
+      t("Check the project again at the top of this screen, then remove from the new list."),
+      { label: t("Check Again"), command: "saropaTranslate.refreshScreen" });
+    }
+    case "resource_not_scanned": {
+      // Fix (review finding 8): this came as unused_list_old, whose Check Again can never clear it: no key scan
+      // reads that resource's code, so only the settings (or a hand edit) change anything. The button opens them.
+      const resource = word("resource");
+      return made(resource ? t("Not removed, because no key scan runs for {resource}, so its texts are never reported unused.", { resource })
+        : t("Not removed, because no key scan runs for the resource that lists these texts."),
+      then(t("Turn its key scan on in the project's translation settings file, or delete the texts from its files by hand.")),
+      openFile() || settings());
     }
     case "disk_full":
       return made(t("The disk is full."), then(t("Free disk space.")));

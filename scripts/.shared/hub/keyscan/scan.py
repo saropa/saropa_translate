@@ -45,6 +45,7 @@ from pathlib import Path
 from hub import adapters
 from hub.adapters import base
 from hub.keyscan import _scanner, dart, html_hash, nls, ts_bundle, ts_l10n, web
+from hub.l10n import t
 from hub.keyscan.model import (
     MAX_UNUSED_SHARE,
     MIN_KEYS_FOR_SHARE,
@@ -53,6 +54,8 @@ from hub.keyscan.model import (
     REASON_NAME_IN_SOURCE,
     REASON_SCAN_UNTRUSTED,
     REFERENCE_FILES_CAP,
+    SHARED_HELD,
+    SHARED_PER_RESOURCE,
     SKIP_DISABLED,
     SKIP_NO_SCANNER,
     DynamicCall,
@@ -60,6 +63,8 @@ from hub.keyscan.model import (
     KeyScanResult,
     MissingKey,
     PossiblyUsed,
+    ResourceClash,
+    SharedText,
     SkippedResource,
     SourceScan,
     UndeterminedCall,
@@ -318,6 +323,8 @@ def scan_project(root: Path, resources: Iterable[Mapping]) -> KeyScanResult:
     resources = list(resources)
     for cfg, siblings in zip(resources, sibling_keys_for(root, resources)):
         scan_resource(root, cfg, result, siblings)
+    # After every resource is classified: a text one of them holds is not unused in the others sharing its file.
+    apply_shared_rule(root, resources, result)
     result.missing_from_catalog.sort(key=lambda m: (m.resource, m.file, m.line, m.key))
     result.undetermined_calls.sort(key=lambda u: (u.resource, u.file, u.line))
     return result
@@ -341,6 +348,11 @@ def matching_resources(root: Path, cfgs: Iterable[Mapping], ref: str) -> list[Ma
     pass that on to ``keyscan remove --resource``, which only matched config
     names (``app``), so Remove Unused Text always stopped. The other write
     commands (``set``, ``run``) already take the file path.
+
+    Several results are normal: two resources may list one English file. A
+    resource whose files cannot be listed is passed over while another one
+    matches; when none matches, its fault is raised (:class:`KeyScanError`
+    from the adapter error), since the path may well be that resource's own.
     """
     cfgs = list(cfgs)
     # A name wins: it is unique (project config schema), so nothing needs reading.
@@ -350,16 +362,132 @@ def matching_resources(root: Path, cfgs: Iterable[Mapping], ref: str) -> list[Ma
     # Windows callers may pass backslashes; adapters list project-relative paths with forward slashes.
     wanted = ref.replace("\\", "/")
     matches: list[Mapping] = []
+    # The first resource that could not list its files, kept for the case that nothing else matches.
+    failure: tuple[Mapping, Exception] | None = None
     for cfg in cfgs:
         try:
             refs = adapters.get(cfg.get(CFG_ADAPTER)).discover(Path(root), cfg)
-        except (KeyError, base.AdapterError):
-            # A resource whose files cannot be listed cannot own the path; a scanned one already failed the scan.
+        except (KeyError, base.AdapterError) as exc:
+            # Another resource may still own the path, so a broken one does not stop the search.
+            failure = failure or (cfg, exc)
             continue
         # Only English files identify a resource: a removal is asked for by where the unused text is defined.
         if any(r.is_source and r.path == wanted for r in refs):
             matches.append(cfg)
+    # Fix (review): the fault was dropped here, so a missing file or a bad setting was reported as an
+    # unknown resource. The adapter error stays in the chain, which is what picks the screen's cause.
+    if not matches and failure is not None:
+        cfg, exc = failure
+        raise KeyScanError(f"cannot list the files of resource {cfg.get(CFG_NAME)!r}: {exc}") from exc
     return matches
+
+
+def is_scanned(cfg: Mapping) -> bool:
+    """True when the key scan reads *cfg*'s usage: its format has a scanner and the project left it on."""
+    return SCANNERS.get(cfg.get(CFG_ADAPTER)) is not None and _scanner.options_from(cfg).enabled
+
+
+def listed_refs(root: Path, cfg: Mapping) -> list[base.ResourceRef]:
+    """Every file the resource *cfg* lists; an adapter fault stops, since an unlisted file could be shared."""
+    try:
+        return adapters.get(cfg.get(CFG_ADAPTER)).discover(Path(root), cfg)
+    except (KeyError, base.AdapterError) as exc:
+        raise KeyScanError(f"cannot list the files of resource {cfg.get(CFG_NAME)!r}: {exc}") from exc
+
+
+def defining_files(root: Path, cfg: Mapping) -> dict[str, tuple[str, ...]]:
+    """``key -> every English file of *cfg* that defines it``, in the adapter's file order.
+
+    The one answer to "where is this text defined", for the project check (its
+    row names the first file) and for removal (every file counts), so a key
+    written in two English files cannot be judged differently by the two.
+    """
+    found: dict[str, list[str]] = {}
+    refs = listed_refs(root, cfg)
+    try:
+        adapter = adapters.get(cfg.get(CFG_ADAPTER))
+        for source in [r for r in refs if r.is_source]:
+            for entry in adapter.read(Path(root), source, source):
+                paths = found.setdefault(entry.key, [])
+                # A key written twice in one file is one definition.
+                if source.path not in paths:
+                    paths.append(source.path)
+    except (KeyError, base.AdapterError) as exc:
+        # An unreadable file must not read as "this resource has none of these keys".
+        raise KeyScanError(f"cannot read catalog of {cfg.get(CFG_ADAPTER)!r}: {exc}") from exc
+    return {key: tuple(paths) for key, paths in found.items()}
+
+
+def apply_shared_rule(root: Path, cfgs: Iterable[Mapping], result: KeyScanResult) -> None:
+    """The one rule for resources that share files: a text any of them holds is unused in none of them.
+
+    Two scanned resources share a text when both define its key and either one
+    English file defines it for both (the person deletes that line by hand,
+    which takes it from both) or both list one language file (a removal
+    rewrites it for both). "Holds" means not on the resource's own unused
+    list: it reads the text or may. The rule repeats until nothing changes, so
+    afterwards two sharing resources always agree. Resources that are not
+    scanned prove nothing either way and take no part.
+
+    Every path that offers or performs a removal reads a result this has run
+    on: ``keyscan scan``, the audit's ``key_scan`` block, the project check,
+    ``keyscan remove`` (by name or by file) and the dashboard helper.
+    """
+    root = Path(root)
+    entries: list[tuple[str, Mapping, list[base.ResourceRef]]] = []
+    for cfg in cfgs:
+        # A resource that is not scanned may be unlistable without stopping the scan of the others.
+        if not is_scanned(cfg):
+            continue
+        refs = listed_refs(root, cfg)
+        entries.append((resource_name(cfg, refs), cfg, refs))
+    names = [name for name, _cfg, _refs in entries]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    # Fix (hardening): the result is keyed by resource name, so two of one name would share an unused list
+    # and a removal could take a text the other reads. Saved settings refuse this; other callers did not.
+    if twice:
+        raise ResourceClash(t("keyscan.clash.names", names=", ".join(twice)))
+    paths = {name: {r.path for r in refs} for name, _cfg, refs in entries}
+    # Only resources with a file in common are read again, so the ordinary project pays nothing.
+    involved = [(name, cfg, refs) for name, cfg, refs in entries
+                if any(other != name and paths[name] & paths[other] for other in names)]
+    if not involved:
+        return
+    english = {name: defining_files(root, cfg) for name, cfg, _refs in involved}
+    language = {name: {r.path for r in refs if not r.is_source} for name, _cfg, refs in involved}
+
+    def sharing(name: str, key: str) -> list[str]:
+        """The other resources that share *key* of resource *name*."""
+        return [other for other in english
+                if other != name and key in english[other]
+                and (set(english[name].get(key, ())) & set(english[other][key]) or language[name] & language[other])]
+
+    unused = {(u.resource, u.key) for u in result.unused_in_source}
+    held: list[tuple[str, str]] = []
+    changed = True
+    while changed:
+        changed = False
+        for item in result.unused_in_source:
+            pair = (item.resource, item.key)
+            if pair not in unused or item.resource not in english:
+                continue
+            # One sharing resource that holds the text is enough.
+            if any((other, item.key) not in unused for other in sharing(item.resource, item.key)):
+                unused.discard(pair)
+                held.append(pair)
+                changed = True
+    result.unused_in_source = [u for u in result.unused_in_source if (u.resource, u.key) in unused]
+    for name, key in held:
+        result.shared_texts.append(SharedText(key, english[name].get(key, ()), (name,), SHARED_HELD))
+    # Texts still unused in several sharing resources: listed per resource here, once by the project check.
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for item in result.unused_in_source:
+        files = english.get(item.resource, {}).get(item.key)
+        if files:
+            grouped.setdefault((files[0], item.key), []).append(item.resource)
+    for (path, key), resources in grouped.items():
+        if len(resources) > 1:
+            result.shared_texts.append(SharedText(key, (path,), tuple(resources), SHARED_PER_RESOURCE))
 
 
 def scan_config(root: Path, config) -> KeyScanResult:
