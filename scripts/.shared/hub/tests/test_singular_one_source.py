@@ -132,6 +132,35 @@ class RequestTests(unittest.TestCase):
                 english = "{count, plural, =1{" + exact + "} other{{count} records}}"
                 self.assertEqual(branch_sources(english, "fr")["one"][0], "{count} records")
 
+    def test_frame_is_judged_by_the_validators_parity(self):
+        """Review: the old multiset frame passed tags that nest otherwise than in "other"; the answer then failed
+        parity.pair_order on every run. The request now runs the validator's own comparison and keeps "other"."""
+        english = "{count, plural, =1{<b><i>new</i> 1 record</b>} other{<i><b>new</b> {count} records</i>}}"
+        block = parse(english, "arb").items[0]
+        exact, other = block.branches[0].body, block.branches[1].body
+        # The old check's view: the same tags, once each, so it let the singular source through.
+        spans = lambda body: sorted((s.kind, s.text) for s in body.items if hasattr(s, "kind") and s.kind != "brace")
+        self.assertEqual(spans(exact), spans(other))
+        # The validator's view: the pairs nest otherwise, which it refuses.
+        from hub.validate import ValidateContext, parity  # noqa: PLC0415
+        found = parity.compare_level(other.items, exact.items, ValidateContext("fr", "arb"), (), None)
+        self.assertIn("parity.pair_order", [f.check_id for f in found])
+        self.assertFalse(units._same_frame(exact.items, other.items))
+        self.assertEqual(branch_sources(english, "fr")["one"][0], "<i><b>new</b> {count} records</i>")
+        # Control: the same tags nested as in "other" keep the singular source.
+        same = "{count, plural, =1{<b>new</b> 1 record} other{<b>new</b> {count} records}}"
+        self.assertEqual(branch_sources(same, "fr")["one"][0], "<b>new</b> {count} record")
+
+    def test_nested_block_frame_counts_its_offset(self):
+        """A nested block whose offset differs from "other"'s is a different frame (icu.skeleton), as the
+        validator pairs blocks; the old check compared argument and type only."""
+        inner_a = "{g, plural, offset:1 other{x}}"
+        inner_b = "{g, plural, other{x}}"
+        a = parse("{n, plural, =1{{n} record " + inner_a + "} other{{n} records " + inner_b + "}}", "arb").items[0]
+        self.assertFalse(units._same_frame(a.branches[0].body.items, a.branches[1].body.items))
+        b = parse("{n, plural, =1{{n} record " + inner_b + "} other{{n} records " + inner_b + "}}", "arb").items[0]
+        self.assertTrue(units._same_frame(b.branches[0].body.items, b.branches[1].body.items))
+
     def test_swap_source_only_for_arb_cardinal(self):
         """Review finding 3: outside ARB "=1" stays beside an added "one", which is a plain added category."""
         english = "{count, plural, =1{1 record} other{{count} records}}"
@@ -149,6 +178,24 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(units._with_count_hint("one"), units.SINGULAR_WITH_COUNT_HINT)
         self.assertIn("wording for 2", units._with_count_hint("two"))
         self.assertNotIn("singular", units._with_count_hint("zero"))
+
+    def test_one_rule_for_keyword_and_exact_forms(self):
+        """Review: the singular-or-own-number rule and the form's number come from one place (units.form_number),
+        so a keyword and its "=N" twin get the same hint and the same digit is replaced."""
+        from hub.validate import cldr_plurals  # noqa: PLC0415
+        for exact, keyword in cldr_plurals.FLUTTER_TWINS.items():
+            with self.subTest(exact=exact):
+                self.assertEqual(units.form_number(exact), units.form_number(keyword))
+                self.assertEqual(units._with_count_hint(exact), units._with_count_hint(keyword))
+        self.assertEqual(units._with_count_hint("=1"), units.SINGULAR_WITH_COUNT_HINT)
+        self.assertIn("wording for 0", units._with_count_hint("=0"))
+        self.assertIsNone(units.form_number("few"))
+        self.assertIsNone(units.form_number("other"))
+        # Every hint path reads the same rule: the swapped form's hint ends with it, as the literal form's does.
+        swapped = branch_sources(EN, "fr")["one"][1]
+        literal = branch_sources("{n, plural, one{1 file} other{{n} files}}", "fr")["one"][1]
+        self.assertTrue(swapped.endswith(units._with_count_hint("one")))
+        self.assertTrue(literal.endswith(units._with_count_hint("one")))
 
     def test_keyword_with_own_digit_beside_outside_count_gets_the_rule(self):
         """Review finding 8: "one{(1 file)}" beside "{n}" in French is asked with the number-outside rule at once."""
@@ -218,6 +265,15 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", "fr", plain), [])
         self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", "fr", EN), ["count:one"])
 
+    def test_number_word_singular_is_still_guarded(self):
+        """Pinned limit: Bengali "=1{একটি ফাইল}" writes 1 as a number word, and the right new "one" matches "other"
+        ("{n}টি ফাইল"). No rule over the strings can tell that from a lost singular, so the guard refuses it and the
+        runner holds the answer on Problems, where a person saves it with Edit."""
+        old = "{n, plural, =1{একটি ফাইল} other{{n}টি ফাইল}}"
+        new = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}"
+        self.assertEqual(singular_guard.lost_singular(old, new, "arb", "bn", "{n, plural, =1{1 file} other{{n} files}}"),
+                         ["n:one"])
+
     def test_same_argument_blocks_pair_by_order(self):
         """Review finding 4: two blocks on one argument at one level were one key, so the second was judged alone."""
         old = "{n, plural, =1{1 fichier} other{{n} fichiers}} / {n, plural, =1{1 dossier} other{{n} dossiers}}"
@@ -277,6 +333,30 @@ class WriteTests(unittest.TestCase):
         done = commit_value(self.project, wp.ref("fr"), "k", "fr", COLLAPSED, wp.engine(), run_id="r-new")
         end_run("r-new")
         self.assertTrue(done.changed)
+
+    def test_no_recorded_history_counts_as_unchanged_english(self):
+        """Pinned limit: an old text the tool never recorded (typed by hand, imported) has no known English, so it
+        counts as written for the current English and stays guarded; the answer is held for a person instead."""
+        from hub.memory import levels as lv, provenance as prov  # noqa: PLC0415
+        from hub.memory._common import StringId  # noqa: PLC0415
+        sid = StringId(wp.ref("fr").path, "k", "fr")
+        self.assertEqual(lv.LevelStore.for_project(Path(self.project.root)).history(sid), [])
+        self.assertIsNone(prov.latest(Path(self.project.root), sid))
+        self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", COLLAPSED), ["count:one"])
+
+    def test_provenance_tells_the_old_english_when_levels_cannot(self):
+        """Review: with no source hash in the level history, the provenance record that wrote the old text names
+        the English it answered; a changed English then lets the update through, as the level history would."""
+        from hub.memory import provenance as prov  # noqa: PLC0415
+        from hub.memory._common import StringId, value_hash  # noqa: PLC0415
+        sid = StringId(wp.ref("fr").path, "k", "fr")
+        root = Path(self.project.root)
+        # The old text was written for another English (provenance only; no level record carries a source hash).
+        prov.record(root, sid, wp.engine(), BEFORE, None, "r-old", source_hash=value_hash(EN.replace("Linked", "Joined")))
+        self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", COLLAPSED), [])
+        # Written for this very English: still guarded.
+        prov.record(root, sid, wp.engine(), BEFORE, None, "r-same", source_hash=value_hash(EN))
+        self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", COLLAPSED), ["count:one"])
 
     def test_preview_decision_matches_the_write(self):
         """commit.singular_refusal (preview) says what commit_value would refuse, without writing."""

@@ -30,7 +30,8 @@ from dataclasses import dataclass, field
 
 from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span
 from hub.spans.profiles import FLUTTER_PROFILES
-from hub.validate import cldr_plurals, ordinal_forms
+from hub.validate import ValidateContext, cldr_plurals, ordinal_forms, parity
+from hub.validate.findings import finding
 from hub.validate.icu import names_own_number, own_number_at, shows_number, written_names
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
@@ -236,12 +237,31 @@ OWN_WORDS_WITH_COUNT_HINT = (" The English text below is the wording for {n} wit
                              " number element: keep that wording and the number element.")
 
 
+def form_number(selector: str) -> int | None:
+    """The number a ``zero``/``one``/``two`` keyword or an ``=N`` selector names; None for any other selector.
+
+    The one reading of "which number is this form" for every request path
+    (the keep-the-words hint, the singular source's digit), so a keyword and
+    its ``=N`` twin are always treated alike.
+    """
+    # An explicit "=N" names N itself; a keyword names its CLDR count (cldr_plurals.KEYWORD_COUNTS).
+    if selector.startswith("=") and selector[1:].isdigit():
+        return int(selector[1:])
+    return cldr_plurals.KEYWORD_COUNTS.get(selector)
+
+
 def _with_count_hint(selector: str) -> str:
-    """The keep-the-words hint for keyword *selector*: singular for ``one``, the form's own number otherwise."""
-    # Only "one" is singular wording; "zero" and "two" name their own number.
-    if selector == "one":
+    """The keep-the-words hint for form *selector* (keyword or ``=N``): singular for 1, the form's own number otherwise.
+
+    Fix (review): the rule was keyed by the word "one" alone while the digit
+    to replace was read from ``=N`` or the keyword in another place, so the
+    two could disagree for an ``=1`` selector. Both read ``form_number`` now.
+    """
+    n = form_number(selector)
+    # Only the forms of 1 are singular wording; "zero" and "two" (and =0, =2) name their own number.
+    if n == 1:
         return SINGULAR_WITH_COUNT_HINT
-    return OWN_WORDS_WITH_COUNT_HINT.format(n=cldr_plurals.KEYWORD_COUNTS.get(selector, selector))
+    return OWN_WORDS_WITH_COUNT_HINT.format(n=n if n is not None else selector)
 
 
 def _swapped_exact(block: IcuBlock, selector: str, wanted: list[str], flutter: bool,
@@ -260,7 +280,7 @@ def _swapped_exact(block: IcuBlock, selector: str, wanted: list[str], flutter: b
     # The count written outside the block: a second count would be wrong in the form (the repair refuses it too).
     if block.argument in written:
         return None
-    exact = f"={cldr_plurals.KEYWORD_COUNTS[selector]}"
+    exact = f"={form_number(selector)}"
     # A "=N" still planned beside its keyword was not swapped, so the keyword is a plain added category.
     if exact in wanted:
         return None
@@ -299,7 +319,11 @@ def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: s
     count = _count_span(other, argument)
     if count is None:
         return None
-    n = int(selector[1:]) if selector.startswith("=") else cldr_plurals.KEYWORD_COUNTS[selector]
+    # The same reading of the form's number as its hint (form_number), so the digit replaced is the one hinted at.
+    n = form_number(selector)
+    # A selector that names no number has no digit to replace: the caller falls back to English "other".
+    if n is None:
+        return None
     spans = own_number_at(body, n, standalone=True)
     # Zero or several digits "N": which one is the count is not known.
     if len(spans) != 1:
@@ -325,28 +349,39 @@ def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: s
 
 
 def _same_frame(items: Sequence[Run | Span], other: Sequence[Run | Span]) -> bool:
-    """True when *items* hold the same protected parts as *other*: spans, nested block arguments, line breaks.
+    """True when *items* pass the validator's parity comparison against English *other* (no finding at all).
 
-    Compared as multisets (order may differ between languages and is not
-    checked by parity either). Edge whitespace is a span kind of its own
-    (``lead_ws``, ``trail_ws``), so it is compared too.
+    Fix (review): this compared its own sorted multiset of spans and line
+    breaks, which is looser than what the answer meets: paired tags that nest
+    otherwise, brand spellings and the frame of a nested block (its offset)
+    passed here and then failed ``parity.pair_order``, ``parity.count`` or
+    ``icu.skeleton`` on every run. The request now asks the same comparison
+    the validator runs on this form's answer (``icu._compare_block`` pairs an
+    added or swapped keyword with English ``other`` and calls
+    ``parity.compare_level``), so one rule decides both (one source of truth).
     """
-    return _frame(items) == _frame(other)
+    return not parity.compare_level(other, items, _FRAME_CONTEXT, (), _nested_frames)
 
 
-def _frame(items: Sequence[Run | Span]) -> tuple:
-    """Sorted protected parts of *items* plus the count of line breaks in their text runs."""
-    parts: list[tuple[str, str]] = []
-    breaks = 0
-    for item in items:
-        if isinstance(item, Run):
-            breaks += item.text.count("\n")
-        elif isinstance(item, IcuBlock):
-            # A nested block is frame by its argument and type; its own text is judged inside it.
-            parts.append(("icu", f"{item.argument},{item.icu_type}"))
-        else:
-            parts.append((item.kind, item.text))
-    return tuple(sorted(parts)), breaks
+# The context the frame comparison runs under: no parity exception (a key that has one only loosens the count, so
+# a stricter frame here only falls back to "other", never asks for a form the check refuses).
+_FRAME_CONTEXT = ValidateContext(locale="", profile="")
+
+
+def _nested_frames(en_blocks: Sequence[IcuBlock], tr_blocks: Sequence[IcuBlock], _ctx: ValidateContext,
+                   path: tuple[str, ...]) -> list:
+    """``icu.skeleton`` when the nested blocks of the two texts differ in number or frame; else nothing.
+
+    Only the frame (argument, type, offset), as ``icu.compare_blocks`` pairs
+    them: the forms inside a nested block are planned and checked at their
+    own level, against the target language's categories, which an English
+    text cannot meet and is not asked to.
+    """
+    frame = sorted((b.argument, b.icu_type, b.offset) for b in en_blocks)
+    # Same blocks by frame, in any order (block order is free, as in compare_blocks): nothing to report.
+    if frame == sorted((b.argument, b.icu_type, b.offset) for b in tr_blocks):
+        return []
+    return [finding("icu.skeleton", "nested blocks differ", span_kind="icu", branch=path)]
 
 
 def _count_span(other: Parsed, argument: str) -> Span | None:
@@ -402,7 +437,7 @@ def _kept_spread(block: IcuBlock, selector: str, locale: str, flutter: bool, wri
     if selector in cldr_plurals.KEYWORD_COUNTS:
         body = next((b.body for b in block.branches if b.selector == selector), None)
         return (body is not None and selector in cldr_plurals.flutter_keyword_spread(locale, wanted)
-                and bool(own_number_at(body, cldr_plurals.KEYWORD_COUNTS[selector])))
+                and bool(own_number_at(body, form_number(selector))))
     if not selector.startswith("="):
         return False
     # Fix (review): the English selectors without a keyword twin of an "=N" ("=1" with "one"), as

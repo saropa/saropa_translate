@@ -26,7 +26,9 @@ from . import builder, encode, languages, modes, units
 #    and chat replies.
 # 8: a "one" (or "zero", "two") form asked for in place of an ARB "=N", or from an English literal "one{1 file}",
 #    is sent the singular words with the count in place of the digit, not the English "other" text, with a
-#    hint saying to keep them.
+#    hint saying to keep them. Every text held under 7 (run-dry.v1 held[], hold plural_number_outside) is sent again
+#    once on the first run under 8, since runner.held_reason holds only a park made with the current prompt version;
+#    a text that parks again on the same case is held again from then on.
 PROMPT_VERSION: str = "8"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

@@ -27,11 +27,25 @@ Narrowed (review) so a right translation is not refused:
   ``other`` (when the English is given): an English that words 1 like
   every other count gives the translation nothing to keep.
 * ``hub.write.commit`` also skips it when the English changed since the old
-  value was written: that old text answers another English.
+  value was written: that old text answers another English. The English it
+  answered is read from the level history, else from the provenance record
+  that wrote exactly that text (``commit._previous_source``).
 
-What it still cannot judge (a language whose words for 1 rightly match
-``other``, as Bengali "একটি ফাইল" becoming "{n}টি ফাইল") is held for a person
-by the runner (``parking.HOLD_SINGULAR_KEPT``), not refused on every run.
+Known limits, each pinned by a test in ``hub/tests/test_singular_one_source.py``:
+
+* A singular written as a number word. Bengali ``=1{একটি ফাইল}`` ("one
+  file", with the number as a word) and the right new ``one{{n}টি ফাইল}``,
+  word for word ``other``: only the digit "1" is read as the count, so no
+  rule over the two strings can tell this from lost singular wording
+  (``test_number_word_singular_is_still_guarded``). The answer is refused
+  and held for a person by the runner (``parking.HOLD_SINGULAR_KEPT``):
+  listed on Problems with the answer as the start of Write by Hand, saved
+  with Edit when its words are right, and not sent again on every run.
+* An old text with no recorded English (typed by hand or imported, so
+  neither the level history nor provenance knows which English it
+  answered) counts as written for the current English and stays guarded
+  (``test_no_recorded_history_counts_as_unchanged_english``). Keeping a
+  person's wording is the safe side; the answer is held as above.
 
 Pure functions over the strings; ``hub.write.commit`` calls
 ``lost_singular`` for engine writes only (owner edits, restores and imports

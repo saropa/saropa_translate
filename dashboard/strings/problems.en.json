@@ -178,6 +178,8 @@
   "problems.held.why": "{model} put a fixed number into a plural form that is also shown for other numbers, twice.",
   "problems.held.why_singular": "{model} used the same words for one item as for many, over an older text with its own words. The older text was kept; save the new one with Edit if its words are right.",
   "problems.held.why_singular_unnamed": "The model used the same words for one item as for many, over an older text with its own words. The older text was kept; save the new one with Edit if its words are right.",
+  "problems.held.why_other": "{model} gave an answer that was not written. The same request gives the same answer, so this text is skipped. Fix it with Edit, or use Translate Again to try once more.",
+  "problems.held.why_other_unnamed": "The model gave an answer that was not written. The same request gives the same answer, so this text is skipped. Fix it with Edit, or use Translate Again to try once more.",
   "problems.held.why_unnamed": "The model put a fixed number into a plural form that is also shown for other numbers, twice.",
   "problems.row.not_translated": "Not translated yet",
   "problems.row.check_plural": "Check that each plural form has the right word for its numbers.",

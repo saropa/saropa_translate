@@ -388,7 +388,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     # singular wording, and no validator can tell plural wording from singular. Engine writes only: the old
     # value is the evidence, and an owner edit or a restore is a person's or an undo's decision.
     if provenance.actor == "engine":
-        lost = _singular_lost(levels, sid, entry, res, previous, value)
+        lost = _singular_lost(Path(project.root), levels, sid, entry, res, previous, value)
         if lost:
             raise RefusedWrite(f"{key} [{locale}]: the new text says {', '.join(lost)} with the same words as "
                                f"'other', dropping the singular wording the old text had; the old text is kept",
@@ -628,19 +628,27 @@ def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, k
     return blocking_ids, hard
 
 
-def _singular_lost(levels: lv.LevelStore, sid: StringId, entry, res: Resource, previous: str | None,
+def _singular_lost(root: Path, levels: lv.LevelStore, sid: StringId, entry, res: Resource, previous: str | None,
                    value: str | None) -> list[str]:
     """The pairs whose own wording an engine *value* would drop over *previous* (``singular_guard``); [] if none.
 
     One decision for the write and the preview (``singular_refusal``), so
     a preview never shows as ready what the write then refuses.
+
+    The English the old text answered is read from the level history, else
+    from the provenance record that wrote exactly that text. When neither
+    knows (a text written by hand or imported, never recorded), the English
+    counts as unchanged and the guard applies: keeping a person's singular
+    wording is the safe side, and a refused answer is held on Problems with
+    the answer as the start of an edit (``parking.HOLD_SINGULAR_KEPT``), not
+    lost. Pinned by ``test_singular_one_source``.
     """
     # A removal or a new key has nothing to compare.
     if value is None or previous is None:
         return []
     # Fix (review): not when the English changed since the old value was written (its newest recorded source
     # differs): that old text answers another English, and keeping it would block the update for good.
-    if _known_source(levels, sid) not in (None, value_hash(entry.english)):
+    if _previous_source(root, levels, sid, previous) not in (None, value_hash(entry.english)):
         return []
     return singular_guard.lost_singular(previous, value, res.profile or entry.profile, sid.locale, entry.english)
 
@@ -655,7 +663,8 @@ def singular_refusal(project: ProjectRef, resource: adapter_base.ResourceRef, ke
     adapter, sources, res = _resolve(project, resource)
     entry, _source = _entry(project, adapter, resource, sources, key)
     sid = StringId(resource.path, key, locale)
-    return _singular_lost(lv.LevelStore.for_project(Path(project.root)), sid, entry, res, entry.value, value)
+    root = Path(project.root)
+    return _singular_lost(root, lv.LevelStore.for_project(root), sid, entry, res, entry.value, value)
 
 
 def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding, copy_of_base=None):
@@ -733,6 +742,23 @@ def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_
                                  action_id=action_id, dry_run=True)
     except lv.TransitionRefused as exc:
         raise RefusedWrite(f"{sid.key} [{sid.locale}]: {exc}", reasons=[LEVEL_REFUSED]) from exc
+
+
+def _previous_source(root: Path, levels, sid: StringId, previous: str) -> str | None:
+    """English hash *previous* was written against: the level history's, else its provenance record's; None if unknown.
+
+    Fix (review): a text with no source hash in its level history (records
+    from before the field, or a store that lost them) counted as written for
+    the current English, so the guard kept it even after the English had
+    changed. The provenance record that wrote exactly this text knows its
+    English too, so it decides when the level history cannot.
+    """
+    known = _known_source(levels, sid)
+    # The level history knows: it is the newest word on the English, as before.
+    if known is not None:
+        return known
+    rec = prov.record_of_text(root, sid, previous)
+    return (rec or {}).get("source_hash") or None
 
 
 def _known_source(levels, sid) -> str | None:
