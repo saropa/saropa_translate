@@ -41,9 +41,11 @@
  *                                                                    text the run would leave out is said, not asked)
  *   Write by Hand          set <value>                              (Edit started from the held answer minus its
  *                                                                    fixed number; Edit's own Save and inline confirm)
- *   Accept as Is           set --accept-held --json                 (a held answer that used the same words for one
- *                                                                    as for many, written unchanged on one click;
- *                                                                    backup, Undo: restore of its run)
+ *   Accept as Is           set --accept-held --answer-hash --json   (a held answer that used the same words for one
+ *                                                                    as for many, shown on the card beside the kept
+ *                                                                    text and written unchanged on one click; the
+ *                                                                    hash names the answer shown; backup, Undo:
+ *                                                                    restore of its run)
  *
  * Held texts (run-dry.v1 `held`, read by the "flutter" check after each project check) are rows of their own
  * group: the run does not send them again, so each row offers its fixes, Edit (by hand, `set`) and Translate
@@ -1986,11 +1988,19 @@ async function acceptHeld(ctx: TabContext, row: RowView): Promise<void> {
   ctx = stepped(ctx);
   // The backup run the write names (set.v1 backup_run): Undo of exactly this text (plan 6b and 9.8).
   let run: string | null = null;
+  // True when the tool refused the write (not a Stop): the held list is then read again (below).
+  let refused = false;
   const written = await eachRow(ctx, [row], () => ctx.t("Saving the held answer"),
     (r) => acceptHeldArgs(projectArg(ctx), r), "always",
-    (_row, outcome) => { run = outcome.ok ? backupRunOf(outcome.json) : null; });
+    (_row, outcome) => { run = outcome.ok ? backupRunOf(outcome.json) : null; refused = !outcome.ok && outcome.reason !== "cancel"; });
   // Refused or stopped: the row already says why (eachRow), so nothing more is said here.
   if (!written.length) {
+    // Fix (review): a refusal for a newer answer or a changed text told the person to look at the text now, but the
+    // card still showed the answer and text it was built from. The held list is read again (no model runs), so the
+    // card shows what the tool holds now beside the refusal line.
+    if (refused) {
+      ctx.requestCheck("flutter", "held answer refused");
+    }
     return;
   }
   // After Stop the tidy's run is skipped by the stepped context.

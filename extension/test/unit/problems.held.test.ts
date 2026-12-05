@@ -4,18 +4,21 @@
  * Again only asks, and only its confirm click runs exactly that one text with the owner go-ahead.
  */
 import * as assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 
 import { HeldText, heldTexts } from "../../src/checks/kinds/flutter";
 import { controller } from "../../src/screens/tabs/problems";
-import { FIX_UNDO_REASON, HELD, HOLD_SINGULAR_KEPT, acceptHeldArgs, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs }
+import { FIX_UNDO_REASON, HELD, HOLD_SINGULAR_KEPT, acceptHeldArgs, answerHash, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs }
   from "../../src/screens/tabs/problemsModel";
 import { fixture, passed, rig } from "./problemsFixtures";
 import { ProjectCheck } from "../../src/checks/types";
 
 /** One held text as the run plan lists it. */
 const HELD_ROW: HeldText = { resource: "lib/l10n/app_ru.arb", key: "filesCount", locale: "ru", model: "qwen3.5:9b",
-  english: "{n} {n, plural, =1{file} other{files}}", file: "lib/l10n/app_ru.arb", line: 12, why: "plural_number_outside", draft: null };
+  english: "{n} {n, plural, =1{file} other{files}}", file: "lib/l10n/app_ru.arb", line: 12, why: "plural_number_outside", draft: null, current: null };
+/** The text the language file holds now (run-dry.v1 `current`), shown on a held row's card as the kept text. */
+const KEPT = "{n} {n, plural, =1{1 файл} other{файлов}}";
 /** The same text with the held answer kept: the tool's draft for Write by Hand (its fixed number taken out). */
 const DRAFT = "{n} {n, plural, =1{(файл)} few{(файла)} many{(файлов)} other{(файла)}}";
 
@@ -32,7 +35,7 @@ describe("held texts: the run plan's list", () => {
     assert.deepEqual(rows[0], HELD_ROW);
     // No file, line or why from an older tool: the language file stands in, the line is unknown, the code is the one case.
     assert.deepEqual(rows[1], { resource: "a.json", key: "k", locale: "de", model: "m", english: "", file: "a.json", line: null,
-      why: "plural_number_outside", draft: null });
+      why: "plural_number_outside", draft: null, current: null });
     assert.deepEqual(heldTexts({}), []);
   });
 
@@ -40,6 +43,15 @@ describe("held texts: the run plan's list", () => {
     assert.equal(heldTexts({ held: [{ ...HELD_ROW, draft: DRAFT }] })[0].draft, DRAFT);
     for (const draft of [null, "", 3, undefined]) {
       assert.equal(heldTexts({ held: [{ ...HELD_ROW, draft }] })[0].draft, null);
+    }
+  });
+
+  it("reads the text the file holds now; any text is kept, anything else is unknown", () => {
+    // Review fix: the card shows this text beside the held answer, so Accept as Is never replaces a text unseen.
+    assert.equal(heldTexts({ held: [{ ...HELD_ROW, current: KEPT }] })[0].current, KEPT);
+    assert.equal(heldTexts({ held: [{ ...HELD_ROW, current: "" }] })[0].current, "");
+    for (const current of [null, 3, undefined]) {
+      assert.equal(heldTexts({ held: [{ ...HELD_ROW, current }] })[0].current, null);
     }
   });
 
@@ -82,24 +94,38 @@ describe("held texts: rows and command lines", () => {
     // Review fix (hub parking.HOLD_SINGULAR_KEPT): the code reaches the row, so the screen says this hold's own
     // sentence, and the refused answer is the draft a person saves when its words are right.
     const answer = "{n, plural, one{{n} dossiers} other{{n} dossiers}}";
-    const [row] = buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer }], ref, true);
+    const [row] = buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer, current: KEPT }], ref, true);
     assert.equal(row.detail, "plural_singular_kept");
+    // The kept text is the row's value: the card shows it, and Edit starts from it as on every other row.
+    assert.equal(row.value, KEPT);
     // Accept as Is follows Write by Hand: one click keeps the answer where its words are right (Bengali).
     assert.deepEqual(row.actions, ["edit", "handEdit", "acceptHeld", "retry"]);
     assert.equal(row.draft, answer);
-    assert.deepEqual(buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer }], ref, false)[0].actions,
+    assert.deepEqual(buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer, current: KEPT }], ref, false)[0].actions,
       ["edit", "handEdit", "acceptHeld"]);
   });
 
   it("Accept as Is is offered only for the one-form hold with a kept answer", () => {
     // The number-outside draft is a repaired answer, never written unread; no answer kept means nothing to accept.
     assert.equal(buildHeldRows([{ ...HELD_ROW, draft: DRAFT }], ref, true)[0].actions.includes("acceptHeld"), false);
-    assert.equal(buildHeldRows([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: null }], ref, true)[0].actions.includes("acceptHeld"), false);
+    assert.equal(buildHeldRows([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: null, current: KEPT }], ref, true)[0].actions.includes("acceptHeld"), false);
+    // Review fix: without the text the file holds (an older tool, or none) the card cannot show what would be
+    // replaced, so Accept as Is is not offered; Write by Hand still is.
+    const unknown = buildHeldRows([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: DRAFT, current: null }], ref, true)[0];
+    assert.deepEqual(unknown.actions, ["edit", "handEdit", "retry"]);
+    assert.equal(unknown.value, null);
   });
 
-  it("Accept as Is names exactly one text and sends no text of its own (the tool reads its held answer)", () => {
-    assert.deepEqual(acceptHeldArgs("my_app", { key: "-odd", locale: "bn", resource: "lib/l10n/app_bn.arb" }),
-      ["set", "--resource", "lib/l10n/app_bn.arb", "--accept-held", "--json", "--", "my_app", "-odd", "bn"]);
+  it("Accept as Is names exactly one text and the answer it showed by hash, never the text itself", () => {
+    const answer = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}";
+    // Review fix: the hash of the answer the card shows goes with the command, so the tool refuses any newer one.
+    // The scheme is the tool's value_hash: "sha256:" and the hex SHA-256 of the UTF-8 bytes.
+    const hash = "sha256:" + createHash("sha256").update(Buffer.from(answer, "utf8")).digest("hex");
+    assert.equal(answerHash(answer), hash);
+    assert.deepEqual(acceptHeldArgs("my_app", { key: "-odd", locale: "bn", resource: "lib/l10n/app_bn.arb", draft: answer }),
+      ["set", "--resource", "lib/l10n/app_bn.arb", "--accept-held", "--answer-hash", hash, "--json", "--", "my_app", "-odd", "bn"]);
+    // Known vector: the empty text, so both sides are pinned to the same spelling (lowercase hex, "sha256:" prefix).
+    assert.equal(answerHash(""), "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   });
 
   it("a text with no line names its file alone", () => {
@@ -250,7 +276,7 @@ describe("held texts: the tab", () => {
 
   /** The run plan with the row held for using the same words for one item as for many, its answer kept. */
   const SINGULAR_ANSWER = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}";
-  const singular = () => plan([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: SINGULAR_ANSWER }]);
+  const singular = () => plan([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: SINGULAR_ANSWER, current: KEPT }]);
 
   it("Accept as Is writes the held answer on its click, shows it in the row, and offers Undo", async () => {
     const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set"
@@ -264,7 +290,9 @@ describe("held texts: the tab", () => {
     // Style guide 7.3: no question; the one write, exactly this text, declared as writing its language.
     assert.equal(r.confirms.length, 0);
     const write = r.runs[0];
-    assert.deepEqual(write.args, ["set", "--resource", "lib/l10n/app_ru.arb", "--accept-held", "--json", "--", "my_app", "filesCount", "ru"]);
+    // The answer the card showed is named by its hash, so the tool writes no other one.
+    assert.deepEqual(write.args, ["set", "--resource", "lib/l10n/app_ru.arb", "--accept-held", "--answer-hash", answerHash(SINGULAR_ANSWER),
+      "--json", "--", "my_app", "filesCount", "ru"]);
     assert.equal(write.writesProject, true);
     assert.deepEqual(write.writesLocales, ["ru"]);
     assert.equal(write.ownerGo, undefined, "no model runs");
@@ -290,6 +318,14 @@ describe("held texts: the tab", () => {
     assert.ok(s.rows.some((x) => x.id === row.id && x.actions.includes("edit")));
     assert.deepEqual(s.undos, []);
     assert.deepEqual(r.runs.map((x) => x.args[0]), ["set"]);
+    // Review fix: the held list is read again (no model), so the card shows the answer and text the tool holds now.
+    assert.deepEqual(r.requested, ["flutter"]);
+  });
+
+  it("a stopped Accept as Is reads nothing again (only a refusal does)", async () => {
+    const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set" ? { ok: false, reason: "cancel" } : {}) });
+    await controller.handle("acceptHeld", { id: r.state().rows.find((x) => x.kind === HELD)!.id }, r.ctx);
+    assert.deepEqual(r.requested, []);
   });
 
   it("Accept as Is on a row that does not offer it runs nothing and says so", async () => {

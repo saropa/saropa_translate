@@ -77,6 +77,12 @@ export interface HeldText {
    * Hand on Problems; null when no answer was kept (an older park or tool), and the row then offers the plain Edit.
    */
   draft: string | null;
+  /**
+   * The text the language file holds now (run-dry.v1 `held[].current`), shown on the held row's card beside the held
+   * answer; null when the file holds none or the tool is older. Optional so a row built by hand reads as unknown.
+   * Fix (review): the card said "Not translated yet" over a kept text, and Accept as Is replaced a text never shown.
+   */
+  current?: string | null;
 }
 
 /**
@@ -95,7 +101,9 @@ export function heldTexts(doc: { held?: unknown }): HeldText[] {
       line: typeof r.line === "number" && Number.isInteger(r.line) && r.line > 0 ? r.line : null,
       why: str(r.why, "plural_number_outside"),
       // Only a non-empty text is a draft; anything else (absent, null, another type) means the plain Edit.
-      draft: typeof r.draft === "string" && r.draft !== "" ? r.draft : null }));
+      draft: typeof r.draft === "string" && r.draft !== "" ? r.draft : null,
+      // Any text (even empty) is what the file holds; anything else (absent from an older tool, null) is unknown.
+      current: typeof r.current === "string" ? r.current : null }));
 }
 
 /** The regional English preview (variants-dry.v1, shortened). */

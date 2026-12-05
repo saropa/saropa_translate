@@ -296,6 +296,21 @@ def _command_line(argv: list[str], windows: bool = sys.platform == "win32") -> s
     return " ".join(quoted)
 
 
+def held_with_current(plan: runner.RunPlan) -> list[dict]:
+    """The plan's held rows, each with ``current``: the text its language file holds now (null when none).
+
+    Fix (review): Audit > Problems showed a held row as "Not translated yet"
+    and Accept as Is wrote an answer next to a text the card never showed.
+    The text on disk is the planned work item's ``previous`` (read when the
+    plan was made, from the same audit rows the plan used), matched by file,
+    key and language, so no file is read twice. A row without its work item
+    (none is expected) gets null and the screen offers no Accept as Is.
+    """
+    kept = {(work.ref.path, work.key, work.locale): work.previous for work, _digest in plan.held_work}
+    # A copy per row: plan.held is the plan's own list, which later steps of a run still read.
+    return [{**row, "current": kept.get((row.get("file"), row.get("key"), row.get("locale")))} for row in plan.held]
+
+
 def accept_held_command(project: str, row: dict, settings_dir: str | None = None) -> str:
     """The full ``set --accept-held`` command of held *row*, with this Python and the entry script.
 
@@ -355,8 +370,9 @@ def run(args) -> int:
         # chosen for them yet; a reader asks the user to choose one before a real run.
         document = {"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
                     "requests": plan.request_list() + plan.unassigned, "would_create": plan.would_create(),
-                    # held (additive): texts not sent again (runner.held_reason), one row each.
-                    "held": plan.held,
+                    # held (additive): texts not sent again (runner.held_reason), one row each, with the text
+                    # each one's file holds now (held_with_current).
+                    "held": held_with_current(plan),
                     "no_model": plan.no_model_locales()}
         # Only --summary changes the document; without it the output is exactly as before (W1).
         _common.print_json(summary_document(document, all_held=getattr(args, "all_held", False))
