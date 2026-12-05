@@ -352,6 +352,36 @@ class RunTests(_Case):
         self.assertEqual(code, 0, err)
         self.assertEqual(wp.locale_values(self.project, "de")["b"], "Speichern")
 
+    def test_settle_skips_values_changed_after_the_cut_off(self):
+        """Finish review: a value changed after the redo was cut off (by hand, or by a later run) is not journaled.
+
+        Before the fix the settle compared the file with the plan's old value only, so a later change was journaled
+        under the redo's run id, and Undo This Run (restore --run) then overwrote that later change.
+        """
+        # A later writer (another run id) comes last: the file holds its value, not the redo's.
+        self.cut_off()
+        commit_value(self.project, wp.ref("de"), "b", "de", "Sichern", wp.owner(), run_id="later-run")
+        end_run("later-run")
+        with mock.patch.object(redo_cli.blobs, "pid_alive", return_value=False):
+            code, _out, err = self.cli(redo_cli, "review", self.project.name)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(journal.entries(self.hub, self.project.name), [])
+        # The pending record has done its job either way: it is dropped, so it is not read again.
+        self.assertEqual(journal.pending_runs(self.hub, self.project.name), [])
+
+    def test_settle_skips_a_hand_edit_after_the_cut_off(self):
+        """Finish review: a hand edit (no provenance record) of a string the redo wrote is not journaled as the redo's."""
+        self.cut_off()
+        path = Path(self.project.root) / wp.PATTERN.replace("{file_tag}", "de")
+        values = wp.locale_values(self.project, "de")
+        values["b"] = "Speichern!"
+        path.write_bytes(wp.dump(values))
+        with mock.patch.object(redo_cli.blobs, "pid_alive", return_value=False):
+            code, _out, err = self.cli(redo_cli, "review", self.project.name)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(journal.entries(self.hub, self.project.name), [])
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Speichern!")
+
     def test_damaged_pending_record_is_dropped(self):
         """A pending record that is not the hub's document cannot be settled and is removed."""
         folder = journal.pending_folder(self.hub, self.project.name)

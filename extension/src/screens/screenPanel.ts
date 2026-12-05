@@ -746,6 +746,8 @@ export class ScreenHost {
    */
   helperChanged(): void {
     this.sendTab("translate", true);
+    // Finish says when a helper job is writing this project's files, so it follows the jobs too.
+    this.sendTab("finish", true);
   }
 
   /** The installed version changed under this window: every open screen takes its header and tab again. */

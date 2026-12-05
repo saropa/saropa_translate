@@ -34,7 +34,7 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
-import { GitData, classify } from "../../git/finishModel";
+import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
@@ -42,7 +42,7 @@ import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } fr
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
-import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
+import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
 import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, tableRowLine,
   tableRowRun } from "./overview";
@@ -417,8 +417,12 @@ interface Ended {
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
-  /** `only`: W9's Translate Only {language} of a table row, one language and no preview ticks (onlyQuestion). */
-  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow; only?: true }
+  /**
+   * `only`: W9's Translate Only {language} of a table row, one language and no preview ticks (onlyQuestion).
+   * `atClick`: the one-click Translate button's token (translateStart), which names no run: the languages, count and
+   * ticked texts are read at the click. A question's data names the run the person read and answered, so it has none.
+   */
+  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow; only?: true; atClick?: true }
   /** Create Regional English / Varieties' one click, with the languages ticked when its token was issued. */
   | { kind: "regional"; ticked: string[] }
   /**
@@ -642,7 +646,7 @@ function changedFiles(ctx: TabContext): number {
   if (!git || git.state !== "ok" || !config) {
     return 0;
   }
-  return classify(git.entries, config.detected.resources).translation.length;
+  return classify(git.entries, translationPatterns(config)).translation.length;
 }
 
 /**
@@ -817,16 +821,17 @@ function modelToken(ctx: TabContext, key: string, data: ModelFixData): Pick<Step
  * Empty when nothing blocks (the Translate button is shown), when nothing can run at all (translation off, a
  * read-only project: no warning without a fix), and when nothing waits to be translated.
  */
-function blockSteps(ctx: TabContext, rows: LanguageRow[], engine: TranslateState["engine"], sw: ApprovalSwitch | null,
-  uncounted: boolean): BlockStep[] {
+function blockSteps(ctx: TabContext, rows: LanguageRow[], engine: TranslateState["engine"], sw: ApprovalSwitch | null): BlockStep[] {
   const approval = approvalState(ctx);
   // Nothing can start a run here, so a step list would be warnings without a fix (UI style guide 7.11).
   if (!ctx.translation || approval === "read_only") {
     return [];
   }
-  // Nothing waits: the "Nothing to translate" state has no steps. A failed count still lists them, since a
-  // missing engine or model is a common reason the count failed on a fresh setup.
-  if (!uncounted && !rows.some((r) => r.total > 0)) {
+  // Nothing waits: the "Nothing to translate" state has no steps. Only a count that worked can say so (the same test
+  // translatePick uses). Fix (finish review): the test was "not failed", so while the first count still ran (no check
+  // yet) a stopped Ollama turned Translate off with "Finish the engine checklist first." and no step or fix anywhere
+  // (UI style guide 7.11). A count that runs, failed or never ran now lists the steps, as a failed one already did.
+  if (countKnown(ctx) && !rows.some((r) => r.total > 0)) {
     return [];
   }
   const engines = dataOf(ctx.check<EnginesStatus>("engines"));
@@ -890,7 +895,10 @@ function blockSteps(ctx: TabContext, rows: LanguageRow[], engine: TranslateState
     drafts.push({ step: { id: "approval", project }, met: true });
   }
   // Nothing unmet (all met, or only a check still under way): the Translate button stands, no list.
-  if (!drafts.some((d) => d.met === false)) {
+  // Fix (finish review): an unreadable engine check is information, not a block (owner ruling; engineBlocks), yet as
+  // the only unmet step it hid the Translate button while the sidebar's play icon still started a run. Alone it no
+  // longer makes a list; beside a real block it stays in the list with its Check Again fix.
+  if (!drafts.some((d) => d.met === false && d.step.id !== "engine_checked")) {
     return [];
   }
   const error = ctx.memory.stepError as { id: BlockStep["id"]; line: string } | undefined;
@@ -1115,7 +1123,7 @@ export function translateState(ctx: TabContext): TranslateState {
     approvalSwitch: sw,
     engine,
     // W3: the blocked steps share the engine card's lines and the approval switch, so both say one thing.
-    steps: blockSteps(ctx, rows, engine, sw, uncounted),
+    steps: blockSteps(ctx, rows, engine, sw),
     languages: rows,
     focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -1257,10 +1265,8 @@ export function translateGate(ctx: TabContext): TabGate | null {
     return { ready: true, step: null };
   }
   const rows = languageRows(ctx);
-  const flutter = ctx.check<TranslateFacts>("flutter");
-  const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
   // No approval switch is passed: the row needs the step's id only, never its one-click token.
-  const first = blockSteps(ctx, rows, engineReadiness(ctx, rows), null, uncounted).find((s) => s.state === "blocked");
+  const first = blockSteps(ctx, rows, engineReadiness(ctx, rows), null).find((s) => s.state === "blocked");
   return { ready: false, step: first?.id ?? null };
 }
 
@@ -1346,9 +1352,11 @@ function translateStart(ctx: TabContext): TranslateState["translateStart"] {
   if (!next) {
     return null;
   }
-  // The token carries the run it was issued for, so a click on a button drawn before the counts or ticks changed
-  // is stale and starts nothing (startRun compares it again at the click).
-  const data: ConfirmData = { kind: "translate", locales: next.picked.locales, total: next.picked.texts, narrow: next.narrow };
+  // Fix (finish review): the token carried the languages and the count, so a count that finished or ran again between
+  // the draw and the click retired it and the click started nothing ("out of date"), a block between the click and the
+  // run against the owner ruling. Translate Only already named its language alone (a4844894). The token now names the
+  // action only (atClick); startRun reads the languages, count and ticked texts as they are at the click (translatePick).
+  const data: ConfirmData = { kind: "translate", locales: [], total: 0, narrow: { keys: [] }, atClick: true };
   const busy = ctx.oneClickStatus ? ctx.oneClickStatus(TRANSLATE_KEY).busy : false;
   // An out-of-date click gets a line under the button (the host's shared sentence), so it is never dead.
   const note = ctx.fixNote?.(TRANSLATE_KEY);
@@ -1746,6 +1754,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   const project = facts?.project || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx);
   let locales: string[] = [];
   let before = 0;
+  // The ticked texts a translation run is narrowed to, read at the click (none for the other runs and Translate Only).
+  let narrow: RunNarrow = { keys: [] };
+  // Puts the run panel's earlier Undo back after a refused start; does nothing until a translation start sets it aside.
+  let putBackPanelUndo: () => void = () => undefined;
   let label: string;
   let args: string[];
   // W8: the question Run Again asks for a translation run (set below); null for the other runs, which repeat their click.
@@ -1775,19 +1787,23 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // instead of starting, and the engine still being checked refused the click. The click runs what the button named
     // (its languages and ticked texts); only a limit that would make the run refuse (translatePick) stops it, and the
     // redraw then shows that limit's step with its fix.
-    if (!translatePick(ctx)) {
+    const now = translatePick(ctx);
+    if (!now) {
       ctx.refresh();
       return;
     }
-    locales = data.locales;
-    before = data.total;
+    // The one-click button's token names no run (atClick, translateStart): the run is the one that stands at the click.
+    // A question's data is the run the person read and answered, so the click runs what the bar named.
+    locales = data.atClick ? now.picked.locales : data.locales;
+    before = data.atClick ? now.picked.texts : data.total;
+    narrow = data.atClick ? now.narrow : data.narrow;
     // W8: the question that would start this same run, read now (the steps before translation may change the
     // counts). A run stopped because Ollama was not running offers Run Again, which asks this question: a one-click
     // start has no redeemed question of its own, and Run Again never starts a run by itself.
     again = translateQuestion(ctx);
     label = before ? ctx.t("Translating {count} texts", { count: n(before) }) : ctx.t("Translating");
     // No --locale (an uncounted run of every language) lets the tool plan the whole project by itself.
-    args = runArgs(project, locales, data.narrow);
+    args = runArgs(project, locales, narrow);
   } else if (data.kind === "regional") {
     label = varietyTags(facts).region.length + varietyTags(facts).script.length ? ctx.t("Writing regional versions") : ctx.t("Writing regional English");
     before = regionalWrites(facts);
@@ -1850,10 +1866,11 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // W9: a one-language run from the table is never narrowed by the preview's ticks, so its total is honest.
     // A run started without a count (before 0) has no honest total either: the panel then shows its progress
     // without "of N" rather than "0 of 0" (owner ruling, contacts report: the count never blocks the start).
-    ctx.memory.panelTotals = !before || (!data.only && data.narrow.keys.length) ? null
+    ctx.memory.panelTotals = !before || (!data.only && narrow.keys.length) ? null
       : Object.fromEntries(locales.map((l) => [l, rows.find((r) => r.locale === l)?.total ?? 0]));
-    // The newest run is the one Undo This Run takes back; the older run's offer goes with its result.
-    clearUndo(ctx, PANEL_CARD);
+    // The newest run is the one Undo This Run takes back; the older run's offer goes with its result. It is only set
+    // aside here: a start refused before it ran (another model run goes) puts it back below (setAsideUndo).
+    putBackPanelUndo = setAsideUndo(ctx, PANEL_CARD);
   }
   const underWay = ctx.memory.running;
   if (data.kind === "translate") {
@@ -1873,6 +1890,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
+    // A start refused before it ran wrote nothing, so the earlier run's Undo This Run is still the one to offer.
+    if (outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled") {
+      putBackPanelUndo();
+    }
     // Ticked texts that went are done: they would otherwise narrow the next run by surprise.
     // A refused start keeps them, since nothing ran.
     // A model that was not loaded keeps them too: the retry after the fix must run the same texts, not every text.

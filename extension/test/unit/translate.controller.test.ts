@@ -86,7 +86,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   project?: ProjectCheck;
   review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null>;
   /** The gear options (C-F), e.g. run.confirmWrites ("Ask before every file change"); none by default. */
-  options?: Record<string, boolean> } = {}) {
+  options?: Record<string, boolean>;
+  /** The engine check fails from the first read on (no earlier good result), so the tab sees it as unreadable. */
+  enginesUnreadable?: true } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -114,7 +116,10 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
-    definitions: [def("prereq", () => PRE), def("project", () => opts.project ?? PROJECT), def("engines", () => current.engines),
+    definitions: [def("prereq", () => PRE), def("project", () => opts.project ?? PROJECT),
+      // A failing read rejects the check, as a status command that printed nothing readable does.
+      opts.enginesUnreadable ? { kind: "engines", triggers: {}, needsFolder: false, run: () => Promise.reject(new Error("engines unreadable")) }
+        : def("engines", () => current.engines),
       def("flutter", () => current.facts()), def("review", () => current.review()),
       // The project's step list with no step (work item 18b).
       def("after_run", () => current.afterRun()),
@@ -1755,19 +1760,59 @@ describe("translate on one click", () => {
     assert.equal(r.state().panel.undo!.label, "Undo This Run", "the run is taken back from the panel");
   });
 
-  it("a made-up or out-of-date token starts nothing, and the line under the button says so", async () => {
+  it("a made-up token starts nothing; a spent one says the button is out of date", async () => {
     const r = await rig();
     await r.message({ type: "confirm", tab: "translate", confirmId: "forged" });
     assert.equal(r.spawn.calls.length, 0, "a token the host did not issue runs nothing");
-    const old = r.state().translateStart!.token;
-    // The counts change, so the button's token is for a run that no longer exists.
+    // A token whose click already ran is retired: a later click on it says so and starts nothing more.
+    const used = r.state().translateStart!.token;
+    await r.message({ type: "confirm", tab: "translate", confirmId: used });
+    r.spawn.last.child.close(0);
+    await flush(60);
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: used });
+    assert.equal(r.spawn.calls.length, calls);
+    assert.match(r.state().translateStart!.note!, /out of date/);
+  });
+
+  // Finish review fix: the token carried the languages and the count, so a count that finished or ran again between the
+  // draw and the click made the click stale and it started nothing, against the owner ruling (no block between a click
+  // and the run). The token now names the action only, and the run is read at the click.
+  it("a count that changes between the draw and the click keeps the token, and the click runs what stands now", async () => {
+    const r = await rig();
+    const token = r.state().translateStart!.token;
     r.current.facts = () => facts([["de", "missing", 2]]);
     r.scheduler.request("flutter", "test");
     await flush(30);
-    assert.notEqual(r.state().translateStart!.token, old);
-    await r.message({ type: "confirm", tab: "translate", confirmId: old });
-    assert.equal(r.spawn.calls.length, 0);
-    assert.match(r.state().translateStart!.note!, /out of date/);
+    assert.equal(r.state().translateStart!.token, token, "the count is information: the button keeps its token");
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE);
+    r.spawn.last.child.close(0);
+    await flush(60);
+  });
+
+  // Finish review fix: Undo This Run was cleared before a start that could still be refused, so a refused start (another
+  // model run goes), which wrote nothing, lost the earlier run's Undo for good.
+  it("a refused start keeps the earlier run's Undo This Run", async () => {
+    const r = await rig();
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().translateStart!.token });
+    r.spawn.last.child.stderr.emit("data",
+      `saropa-progress: ${JSON.stringify({ v: 1, step: "translate", label: "Translating", done: 1, total: 6, item: "de", key: "hello", run: "b1" })}\n`);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.equal(r.state().panel.undo!.label, "Undo This Run");
+    const other = r.runs.start({ tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always" });
+    const child = r.spawn.last.child;
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().translateStart!.token });
+    assert.equal(r.spawn.calls.length, calls, "refused: no second model run");
+    assert.equal(r.state().result!.cause!.line, "A translation is running.");
+    assert.equal(r.state().panel.undo?.label, "Undo This Run", "the earlier run can still be taken back");
+    child.close(0);
+    await other;
+    await flush(30);
   });
 
   it("with 'Ask before every file change' on, the button asks first, as before", async () => {
@@ -1868,6 +1913,29 @@ describe("translate without a count", () => {
     await flush(30);
     assert.match(asks.state().confirm!.text, /^Translate the texts waiting in every language\?/);
     assert.equal(asks.spawn.calls.length, 0, "a press is not the go-ahead");
+  });
+
+  // Finish review fix: while the first count ran, a stopped Ollama turned Translate off with "Finish the engine checklist
+  // first." but drew no step and no fix anywhere (UI style guide 7.11). The steps now stand where Translate is.
+  it("count still running with Ollama stopped: the steps and their fix stand where Translate is", async () => {
+    const r = await rig({ facts: () => new Promise<TranslateFacts>(() => undefined), project: WAITING, engines: engines({ running: false }) });
+    assert.equal(r.state().status, "counting");
+    assert.equal(r.state().translateStart, null, "the run would be refused: no one-click start");
+    assert.equal(r.state().steps.find((s) => s.state === "blocked")?.id, "ollama_running");
+    assert.deepEqual(controllerGate(r), { ready: false, step: "ollama_running" });
+  });
+
+  // Finish review fix: an unreadable engine check is information (owner ruling), yet as the only unmet step it hid the
+  // Translate button while the sidebar's play icon still started a run. Alone it makes no list; beside a block it stays.
+  it("an engine check that could not be read: Translate stands and the play icon agrees", async () => {
+    const r = await rig({ enginesUnreadable: true });
+    assert.ok(r.state().engine.items.some((i) => i.id === "unreadable"), "the engine card says it could not be checked");
+    assert.deepEqual(r.state().steps, []);
+    assert.ok(r.state().translateStart!.token, "Translate is on");
+    assert.deepEqual(controllerGate(r), { ready: true, step: null });
+    // Beside a real block (changes not allowed) the unreadable check is listed with its Check Again fix.
+    const blocked = await rig({ review: () => reviewOf(false), enginesUnreadable: true });
+    assert.deepEqual(blocked.state().steps.map((s) => [s.id, s.state]), [["engine_checked", "blocked"], ["languages", "done"], ["approval", "waiting"]]);
   });
 
   it("never counted (no count result at all): the play icon is ready and the row buttons stand", async () => {
