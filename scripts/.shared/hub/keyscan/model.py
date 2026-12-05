@@ -77,7 +77,7 @@ class KeyScanError(RuntimeError):
 
 
 class UnknownResource(KeyScanError):
-    """The settings do not name exactly one resource for what the caller passed.
+    """The settings name no resource for what the caller passed.
 
     A class of its own so ``hub.causes`` can send a cause for it: pressing a
     button again never changes the settings, so the screens must not say so.
@@ -90,6 +90,43 @@ class UnknownResource(KeyScanError):
         super().__init__(message)
         self.resource = resource
         self.settings_file = settings_file
+
+
+class ResourceClash(KeyScanError):
+    """The settings list resources a removal or a scan cannot tell apart safely.
+
+    Two resources with one report name would mix their unused lists; one
+    language file read as two formats cannot be rewritten without breaking one
+    reader. Only an edit of the settings file clears either, so it has its own
+    class and cause. *settings_file* is filled by the caller that knows it.
+    """
+
+    def __init__(self, message: str, settings_file: str = ""):
+        """The console sentence plus, when known, the file a screen offers to open."""
+        super().__init__(message)
+        self.settings_file = settings_file
+
+
+# State of a SharedText: not called unused because a sharing resource holds it.
+SHARED_HELD = "held"
+# State of a SharedText: unused in every sharing resource, so listed once per resource.
+SHARED_PER_RESOURCE = "listed_per_resource"
+
+
+@dataclass(frozen=True)
+class SharedText:
+    """Why the unused list of resources that share files differs from a plain per-resource or per-text reading.
+
+    ``state`` :data:`SHARED_HELD`: *resources* do not use *key* themselves but
+    it is left off their unused lists, because a resource sharing *files* reads
+    or may read it. :data:`SHARED_PER_RESOURCE`: *key* is listed once for each
+    of *resources*, while the project check lists the text once.
+    """
+
+    key: str
+    files: tuple[str, ...]
+    resources: tuple[str, ...]
+    state: str
 
 
 @dataclass(frozen=True)
@@ -201,6 +238,8 @@ class KeyScanResult:
     skipped_resources: list[SkippedResource] = field(default_factory=list)
     scanned_files: int = 0
     scanner_version: str = SCANNER_VERSION
+    # Filled only where resources share files; written to C17 only when non-empty (additive).
+    shared_texts: list[SharedText] = field(default_factory=list)
 
     def items(self, kind: str) -> list:
         """The list for one of :data:`KINDS`."""
@@ -215,7 +254,7 @@ class KeyScanResult:
 
     def as_dict(self) -> dict:
         """The C17 object, ready to place under ``key_scan`` in C5."""
-        return {
+        out = {
             MISSING: [asdict(i) for i in self.missing_from_catalog],
             UNUSED: [asdict(i) for i in self.unused_in_source],
             POSSIBLY_USED: [asdict(i) for i in self.possibly_used],
@@ -224,6 +263,11 @@ class KeyScanResult:
             "scanned_files": self.scanned_files,
             "scanner_version": self.scanner_version,
         }
+        # Absent for the ordinary project, so older readers see the same document.
+        if self.shared_texts:
+            out["shared_texts"] = [{"key": s.key, "files": list(s.files), "resources": list(s.resources),
+                                    "state": s.state} for s in self.shared_texts]
+        return out
 
     def as_c5_fragment(self) -> dict:
         """``{"key_scan": {...}}``, the form WS07 merges into a project of the audit JSON."""

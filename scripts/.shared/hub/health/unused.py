@@ -35,21 +35,16 @@ class Unused:
 
 
 def _english_files(root: Path, cfg: dict, catalog: _scan.Catalog) -> dict[str, str]:
-    """Key -> the English file that defines it.
+    """Key -> the English file its row names: the first that defines it.
 
     One English file (the usual case) needs no reading. Formats spread over
-    several files (TypeScript registries) are read once more per file so an
-    unused text names the file it is in.
+    several files (TypeScript registries) are read through the same
+    ``defining_files`` that removal uses, so the two cannot disagree about
+    where a text is defined.
     """
     if len(catalog.source_paths) == 1:
         return {key: catalog.source_paths[0] for key in catalog.keys}
-    adapter = adapters.get(cfg[_scan.CFG_ADAPTER])
-    owner: dict[str, str] = {}
-    for source in [r for r in adapter.discover(root, cfg) if r.is_source]:
-        for entry in adapter.read(root, source, source):
-            # First file wins, as the catalog itself counts a repeated key once.
-            owner.setdefault(entry.key, source.path)
-    return owner
+    return {key: paths[0] for key, paths in _scan.defining_files(root, cfg).items()}
 
 
 def _add_lines(root: Path, cfg: dict, rows: list[dict]) -> None:
@@ -110,6 +105,20 @@ def _source_scan(root: Path, module, adapter_name: str, options: _scanner.ScanOp
     return found
 
 
+def _one_per_text(rows: list[dict]) -> list[dict]:
+    """*rows* with one row per English file and key.
+
+    Fix (review): two resources sharing an English file listed a text twice
+    (one row id, counted twice). Which rows may stay certain is already
+    decided by ``keyscan.scan.apply_shared_rule``; this only folds repeats.
+    """
+    kept: dict[tuple[str, str, bool], dict] = {}
+    for row in rows:
+        # The first resource's row stands for the file's text.
+        kept.setdefault((row["resource"], row["key"], row["dynamic"]), row)
+    return list(kept.values())
+
+
 def scan(root: Path, config: ProjectConfig) -> Unused:
     """Unused texts and usage places of every resource of saved settings that has a scanner."""
     return scan_resources(root, _scan.resource_cfgs(config))
@@ -131,6 +140,8 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
     cfgs = list(cfgs)
     # Source scans already done in this call: (scanner module, adapter name, options, result).
     done: list[tuple[object, str, _scanner.ScanOptions, object]] = []
+    # (resource name, row) of every certain row, so the shared-file rule can take rows back.
+    certain: list[tuple[str, dict]] = []
     for cfg, siblings in zip(cfgs, _scan.sibling_keys_for(root, cfgs)):
         adapter_name = cfg.get(_scan.CFG_ADAPTER)
         module = _scan.SCANNERS.get(adapter_name)
@@ -154,10 +165,7 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             place = {"file": use.file, "line": use.line}
             if place not in places:
                 places.append(place)
-        try:
-            owner = _english_files(root, cfg, catalog)
-        except (KeyError, base.AdapterError) as exc:
-            raise KeyScanError(f"cannot read catalog of {adapter_name!r}: {exc}") from exc
+        owner = _english_files(root, cfg, catalog)
         fallback = catalog.source_paths[0] if catalog.source_paths else name
         # This resource's rows start here; earlier rows belong to other resources.
         first_new = len(out.unused)
@@ -165,6 +173,7 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             # Certain: no reason to doubt, no place to look.
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": False,
                                "reason": "", "where": []})
+            certain.append((item.resource, out.unused[-1]))
         # Uncertain (the key scan's possibly used): shown apart, with why and where to
         # look, never offered for removal. "dynamic" stays the removal flag readers check.
         for item in out.result.possibly_used[before_possible:]:
@@ -174,6 +183,11 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True,
                                "reason": item.reason, "pattern": item.pattern, "where": where})
         _add_lines(root, cfg, out.unused[first_new:])
+    # The same shared-file rule ``keyscan scan``, the audit and removal use, then one row per text.
+    _scan.apply_shared_rule(root, cfgs, out.result)
+    still = {(u.resource, u.key) for u in out.result.unused_in_source}
+    withdrawn = {id(row) for name, row in certain if (name, row["key"]) not in still}
+    out.unused = _one_per_text([row for row in out.unused if id(row) not in withdrawn])
     for places in out.where.values():
         places.sort(key=lambda p: (p["file"], p["line"]))
         del places[WHERE_LIMIT:]

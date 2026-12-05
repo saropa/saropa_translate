@@ -187,6 +187,55 @@ class KeyScanTests(LiveActions):
         # The write went through C6, so its backup is under the hub folder (not %LOCALAPPDATA% guessed).
         self.assertTrue((self.hub / "backups").is_dir())
 
+    def share_english(self, key_scan: dict) -> None:
+        """Add a web resource on the same English file, with its own German file."""
+        path = self.arb / ".saropa-translate" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["resources"].append({"name": "web", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                                    "pattern": "lib/l10n/web_{file_tag}.arb", "locales": ["de"],
+                                    "key_scan": key_scan})
+        path.write_text(json.dumps(config), encoding="utf-8")
+        shutil.copyfile(self.arb / "lib/l10n/app_de.arb", self.arb / "lib/l10n/web_de.arb")
+
+    def test_shared_english_file_is_one_removal(self):
+        """Before: previewed and removed once per resource. After: one plan, the English file listed once."""
+        self.share_english({"functions": ["lookup"]})
+        status, preview = self.act({"kind": "keyscan.preview_remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(sum(1 for line in preview["lines"] if line.startswith("+++ b/lib/l10n/app_en.arb")), 1)
+        status, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertEqual((status, res["removed"], res["source_edits"]), (200, 2, ["lib/l10n/app_en.arb"]))
+
+    def test_shared_text_another_resource_reads_is_refused(self):
+        """The helper's removal follows the same shared-file rule as the command."""
+        (self.arb / "web").mkdir()
+        (self.arb / "web/page.dart").write_text("final a = lookup('unusedKey');\n", encoding="utf-8")
+        self.share_english({"functions": ["lookup"], "sources": ["lib/**/*.dart", "web/**/*.dart"]})
+        before = (self.arb / "lib/l10n/app_de.arb").read_bytes()
+        status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
+        self.assertEqual((self.arb / "lib/l10n/app_de.arb").read_bytes(), before)
+
+    def test_clash_refusal_says_what_to_change(self):
+        """A language file read in two formats is refused with the settings change that clears it."""
+        path = self.arb / ".saropa-translate" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["resources"].append({"name": "flat", "adapter": "web_json", "source": "lib/l10n/app_en.arb",
+                                    "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"],
+                                    "key_scan": {"enabled": False}})
+        path.write_text(json.dumps(config), encoding="utf-8")
+        status, body = self.act({"kind": "keyscan.preview_remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
+        self.assertIn("translation settings file", body["error"]["problems"][-1])
+
+    def test_unscanned_resource_is_said_before_and_after(self):
+        """The page shows which resource was not checked in the preview and in the result."""
+        self.share_english({"enabled": False})
+        _, preview = self.act({"kind": "keyscan.preview_remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertIn("No key scan runs for web", preview["lines"][-1])
+        _, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+        self.assertIn("No key scan runs for web", res["text"])
+
     def test_used_key_is_refused_with_a_reason(self):
         status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["plainKey"]})
         self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))

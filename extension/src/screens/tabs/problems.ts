@@ -81,12 +81,13 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome, StepItem, localesOf } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { fileItems, nextStep, plan, stepped, stoppedIn } from "../steps";
+import { nextStep, plan, stepped, stoppedIn } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
-  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs,
+  RefusedItem, keptItems, refusedItems, removalPutBack, removalWritten, removedCount, removedItems, unusedItemKey, unusedItemsText,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
   retryCheckArgs, retryPlan, acceptHeldArgs,
@@ -2044,6 +2045,35 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
 }
 
 /**
+ * The line of a Remove Unused Text whose answer said nothing was written (review item 4): the project's changes are
+ * not allowed, so the tool only made a change set. Style guide 7.11: the line carries its fix. Allow Changes on this
+ * line when the screen knows changes are not allowed; a read-only project is neutral information (nothing can allow
+ * it); otherwise (the Review check has not caught up) the line says where the switch is.
+ */
+function notWrittenNotice(ctx: TabContext): void {
+  const state = approvalState(ctx);
+  const nothing = ctx.t("Nothing was removed: Saropa Translate may not change this project yet.");
+  if (state === "read_only") {
+    setNotice(ctx, "neutral", approvalRefusal(ctx, state));
+  } else if (state === "needed") {
+    setNotice(ctx, "warn", `${nothing} ${approvalRefusal(ctx, state, "here")}`, true);
+  } else {
+    setNotice(ctx, "warn", `${nothing} ${approvalRefusal(ctx, "needed")}`);
+  }
+}
+
+/**
+ * A refused text's row line (review item 1): what stopped the removal and what clears it (style guide 7.11). A locked
+ * translation is unlocked on Review; any other refusal is cleared by deleting that entry by hand.
+ */
+function refusedUnusedLine(ctx: TabContext, item: RefusedItem, language: string): string {
+  if (item.codes.includes("blocked")) {
+    return ctx.t("Not removed: its {language} translation is locked. Unlock it on Review, then remove it again.", { language });
+  }
+  return ctx.t("Not removed from {path}: {reason}. Delete its entry from that file by hand.", { path: item.path, reason: item.reason });
+}
+
+/**
  * The rows a Remove Unused Text click removes: those its button named (`removeUnusedAt`) that its token was issued
  * for and that are still removable now. Null when none is left or changes are not allowed; the tab then says so, so
  * the click is never without an outcome.
@@ -2166,90 +2196,160 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     }
     case "removeUnused": {
-      // One run per English file: the tool removes the text from every translation of that file. Fix: this said
-      // it removed the text from the English file too; the tool never writes English (keyscan/remove.py skips
-      // every source file and lists it for a hand edit), so the result line says to delete it there by hand.
-      const byFile = new Map<string, RowView[]>();
+      // One removal for every picked text, across English files (review finding 2): a run per English file kept a
+      // language entry two picked texts of two files share, each run keeping it for the other, so it never went.
+      // The tool never writes English (keyscan/remove.py lists every source file for a hand edit), so the result
+      // line says to delete the English lines by hand.
+      const rows = data.rows;
+      const ids = rows.map((r) => r.id);
+      // Review items 3 and 6: the texts travel as one JSON list on stdin, never one argument each, so any number of
+      // texts fits and an ID starting with "-" is never read as an option.
+      const stdin = unusedItemsText(rows.map((r) => ({ resource: r.resource, key: r.key })));
       // The English language code: the removal preview lists the English file too, but it is never written.
       const sourceLocale = projectData(ctx.check<ProjectCheck>("project"))?.source?.locale || "en";
-      // Texts whose translations are already all gone (only English still holds them): nothing to remove here.
-      const englishOnlyLeft: RowView[] = [];
-      data.rows.forEach((r) => byFile.set(r.resource, [...(byFile.get(r.resource) || []), r]));
-      startRows(ctx, mem, data.rows.map((r) => r.id));
-      // Each English file is one item of the summary after Stop, named before the first run (steps.ts).
-      const files = fileItems([...byFile.keys()]);
-      plan(ctx, [...files.values()]);
-      // The texts every file's removal went through, for the one result line at the end (item 21).
-      let removed = 0;
-      // The whole-file backup run of each removal (keyscan remove --json `backup_run`), oldest first, and the rows
-      // they took off the list: the result line's Undo restores them (plan 9.8, undo not confirm).
-      const runs: string[] = [];
-      const removedIds: string[] = [];
-      const removedLocales = new Set<string>();
-      let anyLocales = false;
-      // After Stop on any preview or removal, the later files' runs are skipped (stepped): their rows end below
-      // without an error, as rows never reached.
-      for (const [resource, rows] of byFile) {
-        const keys = rows.map((r) => r.key);
-        const ids = rows.map((r) => r.id);
-        // Hardening: every language was marked as written. The tool's preview (read only) names each file the
-        // removal changes with its language, so only those are marked; an unreadable preview marks every one.
-        const preview = await ctx.run({ label: ctx.t("Checking which files change: {count}", { count: rows.length }), script: "translate",
-          args: removeUnusedPreviewArgs(projectArg(ctx), resource, keys), log: "onFailure", item: files.get(resource) });
-        const previewed = preview.ok ? removalLocales(preview.json) : null;
-        // The English file is in the preview but never written, so it is not declared as written either.
-        const targets = previewed ? previewed.filter((l) => l !== sourceLocale) : null;
+      startRows(ctx, mem, ids);
+      // Hardening: every language was marked as written. The tool's preview (read only) names each file the
+      // removal changes with its language, so only those are marked; an unreadable preview marks every one.
+      const preview = await ctx.run({ label: ctx.t("Checking which files change: {count}", { count: rows.length }), script: "translate",
+        args: removeUnusedPreviewArgs(projectArg(ctx)), stdin, log: "onFailure" });
+      const previewed = preview.ok ? removalLocales(preview.json) : null;
+      // The English file is in the preview but never written, so it is not declared as written either.
+      const targets = previewed ? previewed.filter((l) => l !== sourceLocale) : null;
+      // The document the result line is read from: the removal's own answer, or the preview when no removal ran.
+      // Review finding 9: caveats were gathered from every preview and appended to any result, even for a failed
+      // or stopped removal; now they come only from the outcome they describe.
+      let doc: unknown;
+      // Row ids whose translations left a file, and refused rows with their line (review item 1).
+      let goneIds = new Set<string>();
+      const refusedLines: Record<string, string> = {};
+      let run: string | null = null;
+      let writesLocales: string[] | "all" = "all";
+      if (targets && !targets.length) {
         // Fix: after a removal the text is still in English, so the next check lists it again with Remove. A
         // second press wrote nothing yet said "1 unused text removed". When the preview shows no translation file
-        // to change, nothing runs and the rows end without being hidden; the line after the loop says what to do.
-        if (targets && !targets.length) {
-          englishOnlyLeft.push(...rows);
-          endRows(ctx, mem, [], {}, ids);
-          ctx.refresh();
-          continue;
-        }
-        const writesLocales = targets ?? "all";
+        // to change, nothing runs and the rows end without being hidden; the line below says what to do.
+        doc = preview.json;
+      } else {
+        writesLocales = targets ?? "all";
         const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
-          args: removeUnusedArgs(projectArg(ctx), resource, keys), log: "always", item: files.get(resource),
-          writesProject: true, writesLocales });
-        // A stopped or skipped removal is not a refusal: its rows end without an error (the run bar says Stop).
-        const errors = outcome.ok || outcome.reason === "cancel" ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)]));
-        endRows(ctx, mem, outcome.ok ? ids : [], errors, ids);
-        if (outcome.ok) {
-          removed += ids.length;
-          removedIds.push(...ids);
-          const run = backupRunOf(outcome.json);
-          if (run) {
-            runs.push(run);
-          }
-          // The languages the Undo writes back: the same files this removal was marked as writing.
-          if (writesLocales === "all") {
-            anyLocales = true;
-          } else {
-            writesLocales.forEach((l) => removedLocales.add(l));
+          args: removeUnusedArgs(projectArg(ctx)), stdin, log: "always", writesProject: true, writesLocales });
+        doc = outcome.json;
+        const written = removalWritten(doc);
+        // A failed removal turns its rows red with the reason; a stopped or skipped one ends them without an error
+        // (the run bar says Stop). Neither adds a result line. Fix (review item 1): a run that exits 1 because one
+        // value was refused still wrote the others, and its answer says so (written true): it is read below, so only
+        // the refused rows turn red and the removed ones get their count and Undo.
+        if (!outcome.ok && written !== true) {
+          endRows(ctx, mem, [], outcome.reason === "cancel" ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+          ctx.refresh();
+          return;
+        }
+        // Fix (review item 4): a project whose changes are not allowed gets a change set and nothing is written, yet
+        // the answer exited OK and the screen said the texts were removed. The rows stay, and the line says why
+        // with its fix (style guide 7.11).
+        if (written === false) {
+          endRows(ctx, mem, [], {}, ids);
+          notWrittenNotice(ctx);
+          return;
+        }
+        // Safety: an answer that does not say it wrote (no document on stdout) was read as "every text removed", so
+        // rows left the list for a removal nobody confirmed. Every tool that reads --items says `written`; without it
+        // nothing is claimed: the rows stay and the line says how to see what changed.
+        if (written === null) {
+          endRows(ctx, mem, [], {}, ids);
+          setNotice(ctx, "warn", ctx.t("The removal finished, but its answer could not be read. Click Refresh at the top of this screen to see what is left."),
+            false, outcome.log);
+          return;
+        }
+        run = backupRunOf(doc);
+        // Review item 2: rows are matched by English file and ID together; a tool that names bare IDs only (before
+        // removed_items) is matched by ID.
+        const named = removedItems(doc);
+        const namedKeys = named ? [] : removedKeys(doc) ?? [];
+        const goneKeys = new Set((named ?? []).map(unusedItemKey));
+        goneIds = new Set(rows.filter((r) => (named ? goneKeys.has(unusedItemKey(r)) : namedKeys.includes(r.key))).map((r) => r.id));
+        // Review item 1: a refused text stays listed in red with what stopped it and what to do; it is not counted
+        // as removed, even when another of its translations did go (the Undo below still covers that file).
+        const languages = new Map(problemsState(ctx).languages.map((l) => [l.locale, l.name]));
+        for (const item of refusedItems(doc)) {
+          for (const r of rows.filter((x) => unusedItemKey(x) === unusedItemKey(item) && !refusedLines[x.id])) {
+            refusedLines[r.id] = refusedUnusedLine(ctx, item, languages.get(item.locale) || item.locale);
+            goneIds.delete(r.id);
           }
         }
-        ctx.refresh();
+        // Hardening: the run-end check put values back (a file changed while the removal wrote it). Which rows that
+        // touched cannot be told, so none is hidden; the line asks for a new check, and Undo still has the backup.
+        if (removalPutBack(doc).length) {
+          endRows(ctx, mem, [], refusedLines, ids);
+          setResult(ctx, "warn", ctx.t("A language file changed while the texts were removed, so some values were put back. Click Refresh at the top of this screen to see what is left."),
+            run ? { kind: "files", run, what: "unused", ids: [], locales: writesLocales } : null);
+          return;
+        }
       }
-      // Fix (item 21): the texts left the list with no line saying what happened; one plain result line now says how
-      // many unused texts were removed and that a backup is kept. A refused file says why in its own rows. Plan 9.8:
-      // the removal runs on one click, so the line offers Undo, which puts the language files back byte for byte.
-      // A removal from an older tool that names no backup run offers none.
-      // Fix: the line read as if the text were gone, but English still holds it (the tool never writes English),
-      // so it also says to delete the English line by hand.
-      if (removed) {
-        const rows = data.rows.filter((r) => removedIds.includes(r.id));
-        setResult(ctx, "ok", removed === 1
+      // Review finding 5: only texts whose translations left a file leave the list, count and go into Undo; a
+      // text whose translations were all kept for other texts, or had none left, stays listed.
+      const removedRows = rows.filter((r) => goneIds.has(r.id));
+      const refusedRows = rows.filter((r) => refusedLines[r.id]);
+      const named = keptItems(doc);
+      const keptSet = new Set(named ? named.map(unusedItemKey) : keptKeys(doc));
+      const keptOf = (r: RowView) => keptSet.has(named ? unusedItemKey(r) : r.key);
+      const notRemoved = rows.filter((r) => !goneIds.has(r.id) && !refusedLines[r.id]);
+      const kept = notRemoved.filter(keptOf);
+      endRows(ctx, mem, removedRows.map((r) => r.id), refusedLines, ids);
+      ctx.refresh();
+      // Said in the same line, never a second warning (style guide 7.11): where a resource was not scanned, what to
+      // look at before deleting the English line; and which translations stay because other texts still need them.
+      const unchecked = uncheckedResources(doc);
+      const caveat = (unchecked.length
+        ? " " + ctx.t("The code of {names} was not checked, because no key scan runs for it. Search it for the text ID before deleting the English line.",
+          { names: unchecked.join(", ") })
+        : "")
+        + keptTranslations(doc).map(({ text, ids: needers }) => " " + ctx.t("The translation of \"{text}\" stays in the language files: other texts still need it ({ids}).",
+          { text, ids: needers.join(", ") })).join("");
+      // Review item 1: refused rows are red with their own line; the result line counts them once and points there.
+      const refusedLine = !refusedRows.length ? ""
+        : " " + (refusedRows.length === 1 ? ctx.t("{id} was not removed; its row says why.", { id: refusedRows[0].key })
+          : ctx.t("{count} texts were not removed; their rows say why.", { count: refusedRows.length }));
+      // A tone that does not hide a refusal behind a green line.
+      const tone = refusedRows.length ? "warn" : "ok";
+      if (removedRows.length) {
+        // Texts that had no translation left to remove, beside removed ones: said briefly, since the line already
+        // asks for the English lines to be deleted by hand.
+        const left = notRemoved.filter((r) => !keptOf(r));
+        const leftLine = !left.length ? ""
+          : " " + (left.length === 1 ? ctx.t("{id} had no translation left to remove.", { id: left[0].key })
+            : ctx.t("{count} other texts had no translation left to remove.", { count: left.length }));
+        // Fix (item 21): one plain result line says how many unused texts were removed and that a backup is kept.
+        // Plan 9.8: the removal runs on one click, so the line offers Undo, which puts the language files back byte
+        // for byte. A removal from an older tool that names no backup run offers none.
+        const removedIds = removedRows.map((r) => r.id);
+        setResult(ctx, tone, (removedRows.length === 1
           ? ctx.t("1 unused text removed from the language files. A backup is kept. Delete it from the English file by hand.")
-          : ctx.t("{count} unused texts removed from the language files. A backup is kept. Delete them from the English file by hand.", { count: removed }),
-        runs.length ? { kind: "files", run: runs[runs.length - 1], what: "unused", ids: removedIds,
-          locales: anyLocales ? "all" : [...removedLocales], ...(runs.length > 1 ? { runs } : {}) } : null, subjectOf(ctx, rows));
-      } else if (englishOnlyLeft.length) {
+          : ctx.t("{count} unused texts removed from the language files. A backup is kept. Delete them from the English file by hand.", { count: removedRows.length }))
+          + refusedLine + leftLine + caveat,
+        run ? { kind: "files", run, what: "unused", ids: removedIds, locales: writesLocales } : null, subjectOf(ctx, removedRows));
+      } else if (run || removedCount(doc) > 0) {
+        // Safety (review item 1): every written text also had a refused translation, so no row is counted as removed,
+        // yet a file was changed. The change is said, and its Undo offered when the tool recorded one: nothing
+        // deleted is passed over in silence.
+        setResult(ctx, "warn", ctx.t("Some translations of these texts were removed from the language files. A backup is kept.") + refusedLine + caveat,
+          run ? { kind: "files", run, what: "unused", ids: [], locales: writesLocales } : null);
+      } else if (refusedRows.length) {
+        // Nothing was written: each refused row says why and what to do; this line only points there.
+        setNotice(ctx, "warn", refusedLine.trim() + caveat);
+      } else if (kept.length) {
+        // Review finding 1: a text whose every translation is kept for other texts was told it had none left. Nothing
+        // was removed, so this is a warning whose fix is the hand edit (style guide 7.11); the caveat says why.
+        setNotice(ctx, "warn", (notRemoved.length === 1
+          ? ctx.t("{id} was not removed from the language files. Delete it from the English file by hand.", { id: notRemoved[0].key })
+          : ctx.t("These {count} texts were not removed from the language files. Delete them from the English file by hand.", { count: notRemoved.length }))
+          + caveat);
+      } else if (notRemoved.length) {
         // Nothing removed because only English still holds these texts: a warning whose fix is the hand edit
         // (UI style guide 7.11), never a false "removed" line.
-        setNotice(ctx, "warn", englishOnlyLeft.length === 1
-          ? ctx.t("No translation of {id} is left to remove. Delete it from the English file by hand.", { id: englishOnlyLeft[0].key })
-          : ctx.t("No translation of these {count} texts is left to remove. Delete them from the English file by hand.", { count: englishOnlyLeft.length }));
+        setNotice(ctx, "warn", (notRemoved.length === 1
+          ? ctx.t("No translation of {id} is left to remove. Delete it from the English file by hand.", { id: notRemoved[0].key })
+          : ctx.t("No translation of these {count} texts is left to remove. Delete them from the English file by hand.", { count: notRemoved.length })) + caveat);
       }
       return;
     }

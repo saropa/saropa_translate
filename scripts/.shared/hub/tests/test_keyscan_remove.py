@@ -49,8 +49,8 @@ class FakeWriter:
         """No calls yet."""
         self.calls = []
 
-    def __call__(self, ref, key, locale):
-        """Record one removal."""
+    def __call__(self, ref, key, locale, resource="", source=""):
+        """Record one removal (the owning resource and English file are not recorded)."""
         self.calls.append((ref.path, key, locale))
 
 
@@ -165,7 +165,7 @@ class ApplyTests(unittest.TestCase):
 
     def test_refused_value_reported_and_others_continue(self):
         """A value C6 refuses is reported with its reason; the removal goes on."""
-        def refusing(ref, key, locale):
+        def refusing(ref, key, locale, resource="", source=""):
             """Refuse every value, like a blocked string."""
             raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=["blocked"])
 
@@ -239,6 +239,294 @@ class RegistryRemovalTests(unittest.TestCase):
         self.assertEqual(preview.manual_edits, ["extension/src/l10n/strings-panel.ts"])
         self.assertEqual([(c.ref.path, c.keys, c.file_keys) for c in preview.changes],
                          [("l10n/bundle.l10n.de.json", ("panel.unused",), ("Unused text",))])
+
+
+REGISTRY = "extension/src/l10n/strings-panel.ts"
+BUNDLE = "l10n/bundle.l10n.de.json"
+
+
+class SharedEntryTests(unittest.TestCase):
+    """A language entry another remaining text reads is never deleted (data loss fix).
+
+    ts_registry bundles are keyed by English, so two IDs with one English share
+    an entry; resources may also list one language file. Before the fix the
+    removal deleted such an entry and the remaining text lost its translation.
+    """
+
+    def setUp(self):
+        """The registry fixture copy."""
+        self.p = Project("ts_registry")
+        self.addCleanup(self.p.close)
+
+    def add_registry_line(self, line: str) -> None:
+        """Append *line* as the last property of the panel registry (after the IDs English lookups credit)."""
+        path = self.p.root / REGISTRY
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("};", "  " + line + "\n};", 1), encoding="utf-8")
+
+    def test_same_english_in_one_resource_keeps_the_entry(self):
+        """panel.copy ('On') is unused, panel.state.on ('On') is used: the bundle keeps "On"."""
+        self.add_registry_line("'panel.copy': 'On',")
+        scan = self.p.scan()
+        self.assertIn("panel.copy", scan.unused_keys("registry"))
+        before = self.p.snapshot()
+        preview = preview_removal(self.p.root, self.p.cfg, ["panel.copy"], scan)
+        # Before the fix: a bundle change deleting "On", which panel.state.on reads.
+        self.assertEqual(preview.changes, [])
+        self.assertEqual(preview.manual_edits, [REGISTRY])
+        self.assertEqual([(k.path, k.entry, k.keys, k.needed_by) for k in preview.kept],
+                         [(BUNDLE, "On", ("panel.copy",), (("registry", "panel.state.on"),))])
+        self.assertEqual(preview.as_dict()["kept"][0]["needed_by"], [{"resource": "registry", "key": "panel.state.on"}])
+        self.assertIn("panel.state.on", preview.kept_lines(t)[0])
+        writer = FakeWriter()
+        out = apply_removal(preview, project="hub", target=TARGET_APPROVED, confirmed_by="cli", writer=writer)
+        # No write and no count: the only value stays.
+        self.assertEqual((writer.calls, out.writes, out.source_edits), ([], 0, (REGISTRY,)))
+        self.assertEqual(self.p.snapshot(), before)
+
+    def test_both_ids_removed_delete_the_entry_once(self):
+        """Two unused IDs with one English, both picked: one entry removed, counted once, through C6."""
+        self.add_registry_line("'panel.copy': 'Unused text',")
+        preview = preview_removal(self.p.root, self.p.cfg, ["panel.copy", "panel.unused"], self.p.scan())
+        self.assertEqual(preview.kept, [])
+        self.assertEqual([(c.ref.path, c.file_keys) for c in preview.changes],
+                         [(BUNDLE, ("Unused text", "Unused text"))])
+        backups = Path(self.p.tmp.name) / "backups"
+        project = ProjectRef.load(self.p.root, "demo_registry", backups)
+        run_id = "keyscan-shared-entry-run"
+        out = apply_removal(preview, project="demo_registry", target=TARGET_APPROVED, confirmed_by="cli",
+                            writer=c6_writer(project, run_id, "removed as unused by the key scan"))
+        self.assertTrue(end_run(run_id).ok)
+        # Before the fix: 2, for one deleted value.
+        self.assertEqual((out.writes, out.refused), (1, ()))
+        self.assertEqual((self.p.root / BUNDLE).read_bytes(), preview.changes[0].after)
+        self.assertNotIn(b"Unused text", (self.p.root / BUNDLE).read_bytes())
+        self.assertIn(b'"On"', (self.p.root / BUNDLE).read_bytes())
+
+    def test_refused_id_protects_the_shared_entry(self):
+        """The first ID of a shared entry is refused: the second is not written through it, and is reported."""
+        self.add_registry_line("'panel.copy': 'Unused text',")
+        preview = preview_removal(self.p.root, self.p.cfg, ["panel.copy", "panel.unused"], self.p.scan())
+        calls = []
+
+        def refusing_first(ref, key, locale, resource="", source=""):
+            """Refuse the first call, like a blocked text; record any other."""
+            calls.append(key)
+            if len(calls) == 1:
+                raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=["blocked"])
+
+        out = apply_removal(preview, project="hub", target=TARGET_APPROVED, confirmed_by="cli", writer=refusing_first)
+        self.assertEqual((calls, out.writes), (["panel.copy"], 0))
+        self.assertEqual([r.key for r in out.refused], ["panel.copy", "panel.unused"])
+
+    def test_resource_sharing_the_bundle_keeps_the_entry(self):
+        """Another registry resource on the same bundle reads 'Unused text' under its own ID: the entry stays."""
+        (self.p.root / "other").mkdir()
+        (self.p.root / "other/strings-other.ts").write_text("export const O = {\n  'other.label': 'Unused text',\n};\n",
+                                                           encoding="utf-8")
+        (self.p.root / "other/use.ts").write_text("t('other.label');\n", encoding="utf-8")
+        other = {"name": "other", "adapter": "ts_registry", "registries": ["other/strings-other.ts"],
+                 "pattern": "l10n/bundle.l10n.{file_tag}.json", "locales": ["de"],
+                 "key_scan": {"sources": ["other/use.ts"]}}
+        resources = [self.p.cfg, other]
+        scan = scan_project(self.p.root, resources)
+        # The IDs differ, so the shared-file rule does not hold panel.unused: only the entry guard protects it.
+        self.assertIn("panel.unused", scan.unused_keys("registry"))
+        preview = remove.plan_removal(self.p.root, resources, [(self.p.cfg, ["panel.unused"])], scan)
+        self.assertEqual(preview.changes, [])
+        self.assertEqual([(k.entry, k.needed_by) for k in preview.kept], [("Unused text", (("other", "other.label"),))])
+
+
+class SharedLanguageFileTests(unittest.TestCase):
+    """Formats keyed by the text ID: a resource that shares the language file and keeps the ID keeps the entry."""
+
+    def test_unscanned_resource_on_the_same_language_file_keeps_the_entry(self):
+        """web is not scanned (its code may read unusedKey) and lists app_de.arb: the entry stays there."""
+        p = Project("arb")
+        self.addCleanup(p.close)
+        (p.root / "lib/l10n/web_en.arb").write_text('{"@@locale": "en", "unusedKey": "Shown"}', encoding="utf-8")
+        web = {"name": "web", "adapter": "arb", "source": "lib/l10n/web_en.arb",
+               "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"], "key_scan": {"enabled": False}}
+        resources = [p.cfg, web]
+        scan = scan_project(p.root, resources)
+        preview = remove.plan_removal(p.root, resources, [(p.cfg, ["unusedKey"])], scan)
+        # Before the fix: app_de.arb lost "unusedKey", which web may still show.
+        self.assertEqual([c.ref.path for c in preview.changes], ["lib/l10n/app_en.arb"])
+        self.assertEqual([(k.path, k.entry, k.needed_by) for k in preview.kept],
+                         [("lib/l10n/app_de.arb", "unusedKey", (("web", "unusedKey"),))])
+        self.assertEqual(preview.unchecked, ())
+
+
+class OnePlanTests(unittest.TestCase):
+    """Review findings on one removal plan over several resources (each test failed before its fix).
+
+    Pinned: a key goes through the write path under the resource that owns it, a same-ID entry of a second
+    resource is never dropped, a text unused in every resource sharing its language file is removable when
+    one of them is picked, a resource whose files cannot be listed stops the removal, and a refused ID of a
+    shared entry keeps the entry for every ID.
+    """
+
+    def arb_with(self, name: str, english: dict, scanned: bool = True) -> tuple:
+        """The ARB fixture plus resource *name* on its own English file and app's language file app_de.arb.
+
+        Its code reads ``webUsed`` only: a scan that finds no read of its catalog is not trusted.
+        """
+        p = Project("arb")
+        self.addCleanup(p.close)
+        (p.root / f"lib/l10n/{name}_en.arb").write_text(json.dumps({"@@locale": "en", "webUsed": "Used", **english}),
+                                                       encoding="utf-8")
+        (p.root / name).mkdir()
+        (p.root / name / "page.dart").write_text("final a = lookup('webUsed');\n", encoding="utf-8")
+        key_scan = {"functions": ["lookup"], "sources": [f"{name}/**/*.dart"]} if scanned else {"enabled": False}
+        other = {"name": name, "adapter": "arb", "source": f"lib/l10n/{name}_en.arb",
+                 "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"], "key_scan": key_scan}
+        return p, [p.cfg, other]
+
+    def add_german(self, p: Project, key: str, value: str) -> None:
+        """Add *key* to the shared German file app_de.arb."""
+        path = p.root / "lib/l10n/app_de.arb"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data[key] = value
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def c6(self, p: Project, preview, project: str, run_id: str):
+        """Carry out *preview* through the real write path; the outcome after the run's re-verify."""
+        backups = Path(p.tmp.name) / "backups"
+        ref = ProjectRef.load(p.root, project, backups)
+        # The test's own resources are the settings the write path resolves against.
+        config = json.loads((p.root / ".saropa-translate/config.json").read_text(encoding="utf-8"))
+        config["resources"] = self.resources
+        (p.root / ".saropa-translate/config.json").write_text(json.dumps(config), encoding="utf-8")
+        ref = ProjectRef.load(p.root, project, backups)
+        out = apply_removal(preview, project=project, target=TARGET_APPROVED, confirmed_by="cli",
+                            writer=c6_writer(ref, run_id, "removed as unused by the key scan"))
+        self.assertTrue(end_run(run_id).ok)
+        return out
+
+    def test_second_resource_key_is_written_under_its_own_resource(self):
+        """Finding 3. Before: webOnly was filed under app's ref and refused UNKNOWN_KEY. After: both removed."""
+        p, self.resources = self.arb_with("web", {"webOnly": "Web only"})
+        self.add_german(p, "webOnly", "Nur Web")
+        scan = scan_project(p.root, self.resources)
+        self.assertIn("webOnly", scan.unused_keys("web"))
+        preview = remove.plan_removal(p.root, self.resources, [(p.cfg, ["unusedKey"]), (self.resources[1], ["webOnly"])],
+                                      scan)
+        out = self.c6(p, preview, "demo_arb", "keyscan-owner-run")
+        self.assertEqual((out.writes, out.refused), (2, ()))
+        german = (p.root / "lib/l10n/app_de.arb").read_bytes()
+        self.assertNotIn(b"webOnly", german)
+        self.assertNotIn(b"unusedKey", german)
+
+    def test_same_id_with_other_english_on_one_bundle_is_not_dropped(self):
+        """Finding 4. Before: the second resource's entry for the same ID was dropped, unlisted. After: both go."""
+        p = Project("ts_registry")
+        self.addCleanup(p.close)
+        (p.root / "other").mkdir()
+        # other.used is read, so the scan of "other" is trusted (one that finds no read is not).
+        (p.root / "other/strings-other.ts").write_text(
+            "export const O = {\n  'other.used': 'Used',\n  'panel.unused': 'Other unused',\n};\n", encoding="utf-8")
+        (p.root / "other/use.ts").write_text("t('other.used');\n", encoding="utf-8")
+        bundle = p.root / BUNDLE
+        data = json.loads(bundle.read_text(encoding="utf-8"))
+        data["Other unused"] = "Anderes"
+        bundle.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        other = {"name": "other", "adapter": "ts_registry", "registries": ["other/strings-other.ts"],
+                 "pattern": "l10n/bundle.l10n.{file_tag}.json", "locales": ["de"],
+                 "key_scan": {"sources": ["other/use.ts"]}}
+        self.resources = [p.cfg, other]
+        scan = scan_project(p.root, self.resources)
+        self.assertIn("panel.unused", scan.unused_keys("other"))
+        preview = remove.plan_removal(p.root, self.resources, [(p.cfg, ["panel.unused"]), (other, ["panel.unused"])], scan)
+        self.assertEqual(preview.kept, [])
+        self.assertEqual([sorted(c.file_keys) for c in preview.changes], [["Other unused", "Unused text"]])
+        out = self.c6(p, preview, "demo_registry", "keyscan-same-id-run")
+        # The level history keys a value by (file, ID, language), so both entries share one history: after the
+        # first removal the second is refused by the write path. Never silent: it is listed and reported.
+        self.assertEqual((out.writes, [r.key for r in out.refused]), (1, ["panel.unused"]))
+        self.assertNotIn(b"Unused text", bundle.read_bytes())
+        self.assertIn(b"Other unused", bundle.read_bytes())
+
+    def test_unused_in_every_resource_sharing_the_language_file_is_removable(self):
+        """Finding 6. Before: web's unused copy of the ID kept the entry, from every side, forever. After: removed."""
+        p, self.resources = self.arb_with("web", {"unusedKey": "Never shown"})
+        scan = scan_project(p.root, self.resources)
+        self.assertIn("unusedKey", scan.unused_keys("web"))
+        preview = remove.plan_removal(p.root, self.resources, [(p.cfg, ["unusedKey"])], scan)
+        self.assertEqual(preview.kept, [])
+        self.assertEqual(sorted(c.ref.path for c in preview.changes),
+                         ["lib/l10n/app_de.arb", "lib/l10n/app_en.arb", "lib/l10n/web_en.arb"])
+        self.assertIn("unusedKey", preview.as_dict()["removed_keys"])
+
+    def test_reader_whose_files_cannot_be_listed_stops_the_removal(self):
+        """Finding 7. Before: skipped, so an entry it may read was deleted. After: the removal stops with its fault."""
+        p = Project("arb")
+        self.addCleanup(p.close)
+        broken = {"name": "broken", "adapter": "arb", "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"],
+                  "key_scan": {"enabled": False}}
+        resources = [p.cfg, broken]
+        scan = scan_project(p.root, resources)
+        with self.assertRaises(remove.KeyScanError) as caught:
+            remove.plan_removal(p.root, resources, [(p.cfg, ["unusedKey"])], scan)
+        self.assertIn("broken", str(caught.exception))
+
+    def test_refused_id_of_a_shared_entry_keeps_it_for_every_id(self):
+        """Before: the first ID deleted the entry and the blocked second ID was skipped. After: nothing is deleted."""
+        p = Project("ts_registry")
+        self.addCleanup(p.close)
+        path = p.root / REGISTRY
+        path.write_text(path.read_text(encoding="utf-8").replace("};", "  'panel.copy': 'Unused text',\n};", 1),
+                        encoding="utf-8")
+        from hub.memory._common import StringId
+        from hub.memory.levels import LevelStore
+        LevelStore.for_project(p.root).transition(StringId(BUNDLE, "panel.unused", "de"), "block", "owner", "o",
+                                                  reason="r", initial="translated")
+        self.resources = [p.cfg]
+        before = (p.root / BUNDLE).read_bytes()
+        preview = preview_removal(p.root, p.cfg, ["panel.copy", "panel.unused"], p.scan())
+        out = self.c6(p, preview, "demo_registry", "keyscan-blocked-run")
+        self.assertEqual(out.writes, 0)
+        self.assertEqual(sorted(r.key for r in out.refused), ["panel.copy", "panel.unused"])
+        self.assertEqual((p.root / BUNDLE).read_bytes(), before)
+
+
+class SameIdTwoEnglishFilesTests(unittest.TestCase):
+    """One ts_registry ID written in two English files of one resource, each with its own English.
+
+    Regression (review item 5): the preview mapped the ID to the bundle key of the first English file only
+    (``file_keys.setdefault``), so the second file's bundle entry was neither removed nor reported: the
+    screen said the text was removed while a translation of it stayed in the bundle.
+    """
+
+    EXTRA = "extension/src/l10n/strings-extra.ts"
+
+    def test_every_english_entry_of_the_id_is_removed_or_reported(self):
+        """Both bundle entries are in the plan, and after the write each one is gone or listed as refused."""
+        p = Project("ts_registry")
+        self.addCleanup(p.close)
+        # The registry glob (strings-*.ts) picks this second file up for the same resource.
+        (p.root / self.EXTRA).write_text("export const EXTRA = {\n  'panel.unused': 'Extra unused',\n};\n",
+                                         encoding="utf-8")
+        bundle = p.root / BUNDLE
+        data = json.loads(bundle.read_text(encoding="utf-8"))
+        data["Extra unused"] = "Extra unbenutzt"
+        bundle.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        preview = preview_removal(p.root, p.cfg, ["panel.unused"], p.scan())
+        # Before the fix: [["Unused text"]], "Extra unused" left out of the plan altogether.
+        self.assertEqual([sorted(c.file_keys) for c in preview.changes], [["Extra unused", "Unused text"]])
+        backups = Path(p.tmp.name) / "backups"
+        ref = ProjectRef.load(p.root, "demo_registry", backups)
+        run_id = "keyscan-two-english-run"
+        out = apply_removal(preview, project="demo_registry", target=TARGET_APPROVED, confirmed_by="cli",
+                            writer=c6_writer(ref, run_id, "removed as unused by the key scan"))
+        self.assertTrue(end_run(run_id).ok)
+        after = json.loads(bundle.read_text(encoding="utf-8"))
+        refused_entries = {r.entry for r in out.refused}
+        # The safety invariant: nothing the removal planned is silently left behind.
+        for entry in ("Unused text", "Extra unused"):
+            self.assertTrue(entry not in after or entry in refused_entries, entry)
+        # The text whose entries left at least one language file counts as removed, once.
+        self.assertEqual(out.removed_keys, ("panel.unused",))
+        self.assertGreaterEqual(out.writes, 1)
 
 
 if __name__ == "__main__":

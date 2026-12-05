@@ -59,15 +59,18 @@ from hub.keyscan import (
     KeyScanError,
     KeyScanResult,
     RemovalRefused,
+    ResourceClash,
     UnknownResource,
     apply_removal,
     c6_writer,
     matching_resources,
-    preview_removal,
+    file_selections,
+    plan_removal,
     resource_cfgs,
     scan_config,
 )
-from hub.keyscan.model import REASON_SCAN_UNTRUSTED
+from hub.keyscan.model import REASON_SCAN_UNTRUSTED, SHARED_HELD
+from hub.keyscan.remove import REASON_BAD_ITEMS, REASON_NO_KEYS
 from hub.l10n import t
 from hub.settings import registry
 from hub.write import ProjectRef, end_run, file_undo
@@ -107,8 +110,16 @@ def configure(parser) -> None:
     s.add_argument("--format", choices=FORMATS, default="md", help=_help("keyscan.opt.format"))
     r = sub.add_parser("remove", help=_help("keyscan.remove.help"))
     r.add_argument("project", help=_help("keyscan.opt.project"))
-    r.add_argument("keys", nargs="+", help=_help("keyscan.opt.keys"))
-    r.add_argument("--resource", required=True, help=_help("keyscan.opt.resource"))
+    # Keys go with --resource; --item pairs an English file (or resource) with one key, so texts of several
+    # English files are one removal (review finding 2). Both forms may be mixed; at least one key is needed.
+    r.add_argument("keys", nargs="*", help=_help("keyscan.opt.keys"))
+    r.add_argument("--resource", default=None, help=_help("keyscan.opt.resource"))
+    r.add_argument("--item", nargs=2, action="append", default=[], metavar=("RESOURCE", "KEY"),
+                   help=_help("keyscan.opt.item"))
+    # Review items 3 and 6: a screen's whole pick as one JSON list, from a file or "-" (stdin). A command line with
+    # one --item per text passed the Windows limit (32767 characters) at a few hundred texts, and a text ID starting
+    # with "-" was read as an option. Both go away when the texts are data, not arguments.
+    r.add_argument("--items", default=None, metavar="FILE", help=_help("keyscan.opt.items"))
     r.add_argument("--preview", action="store_true", help=_help("keyscan.opt.preview"))
     # The screens read the preview as data (which language files a removal writes), not as a diff.
     r.add_argument("--json", action="store_true", help=_help("keyscan.opt.json"))
@@ -144,6 +155,13 @@ def render_md(result: KeyScanResult, project: str) -> str:
             # Pipes inside a cell would split the row.
             cells = [str(v).replace("|", "\\|") for v in values]
             lines.append("| " + " | ".join(cells) + " |")
+    # Where resources share files this list differs from a per-resource or per-text count: say why.
+    if result.shared_texts:
+        lines.append("")
+        for text in result.shared_texts:
+            line = "keyscan.shared.held" if text.state == SHARED_HELD else "keyscan.shared.per_resource"
+            # "text", not "key": t() already names its first argument key.
+            lines.append(t(line, text=text.key, resources=", ".join(text.resources), files=", ".join(text.files)))
     # Uncertain keys need a person's look before anything is removed; say what to do.
     if d[POSSIBLY_USED]:
         lines += ["", t("keyscan.uncertain.next", count=len(d[POSSIBLY_USED]))]
@@ -198,16 +216,14 @@ def _settings_file(target: _common.Target) -> str:
     return str(target.hub_config) if target.hub_config else ""
 
 
-def _resource(target: _common.Target, cfgs: list[Mapping], ref: str) -> Mapping:
-    """The one resource config *ref* names: a resource name or an English file of the resource."""
+def _resources(target: _common.Target, cfgs: list[Mapping], ref: str) -> list[Mapping]:
+    """The resource configs *ref* names: one by resource name, or every one that lists that English file."""
     found = matching_resources(target.root, cfgs, ref)
-    # Exactly one: anything else would mean guessing which catalog to remove texts from.
-    if len(found) == 1:
-        return found[0]
-    # Several resources share the English file: name them. None: list every name the settings have.
-    key = "keyscan.config.shared_source" if found else "keyscan.config.no_resource"
-    names = ", ".join(c["name"] for c in (found or cfgs))
-    raise UnknownResource(t(key, resource=ref, names=names), ref, _settings_file(target))
+    if found:
+        return found
+    # Nothing matched: list every name the settings have.
+    names = ", ".join(c["name"] for c in cfgs)
+    raise UnknownResource(t("keyscan.config.no_resource", resource=ref, names=names), ref, _settings_file(target))
 
 
 def _confirmed(out=None) -> bool:
@@ -233,17 +249,115 @@ def _show_preview(preview, out) -> None:
         print(t("keyscan.remove.missing_file", path=path), file=out)
     for path in preview.manual_edits:
         print(t("keyscan.remove.manual", path=path), file=out)
+    # Language entries other texts still read stay; said before the confirmation so the diff is not misread.
+    for line in preview.kept_lines(t):
+        print(line, file=out)
+    # Said before the confirmation: a resource nobody scanned may still use the text.
+    if preview.unchecked:
+        print(t("keyscan.remove.unchecked", names=", ".join(preview.unchecked)), file=out)
+
+
+def _listed_items(source: str | None) -> list[tuple[str, str]]:
+    """``(resource or English file, key)`` pairs of the ``--items`` list: a JSON file, or "-" for stdin.
+
+    The list is ``[{"resource": ..., "key": ...}, ...]``. Anything else is refused with
+    :data:`REASON_BAD_ITEMS` before a file is read, so a damaged list never becomes a partial removal.
+    """
+    # No list given: the texts come from the arguments only.
+    if source is None:
+        return []
+    try:
+        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        data = json.loads(text)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise RemovalRefused(REASON_BAD_ITEMS, str(exc)) from exc
+    # Only a list of objects with two non-empty strings is a list of texts; nothing else is guessed at.
+    if not isinstance(data, list) or not all(
+            isinstance(i, dict) and isinstance(i.get("resource"), str) and i["resource"]
+            and isinstance(i.get("key"), str) and i["key"] for i in data):
+        raise RemovalRefused(REASON_BAD_ITEMS, "expected a JSON list of {resource, key} objects")
+    return [(i["resource"], i["key"]) for i in data]
+
+
+def _items(args) -> dict[str, list[str]]:
+    """``resource or English file -> keys`` from ``--resource`` with its keys, every ``--item`` pair and the
+    ``--items`` list, in order."""
+    items: dict[str, list[str]] = {}
+    # Keys without --resource name no place to remove them from: refused like an empty selection.
+    if args.keys and not args.resource:
+        raise RemovalRefused(REASON_NO_KEYS, "keys need --resource", args.keys)
+    pairs = ([(args.resource, key) for key in args.keys] + [(ref, key) for ref, key in args.item]
+             + _listed_items(getattr(args, "items", None)))
+    for ref, key in pairs:
+        keys = items.setdefault(ref, [])
+        if key not in keys:
+            keys.append(key)
+    if not items:
+        raise RemovalRefused(REASON_NO_KEYS, "no keys selected")
+    return items
+
+
+def _plan(target: _common.Target, cfgs: list[Mapping], items: dict[str, list[str]], result: KeyScanResult):
+    """One removal plan for every ``(resource or English file, keys)`` item.
+
+    Fix (review): resources sharing an English file used to stop the command, and a screen only ever passes
+    the file, so such a project could never remove a text; then the screen ran one removal per English file,
+    so two picked texts of two files that share a language entry each kept it for the other, forever. Every
+    item now goes into the one plan.
+    """
+    selections = []
+    # (ref as given, key) -> the resources that text was taken from, so the answer can name each item as the caller
+    # did (review item 2: rows are matched by their English file and ID, not by the ID alone).
+    owners: dict[tuple[str, str], set[str]] = {}
+    for ref, keys in items.items():
+        found = _resources(target, cfgs, ref)
+        # A resource name is one resource and its keys as given; a file is every resource that lists it.
+        if any(c.get("name") == ref for c in found):
+            chosen = [(found[0], tuple(keys))]
+        else:
+            chosen = file_selections(target.root, found, ref, keys)
+        selections += chosen
+        for cfg, mine in chosen:
+            for key in mine:
+                owners.setdefault((ref, key), set()).add(str(cfg.get("name")))
+    return plan_removal(target.root, cfgs, selections, result), owners
+
+
+def _named(owners: dict[tuple[str, str], set[str]], taken: set[tuple[str, str]]) -> list[dict]:
+    """The caller's items (``{"resource": ref as given, "key"}``) with a text among *taken* ``(resource, ID)``."""
+    return [{"resource": ref, "key": key} for (ref, key), names in owners.items()
+            if any((name, key) in taken for name in names)]
+
+
+def _item_answer(preview, owners: dict[tuple[str, str], set[str]], removed: set[tuple[str, str]],
+                 refused=()) -> dict:
+    """Per-item fields of a JSON answer: which of the caller's items lose (or lost), keep or were refused a value.
+
+    Review item 2: ``removed_keys`` and ``kept[].keys`` are bare IDs, so a screen holding two rows with one ID (two
+    English files) could not tell which went. These name each item as the caller passed it.
+    """
+    refused_items = []
+    for (ref, key), names in owners.items():
+        for value in refused:
+            # A refused value belongs to the item whose resource owns it (an older owner-less value: any item).
+            if value.key == key and (not value.owner or value.owner in names):
+                refused_items.append({"resource": ref, "key": key, "path": value.path, "locale": value.locale,
+                                      "reason": value.reason, "codes": list(value.codes)})
+    return {"removed_items": _named(owners, removed), "kept_items": _named(owners, preview.kept_items()),
+            "refused_items": refused_items}
 
 
 def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     """Preview, then (typed or clicked yes) carry out the removal or print its change set."""
+    items = _items(args)
     result = scan_config(target.root, config)
-    cfg = _resource(target, resource_cfgs(config), args.resource)
-    preview = preview_removal(target.root, cfg, args.keys, result)
-    # --preview --json: the change set as data for a screen (each file with its language); only reads.
+    cfgs = resource_cfgs(config)
+    preview, owners = _plan(target, cfgs, items, result)
+    # --preview --json: the change set as data for a screen (each file with its language); only reads. The items
+    # say, as the caller named them, which would lose a translation and which keep it for other texts.
     as_json = bool(getattr(args, "json", False))
     if args.preview and as_json:
-        _common.print_json(preview.as_dict())
+        _common.print_json({**preview.as_dict(), **_item_answer(preview, owners, preview.removed_items())})
         return _common.OK
     # The click on the confirm button is the "yes"; which one it was is recorded with the removal. Read before
     # the preview is shown, because where the preview goes depends on it (below). A preview-only run never
@@ -274,15 +388,18 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     # Not approved: the change set is the whole outcome; nothing is written.
     if where == TARGET_OTHER:
         outcome = apply_removal(preview, project=target.name, target=where, confirmed_by=confirmed_by)
-        # As data: the change set, with nothing written and so no backup run to undo.
+        # As data: the change set, with nothing written and so no backup run to undo. Fix (review item 4): the
+        # preview's removed_keys came along, so a screen counted the texts as removed beside written false. Nothing
+        # left any file, so no text is named as removed; `not_written` says why for the screen's fix line.
         if as_json:
-            _common.print_json({**outcome.as_dict(), "written": False, "removed": 0, "backup_run": None})
+            _common.print_json({**outcome.as_dict(), **_item_answer(preview, owners, set()), "written": False,
+                                "not_written": "not_approved", "removed": 0, "removed_keys": [], "backup_run": None})
             return _common.OK
         print(t("keyscan.remove.changeset"))
         print()
         sys.stdout.write(outcome.as_markdown(t))
         return _common.OK
-    return _write(args, target, preview, where, confirmed_by)
+    return _write(args, target, preview, where, confirmed_by, owners)
 
 
 def new_run_id() -> str:
@@ -291,8 +408,12 @@ def new_run_id() -> str:
     return f"keyscan-{stamp}-{uuid.uuid4().hex[:8]}"
 
 
-def _write(args, target: _common.Target, preview, where: str, confirmed_by: str) -> int:
-    """Remove the locale values through C6 in one run, then re-verify the run."""
+def _write(args, target: _common.Target, preview, where: str, confirmed_by: str,
+           owners: dict[tuple[str, str], set[str]]) -> int:
+    """Remove the locale values through C6 in one run, then re-verify the run.
+
+    *owners* maps each item as the caller named it to its resources, so the JSON answer names items, not bare IDs.
+    """
     project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     run_id = new_run_id()
     reason = args.reason or t("keyscan.remove.default_reason")
@@ -313,8 +434,17 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str)
     if getattr(args, "json", False):
         # One document for a screen: the counts, what was refused and the run its Undo restores.
         _common.print_json({
-            "resource": preview.resource, "keys": list(preview.keys), "written": True, "removed": outcome.writes,
-            "refused": [{"key": i.key, "path": i.path, "locale": i.locale, "reason": i.reason} for i in outcome.refused],
+            "resource": preview.resource, "resources": list(preview.resources), "unchecked": list(preview.unchecked),
+            "keys": list(preview.keys), "written": True, "removed": outcome.writes,
+            # The texts whose translations left a file: a screen counts and undoes these rows only.
+            "removed_keys": list(outcome.removed_keys),
+            # Entries left because other texts read them: the count above leaves them out on purpose.
+            "kept": [k.as_dict() for k in preview.kept],
+            "refused": [{"key": i.key, "path": i.path, "locale": i.locale, "reason": i.reason, "codes": list(i.codes)}
+                        for i in outcome.refused],
+            # Review items 1 and 2: the same as the caller's items, so a screen hides, keeps or marks each row by
+            # its own file and ID, even when this run exits 1 because one value was refused.
+            **_item_answer(preview, owners, set(outcome.removed_items), outcome.refused),
             "verify": list(report.restored), "source_edits": list(outcome.source_edits), "backup_run": backup_run})
         return _common.OK if not outcome.refused and report.ok else _common.FAILED
     print(t("keyscan.remove.done", count=outcome.writes))
@@ -324,6 +454,12 @@ def _write(args, target: _common.Target, preview, where: str, confirmed_by: str)
         print(t("keyscan.remove.verify_failed", line=line))
     for path in outcome.source_edits:
         print(t("keyscan.remove.manual", path=path))
+    # Repeated after the removal, so the count is not read as covering the entries left in place.
+    for line in preview.kept_lines(t):
+        print(line)
+    # Repeated after the removal, beside the English lines still to be deleted by hand.
+    if preview.unchecked:
+        print(t("keyscan.remove.unchecked", names=", ".join(preview.unchecked)))
     # Any refused or restored value means the removal is not complete.
     return _common.OK if not outcome.refused and report.ok else _common.FAILED
 
@@ -378,11 +514,21 @@ def run(args) -> int:
             return _common.OK
         return _remove(args, target, config, hub_root)
     except RemovalRefused as exc:
-        _common.err(t(f"keyscan.remove.refused.{exc.reason}", keys=", ".join(exc.keys)))
+        # The settings file is what a screen opens for a resource whose scan is off (its own cause).
+        exc.settings_file = _settings_file(target)
+        _common.err(t(f"keyscan.remove.refused.{exc.reason}", keys=", ".join(exc.keys),
+                      resources=", ".join(exc.resources)))
         return _common.FAILED
     except project_config.ConfigError as exc:
         # ProjectRef.load re-reads the config for the write path.
         _common.err(t("keyscan.config.invalid", reason="; ".join(exc.problems)))
+        return _common.FAILED
+    except ResourceClash as exc:
+        # From the scan or the removal plan: the cause line offers to open the file that has to change.
+        exc.settings_file = _settings_file(target)
+        _common.err(t("keyscan.error", reason=str(exc)))
+        # A console has no Open File button: the line says what to change.
+        print(t("keyscan.clash.fix"), file=sys.stderr)
         return _common.FAILED
     except KeyScanError as exc:
         _common.err(t("keyscan.error", reason=str(exc)))

@@ -261,37 +261,54 @@ class HubBackend:
         if entry is None:
             raise ActionError(api.ERR_NOT_FOUND, [f"no registered project {action['project']}"])
         config = project_config.load(entry.path, entry.name)
-        result = ks.scan_config(entry.path, config)
+        # What clears a clash, said under its sentence: the page has no button that edits the settings file.
+        try:
+            result = ks.scan_config(entry.path, config)
+        except ks.ResourceClash as exc:
+            raise ActionError(api.ERR_REFUSED, [str(exc), t("keyscan.clash.fix")]) from exc
         wanted = set(action["keys"])
         by_resource: dict[str, list[str]] = {}
         for item in result.unused_in_source:
             if item.key in wanted:
                 by_resource.setdefault(item.resource, []).append(item.key)
         if not by_resource:
-            raise ActionError(api.ERR_REFUSED, ["none of the keys is unused in this project"])
+            # Fix (hardening): the refusal said what was wrong and not what to do; the page's list comes from the audit.
+            raise ActionError(api.ERR_REFUSED, [t("keyscan.remove.none_unused")])
         cfgs = ks.resource_cfgs(config)
-        lines, writes, refused, sources = [], 0, [], []
+        refused: list[str] = []
+        selections = []
         for resource, keys in sorted(by_resource.items()):
-            cfg = next((c for c in cfgs if resource in (c.get("name"), c.get("source"))), None)
+            cfg = next((c for c in cfgs if c.get("name") == resource), None)
             if cfg is None:
                 refused.append(f"{resource}: no resource config")
                 continue
-            try:
-                preview = ks.preview_removal(entry.path, cfg, keys, result)
-            except ks.KeyScanError as exc:
-                raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
-            if not remove:
-                lines += [line for change in preview.changes for line in change.diff().splitlines()]
-                continue
-            outcome = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance, label=label)
-            writes += outcome.writes
-            refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
-            sources += [f for f in outcome.source_edits if f not in sources]
+            selections.append((cfg, keys))
+        if not selections:
+            raise ActionError(api.ERR_REFUSED, refused)
+        try:
+            # Fix (hardening): each resource was previewed and removed on its own, so a shared file was listed
+            # and handled once per resource and no check looked across resources. One plan, as the CLI makes.
+            preview = ks.plan_removal(entry.path, cfgs, selections, result)
+        except ks.ResourceClash as exc:
+            raise ActionError(api.ERR_REFUSED, [str(exc), t("keyscan.clash.fix")]) from exc
+        except ks.KeyScanError as exc:
+            raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
+        # A resource nobody scanned may still use the texts: said before the removal and after it.
+        # Language entries other texts still read are left in place: said with the preview and with the count,
+        # so neither reads as covering them.
+        notes = preview.kept_lines(t)
+        if preview.unchecked:
+            notes.append(t("keyscan.remove.unchecked", names=", ".join(preview.unchecked)))
+        note = " ".join(notes)
         if not remove:
-            return {"lines": lines}
+            lines = [line for change in preview.changes for line in change.diff().splitlines()]
+            return {"lines": lines + notes}
+        outcome = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance, label=label)
+        refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
+        text = t("keyscan.remove.done", count=outcome.writes)
         # source_edits: the US English files that still hold the keys (C6 never edits the source).
-        return {"removed": writes, "refused": refused, "source_edits": sources,
-                "text": t("keyscan.remove.done", count=writes)}
+        return {"removed": outcome.writes, "refused": refused, "source_edits": list(outcome.source_edits),
+                "text": f"{text} {note}" if note else text}
 
     def _remove(self, entry, preview, ks, *, confirmed_by=None, provenance=None,
                 label: str = "dashboard removal of unused keys"):
