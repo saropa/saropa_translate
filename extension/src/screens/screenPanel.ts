@@ -288,6 +288,34 @@ export class ScreenHost {
     await this.act(ctx, () => this.controller(tab).handle(op, undefined, ctx));
   }
 
+  /**
+   * W8 (UX redesign D5): open a tab and act on one of its one-click buttons as a click on it would, for a click the
+   * extension itself received on a row it drew (the sidebar's play icon). The tab's state is worked out first, so
+   * the controller issues the token for what it offers now; the token then goes through the same redemption as the
+   * screen's own click (OneClickStore: issued here, used once). False when the tab offers no such button now (the
+   * gear option "Ask before every file change", a paused run, a blocked step): the caller falls back to press().
+   */
+  clickOneClick(tab: TabId, key: string): boolean {
+    this.open(tab);
+    try {
+      this.controller(tab).state(this.ctx(tab, false, null));
+    } catch (err) {
+      // A state that cannot be worked out offers no button: the caller's fallback still gives a visible outcome.
+      this.deps.log(`one click ${tab}: ${String((err as Error)?.message || err)}`);
+      return false;
+    }
+    const token = this.oneClicks.current(tab, key);
+    // No standing token: nothing this click may act on.
+    if (!token) {
+      return false;
+    }
+    // Not awaited: the click's action is the whole run, which reports through its own run bar for as long as it goes
+    // (as a screen's own click is handled). The token is redeemed synchronously inside message(), so a second click
+    // right after this one already finds it spent.
+    void this.message(sectionOf(tab), { type: "confirm", tab, confirmId: token });
+    return true;
+  }
+
   /** What stands between a tab and its main act (TabController.gate), for the sidebar; null when the tab gives none. */
   gate(tab: TabId): TabGate | null {
     try {

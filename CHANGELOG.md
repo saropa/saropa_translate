@@ -68,6 +68,7 @@ A translation of a large project can be started and watched again: the Translate
 
 - Sidebar: the sections are now Translate, Check, then Setup, and Setup starts collapsed; the blue "next step" dot is gone (the status icon and the number remain). The "Set the translation tool location" item moved to the Translate section so it is not hidden in the collapsed Setup.
 - Sidebar: Pause After This Language, Keep Going and Open Last Log left the Translate section's "..." menu for the run panel; they stay in the Command Palette.
+- Translate: **Translate {n} Texts** starts the run on its first click instead of opening a question first, and the line under it says that **Undo This Run** takes the run back; the sidebar Translate row's play icon starts the run the same way. The gear option "Ask before every file change" brings the question back. The question also stays while a paused run waits (a new run replaces it), for the regional notes' Translate {language}, for the Command Palette's "Translate the waiting texts", and for Run Again after Ollama stopped a run.
 
 ### Internal
 

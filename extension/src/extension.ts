@@ -77,6 +77,7 @@ import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
 import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
+import { TRANSLATE_KEY } from "./screens/tabs/translate";
 import { AfterRunAuto } from "./services/afterRunAuto";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
@@ -717,19 +718,26 @@ class Extension {
   }
 
   /**
-   * The Translate row's play icon (W4, owner decision D5): open the Translate home and press its Translate button.
-   * That is the same op as the button, so the same inline question opens and the run starts only from a click on
-   * the screen (the go-ahead never comes from a command). When something blocks, the home shows the steps instead,
-   * which is the visible outcome of the click.
+   * The Translate row's play icon (W4, owner decision D5): open the Translate home and start the run, as one click on
+   * its Translate button does (W8). Only a click on the icon itself counts as that click: VS Code then hands the
+   * command the row's own element (Sidebar.isPlayRow), and the run starts through the button's one-click token,
+   * issued by the extension and used once. Any other call (the Command Palette, a key binding, another extension)
+   * only presses the button's op, which opens the inline question, so the go-ahead never comes from a bare command.
+   * Where the button asks first (the gear option "Ask before every file change", a paused run) or something blocks,
+   * the same press shows the question or the steps, which is the visible outcome of the click.
    */
-  private async translateNow(): Promise<void> {
+  private async translateNow(row?: unknown): Promise<void> {
     // The screens load from the tool folder; without it the click offers to locate the tool, as openScreen does.
     if (!this.repo()) {
       this.repoNotice.reset();
       this.promptForRepo();
       return;
     }
-    await this.screens.press("translate", "translate");
+    // A click on the play icon: the run starts when the home offers its one-click start; else the press below.
+    const started = this.sidebar.isPlayRow(row) && this.screens.clickOneClick("translate", TRANSLATE_KEY);
+    if (!started) {
+      await this.screens.press("translate", "translate");
+    }
     void vscode.commands.executeCommand("setContext", openedContext("translate"), true);
   }
 
@@ -1607,8 +1615,9 @@ class Extension {
     register("saropaTranslate.pauseRunAfterLanguage", (section?: unknown) => this.pauseRunsAfterLanguage(section));
     register("saropaTranslate.keepRunGoing", (section?: unknown) => this.keepRunsGoing(section));
     register("saropaTranslate.resumeRun", (section?: unknown) => this.resumeRuns(section));
-    // W4 (owner decision D5): the play icon on the sidebar's Translate row presses the home's Translate button.
-    register("saropaTranslate.translateNow", () => this.translateNow());
+    // W4 and W8 (owner decision D5): the play icon on the sidebar's Translate row starts the run as the home's button
+    // does; the row element VS Code passes is what marks the call as that click (translateNow).
+    register("saropaTranslate.translateNow", (row?: unknown) => this.translateNow(row));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
     void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());
