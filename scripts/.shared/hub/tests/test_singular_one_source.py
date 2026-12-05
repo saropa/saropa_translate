@@ -39,6 +39,7 @@ from hub.cli import restore as restore_cli  # noqa: E402
 from hub.cli import set as set_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.l10n import configure, t  # noqa: E402
+from hub.memory._common import value_hash  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
 from hub.spans.profiles import PROFILES, Profile  # noqa: E402
 from hub.translate import runner  # noqa: E402
@@ -635,7 +636,8 @@ class AcceptHeldTests(unittest.TestCase):
 
     def test_held_line_prints_a_command_that_runs(self):
         """Review: the held line printed "set <project> ...", which could not be run. Its command names this Python,
-        the entry script, the settings folder, the project and the file, and set accepts it as printed."""
+        the entry script, the settings folder, the project and the file, and set accepts it as printed. It names the
+        held answer by --answer-hash and the line shows that answer; another hash is refused."""
         self.hold()
         plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: "m:1",
                                levels=("missing", "failed", "outdated", "translated"))
@@ -652,12 +654,21 @@ class AcceptHeldTests(unittest.TestCase):
         self.assertTrue(run_cli.ENTRY_SCRIPT.is_file(), run_cli.ENTRY_SCRIPT)
         self.assertIn(sys.executable, command)
         self.assertIn(str(run_cli.ENTRY_SCRIPT), command)
+        # The answer the command writes is on the line, and its hash travels with the command.
+        self.assertIn('The new text is "' + COLLAPSED + '"', out.getvalue())
+        self.assertIn("--answer-hash " + value_hash(COLLAPSED), command)
         # The words after the entry script, unquoted, as the shell hands them over; --settings-dir comes first.
-        argv = [str(self.hub.resolve()), "set", self.name, "k", "fr", "--accept-held", "--resource", row["resource"]]
+        argv = [str(self.hub.resolve()), "set", self.name, "k", "fr", "--accept-held",
+                "--answer-hash", value_hash(COLLAPSED), "--resource", row["resource"]]
         self.assertEqual(command, run_cli._command_line(
             [sys.executable, str(run_cli.ENTRY_SCRIPT), "--settings-dir", *argv]))
-        code, said, err = wp.run_cli(set_cli, ["--settings-dir", argv[0], *argv[2:], "--backup-root",
-                                               str(self.backups)])
+        words = ["--settings-dir", argv[0], *argv[2:], "--backup-root", str(self.backups)]
+        # The same command with the hash of an answer the line did not show writes nothing.
+        wrong = [value_hash("another answer") if w == value_hash(COLLAPSED) else w for w in words]
+        code, said, err = wp.run_cli(set_cli, wrong)
+        self.assertEqual(code, set_cli.EXIT_REFUSED, said + err)
+        self.assertEqual(self.stored(), OLD)
+        code, said, err = wp.run_cli(set_cli, words)
         self.assertEqual(code, 0, said + err)
         self.assertEqual(self.stored(), COLLAPSED)
 
