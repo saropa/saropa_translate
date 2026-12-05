@@ -12,14 +12,34 @@ Why (code review of the Accept as Is change):
    stands in for the missing pin, and with no record the answer is refused
    with Write by Hand named as the fix.
 
-Temp folders only; no model runs.
+Second harden pass (each test names its item): the held line's command kept
+``--settings-dir`` (item 1); Audit > Problems is told by the same check ``set``
+runs whether Accept as Is would write (item 2); the stand-in record is the
+newest by time, not by file order (item 4); the answer and text hashes are of
+the exact bytes (weak spot a); a record in the same instant as the park, or
+inside the clock margin before it, is not taken as the text the park kept
+(weak spot b); the printed command round-trips through real shells (weak spot
+c); and ``--current-hash`` refuses a text changed since the screen showed it
+(weak spot d).
+
+Temp folders only; no model runs (the preview test replaces the go-ahead and
+the model step with stand-ins that refuse).
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -35,7 +55,10 @@ from hub.memory import provenance  # noqa: E402
 from hub.memory._common import StringId, value_hash  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
 from hub.translate import runner  # noqa: E402
+from hub.translate import parking  # noqa: E402
 from hub.translate.parking import ParkingLot  # noqa: E402
+from hub.cli import run as run_cli  # noqa: E402
+from hub.engines import settings as es  # noqa: E402
 
 # The contacts string of the report (statusLinkedWithCount), as in test_singular_one_source.
 EN = "Linked with {count, plural, =1{1 other record} other{{count} other records}}"
@@ -89,9 +112,15 @@ class AcceptHeldPinTests(unittest.TestCase):
         (Path(self.project.root) / wp.PATTERN.replace("{file_tag}", "fr")).write_bytes(wp.dump({"k": text}))
 
     def record_old(self) -> None:
-        """A provenance record of the old text, as the tool's own earlier write of it leaves."""
-        provenance.record(self.project.root, self.sid, set_cli.owner_provenance(), OLD, None, "r-old",
-                          source_hash=value_hash(EN))
+        """A provenance record of the old text, as the tool's own earlier write of it leaves.
+
+        Stamped a minute ago: a record made milliseconds before the park would sit inside PARK_CLOCK_MARGIN, where
+        no real earlier write is (weak spot b), and would be refused as not placeable.
+        """
+        earlier = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        with mock.patch.object(provenance, "utc_now", return_value=earlier):
+            provenance.record(self.project.root, self.sid, set_cli.owner_provenance(), OLD, None, "r-old",
+                              source_hash=value_hash(EN))
 
     # --- finding 1: the answer the person saw ---
 
@@ -195,6 +224,292 @@ class AcceptHeldPinTests(unittest.TestCase):
         self.hold()
         self.assertEqual(self.accept()[0], set_cli.EXIT_OK)
         self.assertEqual(self.stored(), COLLAPSED)
+
+    # --- second harden pass ---
+
+    def plan(self):
+        """The run plan holding the French text (a redo plan, so the translated text is planned), under self.name."""
+        plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: "m:1",
+                               levels=("missing", "failed", "outdated", "translated"))
+        # The command names the project by its registered name, as a run under --settings-dir does.
+        return dataclasses.replace(plan, project=dataclasses.replace(plan.project, name=self.name))
+
+    def row(self) -> dict:
+        """The one held row as the dry run lists it (run-dry.v1 held[])."""
+        rows = run_cli.held_with_current(self.plan())
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def at(self, seconds: float) -> str:
+        """A utc_now-form time *seconds* after a fixed instant, so record and park times are set exactly."""
+        stamp = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc) + timedelta(seconds=seconds)
+        return stamp.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def record_at(self, seconds: float, text: str = OLD) -> None:
+        """A provenance record of *text* stamped at *seconds*."""
+        with mock.patch.object(provenance, "utc_now", return_value=self.at(seconds)):
+            provenance.record(self.project.root, self.sid, set_cli.owner_provenance(), text, None, f"r-{seconds}",
+                              source_hash=value_hash(EN))
+
+    def hold_at(self, seconds: float, previous: str | None = None) -> None:
+        """An unpinned park (by default) stamped at *seconds*."""
+        with mock.patch.object(parking, "utc_now", return_value=self.at(seconds)):
+            self.hold(previous=previous)
+
+    def test_item2_rows_carry_the_verdict_set_gives(self):
+        """Item 2: each held row says whether Accept as Is would write, by the one check set runs; set agrees."""
+        cases = {
+            "pinned, unchanged": (lambda: self.hold(), True, None, True),
+            "pinned, hand edit after": (lambda: (self.hold(), self.save_by_hand(EDITED)), False, "text_changed", False),
+            "unpinned, no record": (lambda: self.hold(previous=None), False, "text_unknown", False),
+            "unpinned, record before": (lambda: (self.record_old(), self.hold(previous=None)), True, None, True),
+        }
+        for name, (arrange, acceptable, reason, kept) in cases.items():
+            with self.subTest(case=name):
+                self.tearDown()
+                self.setUp()
+                arrange()
+                row = self.row()
+                self.assertEqual((row["acceptable"], row["acceptable_reason"], row["kept"]), (acceptable, reason, kept))
+                # The same verdict at the click: set writes exactly when the row said it would.
+                code = self.accept("--answer-hash", row["answer_hash"], "--current-hash", row["current_hash"])[0]
+                self.assertEqual(code == set_cli.EXIT_OK, acceptable)
+
+    def test_item2_other_holds_have_no_verdict(self):
+        """A number-outside hold has no Accept as Is: not acceptable, no reason, and its text is not called kept."""
+        self.lot.park(self.sid, EN, "findings", (), attempts=2, model="m:1", prompt_version=PROMPT_VERSION,
+                      run_id="r-x", answer=COLLAPSED, hold="plural_number_outside")
+        row = self.row()
+        self.assertEqual((row["acceptable"], row["acceptable_reason"], row["kept"]), (False, None, False))
+
+    def test_item2_blocked_line_prints_no_command(self):
+        """A held line whose Accept as Is would be refused says why and what to do, and prints no command."""
+        self.hold()
+        self.save_by_hand(EDITED)
+        out = self.dry_run_text()
+        self.assertNotIn("keep it with this command", out)
+        self.assertIn("It cannot be kept with one command: the text in the file changed since the answer was held", out)
+        self.assertIn("write the text by hand", out)
+
+    def test_item4_newest_record_by_time_not_file_order(self):
+        """Item 4: after a union merge file order is not time order; the newest record by time decides."""
+        # The text on disk (OLD) recorded 5 s before the park, then an older record of another text appended after it.
+        self.record_at(5)
+        self.record_at(1, text=EDITED)
+        self.hold_at(10)
+        # By file order the last record before the park is EDITED (not on disk), so the old code refused a right answer.
+        self.assertTrue(self.row()["acceptable"])
+        self.assertEqual(self.accept("--answer-hash", value_hash(COLLAPSED))[0], set_cli.EXIT_OK)
+        self.assertEqual(self.stored(), COLLAPSED)
+
+    def test_weak_b_same_instant_counts_as_after_the_park(self):
+        """Weak spot (b): a record stamped at the park's own instant may be after it, so it counts as a newer write."""
+        self.record_at(0)
+        self.record_at(10)
+        self.hold_at(10)
+        row = self.row()
+        self.assertEqual((row["acceptable"], row["acceptable_reason"]), (False, "text_changed"))
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("changed since the answer was held", out)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_weak_b_clock_margin(self):
+        """Weak spot (b): a record stamped just before the park (inside PARK_CLOCK_MARGIN) may have been written after it
+        on a clock running behind, so nothing is written and Write by Hand is named; at the margin it counts as before."""
+        margin = parking.PARK_CLOCK_MARGIN.total_seconds()
+        self.record_at(10 - margin / 2)
+        self.hold_at(10)
+        self.assertEqual(self.row()["acceptable_reason"], "text_unknown")
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("Write by Hand", out)
+        self.assertEqual(self.stored(), OLD)
+        # Exactly the margin before the park: placed before it, so the answer is written.
+        self.tearDown()
+        self.setUp()
+        self.record_at(10 - margin)
+        self.hold_at(10)
+        self.assertTrue(self.row()["acceptable"])
+        self.assertEqual(self.accept()[0], set_cli.EXIT_OK)
+
+    def test_weak_a_hashes_are_of_the_exact_bytes(self):
+        """Weak spot (a): the row's hashes are of the exact answer and text (no normalization), and set compares the
+        same bytes. An NFD answer is named only by its own hash, never by its NFC spelling, and is written as NFD."""
+        nfd = unicodedata.normalize("NFD", COLLAPSED)
+        self.assertNotEqual(nfd, COLLAPSED)
+        self.hold(answer=nfd)
+        row = self.row()
+        self.assertEqual(row["draft"], nfd)
+        self.assertEqual(row["answer_hash"], "sha256:" + __import__("hashlib").sha256(nfd.encode("utf-8")).hexdigest())
+        self.assertNotEqual(row["answer_hash"], value_hash(COLLAPSED))
+        self.assertEqual(row["current_hash"], value_hash(OLD))
+        # The NFC spelling of the same answer names another answer: refused, nothing written.
+        self.assertEqual(self.accept("--answer-hash", value_hash(COLLAPSED))[0], set_cli.EXIT_REFUSED)
+        self.assertEqual(self.stored(), OLD)
+        code, out, err = self.accept("--answer-hash", row["answer_hash"], "--current-hash", row["current_hash"])
+        self.assertEqual(code, set_cli.EXIT_OK, out + err)
+        self.assertEqual(self.stored(), nfd)
+        # A CRLF line end is its own bytes too: the hash of the CRLF text is not the hash of the LF text.
+        crlf = "a\r\nb"
+        self.assertEqual(value_hash(crlf), "sha256:" + __import__("hashlib").sha256(b"a\r\nb").hexdigest())
+        self.assertNotEqual(value_hash(crlf), value_hash("a\nb"))
+
+    def test_weak_d_current_hash_refuses_a_text_changed_since_shown(self):
+        """Weak spot (d): the card names the text it showed; a different text on disk is refused with its fix."""
+        self.hold()
+        code, out, _err = self.accept("--answer-hash", value_hash(COLLAPSED), "--current-hash", value_hash(EDITED))
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("changed in the file since Audit > Problems showed it", out)
+        self.assertIn("Accept as Is or Edit", out)
+        self.assertEqual(self.stored(), OLD)
+        self.assertEqual(self.accept("--answer-hash", value_hash(COLLAPSED), "--current-hash", value_hash(OLD))[0],
+                         set_cli.EXIT_OK)
+        self.assertEqual(self.stored(), COLLAPSED)
+
+    def test_weak_d_current_hash_usage(self):
+        """A malformed --current-hash, or one without --accept-held, is a usage error; nothing is written."""
+        self.hold()
+        self.assertEqual(self.accept("--current-hash", "abc")[0], set_cli.EXIT_USAGE)
+        code, _out, _err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "k", "fr", COLLAPSED,
+                                                "--current-hash", value_hash(OLD), "--backup-root", str(self.backups)])
+        self.assertEqual(code, set_cli.EXIT_USAGE)
+        self.assertEqual(self.stored(), OLD)
+
+    # --- item 1: --settings-dir reaches the held line's command through run() ---
+
+    def run_through(self, *argv: str) -> tuple[int, str, str]:
+        """``run`` with *argv* through run(), the plan made here (a redo plan, so the held text is listed)."""
+        plan = self.plan()
+
+        def refuse_model(*_a, **_k):
+            """Fails the test: these runs must never reach the model step."""
+            raise AssertionError("the model step was reached")
+
+        def no_go(*_a, **_k):
+            """The go-ahead as an agent session has it: refused, so the preview stops before any model."""
+            raise run_cli.NoGoAhead("no go-ahead in tests")
+
+        with mock.patch.object(run_cli, "build_plan", return_value=(plan.project, es.resolve({}), plan)), \
+                mock.patch.object(run_cli, "_dispatch", refuse_model), \
+                mock.patch.object(run_cli.GoAhead, "owner_run", no_go):
+            return wp.run_cli(run_cli, ["--settings-dir", str(self.hub), self.name, *argv])
+
+    def dry_run_text(self) -> str:
+        """The text dry run's output."""
+        code, out, err = self.run_through("--dry-run")
+        self.assertEqual(code, run_cli.EXIT_OK, out + err)
+        return out
+
+    def test_item1_dry_run_command_keeps_settings_dir(self):
+        """Item 1: run() printed the held command without --settings-dir, so it read another folder."""
+        self.hold()
+        out = self.dry_run_text()
+        line = next(x for x in out.splitlines() if "keep it with this command" in x)
+        self.assertIn("--settings-dir", line)
+        self.assertIn(str(self.hub.resolve()), line)
+        # Weak spot (d): the printed command names the text the line was printed against.
+        self.assertIn("--current-hash " + value_hash(OLD), line)
+
+    def test_item1_preview_command_keeps_settings_dir(self):
+        """Item 1: run_preview() printed it without --settings-dir as well (it stops at the go-ahead here)."""
+        self.hold()
+        code, out, err = self.run_through("--preview")
+        self.assertEqual(code, run_cli.EXIT_USAGE, out + err)
+        line = next(x for x in out.splitlines() if "keep it with this command" in x)
+        self.assertIn("--settings-dir", line)
+        self.assertIn(str(self.hub.resolve()), line)
+
+
+def _git_sh() -> str | None:
+    """A POSIX shell (Git Bash's sh on Windows), or None."""
+    candidates = [shutil.which("sh")]
+    # Git for Windows keeps sh here even when it is not on PATH.
+    if sys.platform == "win32":
+        candidates += ["C:/Program Files/Git/usr/bin/sh.exe", "C:/Program Files/Git/bin/sh.exe"]
+    return next((c for c in candidates if c and Path(c).is_file()), None)
+
+
+class CommandRoundTripTests(unittest.TestCase):
+    """Weak spot (c): the printed command, run by a real shell, hands the program exactly the argv it was made from.
+
+    A harmless Python script stands in for the entry script: it prints its
+    arguments as JSON (ASCII only, so no console encoding is involved).
+    Paths with spaces and non-ASCII letters, a quote, ``$`` and ``&`` are
+    in the arguments. A shell that is not installed skips its test.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """A folder with a space and non-ASCII letters holding the echo script."""
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.folder = Path(cls._tmp.name) / "dir with space \u00e9\u00fc \u0985"
+        cls.folder.mkdir()
+        cls.script = cls.folder / "echo argv.py"
+        cls.script.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the temp folder."""
+        cls._tmp.cleanup()
+
+    def words(self) -> list[str]:
+        """The arguments after the program and script, shaped like a held line's command."""
+        return ["--settings-dir", str(self.folder / "hub \u00fc"), "set", "proj \u00e9t\u00e9", "key.it's", "fr",
+                "--accept-held", "--answer-hash", "sha256:" + "0" * 64, "--current-hash", "sha256:" + "f" * 64,
+                "--resource", "lib/l10n/app fr \u0985.arb", "it's $HOME and $x", "a&b", "%PATH%"]
+
+    def echo(self, command: list[str], env: dict | None = None) -> list[str]:
+        """Run *command* (a shell with the line) and return the argv the script printed.
+
+        _hub_env refuses every process in hub tests; this test's whole point is a real shell, so it borrows the real
+        Popen for this one call (as test_guard does for git). The shell runs only the echo script above.
+        """
+        with mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN):
+            done = subprocess.run(command, capture_output=True, timeout=60, env={**os.environ, **(env or {})})
+        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
+        return json.loads(done.stdout.decode("ascii").strip().splitlines()[-1])
+
+    def test_powershell(self):
+        """pwsh -NoProfile -Command with the PowerShell form; the program path itself quoted when it has a space."""
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell (pwsh) is not installed")
+        words = self.words()
+        line = run_cli._command_line([sys.executable, str(self.script), *words], windows=True)
+        self.assertEqual(self.echo([pwsh, "-NoProfile", "-NonInteractive", "-Command", line]), [*words])
+
+    def test_powershell_quoted_program(self):
+        """A Python under a folder with a space and non-ASCII letters is started with "&" (a junction to this one)."""
+        pwsh = shutil.which("pwsh")
+        if not pwsh or sys.platform != "win32":
+            self.skipTest("PowerShell (pwsh) on Windows is needed")
+        link = self.folder / "Py thon \u00e9"
+        try:
+            import _winapi  # noqa: PLC0415 - Windows only
+            # A junction needs no admin rights, unlike a symbolic link.
+            _winapi.CreateJunction(str(Path(sys.executable).parent), str(link))
+        except (ImportError, OSError) as exc:
+            self.skipTest(f"no junction: {exc}")
+        try:
+            words = self.words()
+            line = run_cli._command_line([str(link / Path(sys.executable).name), str(self.script), *words], windows=True)
+            self.assertTrue(line.startswith("& '"), line)
+            self.assertEqual(self.echo([pwsh, "-NoProfile", "-NonInteractive", "-Command", line]), [*words])
+        finally:
+            os.rmdir(link)
+
+    def test_posix_shell(self):
+        """Git Bash's sh -c with the POSIX form (shlex.join)."""
+        sh = _git_sh()
+        if not sh:
+            self.skipTest("no POSIX shell (Git Bash sh) found")
+        words = self.words()
+        line = run_cli._command_line([sys.executable, str(self.script), *words], windows=False)
+        # Git Bash rewrites arguments that look like POSIX paths for Windows programs; that rewriting is not the
+        # quoting under test, so it is turned off. UTF-8 locale so non-ASCII arguments reach the program as typed.
+        env = {"MSYS2_ARG_CONV_EXCL": "*", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+        self.assertEqual(self.echo([sh, "-c", line], env), [*words])
 
 
 if __name__ == "__main__":

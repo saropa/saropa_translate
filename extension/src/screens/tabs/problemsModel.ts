@@ -187,6 +187,23 @@ export interface RowView {
   model?: string;
   /** Held rows only: the start of Write by Hand (the held answer without its fixed number), when one was kept. */
   draft?: string;
+  /**
+   * Held rows offering Accept as Is only: the tool's hashes of the answer and of the text the card shows (run-dry.v1
+   * `answer_hash`, `current_hash`), sent back unchanged so the tool writes only that answer over only that text.
+   */
+  answerHash?: string;
+  currentHash?: string;
+  /**
+   * Held rows only: true when the text the file holds now is the one the run kept at the park, so the card may call it
+   * "Kept text"; otherwise the card says "Text in the file" (it changed after the park, or the tool cannot tell).
+   */
+  kept?: boolean;
+  /**
+   * Held rows of the one-form hold with an answer whose Accept as Is the tool would refuse: the stable reason code
+   * (run-dry.v1 `acceptable_reason`). The card then shows a sentence naming the fix on the same card instead of a
+   * button that would only refuse. Absent on every other row.
+   */
+  heldBlocked?: string;
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
   /**
@@ -857,7 +874,9 @@ export function heldId(resource: string, key: string, locale: string): string {
  * held answer (`draft`), so it never opens an empty shortcut; Accept as Is only when that answer was held for using
  * the same words for one as for many (HOLD_SINGULAR_KEPT), the one hold whose answer can be right as it is, and only
  * when the tool said what the file holds now (`current`, the row's value), so the card shows both texts before the
- * click; Translate Again only when model runs are allowed (`translation`), since it runs a model.
+ * click, and the tool's own check says the write would go through (`acceptable`); otherwise such a row carries
+ * `heldBlocked`, the reason the card words with its fix. Translate Again only when model runs are allowed
+ * (`translation`), since it runs a model.
  */
 export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translation: boolean): RowView[] {
   return held.map((h) => {
@@ -870,7 +889,9 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       // The number-outside hold's draft is a repaired answer, never one to write unread; only this hold's is.
       // Fix (review): Accept as Is replaced a text the card never showed. It is offered only when the card can show
       // both the held answer (draft) and the text it replaces (current); without the text, Write by Hand remains.
-      if (h.why === HOLD_SINGULAR_KEPT && current !== null) {
+      // Fix (second harden pass, item 2): it was also offered where the tool would always refuse. It now needs the
+      // tool's own verdict (acceptable) and both of its hashes, which the click sends back unchanged.
+      if (h.why === HOLD_SINGULAR_KEPT && current !== null && h.acceptable === true && h.answerHash && h.currentHash) {
         actions.push("acceptHeld");
       }
     }
@@ -888,6 +909,13 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       model: h.model ? modelLabel(h.model) : undefined,
       // Absent rather than null, so rows without a draft read exactly as before.
       ...(h.draft ? { draft: h.draft } : {}),
+      // The card names the text "Kept text" only when the tool says it is the one the park kept.
+      ...(h.kept === true ? { kept: true } : {}),
+      // The hashes travel only with the button that sends them.
+      ...(actions.includes("acceptHeld") ? { answerHash: h.answerHash!, currentHash: h.currentHash! } : {}),
+      // A one-form hold whose answer the tool would refuse: the card says why and names the fix instead of the button.
+      ...(h.why === HOLD_SINGULAR_KEPT && h.draft && !actions.includes("acceptHeld") && h.acceptableReason
+        ? { heldBlocked: h.acceptableReason } : {}),
     };
   });
 }
@@ -1046,25 +1074,20 @@ export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale
 }
 
 /**
- * The hash the tool gives a text (hub memory._common.value_hash): "sha256:" and the hex SHA-256 of its UTF-8 bytes.
- * Both sides must spell it the same way, so a held answer the card shows can be named to `set --answer-hash`.
+ * `set --resource FILE --accept-held --answer-hash H --current-hash C --json -- <project> <id> <language>`: Accept as
+ * Is, the held answer written as it is. The tool reads the answer from its own held record, so no text travels on the
+ * command line, and it refuses when the English or the text changed since the answer was held. --json (set.v1) names
+ * the backup run Undo restores. Fix (review): the tool wrote its newest held answer even when a later run had parked
+ * another one than the card showed, so the answer's hash goes with the command. Second harden pass: the hashes are
+ * the tool's own (run-dry.v1 `answer_hash`, `current_hash`), sent back unchanged (weak spot a: the screen hashed the
+ * answer itself, so the two ends could disagree on the bytes), and --current-hash names the text the card showed, so a
+ * text saved since is refused rather than overwritten (weak spot d).
  */
-export function answerHash(text: string): string {
-  return "sha256:" + crypto.createHash("sha256").update(text, "utf8").digest("hex");
-}
-
-/**
- * `set --resource FILE --accept-held --answer-hash H --json -- <project> <id> <language>`: Accept as Is, the held
- * answer written as it is. The tool reads the answer from its own held record, so no text travels on the command line,
- * and it refuses when the English or the text changed since the answer was held. --json (set.v1) names the backup run
- * Undo restores. Fix (review): the tool wrote its newest held answer even when a later run had parked another one
- * than the card showed. The hash of the answer the card shows (`draft`) goes with the command, and the tool refuses
- * any other answer.
- */
-export function acceptHeldArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource" | "draft">): string[] {
-  // Only a row with its answer offers Accept as Is (buildHeldRows); an empty one names no answer and is refused.
-  return ["set", "--resource", row.resource, "--accept-held", "--answer-hash", answerHash(row.draft ?? ""), "--json", "--",
-    project, row.key, row.locale];
+export function acceptHeldArgs(project: string,
+  row: Pick<RowView, "key" | "locale" | "resource" | "answerHash" | "currentHash">): string[] {
+  // Only a row with both hashes offers Accept as Is (buildHeldRows); an empty one is refused by the tool as malformed.
+  return ["set", "--resource", row.resource, "--accept-held", "--answer-hash", row.answerHash ?? "",
+    "--current-hash", row.currentHash ?? "", "--json", "--", project, row.key, row.locale];
 }
 
 /** `set ... --remove --reason R --json`: remove a translation, so the app shows English. */

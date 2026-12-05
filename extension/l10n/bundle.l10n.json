@@ -1275,6 +1275,7 @@
   "{project}: {languages}": "{project}: {languages}",
   "{project}: {language}": "{project}: {language}",
   "{reason} Nothing was written. Press Reload Window at the top, then fix again.": "{reason} Nothing was written. Press Reload Window at the top, then fix again.",
+  "{reason} The answer is no longer held back, so its card left this list.": "{reason} The answer is no longer held back, so its card left this list.",
   "{reason} Use Translate Again to try once more.": "{reason} Use Translate Again to try once more.",
   "{result}. Took {seconds} s.": "{result}. Took {seconds} s.",
   "{section} options": "{section} options",

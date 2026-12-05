@@ -789,11 +789,15 @@ describe("Problems screen: Accept as Is on a held row", () => {
   /** The held answer (its one form worded like other) and the older text the run kept in the file. */
   const ANSWER_BN = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}";
   const KEPT_BN = "{n, plural, one{একটি ফাইল} other{{n}টি ফাইল}}";
-  /** The view model with one text held for using the same words for one item as for many, its answer kept. */
-  function heldModel(why: string, current: string | null = KEPT_BN): ProblemsState {
+  /**
+   * The view model with one text held for using the same words for one item as for many, its answer kept. *verdict*
+   * is the tool's Accept as Is check (run-dry.v1 acceptable, acceptable_reason, kept); by default it would write.
+   */
+  function heldModel(why: string, current: string | null = KEPT_BN,
+    verdict: { acceptable: boolean; acceptableReason: string | null; kept: boolean } = { acceptable: true, acceptableReason: null, kept: true }): ProblemsState {
     const held = [{ resource: "lib/l10n/app_bn.arb", key: "filesCount", locale: "bn", model: "qwen3.5:9b",
       english: "{n, plural, =1{1 file} other{{n} files}}", file: "lib/l10n/app_bn.arb", line: 4, why,
-      draft: ANSWER_BN, current }];
+      draft: ANSWER_BN, current, ...verdict, answerHash: "sha256:" + "a".repeat(64), currentHash: "sha256:" + "b".repeat(64) }];
     return model({ checks: { flutter: passed("flutter", { project: "my_app", languages: [], planError: null, regional: null,
       regionalError: null, flutter: true, manifest: null, manifestError: null, held }) } });
   }
@@ -844,6 +848,42 @@ describe("Problems screen: Accept as Is on a held row", () => {
     assert.equal(buttons(r, "Accept as Is").length, 0);
     assert.equal(buttons(r, "Write by Hand").length >= 1, true);
     assert.equal(r.textContent.includes("Held answer"), false);
+  });
+
+  it("a text changed after the park is not called Kept text, and the card names the fix instead of the button", () => {
+    // Second harden pass, item 2: Accept as Is was offered where the tool would always refuse, and the text was called
+    // "Kept text" though it changed after the park.
+    const s = screen();
+    const state = heldModel("plural_singular_kept", KEPT_BN, { acceptable: false, acceptableReason: "text_changed", kept: false });
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), id);
+    assert.equal(buttons(r, "Accept as Is").length, 0);
+    assert.equal(r.textContent.includes("Kept text"), false);
+    assert.ok(r.textContent.includes("Text in the file"));
+    // Both texts stay on the card, and the sentence names the fixes that are on it (style guide 7.11).
+    assert.ok(r.textContent.includes(ANSWER_BN) && r.textContent.includes(KEPT_BN));
+    assert.ok(r.textContent.includes("changed after this answer was held, so Accept as Is is not offered"));
+    assert.ok(r.textContent.includes("Write by Hand or Edit"));
+    assert.equal(buttons(r, "Write by Hand").length >= 1, true);
+    assert.equal(buttons(r, "Edit").length >= 1, true);
+  });
+
+  it("an old park with no record says so and names Write by Hand; a changed English names its own fix", () => {
+    for (const [reason, words] of [["text_unknown", "No record shows which text"], ["english_changed", "The English changed after this answer was made"]]) {
+      const s = screen();
+      const state = heldModel("plural_singular_kept", KEPT_BN, { acceptable: false, acceptableReason: reason, kept: reason === "english_changed" });
+      const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+      s.show(state);
+      openGroups(s.panel());
+      const r = row(s.panel(), id);
+      assert.equal(buttons(r, "Accept as Is").length, 0, reason);
+      assert.ok(r.textContent.includes(words), reason);
+      assert.ok(r.textContent.includes("Write by Hand"), reason);
+      // The text the tool still vouches for (only the English changed) keeps its name.
+      assert.equal(r.textContent.includes("Kept text"), reason === "english_changed", reason);
+    }
   });
 
   it("a row held for a fixed number has no Accept as Is", () => {

@@ -1,4 +1,4 @@
-# set.v1: `set <project> <key> <locale> ["<value>"] [--remove] [--keep-as-is] [--accept-held [--answer-hash HASH]] --json`
+# set.v1: `set <project> <key> <locale> ["<value>"] [--remove] [--keep-as-is] [--accept-held [--answer-hash HASH] [--current-hash HASH]] --json`
 
 Read by Run > Review (Save Text) and Audit > Problems (Edit, Write by Hand, Remove Translation, Accept as Is), for the
 shared Undo of plan 6b and 9.8. Without `--json` the command prints text lines.
@@ -20,13 +20,17 @@ A write that went through (exit 0) prints one document:
 `plural_singular_kept` (run-dry.v1 `held[].draft`), as an owner write (the singular guard is for engine writes; every
 validator still runs). It is refused (exit 1, nothing written) when the text has no such held answer (its newest park
 has another hold or none), when `--answer-hash` is given and the newest held answer is not that answer (a later
-run parked another one after the screen read the list; Audit > Problems always passes it, the `sha256:` hash of the
-UTF-8 answer its card shows, the form of `hub.memory._common.value_hash`), when the English changed since the park
-(`source_hash`), or when the text on disk changed since the park. A park with `previous_hash` is judged by that pin; a
-park written before that field is judged by the text's provenance history: the newest record at or before the park
-must hold the text on disk now and no record may follow the park, and with no record before the park it is refused
-with Write by Hand named as the fix. A malformed `--answer-hash`, or one without `--accept-held`, is a usage error
-(exit 2). Its `summary` is
+run parked another one after the screen read the list), when `--current-hash` is given and the text on disk is not
+that text (it was saved since the screen showed it), when the text on disk changed since the park, or when the English
+changed since the park (`source_hash`). Both hashes are `hub.memory._common.value_hash` (`sha256:` and the lowercase hex
+SHA-256 of the exact UTF-8 bytes, no normalization); Audit > Problems sends back run-dry.v1 `held[].answer_hash` and
+`held[].current_hash` unchanged and never computes one. The park and English checks are
+`hub.translate.parking.accept_held_refusal`, the same function that fills run-dry.v1 `held[].acceptable`. A park with
+`previous_hash` is judged by that pin; a park written before that field is judged by the text's provenance history,
+ordered by time then file order: the newest record stamped at least `PARK_CLOCK_MARGIN` (2 seconds) before the park
+must hold the text on disk now; a record stamped at or after the park refuses as a changed text; a record inside the
+margin, an unreadable time, or no record before the park refuses with Write by Hand named as the fix. A malformed
+`--answer-hash` or `--current-hash`, or either without `--accept-held`, is a usage error (exit 2). Its `summary` is
 "Saved the held answer for <key> [<locale>] in <path>." and `backup_run` names the run Undo restores (with
 `--include-protected`, as the owner's own write is protected).
 

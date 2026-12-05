@@ -7,7 +7,8 @@ Commands (``scripts/translate.py set ...``)::
     set <project> <key> <locale> --remove --reason "<text>"
     set <project> <key> <locale> --unaccept-finding <finding-id> [--reason "<text>"]
     set <project> <key> <locale> "<current value>" --keep-as-is [--reason "<text>"]
-    set <project> <key> <locale> --accept-held [--answer-hash HASH] [--resource PATH] [--reason "<text>"] [--json]
+    set <project> <key> <locale> --accept-held [--answer-hash HASH] [--current-hash HASH] [--resource PATH]
+        [--reason "<text>"] [--json]
 
 ``--accept-held`` (Audit > Problems' Accept as Is): writes the answer a run
 held back with hold code ``plural_singular_kept`` (its one form worded like
@@ -19,16 +20,20 @@ with nothing written, when the text has no such held answer, when
 ``--answer-hash`` is given and the newest held answer is not the one it
 names (a newer park since the screen showed its answer), when the English
 changed since the park (``source_hash``), or when the text on disk changed
-since the park. Parks made since ``previous_hash`` was added pin the text on
-disk by its hash; an older park has no pin, so the text's provenance history
-stands in: the newest record at or before the park must be the text on disk
-now, and no record may follow the park (else, or with no record at all,
-nothing is written and the line points to Write by Hand on the same card).
-``--answer-hash`` is ``hub.memory._common.value_hash`` of the answer
-(``sha256:`` and the hex SHA-256 of its UTF-8 bytes); Audit > Problems
-computes it from the answer its card shows, so only an answer a person saw
-is written. The write keeps a backup, and ``--json`` names its
-``backup_run`` for Undo.
+since the park, or, with ``--current-hash``, since the screen showed it.
+Parks made since ``previous_hash`` was added pin the text on disk by its
+hash; an older park has no pin, so the text's provenance history stands in
+(``parking.accept_held_refusal``, the same check the dry run's held rows
+carry as ``acceptable``): the newest record stamped safely before the park
+must be the text on disk now, and no record may follow the park (else, or
+with no record at all, nothing is written and the line points to Write by
+Hand on the same card). ``--answer-hash`` and ``--current-hash`` are
+``hub.memory._common.value_hash`` of the answer and of the text the screen
+showed (``sha256:`` and the hex SHA-256 of their exact UTF-8 bytes); the dry
+run's held rows carry both (``answer_hash``, ``current_hash``) and Audit >
+Problems sends them back unchanged, so only an answer a person saw is
+written, over the text the person saw. The write keeps a backup, and
+``--json`` names its ``backup_run`` for Undo.
 
 ``--keep-as-is`` (WS27 task 12, Review's Keep As Is, Design 9 and 5): the
 owner confirms the text the file holds now, unchanged. ``commit_value``
@@ -78,11 +83,19 @@ from hub.health import labels
 from hub.l10n import t
 from hub.memory._common import StringId, value_hash
 from hub.memory._jsonl import StoreReadError
-from hub.memory import provenance
 from hub.memory.provenance import Provenance
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.translate.parking import HOLD_SINGULAR_KEPT, ParkingLot, hold_in
+from hub.translate.parking import (
+    ACCEPT_ENGLISH_CHANGED,
+    ACCEPT_NO_ANSWER,
+    ACCEPT_TEXT_CHANGED,
+    ACCEPT_TEXT_UNKNOWN,
+    HOLD_SINGULAR_KEPT,
+    ParkingLot,
+    accept_held_refusal,
+    hold_in,
+)
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, RefusedWrite, blocking_findings, commit_value, end_run, is_read_only
@@ -117,6 +130,10 @@ def configure(parser) -> None:
     # (a later run parked another one). The screen passes the hash of the answer it showed; a mismatch is refused.
     parser.add_argument("--answer-hash", dest="answer_hash", metavar="HASH", default=None,
                         help=t("write.set.opt.answer_hash"))
+    # Second harden pass (weak spot d): the hash of the text the card showed beside the answer, so a text saved on
+    # disk since the screen read it is never overwritten unseen.
+    parser.add_argument("--current-hash", dest="current_hash", metavar="HASH", default=None,
+                        help=t("write.set.opt.current_hash"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
     # The screens' Undo needs the run id of the write; a person at a terminal keeps the text lines.
@@ -188,19 +205,29 @@ def _current_value(project: ProjectRef, ref, key: str) -> str | None:
     return entry.value if entry is not None else None
 
 
-def _held_answer(project: ProjectRef, ref, key: str, locale: str,
-                 answer_hash: str | None = None) -> tuple[str | None, str | None, str | None]:
+# Refusal code of the shared check (parking.accept_held_refusal) -> the line ``set`` prints, each naming its fix.
+_HELD_REFUSAL_LINES: dict[str, str] = {
+    ACCEPT_NO_ANSWER: "write.set.held_none",
+    ACCEPT_TEXT_CHANGED: "write.set.held_text_changed",
+    ACCEPT_TEXT_UNKNOWN: "write.set.held_text_unknown",
+    ACCEPT_ENGLISH_CHANGED: "write.set.held_english_changed",
+}
+
+
+def _held_answer(project: ProjectRef, ref, key: str, locale: str, answer_hash: str | None = None,
+                 current_hash: str | None = None) -> tuple[str | None, str | None, str | None]:
     """Accept as Is: ``(answer, current text, refusal line)``; the refusal line is None when the answer may be written.
 
     The newest park of the text decides (a later park replaces an earlier
-    one, as ``runner._newest_parks`` reads them). Only a park held with
-    ``HOLD_SINGULAR_KEPT`` and a kept answer is accepted: any other park's
-    answer failed a check or is the number-outside case, whose answer is
-    known wrong. *answer_hash*, when given, is the hash of the answer the
-    person was shown; a newer park with another answer is refused, so an
-    answer nobody saw is never written. The answer was made for one English
-    and over one text on disk; once either changed, a person has not judged
-    it for the text as it is now, so nothing is written.
+    one, as ``runner._newest_parks`` reads them). *answer_hash*, when given,
+    is the hash of the answer the person was shown; a newer park with
+    another answer is refused, so an answer nobody saw is never written.
+    *current_hash*, when given, is the hash of the text the card showed
+    beside it; a text changed on disk since is refused, so an answer is
+    never written over a text nobody saw. The rest (an answer to accept,
+    the text the park kept, the English) is ``parking.accept_held_refusal``,
+    the same check the dry run's held rows carry, so the screen never offers
+    a click this refuses.
     """
     newest = None
     for rec in ParkingLot.for_project(project.root).records():
@@ -209,62 +236,22 @@ def _held_answer(project: ProjectRef, ref, key: str, locale: str,
             newest = rec
     entry = _current_entry(project, ref, key)
     current = entry.value if entry is not None else None
-    # No park, another hold or none, or an older park without its answer: nothing to accept.
-    if newest is None or hold_in(newest) != HOLD_SINGULAR_KEPT or not newest.get("answer"):
-        return None, current, t("write.set.held_none", string=key, locale=locale)
-    # Fix (review): the newest park's answer was written unseen. The screen names the answer it showed by its
-    # hash; another answer (a later run parked a new one) is refused, and the screen reads the list again.
-    if answer_hash is not None and value_hash(newest["answer"]) != answer_hash:
-        return None, current, t("write.set.held_answer_changed", string=key, locale=locale)
-    # The answer was made for another English: it may no longer say what the English says.
-    if entry is None or newest.get("source_hash") != value_hash(entry.english):
-        return None, current, t("write.set.held_english_changed", string=key, locale=locale)
-    pinned = newest.get("previous_hash")
-    # A park with its pin: the text on disk must still be the one the refusal kept.
-    if pinned:
-        if current is None or value_hash(current) != pinned:
-            return None, current, t("write.set.held_text_changed", string=key, locale=locale)
-        return newest["answer"], current, None
-    # Fix (review): a park from before previous_hash was judged by the English alone, so a hand edit saved after
-    # the park was overwritten. Its provenance history stands in for the missing pin.
-    refusal = _unpinned_refusal(project, StringId(ref.path, key, locale), newest, current)
-    if refusal:
-        return None, current, refusal
+    # Without a held answer of this hold the hashes below name nothing: the shared check says "no held answer".
+    if newest is not None and hold_in(newest) == HOLD_SINGULAR_KEPT and newest.get("answer"):
+        # Fix (review): the newest park's answer was written unseen. The screen names the answer it showed by its
+        # hash; another answer (a later run parked a new one) is refused, and the screen reads the list again.
+        if answer_hash is not None and value_hash(newest["answer"]) != answer_hash:
+            return None, current, t("write.set.held_answer_changed", string=key, locale=locale)
+        # Fix (second harden pass, weak spot d): the card's text could be stale (saved since the list was read), so
+        # the click wrote over a text the card never showed. The card names the text it showed; another is refused.
+        if current_hash is not None and value_hash(current) != current_hash:
+            return None, current, t("write.set.held_shown_changed", string=key, locale=locale)
+    code = accept_held_refusal(project.root, StringId(ref.path, key, locale), newest,
+                               entry.english if entry is not None else None, current)
+    # Any refusal code is worded with its fix; None means the answer may be written over the text now on disk.
+    if code:
+        return None, current, t(_HELD_REFUSAL_LINES.get(code, "write.set.held_none"), string=key, locale=locale)
     return newest["answer"], current, None
-
-
-def _unpinned_refusal(project: ProjectRef, sid: StringId, park: dict, current: str | None) -> str | None:
-    """The refusal line of a park without ``previous_hash``, or None when its text on disk is the one it kept.
-
-    The text the park kept is the text the tool last recorded at or before
-    the park's time (``provenance.history``; both stores stamp ``utc_now``,
-    whose fixed-width ISO form orders as text). The answer is written only
-    when that record exists, no record follows the park (a later tool write,
-    Accept as Is, a restore or Keep As Is, each a person's or a run's newer
-    word on the text) and the text on disk is still that record's text (a
-    save outside the tool leaves no record but changes the hash). With no
-    record at or before the park, a later save cannot be ruled out, so
-    nothing is written and the line names Write by Hand, which opens the
-    same answer for a person to read and save.
-    """
-    parked_at = park.get("time")
-    # A park without its time cannot be placed in the history: no record can be said to be from before it.
-    if not isinstance(parked_at, str) or not parked_at:
-        return t("write.set.held_text_unknown", string=sid.key, locale=sid.locale)
-    before = None
-    for rec in provenance.history(project.root, sid):
-        stamped = str(rec.get("time") or "")
-        # A record after the park is a newer write over the text the park kept: the answer was not judged against it.
-        if stamped > parked_at:
-            return t("write.set.held_text_changed", string=sid.key, locale=sid.locale)
-        before = rec
-    # No record from before the park: what the park kept is unknown, so a later save cannot be ruled out.
-    if before is None:
-        return t("write.set.held_text_unknown", string=sid.key, locale=sid.locale)
-    # The text on disk is not the one the tool last wrote: it was saved outside the tool since.
-    if current is None or value_hash(current) != before.get("value_hash"):
-        return t("write.set.held_text_changed", string=sid.key, locale=sid.locale)
-    return None
 
 
 def _unaccept(args, project: ProjectRef, ref, hub: Path) -> int:
@@ -327,6 +314,10 @@ def run(args) -> int:
     # read as "a newer answer" later, so both are usage errors said up front.
     if args.answer_hash is not None and (not args.accept_held or not _is_value_hash(args.answer_hash)):
         _common.err(t("write.set.answer_hash_form"))
+        return EXIT_USAGE
+    # The shown text's hash is checked the same way: it only means something beside --accept-held.
+    if args.current_hash is not None and (not args.accept_held or not _is_value_hash(args.current_hash)):
+        _common.err(t("write.set.current_hash_form"))
         return EXIT_USAGE
     # Accept as Is writes the held answer: a typed value or any other write option would contradict it.
     if args.accept_held:
@@ -403,7 +394,8 @@ def run(args) -> int:
     pin: dict = {}
     if args.accept_held:
         try:
-            answer, current, refusal = _held_answer(project, ref, args.key, args.locale, args.answer_hash)
+            answer, current, refusal = _held_answer(project, ref, args.key, args.locale, args.answer_hash,
+                                                     args.current_hash)
         except (OSError, ValueError, RuntimeError, StoreReadError) as exc:
             # An unreadable park store or file is reported; no answer is guessed.
             _common.err(t("write.config.error", error=str(exc)))

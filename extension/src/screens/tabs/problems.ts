@@ -41,11 +41,11 @@
  *                                                                    text the run would leave out is said, not asked)
  *   Write by Hand          set <value>                              (Edit started from the held answer minus its
  *                                                                    fixed number; Edit's own Save and inline confirm)
- *   Accept as Is           set --accept-held --answer-hash --json   (a held answer that used the same words for one
- *                                                                    as for many, shown on the card beside the kept
+ *   Accept as Is           set --accept-held --answer-hash          (a held answer that used the same words for one
+ *                          --current-hash --json                     as for many, shown on the card beside the kept
  *                                                                    text and written unchanged on one click; the
- *                                                                    hash names the answer shown; backup, Undo:
- *                                                                    restore of its run)
+ *                                                                    tool's own hashes name the answer and text
+ *                                                                    shown; backup, Undo: restore of its run)
  *
  * Held texts (run-dry.v1 `held`, read by the "flutter" check after each project check) are rows of their own
  * group: the run does not send them again, so each row offers its fixes, Edit (by hand, `set`) and Translate
@@ -189,6 +189,12 @@ interface Memory {
   gone: string[];
   goneAt: string | null;
   notice: ProblemsState["notice"];
+  /**
+   * The last refused Accept as Is (row id, the tool's line, the card it was clicked in), until another line replaces
+   * it. Fix (second harden pass, item 3): the refusal read the held list again, and when that list no longer held the
+   * text its row left, taking the line with it. The line is then shown as a notice in place (problemsState).
+   */
+  heldRefused?: { id: string; text: string; anchor?: string } | null;
   /**
    * The Undo of every reversible action that still stands, oldest first. Kept apart from the notice: the one
    * Undo used to live on the notice, so the next line (another action, an error) threw it away.
@@ -600,6 +606,10 @@ export function problemsState(ctx: TabContext): ProblemsState {
   const fresh = data && data.state !== "failed" ? fill(ctx, mem, base, data, repairs) : base;
   // The import's left-out rows name the listed row of the same text, so each offers Edit (R-P10, item 10).
   const filled = { ...fresh, importRefused: refusedView(mem, fresh.rows) };
+  // Fix (second harden pass, item 3): a refused Accept as Is whose row the re-read dropped keeps its line here.
+  if (!filled.notice) {
+    filled.notice = heldRefusalNotice(ctx, mem, filled.rows);
+  }
   if (failedLine) {
     const log = result.error?.log || null;
     return {
@@ -612,6 +622,23 @@ export function problemsState(ctx: TabContext): ProblemsState {
   }
   const open = filled.rows.length > 0;
   return { ...filled, status: open ? "attention" : "success", checkedAt: result.at };
+}
+
+/**
+ * The line of a refused Accept as Is whose row is no longer listed, or null. While the row is listed its own card
+ * shows the line (mem.errors), so it is never said twice. Once the held list read after the refusal no longer holds
+ * the text, the row leaves and the line would vanish with it; it stays instead, in the card it was clicked in (the
+ * screen hands a line whose card is gone to the action bar's card). Neutral: the held answer is gone, so no button on
+ * this screen clears the line; it says what happened and where the text went.
+ */
+function heldRefusalNotice(ctx: TabContext, mem: Memory, rows: readonly RowView[]): ProblemsState["notice"] {
+  const carried = mem.heldRefused;
+  // Nothing refused, or its row still listed (its card shows the line): nothing to carry.
+  if (!carried || rows.some((r) => r.id === carried.id)) {
+    return null;
+  }
+  return { tone: "neutral", text: ctx.t("{reason} The answer is no longer held back, so its card left this list.", { reason: carried.text }),
+    ...(carried.anchor ? { anchor: carried.anchor } : {}) };
 }
 
 /**
@@ -791,6 +818,8 @@ function startRows(ctx: TabContext, mem: Memory, ids: string[]): void {
     delete mem.errors[id];
   }
   mem.notice = null;
+  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
+  mem.heldRefused = null;
   ctx.refresh();
 }
 
@@ -1003,6 +1032,8 @@ function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
 function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, approve = false, log: string | null = null,
                    fix?: ScreenFix): void {
   const mem = memoryOf(ctx);
+  // A newer line replaces a carried Accept as Is refusal (heldRefused), so two lines never compete for one place.
+  mem.heldRefused = null;
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
   // `fix` (W6): the button that clears the line, drawn beside it (a tab or command, never a file, so it is kept as is).
   mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
@@ -1024,6 +1055,8 @@ function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
   mem.undoSeq += 1;
   mem.undos.push({ id: `undo-${mem.undoSeq}`, undo, tone, text, title: text, subject, anchor: ctx.anchor || "actions" });
   mem.notice = null;
+  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
+  mem.heldRefused = null;
   ctx.refresh();
 }
 
@@ -1165,6 +1198,8 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
     : ctx.t("Exported {count} problems ({scope}) to {file}.", exportParams),
     ref: ctx.ref(json.file) };
   mem.notice = null;
+  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
+  mem.heldRefused = null;
   ctx.refresh();
 }
 
@@ -1990,6 +2025,8 @@ async function acceptHeld(ctx: TabContext, row: RowView): Promise<void> {
   let run: string | null = null;
   // True when the tool refused the write (not a Stop): the held list is then read again (below).
   let refused = false;
+  // A new click: an older carried refusal is about an earlier try, so it goes.
+  memoryOf(ctx).heldRefused = null;
   const written = await eachRow(ctx, [row], () => ctx.t("Saving the held answer"),
     (r) => acceptHeldArgs(projectArg(ctx), r), "always",
     (_row, outcome) => { run = outcome.ok ? backupRunOf(outcome.json) : null; refused = !outcome.ok && outcome.reason !== "cancel"; });
@@ -1999,6 +2036,10 @@ async function acceptHeld(ctx: TabContext, row: RowView): Promise<void> {
     // card still showed the answer and text it was built from. The held list is read again (no model runs), so the
     // card shows what the tool holds now beside the refusal line.
     if (refused) {
+      // Fix (second harden pass, item 3): kept so the line outlives the row if the re-read drops it (heldRefusalNotice).
+      const mem = memoryOf(ctx);
+      mem.heldRefused = { id: row.id, text: mem.errors[row.id] || ctx.t("The write was refused."),
+        ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
       ctx.requestCheck("flutter", "held answer refused");
     }
     return;
@@ -2582,6 +2623,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         mem.undos = mem.undos.filter((e) => e.id !== record(args).id);
       } else {
         mem.notice = null;
+        // A carried Accept as Is refusal is drawn as the notice, so its close button closes it too.
+        mem.heldRefused = null;
       }
       ctx.refresh();
       return;
