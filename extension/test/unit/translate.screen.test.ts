@@ -783,4 +783,45 @@ describe("translate screen: handover walk fixes", () => {
     button(l.panel, "Open VS Code Settings").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "workbench.action.openSettings" });
   });
+
+  // UX redesign W7: the home's run panel, its top section, holds a translation run's bar with the current text, the
+  // started time and Pause After {language}, and a per-language list; on the screen's other tabs one line with Show.
+  it("a translation run's bar is in the home's run panel, and one line with Show on Review", () => {
+    const l = show("running", { panel: { totals: { de: 4, ja: 2 }, names: { de: "German", ja: "Japanese" }, ended: null, undo: null,
+      also: [{ id: "j1", label: "other_app: fr", progress: "1 of 9", state: "queued", stateWord: "Waiting",
+        actions: [{ kind: "jobs.run_now", label: "Run Next" }] }] } });
+    const run = { id: "w7", tab: "review", label: "Redoing 6 texts", phase: "running", step: "Translating: German", item: "German", done: 2,
+      total: 6, startedAt: "2026-11-29T14:03:11Z", pausable: true, languages: 2, text: "appTitle",
+      perLocale: { de: { done: 1, at: "2026-11-29T14:04:00Z" }, ja: { done: 1, at: "2026-11-29T14:05:00Z" } }, locale: "ja" };
+    const frame = { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run };
+    l.send({ type: "frame", frame });
+    const panelSection = l.panel.querySelectorAll(".translate-panel")[0];
+    const bar = panelSection.querySelectorAll(".run-bar")[0];
+    assert.ok(bar && visible(bar, l.panel), "the run bar is in the panel, whichever tab started the run");
+    assert.match(bar.textContent, /Now: German, appTitle/);
+    assert.match(bar.textContent, /Started /);
+    assert.ok(button(l.panel, "Pause After German"));
+    // The per-language list: each language against what waited at the start.
+    const langs = panelSection.querySelectorAll(".translate-panel-lang");
+    assert.equal(langs.length, 2);
+    assert.match(langs[0].textContent, /German.*1 of 4/);
+    assert.match(langs[1].textContent, /Japanese.*1 of 2/);
+    // Also running: the helper's job with its control, sent as the tab's job op.
+    button(l.panel, "Run Next").click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "job", args: { id: "j1", action: "jobs.run_now" } });
+    assert.ok(button(l.panel, "Open Last Log"));
+    // On Review the run is one line with Show; Show opens the home again.
+    const doc = l.win.document.body;
+    const tabButton = (id: string) => doc.querySelectorAll("button").filter((b: FakeElement) => b.textContent === id)[0];
+    tabButton("Review").click();
+    const compact = doc.querySelectorAll(".run-compact")[0];
+    assert.equal(compact.hidden, false);
+    assert.match(compact.textContent, /Redoing 6 texts · 2 of 6/);
+    assert.equal(bar.hidden, true, "the full bar is not drawn a second time");
+    const showButton = compact.querySelectorAll("button").filter((b: FakeElement) => b.textContent === "Show")[0];
+    showButton.click();
+    assert.equal(compact.hidden, true);
+    assert.equal(bar.hidden, false);
+  });
 });
+

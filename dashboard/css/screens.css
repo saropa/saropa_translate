@@ -217,6 +217,20 @@ a:hover { color: var(--screen-link-active); }
   background: var(--screen-card);
   animation: kit-enter 250ms ease-out;
 }
+/* UX redesign W7: the one line that stands for a translation run on the screen's other tabs (Review, Finish), with
+   Show, which opens the home's run panel. Plain text under the header, not a second box. */
+.run-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.run-compact-icon { display: inline-flex; color: var(--state-info); }
+.run-compact-words { min-width: 0; overflow-wrap: anywhere; }
+/* The home's run panel holds the bar at the top of the tab, so it needs no space above it. */
+.run-bar.is-panel { margin-top: 0; }
 /* The paused bar's one plain line (what is kept, or why Resume did not start), full width. */
 .run-note {
   flex: 1 1 100%;
@@ -257,6 +271,8 @@ a:hover { color: var(--screen-link-active); }
 }
 .run-elapsed, .kit-bar-count, .kit-bar-pct, .kit-count { font-variant-numeric: tabular-nums; }
 .run-elapsed { color: var(--screen-muted); }
+/* W7: when a translation run started, muted like Elapsed (its own class, so Elapsed stays the one .run-elapsed). */
+.run-started { color: var(--screen-muted); font-variant-numeric: tabular-nums; }
 .run-log {
   display: flex;
   flex-wrap: wrap;

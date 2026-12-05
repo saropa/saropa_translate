@@ -97,6 +97,8 @@
     const runElapsed = el("span", { class: "run-elapsed" });
     // Speed and expected end of a translation run (owner ruling: an ETA is wanted), muted like Elapsed.
     const runPace = el("span", { class: "run-elapsed run-pace", hidden: true });
+    // W7 (the run panel): when a translation run started, on the 12-hour clock, so the expected end reads against it.
+    const runStarted = el("span", { class: "run-started", hidden: true });
     const runLog = el("span", { class: "run-log", hidden: true });
     // The newest output lines of a run that shows its output live (run.output: an after-translation step), while it
     // runs (UI plan 9.6: the output streams into the step's card). Focusable, so a keyboard can scroll it.
@@ -166,7 +168,7 @@
     const lone = el("div", { class: "kit-actions run-fix-only", hidden: true });
     const runBox = el("div", { class: "run-bar", hidden: true }, [
       el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
-      el("div", { class: "run-progress" }, [runBar.node, runElapsed, runPace]),
+      el("div", { class: "run-progress" }, [runBar.node, runStarted, runElapsed, runPace]),
       runOutput,
       runLog,
       el("div", { class: "run-actions" }, [runPause, runPauseLanguage, runKeepGoing, runStop, runFix, runOpenLog, runDismiss])
@@ -208,11 +210,21 @@
       pausedNote,
       el("div", { class: "run-actions" }, [pausedResume, pausedStop, pausedFix])
     ]);
+    // ------------------------------------------------------------ compact line (W7)
+    // UX redesign W7: a translation run or redo is shown in full by the home's run panel (the Translate tab). On the
+    // screen's other tabs (Review, Finish) one line stands for it ("Translating · 340 of 1,204 · ends about 9:40 PM")
+    // with Show, which opens the panel, so the run stays in view without a second full bar on every tab.
+    const compactWords = el("span", { class: "run-compact-words" });
+    const compactShow = kit.button({ label: t("kit.run.show"), kind: "secondary", busyOnClick: false,
+      onClick: function () { activate("translate", true); } });
+    // The icon is the state (style guide 5.4): spinning while the run goes, the pause icon while it waits.
+    const compactIcon = el("span", { class: "run-compact-icon" });
+    const compactBox = el("div", { class: "run-compact", role: "status", hidden: true }, [compactIcon, compactWords, compactShow]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     const body = el("main", { class: "screen-body" });
-    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, compactBox, runBox, pausedBox, body, live]);
     // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
     // "toggle" does not bubble, so it is caught on the way down.
     screen.addEventListener("toggle", function () { hideTwin(current && current.run); }, true);
@@ -296,6 +308,12 @@
         tab.panel.hidden = !on;
       });
       if (o.onActivate) { o.onActivate(id, Boolean(byUser) && changed); }
+      // W7: a translation run is drawn in full on the home and as one line elsewhere, so a tab switch draws it again.
+      if (changed && current) {
+        paintRun(current.run);
+        paintPaused(current.paused);
+        placeRun();
+      }
       // A tab switch shows or hides the card's own copy of the run bar's button.
       hideTwin(current && current.run);
       // The button speaks for the shown tab only, so a tab switch decides it again.
@@ -488,10 +506,56 @@
      * the action, in the run's own tab. Null when the run names no card or the card is not drawn.
      */
     function slotOf(run) {
+      // W7: a translation run or redo goes in the home's run panel (the top of the Translate tab), whichever tab started it.
+      if (panelRun(run)) {
+        return Array.prototype.slice.call(tabs.translate.panel.querySelectorAll(".run-slot"))
+          .filter(function (slot) { return slot.dataset.anchor === "panel"; })[0] || null;
+      }
       const panel = run && run.anchor && tabs[run.tab] ? tabs[run.tab].panel : null;
       if (!panel) { return null; }
       // A browser NodeList has no filter(); copy it to an array first (the bar never moved in a real page).
       return Array.prototype.slice.call(panel.querySelectorAll(".run-slot")).filter(function (slot) { return slot.dataset.anchor === run.anchor; })[0] || null;
+    }
+
+    /**
+     * True for a run the home's run panel shows (UX redesign W7): a pausable run (a translation run or a redo) of the
+     * Translate screen, which has the home tab. Any other run keeps its own card's slot.
+     */
+    function panelRun(run) {
+      return Boolean(run) && Boolean(run.pausable) && o.section === "run" && Boolean(tabs.translate);
+    }
+
+    /**
+     * True while the shown tab is not the home and a panel run goes or waits paused: the run is then one line with
+     * Show (compactBox), not the full bar, which lives in the panel on the home.
+     */
+    function compactNow(run) {
+      return panelRun(run) && active !== "translate" && (run.phase === "running" || run.phase === "paused");
+    }
+
+    /**
+     * The one line of a panel run on another tab: what it does, how far, and when it ends (when measured), or that it
+     * is paused. Hidden when no panel run goes or waits, or the home is shown (its panel says it all).
+     */
+    function paintCompact() {
+      const run = current && current.run && current.run.phase === "running" ? current.run : current && current.paused;
+      const on = Boolean(run) && compactNow(run);
+      compactBox.hidden = !on;
+      if (!on) { return; }
+      const counts = { label: run.label || "", done: kit.number(run.done || 0), total: kit.number(run.total || 0) };
+      // Redrawn only when the state changes: a new spinner each second would restart its turn.
+      if (compactIcon.dataset.phase !== run.phase) {
+        compactIcon.dataset.phase = run.phase;
+        compactIcon.replaceChildren(run.phase === "paused" ? kit.icon("debug-pause") : kit.icon("loading", { spin: true }));
+      }
+      if (run.phase === "paused") {
+        compactWords.textContent = t("kit.run.compact_paused", counts);
+        return;
+      }
+      const pace = kit.runPace(run, kit.now());
+      // One whole sentence per case (translatable): with an end once one is measured, without it before.
+      compactWords.textContent = pace && pace.endMs !== null
+        ? t("kit.run.compact_end", Object.assign({ time: kit.clock(pace.endMs) }, counts)) : t("kit.run.compact", counts);
     }
 
     /** The fix button of an ended run, or null. */
@@ -591,7 +655,11 @@
       const afterLanguage = running && !pausing && waitingLanguage(run);
       runPauseLanguage.hidden = !(running && run.pausable && !pausing && (afterLanguage || run.languages > 1));
       runPauseLanguage.disabled = afterLanguage;
-      runPauseLanguage.querySelectorAll(".btn-label")[0].textContent = afterLanguage ? t("kit.run.pausing_language") : t("kit.run.pause_language");
+      // W7: the button names the language under way (run.item is its name) when the tool said which; else the general words.
+      const language = run && run.item ? run.item : "";
+      runPauseLanguage.querySelectorAll(".btn-label")[0].textContent = afterLanguage
+        ? (language ? t("kit.run.pausing_language_named", { language: language }) : t("kit.run.pausing_language"))
+        : (language ? t("kit.run.pause_language_named", { language: language }) : t("kit.run.pause_language"));
       // Keep Going only beside "Pausing After This Language..." (its one way back).
       runKeepGoing.hidden = !afterLanguage;
     }
@@ -649,7 +717,9 @@
 
     /** Draw the paused bar from frame.paused; hidden when no run waits for Resume. */
     function paintPaused(p) {
-      pausedBox.hidden = !p;
+      // W7: on a tab other than the home a paused panel run is the compact line, not the full bar.
+      pausedBox.hidden = !p || compactNow(p);
+      paintCompact();
       if (!p) {
         resumeClicked = null;
         return;
@@ -693,8 +763,10 @@
         stopRunTimer();
         return;
       }
-      runBox.hidden = false;
-      runBox.className = kit.names("run-bar", "phase-" + run.phase);
+      runBox.hidden = compactNow(run);
+      paintCompact();
+      // W7: the run panel's bar is the large one of the home; elsewhere the bar keeps its card look.
+      runBox.className = kit.names("run-bar", "phase-" + run.phase, panelRun(run) && "is-panel");
       kit.statusFrame(runBox, runLevel(run));
       const running = run.phase === "running";
       if (lastPhase !== run.id + ":" + run.phase) {
@@ -724,7 +796,10 @@
       runLabel.textContent = bareDone ? (doneTime ? t("kit.run.done_in", { time: doneTime }) : t("kit.run.done")) : runWords(run);
       runLabel.hidden = !runLabel.textContent;
       // The current item ("German: appTitleCount") shows the run is alive.
-      runItem.textContent = running && run.item ? run.item : "";
+      // W7: with the newest finished text's ID (run.text) it is "Now: German, appTitleCount", the panel's current text.
+      runItem.textContent = !running ? "" : run.text
+        ? (run.item ? t("kit.run.now", { language: run.item, text: run.text }) : t("kit.run.now_text", { text: run.text }))
+        : run.item || "";
       runItem.hidden = !runItem.textContent;
       runBar.node.hidden = !running;
       if (running) {
@@ -761,7 +836,13 @@
       const inLabel = Boolean(run) && run.phase === "done" && !run.summary;
       runElapsed.textContent = value && !inLabel ? t("kit.run.elapsed", { time: value }) : "";
       runElapsed.hidden = !runElapsed.textContent;
+      // W7: a running translation run says when it started, so its expected end reads against a time.
+      const started = run && run.phase === "running" && run.pausable && run.startedAt ? kit.clock(run.startedAt) : "";
+      runStarted.textContent = started ? t("kit.run.started_at", { time: started }) : "";
+      runStarted.hidden = !started;
       paintPace();
+      // The compact line's expected end moves with the same tick.
+      paintCompact();
     }
 
     /** Tick the elapsed time each second while a run goes. */

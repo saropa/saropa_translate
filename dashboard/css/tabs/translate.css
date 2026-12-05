@@ -126,3 +126,23 @@
   .translate-diff-head,
   .translate-diff-cols { grid-template-columns: 1fr; }
 }
+
+/* UX redesign W7: the run panel, the home's top section. A plain column, never a box of its own: the run bar and the
+   result card inside it are the boxes (one container, one signal). Empty, it takes no room. */
+.translate-panel { display: grid; gap: 8px; }
+.translate-panel:not(:has(.run-bar:not([hidden]), .run-paused:not([hidden]), .kit-card, .translate-panel-undo:not([hidden]),
+  .translate-panel-also:not([hidden]))) { display: none; }
+.translate-panel .kit-slot:empty { display: none; }
+/* One row per language of the run: the state icon, the name, its bar (or how many it wrote). */
+.translate-panel-langs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.translate-panel-lang { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.translate-panel-lang .codicon-loading { color: var(--state-info); }
+.translate-panel-lang .codicon.tone-ok { color: var(--state-ok); }
+.translate-panel-lang .codicon-circle-outline { color: var(--screen-muted); }
+.translate-panel-lang.is-current .translate-panel-name { font-weight: 600; }
+.translate-panel-name { flex: 0 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.translate-panel-undo, .translate-panel-also { display: grid; gap: 8px; }
+/* "Also running": the helper's other jobs, each a line with its controls. */
+.translate-also { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.translate-also-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.translate-ended { margin: 0; }

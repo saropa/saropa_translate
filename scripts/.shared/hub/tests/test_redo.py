@@ -304,6 +304,62 @@ class RunTests(_Case):
         self.assertIn("--started-at must be an ISO time", err)
         self.assertEqual(tree(self.project.root), before)
 
+    def test_full_run_leaves_no_pending_record(self):
+        """W7: a redo that ends on its own journals its changes and removes its pending record."""
+        self.approve()
+        code, _out, err = self.run_redo(["ok"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(journal.pending_runs(self.hub, self.project.name), [])
+        self.assertEqual(len(journal.entries(self.hub, self.project.name)), 1)
+
+    def cut_off(self) -> str:
+        """A redo ended from outside after writing b (as Stop or a closing editor ends it); returns its run id."""
+        self.approve()
+        seen: dict[str, str] = {}
+
+        def write_then_die(plan, _settings, _backend, run_id, *_args, **_kw):
+            """Write every planned value through the one write path, then end like a killed process."""
+            seen["run"] = run_id
+            for item in plan.items:
+                commit_value(plan.project, item.ref, item.key, item.locale, "Saveë", wp.engine(), run_id=run_id)
+            end_run(run_id)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(redo_cli.run_cli, "run_models", side_effect=write_then_die), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_redo(["ok"])
+        return seen["run"]
+
+    def test_cut_off_redo_is_journaled_by_the_next_command(self):
+        """W7: the part a cut-off redo wrote is journaled under its run id by the next redo command, then undone."""
+        run_id = self.cut_off()
+        # Nothing was journaled by the cut-off process itself; its plan waits in the pending record.
+        self.assertEqual(journal.entries(self.hub, self.project.name), [])
+        self.assertEqual(len(journal.pending_runs(self.hub, self.project.name)), 1)
+        # The owning process (this test) still runs: a command now must not settle a run that may be going.
+        self.assertEqual(self.cli(redo_cli, "review", self.project.name)[0], 0)
+        self.assertEqual(journal.entries(self.hub, self.project.name), [])
+        # Once that process is gone, the next command journals the written part and drops the record.
+        with mock.patch.object(redo_cli.blobs, "pid_alive", return_value=False):
+            code, out, err = self.cli(redo_cli, "review", self.project.name)
+        self.assertEqual(code, 0, err)
+        self.assertIn("New (fake-model:9b): Saveë", out)
+        self.assertEqual([(e.record["run_id"], e.record["key"], e.record["old_value"]) for e in
+                          journal.entries(self.hub, self.project.name)], [(run_id, "b", "Speichern")])
+        self.assertEqual(journal.pending_runs(self.hub, self.project.name), [])
+        # Undo This Run of that part: restore by its run id puts the old value back.
+        code, _out, err = self.cli(redo_cli, "restore", self.project.name, "--run", run_id, "--backup-root", str(self.backups))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Speichern")
+
+    def test_damaged_pending_record_is_dropped(self):
+        """A pending record that is not the hub's document cannot be settled and is removed."""
+        folder = journal.pending_folder(self.hub, self.project.name)
+        folder.mkdir(parents=True)
+        (folder / "x.json").write_text("[1]", encoding="utf-8")
+        self.assertEqual(journal.pending_runs(self.hub, self.project.name), [])
+        self.assertFalse((folder / "x.json").exists())
+
     def test_old_value_stays_when_new_fails(self):
         """A new value that fails validation is parked; the old value is never cleared."""
         self.approve()

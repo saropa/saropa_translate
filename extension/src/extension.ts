@@ -61,7 +61,7 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, sectionOf } from "./screens/protocol";
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, sectionOf } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -343,6 +343,10 @@ class Extension {
       kept: screenKept,
       // Translate > Finish: the git program VS Code's Git extension uses, and its diff against HEAD.
       git: { run: gitRunner(), openChange: (file, change) => this.openChange(file, change) },
+      // UX redesign W7: the home's "Also running" lists the helper's open jobs from the last status poll, and its
+      // Pause, Resume, Stop and Run Next go through the status menu's own job path (setup check, one model run).
+      jobs: () => (this.lastStatus?.jobs || []).filter((j) => !FINAL_JOB_STATES.has(j.state)),
+      jobAction: (kind, jobId) => this.jobCommand(kind, jobId),
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
@@ -884,9 +888,11 @@ class Extension {
       // A check at work opens What Is Running, which names it, its project and its time.
       : item.click === "running" ? "saropaTranslate.showRunning"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
-        : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [paused.tab] }
-          // Fix (W1, B2): a run under way opened Overview; its click now opens the run's own tab, which shows it.
-          : item.click === "run" && run ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [run.tab] }
+        // W7: a paused run waits on the home's run panel (with Resume), whichever tab started it.
+        : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [panelTab(paused)] }
+          // Fix (W1, B2): a run under way opened Overview; its click now opens where it is shown: the home's run panel
+          // for a translation or redo (W7, UX redesign 6: "click opens the home"), else the run's own tab.
+          : item.click === "run" && run ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run)] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
           : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
@@ -1905,6 +1911,8 @@ class Extension {
     }
     this.lastStatus = doc;
     this.suite.statusChanged(doc);
+    // W7: the home's "Also running" follows the helper's jobs (an unchanged list posts nothing).
+    this.screens.helperChanged();
     // Idle runs follow every poll: a helper that went away, a switch just turned on, a due ask for jobs.
     void this.idleRuns.tick(doc);
     const model = statusModel(doc, failure, t, this.reasons());

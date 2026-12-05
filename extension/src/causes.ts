@@ -15,7 +15,7 @@ import { CheckKind, CheckResult } from "./checks/types";
 import { redact } from "./logFile";
 import { Cause, Refusal } from "./progressLine";
 import { START_OLLAMA_OP, StartOllamaData, canStartOllama, startOllamaKey } from "./screens/ollamaStart";
-import { SHOW_RUNNING_COMMAND, TabId, isTabId } from "./screens/protocol";
+import { TabId, isTabId } from "./screens/protocol";
 import { Translate } from "./types";
 
 /** The one button that helps with a cause. `file` is a path the screen never sees (it gets a token). */
@@ -322,11 +322,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "model_busy":
       // UX redesign W6 (owner decision D7): one model run at a time, so a second start is refused, not queued. Not a
       // tool code: the run service words its own refusal here, so every screen says it the same way. Show It opens
-      // the running run's own tab; the background helper's job has no tab, so its button opens What Is Running.
+      // the tab that shows the run in the way: the home's run panel for a translation, a redo or a helper job (W7).
       // The run's own tab is dropped by made() when the refusal is shown on that same tab: the run is in view there.
+      // W7: the home's run panel lists the helper's jobs under "Also running" with Pause and Stop, so Show It opens the
+      // home (it opened the What Is Running list, which only names the job).
       if (f.by === "helper") {
         return made(t("The background helper is translating this project."), t("Pause or stop it, or wait for it to end. Then try again."),
-          { label: t("Show It"), command: SHOW_RUNNING_COMMAND });
+          { label: t("Show It"), tab: "translate" });
       }
       return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
         typeof f.tab === "string" && isTabId(f.tab) ? { label: t("Show It"), tab: f.tab } : undefined);

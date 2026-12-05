@@ -604,7 +604,7 @@ def word_count(text: str) -> int:
     return len(str(text or "").split())
 
 
-def _item_reporter(total: int, per_language: dict[str, int] | None = None):
+def _item_reporter(total: int, per_language: dict[str, int] | None = None, run_id: str | None = None):
     """The per-string callback of one run: prints the line and reports done of *total*.
 
     One reporter covers every model of the run, so the count does not restart
@@ -613,6 +613,11 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None):
     number of languages not finished yet, the one under way included
     (``languages``, from *per_language*: texts per language), so a screen offers
     "Pause after this language" only while another language follows.
+
+    UX redesign W7: every line also names the text just finished (``key``),
+    for the run panel's "Now:" line, and the run's backup id (``run``, from
+    *run_id*), so the screen knows which backup run Undo This Run restores,
+    for every resumed part. A preview passes no *run_id*: it keeps no backup.
     """
     done = 0
     words = 0
@@ -640,7 +645,10 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None):
         """With an item: print it and count it. Without: just show the starting count."""
         nonlocal done, words
         locale = None
+        key = None
         if item is not None:
+            # The finished text's ID, for the screen's current-text line (W7).
+            key = item.key
             _print_item(item, outcome, detail)
             done += 1
             # Every finished text counts, parked or refused too: the model read and answered it.
@@ -653,7 +661,7 @@ def _item_reporter(total: int, per_language: dict[str, int] | None = None):
         # starts with no planned texts and gains languages only as held texts are released (grow).
         languages = sum(1 for n in left.values() if n > 0) if per_language is not None else None
         _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate",
-                         words=words, languages=languages)
+                         words=words, languages=languages, key=key, run=run_id)
 
     def drop(locales) -> None:
         """Take languages that will not be translated in this run out of the count, and say the new count.
@@ -694,7 +702,9 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
     per_language: dict[str, int] = {}
     for item in plan.items:
         per_language[item.locale] = per_language.get(item.locale, 0) + 1
-    reporter = _item_reporter(len(plan.items), per_language)
+    # W7: the backup run id goes on every progress line, so Undo This Run knows this part; a preview (keep)
+    # writes nothing and keeps no backup, so it names none.
+    reporter = _item_reporter(len(plan.items), per_language, run_id if keep is None else None)
     # Outcome counts over every model, for the cause of a run that wrote nothing.
     totals: dict[str, int] = {}
     refused_why = ""

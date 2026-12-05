@@ -56,6 +56,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -63,7 +64,7 @@ from pathlib import Path
 
 from hub.audit import levels as audit_levels
 from hub.audit.run import AuditError
-from hub.engines import EngineNotAllowed, require_allowed
+from hub.engines import EngineNotAllowed, blobs, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
@@ -454,6 +455,63 @@ def new_run_id() -> str:
     return f"redo-{stamp}-{uuid.uuid4().hex[:8]}"
 
 
+def _pending_items(plan, index: dict) -> list[dict]:
+    """The pending record of a redo's plan (journal.write_pending): each string's identity and old value."""
+    out = []
+    for item in plan.items:
+        old = index[(item.ref.path, item.key, item.locale)]
+        out.append({"resource": item.ref.path, "key": item.key, "locale": item.locale, "english": old.row.english,
+                    "old_value": old.row.value, "old_engine": old.engine, "old_source": old.source,
+                    "model": plan.models[item.locale]})
+    return out
+
+
+def _journal_changes(root: Path, project: ProjectRef, run_id: str, items: list[dict]) -> int:
+    """Journal every planned string whose value changed, under *run_id*; returns how many.
+
+    Read from the files again: only values that really changed (and survived
+    the run-end check) go into the journal. A string already journaled for the
+    run is skipped, so settling the same pending run twice adds nothing twice.
+    """
+    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
+    done = journal.journaled(root, project.name, run_id)
+    changed = 0
+    for item in items:
+        ident = (item["resource"], item["key"], item["locale"])
+        # Unchanged (never sent, refused, parked or restored by the run-end check), or already recorded.
+        if now.get(ident) == item["old_value"] or ident in done:
+            continue
+        journal.add_redo(root, project.name, run_id=run_id, resource=item["resource"], key=item["key"],
+                         locale=item["locale"], english=item["english"], old_value=item["old_value"],
+                         old_engine=item["old_engine"], old_source=item["old_source"], new_value=now.get(ident),
+                         model=item["model"])
+        changed += 1
+    return changed
+
+
+def _settle_pending(root: Path, project: ProjectRef) -> None:
+    """Journal what redo runs cut off before their end wrote (UX redesign W7; see journal's pending runs).
+
+    A pending file whose process still runs belongs to a redo under way: it
+    journals its own changes when it ends, so it is left alone. Every other one
+    is settled now and removed, so the part that run finished is listed and can
+    be undone (Review's earlier redos, the run panel's Undo This Run).
+    """
+    for path, doc in journal.pending_runs(root, project.name):
+        # The owning process still runs (same id AND start time): its own end journals the run.
+        if blobs.pid_alive(int(doc.get("pid") or 0), int(doc.get("stamp") or 0)):
+            continue
+        items = [i for i in doc["items"] if isinstance(i, dict) and {"resource", "key", "locale", "old_value"} <= set(i)]
+        try:
+            _journal_changes(root, project, str(doc.get("run_id") or path.stem), [
+                {"english": "", "old_engine": "unknown", "old_source": "none", "model": "", **i} for i in items])
+        except AuditError as exc:
+            # The project's files cannot be read now: the file stays and is settled by a later command.
+            _common.err(str(exc))
+            continue
+        journal.drop_pending(path)
+
+
 def _run(args, root: Path) -> int:
     """``run``: re-translate the selected strings in place and journal every change."""
     target, project = _project(args, root)
@@ -461,6 +519,9 @@ def _run(args, root: Path) -> int:
     if refusal:
         _common.err(refusal)
         return _common.USAGE
+    # W7: an earlier redo cut off before its end (Stop, the editor closing) is journaled first, so its strings
+    # are listed as redone before this run picks what to redo.
+    _settle_pending(root, project)
     # Same "plan" step as run; run_models below reports the "translate" step.
     run_cli.plan_progress()
     caches = _caches(args, project)
@@ -477,6 +538,11 @@ def _run(args, root: Path) -> int:
         return _common.USAGE
     index = _by_id(found)
     run_id = new_run_id()
+    items = _pending_items(plan, index)
+    # W7: the plan is recorded before anything is written, so a run ended from outside (Stop, the editor closing)
+    # still has its finished part journaled by the next redo command (_settle_pending), and that part can be undone.
+    pending = journal.write_pending(root, project.name, run_id, items, pid=os.getpid(),
+                                    stamp=blobs._process_stamp(os.getpid()) or 0)  # noqa: SLF001 - the one process-start reader
     try:
         # W5: Pause and Pause After This Language reach the redo as they reach `run` (the same file check). A
         # paused redo ends with run_paused (exit 1) after writing the answers it has, and the journal below
@@ -486,20 +552,11 @@ def _run(args, root: Path) -> int:
                                   pause_at_language=run_cli.pause_requested(args.pause_file, run_cli.PAUSE_LANGUAGE))
     except BackupError as exc:
         _common.err(t("engine.run.backup_error", error=str(exc)))
-        return _common.USAGE
-    # Read the files again: only values that really changed (and survived the
-    # run-end check) go into the journal.
-    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
-    changed = 0
-    for item in plan.items:
-        ident = (item.ref.path, item.key, item.locale)
-        old = index[ident]
-        if now.get(ident) != old.row.value:
-            journal.add_redo(root, project.name, run_id=run_id, resource=item.ref.path, key=item.key,
-                             locale=item.locale, english=old.row.english, old_value=old.row.value,
-                             old_engine=old.engine, old_source=old.source, new_value=now.get(ident),
-                             model=plan.models[item.locale])
-            changed += 1
+        code = _common.USAGE
+    # Fix (W7): a backup failure returned before the journal, so values written before it were never listed. The
+    # journal now follows every end of the run; then the pending record has done its job.
+    changed = _journal_changes(root, project, run_id, items)
+    journal.drop_pending(pending)
     _say(t("redo.run.journal", count=changed, run=run_id))
     return code
 
@@ -507,10 +564,15 @@ def _run(args, root: Path) -> int:
 # ---- review, keep, restore -------------------------------------------------------------
 
 
-def _entries(args, root: Path, project: str) -> list[journal.Entry]:
-    """Journal entries picked by --number and --run (default: the newest run)."""
+def _entries(args, root: Path, project: ProjectRef) -> list[journal.Entry]:
+    """Journal entries picked by --number and --run (default: the newest run).
+
+    W7: a redo cut off before its end is journaled first (_settle_pending), so
+    review, keep and restore (the run panel's Undo This Run) reach its strings.
+    """
+    _settle_pending(root, project)
     try:
-        all_entries = journal.entries(root, project)
+        all_entries = journal.entries(root, project.name)
     except JsonFileError as exc:
         raise _Stop(t("redo.error.journal", detail=str(exc)), _common.FAILED) from exc
     run_id = args.run_id
@@ -524,7 +586,7 @@ def _entries(args, root: Path, project: str) -> list[journal.Entry]:
 def _review(args, root: Path) -> int:
     """``review``: old and new value of each redone string, side by side."""
     _target, project = _project(args, root)
-    picked = _entries(args, root, project.name)
+    picked = _entries(args, root, project)
     if args.format == "json":
         _common.print_json({"schema": "redo-review.v1", "project": project.name,
                             "entries": [{"number": e.number, "decision": e.decision, **e.record} for e in picked]})
@@ -558,7 +620,7 @@ def _review(args, root: Path) -> int:
 def _keep(args, root: Path) -> int:
     """``keep``: record that the new values stay (the journal only; no project file changes)."""
     _target, project = _project(args, root)
-    picked = [e for e in _entries(args, root, project.name) if e.decision != journal.KEPT]
+    picked = [e for e in _entries(args, root, project) if e.decision != journal.KEPT]
     for e in picked:
         journal.add_decision(root, project.name, e.id, journal.KEPT, args.reason)
     _say(t("redo.keep.done", count=len(picked)))
@@ -578,7 +640,7 @@ def _restore_provenance(old_engine: str) -> Provenance:
 def _restore(args, root: Path) -> int:
     """``restore``: write the old values back through commit_value (after --preview)."""
     target, project = _project(args, root)
-    picked = [e for e in _entries(args, root, project.name) if e.decision != journal.RESTORED]
+    picked = [e for e in _entries(args, root, project) if e.decision != journal.RESTORED]
     now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
     refs = runner._refs(project)
     if args.preview:
@@ -635,6 +697,8 @@ def _restore(args, root: Path) -> int:
 def _attention(args, root: Path) -> int:
     """``attention``: the translations that need a look and why (the Review page's list; read only)."""
     _target, project = _project(args, root)
+    # W7: a redo cut off before its end is journaled first, so its strings are listed as redone (pending).
+    _settle_pending(root, project)
     caches = _caches(args, project)
     found = _found(args, project, caches)
     try:

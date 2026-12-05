@@ -326,7 +326,41 @@ export interface TranslateState {
    * request so the screen scrolls to the row once per request. Selection only: nothing is started.
    */
   focus: { locale: string; name: string; seq: number } | null;
+  /** UX redesign W7: the home's run panel (its top section), beside the frame's run bar drawn in it. */
+  panel: PanelView;
 }
+
+/**
+ * The home's run panel (UX redesign W7, spec 6 and 7.2): what the frame's run bar does not say. The bar itself (X of N,
+ * percent, words a minute, expected end, the current text, Pause, Pause After {language}, Stop) is placed in the
+ * panel's slot by the frame.
+ */
+export interface PanelView {
+  /**
+   * The texts that waited per language code when this tab's translation run started, for the panel's "X of N" per
+   * language; null when not known (a run started from another tab, a narrowed run, or after a project change). The
+   * finished counts come from the run itself (RunState.perLocale), which the screen reads from each progress frame,
+   * so the list moves with the run without a new state.
+   */
+  totals: Record<string, number> | null;
+  /** The project's language names by code, so the panel names each language of the run. */
+  names: Record<string, string>;
+  /** When the newest ended translation run or redo ended and how long it worked (paused time not counted); else null. */
+  ended: { at: string; ms: number | null } | null;
+  /** Undo This Run of that ended run (every part of it), or the result of its Undo; null when there is none. */
+  undo: UndoLine | null;
+  /**
+   * "Also running": the background helper's open jobs, each with the controls its state allows (jobs.pause,
+   * jobs.resume, jobs.cancel, jobs.run_now). Empty when the helper runs nothing or does not answer.
+   */
+  also: { id: string; label: string; progress: string; state: string; stateWord: string; actions: { kind: string; label: string }[] }[];
+}
+
+/** The card (data-anchor) of the run panel: Undo This Run and the job controls report there (W7). */
+export const PANEL_CARD = "panel";
+
+/** The job controls the panel offers, and their button words (one place for each). */
+const JOB_ACTIONS = ["jobs.run_now", "jobs.pause", "jobs.resume", "jobs.cancel"] as const;
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
 interface Ended {
@@ -1073,7 +1107,90 @@ export function translateState(ctx: TabContext): TranslateState {
     listUndo: undoLine(ctx, LIST_CARD),
     regionalWrite: regionalWrite(ctx),
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
+    panel: panelView(ctx, names),
   };
+}
+
+/**
+ * W7: offer Undo This Run for the newest ended translation run or redo of the Translate screen (whichever tab started
+ * it), once per run. The run service names its parts (every backup run of a paused and resumed run); a run that wrote
+ * nothing names none and offers nothing. The offer stays until a newer run replaces it or its Undo is done.
+ */
+function offerRunUndo(ctx: TabContext): void {
+  const run = ctx.runState?.();
+  // Only an ended pausable run: a running or paused one may still write, and a read wrote nothing to undo.
+  if (!run || !run.pausable || run.phase === "running" || run.phase === "paused" || ctx.memory.panelUndoFor === run.id) {
+    return;
+  }
+  const plan = ctx.undoPlan?.(run.id);
+  if (!plan) {
+    return;
+  }
+  ctx.memory.panelUndoFor = run.id;
+  offerUndo(ctx, PANEL_CARD, { run: run.id, project: plan.project, parts: plan.parts, locales: plan.locales,
+    ...(plan.kind === "redo" ? { redo: true as const } : {}),
+    text: plan.kind === "redo" ? ctx.t("The texts this redo replaced are kept, so it can be taken back.")
+      : ctx.t("The files before this run are kept, so it can be taken back."),
+    done: ctx.t("Undone: the translations are back as they were before this run."),
+    // The counts and the Review list change with the restored texts.
+    recheck: ["flutter", "review"] });
+}
+
+/** W7: the panel's per-language progress, ended line, Undo This Run and the helper's jobs. */
+function panelView(ctx: TabContext, names: Map<string, string>): PanelView {
+  offerRunUndo(ctx);
+  const newest = ctx.runState?.() ?? null;
+  const totals = (ctx.memory.panelTotals as Record<string, number> | null | undefined) ?? null;
+  // The ended line is for an ended pausable run only; its working time counts every part and no paused time.
+  const ended = newest && newest.pausable && newest.endedAt && newest.phase !== "running" && newest.phase !== "paused"
+    ? { at: newest.endedAt, ms: workMs(newest.startedAt, newest.endedAt, newest.priorMs) } : null;
+  return { totals, names: Object.fromEntries(names), ended, undo: undoLine(ctx, PANEL_CARD), also: alsoRunning(ctx) };
+}
+
+/** Working time of an ended run in milliseconds (every part, no paused time), or null when a time cannot be read. */
+function workMs(startedAt: string | undefined, endedAt: string, priorMs: number | undefined): number | null {
+  const from = startedAt ? Date.parse(startedAt) : NaN;
+  const to = Date.parse(endedAt);
+  // A run without a readable start has no honest duration: the line then says only when it ended.
+  if (Number.isNaN(from) || Number.isNaN(to)) {
+    return null;
+  }
+  return (priorMs || 0) + Math.max(0, to - from);
+}
+
+/** W7: the helper's open jobs as the panel's "Also running" rows, with the controls each state allows. */
+function alsoRunning(ctx: TabContext): PanelView["also"] {
+  // Without a host that acts on a job, the rows would carry buttons that do nothing, so none are listed.
+  if (!ctx.jobAction) {
+    return [];
+  }
+  const label: Record<(typeof JOB_ACTIONS)[number], string> = { "jobs.run_now": ctx.t("Run Next"), "jobs.pause": ctx.t("Pause"),
+    "jobs.resume": ctx.t("Resume"), "jobs.cancel": ctx.t("Stop") };
+  // The helper's open states in words; a state a newer helper adds is shown as the helper names it.
+  const words: Record<string, string> = { queued: ctx.t("Waiting"), running: ctx.t("Translating"), paused: ctx.t("Paused") };
+  return (ctx.jobs?.() ?? []).map((job) => {
+    // The same rules as the status menu (extension.ts jobsFor): what each state can take.
+    const kinds = JOB_ACTIONS.filter((kind) => jobAllows(kind, job.state));
+    return { id: job.job_id,
+      label: ctx.t("{project}: {languages}", { project: job.project, languages: job.locales.join(", ") || ctx.t("all languages") }),
+      progress: ctx.t("{done} of {total}", { done: n(job.done), total: n(job.total) }),
+      state: job.state, stateWord: words[job.state] || job.state, actions: kinds.map((kind) => ({ kind, label: label[kind] })) };
+  });
+}
+
+/** True when a helper job in `state` can take `kind` (the status menu's jobsFor rules). */
+function jobAllows(kind: string, state: string): boolean {
+  if (kind === "jobs.resume") {
+    return state === "paused";
+  }
+  if (kind === "jobs.pause") {
+    return state === "running" || state === "queued";
+  }
+  if (kind === "jobs.run_now") {
+    // Run Next moves a waiting job to the front; a running or paused one has its own button.
+    return state === "queued";
+  }
+  return true;
 }
 
 /** A count with the language's thousands separators. */
@@ -1386,6 +1503,14 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   }
   // A new run replaces the last result; its rows show it while it goes.
   delete ctx.memory.ended;
+  if (data.kind === "translate") {
+    // W7: the run panel's "X of N" per language. A run narrowed to ticked texts has no honest per-language total.
+    const rows = languageRows(ctx);
+    ctx.memory.panelTotals = runNarrow(ctx).keys.length ? null
+      : Object.fromEntries(locales.map((l) => [l, rows.find((r) => r.locale === l)?.total ?? 0]));
+    // The newest run is the one Undo This Run takes back; the older run's offer goes with its result.
+    clearUndo(ctx, PANEL_CARD);
+  }
   const underWay = ctx.memory.running;
   if (data.kind === "translate") {
     ctx.memory.running = locales;
@@ -1539,6 +1664,9 @@ export const controller: TabController = {
         return "differences";
       case "approveProject":
         return "approval";
+      case "job":
+        // W7: a helper job's control acts from the panel's "Also running".
+        return PANEL_CARD;
       case "oneClick":
         // `args` is the one-click key; the approval button's key starts with "approval". Update Flutter Text
         // List and the list's Undo report in the list card.
@@ -1547,6 +1675,10 @@ export const controller: TabController = {
         }
         if (args === MANIFEST_KEY || args === undoKey(LIST_CARD)) {
           return LIST_CARD;
+        }
+        // W7: Undo This Run reports in the run panel.
+        if (args === undoKey(PANEL_CARD)) {
+          return PANEL_CARD;
         }
         // Create Regional, Remake and Replace With Rules, and their Undo, report in the regional card.
         if (args === REGIONAL_KEY || args === undoKey(VARIETY_ANCHOR) || args.startsWith(VARIETY_KEY_PREFIX)) {
@@ -1598,6 +1730,15 @@ export const controller: TabController = {
     } else if (op === "manifestReset") {
       // Back to letting the tool find the folder and the file (the store both tabs read).
       resetManifestPlace(ctx);
+      ctx.refresh();
+    } else if (op === "job") {
+      // W7: Pause, Resume, Stop or Run Next on a helper job of "Also running". Only a job and an action the panel shows
+      // now are acted on, so a stale row's click does nothing but redraw the current list.
+      const { id, action } = (args || {}) as { id?: unknown; action?: unknown };
+      const row = panelView(ctx, languageNames(ctx)).also.find((j) => j.id === id);
+      if (row && typeof action === "string" && row.actions.some((a) => a.kind === action) && ctx.jobAction) {
+        await ctx.jobAction(action, row.id);
+      }
       ctx.refresh();
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;
@@ -1670,7 +1811,7 @@ export const controller: TabController = {
       // Undone: the list or the regional texts are back as before, so the result card's line no longer holds.
       const endedKind = (ctx.memory.ended as Ended | undefined)?.kind;
       if (undoLine(ctx, data.card)?.tone === "ok" && ((data.card === LIST_CARD && endedKind === "manifest")
-        || (data.card === VARIETY_ANCHOR && endedKind === "regional"))) {
+        || (data.card === VARIETY_ANCHOR && endedKind === "regional") || (data.card === PANEL_CARD && endedKind === "translate"))) {
         delete ctx.memory.ended;
         ctx.refresh();
       }

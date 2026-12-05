@@ -61,6 +61,18 @@ export interface UndoOffer {
    * "Allow changes first" for an Undo the tool would carry out.
    */
   toolCopyOnly?: true;
+  /**
+   * Undo This Run (UX redesign W7): every backup run of one translation run or redo, newest first. A paused and
+   * resumed run writes each part under its own backup run, so one Undo takes back every part, the newest first (a
+   * later part's files are what the earlier part's restore expects to find). Absent: the one run `run` names.
+   * Each part that is taken back leaves the list, so a refused part keeps itself and the older ones for a retry.
+   */
+  parts?: string[];
+  /**
+   * Set when the parts are redo runs: each is taken back by `redo restore <project> --run ID` (the redo journal's
+   * old values), not `restore --run ID`, since a redo writes its old values to the journal rather than a backup.
+   */
+  redo?: true;
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -80,6 +92,8 @@ export interface UndoLine {
   busy?: true;
   /** A failed Undo's log, for Open Log; absent otherwise. */
   logRef?: string;
+  /** The button's words when not the plain "Undo" (W7: "Undo This Run" for an offer of a run's parts). */
+  label?: string;
 }
 
 /** What one card keeps: the offer while it stands, and the result of the last Undo. */
@@ -130,7 +144,9 @@ export function undoLine(ctx: TabContext, card: string): UndoLine | null {
     const failed = h.result && h.result.tone !== "ok" ? h.result : null;
     return { text: failed ? failed.text : h.offer.text, tone: failed ? failed.tone : "neutral", token: ctx.oneClick(key, data),
       ...(oneClickExtras(ctx, key).busy ? { busy: true as const } : {}),
-      ...(h.result?.logRef ? { logRef: h.result.logRef } : {}) };
+      ...(h.result?.logRef ? { logRef: h.result.logRef } : {}),
+      // W7: an Undo of every part of a run says so, since it takes back more than the last part.
+      ...(h.offer.parts ? { label: ctx.t("Undo This Run") } : {}) };
   }
   // Nothing left to undo: the last result stays as a plain line until the next write of the card.
   return h.result ? { text: h.result.text, tone: h.result.tone, token: null, ...(h.result.logRef ? { logRef: h.result.logRef } : {}) } : null;
@@ -178,6 +194,11 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     ctx.refresh();
     return;
   }
+  // Undo This Run (W7): the parts, newest first, each by its own command; the first that fails stops the rest.
+  if (offer.parts && offer.parts.length) {
+    await runParts(ctx, data.card, offer);
+    return;
+  }
   const outcome = offer.command
     // The tool's own records only (the issue history): no project file, so nothing to declare or commit.
     ? await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: offer.command, log: "onFailure", resultInTab: true })
@@ -204,6 +225,50 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     // and nothing can clear it, so those lines are plain information (UI style guide 7.11: no warning without its fix).
     const tone = reason === "already" || reason === "bad_backup" || reason === "unknown" ? "neutral" : "bad";
     held(ctx)[data.card] = { offer: reason ? null : offer, result: { tone, text, ...(logRef ? { logRef } : {}) } };
+  }
+  for (const kind of offer.recheck) {
+    ctx.requestCheck(kind, "undo");
+  }
+  ctx.refresh();
+}
+
+/** The command that takes back one part of Undo This Run: the redo journal's old values, or the backup run. */
+function partArgs(offer: UndoOffer, part: string): string[] {
+  return offer.redo ? ["redo", "restore", offer.project, "--run", part, "--reason", "undo this run"]
+    : ["restore", offer.project, "--run", part, "--apply", "--json"];
+}
+
+/**
+ * Undo This Run (UX redesign W7): take back each part of a run, newest first. A part that is done leaves the offer;
+ * the first that fails stops the rest, and the offer keeps that part and every older one, so a fixed cause (a file
+ * held open, the approval) can be tried again without undoing a part twice. The tool's refusal of a part changed
+ * since the run is for good, as for a single run: the offer goes, and the line says what was taken back.
+ */
+async function runParts(ctx: TabContext, card: string, offer: UndoOffer): Promise<void> {
+  const left = [...(offer.parts || [])];
+  while (left.length) {
+    const part = left[0];
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: partArgs(offer, part),
+      // Every part writes the project's translation files back: the languages the run wrote.
+      writesProject: true, writesLocales: offer.locales ?? [], log: "onFailure", resultInTab: true });
+    const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown } | null;
+    const reason = typeof doc?.refused_reason === "string" ? doc.refused_reason : null;
+    if (!outcome.ok || reason) {
+      const text = (reason && offer.refusals?.[reason])
+        || (typeof doc?.summary === "string" && doc.summary ? doc.summary : outcome.message || outcome.summary);
+      const logRef = outcome.log ? ctx.ref(outcome.log) : undefined;
+      // As for one run: only a refusal named "changed" is a warning, and its sentence names the fix; an undo already
+      // done or a backup that cannot be read is plain information. A failure with no refusal (a file held open) keeps
+      // the parts not yet taken back, so Undo can be pressed again once the cause is cleared.
+      const tone = reason === "already" || reason === "bad_backup" || reason === "unknown" ? "neutral" : "bad";
+      held(ctx)[card] = { offer: reason ? null : { ...offer, parts: left }, result: { tone, text, ...(logRef ? { logRef } : {}) } };
+      break;
+    }
+    left.shift();
+  }
+  // Every part taken back: the run's done line. Otherwise the failure above already kept only the parts left.
+  if (!left.length) {
+    held(ctx)[card] = { offer: null, result: { tone: "ok", text: offer.done } };
   }
   for (const kind of offer.recheck) {
     ctx.requestCheck(kind, "undo");

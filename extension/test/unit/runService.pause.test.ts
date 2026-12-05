@@ -260,7 +260,8 @@ describe("translation run pause and resume", () => {
   });
 
   // Review: a stopped redo got the translation run's "translate the rest", which is not true for a redo.
-  it("a stopped redo run says it is not in the earlier redos, not to press again", async () => {
+  // W7: the tool now journals a stopped redo's done part (the next redo command settles it), so the line says so.
+  it("a stopped redo run says its done part is listed and can be undone, not to press again", async () => {
     const { s, spawn } = service();
     const outcome = s.start({ tab: "review", label: "Redoing 3 texts", script: "translate",
       args: ["redo", "run", "my_app", "--select", "sel.json"], log: "always" });
@@ -268,7 +269,7 @@ describe("translation run pause and resume", () => {
     assert.ok(s.stop(s.state("run")!.id));
     spawn.last.child.close(1);
     const end = await outcome;
-    assert.equal(end.summary, "Stopped after 1 of 3 texts. A stopped redo is not listed in the earlier redos; check the texts before redoing them again.");
+    assert.equal(end.summary, "Stopped after 1 of 3 texts. The redone texts are listed in the earlier redos; Undo This Run takes them back.");
   });
 
   // W5 (UX redesign, B6): a Review redo is a translation run on screen: Pause, the pace and Resume.

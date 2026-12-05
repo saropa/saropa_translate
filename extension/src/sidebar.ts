@@ -109,12 +109,13 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
   }
 
   /**
-   * A run row (its label, progress words and icons) or its pace row. Both open where the run is shown: a window
-   * run's tab, or the helper's job menu, which lists its jobs with their controls.
+   * A run row (its label, progress words and icons) or its pace row. Both open where the run is shown (W7): the home's
+   * run panel for a translation, a redo or a helper job; the status menu only for a row that names no tab.
    */
   private runItem(node: RunNode): vscode.TreeItem {
     const { run } = node;
-    const command: vscode.Command = run.source === "window" && run.tab
+    // Fix (W7): a helper job's row opened the status menu, a passing list; it now opens the home like a window run.
+    const command: vscode.Command = run.tab
       ? { command: "saropaTranslate.openScreen", title: run.label, arguments: [run.tab, undefined, SIDEBAR_CLICK] }
       : { command: "saropaTranslate.statusMenu", title: run.label };
     if (node.kind === "pace") {

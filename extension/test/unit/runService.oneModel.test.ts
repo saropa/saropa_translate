@@ -133,19 +133,24 @@ describe("one model run at a time (W6)", () => {
     assert.equal(s.modelRunning(), null);
     assert.equal(s.modelWaits(), false);
     void s.start(RETRY);
-    assert.deepEqual(s.modelRunning(), { id: "r1", tab: "problems", project: PROJECT });
+    assert.deepEqual(s.modelRunning(), { id: "r1", tab: "problems", project: PROJECT, pausable: true });
     assert.equal(s.modelWaits(), true);
   });
 
-  it("refuses a model run while the background helper translates the open project, with Show It to What Is Running", async () => {
+  // W7: the home's run panel lists the helper's jobs (Also running), so Show It opens the home, not What Is Running.
+  it("refuses a model run while the background helper translates the open project, with Show It to the home elsewhere", async () => {
     let helper = true;
     const { s, spawn } = service({ helperTranslating: () => helper });
     const outcome = await s.start(TRANSLATE);
     assert.equal(spawn.calls.length, 0);
     assert.equal(outcome.cause?.code, "model_busy");
     assert.equal(outcome.cause?.line, "The background helper is translating this project.");
-    assert.deepEqual(outcome.cause?.action, { label: "Show It", command: SHOW_RUNNING_COMMAND });
-    // The screen may run that command (the protocol's allowed list).
+    // W7: the helper's job is shown on the home (its run panel's Also running, with Pause and Stop), so on the home the
+    // refusal carries no Show It: the run is already in view there, beside the card that was refused.
+    assert.equal(outcome.cause?.action, undefined);
+    assert.deepEqual(causeText(t, { code: "model_busy", facts: { by: "helper" } }, "review").action,
+      { label: "Show It", tab: "translate" });
+    // What Is Running stays a command the screen may run (the protocol's allowed list).
     assert.ok(SCREEN_COMMANDS.includes(SHOW_RUNNING_COMMAND));
     // A run that loads no model is not held back by the helper.
     void s.start({ ...TRANSLATE, args: ["run", PROJECT, "--dry-run"], ownerGo: false });
@@ -171,6 +176,8 @@ describe("one model run at a time (W6)", () => {
     const paused = s.pausedState("run")!;
     assert.equal(paused.phase, "paused", "the run still waits for Resume");
     assert.equal(paused.notice, "A translation is running. Pause or stop it, or wait for it to end. Then try again.");
+    // The run in the way is Problems' Translate Again, which Problems shows (only the Translate screen's runs are in
+    // the home's run panel), so Show It opens Problems.
     assert.deepEqual(paused.noticeFix, { label: "Show It", tab: "problems" });
     // Once the other run ends, Resume starts it and the refusal's button goes with its line.
     spawn.last.child.close(0);

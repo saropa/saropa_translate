@@ -651,6 +651,43 @@ describe("translate tab runs", () => {
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
   });
 
+  // UX redesign W7: the home's run panel counts each language against what waited at the start, and an ended run
+  // offers Undo This Run of every backup run the tool named (one per part), newest first.
+  it("the run panel counts per language and offers Undo This Run of every part, newest first", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    const call = r.spawn.last;
+    // The texts that waited per language when the run started (German 4, Japanese 2).
+    assert.deepEqual(r.state().panel.totals, { de: 4, ja: 2 });
+    assert.equal(r.state().panel.names.de, "German");
+    const line = (done: number, item: string, key: string, run: string) =>
+      `saropa-progress: ${JSON.stringify({ v: 1, step: "translate", label: "Translating", done, total: 6, item, key, run })}\n`;
+    call.child.stderr.emit("data", line(1, "de", "hello", "b1"));
+    call.child.stderr.emit("data", line(2, "ja", "bye", "b2"));
+    const run = r.runs.state("run")!;
+    assert.deepEqual(Object.fromEntries(Object.entries(run.perLocale!).map(([k, v]) => [k, v.done])), { de: 1, ja: 1 });
+    assert.deepEqual([run.locale, run.text, run.parts], ["ja", "bye", ["b1", "b2"]]);
+    // No Undo while the run goes: it may still write.
+    assert.equal(r.state().panel.undo, null);
+    r.current.facts = () => facts([["de", "missing", 2]]);
+    call.child.close(0);
+    await flush(60);
+    const panel = r.state().panel;
+    assert.ok(panel.ended, "the ended line says when the run ended");
+    assert.equal(panel.undo!.label, "Undo This Run");
+    const before = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: panel.undo!.token! });
+    assert.deepEqual(r.spawn.calls[before].args.slice(-6), ["restore", "proj", "--run", "b2", "--apply", "--json"]);
+    r.spawn.calls[before].child.close(0);
+    await flush(30);
+    assert.deepEqual(r.spawn.calls[before + 1].args.slice(-6), ["restore", "proj", "--run", "b1", "--apply", "--json"]);
+    r.spawn.calls[before + 1].child.close(0);
+    await flush(60);
+    assert.equal(r.state().panel.undo!.tone, "ok");
+    assert.equal(r.state().result, null, "the run's result no longer holds once it is undone");
+  });
+
   it("texts ticked in the preview reach the run as --key; the model is the one setting (no --limit, no --model)", async () => {
     const r = await rig();
     await r.op("preview");

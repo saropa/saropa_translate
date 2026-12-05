@@ -31,6 +31,8 @@ prefix on stderr are ordinary text. The final result is the JSON document on std
 | `item` | string | only when there is one | Current item (a language tag, a text ID) |
 | `words` | integer, 0 or more | only when the command counts them (`run` step `translate`) | English words of the finished units, for words per minute |
 | `languages` | integer, 1 or more | only on a translation run (`run` step `translate`) | Languages not finished yet, the one under way included; a screen offers Pause After This Language only above 1 |
+| `key` | string | only on a translation run's line for a finished text (`run` and `redo run`, step `translate`) | The finished text's ID, for the run panel's current-text line (UX redesign W7) |
+| `run` | string | only on a translation run that writes (`run` and `redo run`, not `--preview`) | The backup run id of this run or resumed part; Undo This Run restores every part named (`restore --run`, `redo restore --run`) |
 
 No time or time estimate is sent: the screen works out speed and the expected end itself from `done`,
 `total`, `words` and its own clock. `done` and `total` count the current step; a new `step` may
