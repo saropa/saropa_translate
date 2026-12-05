@@ -518,20 +518,27 @@
   function blockedReason() {
     if (!state.translation) { return "translate.go.off"; }
     if (busy()) { return "translate.go.busy"; }
-    // Fix: after a failed count the button stayed on, running from the last good check's old numbers.
-    if (state.status === "failed") { return "translate.go.uncounted"; }
-    // Fix: a check still under way read "Finish the engine checklist first.", though nothing was to be done.
-    if (onlyChecking()) { return "translate.go.checking"; }
-    if (state.engine.items.length) { return "translate.go.blocked"; }
-    if (!state.selected.texts) { return "translate.go.nothing_chosen"; }
+    // Owner ruling (contacts report: "it is stupid to instantly block translations"): a count that failed, runs or
+    // never ran no longer turns Translate off; the run works out its own texts. An engine check still under way or
+    // unreadable is information too: only a real engine problem (the run would refuse it) holds the button.
+    if (engineProblems()) { return "translate.go.blocked"; }
+    if (counted() && !state.selected.texts) { return "translate.go.nothing_chosen"; }
     return null;
   }
 
-  /** True while every open line of the engine checklist is only the check still running. */
-  function onlyChecking() {
-    const items = state.engine.items;
-    return items.length > 0 && items.every(function (item) { return item.level === "checking"; });
+  /**
+   * True when the numbers come from a count that worked. A state without the field (an older host, a saved screenshot
+   * fixture) is read as counted, as every state was before the field existed.
+   */
+  function counted() {
+    return state.counted !== false;
   }
+
+  /** True while an engine line names something the run would refuse (not a check that is only running or unread). */
+  function engineProblems() {
+    return state.engine.items.some(function (item) { return item.id !== "checking" && item.id !== "unreadable"; });
+  }
+
 
   /** True while a paused translation run of this screen waits for Resume. */
   function paused() {
@@ -549,8 +556,11 @@
 
   /** The Translate button, its model line and Preview. */
   function drawActions() {
-    // With nothing waiting anywhere there is nothing to translate or preview.
-    view.actions.hidden = state.total === 0;
+    // With nothing waiting anywhere there is nothing to translate or preview. Only a count that worked can say so: while
+    // the count runs or after it failed, Translate stays (owner ruling, contacts report).
+    view.actions.hidden = counted() && state.total === 0;
+    // Preview lists counted texts, so without a count it has nothing to show.
+    view.previewButton.hidden = !counted();
     const blocked = blockedReason();
     view.go.querySelectorAll("span.btn-label")[0].textContent = goLabel();
     // W8: the button also waits while its own one click is being acted on, so a double click starts one run.
@@ -560,7 +570,10 @@
     // W3: while steps block the first run they stand in the button's place, so the button is not drawn at all.
     view.go.hidden = writeBlocked() || stepsShown() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
     // The model is named once, in the engine card; the texts are in the headline and the button.
-    let line = blocked ? t(blocked) : kit.tp("translate.go.line", state.selected.languages);
+    // Without a count the line says what the click covers instead of a language number it does not have.
+    const uncountedLine = state.focus ? t("translate.go.line_uncounted_one", { language: state.focus.name })
+      : t("translate.go.line_uncounted");
+    let line = blocked ? t(blocked) : counted() ? kit.tp("translate.go.line", state.selected.languages) : uncountedLine;
     // W8: a one-click start says what follows the click, since no question names it first; an out-of-date click
     // says it started nothing (the host's sentence), so the click is never without an outcome.
     const start = state.translateStart;
@@ -614,6 +627,8 @@
     // Fix: when the count after a stopped or failed run failed, the zeros read as "Nothing ran." or "0 texts
     // written". The card says the texts could not be counted, with Count Again.
     if (result.uncounted) { return t("translate.result." + result.phase + "_uncounted"); }
+    // A run started without a count: what it wrote is not known, only how many texts still wait after it.
+    if (result.blind) { return kit.tp("translate.result." + result.phase + "_blind", result.left, numbers); }
     // A refused start wrote nothing and left nothing to count.
     if (result.phase === "failed" && !result.written && !result.left) { return t("translate.result.refused"); }
     // Plural by the number written, so one text never reads "1 texts".
@@ -625,7 +640,8 @@
 
   /** The label of the Translate button, which a fix sentence names. */
   function goLabel() {
-    return state.selected.texts ? kit.tp("translate.go", goCount()) : t("translate.go.none");
+    // A number only from a count that worked; otherwise the plain "Translate Texts" (the run finds its own texts).
+    return counted() && state.selected.texts ? kit.tp("translate.go", goCount()) : t("translate.go.none");
   }
 
   /**
@@ -1357,16 +1373,18 @@
     const stepFix = view.stepFix && !view.stepFix.disabled ? view.stepFix : null;
     // Fix: a disabled Translate stayed primary (a finished one-language run, an engine still being checked), and
     // it stayed primary beside Resume while a run was paused.
-    const go = state.total > 0 && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
+    // Without a count Translate is still offered (owner ruling, contacts report), so it can be the primary then too.
+    const go = (state.total > 0 || !counted()) && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
     // The handed-over language has nothing left while others wait: the way back to them is the next step.
     const all = state.total > 0 && !stepsShown() && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
     // Fix: after a run that left nothing, no button was primary while its changes waited on Finish.
     const finish = state.total === 0 ? view.finish : null;
     const order = [view.review, stepFix, go, all, finish, view.regionalButton, view.listButton];
     const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
-    // When the counts failed, the log is the next step, unless a step comes first (a missing engine or model is
-    // a common reason the count failed); nothing else may start from unknown numbers.
-    let chosen = state.status === "failed" && !stepFix ? failureButtons[0] || null : order.find(Boolean) || null;
+    // Owner report (contacts): a failed count made Open Log the blue button and Translate was off. The count is
+    // information now, so the usual order stands (a step's fix, then Translate); the failure card's own buttons are
+    // the primary only when nothing in that order can be pressed.
+    let chosen = order.find(Boolean) || (state.status === "failed" ? failureButtons[0] || null : null);
     // Fix (W3 owner brief): the headline's Allow Changes was made the primary whenever writes were not allowed, so
     // a setup act outranked the screen's work. It is blue only as the first unmet step of the steps list; the
     // headline line (drawn only without steps: nothing to translate, or translation off) stays a gray button.
@@ -1449,6 +1467,11 @@
         kit.causeProps(error, ctx, { line: t("translate.failed.line"), fix: t("translate.failed.fix") }), { log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
         retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
+    }
+    // The first count is still under way: a plain fact, not a warning (nothing needs doing), since Translate works
+    // without it (owner ruling, contacts report).
+    if (state.status === "counting") {
+      view.failure.appendChild(el("p", { class: "kit-muted", role: "status", text: t("translate.counting") }));
     }
     // The steps first: the headline counts them, and the approval step decides where Allow Changes is drawn.
     drawSteps();

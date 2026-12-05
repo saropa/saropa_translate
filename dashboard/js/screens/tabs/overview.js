@@ -397,11 +397,15 @@
    * Null during a run on the row or the screen, or while its own question is open (the bar's button is the one).
    */
   function rowFix(row, state, ctx) {
+    const only = onlyButton(row, state, ctx);
     if (row.broken > 0) {
       // Opening Problems writes nothing, so neither a run nor the approval holds it; a read-only row says why instead.
-      return state.approval === "read_only" ? null : fixInProblemsButton(row, ctx);
+      const fix = state.approval === "read_only" ? null : fixInProblemsButton(row, ctx);
+      // Owner report (contacts: "i can't individually translate!"): a row with wrong translations showed only Fix in
+      // Problems, so its untranslated texts had no translate action on the closed row. Translate Only {language}
+      // stands beside it; the opened row then does not repeat it (rowLines).
+      return only ? [fix, only].filter(Boolean) : fix;
     }
-    const only = onlyButton(row, state, ctx);
     if (only) { return only; }
     if (translateOffered(row, state)) { return translateButton(row, ctx); }
     // Fix (UI guide 7.11): a row with only doubtful texts had a warning and no fix while closed.
@@ -449,8 +453,10 @@
       // With translation runs off, untranslated texts have no write that could fill them: the line says so.
       // With wrong translations too, the closed row's fix is Repair, so Translate sits in this line.
       // W9: with broken texts the closed row's fix is Fix in Problems, so Translate Only sits in this line.
+      // Translate Only {language} sits on the closed row now, also beside Fix in Problems (rowFix), so it is not drawn
+      // a second time here; Overview's own Translate {n} Texts (no Translate Only there) stays in this line.
       const action = off ? el("span", { class: "kit-muted", text: t("overview.off.translation_off") })
-        : row.broken > 0 ? (onlyButton(row, state, ctx) || (translateOffered(row, state) ? translateButton(row, ctx) : null)) : null;
+        : row.broken > 0 && !onlyButton(row, state, ctx) && translateOffered(row, state) ? translateButton(row, ctx) : null;
       lines.push(countLine("missing", tp("overview.row.missing", row.missing, { count: kit.number(row.missing) }),
         [show("missing", t("overview.row.show_texts"), "checklist")], action));
     }
@@ -555,7 +561,8 @@
         r.counts.hidden = !lines.length;
         // The closed row's one fix follows the same inputs, so it is rebuilt with the lines (focus stays otherwise).
         const fix = rowFix(row, state, ctx);
-        r.fix.replaceChildren.apply(r.fix, fix ? [fix] : []);
+        // rowFix may give two buttons (Fix in Problems and Translate Only {language}) for a row with both.
+        r.fix.replaceChildren.apply(r.fix, !fix ? [] : Array.isArray(fix) ? fix : [fix]);
       }
       // W9: the home's run plan: the texts the next run would translate here (new and changed ones).
       const plan = state.plan && state.plan[row.locale];

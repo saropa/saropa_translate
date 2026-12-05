@@ -332,10 +332,12 @@ function mem(ctx: TabContext): Memory {
 /** The project argument the CLI takes: the registered name the check found, else the folder. */
 export function projectArg(check: ProjectCheck | null, ctx: TabContext): string {
   // The project check registers the folder silently, so its name normally works; a folder always does.
-  if (check?.project.registered && check.project.name) {
+  // Optional all the way: the Translate home names its run with this before any count (contacts report), and a check
+  // without its project block (older documents) must fall back to the folder rather than throw on the click.
+  if (check?.project?.registered && check.project.name) {
     return check.project.name;
   }
-  return check?.project.folder || ctx.project?.folder || "";
+  return check?.project?.folder || ctx.project?.folder || "";
 }
 
 /** The status of one language from its counts (broken is red; warnings or missing yellow; else green). */
@@ -809,6 +811,19 @@ function modelResult(ctx: TabContext, target: string, outcome: RunOutcome, done:
     line.ollamaDown = { failedAt: outcome.endedAt ?? new Date().toISOString() };
   }
   setResult(ctx, target, line);
+}
+
+/**
+ * The owner report (contacts): a language row's translate click that could not start said nothing. The home's table
+ * (translate.ts) now puts why on that row with these two, under the row's own target, as Overview's actions do.
+ */
+export function tableRowLine(ctx: TabContext, locale: string, line: ResultLine): void {
+  setResult(ctx, "lang:" + locale, line);
+}
+
+/** A one-language run that did not end well, as its row's result line (with the cause's own fix button). */
+export function tableRowRun(ctx: TabContext, locale: string, outcome: RunOutcome): void {
+  modelResult(ctx, "lang:" + locale, outcome, "");
 }
 
 /**
