@@ -30,6 +30,8 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from daemon import schema  # noqa: E402
 from hub.cli import run as run_cli  # noqa: E402
+from hub.cli import set as set_cli  # noqa: E402
+from hub.translate import parking  # noqa: E402
 from hub.l10n import configure, t  # noqa: E402
 from hub.settings import register  # noqa: E402
 from hub.translate import jobs, runner  # noqa: E402
@@ -107,6 +109,67 @@ class DashboardHeldWhyTests(unittest.TestCase):
         strings = json.loads(PROBLEMS_STRINGS.read_text(encoding="utf-8"))
         for key in (other, other + "_unnamed"):
             self.assertIn("Edit", strings[key])
+
+
+PARKING_PY = _SHARED / "hub" / "translate" / "parking.py"
+SET_STRINGS = _SHARED / "hub" / "l10n" / "locales" / "en" / "write.json"
+
+
+def dashboard_blocked_table() -> dict[str, str]:
+    """``HELD_BLOCKED_KEYS`` as problems.js writes it (code -> the sentence shown when Accept as Is is not offered)."""
+    source = PROBLEMS_JS.read_text(encoding="utf-8")
+    table = re.search(r"const HELD_BLOCKED_KEYS = \{(.*?)\};", source, re.DOTALL)
+    # Without the table a blocked held row would show no sentence at all.
+    assert table, "problems.js lost HELD_BLOCKED_KEYS"
+    return dict(re.findall(r'(\w+):\s*"([^"]+)"', table.group(1)))
+
+
+class AcceptRefusalStringTests(unittest.TestCase):
+    """Third review round: every reason Accept as Is is refused has its words, with its fix, on every reader.
+
+    Rule 7.11 (docs/UI_STYLE_GUIDE.md): a held row without Accept as Is must
+    say why and what to do. The codes come from ``parking.ACCEPT_REFUSAL_CODES``,
+    and that tuple is checked against the source, so a new code cannot slip
+    past by being left out of a hand-copied list.
+    """
+
+    def test_tuple_holds_every_code_the_check_returns(self):
+        """Every ``return ACCEPT_*`` in parking.py names a code in the tuple, and each tuple entry is returned somewhere."""
+        source = PARKING_PY.read_text(encoding="utf-8")
+        returned = set(re.findall(r"return (ACCEPT_[A-Z_]+)\b", source))
+        # A ternary return ("None if ... else ACCEPT_X") returns a code too.
+        returned |= set(re.findall(r"else (ACCEPT_[A-Z_]+)\b", source))
+        values = {getattr(parking, name) for name in returned}
+        self.assertEqual(values, set(parking.ACCEPT_REFUSAL_CODES))
+
+    def test_every_code_has_hub_lines_with_a_fix(self):
+        """The dry run's held_why line and set's refusal line exist for every code and each names what to do."""
+        configure(locale="en")
+        engine = json.loads(ENGINE_STRINGS.read_text(encoding="utf-8"))
+        write = json.loads(SET_STRINGS.read_text(encoding="utf-8"))
+        for code in parking.ACCEPT_REFUSAL_CODES:
+            with self.subTest(code=code):
+                self.assertIn(code, run_cli.HELD_WHY_KEYS)
+                self.assertIn(run_cli.HELD_WHY_KEYS[code], engine)
+                self.assertIn(code, set_cli._HELD_REFUSAL_LINES)
+                self.assertIn(set_cli._HELD_REFUSAL_LINES[code], write)
+                # Each line names a way out: by hand, Edit, or a --key run.
+                why = engine[run_cli.HELD_WHY_KEYS[code]]
+                self.assertTrue(re.search(r"by hand|--key", why), why)
+                refused = write[set_cli._HELD_REFUSAL_LINES[code]]
+                self.assertTrue(re.search(r"Edit|Write by Hand|Translate Again", refused), refused)
+
+    def test_every_code_has_a_dashboard_sentence_with_a_fix(self):
+        """The card's blocked sentence exists for every code and names a button the held card shows."""
+        table = dashboard_blocked_table()
+        strings = json.loads(PROBLEMS_STRINGS.read_text(encoding="utf-8"))
+        for code in parking.ACCEPT_REFUSAL_CODES:
+            with self.subTest(code=code):
+                self.assertIn(code, table)
+                self.assertIn(table[code], strings)
+                # Accept as Is is not on the card when this sentence shows, so the sentence never sends a person to it.
+                self.assertRegex(strings[table[code]], r"Write by Hand|Edit")
+                self.assertNotRegex(strings[table[code]].replace("Accept as Is is not offered", ""), r"Accept as Is")
 
 
 # The singular case of test_singular_one_source (French, statusLinkedWithCount).

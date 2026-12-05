@@ -57,7 +57,8 @@ from hub.write.commit import (MISSING_FILE, SINGULAR_LOST, ProjectRef, RefusedWr
                               end_run, singular_refusal)
 
 from . import ladder
-from .parking import HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, ParkingLot, hold_in
+# newest_parks: the one reading of the park store by time (third review round, item 4), shared with set and the dry run.
+from .parking import HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, ParkingLot, hold_in, newest_parks
 
 ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
@@ -279,7 +280,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     model_plans: dict[str, ModelPlan] = {}
     all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config, hub=hub)
     flt = audit_levels.Filter(keys=tuple(keys), resources=frozenset(resources))
-    parks = _newest_parks(project.root)
+    parks = newest_parks(project.root)
     # Key lines per language file, read only for files with a held text (one parse each).
     lines: dict[str, dict[str, int]] = {}
     for row in audit_levels.select(all_rows, flt):
@@ -325,23 +326,6 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
         mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
         plan.items.append(_item(project, row, refs, entries, known_bad, settings, mplan, model, glossary))
     return plan
-
-
-def _newest_parks(root) -> dict[tuple[str, str, str], dict]:
-    """The newest park record per (resource, key, locale); empty when the store cannot be read.
-
-    A damaged park store must not stop a run: the only cost is that a held
-    text is asked once more, and its next park is appended as usual.
-    """
-    newest: dict[tuple[str, str, str], dict] = {}
-    try:
-        records = ParkingLot.for_project(root).records()
-    except Exception:  # noqa: BLE001 - StoreReadError or OSError: read as no parks (see above)
-        return newest
-    for rec in records:
-        # File order is time order: a later record replaces an earlier one.
-        newest[(rec.get("resource"), rec.get("key"), rec.get("locale"))] = rec
-    return newest
 
 
 def _line_of(project: ProjectRef, resource_name: str, ref: adapter_base.ResourceRef, key: str,
@@ -478,7 +462,7 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
     """
     wanted, skip = set(locales), set(skip_locales)
     out: dict[str, int] = {}
-    parks = _newest_parks(project.root) if model_for is not None else {}
+    parks = newest_parks(project.root) if model_for is not None else {}
     # The model per language, asked once each. Fix (review): it was asked for every text, and the model
     # choice can read the models table from disk each time.
     models: dict[str, str] = {}

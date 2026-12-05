@@ -29,9 +29,11 @@ const KEPT = "{n} {n, plural, =1{1 файл} other{файлов}}";
 const DRAFT = "{n} {n, plural, =1{(файл)} few{(файла)} many{(файлов)} other{(файла)}}";
 
 /** The "flutter" check result with the held list (the rest of the facts as a project with nothing to translate). */
-function plan(held: HeldText[] = [HELD_ROW]) {
-  return passed("flutter", { project: "my_app", languages: [], planError: null, regional: null, regionalError: null,
-    flutter: true, manifest: null, manifestError: null, ...(held.length ? { held } : {}) });
+function plan(held: HeldText[] = [HELD_ROW], at?: string) {
+  const data = { project: "my_app", languages: [], planError: null, regional: null, regionalError: null,
+    flutter: true, manifest: null, manifestError: null, ...(held.length ? { held } : {}) };
+  // A given time stands for a newer read of the held list (the refusal's own read keeps the fixture's time).
+  return at ? passed("flutter", data, at) : passed("flutter", data);
 }
 
 describe("held texts: the run plan's list", () => {
@@ -387,17 +389,34 @@ describe("held texts: the tab", () => {
     // While the row is listed its own card says it, once: no notice beside it.
     assert.equal(r.state().errors[row.id], line);
     assert.equal(r.state().notice, null);
+    // Third review round, item 1: no newer list yet (the same read), or a failed read: nothing is said beyond the row.
+    r.checks.flutter = { ...plan([]), at: r.checks.flutter!.at };
+    assert.equal(r.state().notice, null);
+    r.checks.flutter = { ...plan([]), at: "2099-01-01T00:00:00Z", ok: false, data: null, lastGood: null } as unknown as typeof r.checks.flutter;
+    assert.equal(r.state().notice, null);
     // The re-read comes back without the held text: the row leaves, the line stays, in the card it was clicked in
     // (the screen hands a line whose card is gone to the action bar's card).
-    r.checks.flutter = plan([]);
+    r.checks.flutter = plan([], "2099-01-01T00:00:00Z");
     const after = r.state();
     assert.equal(after.rows.some((x) => x.id === row.id), false);
     assert.equal(after.notice?.tone, "neutral");
     assert.ok(after.notice!.text.startsWith(line));
     assert.match(after.notice!.text, /no longer held back/);
     assert.equal(after.notice?.anchor, "row:" + row.id);
-    // Its close button closes it.
+    // Its close button closes it, and it does not come back on a later read.
     await controller.handle("dismiss", {}, r.ctx);
+    assert.equal(r.state().notice, null);
+    r.checks.flutter = plan([], "2099-01-02T00:00:00Z");
+    assert.equal(r.state().notice, null);
+  });
+
+  it("a refusal closed on its row (clearError) does not come back as a notice when the row leaves", async () => {
+    const line = "filesCount [ru] has no held answer to accept; nothing written. Write the text with Edit.";
+    const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set" ? { ok: false, code: 1, summary: line } : {}) });
+    const row = r.state().rows.find((x) => x.kind === HELD)!;
+    await controller.handle("acceptHeld", { id: row.id }, r.ctx);
+    await controller.handle("clearError", { id: row.id }, r.ctx);
+    r.checks.flutter = plan([], "2099-01-01T00:00:00Z");
     assert.equal(r.state().notice, null);
   });
 

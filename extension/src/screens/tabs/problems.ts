@@ -194,7 +194,9 @@ interface Memory {
    * it. Fix (second harden pass, item 3): the refusal read the held list again, and when that list no longer held the
    * text its row left, taking the line with it. The line is then shown as a notice in place (problemsState).
    */
-  heldRefused?: { id: string; text: string; anchor?: string } | null;
+  heldRefused?: { id: string; text: string; anchor?: string; resource: string; key: string; locale: string;
+    /** The time of the held list the refusal was made against ("flutter" check `at`): only a newer one decides. */
+    at: string | null } | null;
   /**
    * The Undo of every reversible action that still stands, oldest first. Kept apart from the notice: the one
    * Undo used to live on the notice, so the next line (another action, an error) threw it away.
@@ -321,6 +323,16 @@ type Pending =
   | { kind: "approveProject"; name: string; allow: boolean }
   /** A Remove Unused Text button's one click: the removable rows its token was issued for (removeUnusedToken). */
   | { kind: "removeUnusedClick"; ids: string[] };
+
+/**
+ * Clear the tab's notice line. Fix (third review round, item 1): a carried Accept as Is refusal (heldRefused) is drawn
+ * as the notice, so every place that clears the notice clears it too; otherwise a closed or replaced line came back
+ * once its held row left the list.
+ */
+function clearNotice(mem: Memory): void {
+  mem.notice = null;
+  mem.heldRefused = null;
+}
 
 /** The tab's memory, made on first use. */
 function memoryOf(ctx: TabContext): Memory {
@@ -608,7 +620,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
   const filled = { ...fresh, importRefused: refusedView(mem, fresh.rows) };
   // Fix (second harden pass, item 3): a refused Accept as Is whose row the re-read dropped keeps its line here.
   if (!filled.notice) {
-    filled.notice = heldRefusalNotice(ctx, mem, filled.rows);
+    filled.notice = heldRefusalNotice(ctx, mem);
   }
   if (failedLine) {
     const log = result.error?.log || null;
@@ -631,13 +643,26 @@ export function problemsState(ctx: TabContext): ProblemsState {
  * screen hands a line whose card is gone to the action bar's card). Neutral: the held answer is gone, so no button on
  * this screen clears the line; it says what happened and where the text went.
  */
-function heldRefusalNotice(ctx: TabContext, mem: Memory, rows: readonly RowView[]): ProblemsState["notice"] {
+function heldRefusalNotice(ctx: TabContext, mem: Memory): ProblemsState["notice"] {
   const carried = mem.heldRefused;
-  // Nothing refused, or its row still listed (its card shows the line): nothing to carry.
-  if (!carried || rows.some((r) => r.id === carried.id)) {
+  // Nothing refused: nothing to carry.
+  if (!carried) {
     return null;
   }
-  return { tone: "neutral", text: ctx.t("{reason} The answer is no longer held back, so its card left this list.", { reason: carried.text }),
+  // Fix (third review round, item 1): the line said "no longer held" whenever the row was missing, also while the
+  // project check had failed or had no rows yet. Only a usable held list read after the refusal decides: a failed
+  // read (its last good list stands in), or the list the click was made against, says nothing new.
+  const result = ctx.check<TranslateFacts>("flutter");
+  if (!result?.ok || !result.data || result.at === carried.at) {
+    return null;
+  }
+  // That newer list still holds the text: its row (and the row's own red line) is on screen, so nothing is carried.
+  if ((result.data.held || []).some((h) => h.resource === carried.resource && h.key === carried.key && h.locale === carried.locale)) {
+    return null;
+  }
+  // Fix (third review round, item 2): the reason names Write by Hand or Edit on a card this line then said was gone;
+  // "since then" orders the two, and the text staying as it is says the steps above no longer have a card to act on.
+  return { tone: "neutral", text: ctx.t("{reason} Since then the answer is no longer held back, so its card left this list and the text in the file stays as it is.", { reason: carried.text }),
     ...(carried.anchor ? { anchor: carried.anchor } : {}) };
 }
 
@@ -817,9 +842,7 @@ function startRows(ctx: TabContext, mem: Memory, ids: string[]): void {
   for (const id of ids) {
     delete mem.errors[id];
   }
-  mem.notice = null;
-  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
-  mem.heldRefused = null;
+  clearNotice(mem);
   ctx.refresh();
 }
 
@@ -1054,9 +1077,7 @@ function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
   const mem = memoryOf(ctx);
   mem.undoSeq += 1;
   mem.undos.push({ id: `undo-${mem.undoSeq}`, undo, tone, text, title: text, subject, anchor: ctx.anchor || "actions" });
-  mem.notice = null;
-  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
-  mem.heldRefused = null;
+  clearNotice(mem);
   ctx.refresh();
 }
 
@@ -1197,9 +1218,7 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   mem.exported = { text: count === 1 ? ctx.t("Exported 1 problem ({scope}) to {file}.", exportParams)
     : ctx.t("Exported {count} problems ({scope}) to {file}.", exportParams),
     ref: ctx.ref(json.file) };
-  mem.notice = null;
-  // A newer action's line replaces a carried Accept as Is refusal too (heldRefusalNotice).
-  mem.heldRefused = null;
+  clearNotice(mem);
   ctx.refresh();
 }
 
@@ -1222,7 +1241,7 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
   if (!plan) {
     return;
   }
-  memoryOf(ctx).notice = null;
+  clearNotice(memoryOf(ctx));
   // Plan 6b (R-P10): the check above read the file and found what it will change; the write keeps a backup and
   // its result line offers Undo, so it runs on this click. Fix: it asked first although it can be taken back.
   await confirmed(ctx, { kind: "import", file: plan.file, count: plan.count, locales: plan.locales, origin });
@@ -1888,7 +1907,7 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
     return;
   }
   entry.busy = true;
-  mem.notice = null;
+  clearNotice(mem);
   ctx.refresh();
   try {
     await runEntry(ctx, entry);
@@ -2039,6 +2058,7 @@ async function acceptHeld(ctx: TabContext, row: RowView): Promise<void> {
       // Fix (second harden pass, item 3): kept so the line outlives the row if the re-read drops it (heldRefusalNotice).
       const mem = memoryOf(ctx);
       mem.heldRefused = { id: row.id, text: mem.errors[row.id] || ctx.t("The write was refused."),
+        resource: row.resource, key: row.key, locale: row.locale, at: ctx.check("flutter")?.at ?? null,
         ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
       ctx.requestCheck("flutter", "held answer refused");
     }
@@ -2236,7 +2256,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       }
       // A stopped Ollama is said on the run bar alone (ollamaBlocked); an older notice goes.
       if (ollamaBlocked(outcome)) {
-        memoryOf(ctx).notice = null;
+        clearNotice(memoryOf(ctx));
         ctx.refresh();
         return;
       }
@@ -2250,7 +2270,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // tool's own reason line says why. The run bar steps aside for this run, so the notice carries
       // the failure's log.
       if (result.ok) {
-        memoryOf(ctx).notice = null;
+        clearNotice(memoryOf(ctx));
         ctx.refresh();
       } else {
         setNotice(ctx, "bad", result.line, false, result.log);
@@ -2622,9 +2642,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (typeof record(args).id === "string") {
         mem.undos = mem.undos.filter((e) => e.id !== record(args).id);
       } else {
-        mem.notice = null;
-        // A carried Accept as Is refusal is drawn as the notice, so its close button closes it too.
-        mem.heldRefused = null;
+        clearNotice(mem);
       }
       ctx.refresh();
       return;
@@ -2632,6 +2650,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const id = record(args).id;
       if (typeof id === "string") {
         delete mem.errors[id];
+        // Fix (third review round, item 1): a refusal closed on its row must not come back as a notice later.
+        if (mem.heldRefused?.id === id) {
+          mem.heldRefused = null;
+        }
       }
       ctx.refresh();
       return;

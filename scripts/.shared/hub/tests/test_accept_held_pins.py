@@ -138,8 +138,9 @@ class AcceptHeldPinTests(unittest.TestCase):
         code, out, _err = self.accept("--answer-hash", value_hash(COLLAPSED))
         self.assertEqual(code, set_cli.EXIT_REFUSED)
         self.assertIn("newer held answer than the one shown", out)
-        # The refusal names its fix: the new answer on Problems, then Accept as Is or Edit.
-        self.assertIn("Accept as Is or Edit", out)
+        # The refusal names its fix: the new answer on Problems and the fix its card offers (Accept as Is is offered
+        # only where it would write, so the line does not promise it; third review round, self-review).
+        self.assertIn("use the fix its card offers", out)
         self.assertEqual(self.stored(), OLD)
         # The answer now shown is accepted.
         self.assertEqual(self.accept("--answer-hash", value_hash(NEWER))[0], set_cli.EXIT_OK)
@@ -302,6 +303,52 @@ class AcceptHeldPinTests(unittest.TestCase):
         self.assertEqual(self.accept("--answer-hash", value_hash(COLLAPSED))[0], set_cli.EXIT_OK)
         self.assertEqual(self.stored(), COLLAPSED)
 
+    def test_round3_item3_other_holds_judge_kept_too(self):
+        """Third review round, item 3: a fixed-number hold over an unchanged text is called kept (by its history, as it
+        has no pin); a hand edit since, or no record, is not. Still no Accept as Is and no reason for such a hold."""
+        cases = {
+            "record before, unchanged": (lambda: self.record_at(0), True),
+            "record before, hand edit after": (lambda: (self.record_at(0), self.save_by_hand(EDITED)), False),
+            "no record": (lambda: None, False),
+        }
+        for name, (arrange, kept) in cases.items():
+            with self.subTest(case=name):
+                self.tearDown()
+                self.setUp()
+                arrange()
+                with mock.patch.object(parking, "utc_now", return_value=self.at(10)):
+                    self.lot.park(self.sid, EN, "findings", (), attempts=2, model="m:1",
+                                  prompt_version=PROMPT_VERSION, run_id="r-x", answer=COLLAPSED,
+                                  hold="plural_number_outside")
+                row = self.row()
+                self.assertEqual((row["acceptable"], row["acceptable_reason"], row["kept"]), (False, None, kept))
+
+    def test_round3_item4_newest_park_by_time_not_file_order(self):
+        """Third review round, item 4: after a union merge an older park can follow a newer one in the file. The newest
+        park by time is the one the row shows and the one set compares, so the newer answer is the one written."""
+        self.hold_at(20, previous=OLD)
+        # Appended later but stamped earlier (merged in from another machine): file order would pick it.
+        with mock.patch.object(parking, "utc_now", return_value=self.at(10)):
+            self.hold(answer=NEWER, previous=OLD, run_id="r-merged")
+        self.assertEqual(parking.newest_parks(self.project.root)[(self.sid.resource, "k", "fr")]["answer"], COLLAPSED)
+        # Self-review: open_parks had the same file-order reading; it agrees now.
+        self.assertEqual([p["answer"] for p in self.lot.open_parks()], [COLLAPSED])
+        row = self.row()
+        self.assertEqual(row["draft"], COLLAPSED)
+        # The older answer is refused as not the newest; the shown (newest by time) one is written.
+        self.assertEqual(self.accept("--answer-hash", value_hash(NEWER))[0], set_cli.EXIT_REFUSED)
+        self.assertEqual(self.accept("--answer-hash", row["answer_hash"], "--current-hash", row["current_hash"])[0],
+                         set_cli.EXIT_OK)
+        self.assertEqual(self.stored(), COLLAPSED)
+
+    def test_round3_item4_strict_reading_reports_a_damaged_store(self):
+        """newest_parks is lenient for a run (no parks) and strict for set (the error is raised for the caller)."""
+        self.lot.path.parent.mkdir(parents=True, exist_ok=True)
+        self.lot.path.write_text("{not json\n", encoding="utf-8")
+        self.assertEqual(parking.newest_parks(self.project.root), {})
+        with self.assertRaises(Exception):
+            parking.newest_parks(self.project.root, strict=True)
+
     def test_weak_b_same_instant_counts_as_after_the_park(self):
         """Weak spot (b): a record stamped at the park's own instant may be after it, so it counts as a newer write."""
         self.record_at(0)
@@ -361,7 +408,9 @@ class AcceptHeldPinTests(unittest.TestCase):
         code, out, _err = self.accept("--answer-hash", value_hash(COLLAPSED), "--current-hash", value_hash(EDITED))
         self.assertEqual(code, set_cli.EXIT_REFUSED)
         self.assertIn("changed in the file since Audit > Problems showed it", out)
-        self.assertIn("Accept as Is or Edit", out)
+        # Third review round, item 2: Accept as Is is not offered for a changed text, so the line names Write by Hand.
+        self.assertIn("Write by Hand or Edit", out)
+        self.assertNotIn("Accept as Is", out)
         self.assertEqual(self.stored(), OLD)
         self.assertEqual(self.accept("--answer-hash", value_hash(COLLAPSED), "--current-hash", value_hash(OLD))[0],
                          set_cli.EXIT_OK)
