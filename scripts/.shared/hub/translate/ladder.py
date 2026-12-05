@@ -21,6 +21,10 @@ transient failure (timeout, server down, yield) as an attempt: a
 and the caller tries again later. An answer over four times the source
 length is a runaway (plan 6.7) and parks at once; so does a streamed
 answer that stops sending tokens mid-answer (``Stalled``, plan 6.7).
+A backend that refuses one runaway answer (Ollama's "token repeat limit
+reached") replies with ``done_reason`` ``runaway`` and parks the same way
+(W2). A server error (``Transient("server_error")``) is sent again, up to
+``SERVER_ERROR_LIMIT`` in a row, before it ends the request as transient.
 
 ``translate_many`` sends several short strings of one locale in one request
 (plan 3.6 batches, ``batch_size`` setting). Each answer of the batch is
@@ -43,12 +47,14 @@ from hub.engines.base import (
     REASON_FINDINGS,
     REASON_FORMAT,
     REASON_RUNAWAY,
+    REASON_SERVER_ERROR,
     REASON_STALLED,
     RUNAWAY_DONE,
     RUNAWAY_FACTOR,
     TRANSIENT,
     Backend,
     ModelCall,
+    ModelReply,
     Stalled,
     Transient,
     TranslateRequest,
@@ -69,6 +75,11 @@ CTX_STEP = 1024
 # A short unit still gets room for a longer language: runaway is measured
 # against at least this many characters.
 RUNAWAY_FLOOR = 8
+# W2: a server error stops the run only when it comes this many times in a row for one call. One 500
+# (a passing memory squeeze) used to end a whole run.
+SERVER_ERROR_LIMIT = 3
+# Seconds between sends of a call that met a server error, so a passing squeeze has a moment to clear.
+SERVER_ERROR_PAUSE = 1.0
 
 
 class _Runaway(Exception):
@@ -122,12 +133,17 @@ class LadderEngine:
     """C7 ``Engine`` over a ``Backend`` (the Ollama backend or the fake)."""
 
     def __init__(self, backend: Backend, *, retry_temperature: float = DEFAULT_RETRY_TEMPERATURE,
-                 split_chars: int = DEFAULT_SPLIT_CHARS, keep_alive: str = DEFAULT_KEEP_ALIVE) -> None:
-        """Bind the backend and the ladder's settings (``hub.engines.settings`` supplies them)."""
+                 split_chars: int = DEFAULT_SPLIT_CHARS, keep_alive: str = DEFAULT_KEEP_ALIVE,
+                 server_error_pause: float = SERVER_ERROR_PAUSE) -> None:
+        """Bind the backend and the ladder's settings (``hub.engines.settings`` supplies them).
+
+        *server_error_pause* is the wait before a call that met a server error is sent again (tests pass 0).
+        """
         self.backend = backend
         self.retry_temperature = retry_temperature
         self.split_chars = split_chars
         self.keep_alive = keep_alive
+        self.server_error_pause = server_error_pause
         self._batch_reason = "transient"
 
     # -- public ---------------------------------------------------------------
@@ -272,7 +288,7 @@ class LadderEngine:
         batch = tuple((e.text, _forms(e)) for *_x, e in prepared)
         call = ModelCall(first.model, tuple(messages), options, True, self.keep_alive, texts, (), batch, limit)
         try:
-            reply = self.backend.complete(call)
+            reply = self._complete(call)
         except Transient as exc:
             self._batch_reason = exc.reason
             return None
@@ -365,7 +381,7 @@ class LadderEngine:
         limit = RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR) + 40
         call = ModelCall(req.model, tuple(messages), options, req.structured, self.keep_alive,
                          encoded.text, _forms(encoded), (), limit)
-        reply = self.backend.complete(call)
+        reply = self._complete(call)
         # Counted only after an answer arrived: a Transient above is not an attempt.
         tally.attempts += 1
         tally.add(reply.timings)
@@ -385,6 +401,31 @@ class LadderEngine:
                               _masks(items))
         outcome.raw, outcome.encoded = text, encoded
         return outcome
+
+    def _complete(self, call: ModelCall) -> ModelReply:
+        """The backend's reply to *call*, sending it again after a server error (W2).
+
+        Fix (W2): one ``Transient("server_error")`` ended the request, and the runner stops the whole run
+        at the first transient result, so a single 500 stopped a run of thousands of texts. A server error
+        now sends the same call again after ``server_error_pause``; only ``SERVER_ERROR_LIMIT`` in a row
+        end the request as transient (and so stop the run, as before). Other transient reasons (timeout,
+        server down) still stop at once: sending into a server that is gone only delays the same stop.
+        """
+        errors = 0
+        while True:
+            try:
+                return self.backend.complete(call)
+            except Transient as exc:
+                # Only a server error is sent again; any other transient reason ends the request now.
+                if exc.reason != REASON_SERVER_ERROR:
+                    raise
+                errors += 1
+                # The limit reached: the server keeps failing, so the run stops as it always did.
+                if errors >= SERVER_ERROR_LIMIT:
+                    raise
+                # A zero pause (tests) skips the sleep call entirely.
+                if self.server_error_pause > 0:
+                    time.sleep(self.server_error_pause)
 
     @staticmethod
     def _check(unit_text: str, value: str, leftovers, ctx: ValidateContext, identical_ok: bool,
