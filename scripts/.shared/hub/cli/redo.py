@@ -6,6 +6,7 @@ Command (``scripts/translate.py redo ...``)::
     redo check   <project> [--old-cache DIR ...] [--format md|json]
     redo preview <project> --engine E [...] [filters] [--model TAG] [--limit N] [--old-cache DIR ...]
     redo run     <project> --engine E [...] [filters] [--model TAG] [--limit N] [--backup-root DIR]
+                 [--pause-file PATH] [--started-at TIME]
     redo review  <project> [--run ID | --all] [--decision D] [--format md|csv|json]
     redo keep    <project> [--number N ...] [--run ID] [--reason TEXT]
     redo restore <project> [--number N ...] [--run ID] [--preview] [--reason TEXT] [--backup-root DIR]
@@ -32,7 +33,10 @@ recorded model), ``--locale``, ``--key`` (glob), ``--resource``.
   stays until then; nothing is cleared first. It needs a registered project
   whose migration the owner approved (``projects approve``) and the owner's
   go-ahead for this run (``SAROPA_TRANSLATE_OWNER_GO``). Every changed string
-  is written to the redo journal in the hub folder.
+  is written to the redo journal in the hub folder. ``--pause-file`` pauses
+  it as it pauses ``translate.py run`` (exit 1, ``run_paused``); running the
+  same command again resumes it, and ``--started-at`` (the moment the redo
+  was first started) leaves out the texts its earlier parts already redid.
 * ``review`` (read only) shows old and new side by side from the journal.
 * ``keep`` records that the new values stay (journal only).
 * ``restore`` writes the old values back through ``commit_value`` (as
@@ -118,6 +122,16 @@ def configure(parser) -> None:
         if name in ("run", "restore"):
             sub.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                              help=t("redo.opt.backup_root"))
+        if name == "run":
+            # W5 (UX redesign): a redo is a translation run on screen, so it pauses as `run` does: the same
+            # pause file and words (run.PAUSE_AFTER_LANGUAGE), the same run_paused end.
+            sub.add_argument("--pause-file", dest="pause_file", metavar="PATH", type=Path, default=None,
+                             help=t("redo.opt.pause_file"))
+            # Resume runs the same command again. Unlike `run`, whose finished texts are no longer missing, a
+            # redone text still matches the redo's filters (it is now the hub's own value), so the command
+            # carries the moment it was first started and leaves out what the hub's engine wrote since.
+            sub.add_argument("--started-at", dest="started_at", metavar="TIME", default=None,
+                             help=t("redo.opt.started_at"))
         if name in ("review", "keep", "restore"):
             sub.add_argument("--run", dest="run_id", default=None, metavar="ID", help=t("redo.opt.run"))
         if name == "review":
@@ -220,6 +234,46 @@ def _selection(path: str | None) -> frozenset[tuple[str, str, str]] | None:
                                              for x in data):
         raise _Stop(t("redo.error.select", detail="expected a list of {resource, key, locale}"), _common.USAGE)
     return frozenset((str(x["resource"]), str(x["key"]), str(x["locale"])) for x in data)
+
+
+def _moment(text: str) -> datetime:
+    """An ISO time as an aware UTC datetime; _Stop (usage) when it is not one.
+
+    Both spellings meet here: the extension's ``toISOString`` (milliseconds, ``Z``) and the
+    hub's ``utc_now`` (microseconds, ``Z``). Compared as text they order wrongly within one
+    millisecond, so both are parsed. A time without a zone is read as UTC (the hub writes UTC).
+    """
+    try:
+        moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise _Stop(t("redo.error.started_at", value=text), _common.USAGE) from exc
+    # A naive time names no zone; UTC is the one every record of the hub uses.
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _not_redone_since(found: list[redo_find.Found], started_at: str | None) -> list[redo_find.Found]:
+    """*found* without the values the hub's own engine wrote at or after *started_at* (all of them when None).
+
+    W5: a paused redo resumes by running the same command again. The texts its earlier parts
+    redid are now the hub's own values and still pass ``--engine hub`` and ``--select``, so
+    without this they were translated a second time on every Resume.
+    """
+    # A first start names no time, or names its own start, before which this redo wrote nothing.
+    if not started_at:
+        return found
+    since = _moment(started_at)
+    kept: list[redo_find.Found] = []
+    for f in found:
+        # Only a value the hub's engine wrote (the kind a redo writes) with a readable time can be one of ours;
+        # an unreadable time is kept, so a damaged record never hides a text from the redo.
+        if f.engine == "hub" and f.written:
+            try:
+                if _moment(f.written) >= since:
+                    continue
+            except _Stop:
+                pass
+        kept.append(f)
+    return kept
 
 
 def _write_refusal(target: _common.Target, root: Path) -> str | None:
@@ -410,7 +464,8 @@ def _run(args, root: Path) -> int:
     # Same "plan" step as run; run_models below reports the "translate" step.
     run_cli.plan_progress()
     caches = _caches(args, project)
-    found = _found(args, project, caches)
+    # A resumed redo leaves out what its earlier parts already redid (--started-at, W5).
+    found = _not_redone_since(_found(args, project, caches), args.started_at)
     settings, plan = _plan(args, root, project, found)
     if not plan.items:
         _say(t("engine.run.nothing"))
@@ -423,7 +478,12 @@ def _run(args, root: Path) -> int:
     index = _by_id(found)
     run_id = new_run_id()
     try:
-        code = run_cli.run_models(plan, settings, _backend(go, settings, root), run_id)
+        # W5: Pause and Pause After This Language reach the redo as they reach `run` (the same file check). A
+        # paused redo ends with run_paused (exit 1) after writing the answers it has, and the journal below
+        # still records them, so the earlier redos list the paused part too.
+        code = run_cli.run_models(plan, settings, _backend(go, settings, root), run_id,
+                                  run_cli.pause_requested(args.pause_file),
+                                  pause_at_language=run_cli.pause_requested(args.pause_file, run_cli.PAUSE_LANGUAGE))
     except BackupError as exc:
         _common.err(t("engine.run.backup_error", error=str(exc)))
         return _common.USAGE

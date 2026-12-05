@@ -13,6 +13,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -262,6 +263,46 @@ class RunTests(_Case):
         # The old cache is never touched.
         self.assertEqual(json.loads((self.cache_dir / oldcache.STRINGS_FILE).read_text(encoding="utf-8"))
                          [oldcache.cache_key("de", "Save", "nllb")], "Speichern")
+
+    def test_pause_file_pauses_the_redo(self):
+        """W5: an existing pause file stops the redo before any model; exit 1, nothing written or journaled."""
+        self.approve()
+        pause = self.tmp / "pause.flag"
+        pause.write_text("pause\n", encoding="utf-8")
+        code, out, err = self.run_redo(["ok"], "--pause-file", str(pause))
+        self.assertEqual(code, 1, err)
+        # The same paused line as `translate.py run`, which tells the person to run the command again.
+        self.assertIn("Run the same command again to resume.", out + err)
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Speichern")
+        self.assertEqual(journal.entries(self.hub, self.project.name), [])
+
+    def test_resume_leaves_out_what_the_redo_already_redid(self):
+        """W5: --started-at skips hub values written since the redo started; older hub values are still redone."""
+        self.approve()
+        # e was written by the hub's engine in setUp, before this redo starts; b is redone by the first part.
+        started = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        code, _out, err = self.run_redo(["ok"], "--started-at", started)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(wp.locale_values(self.project, "de")["b"], "Saveë")
+        # The "resume": the same command, now also asking for the hub's own values (as Review's redo does).
+        with mock.patch.object(redo_cli, "_go_ahead", return_value=object()), \
+                mock.patch.object(redo_cli, "_backend", return_value=FakeBackend(["ok"])):
+            code, _out, err = self.cli(redo_cli, "run", self.project.name, "--engine", "nllb", "--engine", "hub",
+                                       "--model", "fake-model:9b", "--backup-root", str(self.backups),
+                                       "--started-at", started)
+        self.assertEqual(code, 0, err)
+        # Only e (written before the start) was redone; b keeps its first new value and has one journal entry.
+        self.assertEqual(sorted(e.record["key"] for e in journal.entries(self.hub, self.project.name)), ["b", "e"])
+        self.assertEqual(wp.locale_values(self.project, "de")["e"], "Helpë")
+
+    def test_started_at_must_be_a_time(self):
+        """A --started-at that is no ISO time is a usage error, before anything is written."""
+        self.approve()
+        before = tree(self.project.root)
+        code, _out, err = self.run_redo(["ok"], "--started-at", "yesterday")
+        self.assertEqual(code, 2)
+        self.assertIn("--started-at must be an ISO time", err)
+        self.assertEqual(tree(self.project.root), before)
 
     def test_old_value_stays_when_new_fails(self):
         """A new value that fails validation is parked; the old value is never cleared."""

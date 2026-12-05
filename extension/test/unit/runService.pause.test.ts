@@ -271,6 +271,57 @@ describe("translation run pause and resume", () => {
     assert.equal(end.summary, "Stopped after 1 of 3 texts. A stopped redo is not listed in the earlier redos; check the texts before redoing them again.");
   });
 
+  // W5 (UX redesign, B6): a Review redo is a translation run on screen: Pause, the pace and Resume.
+  it("a redo run is pausable; a redo preview is not", () => {
+    assert.ok(isPausable({ script: "translate", args: ["redo", "run", "my_app", "--select", "sel.json"] }));
+    assert.ok(!isPausable({ script: "translate", args: ["redo", "preview", "my_app", "--select", "sel.json"] }));
+    assert.ok(!isPausable({ script: "translate", args: ["redo", "review", "my_app"] }));
+  });
+
+  it("a paused redo keeps its languages and selection file; Resume runs the same args and removes the file at the end", async () => {
+    const first = service();
+    const select = path.join(first.dir, "select.json");
+    fs.writeFileSync(select, "[]");
+    const args = ["redo", "run", "my_app", "--select", select, "--started-at=2026-12-04T17:45:02.000Z"];
+    const outcome = first.s.start({ tab: "review", label: "Redoing 7 texts", script: "translate", args, log: "always",
+      ownerGo: true, click: true, writesProject: true, writesLocales: ["de", "fr"], files: [select] });
+    assert.ok(pauseFileOf(first.spawn.last.args), "the redo gets a pause file");
+    assert.equal(first.s.state("run")?.pausable, true);
+    first.spawn.last.child.err(progress(3, 7, 12));
+    assert.deepEqual(first.s.writing(), { all: false, locales: ["de", "fr"] }, "the declared languages, not every language");
+    assert.ok(first.s.pause(first.s.state("run")!.id));
+    first.spawn.last.child.err(PAUSED_CAUSE).close(1);
+    assert.equal((await outcome).reason, "paused");
+    assert.ok(fs.existsSync(select), "a paused redo keeps the file its Resume reads");
+    const rec = readPaused(keptRun(first.kept))!;
+    assert.deepEqual([rec.locales, rec.files], [["de", "fr"], [select]]);
+    // After a restart: Resume runs the same args (with the same start time) and counts on.
+    const again = service(first.kept);
+    const resumed = again.s.resume(again.s.pausedState("run")!.id);
+    assert.deepEqual(again.spawn.last.args.slice(1, 1 + args.length), args);
+    assert.deepEqual(again.s.writing(), { all: false, locales: ["de", "fr"] });
+    again.spawn.last.child.err(progress(2, 4, 8));
+    assert.deepEqual([again.s.state("run")!.done, again.s.state("run")!.total], [5, 7]);
+    again.spawn.last.child.close(0);
+    assert.equal((await resumed).ok, true);
+    assert.ok(!fs.existsSync(select), "the run ended for good, so its file goes");
+    assert.ok(again.checks.includes("review"), "the Review list is read again after a resumed redo");
+  });
+
+  it("Stop on a paused redo removes the file it kept for Resume", async () => {
+    const { s, spawn, dir } = service();
+    const select = path.join(dir, "select.json");
+    fs.writeFileSync(select, "[]");
+    const outcome = s.start({ tab: "review", label: "Redoing", script: "translate", args: ["redo", "run", "my_app", "--select", select],
+      log: "always", writesProject: true, writesLocales: ["de"], files: [select] });
+    s.pause(s.state("run")!.id);
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    await outcome;
+    assert.ok(fs.existsSync(select));
+    assert.ok(s.stop(s.pausedState("run")!.id));
+    assert.ok(!fs.existsSync(select));
+  });
+
   // Review: the extension writes the word and the tool reads it; a rename on one side alone would turn every
   // Pause After This Language into a plain pause, so both sides are read here.
   it("the extension and the tool agree on the after-language word", () => {
@@ -719,6 +770,9 @@ describe("the languages the live runs write", () => {
       writesLocales: "args" }), ["en-GB"]);
     assert.equal(writtenLocales({ script: "translate", args: ["issues", "fix"], writesProject: true, writesLocales: "all" }), "all");
     assert.equal(writtenLocales({ script: "translate", args: ["projconf", PROJECT, "save"], writesProject: true, writesLocales: [] }), null);
+    // W5: a redo is pausable but names its texts in a --select file, so its declared languages count.
+    assert.deepEqual(writtenLocales({ script: "translate", args: ["redo", "run", "my_app", "--select", "s.json"], writesProject: true,
+      writesLocales: ["de"] }), ["de"]);
   });
 
   // Hardening (review): the languages were an optional extra a writing run could leave out (regional English

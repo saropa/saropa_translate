@@ -240,7 +240,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
     { flag: "--old-model", by: "screens/tabs/reviewModel.ts" }, { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
   control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--old-model", by: "screens/tabs/reviewModel.ts" },
-      { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
+      { flag: "--source", by: "screens/tabs/reviewModel.ts" },
+      // W5: a redo is a translation run on screen. The run bar's and the sidebar row's Pause write the pause file
+      // the run service names; the click's start time lets Resume (the same args) skip the texts already redone.
+      { flag: "--pause-file", by: "screens/runService.ts" },
+      { flag: "--started-at", by: "screens/tabs/reviewModel.ts" }] }),
   // The Earlier Redos card reads by itself when opened or filtered: one redo or all, and one decision.
   control("redo.review", "review", { flags: [{ flag: "--run", by: "screens/tabs/reviewModel.ts" },
     { flag: "--all", by: "screens/tabs/reviewModel.ts" }, { flag: "--decision", by: "screens/tabs/reviewModel.ts" }] }),
