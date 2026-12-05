@@ -635,6 +635,97 @@ class AcceptAsTranslatedTests(unittest.TestCase):
         self.assertFalse(overrides.same_as_english(mixed))
         self.assertFalse(overrides.same_as_english(replace(lone, status=overrides.DRIFT)))
 
+    def test_summary_of_only_english_copies_names_only_accept(self):
+        """Review fix: with every left-out row only matching the English, the summary no longer says to edit the file."""
+        self.file.write_text(json.dumps({"overrides": [entry("it", "confirmNo", None, "No")]}), encoding="utf-8")
+        code, data = self.run_import("--dry-run")
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        # Before: "Left out: 1, each listed with its reason. Change those rows in the file, then import it again. Of those, ..."
+        self.assertEqual(data["summary"], "Answers that can be written: 0. "
+                                          "Left out: 1, the same as the English. Accept them as translated to keep them.")
+
+    def test_check_sentence_probe_records_no_missing_key(self):
+        """Review fix: a check id with no sentence is skipped without a false missing-in-English report entry."""
+        localizer = configure(locale="en")
+        self.assertIsNone(cli._check_sentence("no_such_check_id"))
+        self.assertFalse([m for m in localizer.report.missing if m.key == "mcp.check.no_such_check_id.what"])
+        # A check with a sentence still gets it.
+        self.assertEqual(cli._check_sentence(commit.ENGLISH_COPY), "The answer is the same as the English text.")
+        # Review fix: a sentence naming a placeholder as an example is shown as written, with no false
+        # "missing parameter" entry (t() with no parameters recorded one for {name}).
+        self.assertIn("{name}", cli._check_sentence("parity.count"))
+        self.assertFalse([m for m in localizer.report.missing if m.key == "mcp.check.parity.count.what"])
+
+    def test_contract_rows_carry_the_identity_the_screen_matches(self):
+        """Contract pin: the Problems tab matches kept and refused rows by language, file and text ID.
+
+        It reads `changes` (locale, path, key) to tell which accepted rows were written, and `problems`
+        (locale, path, key) to list the rows still refused; the offered `override` names the same file as
+        `resource`. A renamed or dropped field would silently drop rows from the screen's list.
+        """
+        _code, data = self.run_import()
+        offered = next(p for p in data["problems"] if p["same_as_english"])
+        self.assertEqual(offered["override"]["resource"], offered["path"])
+        for row in data["problems"]:
+            self.assertTrue({"locale", "path", "key", "reason", "same_as_english"} <= set(row), row)
+        self.file.write_text(json.dumps({"overrides": [offered["override"]]}), encoding="utf-8")
+        _code, data = self.run_import("--accept-english", "all")
+        self.assertEqual([(c["locale"], c["path"], c["key"], c["accepted"]) for c in data["changes"]],
+                         [(offered["locale"], offered["path"], offered["key"], True)])
+
+    def test_run_named_before_the_write_finds_what_a_stopped_run_wrote(self):
+        """Review fix: a Stop ends the process with no report; the caller's run id still finds and undoes the writes.
+
+        The run is cut off after its first text (as a Stop would), and its report is ignored: the restore
+        preview of the id the caller chose lists the written text, and restore --apply takes it back.
+        """
+        self.file.write_text(json.dumps({"overrides": [entry("es", "snore", None, "{v, select, a{Rrr} other{Mmm}}"),
+                                                       entry("zh", "help", self.LOCALES["zh"]["help"], "和{buddy}玩")]},
+                                        ensure_ascii=False), encoding="utf-8")
+        real = commit.commit_value
+
+        def stopping(project, ref, key, *args, **kwargs):
+            """The second text is never reached."""
+            if key == "help":
+                raise OSError("stopped")
+            return real(project, ref, key, *args, **kwargs)
+
+        with mock.patch.object(commit, "commit_value", stopping):
+            code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),
+                                               "--origin", "ai", "--json", "--backup-root", str(self.tmp / "backups"),
+                                               "--run-id", "import-20261205T120000Z-0a1b2c3d"])
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertEqual(json.loads(out)["run_id"], "import-20261205T120000Z-0a1b2c3d")
+        restore_args = ["--settings-dir", str(self.tmp / "hub"), self.name, "--run=import-20261205T120000Z-0a1b2c3d",
+                        "--json", "--backup-root", str(self.tmp / "backups")]
+        code, out, err = wp.run_cli(restore_cli, restore_args)
+        self.assertEqual(code, 0, out + err)
+        items = json.loads(out)["items"]
+        self.assertEqual([(i["locale"], i["resource"], i["key"], i["status"]) for i in items],
+                         [("es", "lib/l10n/app_es.arb", "snore", "ready")])
+        code, out, err = wp.run_cli(restore_cli, [*restore_args, "--apply"])
+        self.assertEqual((code, json.loads(out)["restored"]), (0, 1), out + err)
+        self.assertNotIn("snore", self.values("es"))
+
+    def test_run_id_already_used_or_unsafe_is_refused_before_any_write(self):
+        """Two runs never share a backup (an Undo of one would put back the other); a path-like id is refused."""
+        offered = [p["override"] for p in self.run_import()[1]["problems"] if p["same_as_english"]]
+        self.file.write_text(json.dumps({"overrides": offered}), encoding="utf-8")
+        code, data = self.run_import("--accept-english", "all", "--run-id", "import-x1")
+        self.assertEqual((code, data["run_id"]), (cli.EXIT_OK, "import-x1"))
+        before = self.values("it")
+        for bad in ("import-x1", "..", "a/b", "run\n"):
+            code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),
+                                              "--accept-english", "all", "--json", "--backup-root",
+                                              str(self.tmp / "backups"), "--run-id", bad])
+            self.assertEqual(code, cli.EXIT_USAGE, bad)
+            self.assertFalse(out.strip(), bad)
+            self.assertIn("Cannot import", err)
+        self.assertIn("already has a backup", wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name,
+                                                               str(self.file), "--backup-root", str(self.tmp / "backups"),
+                                                               "--run-id", "import-x1"])[2])
+        self.assertEqual(self.values("it"), before)
+
     def test_bad_row_list_is_a_usage_error(self):
         """A mistyped row is refused, never read as "accept nothing"."""
         code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),

@@ -261,7 +261,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("redo.dismiss", "review"),
   // Review's Import Corrections; Problems offers the same import on its export result line (plan 4.7a R-P10).
   // --accept-english: Problems' Accept as Translated on an import's rows that only match the English.
-  control("import_overrides", "review", { also: ["problems"], flags: [{ flag: "--accept-english", by: "screens/tabs/reviewModel.ts" }] }),
+  // --run-id: Problems names the backup run before the write, so a Stop part-way can still be undone.
+  control("import_overrides", "review", { also: ["problems"], flags: [{ flag: "--accept-english", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--run-id", by: "screens/tabs/reviewModel.ts" }] }),
   // Problems' Export for AI: every problem, the shown ones or the ticked ones, in one file (read only, R-P1 to R-P3).
   control("problems_export", "problems"),
   // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked

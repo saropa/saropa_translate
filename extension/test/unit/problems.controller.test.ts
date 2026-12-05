@@ -1187,6 +1187,9 @@ describe("Problems guided path", () => {
 
 // Plan 4.7a R-P1 to R-P3 and R-P10: Export for AI writes the problems file (read only) and keeps its result line; the
 // AI's answers come back through Review's import, with who wrote them, a backup, refused rows and Undo.
+/** A run id the screen names before an import writes, in the tool's own form (reviewModel.newImportRunId). */
+const RUN_ID = /^import-\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+
 describe("Problems export for AI and import", () => {
   const RESULT = { schema: "problems-export-result.v1", file: "D:\\my_app\\reports\\problems-for-ai-1.json", scope: "all", problems: 62, unused: 1,
     counts: {} };
@@ -1230,7 +1233,9 @@ describe("Problems export for AI and import", () => {
       assert.deepEqual(r.runs[0].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--dry-run", "--json"]);
       // Plan 6b (R-P10): the read-only check, then the write on the same click; Undo stands on the result line.
       assert.equal(r.confirms.length, 0);
-      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--json"]);
+      // The write names its backup run before it starts (--run-id), so a Stop part-way can still be undone.
+      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--run-id", r.runs[1].args[6], "--json"]);
+      assert.match(r.runs[1].args[6], RUN_ID);
       assert.equal(r.runs[1].writesProject, true);
       // Fix: exit 1 (rows left out) showed "The run did not finish, and gave no reason." on the run bar beside this
       // card's result; the card's result line is now the one verdict.
@@ -1261,7 +1266,9 @@ describe("Problems export for AI and import", () => {
       const r = rig({ outcome: (req) => (req.args[0] === "restore"
         ? { json: { schema: "restore.v1", project: "my_app", restored: 1, skipped: 0 } }
         : req.args.includes("--accept-english")
-        ? { json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1, run_id: "import-9", problems: [] } }
+        // `changes` names the written row (import.v1), as the tool reports it: only a written row is undone back to the list.
+        ? { json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1, run_id: "import-9", problems: [],
+          changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "No", accepted: true }] } }
         : { json: { schema: "import.v1", dry_run: true, counts: { apply: 0 }, problems: [same, other] } }) });
       // Nothing can be written: only the check runs, and the left-out rows are listed.
       await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
@@ -1272,7 +1279,8 @@ describe("Problems export for AI and import", () => {
       assert.equal(listed.find((x) => x.label === "fr · appTitle")!.accept, undefined);
       await controller.handle("acceptEnglish", { row: "es|lib/l10n/app_es.arb|confirmNo" }, r.ctx);
       // The same import, with only that answer, the import's origin and --accept-english all; no confirm (Undo).
-      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--accept-english", "all", "--json"]);
+      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--accept-english", "all", "--run-id", r.runs[1].args[8], "--json"]);
+      assert.match(r.runs[1].args[8], RUN_ID);
       assert.deepEqual(JSON.parse(temps[temps.length - 1]), { overrides: [same.override] });
       assert.equal(r.runs[1].writesProject, true);
       assert.equal(r.confirms.length, 0);
@@ -1317,6 +1325,359 @@ describe("Problems export for AI and import", () => {
     } finally {
       Object.assign(reviewHooks, saved);
     }
+  });
+
+  /** Two rows refused only for matching the English, listed by a check, ready for Accept All as Translated. */
+  const SAME = ["confirmNo", "confirmYes"].map((key) => ({ status: "refused", locale: "es", key, path: "lib/l10n/app_es.arb",
+    reason: "The answer is the same as the English text.", same_as_english: true,
+    override: { locale: "es", key, resource: "lib/l10n/app_es.arb", from_value: null, new_value: key, reason: "x" } }));
+
+  /**
+   * The tool's answers after a Stop before the first write, or null for a run that is not a restore: the preview
+   * finds no backup (exit 2, no document) and the run list does not name the run.
+   */
+  function noBackup(req: { args: string[] }): Record<string, unknown> | null {
+    if (req.args[0] !== "restore") {
+      return null;
+    }
+    return req.args.some((a) => a.startsWith("--run="))
+      ? { ok: false, code: 2, json: null, summary: "No backup of the run." }
+      : { json: { schema: "restore.v1", project: "my_app", runs: [] } };
+  }
+
+  /**
+   * The tool's answers about a stopped run that wrote `items` (restore.v1 preview), or null for a run that is not a
+   * restore; an Undo (--apply) puts back one text.
+   */
+  function wrote(req: { args: string[] }, items: { resource: string; key: string; locale: string; status: string }[]): Record<string, unknown> | null {
+    if (req.args[0] !== "restore") {
+      return null;
+    }
+    return req.args.includes("--apply")
+      ? { json: { schema: "restore.v1", project: "my_app", restored: items.length, skipped: 0 } }
+      : { json: { schema: "restore.v1", project: "my_app", run: "x", items, refused: null, created: [] } };
+  }
+
+  /** A rig whose import check lists SAME and whose accept run answers with `accept`; the hooks are faked for the run. */
+  async function listedSame(accept: (req: { args: string[] }) => Record<string, unknown>) {
+    reviewHooks.pickFile = async () => "D:\\answers.json";
+    reviewHooks.readText = () => JSON.stringify({ overrides: SAME.map((p) => p.override) });
+    reviewHooks.writeTemp = () => "CORR.json";
+    reviewHooks.removeTemp = () => undefined;
+    const r = rig({ outcome: (req) => (req.args.includes("--accept-english") || req.args[0] === "restore" ? accept(req)
+      : { json: { schema: "import.v1", dry_run: true, counts: { apply: 0 }, problems: SAME } }) });
+    await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+    assert.equal(r.state().importRefused!.length, 2);
+    return r;
+  }
+
+  // Review fix: an interrupted accept run removed every chosen row, also those it never reached.
+  it("Accept as Translated stopped part-way by an error keeps the rows it never reached, and says why", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const summary = "Answers written: 1. The import stopped part-way: disk full. Not done: 1. Texts already written are kept; import the file again.";
+      const r = await listedSame(() => ({ ok: false, code: 2, json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1,
+        run_id: "import-3", problems: [], error: "disk full", not_attempted: 1, summary,
+        changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "confirmNo", accepted: true }] } }));
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      const s = r.state();
+      // Before: both rows left the list. After: the unreached row stays, with its Accept button.
+      assert.deepEqual(s.importRefused!.map((x) => [x.label, x.accept]), [["es · confirmYes", "es|lib/l10n/app_es.arb|confirmYes"]]);
+      // The tool's sentence, as a warning with Undo for the written part, never "Kept as translated: 1." in green.
+      assert.equal(s.undos[0].text, summary);
+      assert.equal(s.undos[0].tone, "warn");
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix: the result was merged into whatever list stood after the run, so a Dismiss during it was undone.
+  it("Accept as Translated leaves a list dismissed during its run alone", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      let r: Awaited<ReturnType<typeof listedSame>> | null = null;
+      r = await listedSame(() => {
+        // The owner closes the import card while the accept run goes.
+        void controller.handle("dismissExport", {}, r!.ctx);
+        return { json: { schema: "import.v1", dry_run: false, counts: { refused: 1 }, accepted: 0, problems: [SAME[1]], changes: [] } };
+      });
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      // Before: the run's refused row came back under the closed card. After: the dismissed list stays empty.
+      assert.deepEqual(r.state().importRefused, []);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix: Undo listed the accepted rows again although it skipped texts changed since.
+  it("Undo of Accept as Translated that skipped a changed text does not list the rows again", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const r = await listedSame((req) => (req.args[0] === "restore"
+        ? { json: { schema: "restore.v1", project: "my_app", restored: 0, skipped: 1 } }
+        : { json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1, run_id: "import-4", problems: [],
+          changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "confirmNo", accepted: true }] } }));
+      await controller.handle("acceptEnglish", { row: "es|lib/l10n/app_es.arb|confirmNo" }, r.ctx);
+      assert.deepEqual(r.state().importRefused!.map((x) => x.label), ["es · confirmYes"]);
+      await controller.handle("undo", {}, r.ctx);
+      // The skipped text stays as it is now; its row is not offered for an accept against text the file no longer holds.
+      assert.deepEqual(r.state().importRefused!.map((x) => x.label), ["es · confirmYes"]);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix: Stop read as a red failure on the check, the import and Accept as Translated.
+  it("Stop on the import check, the import and Accept as Translated is a neutral line", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const stop = { ok: false, code: null, reason: "cancel" as const, json: null, summary: "Stopped." };
+      reviewHooks.pickFile = async () => "D:\\answers.json";
+      reviewHooks.readText = () => JSON.stringify({ overrides: SAME.map((p) => p.override) });
+      reviewHooks.writeTemp = () => "CORR.json";
+      reviewHooks.removeTemp = () => undefined;
+      const check = rig({ outcome: () => stop });
+      await controller.handle("importCorrections", { origin: "ai" }, check.ctx);
+      assert.equal(check.state().notice!.tone, "neutral");
+      assert.equal(check.state().notice!.text, "Check stopped. Nothing was written. Use Import Corrections to check the file again.");
+      // A Stop before the first write: the run has no backup, so the run list does not name it.
+      const write = rig({ outcome: (req) => (req.args.includes("--dry-run")
+        ? { json: { schema: "import.v1", dry_run: true, counts: { apply: 2 }, problems: [] } } : noBackup(req) ?? stop) });
+      await controller.handle("importCorrections", { origin: "ai" }, write.ctx);
+      assert.equal(write.state().notice!.tone, "neutral");
+      assert.equal(write.state().notice!.text, "Import stopped before it wrote anything. Use Import Corrections to import the file again.");
+      const accept = await listedSame((req) => noBackup(req) ?? stop);
+      await controller.handle("acceptEnglish", {}, accept.ctx);
+      assert.equal(accept.state().notice!.tone, "neutral");
+      assert.equal(accept.state().notice!.text, "Accept as Translated stopped before it wrote anything. The rows are still listed.");
+      // The rows stay listed for another try.
+      assert.equal(accept.state().importRefused!.length, 2);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  /** The import's hooks, faked: one answer file whose check finds `count` texts to write. */
+  function fakeImportFile(): void {
+    reviewHooks.pickFile = async () => "D:\\answers.json";
+    reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "de", key: "greetingName", from_value: null, new_value: "Hallo {name}", reason: "x" }] });
+    reviewHooks.writeTemp = () => "CORR.json";
+    reviewHooks.removeTemp = () => undefined;
+  }
+
+  const STOP = { ok: false, code: null, reason: "cancel" as const, json: null, summary: "Stopped." };
+  const DRY = { json: { schema: "import.v1", dry_run: true, counts: { apply: 2 }, problems: [] } };
+
+  // Review fix (second round): a Stop part-way offered no Undo, although the written part had a backup.
+  it("Stop part-way through an import says how many texts it wrote and offers Undo of that run", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      fakeImportFile();
+      const items = [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", status: "ready" }];
+      const r = rig({ outcome: (req) => (req.args.includes("--dry-run") ? DRY : wrote(req, items) ?? STOP) });
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      const id = r.runs[1].args[6];
+      assert.match(id, RUN_ID);
+      // The read-only look at the run's backup, by the id named before the write; it writes nothing.
+      assert.deepEqual(r.runs[2].args, ["restore", "my_app", `--run=${id}`, "--json"]);
+      assert.equal(r.runs[2].writesProject, undefined);
+      const s = r.state();
+      assert.equal(s.undos.length, 1);
+      assert.equal(s.undos[0].tone, "neutral");
+      assert.equal(s.undos[0].text, "Import stopped. Written before the stop: 1; the rest was not imported. Undo takes the written texts back; use Import Corrections to import the rest.");
+      await controller.handle("undo", {}, r.ctx);
+      const undo = r.runs[r.runs.length - 1];
+      assert.ok(undo.args.includes(`--run=${id}`) && undo.args.includes("--apply"), undo.args.join(" "));
+      assert.equal(r.state().undos.length, 0);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  it("a Stop whose written part cannot be read says where it can still be seen and undone", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      fakeImportFile();
+      const unread = { ok: false, code: 2, json: null, summary: "The backups folder could not be read.", log: "D:\\logs\\r.log" };
+      const r = rig({ outcome: (req) => (req.args.includes("--dry-run") ? DRY : req.args[0] === "restore" ? unread : STOP) });
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      const n = r.state().notice!;
+      // A warning with its fix: where the run is listed and can be undone by hand (style guide 7.11).
+      assert.equal(n.tone, "warn");
+      assert.equal(n.text, `Import stopped. What it wrote could not be read: The backups folder could not be read. Open Review, Restore From Backup, to see and undo run ${r.runs[1].args[6]}.`);
+      assert.ok(n.logRef);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Code review: three ways a stopped import's line could say more than it knew.
+  it("a stopped import's line never claims more than the backup shows", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      fakeImportFile();
+      const line = async (answer: (req: { args: string[] }) => Record<string, unknown> | null) => {
+        const r = rig({ outcome: (req) => (req.args.includes("--dry-run") ? DRY : answer(req) ?? STOP) });
+        await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+        return r.state();
+      };
+      // A backup with no recorded text: the stop may have come between a file write and its record.
+      let s = await line((req) => wrote(req, []));
+      assert.equal(s.notice!.tone, "warn");
+      assert.match(s.notice!.text, /^Import stopped\. What it wrote could not be read: The backup was made, but no written text was recorded\. Open Review/);
+      // The look stopped by the person too: said as such, not as a failure without a reason.
+      s = await line((req) => (req.args[0] === "restore" ? STOP : null));
+      assert.match(s.notice!.text, /could not be read: Reading it was stopped too\. Open Review/);
+      // An AI import's Undo leaves protected texts alone, so a protected text alone offers no Undo.
+      s = await line((req) => wrote(req, [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", status: "protected" }]));
+      assert.equal(s.undos.length, 0);
+      assert.equal(s.notice!.text, "Import stopped. Written before the stop: 1; the rest was not imported. Use Import Corrections to import the rest.");
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  it("Stop part-way through Accept as Translated takes the written rows off the list, keeps the rest, and Undo lists them again", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const items = [{ resource: "lib/l10n/app_es.arb", key: "confirmNo", locale: "es", status: "protected" }];
+      const r = await listedSame((req) => wrote(req, items) ?? STOP);
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      const s = r.state();
+      assert.deepEqual(s.importRefused!.map((x) => x.label), ["es · confirmYes"]);
+      assert.equal(s.undos[0].text, "Accept as Translated stopped. Kept as translated before the stop: 1; the rows still listed were not reached. Undo takes the kept texts back.");
+      await controller.handle("undo", {}, r.ctx);
+      const undo = r.runs[r.runs.length - 1];
+      assert.ok(undo.args.includes("--include-protected"), undo.args.join(" "));
+      assert.deepEqual(r.state().importRefused!.map((x) => x.label).sort(), ["es · confirmNo", "es · confirmYes"]);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  it("a Stop that arrives after the tool's report uses the report", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const r = await listedSame(() => ({ ...STOP, json: { schema: "import.v1", dry_run: false, counts: { apply: 2 }, accepted: 2, run_id: "import-7",
+        problems: [], changes: SAME.map((p) => ({ status: "apply", locale: "es", key: p.key, path: p.path, row: 0, from: null, to: p.key, accepted: true })) } }));
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      // The document is the whole truth: no look at the backup, and the result is the run's own.
+      assert.ok(!r.runs.some((x) => x.args[0] === "restore"));
+      assert.equal(r.state().undos[0].text, "Kept as translated: 2.");
+      assert.deepEqual(r.state().importRefused, []);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix (second round): an Undo that rebuilt the list during the run made the array test skip the merge.
+  it("Accept as Translated still merges its result when an Undo rebuilt the list during the run", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      let r: Awaited<ReturnType<typeof listedSame>> | null = null;
+      const again = { ...SAME[1], reason: "The text changed since the check." };
+      r = await listedSame(() => {
+        // What an Undo of an earlier accept does to the list: a new array holding the same rows.
+        const mem = r!.ctx.memory as { importRefused: unknown[] };
+        mem.importRefused = [...mem.importRefused];
+        return { json: { schema: "import.v1", dry_run: false, counts: { apply: 1, drift: 1 }, accepted: 1, run_id: "import-5", problems: [again],
+          changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "confirmNo", accepted: true }] } };
+      });
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      // Before: both rows stayed with their old reasons. After: the kept row left; the refused one has the run's reason.
+      assert.deepEqual(r.state().importRefused!.map((x) => [x.label, x.reason]), [["es · confirmYes", "The text changed since the check."]]);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix (second round): a row the run found already done left the list with no word about it.
+  it("a finished accept counts the rows the file already held", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const r = await listedSame(() => ({ json: { schema: "import.v1", dry_run: false, counts: { apply: 1, done: 1 }, accepted: 1, run_id: "import-6", problems: [],
+        changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "confirmNo", accepted: true }] } }));
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      assert.equal(r.state().undos[0].text, "Kept as translated: 1. Already in the file, so nothing changed for them: 1.");
+      assert.deepEqual(r.state().importRefused, []);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  // Review fix (second round): rows were matched by language and text ID, so two files holding one ID mixed up.
+  it("two files holding the same text ID in one language are told apart by their file", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const twin = { ...SAME[0], path: "lib/l10n/extra_es.arb", override: { ...SAME[0].override, resource: "lib/l10n/extra_es.arb" } };
+      reviewHooks.pickFile = async () => "D:\\answers.json";
+      reviewHooks.readText = () => JSON.stringify({ overrides: [SAME[0].override, twin.override] });
+      reviewHooks.writeTemp = () => "CORR.json";
+      reviewHooks.removeTemp = () => undefined;
+      // Interrupted after the first file: the second file's row was never reached.
+      const r = rig({ outcome: (req) => (req.args.includes("--accept-english")
+        ? { ok: false, code: 2, json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1, run_id: "import-8", problems: [],
+          error: "disk full", not_attempted: 1, summary: "Stopped part-way.",
+          changes: [{ status: "apply", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", row: 0, from: null, to: "confirmNo", accepted: true }] } }
+        : { json: { schema: "import.v1", dry_run: true, counts: { apply: 0 }, problems: [SAME[0], twin] } }) });
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      await controller.handle("acceptEnglish", {}, r.ctx);
+      // Before: the write to app_es.arb marked the extra_es.arb row as kept too, and it left the list.
+      assert.deepEqual(r.state().importRefused!.map((x) => x.accept), ["es|lib/l10n/extra_es.arb|confirmNo"]);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+});
+
+// Style guide 7.14: a failure of Keep in English, Hide Known Problems, Remove Bad Translations and Check Meaning was said
+// twice in the clicked card, on the run bar and on the tab's line. Each is now said once.
+describe("Problems run failures said once", () => {
+  const FAIL = { ok: false, code: 1, reason: "exit" as const, json: null, summary: "The tool refused.", log: "D:\\logs\\x.log" };
+
+  it("Keep in English, Hide Known Problems and Remove Bad Translations say a failure on the tab line only, with the log", async () => {
+    for (const [op, args] of [["keepWord", { id: "p-395ab343889d3764", word: "Fahrenheit" }], ["hideKnown", null], ["forgetBad", null]] as const) {
+      const r = rig({ outcome: () => FAIL });
+      await controller.handle(op, args, r.ctx);
+      // The run bar steps aside once the run ends (resultInTab): the line below is the one place the failure is said.
+      assert.equal(r.runs[0].resultInTab, true, op);
+      const s = r.state();
+      assert.equal(s.notice!.tone, "bad", op);
+      assert.equal(s.notice!.text, "The tool refused. Press the same button to try again.", op);
+      assert.ok(s.notice!.logRef, `${op}: the log the run bar no longer offers is on the line`);
+      assert.equal(s.undos.length, 0, op);
+    }
+  });
+
+  // Review fix (second round): a failure whose cause has its own fix still said "Press the same button to try again.",
+  // which sent the person to the wrong button.
+  it("a failure with a known cause says that cause's fix, not the same button", async () => {
+    const line = "Python was not found.";
+    const fix = "Open Setup and choose Python.";
+    const known = { ...FAIL, summary: `${line} ${fix}`, cause: { code: "python_missing", line, fix } };
+    for (const [op, args] of [["hideKnown", null], ["forgetBad", null], ["export", {}]] as const) {
+      const r = rig({ outcome: () => known });
+      await controller.handle(op, args, r.ctx);
+      assert.equal(r.state().notice!.text, `${line} ${fix}`, op);
+    }
+  });
+
+  it("a Stop of those runs is neutral, not a failure", async () => {
+    const r = rig({ outcome: () => ({ ok: false, code: null, reason: "cancel", json: null, summary: "Stopped." }) });
+    await controller.handle("hideKnown", null, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral");
+    assert.equal(r.state().notice!.text, "Stopped. Press the same button to start again.");
+  });
+
+  it("Check Meaning leaves its result to the run bar alone (fake run, no model)", async () => {
+    // The run is the rig's fake: nothing starts a model or an embedding.
+    const r = rig({ dev: true, outcome: () => FAIL });
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    await r.click();
+    assert.equal(r.runs[0].args[0], "semantic_check");
+    // The run bar keeps the result (log, a stopped Ollama's words, the cause's fix): no second line on the tab.
+    assert.equal(r.runs[0].resultInTab, undefined);
+    assert.equal(r.state().notice, null);
   });
 });
 

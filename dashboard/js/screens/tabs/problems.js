@@ -734,7 +734,9 @@
         return lead && mayLead() ? kit.primary(label, run, opts) : kit.button(Object.assign({ label: label, onClick: run }, opts));
       }
       const open = function () {
-        walk = { level: path.level, step: step.id, index: 0 };
+        // anchors: the rows last acted on from inside this walk (noteWalkClick), so a line from one of them stays in
+        // the block after the row was written away; a fresh walk starts with none.
+        walk = { level: path.level, step: step.id, index: 0, anchors: [] };
         draw();
       };
       const label = !lead ? t("problems.step.start") : step.id === "check" ? tp("problems.primary.check_plurals", n)
@@ -1241,13 +1243,17 @@
 
     /**
      * The slot a line goes to: the card of its action. A card that is gone or out of sight (the row was written
-     * and left the list) hands the line to the walk-through's block while one goes, else to the action bar's card.
+     * and left the list) hands the line to the walk-through's block when the click came from the walk, else to the action
+     * bar's card (style guide 7.14: the nearest list of actions).
      */
     function slotOf(anchor) {
       const slots = Array.prototype.slice.call(holder.querySelectorAll(".run-slot"));
       const own = slots.filter(function (node) { return node.dataset.anchor === anchor && inView(node); })[0];
       // A text written from the walk-through leaves its card; its line stays in the block being worked in.
-      return own || (walk && inView(parts.blockSlot) ? parts.blockSlot : parts.actionsSlot);
+      // Fix: every orphaned line went to the block while a walk was open, also a row clicked in the list below that
+      // the walk never showed; only rows last clicked from inside the walk (walk.anchors, noteWalkClick) go there now.
+      const fromWalk = Boolean(walk && walk.anchors && walk.anchors.indexOf(anchor) >= 0);
+      return own || (fromWalk && inView(parts.blockSlot) ? parts.blockSlot : parts.actionsSlot);
     }
 
     /**
@@ -1902,8 +1908,31 @@
       ctx.op("removeUnused", where);
     }
 
+    /**
+     * Remember where a row's click came from while a walk-through is open, so its result line goes to the right card
+     * once the row has left (slotOf). A row the walk shows now (walkIds) is not in the list below, so a click on it
+     * came from the walk; any other row was clicked in the list. Fix (review): every row the walk had ever shown
+     * counted as the walk's, so after Next a click on an earlier row, back in the list, put its line in the block.
+     */
+    function noteWalkClick(id) {
+      // Without a walk every line goes by its card alone (slotOf), so there is nothing to remember.
+      if (!walk || !walk.anchors) { return; }
+      const anchor = "row:" + id;
+      const at = walk.anchors.indexOf(anchor);
+      // A row the walk shows now: the click came from the walk.
+      if (walkIds.indexOf(id) >= 0) {
+        // Once only, so a second click on the same row does not add it twice.
+        if (at < 0) { walk.anchors.push(anchor); }
+      } else if (at >= 0) {
+        // The same row clicked again from the list: its newest line belongs under the list, not the block.
+        walk.anchors.splice(at, 1);
+      }
+    }
+
     /** Run one row action (a button or a menu entry). */
     function rowAction(row, action) {
+      // Before the op goes, so the line of its result is placed by where this click came from.
+      noteWalkClick(row.id);
       if (action === "fix") { ctx.op("fix", { ids: [row.id] }); return; }
       // Accept writes the suggestion the person just read; Reject sets it aside (nothing is written).
       // Every row of the text goes along, so the text's fixes by rule are written with it (it leaves the path whole).
