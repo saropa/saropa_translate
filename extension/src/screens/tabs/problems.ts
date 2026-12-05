@@ -1320,6 +1320,10 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   const mem = memoryOf(ctx);
   let outcome: RunOutcome;
   try {
+    // Fix: an import that wrote its answers and left some rows out exits 1 ("some rows need a person"); the run bar
+    // read that as a failure and said "The run did not finish, and gave no reason." beside this card's own result.
+    // resultInTab: the card's result line below (counts, each left-out row with its reason, Undo) is the one verdict;
+    // a run that truly failed still says why there, with its log (the !import.v1 branch).
     outcome = await ctx.run({ label: data.count === 1 ? ctx.t("Importing 1 correction") : ctx.t("Importing {count} corrections", { count: data.count }),
       script: "translate", args: importArgs(projectArg(ctx), data.file, false, data.origin), log: "always",
       // The tab says the result itself: the run bar shows only progress, so a result is not said twice.
@@ -1342,11 +1346,18 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   // A person's answers are protected by this import, so their Undo includes protected texts (fixUndoArgs).
   const undo: Undo | null = written && run
     ? { kind: "fix", run, ids: [], locales: data.locales, ...(data.origin === "person" ? { includeProtected: true as const } : {}) } : null;
-  const text = mem.importRefused.length
+  // An import stopped part-way by an error still reports what it wrote (import.v1 `error`): the tool's own summary
+  // names the error, what was not done and that the written part is kept, so the line never reads as complete.
+  const stopped = typeof json.error === "string" && json.error
+    ? (typeof json.summary === "string" && json.summary ? json.summary
+      : ctx.t("The import stopped part-way: {error}. Texts already written are kept; use Import Corrections again.", { error: json.error }))
+    : null;
+  const text = stopped ? stopped : mem.importRefused.length
     ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
     : ctx.t("Corrections imported: {count}.", { count: written });
   // The languages written name the import on its Undo line.
-  setResult(ctx, mem.importRefused.length ? "warn" : "ok", text, undo,
+  // A stopped import or a left-out row is a warning; its fix is the sentence in the line itself.
+  setResult(ctx, stopped || mem.importRefused.length ? "warn" : "ok", text, undo,
     data.locales.length ? languageList(ctx, data.locales.map((locale) => ({ locale }))) : "", outcome.log);
   // The written texts change the problem list: the check runs again.
   ctx.requestCheck("project", "import corrections");

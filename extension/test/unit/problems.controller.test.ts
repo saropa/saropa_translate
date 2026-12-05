@@ -1232,6 +1232,9 @@ describe("Problems export for AI and import", () => {
       assert.equal(r.confirms.length, 0);
       assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--json"]);
       assert.equal(r.runs[1].writesProject, true);
+      // Fix: exit 1 (rows left out) showed "The run did not finish, and gave no reason." on the run bar beside this
+      // card's result; the card's result line is now the one verdict.
+      assert.equal(r.runs[1].resultInTab, true);
       assert.deepEqual(removed, ["CORR.json"]);
       const s = r.state();
       // Item 10: each left-out row names the listed problem row of the same text and language, when one is listed.
@@ -1239,6 +1242,28 @@ describe("Problems export for AI and import", () => {
       assert.deepEqual(s.importRefused, [{ label: "fr · appTitle", reason: "The text changed since the export.", id: listed ? listed.id : null }]);
       assert.equal(s.undos.length, 1);
       assert.match(s.undos[0].text, /Corrections imported: 1\. Not imported: 1/);
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
+  it("says an import stopped part-way, with the tool's own reason, instead of a complete result", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      reviewHooks.pickFile = async () => "D:\\answers.json";
+      reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "de", key: "greetingName", from_value: null, new_value: "Hallo {name}", reason: "x" }] });
+      reviewHooks.writeTemp = () => "CORR.json";
+      reviewHooks.removeTemp = () => undefined;
+      const summary = "Answers written: 1. The import stopped part-way: disk full. Not done: 1. Texts already written are kept; import the file again.";
+      const r = rig({ outcome: (req) => (req.args.includes("--dry-run")
+        ? { json: { schema: "import.v1", dry_run: true, counts: { apply: 2 }, problems: [] } }
+        : { json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, run_id: "import-2", problems: [],
+          error: "disk full", not_attempted: 1, summary } }) });
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      const s = r.state();
+      // The written part keeps its Undo; the line names the stop and its fix, not "Corrections imported: 1."
+      assert.equal(s.undos.length, 1);
+      assert.equal(s.undos[0].text, summary);
     } finally {
       Object.assign(reviewHooks, saved);
     }

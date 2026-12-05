@@ -400,5 +400,141 @@ class AiAnswerTests(unittest.TestCase):
             overrides.provenance_for("robot")
 
 
+class AiReplyArbTests(unittest.TestCase):
+    """Regression: an AI reply to Export for AI on a Flutter ARB project, shaped like a real Gemini reply.
+
+    The import wrote 44 answers and left 8 out by its checks, then exited 1
+    ("some rows need a person") with no sentence of its own, and the screen
+    said "The run did not finish, and gave no reason." The report now carries
+    a summary, and each left-out row names its exact failed check and form.
+    """
+
+    # English: a plural with an =1 form, a plural whose =1 form drops the number, a select, a plain word and a placeholder.
+    ENGLISH = {
+        "@@locale": "en",
+        "steps": "{total, plural, =1{{done} of {total} step} other{{done} of {total} steps}}",
+        "@steps": {"placeholders": {"total": {"type": "int"}, "done": {"type": "int"}}},
+        "winCount": "{count, plural, =1{{win}} other{{win} x{count}}}",
+        "@winCount": {"placeholders": {"count": {"type": "int"}, "win": {"type": "String"}}},
+        "snore": "{v, select, a{Zzz} other{Hmm}}",
+        "@snore": {"placeholders": {"v": {"type": "String"}}},
+        "confirmNo": "No",
+        "help": "Play with {buddy}",
+        "@help": {"placeholders": {"buddy": {"type": "String"}}},
+    }
+    # Each language's file before the reply: es and it lack the texts the reply fills (from_value null).
+    LOCALES = {
+        "de": {"steps": "{total, plural, one{{done} von {total} Schritt} other{{done} von {total} Schritten}}"},
+        "fr": {"winCount": "{count, plural, =1{{win}} other{{win} x{count}}}"},
+        "es": {"confirmNo": "No"},
+        "it": {"help": "Gioca con {buddy}"},
+        "zh": {"help": "和{buddy}玩{buddy}"},
+    }
+
+    def setUp(self):
+        """A temp ARB project (five languages), registered and approved in a temp hub, and the reply file."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        root = self.tmp / "tablet"
+        (root / "lib" / "l10n").mkdir(parents=True)
+        (root / ".saropa-translate").mkdir()
+        self.arb(root, "en", self.ENGLISH)
+        for tag, values in self.LOCALES.items():
+            self.arb(root, tag, {"@@locale": tag, **values})
+        cfg = {"schema": "project-config.v1", "name": "tablet", "locales": list(self.LOCALES),
+               "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                              "pattern": "lib/l10n/app_{file_tag}.arb"}]}
+        (root / ".saropa-translate" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.project = commit.ProjectRef.load(root, "tablet", backup_root=self.tmp / "backups")
+        self.name = wp.approve(self.tmp / "hub", self.project)
+        self.file = self.tmp / "gemini-reply.json"
+        # No version field, as Gemini wrote it; rows for several languages in one file.
+        rows = [
+            # ICU plural: an =1 form restored; accepted.
+            entry("de", "steps", self.LOCALES["de"]["steps"],
+                  "{total, plural, =1{{done} von {total} Schritt} other{{done} von {total} Schritten}}"),
+            # ICU plural: French "one" also covers 0, so a "one" form without {count} hides the number; refused.
+            entry("fr", "winCount", self.LOCALES["fr"]["winCount"], "{count, plural, one{{win}} other{{win} x{count}}}"),
+            # Missing text (from_value null) answered with an ICU select; accepted.
+            entry("es", "snore", None, "{v, select, a{Rrr} other{Mmm}}"),
+            # Missing text answered with the English word itself; refused as an English copy.
+            entry("it", "confirmNo", None, "No"),
+            # A placeholder used twice fixed to once, as in English; accepted.
+            entry("zh", "help", self.LOCALES["zh"]["help"], "和{buddy}玩"),
+        ]
+        self.file.write_text(json.dumps({"overrides": rows}, ensure_ascii=False), encoding="utf-8")
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    @staticmethod
+    def arb(root: Path, tag: str, values: dict) -> None:
+        """Write one ARB file of the temp project."""
+        (root / "lib" / "l10n" / f"app_{tag}.arb").write_text(json.dumps(values, ensure_ascii=False, indent=2),
+                                                              encoding="utf-8")
+
+    def values(self, tag: str) -> dict:
+        """One ARB file read back."""
+        return json.loads((self.project.root / "lib" / "l10n" / f"app_{tag}.arb").read_text(encoding="utf-8"))
+
+    def run_import(self, *args):
+        """Run the AI import with --json; returns (exit code, report)."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),
+                                          "--origin", "ai", "--json", "--backup-root", str(self.tmp / "backups"), *args])
+        self.assertFalse(err.strip(), err)
+        return code, json.loads(out)
+
+    def test_valid_rows_apply_and_each_refusal_names_its_cause(self):
+        """Accepted rows are written in every language; the two refused rows are listed with exact reasons."""
+        code, data = self.run_import()
+        # Exit 1 means some rows need a person, not a failed run: the report says so in its own summary.
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        self.assertEqual(data["counts"], {"apply": 3, "refused": 2})
+        self.assertEqual(data["summary"], "Answers written: 3. Left out: 2, each listed with its reason. "
+                                          "Change those rows in the file, then import it again.")
+        self.assertTrue(data["run_id"].startswith("import-"))
+        self.assertEqual(self.values("de")["steps"],
+                         "{total, plural, =1{{done} von {total} Schritt} other{{done} von {total} Schritten}}")
+        self.assertEqual(self.values("es")["snore"], "{v, select, a{Rrr} other{Mmm}}")
+        self.assertEqual(self.values("zh")["help"], "和{buddy}玩")
+        # The refused rows are untouched: fr keeps its text, it still has no confirmNo.
+        self.assertEqual(self.values("fr")["winCount"], self.LOCALES["fr"]["winCount"])
+        self.assertNotIn("confirmNo", self.values("it"))
+        reasons = {(p["locale"], p["key"]): p["reason"] for p in data["problems"]}
+        self.assertEqual(set(reasons), {("fr", "winCount"), ("it", "confirmNo")})
+        # Fix: both said only "The answer failed a check, such as a missing placeholder."
+        self.assertIn("placeholder", reasons[("fr", "winCount")])
+        self.assertTrue(reasons[("fr", "winCount")].endswith("Form: one."), reasons[("fr", "winCount")])
+        self.assertEqual(reasons[("it", "confirmNo")], "The answer is the same as the English text.")
+
+    def test_preview_has_its_own_summary(self):
+        """The read-only check says what can be written, so its run is never reported without a reason."""
+        code, data = self.run_import("--dry-run")
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        self.assertTrue(data["summary"].startswith("Answers that can be written: 3. Left out: 2"), data["summary"])
+
+    def test_interrupted_run_summary_names_the_error(self):
+        """An error part-way still reports what was written, and the summary names the error."""
+        real = overrides._apply_one
+        calls = []
+
+        def fail_second(*args, **kwargs):
+            """Write the first item, then fail as a disk error would."""
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("disk full")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(overrides, "_apply_one", fail_second):
+            code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),
+                                               "--origin", "ai", "--json", "--backup-root", str(self.tmp / "backups")])
+        data = json.loads(out)
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertEqual(data["error"], "disk full")
+        self.assertIn("The import stopped part-way: disk full.", data["summary"])
+
+
 if __name__ == "__main__":
     unittest.main()
