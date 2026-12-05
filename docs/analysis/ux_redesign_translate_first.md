@@ -370,7 +370,7 @@ the list re-checks itself after each fix. Every blocked state, with its row text
 | Graphics memory short now | "1.2 GB of graphics card memory is in use by Chrome." | sentence: "Close Chrome, then press Check Again." ; text action **Check Again** | no button can clear it |
 | Changes not allowed | "Changes to contacts are not allowed." | **Allow Changes** | one click, then the row reads "Changes to contacts are allowed" with **Undo** |
 | Project never changed (read-only) | "Saropa Translate never changes saropa_lints." | none | neutral gray, no icon, no count; no Translate button |
-| Count failed | "The texts could not be counted." | **Count Again** ; **Open Log** (text) | after W1 this is a real failure, not the overflow |
+| Count failed | "The texts could not be counted." | **Count Again** ; **Open Log** (text) | after W1 this is a real failure, not the overflow. Owner ruling (2026-12-05): the count is information only and never blocks. **Translate Texts** stays on and blue (no number), the run works out its own texts, and each language row with texts not translated yet keeps **Translate Only {language}** beside **Fix {n} in Problems** |
 | Background helper translating this project | the run panel shows that job (below) | **Pause** / **Stop** on the panel | the Translate button returns when it ends |
 
 #### Counting (first open, or after files change)
@@ -381,6 +381,11 @@ the list re-checks itself after each fix. Every blocked state, with its row text
 ```
 
 The last good count stays at full strength under it once there is one (style guide 4, Rechecking).
+
+Owner ruling (2026-12-05, contacts report): counting never blocks. While the first count runs, the home is drawn as soon
+as the project's languages are known, with **Translate Texts** on (no number) and a plain line "Counting the texts to
+translate. Translate does not wait for the count." A click then runs every language (or the handed-over one) and the
+tool plans its own texts; the result card says how many texts still wait once the count is back.
 
 #### Running
 

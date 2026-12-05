@@ -350,6 +350,24 @@ describe("overview screen", () => {
     assert.ok(!visible(one(row(), "ov-row-plan")), "no plan count without texts in the plan");
   });
 
+  // Owner report (contacts: "i can't individually translate!"): a row with wrong translations showed only Fix in
+  // Problems on the closed row. Translate Only {language} now stands beside it, and the opened line does not repeat it.
+  it("a row with wrong and untranslated texts has Fix in Problems and Translate Only on the closed row", () => {
+    const l = load();
+    const base = state();
+    const arabic = { ...base.languages.find((r) => r.locale === "de")!, broken: 134, warnings: 0, missing: 11764, running: false,
+      menu: ["translate_missing", "show_problems"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
+    l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [arabic], only: { de: { token: "tok:only:de" } }, plan: {} });
+    const row = () => byClass(l.panel, "ov-row")[0];
+    const fix = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button");
+    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["Fix 134 in Problems", "Translate Only German"]);
+    fix[1].click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
+    one(row(), "ov-row-toggle").click();
+    const lines = one(row(), "ov-row-counts").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
+    assert.ok(!lines.includes("Translate Only German") && !lines.includes("Translate 11,764 Texts"), "drawn once, on the closed row");
+  });
+
   // Review fix: the "not translated yet" line had no way to its texts; Show Texts opens them on Problems.
   it("the not-translated-yet line opens its texts on Problems", () => {
     const l = load();

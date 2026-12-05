@@ -53,9 +53,18 @@ function isResult(value: unknown, kind: CheckKind): value is CheckResult {
   return r.kind === kind && typeof r.at === "string" && typeof r.ok === "boolean" && "data" in r;
 }
 
-/** Reads and writes results for the project that is open now. */
+/**
+ * Reads and writes results for the project that is open now.
+ *
+ * Fix (owner report, contacts): a result is stamped with the build that made it (`build`, the extension's version and
+ * the time its code was built), and a result of another build is not read. The 0.5.0 build counted contacts without
+ * --summary, hit the output cap, and kept "The texts to translate could not be counted" in this cache; the 0.6.0 build
+ * that fixed the count read that old failure back on every start and showed it until a project file changed. A new
+ * build checks afresh instead of showing what an older one could not do.
+ */
 export class CheckCache {
-  constructor(private readonly fsx: CacheFs, private readonly data: () => string, private readonly folder: () => string | null) {}
+  constructor(private readonly fsx: CacheFs, private readonly data: () => string, private readonly folder: () => string | null,
+              private readonly build: string | null = null) {}
 
   /** The cached result of one kind, or null when there is none or it is unreadable. */
   read(kind: CheckKind): CheckResult | null {
@@ -69,6 +78,10 @@ export class CheckCache {
     }
     try {
       const parsed = JSON.parse(body);
+      // A result of another build (or one from before builds were stamped) is not read when this cache knows its build.
+      if (this.build !== null && (parsed as { build?: unknown })?.build !== this.build) {
+        return null;
+      }
       return isResult(parsed, kind) ? parsed : null;
     } catch {
       // A damaged cache file is treated as no cache; the next check overwrites it.
@@ -79,7 +92,9 @@ export class CheckCache {
   /** Keep one result. A failure to write is not fatal: the screen still has the result in memory. */
   write(result: CheckResult): boolean {
     try {
-      this.fsx.write(cacheFile(this.data(), this.folder(), result.kind), JSON.stringify(result));
+      // The build stamp travels in the file only; the result handed back by read() keeps its own fields.
+      this.fsx.write(cacheFile(this.data(), this.folder(), result.kind),
+        JSON.stringify(this.build !== null ? { ...result, build: this.build } : result));
       return true;
     } catch {
       return false;

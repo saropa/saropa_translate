@@ -81,7 +81,9 @@ function noSteps(steps: unknown[] = []): unknown {
 }
 
 /** A host over fakes, with the real translate controller. */
-async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean;
+async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts | Promise<TranslateFacts>; translation?: boolean;
+  /** The project check (the language table); PROJECT by default. */
+  project?: ProjectCheck;
   review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null>;
   /** The gear options (C-F), e.g. run.confirmWrites ("Ask before every file change"); none by default. */
   options?: Record<string, boolean> } = {}) {
@@ -112,7 +114,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
-    definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
+    definitions: [def("prereq", () => PRE), def("project", () => opts.project ?? PROJECT), def("engines", () => current.engines),
       def("flutter", () => current.facts()), def("review", () => current.review()),
       // The project's step list with no step (work item 18b).
       def("after_run", () => current.afterRun()),
@@ -804,14 +806,17 @@ describe("translate tab runs", () => {
     assert.equal(r.spawn.calls.length, 0);
   });
 
-  it("languages changed while the bar is open ask again instead of running", async () => {
+  // Owner ruling (contacts report: "stop limiting"): the click on an open bar runs what that bar named; languages handed
+  // over meanwhile no longer turn the click into a second question.
+  it("languages changed while the bar is open: the click runs what the bar named", async () => {
     const r = await rig();
     await r.op("translate");
     r.host.open("translate", { locale: "de" });
     await flush(30);
     await r.confirm();
-    assert.equal(r.spawn.calls.length, 0);
-    assert.equal(r.state().confirm!.action, "Translate 4 Texts");
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+    r.spawn.last.child.close(0);
+    await flush(30);
   });
 
   it("Stop reports what was written and what was not", async () => {
@@ -1818,3 +1823,95 @@ describe("translate on one click", () => {
     assert.equal(asks.spawn.calls.length, 0);
   });
 });
+
+// Owner ruling (contacts report: "it is stupid to INSTANTLY block translations"): the text count is information only.
+// Whether it failed, is still running or never ran, Translate and each language row's Translate Only {language} start a
+// run on their click, with the click's go-ahead, and the run works out its own texts.
+describe("translate without a count", () => {
+  /** The project check with texts not translated yet in German and Japanese, as the language table reads it. */
+  const WAITING = { ...PROJECT, project: { registered: true, name: "proj", folder: FOLDER }, languages: [
+    { locale: "de", name: "German", total: 10, clean: 5, warnings: 0, broken: 2, missing: 3, english_fallback: 0, clean_pct: "50.0", reasons: [] },
+    { locale: "ja", name: "Japanese", total: 10, clean: 8, warnings: 0, broken: 0, missing: 2, english_fallback: 0, clean_pct: "80.0", reasons: [] },
+    { locale: "fr", name: "French", total: 10, clean: 10, warnings: 0, broken: 0, missing: 0, english_fallback: 0, clean_pct: "100.0", reasons: [] }] } as unknown as ProjectCheck;
+  /** The count as it failed on contacts: the check ran, the planning command was stopped at the output cap. */
+  const failed = () => facts([], { languages: null, planError: "The command printed more than 50000000 characters and was stopped." });
+
+  it("count failed: the failure stays, and Translate starts a run of every language with the go-ahead", async () => {
+    const r = await rig({ facts: failed, project: WAITING });
+    assert.equal(r.state().status, "failed", "the failure card still says the count failed");
+    assert.equal(r.state().counted, false);
+    const start = r.state().translateStart!;
+    assert.ok(start.token, "Translate is on and carries its one-click token");
+    await r.message({ type: "confirm", tab: "translate", confirmId: start.token });
+    // No --locale: the tool plans every language itself.
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "the click is the go-ahead");
+    r.spawn.last.child.stderr.emit("data",
+      `saropa-progress: ${JSON.stringify({ v: 1, step: "translate", label: "Translating", done: 1, total: 6, item: "de", key: "hello", run: "b1" })}\n`);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.equal(r.state().panel.undo!.label, "Undo This Run", "backup and Undo stay");
+  });
+
+  it("count still running: the home is drawn with Translate on, and its question names no number", async () => {
+    const r = await rig({ facts: () => new Promise<TranslateFacts>(() => undefined), project: WAITING });
+    assert.equal(r.state().status, "counting");
+    assert.ok(r.state().translateStart!.token);
+    assert.equal(r.host.clickOneClick("translate", "translate"), true, "the sidebar's play icon starts it too");
+    await flush(60);
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj"]);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    // The Command Palette's press and the gear option's question name the languages, not a count.
+    const asks = await rig({ facts: () => new Promise<TranslateFacts>(() => undefined), project: WAITING, options: { "run.confirmWrites": true } });
+    await asks.host.press("translate", "translate");
+    await flush(30);
+    assert.match(asks.state().confirm!.text, /^Translate the texts waiting in every language\?/);
+    assert.equal(asks.spawn.calls.length, 0, "a press is not the go-ahead");
+  });
+
+  it("never counted (no count result at all): the play icon is ready and the row buttons stand", async () => {
+    const r = await rig({ facts: () => new Promise<TranslateFacts>(() => undefined), project: WAITING });
+    assert.deepEqual(controllerGate(r), { ready: true, step: null });
+    // German and Japanese have texts not translated yet; French has none, so no button there.
+    assert.deepEqual(Object.keys(r.state().table.only).sort(), ["de", "ja"]);
+  });
+
+  it("a row's Translate Only {language} starts that language with a failed count; a refusal shows on that row", async () => {
+    const r = await rig({ facts: failed, project: WAITING });
+    const only = r.state().table.only.de;
+    assert.ok(only && only.token, "German's row carries its own one-click start");
+    await r.message({ type: "confirm", tab: "translate", confirmId: only.token! });
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    // Changes not allowed: the click (here the op of a button without a token) is refused on the row, with what to do.
+    const blocked = await rig({ facts: failed, project: WAITING, review: () => reviewOf(false) });
+    await blocked.op("translateOnly", { locale: "ja" });
+    const ja = blocked.state().table.languages.find((l) => l.locale === "ja")!;
+    assert.match(ja.result!.line, /Allow changes to this project first/);
+    assert.equal(ja.result!.level, "attention");
+    assert.equal(blocked.spawn.calls.length, 0);
+  });
+
+  it("a count that finished after the button was drawn does not turn the click into a question", async () => {
+    const r = await rig({ facts: failed, project: WAITING });
+    const token = r.state().table.only.de!.token!;
+    // The issued token is redeemed for the run it named; the counts are information.
+    r.current.facts = () => facts([["de", "missing", 3]]);
+    r.scheduler.request("flutter", "test");
+    await flush(30);
+    assert.equal(r.state().counted, true, "the count is back");
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
+    assert.equal(r.state().confirm, null, "no question");
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de"]);
+    r.spawn.last.child.close(0);
+    await flush(60);
+  });
+});
+
+/** The Translate row's gate as the sidebar reads it. */
+function controllerGate(r: Awaited<ReturnType<typeof rig>>) {
+  return r.host.gate("translate");
+}

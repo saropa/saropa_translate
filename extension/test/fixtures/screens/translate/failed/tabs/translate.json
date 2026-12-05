@@ -1,5 +1,6 @@
 {
   "status": "failed",
+  "counted": false,
   "unavailable": null,
   "error": {
     "logRef": "ref-log",

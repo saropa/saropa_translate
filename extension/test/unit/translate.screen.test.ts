@@ -66,7 +66,8 @@ const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Create Regional English",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
-  failed: "Open Log", not_available: "Choose Languages", confirm: "Translate 114 Texts",
+  // Owner ruling (contacts report): a failed count leaves Translate on and blue, without a number.
+  failed: "Translate Texts", not_available: "Choose Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
 };
 
@@ -692,13 +693,14 @@ describe("translate screen: handover walk fixes", () => {
   const frameOf = (name: string, over: Record<string, unknown> = {}) => ({ ...json(path.join(STATES, name, "frame.json")), tabs: [], ...over });
   const labels = (panel: FakeElement) => primaries(panel).map((b) => b.textContent);
 
-  it("ticked preview texts name the button's count, and the engine check under way offers no disabled primary", () => {
+  // Owner ruling (contacts report): an engine check still under way is information; Translate stays on and blue.
+  it("ticked preview texts name the button's count, and the engine check under way leaves Translate on", () => {
     assert.ok(button(show("preview", { run: { picked: 2 } }).panel, "Translate 2 Texts"));
     const base = stateOf("ready");
     const l = show("ready", { engine: { ...base.engine, level: "checking", items: [{ id: "checking", level: "checking" }] } });
-    assert.match(l.panel.textContent, /The engine is being checked\./);
+    assert.equal(button(l.panel, "Translate 114 Texts").disabled, false);
     assert.doesNotMatch(l.panel.textContent, /Finish (the engine|this) checklist/);
-    assert.ok(!primaries(l.panel).some((b) => b.disabled));
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
   });
 
   it("an engine that could not be checked offers Check Again in its step", () => {
@@ -745,9 +747,23 @@ describe("translate screen: handover walk fixes", () => {
     assert.doesNotMatch(refused.panel.textContent, /Press the button again to finish/);
   });
 
-  it("a failed count keeps the run slot, labels the old rows and turns Translate off", () => {
-    const l = show("ready", { status: "failed", error: { log: null, logRef: null } });
-    assert.ok(button(l.panel, "Translate 114 Texts").disabled);
+  // Owner ruling (contacts report): the count is information only. A failed count keeps its card (reason, Count Again,
+  // Open Log) and Translate stays on and blue; without numbers it carries none.
+  it("a failed count keeps the run slot, labels the old rows and leaves Translate on as the blue button", () => {
+    const l = show("ready", { status: "failed", error: { log: "x.log", logRef: "ref:log" } });
+    assert.equal(button(l.panel, "Translate 114 Texts").disabled, false);
+    assert.ok(button(l.panel, "Translate 114 Texts").classList.contains("btn-primary"), "Translate is the blue button");
+    assert.ok(!button(l.panel, "Open Log").classList.contains("btn-primary"), "Open Log is not");
+    button(l.panel, "Count Again");
+    const blind = show("ready", { status: "failed", counted: false, total: 0, languages: [], selected: { texts: 0, languages: 0 },
+      error: { log: "x.log", logRef: "ref:log" } });
+    const go = button(blind.panel, "Translate Texts");
+    assert.equal(go.disabled, false, "no count, still on");
+    assert.ok(go.classList.contains("btn-primary"));
+    assert.match(blind.panel.textContent, /The run finds its own texts, since they are not counted yet\./);
+    const counting = show("ready", { status: "counting", counted: false, total: 0, languages: [], selected: { texts: 0, languages: 0 } });
+    assert.equal(button(counting.panel, "Translate Texts").disabled, false, "a count still running does not hold it");
+    assert.match(counting.panel.textContent, /Translate does not wait for the count\./);
     assert.match(l.panel.textContent, /These counts are from the last good check\./);
     const slot = l.panel.querySelectorAll(".run-slot").filter((x) => x.dataset.anchor === "translate")[0];
     const empty = show("failed", { total: 0, languages: [] });

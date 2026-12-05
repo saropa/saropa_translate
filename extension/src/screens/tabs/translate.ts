@@ -44,7 +44,8 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
-import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView } from "./overview";
+import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView, projectArg, tableRowLine,
+  tableRowRun } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
@@ -215,6 +216,11 @@ export interface ResultView {
   logRef: string | null;
   /** A stopped or failed run whose texts could not be counted again: written and left are then not known. */
   uncounted?: true;
+  /**
+   * A translation run started without a count (owner ruling, contacts report: the count never blocks): how many it
+   * wrote is not known, so the card says only how many texts still wait after it (`left`, from the next count).
+   */
+  blind?: true;
   /** The refusal's own line already says what to do, so the card adds no general retry sentence. */
   fixInLine?: true;
   /** Why models were not loaded; the card words each with its fix. Absent or empty for any other ending. */
@@ -225,7 +231,16 @@ export interface ResultView {
 
 /** The tab's view model. */
 export interface TranslateState {
-  status: "not_checked" | "unavailable" | "failed" | "ready";
+  /**
+   * "counting": the first count of this project is still under way while its languages are known (project check), so
+   * the home is drawn with Translate on rather than the first-check card (owner ruling: the count never blocks).
+   */
+  status: "not_checked" | "unavailable" | "failed" | "counting" | "ready";
+  /**
+   * True when the numbers come from a count that worked (W1). False while the count runs, failed or never ran: the
+   * Translate button then has no number and the run works out its own texts (owner ruling: the count is information).
+   */
+  counted: boolean;
   unavailable: "no_folder" | "no_python" | "old_python" | "no_tool" | "no_files" | "only_english" | null;
   /** Set when the languages could not be counted. The command's own words stay in the log. */
   error: LogView | null;
@@ -972,9 +987,13 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
       ...(ended.ok ? {} : { uncounted: true as const }) });
   } else {
     const inRun = new Set(ended.locales);
-    const left = ended.kind === "translate" ? rows.filter((r) => inRun.has(r.locale)).reduce((n, r) => n + r.total, 0) : 0;
+    // A run without --locale (started without a count) ran every language, so every row is in it.
+    const every = ended.kind === "translate" && !ended.locales.length;
+    const left = ended.kind === "translate" ? rows.filter((r) => every || inRun.has(r.locale)).reduce((n, r) => n + r.total, 0) : 0;
     const level: StatusLevel = phase === "failed" ? "problem" : phase === "stopped" || left > 0 ? "attention" : "ok";
-    view = { ...base, phase, left, written: Math.max(0, ended.before - left), level };
+    // Without a count before the run (before 0) nothing honest can be said about what it wrote: the card is "blind".
+    const blind = ended.kind === "translate" && !ended.before;
+    view = { ...base, phase, left, written: blind ? 0 : Math.max(0, ended.before - left), level, ...(blind ? { blind: true as const } : {}) };
   }
   // Frozen here: later edits to the project must not change what this run reports.
   ended.view = view;
@@ -1070,14 +1089,18 @@ export function translateState(ctx: TabContext): TranslateState {
   // The languages could not be counted: the check failed, or the planning command did.
   const uncounted = !!check && (!check.ok || !!facts?.planError);
   const log = check && !check.ok ? check.error?.log : facts?.planLog;
-  const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : uncounted ? "failed" : "ready";
+  // Owner ruling (contacts report): before the first count ends, the home is drawn as soon as the project's languages
+  // are known ("counting"), with Translate on, instead of the first-check card that hid every button for minutes.
+  const counting = !check && languageTableView(ctx).languages.length > 0;
+  const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? (counting ? "counting" : "not_checked")
+    : uncounted ? "failed" : "ready";
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   dropOutdatedApprovalDone(ctx, sw);
   const result = currentResult(ctx, resultView(ctx, rows));
   const engine = engineView(ctx, rows, result);
   return {
-    status, unavailable,
+    status, unavailable, counted: countKnown(ctx),
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
     error: uncounted ? logView(ctx, log, check && !check.ok ? check.error?.cause : facts?.planCause, "cause:count") : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
@@ -1229,35 +1252,76 @@ export function translateGate(ctx: TabContext): TabGate | null {
   if (!ctx.translation || approval === "read_only") {
     return null;
   }
+  // The same test as the button, so the play icon is offered exactly when the home's Translate is.
+  if (translatePick(ctx)) {
+    return { ready: true, step: null };
+  }
   const rows = languageRows(ctx);
   const flutter = ctx.check<TranslateFacts>("flutter");
   const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
-  const engine = engineReadiness(ctx, rows);
-  // askTranslate's own conditions: texts to send, an engine with nothing missing, a count, and changes allowed.
-  if (selection(rows).texts > 0 && !engine.items.length && !uncounted && approval === "ok_or_unknown") {
-    return { ready: true, step: null };
-  }
   // No approval switch is passed: the row needs the step's id only, never its one-click token.
-  const first = blockSteps(ctx, rows, engine, null, uncounted).find((s) => s.state === "blocked");
+  const first = blockSteps(ctx, rows, engineReadiness(ctx, rows), null, uncounted).find((s) => s.state === "blocked");
   return { ready: false, step: first?.id ?? null };
 }
 
 /**
- * What the next translation run would be, or null when none can start now. One test for the question, the one-click
- * button and the run itself, so the button is never offered for a run the click would refuse.
+ * True when the counts come from a count that worked: the newest text count ran and planned every language (W1).
+ * False while the first count runs, after a failed one (also when older numbers are kept beside the failure) and
+ * before any count. Owner ruling (contacts report): the count is information only, so false never blocks a start; it
+ * only means the run works out its own texts and the buttons carry no number.
  */
-function translatePick(ctx: TabContext): { picked: { locales: string[]; texts: number }; narrow: RunNarrow } | null {
-  const rows = languageRows(ctx);
-  const picked = selection(rows);
-  const engine = engineReadiness(ctx, rows);
-  // The screen disables or leaves out the button in these cases.
-  // A failed count is refused too: the rows then hold the last good check's old numbers.
-  const flutter = ctx.check<TranslateFacts>("flutter");
-  const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
-  if (!ctx.translation || !picked.texts || engine.items.length || uncounted || approvalState(ctx) !== "ok_or_unknown") {
+function countKnown(ctx: TabContext): boolean {
+  const check = ctx.check<TranslateFacts>("flutter");
+  return !!check?.ok && !check.data?.planError && !!check.data?.languages;
+}
+
+/**
+ * The engine lines that stop a start: something missing that the run would refuse at once (Ollama not installed or
+ * not running, no model chosen, a model not downloaded or too big). Owner ruling (contacts report): an engine check
+ * still under way ("checking") or one that could not be read ("unreadable") is information, not a reason to wait; the
+ * run checks the engine itself and shows its own refusal with the fix.
+ */
+function engineBlocks(engine: TranslateState["engine"]): ChecklistItem[] {
+  return engine.items.filter((i) => i.id !== "checking" && i.id !== "unreadable");
+}
+
+/** The language handed over by another tab (focus), when it is still a language of this project; else null. */
+function focusLocale(ctx: TabContext): string | null {
+  const held = ctx.memory.focus as { locale?: unknown } | undefined;
+  const locale = typeof held?.locale === "string" ? held.locale : null;
+  return locale && languageNames(ctx).has(locale) ? locale : null;
+}
+
+/**
+ * What the next translation run would be, or null when none can start now. One test for the question, the one-click
+ * button, the sidebar's play icon and the run itself, so the button is never offered for a run the click would refuse.
+ *
+ * Owner ruling (contacts report: "it is stupid to instantly block translations"): the text count never blocks. With a
+ * count the run takes the counted languages, as before; while the count runs, after it failed, or before it ever ran,
+ * the run takes every language (or the handed-over one) and the tool works out its own texts, so `counted` is false and
+ * `texts` 0. What still stops a start is listed in engineBlocks and below: translation runs off in this build, a project
+ * that may not be written (the tool would refuse every write), and a count that worked and found nothing to translate.
+ */
+function translatePick(ctx: TabContext): { picked: { locales: string[]; texts: number }; narrow: RunNarrow; counted: boolean } | null {
+  if (!ctx.translation || approvalState(ctx) !== "ok_or_unknown") {
     return null;
   }
-  return { picked, narrow: runNarrow(ctx) };
+  const rows = languageRows(ctx);
+  // The engine is judged for the models the run would use; without a count, for the default model.
+  if (engineBlocks(engineReadiness(ctx, rows)).length) {
+    return null;
+  }
+  if (!countKnown(ctx)) {
+    const focus = focusLocale(ctx);
+    // No --locale means every language of the project, which is what the tool plans by itself.
+    return { picked: { locales: focus ? [focus] : [], texts: 0 }, narrow: { keys: [] }, counted: false };
+  }
+  const picked = selection(rows);
+  // A count that worked and found nothing: a run would plan nothing and write nothing.
+  if (!picked.texts) {
+    return null;
+  }
+  return { picked, narrow: runNarrow(ctx), counted: true };
 }
 
 /** The one-click key of the Translate button (W8); the sidebar's play icon redeems the same key. */
@@ -1314,6 +1378,17 @@ function translateQuestion(ctx: TabContext): { text: string; action: string; dat
     return null;
   }
   const { picked, narrow } = next;
+  // Without a count (running, failed or never run) the question names the languages, not a number it does not have;
+  // the run works out its own texts.
+  if (!next.counted) {
+    const focus = picked.locales[0];
+    const name = focus ? languageNames(ctx).get(focus) || focus : "";
+    const head = focus ? ctx.t("Translate the texts waiting in {language}?", { language: name })
+      : ctx.t("Translate the texts waiting in every language?");
+    const text = `${head} ${ctx.t("The run finds its own texts, since they are not counted yet.")} ${ctx.t("The files in this project are changed.")} ${ctx.t("A backup is kept.")}`;
+    // The bar's button carries the home button's own words (translate.go.none), so the screen sees one action, not two.
+    return { text, action: ctx.t("Translate Texts"), data: { kind: "translate", locales: picked.locales, total: 0, narrow } };
+  }
   // The model is named once, on the model line, so the question does not repeat it.
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
@@ -1351,25 +1426,50 @@ const ONLY_KEY_PREFIX = "only:";
  * (translation runs on, a count that did not fail, changes allowed, an engine with nothing missing), judged on that
  * language alone, so the row's button is never offered for a run its click would refuse.
  */
-function onlyPick(ctx: TabContext, locale: string): { locale: string; name: string; total: number } | null {
-  if (!ctx.translation || approvalState(ctx) !== "ok_or_unknown") {
-    return null;
+function onlyPick(ctx: TabContext, locale: string): { locale: string; name: string; total: number; counted: boolean } | null {
+  return onlyRefusal(ctx, locale) ? null : onlyOffer(ctx, locale);
+}
+
+/**
+ * A language of the table that has texts to translate, with how many when a count knows. Owner ruling (contacts
+ * report): the row's translate action stands whether the count worked, runs or failed. With a count the plan's number
+ * decides; without one, the language table's own "not translated yet" count (the project check) does.
+ */
+function onlyOffer(ctx: TabContext, locale: string): { locale: string; name: string; total: number; counted: boolean } | null {
+  if (countKnown(ctx)) {
+    const row = languageRows(ctx).find((r) => r.locale === locale);
+    return row && row.total ? { locale, name: row.name, total: row.total, counted: true } : null;
   }
-  const flutter = ctx.check<TranslateFacts>("flutter");
-  // A failed count is refused too: the row would hold the last good check's old numbers.
-  if (!flutter || !flutter.ok || flutter.data?.planError) {
-    return null;
+  const row = languageTableView(ctx).languages.find((r) => r.locale === locale);
+  return row && row.missing > 0 ? { locale, name: row.name, total: 0, counted: false } : null;
+}
+
+/**
+ * Why Translate Only {language} cannot start now, in a sentence that says what to do, or null when it can. The same
+ * limits as translatePick, judged on that language alone: translation runs off in this build, a project that may not
+ * be written, an engine the run would refuse, or a language with nothing to translate (a stale row).
+ */
+function onlyRefusal(ctx: TabContext, locale: string): string | null {
+  if (!ctx.translation) {
+    return ctx.t("Translation runs are not part of this version.");
   }
-  const row = languageRows(ctx).find((r) => r.locale === locale);
-  // Nothing to translate there (or a language the plan does not have): nothing to start.
-  if (!row || !row.total) {
-    return null;
+  const approval = approvalState(ctx);
+  if (approval === "read_only") {
+    return ctx.t("This project is never changed, so nothing is translated here.");
   }
-  // The engine judged for that language's own model, as the run would use it.
-  if (engineReadiness(ctx, [{ ...row, ticked: true }]).items.length) {
-    return null;
+  if (approval !== "ok_or_unknown") {
+    return ctx.t("Allow changes to this project first: use Allow Changes on this screen.");
   }
-  return { locale, name: row.name, total: row.total };
+  const offer = onlyOffer(ctx, locale);
+  if (!offer) {
+    return ctx.t("Nothing is left to translate in this language.");
+  }
+  const row = offer.counted ? languageRows(ctx).find((r) => r.locale === locale) : undefined;
+  // The engine judged for that language's own model when the count names it, else for the default model.
+  if (engineBlocks(engineReadiness(ctx, row ? [{ ...row, ticked: true }] : [])).length) {
+    return ctx.t("The engine is not ready: follow the steps above Translate, then press this button again.");
+  }
+  return null;
 }
 
 /** W9: the inline question of Translate Only {language}, or null when that run cannot start now. */
@@ -1377,6 +1477,13 @@ function onlyQuestion(ctx: TabContext, locale: string): { text: string; action: 
   const next = onlyPick(ctx, locale);
   if (!next) {
     return null;
+  }
+  // Without a count the question has no number to name; the run works out that language's texts.
+  if (!next.counted) {
+    const head = ctx.t("Translate the texts waiting in {language}?", { language: next.name });
+    return { text: `${head} ${ctx.t("The run finds its own texts, since they are not counted yet.")} ${ctx.t("The files in this project are changed.")} ${ctx.t("A backup is kept.")}`,
+      action: ctx.t("Translate Only {language}", { language: next.name }),
+      data: { kind: "translate", locales: [locale], total: 0, narrow: { keys: [] }, only: true } };
   }
   const args = { count: n(next.total), language: next.name };
   // The run creates the language file when it does not exist yet, so the question says so.
@@ -1388,16 +1495,37 @@ function onlyQuestion(ctx: TabContext, locale: string): { text: string; action: 
     data: { kind: "translate", locales: [locale], total: next.total, narrow: { keys: [] }, only: true } };
 }
 
-/** W9: ask Translate Only {language}; a row that cannot start any more only redraws (the steps say why). */
+/**
+ * W9: ask Translate Only {language}. Fix (owner report, contacts: "i can't individually translate!"): a row that could
+ * not start only redrew, so its Translate {n} Texts looked dead; the reason now shows on that row with what to do.
+ */
 function askOnly(ctx: TabContext, locale: unknown): void {
   const question = typeof locale === "string" ? onlyQuestion(ctx, locale) : null;
   if (!question) {
-    ctx.refresh();
+    rowRefused(ctx, locale);
     return;
   }
   // Free graphics memory is read again as the question opens, as for the Translate button.
   ctx.requestCheck("engines", "translate asked");
   ctx.askConfirm(question);
+}
+
+/**
+ * Put why a row's translate click started nothing on that row (its result line), so the click always has a visible
+ * outcome where it was made. A row with nothing left is a plain fact (neutral): nothing on the screen needs clearing.
+ */
+function rowRefused(ctx: TabContext, locale: unknown): void {
+  const why = typeof locale === "string" ? onlyRefusal(ctx, locale) : null;
+  if (typeof locale !== "string" || !why) {
+    ctx.refresh();
+    return;
+  }
+  // Only the two refusals the screen can clear are warnings: Allow Changes and the engine steps sit above Translate.
+  // Translation off, a project never changed and nothing left are plain facts (UI style guide 7.11: no warning
+  // without its fix).
+  const engine = ctx.translation && approvalState(ctx) === "ok_or_unknown" && !!onlyOffer(ctx, locale);
+  const fixable = approvalState(ctx) === "needed" || engine;
+  tableRowLine(ctx, locale, { level: fixable ? "attention" : "neutral", line: why });
 }
 
 /**
@@ -1415,7 +1543,9 @@ function onlyStart(ctx: TabContext, locale: string): { token?: string; busy?: tr
     return {};
   }
   const key = ONLY_KEY_PREFIX + locale;
-  const data: ConfirmData = { kind: "translate", locales: [locale], total: next.total, narrow: { keys: [] }, only: true };
+  // The token names the language only (total 0): a count that finishes or changes between the draw and the click must
+  // not make the issued token out of date (owner ruling, contacts report). The count is read again at the click.
+  const data: ConfirmData = { kind: "translate", locales: [locale], total: 0, narrow: { keys: [] }, only: true };
   const busy = ctx.oneClickStatus ? ctx.oneClickStatus(key).busy : false;
   // An out-of-date click gets the host's shared line under the row, so it is never dead.
   const note = ctx.fixNote?.(key);
@@ -1441,8 +1571,9 @@ function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
     { texts: r.total, missing: r.missing, changed: r.changed, broken: r.broken, model: r.model }]));
   const only: HomeTable["only"] = {};
   for (const row of view.languages) {
-    // Only a language with texts in the plan can be translated alone; the rest have no button.
-    const start = plan[row.locale]?.texts ? onlyStart(ctx, row.locale) : null;
+    // Only a language with texts to translate gets the button: by the plan when the count worked, else by the table's
+    // own "not translated yet" count, so a running or failed count never takes the row's button away (onlyOffer).
+    const start = onlyStart(ctx, row.locale);
     if (start) {
       only[row.locale] = start;
     }
@@ -1606,10 +1737,13 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // The steps before translation, then the run: once Stop ended the steps, no translation starts (steps.ts).
   ctx = stepped(ctx);
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
-  if (!facts) {
+  // Regional writes and the text list come from the count's own facts, so they need a count. A translation run does
+  // not (owner ruling, contacts report): without facts it names the project as the project check registered it.
+  if (!facts && data.kind !== "translate") {
     ctx.refresh();
     return;
   }
+  const project = facts?.project || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx);
   let locales: string[] = [];
   let before = 0;
   let label: string;
@@ -1622,42 +1756,38 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // W9: Translate Only {language} from a row of the language table: that language alone, none of the preview's
     // ticked texts, whatever the Translate button's own scope is. Checked again at the click, as below.
     const locale = data.locales[0];
-    const next = onlyPick(ctx, locale);
-    // The counts moved, or the engine or the approval changed since the button was drawn: ask about what would run.
-    if (!next || next.total !== data.total) {
-      askOnly(ctx, locale);
+    // Fix (owner report, contacts): a count that moved since the button was drawn (it finished, or ran again) asked
+    // the question again instead of starting, and a failed count refused outright. The click runs the language it was
+    // made for; only a limit that would make the run refuse (onlyRefusal) stops it, and its reason shows on the row.
+    if (onlyRefusal(ctx, locale)) {
+      rowRefused(ctx, locale);
       return;
     }
     locales = [locale];
-    before = next.total;
+    // The count as it stands at the click (the token carries none); 0 when no count is known (the run finds its own texts).
+    before = onlyOffer(ctx, locale)?.total ?? 0;
     // Run Again after a stopped Ollama asks this same one-language question.
     again = onlyQuestion(ctx, locale);
-    label = ctx.t("Translating {count} texts", { count: n(before) });
-    args = runArgs(facts.project, locales, { keys: [] });
+    label = before ? ctx.t("Translating {count} texts", { count: n(before) }) : ctx.t("Translating");
+    args = runArgs(project, locales, { keys: [] });
   } else if (data.kind === "translate") {
-    const rows = languageRows(ctx);
-    const picked = selection(rows);
-    // The ticks or counts moved while the bar was open: ask again about what would really run.
-    // The ticked texts count too: the bar named what they were when it opened.
-    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()
-      || JSON.stringify(runNarrow(ctx)) !== JSON.stringify(data.narrow)) {
-      askTranslate(ctx);
-      return;
-    }
-    // The engine stopped while the bar was open: the checklist says what to do.
-    if (engineReadiness(ctx, rows).items.length) {
+    // Fix (owner report, contacts): a count or tick that moved since the button was drawn asked the question again
+    // instead of starting, and the engine still being checked refused the click. The click runs what the button named
+    // (its languages and ticked texts); only a limit that would make the run refuse (translatePick) stops it, and the
+    // redraw then shows that limit's step with its fix.
+    if (!translatePick(ctx)) {
       ctx.refresh();
       return;
     }
-    locales = picked.locales;
-    before = picked.texts;
+    locales = data.locales;
+    before = data.total;
     // W8: the question that would start this same run, read now (the steps before translation may change the
     // counts). A run stopped because Ollama was not running offers Run Again, which asks this question: a one-click
     // start has no redeemed question of its own, and Run Again never starts a run by itself.
     again = translateQuestion(ctx);
-    label = ctx.t("Translating {count} texts", { count: n(before) });
-    // The narrowing is read again here: the bar may have been open while the engine or the list changed.
-    args = runArgs(facts.project, locales, runNarrow(ctx));
+    label = before ? ctx.t("Translating {count} texts", { count: n(before) }) : ctx.t("Translating");
+    // No --locale (an uncounted run of every language) lets the tool plan the whole project by itself.
+    args = runArgs(project, locales, data.narrow);
   } else if (data.kind === "regional") {
     label = varietyTags(facts).region.length + varietyTags(facts).script.length ? ctx.t("Writing regional versions") : ctx.t("Writing regional English");
     before = regionalWrites(facts);
@@ -1670,7 +1800,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       return;
     }
     // --json: the tool answers with the backup run that undoes this run (variants-run.v1 backup_run).
-    args = ["variants", facts.project, ...(ticked.length < regionalLocales(facts).length ? ticked.flatMap((l) => ["--locale", l]) : []), "--json"];
+    args = ["variants", project, ...(ticked.length < regionalLocales(facts).length ? ticked.flatMap((l) => ["--locale", l]) : []), "--json"];
     // A new run replaces the card's Undo: the newest write is the one to take back.
     clearUndo(ctx, VARIETY_ANCHOR);
   } else {
@@ -1684,7 +1814,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
       return;
     }
     // --json: the tool answers with the backup run that undoes this write (manifest-check.v1 backup_run).
-    args = ["manifest", facts.project, ...(place.folder ? ["--arb-dir", place.folder] : []),
+    args = ["manifest", project, ...(place.folder ? ["--arb-dir", place.folder] : []),
       ...(place.template ? ["--template", place.template] : []), "--json"];
     // A new update replaces the card's Undo: the newest write is the one to take back.
     clearUndo(ctx, LIST_CARD);
@@ -1718,7 +1848,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // W7: the run panel's "X of N" per language. A run narrowed to ticked texts has no honest per-language total.
     const rows = languageRows(ctx);
     // W9: a one-language run from the table is never narrowed by the preview's ticks, so its total is honest.
-    ctx.memory.panelTotals = !data.only && runNarrow(ctx).keys.length ? null
+    // A run started without a count (before 0) has no honest total either: the panel then shows its progress
+    // without "of N" rather than "0 of 0" (owner ruling, contacts report: the count never blocks the start).
+    ctx.memory.panelTotals = !before || (!data.only && data.narrow.keys.length) ? null
       : Object.fromEntries(locales.map((l) => [l, rows.find((r) => r.locale === l)?.total ?? 0]));
     // The newest run is the one Undo This Run takes back; the older run's offer goes with its result.
     clearUndo(ctx, PANEL_CARD);
@@ -1754,7 +1886,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // The update kept a backup: the list card offers Undo of exactly that run (plan 6b, screens/undo.ts).
   const backupRun = data.kind === "manifest" && outcome.ok ? backupRunOf(outcome.json) : null;
   if (backupRun) {
-    offerUndo(ctx, LIST_CARD, { run: backupRun, project: facts.project,
+    offerUndo(ctx, LIST_CARD, { run: backupRun, project,
       text: ctx.t("The old Flutter text list is kept as a backup."),
       done: ctx.t("Undone: the Flutter text list is back as it was before the update."), recheck: ["flutter"] });
   }
@@ -1764,7 +1896,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   if (regionalRun) {
     // The Undo writes back the regional files this run wrote; a run that kept a backup wrote something, so an
     // empty ticked list (unticked since) declares every language rather than none.
-    offerRegionalUndo(ctx, facts.project, regionalRun, Array.isArray(writesLocales) && writesLocales.length ? writesLocales : "all");
+    offerRegionalUndo(ctx, project, regionalRun, Array.isArray(writesLocales) && writesLocales.length ? writesLocales : "all");
   }
   // A paused run is shown by the screen's paused bar (with Resume and Stop), so this tab adds no result
   // card of its own: the same fact twice would be repeated text. The counts are read again, since the
@@ -1778,6 +1910,16 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // A refused start has the tool's own plain sentence; a run that failed says why only in its log
   // (its summary can quote the command's raw last line).
   const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
+  // Owner report (contacts): a refusal of a row's one-language run belongs on that row, where the click was made. A
+  // refused start, or a run the tool refused with a named cause (changes not allowed, Ollama not running), goes on the
+  // row's result line with the cause's own fix; the run panel's card is kept for runs that ran.
+  if (data.kind === "translate" && data.only && (refused || (!outcome.ok && outcome.cause && outcome.reason !== "cancel"))) {
+    tableRowRun(ctx, locales[0], outcome);
+    ctx.requestCheck("flutter", "translate tab run ended");
+    ctx.requestCheck("engines", "translate tab run ended");
+    ctx.refresh();
+    return;
+  }
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
     line: refused ? outcome.summary : "", log: outcome.log ?? null, refusals: outcome.refusals, enginesAt: ctx.check("engines")?.at ?? null, endedAt: outcome.endedAt,
     locales, before,

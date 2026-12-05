@@ -238,7 +238,7 @@ class Extension {
       cache: new CheckCache({ read: readOrNull, write: (file, body) => {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, body, "utf8");
-      } }, () => this.data(), () => this.projectFolder()),
+      } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
       timers: REAL_TIMERS,
       now: () => new Date(),
       folder: () => this.projectFolder(),
@@ -599,6 +599,19 @@ class Extension {
       project: this.projectFolder(), tool, data: this.data(),
       isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()),
     });
+  }
+
+  /**
+   * Which build of the extension this is, for the check cache: the version and the time this code file was built.
+   * The time tells two builds of one version apart (a local package installed over the same version number), which
+   * the version alone does not. Null when the file cannot be read: the cache then reads every result, as before.
+   */
+  private buildStamp(): string | null {
+    try {
+      return `${String(this.context.extension?.packageJSON?.version || "")}:${Math.round(fs.statSync(__filename).mtimeMs)}`;
+    } catch {
+      return null;
+    }
   }
 
   /**

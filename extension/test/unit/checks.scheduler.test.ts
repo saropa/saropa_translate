@@ -489,6 +489,19 @@ describe("check scheduler (contract C-C)", () => {
     assert.equal(new CheckCache({ read: (f) => store.get(f) ?? null, write: () => undefined }, () => "D", () => FOLDER).read("project"), null);
   });
 
+  // Owner report (contacts): the 0.6.0 build read back the 0.5.0 build's failed count and showed it as its own.
+  it("a result of another build is not read back; the same build reads its own", () => {
+    const store = new Map<string, string>();
+    const fsx = { read: (f: string) => store.get(f) ?? null, write: (f: string, b: string) => { store.set(f, b); } };
+    const result = { kind: "flutter" as const, at: "2026-12-05T18:14:08Z", ok: true, data: { planError: "cap" }, lastGood: null };
+    assert.equal(new CheckCache(fsx, () => "D", () => FOLDER, "0.5.0:1").write(result), true);
+    assert.equal(new CheckCache(fsx, () => "D", () => FOLDER, "0.6.0:2").read("flutter"), null, "a newer build counts afresh");
+    assert.deepEqual(new CheckCache(fsx, () => "D", () => FOLDER, "0.5.0:1").read("flutter")?.data, { planError: "cap" });
+    // A cache file from before builds were stamped is not read by a build that knows its stamp either.
+    store.set(cacheFile("D", FOLDER, "flutter"), JSON.stringify(result));
+    assert.equal(new CheckCache(fsx, () => "D", () => FOLDER, "0.6.0:2").read("flutter"), null);
+  });
+
   it("the project hash ignores case and a trailing separator on Windows, and has a name for no project", () => {
     assert.equal(projectHash(null), "no-project");
     if (process.platform === "win32") {
