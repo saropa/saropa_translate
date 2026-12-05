@@ -1432,6 +1432,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.blobs", label: "Find Unused Ollama Files", gate: "delete" },
   // Moves the Ollama program by reinstalling it in another folder: a download, confirmed in its own card.
   { fn: "engines.ollama_move", label: "Move Ollama", gate: "download" },
+  // The Larger model card (enginesLlamacpp.ts): both fetch from the network, each behind its own confirmation.
+  { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
+  { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
   // Undo on the line of a per-language choice (refused once the language holds another choice).

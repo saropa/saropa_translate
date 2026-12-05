@@ -910,6 +910,7 @@ of `scripts/translate.py` and `scripts/build.py` at `464f8e5`.
 | `models fetch-license` | Setup > Engines | Get License Text |
 | `models quality-import` | Setup > Engines, Run > Benchmark | Send Results to Engines; Import Scores (dev) |
 | `keys list`, `set`, `delete` | Setup > Engines | stored or not (auto); Add or Replace Key; Delete Key |
+| `llamacpp status`, `install`, `download` | Setup > Engines | Larger model card: status (auto); Install llama.cpp; Download the model files |
 | `pc_profile` (check, `--write`, `--show`, `--live`) | Setup > Settings | This PC (auto; saved after each check) |
 | `setup check`, `setup fix` | Setup > Settings, Setup > Engines | setup list (auto); Fix |
 | `profile_storage` | Setup > Settings | Test Drive Speed |
