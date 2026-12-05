@@ -37,6 +37,7 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
+import { LLAMA_ANCHOR, LLAMA_OPS, LlamaView, handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "./enginesLlamacpp";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -305,6 +306,11 @@ interface DefaultChangeMemory {
 export type LicenseResult = { recorded: number; needPerson: number } | { note: string };
 
 export interface EnginesView {
+  /**
+   * The larger model that runs split across card, memory and disk through the hub's llama.cpp server
+   * (enginesLlamacpp.ts); absent or null when this PC cannot run it.
+   */
+  llamacpp?: LlamaView | null;
   /** The headline state. */
   status: "not_checked" | "ok" | "attention" | "problem" | "failed" | "unavailable";
   checkedAt: string | null;
@@ -1538,6 +1544,7 @@ export const controller: TabController = {
     view.blobs = blobsView(ctx);
     // The Ollama program folder: where it is, the check of a new folder, the move and its recovery (enginesProgram.ts).
     view.program = programView(ctx);
+    view.llamacpp = llamaView(ctx);
     view.signin = signinCard(ctx);
     // "Folders and disk" starts closed, so a link to the model folders has to ask the page to open it.
     view.showFolders = typeof ctx.memory[SHOW_FOLDERS] === "number" ? ctx.memory[SHOW_FOLDERS] as number : 0;
@@ -1575,6 +1582,10 @@ export const controller: TabController = {
    * the button the person clicked (never in a banner at the top of the screen).
    */
   anchor(op, args, ctx) {
+    // The llama.cpp card owns its confirmation, run bar and result.
+    if (LLAMA_OPS.includes(op)) {
+      return LLAMA_ANCHOR;
+    }
     const view = controller.state(ctx) as EnginesView;
     const tag = str(args, "tag")?.toLowerCase() || null;
     const current = view.models.find((m) => m.role === "current")?.tag.toLowerCase() || null;
@@ -1779,6 +1790,10 @@ export const controller: TabController = {
     if (PROGRAM_OPS.includes(op) && await handleProgramOp(op, args, ctx)) {
       return;
     }
+    // The larger model through llama.cpp: install, download, use (enginesLlamacpp.ts).
+    if (await handleLlamaOp(op, args, ctx)) {
+      return;
+    }
     // The settings beside the models (enginesSettings.ts) save from their own clicks.
     if (await handleSettingOp(op, args, ctx)) {
       return;
@@ -1821,6 +1836,11 @@ export const controller: TabController = {
     // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).
     if (isProgramPending(pending)) {
       await runProgramPending(pending, ctx);
+      return;
+    }
+    // The llama.cpp card's Install and Download confirmations (enginesLlamacpp.ts).
+    if (isLlamaPending(pending)) {
+      await runLlamaPending(pending, ctx);
       return;
     }
     await runPending(pending, ctx);
