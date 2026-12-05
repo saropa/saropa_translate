@@ -59,6 +59,8 @@ approval or go-ahead refusal.
 from __future__ import annotations
 
 import contextlib
+import re
+import shlex
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -272,8 +274,49 @@ def held_line_key(why: str | None) -> str:
     return HELD_LINE_KEYS.get(why or "", HELD_LINE_OTHER)
 
 
-def _print_estimate(plan: runner.RunPlan) -> None:
-    """The estimate lines: totals, then one line per locale."""
+# The entry script a person runs (scripts/translate.py; this file is scripts/.shared/hub/cli/run.py).
+ENTRY_SCRIPT = Path(__file__).resolve().parents[3] / "translate.py"
+# An argument made only of these needs no quoting in PowerShell, cmd or a POSIX shell.
+_BARE_ARGUMENT = re.compile(r"[A-Za-z0-9_.:/\\-]+")
+
+
+def _command_line(argv: list[str], windows: bool = sys.platform == "win32") -> str:
+    """*argv* as a line to paste into a terminal: PowerShell on Windows, else a POSIX shell.
+
+    Single quotes keep a ``$``, a space or a double quote in a path or text ID
+    literal. PowerShell only starts a quoted program after ``&``.
+    """
+    # POSIX shells have a standard quoting; PowerShell differs (a quote is doubled inside single quotes).
+    if not windows:
+        return shlex.join(argv)
+    quoted = [a if _BARE_ARGUMENT.fullmatch(a) else "'" + a.replace("'", "''") + "'" for a in argv]
+    # A quoted first word is only a string to PowerShell until the call operator starts it.
+    if quoted[0].startswith("'"):
+        quoted.insert(0, "&")
+    return " ".join(quoted)
+
+
+def accept_held_command(project: str, row: dict, settings_dir: str | None = None) -> str:
+    """The full ``set --accept-held`` command of held *row*, with this Python and the entry script.
+
+    Fix (review): the held line printed ``set <project> ...``, which names no
+    program, no project and no file, so it could not be run. ``--resource``
+    is always given: the same text ID may exist in several files.
+    """
+    argv = [sys.executable, str(ENTRY_SCRIPT)]
+    # --settings-dir is the dispatcher's global option (before the command): the park and the project
+    # registration were read there, so the command must read the same folder.
+    if settings_dir:
+        argv += ["--settings-dir", str(Path(settings_dir).resolve())]
+    argv += ["set", project, row["key"], row["locale"], "--accept-held", "--resource", row["resource"]]
+    return _command_line(argv)
+
+
+def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> None:
+    """The estimate lines: totals, then one line per locale.
+
+    *settings_dir* is this run's ``--settings-dir``, repeated in the commands the held lines print.
+    """
     est = plan.estimate()
     _say(t("engine.run.estimate", strings=est["strings"], locales=len(est["locales"])))
     for locale, row in est["locales"].items():
@@ -283,8 +326,9 @@ def _print_estimate(plan: runner.RunPlan) -> None:
         _say(t("engine.run.skipped", reason=reason, count=count))
     # Each held text by name with what to do (runner.held_reason): a count alone would not say which.
     for row in plan.held:
+        # Only the singular hold's sentence has {command}; the others take the same values and leave it unused.
         _say(t(held_line_key(row.get("why")), resource=row["resource"], string=row["key"], locale=row["locale"],
-               model=row["model"]))
+               model=row["model"], command=accept_held_command(plan.project.name, row, settings_dir)))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:

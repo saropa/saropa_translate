@@ -655,11 +655,16 @@ def _singular_lost(root: Path, levels: lv.LevelStore, sid: StringId, entry, res:
     # A removal or a new key has nothing to compare.
     if value is None or previous is None:
         return []
+    lost = singular_guard.lost_singular(previous, value, res.profile or entry.profile, sid.locale, entry.english)
+    # Fix (review): the old text's English was looked up first, which reads the whole provenance file for every
+    # string written. The strings alone decide that nothing is lost; the history is read only when something is.
+    if not lost:
+        return []
     # Fix (review): not when the English changed since the old value was written (its newest recorded source
     # differs): that old text answers another English, and keeping it would block the update for good.
     if _previous_source(root, levels, sid, previous) not in (None, value_hash(entry.english)):
         return []
-    return singular_guard.lost_singular(previous, value, res.profile or entry.profile, sid.locale, entry.english)
+    return lost
 
 
 def singular_refusal(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,

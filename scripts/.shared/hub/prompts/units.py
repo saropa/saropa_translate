@@ -32,7 +32,7 @@ from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span
 from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import ValidateContext, cldr_plurals, ordinal_forms, parity
 from hub.validate.findings import finding
-from hub.validate.icu import names_own_number, own_number_at, shows_number, written_names
+from hub.validate.icu import names_own_number, own_number_at, pound_count, shows_number, written_names
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
 _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
@@ -359,7 +359,15 @@ def _same_frame(items: Sequence[Run | Span], other: Sequence[Run | Span]) -> boo
     the validator runs on this form's answer (``icu._compare_block`` pairs an
     added or swapped keyword with English ``other`` and calls
     ``parity.compare_level``), so one rule decides both (one source of truth).
+
+    Fix (review): the ``#`` count is not part of that comparison, so
+    ``=1{1 record} other{# of # records}`` asked for "# record", which then
+    failed ``icu.hash_count`` on every run. It is counted as the validator
+    counts it (``icu.pound_count``).
     """
+    # Any other number of "#" than "other" has is refused by the validator, whatever else matches.
+    if pound_count(items) != pound_count(other):
+        return False
     return not parity.compare_level(other, items, _FRAME_CONTEXT, (), _nested_frames)
 
 
@@ -372,16 +380,35 @@ def _nested_frames(en_blocks: Sequence[IcuBlock], tr_blocks: Sequence[IcuBlock],
                    path: tuple[str, ...]) -> list:
     """``icu.skeleton`` when the nested blocks of the two texts differ in number or frame; else nothing.
 
-    Only the frame (argument, type, offset), as ``icu.compare_blocks`` pairs
-    them: the forms inside a nested block are planned and checked at their
+    The frame (argument, type, offset), as ``icu.compare_blocks`` pairs
+    them: the forms inside a nested plural are planned and checked at their
     own level, against the target language's categories, which an English
-    text cannot meet and is not asked to.
+    text cannot meet and is not asked to. A nested select keeps its keys in
+    every language and its ``#`` still shows the outer plural's number, so
+    its ``#`` counts per key must match too (``icu.hash_count``).
     """
     frame = sorted((b.argument, b.icu_type, b.offset) for b in en_blocks)
     # Same blocks by frame, in any order (block order is free, as in compare_blocks): nothing to report.
     if frame == sorted((b.argument, b.icu_type, b.offset) for b in tr_blocks):
-        return []
+        # A select with another number of "#" under some key would fail on every run, as at the top of the form.
+        if _select_pounds(en_blocks) == _select_pounds(tr_blocks):
+            return []
     return [finding("icu.skeleton", "nested blocks differ", span_kind="icu", branch=path)]
+
+
+def _select_pounds(blocks: Sequence[IcuBlock]) -> list:
+    """The ``#`` count under every key of each select in *blocks*, selects inside selects included.
+
+    Sorted, so block and key order do not matter (both are free). Nested
+    plurals are left out: their ``#`` is their own number, checked at their
+    own level.
+    """
+    return sorted(
+        (block.argument, sorted(
+            (branch.selector, pound_count(branch.body.items),
+             _select_pounds([i for i in branch.body.items if isinstance(i, IcuBlock)]))
+            for branch in block.branches))
+        for block in blocks if block.icu_type == "select")
 
 
 def _count_span(other: Parsed, argument: str) -> Span | None:
