@@ -2699,13 +2699,23 @@
       if (refused.length) {
         // Each left-out row with the tool's reason: the reason says what to change before importing it again.
         // R-P10 (item 10): a refused row that is on the problem list gets Edit, which opens that text's field.
+        // Owner ruling: a row refused only for matching the English gets Accept as Translated, its fix in place.
         out.push(el("ul", { class: "pr-import-refused", "aria-label": t("problems.export.refused") }, refused.map(function (r) {
           const row = r.id ? currentRow(r.id) : null;
           return el("li", {}, [el("code", { text: r.label }), el("span", { text: " " + r.reason }),
+            r.accept ? kit.button({ label: t("problems.export.accept"), icon: "check",
+              ariaLabel: t("problems.export.accept_aria", { row: r.label }),
+              onClick: function () { ctx.op("acceptEnglish", { row: r.accept }); } }) : null,
             row ? kit.button({ label: t("problems.button.edit"), icon: "edit", busyOnClick: false,
               ariaLabel: t("problems.button.aria", { action: t("problems.button.edit"), row: rowLabel(row) }),
               onClick: function () { editRefused(row.id); } }) : null]);
         })));
+        const same = refused.filter(function (r) { return !!r.accept; }).length;
+        // Two or more such rows: one click keeps them all (a single row already has its own button).
+        if (same > 1) {
+          out.push(kit.button({ label: t("problems.export.accept_all"), icon: "check-all",
+            onClick: function () { ctx.op("acceptEnglish", {}); } }));
+        }
       }
       return out;
     }

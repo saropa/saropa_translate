@@ -492,8 +492,10 @@ class AiReplyArbTests(unittest.TestCase):
         # Exit 1 means some rows need a person, not a failed run: the report says so in its own summary.
         self.assertEqual(code, cli.EXIT_ATTENTION)
         self.assertEqual(data["counts"], {"apply": 3, "refused": 2})
+        # The row that only matches the English has a second fix, named in the same summary.
         self.assertEqual(data["summary"], "Answers written: 3. Left out: 2, each listed with its reason. "
-                                          "Change those rows in the file, then import it again.")
+                                          "Change those rows in the file, then import it again. "
+                                          "Of those, 1 only match the English: accept them as translated to keep them.")
         self.assertTrue(data["run_id"].startswith("import-"))
         self.assertEqual(self.values("de")["steps"],
                          "{total, plural, =1{{done} von {total} Schritt} other{{done} von {total} Schritten}}")
@@ -534,6 +536,111 @@ class AiReplyArbTests(unittest.TestCase):
         self.assertEqual(code, cli.EXIT_USAGE)
         self.assertEqual(data["error"], "disk full")
         self.assertIn("The import stopped part-way: disk full.", data["summary"])
+
+
+class AcceptAsTranslatedTests(unittest.TestCase):
+    """Owner ruling: an answer refused only for matching the English can be accepted as translated, on request.
+
+    The same temp ARB project and reply as ``AiReplyArbTests``: Italian
+    "confirmNo" is answered "No", the English itself, and French "winCount"
+    fails a placeholder check. Nothing is written without --accept-english.
+    """
+
+    ENGLISH, LOCALES = AiReplyArbTests.ENGLISH, AiReplyArbTests.LOCALES
+    setUp, tearDown, values, run_import = (AiReplyArbTests.setUp, AiReplyArbTests.tearDown,
+                                           AiReplyArbTests.values, AiReplyArbTests.run_import)
+    arb = staticmethod(AiReplyArbTests.arb)
+
+    def sid(self):
+        """The StringId of Italian confirmNo."""
+        return StringId("lib/l10n/app_it.arb", "confirmNo", "it")
+
+    def test_same_as_english_row_carries_the_answer_to_accept(self):
+        """Only the English-copy row is marked, with the exact override to import again; nothing is written."""
+        code, data = self.run_import()
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        rows = {(p["locale"], p["key"]): p for p in data["problems"]}
+        same = rows[("it", "confirmNo")]
+        self.assertTrue(same["same_as_english"])
+        self.assertEqual(same["override"], {"locale": "it", "key": "confirmNo", "resource": "lib/l10n/app_it.arb",
+                                            "from_value": None, "new_value": "No", "reason": "checked by hand"})
+        # A placeholder failure is never offered: it has no override to accept.
+        self.assertFalse(rows[("fr", "winCount")]["same_as_english"])
+        self.assertNotIn("override", rows[("fr", "winCount")])
+        self.assertNotIn("confirmNo", self.values("it"))
+        self.assertEqual(data["accepted"], 0)
+
+    def test_accept_all_writes_it_as_the_owner_and_later_checks_keep_quiet(self):
+        """--accept-english all keeps "No"; the English-copy finding is accepted for that value; Undo takes it back."""
+        code, data = self.run_import("--accept-english", "all")
+        self.assertEqual(code, cli.EXIT_ATTENTION)
+        self.assertEqual(data["counts"], {"apply": 4, "refused": 1})
+        self.assertEqual(self.values("it")["confirmNo"], "No")
+        self.assertEqual(data["accepted"], 1)
+        self.assertIn("Kept as translated although the same as the English: 1.", data["summary"])
+        change = next(c for c in data["changes"] if c["key"] == "confirmNo")
+        self.assertTrue(change["accepted"])
+        # The French placeholder failure is still refused: accepting never passes another check.
+        self.assertEqual([(p["locale"], p["key"]) for p in data["problems"]], [("fr", "winCount")])
+        # Only the owner may accept a finding, so the accepted answer is the owner's decision, protected.
+        record = prov.history(self.project.root, self.sid())[-1]
+        self.assertEqual((record["tier"], record["actor"]), ("manual", "owner"))
+        store = ProtectedStore.for_project(self.project.root)
+        # The record the audit and level checks read ("It's Fine"), so later checks do not flag it again.
+        self.assertIn(commit.ENGLISH_COPY, store.accepted_findings(self.sid(), "No"))
+
+    def test_screen_flow_accepts_the_override_alone_and_undo_takes_it_back(self):
+        """The screen's flow: import, then a file of the offered override with --accept-english all, then Undo."""
+        _code, data = self.run_import()
+        offered = [p["override"] for p in data["problems"] if p["same_as_english"]]
+        self.file.write_text(json.dumps({"overrides": offered}), encoding="utf-8")
+        code, data = self.run_import("--accept-english", "all")
+        # Only the accepted row is in this run, so its Undo takes back only that text.
+        self.assertEqual((code, data["counts"], data["accepted"]), (cli.EXIT_OK, {"apply": 1}, 1))
+        self.assertEqual(self.values("it")["confirmNo"], "No")
+        # Undo (restore of the run, protected texts included) takes the accepted text back out.
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.tmp / "hub"), self.name, "--run",
+                                                  data["run_id"], "--apply", "--include-protected", "--json",
+                                                  "--backup-root", str(self.tmp / "backups")])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)["restored"], 1)
+        self.assertNotIn("confirmNo", self.values("it"))
+
+    def test_accept_by_row_number_names_only_that_row(self):
+        """A row number accepts that row only; another number leaves the English copy refused."""
+        # Row 3 is the Italian "No"; row 0 is German, which is no English copy.
+        _code, data = self.run_import("--dry-run", "--accept-english", "0")
+        self.assertIn(("it", "confirmNo"), {(p["locale"], p["key"]) for p in data["problems"]})
+        _code, data = self.run_import("--dry-run", "--accept-english", "1,3")
+        self.assertNotIn(("it", "confirmNo"), {(p["locale"], p["key"]) for p in data["problems"]})
+        self.assertEqual(data["accepted"], 1)
+        # A preview writes nothing, accepted or not.
+        self.assertNotIn("confirmNo", self.values("it"))
+
+    def test_accept_still_runs_the_other_gates(self):
+        """A protected text stays a conflict: Accept as Translated never writes past another gate."""
+        ProtectedStore.for_project(self.project.root).protect(StringId("lib/l10n/app_es.arb", "confirmNo", "es"),
+                                                               "No", "manual", "owner")
+        self.file.write_text(json.dumps({"overrides": [entry("es", "confirmNo", "No", "Nein")]}), encoding="utf-8")
+        code, data = self.run_import("--accept-english", "all")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_ATTENTION, {"conflict": 1}))
+        self.assertEqual(self.values("es")["confirmNo"], "No")
+
+    def test_only_a_lone_english_copy_qualifies(self):
+        """An English copy that also fails another check is not acceptable."""
+        decision = overrides.Decision("it", "k", "No", frozenset({None}), "r")
+        lone = overrides.Item(decision, overrides.REFUSED, checks=((commit.ENGLISH_COPY, ""),))
+        mixed = overrides.Item(decision, overrides.REFUSED, checks=(("placeholders", ""), (commit.ENGLISH_COPY, "")))
+        self.assertTrue(overrides.same_as_english(lone))
+        self.assertFalse(overrides.same_as_english(mixed))
+        self.assertFalse(overrides.same_as_english(replace(lone, status=overrides.DRIFT)))
+
+    def test_bad_row_list_is_a_usage_error(self):
+        """A mistyped row is refused, never read as "accept nothing"."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name, str(self.file),
+                                          "--accept-english", "x", "--backup-root", str(self.tmp / "backups")])
+        self.assertEqual(code, cli.EXIT_USAGE, out + err)
+        self.assertNotIn("confirmNo", self.values("it"))
 
 
 if __name__ == "__main__":

@@ -27,6 +27,11 @@ Per string and locale file:
 * the string is protected with another value: ``conflict`` (plan 7.5);
 * the file differs from a ``reviewed`` value: ``conflict`` (writing it would lower the tier);
 * the value fails validation: ``refused`` (plan 7.6, never validated);
+* the value fails only for being the English text: ``refused`` too, unless
+  the caller accepts that row as translated (``accept``): it is then
+  written (or recorded) as the owner's decision with the English-copy
+  finding accepted for exactly that value (``set --accept-finding
+  english_copy``), so later checks do not flag it again;
 * no configured English file has the key: ``orphan``;
 * the row's ``resource`` names no locale file of that language holding the key: ``unknown_resource``.
 
@@ -71,6 +76,10 @@ ORIGIN_PERSON, ORIGIN_AI = "person", "ai"
 ORIGINS = (ORIGIN_PERSON, ORIGIN_AI)
 # Engine name on the provenance of AI answers, so their records are told apart from MCP agent writes.
 AI_ENGINE = "ai_answers"
+# Accept every row refused only for matching the English (the screen's Accept All as Translated).
+ACCEPT_ALL = "all"
+# The reason stored with an accepted English copy (protected.jsonl), the same record "It's Fine" writes.
+ACCEPT_REASON = "accepted as translated: the answer is the same as the English"
 # Largest override file read. The file comes from outside (an AI, a hand edit, a download): a file far larger
 # than any real list of answers is refused before it is read into memory.
 MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -128,6 +137,28 @@ class Item:
     # check failed in ("one"), else "". Kept so the report can name the exact cause in plain words for each
     # left-out row, instead of the one generic "failed a check" sentence the screen used to show.
     checks: tuple[tuple[str, str], ...] = ()
+    # Set when the owner accepted this answer as translated although it is the English text: the write accepts
+    # the English-copy finding for exactly this value, so it is not refused again and later checks keep quiet.
+    accepted: bool = False
+
+
+def same_as_english(item: Item) -> bool:
+    """True when a refused item failed only because the answer is the English text.
+
+    Only these rows may be accepted as translated: any other failed check
+    (a dropped placeholder, a broken plural) keeps the row refused, with or
+    without the English copy.
+    """
+    return item.status == REFUSED and item.checks == ((commit.ENGLISH_COPY, ""),)
+
+
+def _accepts(accept, decision: Decision) -> bool:
+    """True when the caller's *accept* (None, ``ACCEPT_ALL`` or a set of row numbers) names this decision."""
+    # No acceptance asked: the English-copy rule refuses as before.
+    if accept is None:
+        return False
+    # The whole file's same-as-English rows, or only the rows named by their index in ``overrides``.
+    return accept == ACCEPT_ALL or decision.row in accept
 
 
 def refusal_checks(exc: commit.RefusedWrite) -> tuple[tuple[str, str], ...]:
@@ -257,8 +288,14 @@ def _names_file(decision: Decision, res, ref) -> bool:
     return os.path.normcase(decision.resource) == os.path.normcase(ref.path) or decision.resource == res.name
 
 
-def plan(project: commit.ProjectRef, decisions: list[Decision], origin: str = ORIGIN_PERSON) -> list[Item]:
-    """What an import would do; reads only. *origin* (``person`` or ``ai``) changes what is safe."""
+def plan(project: commit.ProjectRef, decisions: list[Decision], origin: str = ORIGIN_PERSON,
+         accept=None) -> list[Item]:
+    """What an import would do; reads only. *origin* (``person`` or ``ai``) changes what is safe.
+
+    *accept* is None, ``ACCEPT_ALL`` or a set of row numbers: those rows,
+    when refused only for matching the English, are planned as accepted
+    (every other gate still applies to them).
+    """
     _check_origin(origin)
     found, english = _files(project)
     protected = ProtectedStore.for_project(project.root)
@@ -319,13 +356,13 @@ def plan(project: commit.ProjectRef, decisions: list[Decision], origin: str = OR
                 items.append(Item(decision, MISSING_FILE, ref))
                 continue
             items.append(_classify(project, res, ref, entries[decision.key], decision,
-                                   protected, known_bad, levels, origin))
+                                   protected, known_bad, levels, origin, _accepts(accept, decision)))
     return items
 
 
 def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
-              origin: str = ORIGIN_PERSON) -> Item:
-    """The status of one decision against one locale file."""
+              origin: str = ORIGIN_PERSON, accept: bool = False) -> Item:
+    """The status of one decision against one locale file; *accept*: the owner accepts an English copy."""
     sid = StringId(ref.path, decision.key, decision.locale)
     current = entry.value
     held = protected.protection(sid)
@@ -361,7 +398,20 @@ def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
         commit._check_value(project, res, sid, entry, decision.value, protected, known_bad, None)
     except commit.RefusedWrite as exc:
         # The checks go with the item so the report can say which check refused it, and in which form.
-        return Item(decision, REFUSED, ref, str(exc), checks=refusal_checks(exc))
+        # current goes too: a row refused only for matching the English is offered back to the owner to accept,
+        # and that answer must start from the text the file holds now.
+        refused = Item(decision, REFUSED, ref, str(exc), current=current, checks=refusal_checks(exc))
+        # Not accepted, or refused for more than the English copy: it stays refused (owner ruling).
+        if not (accept and same_as_english(refused)):
+            return refused
+        try:
+            # The owner accepted the English copy: the same check runs again with only that finding accepted,
+            # so every other gate (the C2 checks, a known-bad value) still refuses what it refused.
+            commit._check_value(project, res, sid, entry, decision.value, protected, known_bad,
+                                (commit.ENGLISH_COPY, ACCEPT_REASON))
+        except commit.RefusedWrite as again:
+            return Item(decision, REFUSED, ref, str(again), current=current, checks=refusal_checks(again))
+        return Item(decision, RECORD if current == decision.value else APPLY, ref, current=current, accepted=True)
     # The text seen now goes with the item, so apply can refuse a write over a change made since this plan.
     return Item(decision, RECORD if current == decision.value else APPLY, ref, current=current)
 
@@ -420,12 +470,19 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
     """Carry out one item with provenance *who* (default: the owner's); other statuses pass through."""
     d = item.decision
     who = who or manual_provenance()
+    # An accepted English copy is the owner's own decision (only the owner may accept a finding, commit_value
+    # refuses a machine actor), so it is written as the owner's, whoever wrote the answer: the text is the
+    # English the owner chose to keep, not machine wording passed off as a person's.
+    if item.accepted:
+        who = manual_provenance()
     if item.status == APPLY:
         try:
             # Fix: the write did not pin the text the plan saw, so a text edited between the plan (or the
             # screen's dry-run preview) and the write was silently replaced. check_previous refuses it.
+            # accept_finding: the English-copy finding of exactly this value, recorded so later checks keep quiet.
             commit.commit_value(project, item.ref, d.key, d.locale, d.value, who,
                                 run_id=run_id, reason=d.reason,
+                                accept_finding=(commit.ENGLISH_COPY, ACCEPT_REASON) if item.accepted else None,
                                 expect_previous=item.current, check_previous=True)
         except commit.RefusedWrite as exc:
             # A text changed since the plan is drift (someone changed it), the same status the plan gives.
@@ -448,7 +505,12 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
         sid = StringId(item.ref.path, d.key, d.locale)
         prov.record(project.root, sid, who, d.value, d.value, run_id,
                     source_hash=english[(item.ref.path, d.key)])
-        ProtectedStore.for_project(project.root).protect(sid, d.value, "manual", "owner")
+        store = ProtectedStore.for_project(project.root)
+        # An accepted English copy also records the accepted finding (with its protection), as "It's Fine" does.
+        if item.accepted:
+            store.accept_many([(sid, d.value)], commit.ENGLISH_COPY, ACCEPT_REASON, "owner")
+        else:
+            store.protect(sid, d.value, "manual", "owner")
     return item
 
 

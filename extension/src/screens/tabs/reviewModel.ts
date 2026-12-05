@@ -811,8 +811,11 @@ export type ImportOrigin = "person" | "ai";
  * Import a corrections file: the preview, then the import. `--origin ai` records the answers as machine text (never
  * protected); a person's answers need no flag, since that is the tool's default, so Review's arguments stay as before.
  */
-export function importArgs(project: string, file: string, preview: boolean, origin: ImportOrigin = "person"): string[] {
-  return ["import_overrides", project, file, ...(origin === "ai" ? ["--origin", "ai"] : []), ...(preview ? ["--dry-run"] : []), "--json"];
+export function importArgs(project: string, file: string, preview: boolean, origin: ImportOrigin = "person",
+  acceptEnglish = false): string[] {
+  // acceptEnglish: Accept as Translated, whose file holds only the rows refused for matching the English (import.v1).
+  return ["import_overrides", project, file, ...(origin === "ai" ? ["--origin", "ai"] : []),
+    ...(acceptEnglish ? ["--accept-english", "all"] : []), ...(preview ? ["--dry-run"] : []), "--json"];
 }
 
 /** Record the texts whose English changed as outdated. */
