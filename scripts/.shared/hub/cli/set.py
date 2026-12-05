@@ -92,9 +92,9 @@ from hub.translate.parking import (
     ACCEPT_TEXT_CHANGED,
     ACCEPT_TEXT_UNKNOWN,
     HOLD_SINGULAR_KEPT,
-    ParkingLot,
     accept_held_refusal,
     hold_in,
+    newest_parks,
 )
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
@@ -218,8 +218,8 @@ def _held_answer(project: ProjectRef, ref, key: str, locale: str, answer_hash: s
                  current_hash: str | None = None) -> tuple[str | None, str | None, str | None]:
     """Accept as Is: ``(answer, current text, refusal line)``; the refusal line is None when the answer may be written.
 
-    The newest park of the text decides (a later park replaces an earlier
-    one, as ``runner._newest_parks`` reads them). *answer_hash*, when given,
+    The newest park of the text decides (``parking.newest_parks``: by time,
+    then file order, the same reading the dry run's held rows use). *answer_hash*, when given,
     is the hash of the answer the person was shown; a newer park with
     another answer is refused, so an answer nobody saw is never written.
     *current_hash*, when given, is the hash of the text the card showed
@@ -229,11 +229,9 @@ def _held_answer(project: ProjectRef, ref, key: str, locale: str, answer_hash: s
     the same check the dry run's held rows carry, so the screen never offers
     a click this refuses.
     """
-    newest = None
-    for rec in ParkingLot.for_project(project.root).records():
-        # File order is time order: the last match is the newest park of this text.
-        if (rec.get("resource"), rec.get("key"), rec.get("locale")) == (ref.path, key, locale):
-            newest = rec
+    # Fix (third review round, item 4): the last match in file order was taken as the newest park, but after a union
+    # merge file order is not time order. newest_parks sorts by time; strict, so a damaged store is reported (caller).
+    newest = newest_parks(project.root, strict=True).get((ref.path, key, locale))
     entry = _current_entry(project, ref, key)
     current = entry.value if entry is not None else None
     # Without a held answer of this hold the hashes below name nothing: the shared check says "no held answer".

@@ -140,7 +140,9 @@ class ParkingLot:
     def open_parks(self, current_hashes: dict[tuple[str, str, str], str] | None = None) -> list[dict]:
         """Newest park per string; with *current_hashes*, only those whose English is unchanged."""
         newest: dict[tuple[str, str, str], dict] = {}
-        for rec in self.records():
+        # Fix (third review round, self-review): file order was taken as time order here too, so after a union merge
+        # an older park could stand for the text. ordered() sorts by time, then file order, as newest_parks does.
+        for rec in ordered(self.records()):
             newest[(rec["resource"], rec["key"], rec["locale"])] = rec
         out = []
         for ident, rec in sorted(newest.items()):
@@ -151,6 +153,35 @@ class ParkingLot:
         return out
 
 
+def newest_parks(root, strict: bool = False) -> dict[tuple[str, str, str], dict]:
+    """The newest park record per (resource, key, locale).
+
+    Fix (third review round, item 4): the runner and ``set --accept-held``
+    each took the last park in file order as the newest, but after a union
+    merge file order is not time order, so an older answer could be judged
+    or written. ``ordered`` sorts by time, then file order (the same rule
+    the provenance history uses). Public so the dry run's held rows, the
+    run and ``set`` share one reading instead of a private runner helper.
+
+    A damaged store must not stop a run (*strict* False: read as no parks,
+    the only cost is that a held text is asked once more). ``set`` passes
+    *strict* True so an unreadable store is reported, not taken as "no
+    held answer".
+    """
+    newest: dict[tuple[str, str, str], dict] = {}
+    try:
+        records = ParkingLot.for_project(root).records()
+    except Exception:  # noqa: BLE001 - StoreReadError or OSError
+        # Strict callers report the failure themselves; a run reads it as no parks (see above).
+        if strict:
+            raise
+        return newest
+    for rec in ordered(records):
+        # Ordered by time, so a later record replaces an earlier one.
+        newest[(rec.get("resource"), rec.get("key"), rec.get("locale"))] = rec
+    return newest
+
+
 # Why Accept as Is (``set --accept-held``) cannot write a held answer, as stable codes. One function decides
 # (accept_held_refusal) for both ``set`` and the dry run's held rows (run-dry.v1 ``held[].acceptable_reason``), so
 # Audit > Problems never offers a click the write would refuse. Stable: the extension words each code; never reworded.
@@ -158,6 +189,10 @@ ACCEPT_NO_ANSWER = "no_answer"
 ACCEPT_TEXT_CHANGED = "text_changed"
 ACCEPT_TEXT_UNKNOWN = "text_unknown"
 ACCEPT_ENGLISH_CHANGED = "english_changed"
+# Every code accept_held_refusal can return. Rule 7.11: each needs a hub held_why line and a dashboard held_blocked
+# sentence naming its fix; test_held_reasons (AcceptRefusalStringTests) walks this tuple, so a new code without both fails a test.
+ACCEPT_REFUSAL_CODES: tuple[str, ...] = (ACCEPT_NO_ANSWER, ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN,
+                                         ACCEPT_ENGLISH_CHANGED)
 # Second harden pass, weak spot (b): how far before a park a provenance record must be stamped to count as the text
 # the park kept. The two stores stamp utc_now separately, so a record written just after the park on a machine whose
 # clock runs a little behind (or a merge from another machine) can carry a time slightly before the park. A record
@@ -231,6 +266,27 @@ def _unpinned_text_refusal(project_root: Path, sid: StringId, park: Mapping, cur
     return None
 
 
+def kept_text_refusal(project_root: Path, sid: StringId, park: Mapping, current: str | None) -> str | None:
+    """None when *current* (the text on disk now) is the text *park* left in place, else ``ACCEPT_TEXT_CHANGED`` or
+    ``ACCEPT_TEXT_UNKNOWN``.
+
+    Fix (third review round, item 3): only the one-item plural hold was
+    judged, so a fixed-number hold over an unchanged text was labeled "Text
+    in the file" rather than "Kept text". Split out of accept_held_refusal so
+    the dry run's held rows judge every hold the same way: by the park's pin
+    (``previous_hash``, written on held parks of the write path), else by the
+    provenance history (parks from before the pin, and parks of the
+    fixed-number hold, which are written without one).
+    """
+    pinned = park.get("previous_hash")
+    # A park with its pin: the text on disk must still be the one the park kept.
+    if pinned:
+        return None if current is not None and value_hash(current) == pinned else ACCEPT_TEXT_CHANGED
+    # Fix (review): a park without the pin was judged by the English alone, so a hand edit saved after the park was
+    # overwritten. Its provenance history stands in for the missing pin.
+    return _unpinned_text_refusal(project_root, sid, park, current)
+
+
 def accept_held_refusal(project_root: Path, sid: StringId, park: Mapping | None, english: str | None,
                         current: str | None) -> str | None:
     """Why Accept as Is cannot write the answer of *park* now (an ``ACCEPT_*`` code), or None when it can.
@@ -250,17 +306,10 @@ def accept_held_refusal(project_root: Path, sid: StringId, park: Mapping | None,
     # No park, another hold or none, or an older park without its answer: nothing to accept.
     if park is None or hold_in(park) != HOLD_SINGULAR_KEPT or not park.get("answer"):
         return ACCEPT_NO_ANSWER
-    pinned = park.get("previous_hash")
-    # A park with its pin: the text on disk must still be the one the refusal kept.
-    if pinned:
-        if current is None or value_hash(current) != pinned:
-            return ACCEPT_TEXT_CHANGED
-    else:
-        # Fix (review): a park from before previous_hash was judged by the English alone, so a hand edit saved after
-        # the park was overwritten. Its provenance history stands in for the missing pin.
-        refusal = _unpinned_text_refusal(project_root, sid, park, current)
-        if refusal:
-            return refusal
+    refusal = kept_text_refusal(project_root, sid, park, current)
+    # The text on disk is not (or cannot be shown to be) the one the park kept: the answer was not judged against it.
+    if refusal:
+        return refusal
     # The answer was made for another English (or the English is gone): it may no longer say what the English says.
     if english is None or park.get("source_hash") != value_hash(english):
         return ACCEPT_ENGLISH_CHANGED

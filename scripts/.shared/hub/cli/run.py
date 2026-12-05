@@ -81,6 +81,8 @@ from hub.translate.parking import (
     HOLD_NUMBER_OUTSIDE,
     HOLD_SINGULAR_KEPT,
     accept_held_refusal,
+    kept_text_refusal,
+    newest_parks,
 )
 from hub.project_config import ConfigError
 from hub.settings import registry
@@ -336,27 +338,33 @@ def held_with_current(plan: runner.RunPlan) -> list[dict]:
     ``--answer-hash`` / ``--current-hash``.
     """
     kept = {(work.ref.path, work.key, work.locale): work.previous for work, _digest in plan.held_work}
-    # Read once for every row: the newest park per text, as the plan judged the holds (an unreadable store is none).
-    parks = runner._newest_parks(plan.project.root) if any(r.get("why") == HOLD_SINGULAR_KEPT for r in plan.held) else {}
+    # Read once for every row: the newest park per text, by time (parking.newest_parks, the reading set also uses;
+    # third review round, item 4: no private runner helper). Every hold needs it now (item 3), not only the singular.
+    parks = newest_parks(plan.project.root) if plan.held else {}
     rows = []
     for row in plan.held:
         current = kept.get((row.get("file"), row.get("key"), row.get("locale")))
         acceptable, reason, is_kept = False, None, False
-        # Only the singular hold has Accept as Is; any other hold's answer is never written as it is.
-        if row.get("why") == HOLD_SINGULAR_KEPT:
-            sid = StringId(row["resource"], row["key"], row["locale"])
-            try:
-                reason = accept_held_refusal(plan.project.root, sid, parks.get((row["resource"], row["key"],
-                                                                                 row["locale"])),
-                                             row.get("english"), current)
-            # RuntimeError covers StoreReadError, a damaged history line.
-            except (OSError, ValueError, RuntimeError) as exc:
-                # An unreadable history cannot vouch for the text: no click is offered, Write by Hand still is.
-                _common.err(t("engine.run.error", error=str(exc)))
-                reason = ACCEPT_TEXT_UNKNOWN
-            acceptable = reason is None
-            # The text is the one the park kept unless the check found it changed or could not tell.
-            is_kept = reason not in (ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN, ACCEPT_NO_ANSWER)
+        sid = StringId(row["resource"], row["key"], row["locale"])
+        park = parks.get((row["resource"], row["key"], row["locale"]))
+        try:
+            # Only the singular hold has Accept as Is; any other hold's answer is never written as it is.
+            if row.get("why") == HOLD_SINGULAR_KEPT:
+                reason = accept_held_refusal(plan.project.root, sid, park, row.get("english"), current)
+                acceptable = reason is None
+                # The text is the one the park kept unless the check found it changed or could not tell.
+                is_kept = reason not in (ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN, ACCEPT_NO_ANSWER)
+            # Fix (third review round, item 3): a fixed-number hold over an unchanged text was labeled "Text in the
+            # file". Every other hold is judged by the same text check (pin, else history); no park, no claim.
+            elif park is not None:
+                is_kept = kept_text_refusal(plan.project.root, sid, park, current) is None
+        # RuntimeError covers StoreReadError, a damaged history line.
+        except (OSError, ValueError, RuntimeError) as exc:
+            # An unreadable history cannot vouch for the text: no click is offered, Write by Hand still is.
+            _common.err(t("engine.run.error", error=str(exc)))
+            # Only the singular hold carries a reason; another hold just loses the "Kept text" label.
+            reason = ACCEPT_TEXT_UNKNOWN if row.get("why") == HOLD_SINGULAR_KEPT else None
+            acceptable, is_kept = False, False
         # A copy per row: plan.held is the plan's own list, which later steps of a run still read.
         rows.append({**row, "current": current, "acceptable": acceptable, "acceptable_reason": reason,
                      "kept": is_kept,

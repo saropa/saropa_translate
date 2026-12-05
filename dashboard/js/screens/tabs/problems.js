@@ -31,6 +31,15 @@
   // The severities in their fixed order and the tone each one draws with.
   const SEVERITIES = ["broken", "warning", "missing", "unused"];
   const SEVERITY_TONES = { broken: "bad", warning: "warn", missing: "missing", unused: "warn" };
+  // Why Accept as Is is not offered on a held row (hub parking ACCEPT_* codes) -> the sentence naming its fix.
+  // Fix (third review round, item 5): it sat between ROW_BUTTONS and the comment that explains ROW_BUTTONS.
+  // Every hub code must have an entry here (test_held_reasons AcceptRefusalStringTests checks it), so no blocked row goes without words.
+  const HELD_BLOCKED_KEYS = {
+    text_changed: "problems.row.held_blocked.text_changed",
+    text_unknown: "problems.row.held_blocked.text_unknown",
+    english_changed: "problems.row.held_blocked.english_changed",
+    no_answer: "problems.row.held_blocked.no_answer",
+  };
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
   // Translate Again is a button: with Edit it is one of the two fixes of a held text, so neither hides in a menu.
@@ -38,13 +47,6 @@
   // Accept as Is follows it on a row held for using the same words for one as for many: one click writes that answer.
   // A suggestion flagged for review (plan 4.7a R-P14) shows Accept, Edit and Reject in place of Fix: it is read on
   // its row and written only from its own Accept, never with a fix by rule.
-  // Why Accept as Is is not offered on a held row (hub parking ACCEPT_* codes) -> the sentence naming its fix.
-  const HELD_BLOCKED_KEYS = {
-    text_changed: "problems.row.held_blocked.text_changed",
-    text_unknown: "problems.row.held_blocked.text_unknown",
-    english_changed: "problems.row.held_blocked.english_changed",
-    no_answer: "problems.row.held_blocked.no_answer",
-  };
   const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "allowDiff", "removeUnused", "retry"];
   // The reason key the extension gives a row whose suggestion was turned down (problemsModel.ts REJECTED).
   const REJECTED = "rejected";
