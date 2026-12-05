@@ -3,8 +3,10 @@
  *
  *   - Lists the translation files Git reports changed (the project's translation file patterns only; never the
  *     English source, never the person's other files), each with Show Changes (VS Code's own diff against HEAD).
- *   - The tool's history files (.saropa-translate/levels.jsonl, provenance/*.jsonl) are a second list, unticked
- *     by default; they are committed only when ticked.
+ *     "Every translation file matches the last commit" is said only when the patterns are known and no run is
+ *     writing; otherwise the card says what it cannot tell yet.
+ *   - The tool's history files (.saropa-translate/levels.jsonl, parked.jsonl, provenance/*.jsonl) are a second
+ *     list, unticked by default; they are committed only when ticked.
  *   - "Commit {n} Translation Files" commits exactly the ticked files by explicit path on the current branch
  *     (owner ruling D7), with a prefilled, editable message. Anything else staged stays as it was.
  *   - Undo Commit stays offered until the commit is pushed; "Push to {remote}/{branch}" is its own click.
@@ -19,6 +21,9 @@
  *   - git not found / not a repository: neutral sentences saying what to do (install Git, or Initialize
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
+ *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Change
+ *     in Languages for a damaged file); no pattern at all: neutral, with Change in Languages;
+ *   - a translation writing now: neutral, with Open Translate;
  *   - the automatic commit refused: its message with the Commit button of the same card;
  *   - texts still waiting in Review: Open Review;
  *   - the commit check off: Check Before Every Commit; refused for approval: Allow Changes inline; any other
@@ -29,7 +34,7 @@
 import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
 import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch,
-  pushTarget, readLast, readSettings, undoCommit, UndoRefusal } from "../../git/finishModel";
+  pushTarget, readLast, readSettings, translationPatterns, undoCommit, UndoRefusal } from "../../git/finishModel";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { CommitCheckView, GuardConfirm, approvalByOp, approveForGuard, askGuard, commitCheckView, forgetGuardQuestion,
   writeGuard } from "./commitCheck";
@@ -67,6 +72,16 @@ export interface FinishView {
   /** True while an earlier answer is shown because the newest read failed. */
   lastGood: boolean;
   branch: string | null;
+  /**
+   * Whether the translation files can be told apart: ok; reading (the settings check has not answered);
+   * failed (it failed); unreadable (the settings file is damaged); none (no file pattern anywhere). Only
+   * "ok" may say that every translation file matches the last commit.
+   */
+  patterns: "ok" | "reading" | "failed" | "unreadable" | "none";
+  /** Why the settings could not be read (failed, unreadable), with the log token when one was written. */
+  patternsError: { line: string; logRef: string | null } | null;
+  /** True while a translation writes this project's files, so the list can still grow or change. */
+  writing: boolean;
   files: FinishRow[];
   history: FinishRow[];
   /** The prefilled commit message for the ticked translation files. */
@@ -120,8 +135,41 @@ function gitOf(ctx: TabContext): { result: CheckResult<GitData> | null; data: Gi
 /** Both lists from the newest git data and the project's translation file patterns. */
 function filesOf(ctx: TabContext, data: GitData): { translation: FinishFile[]; history: FinishFile[] } {
   const config = dataOf(ctx.check<ProjectConfig>("projconf"));
-  // Without the project's patterns no file can be called a translation file, so none is offered.
-  return config ? classify(data.entries, config.detected.resources) : { translation: [], history: [] };
+  // Without the project's patterns no file can be called a translation file, so none is offered; the tool's
+  // history files need no pattern and are still listed.
+  return classify(data.entries, config ? translationPatterns(config) : []);
+}
+
+/** Whether the project's patterns are known, and why not (FinishView.patterns). */
+function patternsOf(ctx: TabContext): Pick<FinishView, "patterns" | "patternsError"> {
+  const result = ctx.check<ProjectConfig>("projconf");
+  const config = dataOf(result);
+  // No answer at all yet: still reading.
+  if (!result) {
+    return { patterns: "reading", patternsError: null };
+  }
+  // A failed read with no earlier answer (an empty line lets the screen use its own words).
+  if (!config) {
+    return { patterns: "failed", patternsError: { line: result.error?.line || "",
+      logRef: result.error?.log ? ctx.ref(result.error.log) : null } };
+  }
+  // A damaged settings file answers with empty lists, which must not read as "nothing changed".
+  if (config.error) {
+    return { patterns: "unreadable", patternsError: { line: config.error.reason, logRef: null } };
+  }
+  const usable = translationPatterns(config).some((r) => r.pattern.includes("{file_tag}"));
+  return { patterns: usable ? "ok" : "none", patternsError: null };
+}
+
+/** True while a run of this window, or a background helper job of this project, writes translation files. */
+function writingNow(ctx: TabContext): boolean {
+  const runs = ctx.writing?.();
+  if (runs && (runs.all || runs.locales.length)) {
+    return true;
+  }
+  const name = ctx.project?.name.toLowerCase();
+  // A queued or paused job writes nothing until it runs.
+  return (ctx.jobs?.() ?? []).some((job) => job.state === "running" && job.project.toLowerCase() === name);
 }
 
 /** The ticked files of both lists, in the commit. */
@@ -152,7 +200,8 @@ function pushedOf(last: LastCommit, data: GitData): boolean {
 /** The view model. */
 function state(ctx: TabContext): FinishView {
   const settings = { ...settingsOf(ctx), canSave: !!ctx.kept && !!ctx.project };
-  const base: FinishView = { status: "loading", checkedAt: null, error: null, lastGood: false, branch: null, files: [], history: [],
+  const base: FinishView = { status: "loading", checkedAt: null, error: null, lastGood: false, branch: null, patterns: "reading",
+    patternsError: null, writing: false, files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
     last: null, push: null, settings, auto: null, guard: commitCheckView(ctx) };
   if (!ctx.project) {
@@ -187,6 +236,7 @@ function state(ctx: TabContext): FinishView {
   const pending = readPending(ctx.kept?.get(keptKey("pending", ctx.project.folder)));
   return {
     ...base, status: "ok", checkedAt: result.at, error, lastGood: !result.ok, branch: data.branch,
+    ...patternsOf(ctx), writing: writingNow(ctx),
     files, history: history.map((f) => row(f, own[f.path] === true)),
     message: defaultMessage(ctx.t, translation.filter((f) => own[f.path] !== false), names),
     last: last ? { sha: last.sha.slice(0, 7), message: last.message, files: last.files.length, at: last.at, auto: last.auto, pushed,

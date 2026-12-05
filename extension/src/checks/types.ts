@@ -328,6 +328,19 @@ export interface ProjectConfigFields {
    * yet). `projconf change --op use-default-languages` (or any language change) keeps the list as its own.
    */
   locales_from_defaults?: boolean;
+  /**
+   * The translation files of the settings in force, also those detection cannot guess from file names. Absent
+   * from a tool older than this field.
+   */
+  resources?: FilePattern[];
+}
+
+/** One set of translation files by its English file and its per-language pattern. */
+export interface FilePattern {
+  /** The English file, project-relative; "" when the format names none. */
+  source: string;
+  /** Where each language's file is, with {file_tag} for the language. */
+  pattern: string;
 }
 
 /**

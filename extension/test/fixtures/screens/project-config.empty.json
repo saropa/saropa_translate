@@ -30,6 +30,7 @@
     "varieties": {},
     "variety_settings": {},
     "variety_fallback": [],
+    "resources": [],
     "locales_from_defaults": false
   },
   "names": {},

@@ -487,6 +487,28 @@ def _variety_settings_view(folder: Path, name: str, data: Mapping) -> dict:
     return out
 
 
+def _resources_view(data: Mapping) -> list[dict]:
+    """``{name, adapter, source, pattern}`` of each resource in force that names its language files.
+
+    Fix: the extension told changed translation files apart by detection alone, which knows only the
+    layouts it can guess from file names. Sets listed by hand (``strings.en.json`` beside
+    ``strings.fr.json``, ``locales/{file_tag}/cli.json``) were missed, so Finish said every
+    translation file matched the last commit while Git showed them changed.
+    """
+    rows = data.get("resources")
+    out: list[dict] = []
+    # Hand-edited settings can hold a non-list or a non-object row; the view must still answer.
+    for row in rows if isinstance(rows, list) else []:
+        # Without a pattern no language file can be named, so there is nothing to match.
+        if not isinstance(row, Mapping) or not isinstance(row.get("pattern"), str):
+            continue
+        source = row.get("source")
+        out.append({"name": str(row.get("name") or ""), "adapter": str(row.get("adapter") or ""),
+                    # Some formats keep English elsewhere and name no source file.
+                    "source": source if isinstance(source, str) else "", "pattern": row["pattern"]})
+    return out
+
+
 def _empty_config() -> dict:
     """The ``config`` block with nothing in it (unreadable settings, or nothing found)."""
     return {"locales": [], "dnt_terms": [], "english_only": [], "language_names": {}, "register": {},
@@ -494,6 +516,8 @@ def _empty_config() -> dict:
             "identical_allowed": [], "glossary": [], "varieties": {},
             # WS27 task 11: per-language variety settings and per-resource fallback (additive).
             "variety_settings": {}, "variety_fallback": [],
+            # The translation files of the settings in force (Translate > Finish lists changes by these).
+            "resources": [],
             # UI plan 9.5: nothing shown, so nothing came from the default languages.
             "locales_from_defaults": False}
 
@@ -581,6 +605,7 @@ def _view(state: _State) -> dict:
                      # WS27 task 11 (Design 8): what the Overview row and the Translate card need.
                      "variety_settings": _variety_settings_view(state.folder, state.name, data),
                      "variety_fallback": settings_rows.fallback_view(data),
+                     "resources": _resources_view(data),
                      # UI plan 9.5 (additive): true while the list is the defaults, not yet kept for the
                      # project; a screen says "From your default languages" and Keep sends
                      # use-default-languages (any other language change keeps it too).

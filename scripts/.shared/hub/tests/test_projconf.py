@@ -112,6 +112,26 @@ class _Case(unittest.TestCase):
 class ShowTests(_Case):
     """``show`` reads only."""
 
+    def test_view_lists_the_files_of_settings_detection_cannot_guess(self):
+        """A set listed by hand is in ``config.resources``, so Finish can list its changed files."""
+        _write(self.project / "web" / "strings.en.json", {"hello": "Hello"})
+        _write(self.project / SETTINGS, {"schema": "project-config.v1", "name": "my_app", "locales": ["de"], "resources": [
+            {"name": "web", "adapter": "web_json", "source": "web/strings.en.json",
+             "pattern": "web/strings.{file_tag}.json"}]})
+        doc = self.show()
+        self.assertEqual(doc["config"]["resources"], [{"name": "web", "adapter": "web_json",
+                                                       "source": "web/strings.en.json",
+                                                       "pattern": "web/strings.{file_tag}.json"}])
+        # Detection alone does not find this layout.
+        self.assertNotIn("web/strings.{file_tag}.json", [r["pattern"] for r in doc["detected"]["resources"]])
+
+    def test_resources_view_skips_malformed_rows(self):
+        """Hand-edited settings with broken rows still give a view."""
+        from hub.cli import projconf
+        self.assertEqual(projconf._resources_view({"resources": None}), [])
+        self.assertEqual(projconf._resources_view({"resources": ["junk", {"name": "a"}, {"pattern": "x/{file_tag}.json"}]}),
+                         [{"name": "", "adapter": "", "source": "", "pattern": "x/{file_tag}.json"}])
+
     def test_file_spellings_skip_malformed_settings(self):
         """Hand-edited settings with a broken resource list still give a view, with only real spellings."""
         from hub.cli import projconf
