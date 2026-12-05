@@ -130,6 +130,23 @@ export function clearUndo(ctx: TabContext, card: string): void {
   delete held(ctx)[card];
 }
 
+/**
+ * Take a card's Undo off the screen while a new write of the card starts, and return what puts it back. Fix (finish
+ * review): the run panel cleared Undo This Run before a translation start that could still be refused (another model
+ * run goes), so a refused start, which wrote nothing, lost the earlier run's Undo for good. The caller puts it back
+ * when the start was refused; a newer offer made in the meantime is never overwritten.
+ */
+export function setAsideUndo(ctx: TabContext, card: string): () => void {
+  const prior = held(ctx)[card];
+  delete held(ctx)[card];
+  return () => {
+    // Nothing was held, or the card already has a newer offer or result: nothing to put back.
+    if (prior && !held(ctx)[card]) {
+      held(ctx)[card] = prior;
+    }
+  };
+}
+
 /** The Undo line a card shows now, or null when it has none. Issues the button's token while an offer stands. */
 export function undoLine(ctx: TabContext, card: string): UndoLine | null {
   const h = held(ctx)[card];
