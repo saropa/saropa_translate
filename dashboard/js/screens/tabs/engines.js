@@ -1087,6 +1087,47 @@
   }
 
   /**
+   * The larger model through the tool's own llama.cpp server (extension/src/screens/tabs/enginesLlamacpp.ts): what this
+   * PC runs (quant, memory, expert layers kept in memory), the drive warning with its fix in words, and the one next
+   * step as a gray button (Install or Update llama.cpp, Download, Use This Model), with Stop Using while it is in use.
+   * The confirmation bar and the run bar open in its slot.
+   */
+  function llamaPart(ctx, v, asked) {
+    const muted = function (text) { return el("p", { class: "kit-muted", text: text }); };
+    const children = [muted(ctx.t("engines.llamacpp.intro")),
+      el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.pc", { card: v.pc.card || "-", card_gb: v.pc.cardGb === null ? "-" : v.pc.cardGb,
+        ram_gb: v.pc.ramGb === null ? "-" : v.pc.ramGb }) })]),
+      el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.quant", { quant: v.quant.name, size: v.quant.downloadGb.toFixed(1),
+        ram: v.quant.ramGb.toFixed(1), layers: v.quant.layers }) })]),
+      muted(v.server.build === null ? ctx.t("engines.llamacpp.server_none", { min: v.server.min })
+        : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })),
+      // The drive warning says its fix (the folder setting) in the same card.
+      v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
+      v.inUse ? el("p", { role: "status", text: ctx.t("engines.llamacpp.in_use") }) : null];
+    if (v.busy) {
+      children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.llamacpp.working") })]));
+    }
+    if (v.outcome) {
+      children.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
+        v.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(v.outcome.logRef); } }) : null]));
+    }
+    // Gray buttons (UX redesign 5.2: the headline keeps the tab's one blue button); they step aside while the bar asks.
+    const buttons = [v.step, v.stop].filter(Boolean);
+    if (!asked && !v.busy && buttons.length) {
+      children.push(el("div", { class: "kit-actions" }, buttons.map(function (b) {
+        return kit.button({ label: ctx.t(b.label, b.params || {}), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.op(b.op, null); } });
+      })));
+    }
+    children.push(slot("llamacpp"));
+    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.llamacpp.title") }, children.filter(Boolean));
+    // An optional offer is plain information; a warning or the model in use is marked.
+    const card = v.level === "neutral" ? box : kit.statusFrame(box, v.level);
+    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.llamacpp.title", { name: v.name }) }), card];
+  }
+
+  /**
    * The Ollama program folder (extension/src/screens/tabs/enginesProgram.ts): where the program is, the check of a
    * picked folder, Move Ollama and Finish Recovery. One card, one marker: every warning in it has its fix button (or
    * the tool's sentence says what to do) right beside it. The confirmation bar and the run bar open in its slot.
@@ -1333,7 +1374,7 @@
   }
 
   /** The section that holds each confirmation anchor: a question must never open inside a closed section. */
-  const ANCHOR_SECTION = { table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
+  const ANCHOR_SECTION = { llamacpp: "models", table: "models", signin: "signin", engines: "online", settings: "online", program: "folders", about: "folders" };
 
   function create() {
     const parts = {};
@@ -1577,7 +1618,7 @@
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "diskFolder", "aboutHead", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches", "blobs", "program", "signin", "llamacpp"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -1674,6 +1715,9 @@
         rows: ordered.map(toRow) }] : []);
       // Unused Ollama files, stores and models: inside "Folders and disk".
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
+      // The larger model through llama.cpp, under the model table; its confirmation anchor is in the key, as the program card's.
+      redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: asked === "llamacpp" } : null,
+        function (d) { return llamaPart(ctx, d.llamacpp, d.asked); });
       // The Ollama program folder card; its confirmation anchor is in the key so the bar's open and close redraw it.
       redraw("program", view.program ? { program: view.program, asked: asked === "program" } : null,
         function (d) { return programPart(ctx, d.program, d.asked); });
@@ -1743,7 +1787,7 @@
         // The headline and steps first, then what the person was just offered or told, then the closed sections.
         ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         ["models", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
-        ["tableTop", "machine", "models-list", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+        ["tableTop", "machine", "models-list", "llamacpp", "picker"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
         parts["models-list"].appendChild(models.node);
         sections.signin.body.appendChild(part("signin"));
         ["enginesTop", "engines-list", "keysNote", "hiddenEngines", "settingSwitches"].forEach(function (name) { sections.online.body.appendChild(part(name)); });

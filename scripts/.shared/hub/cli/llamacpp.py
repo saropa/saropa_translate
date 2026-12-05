@@ -19,8 +19,8 @@ Command (``scripts/translate.py llamacpp ...``)::
   Owner go-ahead for that run.
 
 To translate with the model, choose it like any other:
-``translate.py settings set engine.model qwen4-35b-a3b@llama.cpp`` (or per
-language in the model table). Exit codes: 0 done; 1 the action ran and
+``translate.py settings set shared shared.engine.model '"qwen4-35b-a3b@llama.cpp"'``, or Use
+This Model on the Engine page (``in_use`` in the status says whether it is chosen). Exit codes: 0 done; 1 the action ran and
 failed; 2 usage, a refusal or a missing go-ahead.
 """
 from __future__ import annotations
@@ -112,6 +112,8 @@ def _emit_progress(fmt: str):
     last: dict[str, int] = {}
 
     def emit(name: str, done: int, total: int | None) -> None:
+        # The screens' run bar reads the shared progress line (contract C-A); it prints only for them.
+        _common.progress(t("llamacpp.progress_label", file=name), done, total, item=name, step="download")
         if fmt == "jsonl":
             print(json.dumps({"event": "progress", "file": name, "done": done, "total": total}), flush=True)
             return
@@ -150,6 +152,8 @@ def _status(args, root: Path) -> int:
     settings = _settings(root)
     doc = status.report(model, _folder(settings, root), _resources(), quant_setting=settings.llamacpp_quant,
                         version_runner=_runner())
+    # The Engine page's Use button turns into "in use" once the engine setting names this model.
+    doc["in_use"] = settings.model == model.id
     if args.format == "json":
         _common.print_json(doc)
         return _common.OK
