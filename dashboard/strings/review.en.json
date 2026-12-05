@@ -29,7 +29,7 @@
   "review.unavailable.no_folder": "No folder is open. Open the project's folder to see what needs a look.",
   "review.unavailable.prereq": "Something Saropa Translate needs is missing on this PC. Overview shows what and how to fix it.",
   "review.unavailable.open_folder": "Open Folder",
-  "review.unavailable.open_overview": "Fix on Overview",
+  "review.unavailable.open_overview": "Fix on Translate",
   "review.approval.text": "Changes to this project's translation files are not allowed yet.",
   "review.notice.open": "Open File",
   "review.notice.dismiss": "Close this message",

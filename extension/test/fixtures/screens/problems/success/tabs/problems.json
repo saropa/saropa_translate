@@ -75,6 +75,13 @@
   "outdated": null,
   "exported": null,
   "importRefused": [],
+  "repairs": {
+    "cards": [],
+    "confirmFor": null,
+    "busy": false,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null
+  },
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,

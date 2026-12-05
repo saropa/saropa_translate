@@ -194,8 +194,9 @@ describe("protocol (contract C-B)", () => {
 describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
-    // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 3 (Translate, Review, Finish), Check 4.
-    assert.equal(TABS.length, 12);
+    // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 3 (Translate, Review, Finish), Check 3
+    // (Problems, Issues, Reports: W9 merged Overview into the Translate home).
+    assert.equal(TABS.length, 11);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -208,7 +209,7 @@ describe("confirmations and refs", () => {
     let n = 0;
     const store = new ConfirmStore(() => `c${++n}`);
     const a = store.issue("problems", { text: "x", action: "Do" });
-    assert.equal(store.take("overview", a), null);
+    assert.equal(store.take("issues", a), null);
     const b = store.issue("problems", { text: "y", action: "Do" });
     assert.equal(store.take("problems", a), null, "replaced");
     assert.equal(store.take("problems", b)?.text, "y");
@@ -220,26 +221,26 @@ describe("confirmations and refs", () => {
   it("a one-click token acts once; busy while its action runs; stale after; forged and other tabs get nothing", () => {
     let n = 0;
     const store = new OneClickStore(() => `o${++n}`);
-    const a = store.standing("overview", "approval", { allow: true });
+    const a = store.standing("issues", "approval", { allow: true });
     // A redraw with the same action keeps the token the screen already holds.
-    assert.equal(store.standing("overview", "approval", { allow: true }), a);
+    assert.equal(store.standing("issues", "approval", { allow: true }), a);
     assert.equal(store.take("translate", a), null, "another tab's token");
-    assert.equal(store.take("overview", "forged"), null);
-    assert.deepEqual(store.take("overview", a), { kind: "act", key: "approval", data: { allow: true } });
+    assert.equal(store.take("issues", "forged"), null);
+    assert.deepEqual(store.take("issues", a), { kind: "act", key: "approval", data: { allow: true } });
     // While the action runs the button keeps its token and shows busy; a second click acts on nothing.
-    assert.equal(store.standing("overview", "approval", { allow: true }), a);
-    assert.deepEqual(store.status("overview", "approval"), { busy: true, stale: false });
-    assert.deepEqual(store.take("overview", a), { kind: "busy", key: "approval" });
-    store.settle("overview", "approval", a);
+    assert.equal(store.standing("issues", "approval", { allow: true }), a);
+    assert.deepEqual(store.status("issues", "approval"), { busy: true, stale: false });
+    assert.deepEqual(store.take("issues", a), { kind: "busy", key: "approval" });
+    store.settle("issues", "approval", a);
     // Settled: a fresh token for the next click; the used one is stale and the tab is flagged.
-    const b = store.standing("overview", "approval", { allow: false });
+    const b = store.standing("issues", "approval", { allow: false });
     assert.notEqual(b, a);
-    assert.deepEqual(store.status("overview", "approval"), { busy: false, stale: false });
-    assert.deepEqual(store.take("overview", a), { kind: "stale", key: "approval" });
-    assert.deepEqual(store.status("overview", "approval"), { busy: false, stale: true });
+    assert.deepEqual(store.status("issues", "approval"), { busy: false, stale: false });
+    assert.deepEqual(store.take("issues", a), { kind: "stale", key: "approval" });
+    assert.deepEqual(store.status("issues", "approval"), { busy: false, stale: true });
     // The next real click clears the stale line.
-    assert.equal(store.take("overview", b)?.kind, "act");
-    assert.equal(store.status("overview", "approval").stale, false);
+    assert.equal(store.take("issues", b)?.kind, "act");
+    assert.equal(store.status("issues", "approval").stale, false);
   });
 
   it("a one-click token replaced by another action is stale; a project change forgets every token", () => {
@@ -270,7 +271,7 @@ describe("confirmations and refs", () => {
 describe("screen host", () => {
   it("one panel per screen, reused; a tab of an open screen switches it", async () => {
     const r = rig();
-    r.host.open("overview");
+    r.host.open("issues");
     r.host.open("audit");
     r.host.open("problems");
     assert.equal(r.panels.made.length, 1);
@@ -290,8 +291,9 @@ describe("screen host", () => {
     const init = of(p.posted, "init")[0];
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Overview", "Problems", "Issues", "Reports"]);
-    assert.equal(init.tabs[1].count, 4);
+    // W9: Overview left the Check screen; Problems is its first tab.
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Problems", "Issues", "Reports"]);
+    assert.equal(init.tabs[0].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");
     assert.deepEqual(init.features, { translation: false, options: { "run.confirmWrites": false } });
@@ -302,7 +304,7 @@ describe("screen host", () => {
 
   it("drops messages for another screen's tab and commands off the allow-list", async () => {
     const r = rig();
-    r.host.open("overview");
+    r.host.open("problems");
     const p = r.panels.of("audit");
     await p.send({ type: "ready" });
     const before = p.posted.length;
@@ -585,7 +587,7 @@ describe("screen host", () => {
 
   it("refresh forces the tab's checks; a check result redraws the frame", async () => {
     const r = rig();
-    r.host.open("overview");
+    r.host.open("problems");
     const p = r.panels.of("audit");
     await p.send({ type: "ready" });
     const n = r.checkRuns.length;
@@ -792,7 +794,7 @@ describe("run service (contract C-C)", () => {
   it("one run per screen; another screen may run at the same time", async () => {
     const { s, spawn } = service();
     const first = s.start({ tab: "problems", label: "A", script: "translate", args: [], log: "onFailure" });
-    const second = await s.start({ tab: "overview", label: "B", script: "translate", args: [], log: "onFailure" });
+    const second = await s.start({ tab: "issues", label: "B", script: "translate", args: [], log: "onFailure" });
     assert.equal(second.reason, "busy");
     void s.start({ tab: "review", label: "C", script: "build", args: ["test"], log: "onFailure" });
     assert.equal(spawn.calls.length, 2);
@@ -884,12 +886,12 @@ describe("run service (contract C-C)", () => {
     }
   });
 
-  // Fix (review): Overview and Translate are on different screens, so each could start an approval
+  // Fix (review): Problems and Translate are on different screens, so each could start an approval
   // change at once (two processes writing the tool's project list). One runs; the other is refused
   // with a line its tab shows, and other runs on other screens are not held up.
   it("one approval change at a time across screens; the second is refused with a visible reason", async () => {
     const { s, spawn } = service();
-    const first = s.start({ tab: "overview", label: "A", script: "translate", args: ["projects", "approve", "my_app", "--yes"],
+    const first = s.start({ tab: "problems", label: "A", script: "translate", args: ["projects", "approve", "my_app", "--yes"],
       click: true, log: "onFailure" });
     const second = await s.start({ tab: "translate", label: "B", script: "translate", args: ["projects", "revoke", "my_app"],
       click: true, log: "onFailure" });
@@ -968,7 +970,7 @@ describe("fixture mode (screenshots)", () => {
     const dir = path.resolve("fx");
     const files: Record<string, string> = {
       [path.join(dir, "frame.json")]: JSON.stringify({ checkedAt: "2026-11-29T12:00:00Z" }),
-      [path.join(dir, "tabs", "overview.json")]: JSON.stringify({ status: "attention", broken: 162 }),
+      [path.join(dir, "tabs", "problems.json")]: JSON.stringify({ status: "attention", broken: 162 }),
       [path.join(dir, "checks", "project.json")]: JSON.stringify({ schema: "project-check.v1" }),
       [path.join(dir, "checks", "review.json")]: "{damaged",
     };
@@ -978,7 +980,7 @@ describe("fixture mode (screenshots)", () => {
     assert.equal(fixtures!.checks.has("review"), false);
     assert.equal(loadFixtures({ [FIXTURE_ENV]: "relative" }, () => null, new Date(0)), null);
     const r = rig({ fixtures });
-    r.host.open("overview");
+    r.host.open("problems");
     const p = r.panels.of("audit");
     await p.send({ type: "ready" });
     assert.deepEqual(of(p.posted, "tab")[0].state, { status: "attention", broken: 162, confirm: null });
@@ -989,17 +991,17 @@ describe("fixture mode (screenshots)", () => {
   it("keeps a fixture's own confirm bar and restarts a running sample run's clock", async () => {
     const dir = path.resolve("fx2");
     const bar = { id: "fx", text: "Write?", action: "Write" };
-    const run = { id: "fx", tab: "overview", label: "x", phase: "running", startedAt: "2020-01-01T00:00:00Z" };
+    const run = { id: "fx", tab: "problems", label: "x", phase: "running", startedAt: "2020-01-01T00:00:00Z" };
     const files: Record<string, string> = {
       [path.join(dir, "frame.json")]: JSON.stringify({ run }),
-      [path.join(dir, "tabs", "overview.json")]: JSON.stringify({ confirm: bar }),
+      [path.join(dir, "tabs", "problems.json")]: JSON.stringify({ confirm: bar }),
     };
     const now = new Date("2026-11-30T12:00:00Z");
     const fixtures = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => files[f] ?? null, now);
     // The elapsed time is measured from now, not from the date written in the file.
     assert.equal(fixtures!.frame.run?.startedAt, "2026-11-30T11:59:18.000Z");
     const r = rig({ fixtures });
-    r.host.open("overview");
+    r.host.open("problems");
     const p = r.panels.of("audit");
     await p.send({ type: "ready" });
     assert.deepEqual(of(p.posted, "tab")[0].state, { confirm: bar });
@@ -1010,8 +1012,8 @@ describe("stub tabs", () => {
   it("say not checked, checked, failed or not available from their checks", () => {
     const results: Record<string, unknown> = {};
     const ctx = { check: (k: string) => results[k] || null, refresh: () => undefined } as unknown as TabContext;
-    // Overview is a real tab since W2-2; the stub controller itself is what this test covers.
-    const c = stubTab("overview", "audit", ["prereq", "project"]);
+    // Any tab id will do: the stub controller itself is what this test covers.
+    const c = stubTab("issues", "audit", ["prereq", "project"]);
     assert.equal((c.state(ctx) as { status: string }).status, "not_checked");
     results.prereq = { kind: "prereq", at: "a", ok: true, data: PRE, lastGood: null };
     results.project = { kind: "project", at: "b", ok: true, data: {}, lastGood: null };

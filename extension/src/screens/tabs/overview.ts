@@ -1,5 +1,18 @@
 /*
- * Check > Overview: the tool's dashboard (plan 7.4, 4.1, 4.2, 4A.3, 5.1, 5.6; WOW 1; owner rulings).
+ * The project check's language table and its actions (once Check > Overview; plan 7.4, 4.1, 4.2, 4A.3, 5.1, 5.6;
+ * WOW 1; owner rulings).
+ *
+ * UX redesign W9 (owner decision D3): Overview is no longer a tab. This module is shared, and each part is drawn and
+ * run by the tab that took it over, with that tab's own context (memory, result lines, one-click tokens):
+ *   - the language table (rows, sort, per-language actions) and Progress over time: the Translate home
+ *     (languageTableView; translate.ts hands the table's ops to this controller);
+ *   - the Repairs needed card (safe fixes, then the engine for the rest): Problems (repairCards). The Cleanup needed
+ *     card is not repeated there: Problems' own Remove Bad Translations is the same action on the same list;
+ *   - the project settings notes (Add to Settings, Add All, Fix Literal Text), the language list, the file choice and
+ *     Save to Project: Setup > Languages;
+ *   - Check Every Project (developer): Reports.
+ * The headline, the suggestion cards' Few texts left and the not-available cards are the home's own now (its
+ * Translate button, Translate Only {language} on each row, and its steps and unavailable cards).
  *
  * UI plan 4.6 (work item 10): plain translating of missing texts (a row's Translate, the menu item and the
  * Few texts left card) hands over to Translate with that language as the run's scope and starts nothing
@@ -61,6 +74,13 @@ export type OverviewView = "first_check" | "unavailable" | "no_files" | "only_en
 export const MENU_ITEMS = ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
   "show_problems", "export", "add_to_list", "remove_language"] as const;
 export type MenuItem = typeof MENU_ITEMS[number];
+
+/**
+ * Row menu items that act on broken or bad texts (W9): they moved to Problems with the Repairs needed card (and
+ * Problems' own Remove Bad Translations), so the home's rows lead there with Fix {n} in Problems instead. The home
+ * (translate.ts) leaves them out of its rows and refuses them; the actions stay here for the card that runs them.
+ */
+export const MOVED_TO_PROBLEMS: readonly MenuItem[] = ["repair", "retranslate_broken", "cleanup_bad"];
 
 /** Menu items that run a model: off with a reason while translation runs are off (O2). */
 const MODEL_ITEMS: readonly MenuItem[] = ["translate_missing", "retranslate_broken"];
@@ -820,12 +840,126 @@ function nameList(ctx: TabContext, locales: string[]): string {
   return locales.map((l) => nameOf(ctx, l)).join(", ");
 }
 
+/**
+ * The language rows as they are shown now, or none when the project check has nothing to list (no result, a missing
+ * prerequisite, no files, only English). W9: built without overviewState, because that also issues the approval
+ * switch's one-click token, and the tabs that run this table (Translate, Problems) issue their own token under the
+ * same key: building Overview's would replace theirs with data their confirm does not know.
+ */
+function rowsNow(ctx: TabContext): LanguageRow[] {
+  const pre = ctx.check<PrereqData>("prereq");
+  // A missing prerequisite wins, as in overviewState: nothing is listed until it is fixed.
+  if (pre?.ok && pre.data && pre.data.state !== "ok") {
+    return [];
+  }
+  const check = dataOf(ctx.check<ProjectCheck>("project"));
+  // No files and only English have no language rows; the tab's own card says what to do.
+  if (!check || check.state === "no_files" || check.state === "only_english") {
+    return [];
+  }
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  const review = reviewCounts(dataOf(ctx.check("review")));
+  const bad = dataOf(ctx.check<OverviewHistory>("history"))?.bad || null;
+  return languageRows(check, config, review, badCounts(bad), ctx);
+}
+
 /** The current row of a language, or null when the language is not shown (a stale click). */
 function rowOf(ctx: TabContext, locale: unknown): LanguageRow | null {
   if (typeof locale !== "string") {
     return null;
   }
-  return overviewState(ctx).languages.find((r) => r.locale === locale) || null;
+  return rowsNow(ctx).find((r) => r.locale === locale) || null;
+}
+
+/** The suggestion cards that apply now, built like rowsNow (no approval token is issued). */
+function cardsNow(ctx: TabContext): SuggestionCard[] {
+  const rows = rowsNow(ctx);
+  return rows.length ? suggestionCards(rows, dataOf(ctx.check<OverviewHistory>("history"))?.bad || null, ctx) : [];
+}
+
+/**
+ * W9: the language table of the Translate home, Overview's list moved under the Translate button (UX redesign 7.2).
+ * `state` is "none" while the project check has nothing to list (no result yet, a missing prerequisite, no files,
+ * only English: the home's own cards and steps say those), "failed" when the newest check failed (the last good rows,
+ * if any, stay under the failure card), else "ok".
+ */
+export interface LanguageTableView {
+  state: "none" | "ok" | "failed";
+  checkedAt: string | null;
+  error: OverviewState["error"];
+  sort: SortOrder;
+  languages: LanguageRow[];
+  history: OverviewState["history"];
+  change: OverviewState["change"];
+  /** Which row the open question belongs to ("lang:de"), from this table's own actions. */
+  confirmFor: string | null;
+  busy: boolean;
+  translation: boolean;
+  approval: ApprovalState;
+  outdated: OverviewState["outdated"];
+}
+
+/** The home's language table (W9), from the same rows Overview drew; no approval token is issued here (rowsNow). */
+export function languageTableView(ctx: TabContext): LanguageTableView {
+  const m = mem(ctx);
+  const projectResult = ctx.check<ProjectCheck>("project");
+  const check = dataOf(projectResult);
+  const failed = !!projectResult && !projectResult.ok;
+  const error = failed ? { line: projectResult!.error?.line || "", log: projectResult!.error?.log,
+    logRef: projectResult!.error?.log ? ctx.ref(projectResult!.error.log) : undefined, cause: causeCard(ctx, projectResult!.error?.cause) } : null;
+  const rows = rowsNow(ctx);
+  const history = dataOf(ctx.check<OverviewHistory>("history"));
+  const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", languages: [], history: null,
+    change: null, confirmFor: m.confirmFor || null, busy: !!m.busy, translation: ctx.translation, approval: approvalState(ctx),
+    outdated: outdatedView(ctx) };
+  // A failure is shown even with nothing good before it: the home says why the table is empty, with Check Again.
+  if (!rows.length) {
+    return failed ? { ...base, state: "failed", error } : base;
+  }
+  return { ...base, state: failed ? "failed" : "ok", error,
+    checkedAt: failed ? projectResult!.lastGood?.at || null : projectResult!.at,
+    languages: sortRows(rows, base.sort), change: check ? changeNote(check) : null,
+    history: history?.progress ? { name: history.name, progress: history.progress } : null };
+}
+
+/**
+ * W9: the Repairs needed card on Problems (fix the safe ones by rule, then retranslate the rest with the engine, for
+ * every language with wrong translations). Only that card: Few texts left became the home's Translate Only {language},
+ * and Cleanup needed is Problems' own Remove Bad Translations.
+ */
+export function repairCards(ctx: TabContext): SuggestionCard[] {
+  return cardsNow(ctx).filter((c) => c.id === "repairs");
+}
+
+/**
+ * W9: Overview's parts that Setup > Languages draws beside the list and the files they are about: the settings notes
+ * (with Add to Settings, Add All and Fix Literal Text), the tool's own folder line, and those cards' results.
+ */
+export function notesView(ctx: TabContext): Pick<OverviewState, "notes" | "hubRepo" | "notesResult" | "manifestText"> {
+  const m = mem(ctx);
+  const projectResult = ctx.check<ProjectCheck>("project");
+  // A failed run's own notes are newer than the last good result's, so they win when it has them (as overviewState).
+  const doc = projectResult && !projectResult.ok && projectResult.partial ? projectResult.partial : dataOf(projectResult);
+  return { notes: notesOf(doc, ctx), hubRepo: hubRepoOf(doc, ctx), notesResult: shownResult(ctx, "notes"),
+    manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale } };
+}
+
+/**
+ * W9: a context whose memory is a part of the calling tab's memory of its own (`key`), for a tab that runs one of
+ * Overview's parts beside its own state: both keep fields like `busy` and `results`, which must not mix.
+ */
+export function partCtx(ctx: TabContext, key: string): TabContext {
+  const own = ctx.memory as Record<string, Record<string, unknown> | undefined>;
+  const part = own[key] ??= {};
+  const inner = Object.create(ctx) as TabContext;
+  // An own property, so the prototype's memory (the calling tab's) is shadowed, not changed.
+  Object.defineProperty(inner, "memory", { value: part, enumerable: true });
+  return inner;
+}
+
+/** W9: Check Every Project on Reports' developer card: whether to draw it, and its outcome line. */
+export function checkAllView(ctx: TabContext): { dev: boolean; result: ResultLine | null } {
+  return { dev: ctx.dev, result: shownResult(ctx, "dev") };
 }
 
 /** Ask the inline confirmation for a pending action, remembering which part of the tab asked. */
@@ -1087,7 +1221,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   /** A suggestion card's button. */
   async function card(ctx: TabContext, args: unknown): Promise<void> {
     const id = (args as { id?: unknown } | null)?.id;
-    const shown = overviewState(ctx).cards.find((c) => c.id === id);
+    // W9: read without overviewState, so the calling tab's approval token is left alone (rowsNow).
+    const shown = cardsNow(ctx).find((c) => c.id === id);
     if (!shown) {
       ctx.refresh();
       return;
@@ -1301,6 +1436,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
 
   /** The primary button: opens the place where the named work is done, with the filter it names. */
   function primary(ctx: TabContext): void {
+    // Not drawn by any tab since W9 (the home has its own Translate button); kept for a stale op from an old screen.
     const p = overviewState(ctx).primary;
     const links: Record<string, [TabId, unknown]> = {
       fix_broken: ["problems", { severity: "broken" }],
@@ -1547,8 +1683,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   }
 
   return {
-    id: "overview",
-    section: "audit",
+    // W9: not a registered tab. The id and section are the home's, whose language table this controller runs; the
+    // other tabs (Problems, Languages, Reports) call handle and confirm with their own context.
+    id: "translate",
+    section: "run",
     // The prerequisite first (plan 4A.2); review only to pick the primary action and the per-language counts;
     // settings for the catalog text and the registry values of the project choices (settings UI plan 4.5).
     checks: ["prereq", "project", "history", "projconf", "review", "settings"],

@@ -49,7 +49,7 @@ function screen(dev = false) {
   win.advance(0);
   const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
   send({ type: "init", section: "audit", active: "issues", dev, features: { translation: true, options: {} }, strings: strings(),
-    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 9 },
+    tabs: [{ id: "problems", label: "Problems", count: 9 },
       { id: "issues", label: "Issues", count: 3 }, { id: "reports", label: "Reports", count: null }],
     frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   let version = 0;
@@ -458,8 +458,9 @@ describe("Issues screen", () => {
     const s = screen();
     s.show({ ...model({}, [1]), notes: { sync: null, detail: { code: "unsaved", number: 1 } } });
     assert.ok(item(s.panel(), 1).textContent.includes("press Save to Project"));
-    buttons(item(s.panel(), 1), "Open Overview")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "overview" });
+    // W9: the Save to Project bar is on Setup > Languages (another screen), opened through the openScreen command.
+    buttons(item(s.panel(), 1), "Open Languages")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
   it("Fix All shows for two or more fixes, sends the picked variant and lists each result", () => {
@@ -478,8 +479,8 @@ describe("Issues screen", () => {
       { number: 2, title: "Second", status: "failed", reason: "Held open.", changes: [], settings_files: [] }] });
     const text = s.panel().textContent;
     assert.ok(text.includes("Not saved to the project") && text.includes("Held open.") && text.includes("Press Fix All Mechanical Issues again"));
-    buttons(s.panel(), "Open Overview")[0].click();
-    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "overview" });
+    buttons(s.panel(), "Open Languages")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
   it("a result that arrives on a collapsed card is shown under its header", () => {
@@ -659,6 +660,6 @@ describe("Issues screen", () => {
     assert.deepEqual(blues(item(s.panel(), 1)), ["Allow Changes"]);
     assert.deepEqual(primaries(s.panel()), ["Allow Changes"], "the blocked fix of the first issue asks in the top block");
     s.show({ ...model({}, [1]), notes: { sync: null, detail: { code: "unsaved", number: 1 } } });
-    assert.deepEqual(blues(item(s.panel(), 1)), ["Open Overview"]);
+    assert.deepEqual(blues(item(s.panel(), 1)), ["Open Languages"]);
   });
 });

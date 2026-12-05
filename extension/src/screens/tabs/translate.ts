@@ -44,6 +44,7 @@ import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
+import { LanguageTableView, MOVED_TO_PROBLEMS, MenuItem, controller as overview, languageTableView } from "./overview";
 import { runBeforeSteps } from "./afterRunSteps";
 import { foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { StatusLevel } from "../status";
@@ -339,6 +340,8 @@ export interface TranslateState {
   focus: { locale: string; name: string; seq: number } | null;
   /** UX redesign W7: the home's run panel (its top section), beside the frame's run bar drawn in it. */
   panel: PanelView;
+  /** W9: the language table under the Translate button (Overview's list, its sort, row actions and Progress over time). */
+  table: HomeTable;
 }
 
 /**
@@ -399,7 +402,8 @@ interface Ended {
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
-  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
+  /** `only`: W9's Translate Only {language} of a table row, one language and no preview ticks (onlyQuestion). */
+  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow; only?: true }
   /** Create Regional English / Varieties' one click, with the languages ticked when its token was issued. */
   | { kind: "regional"; ticked: string[] }
   /**
@@ -1120,6 +1124,7 @@ export function translateState(ctx: TabContext): TranslateState {
     regionalWrite: regionalWrite(ctx),
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
     panel: panelView(ctx, names),
+    table: homeTable(ctx, rows),
   };
 }
 
@@ -1338,6 +1343,122 @@ function translateQuestion(ctx: TabContext): { text: string; action: string; dat
   return { text, action, data };
 }
 
+/** W9: the one-click key prefix of a table row's Translate Only {language}; the language code follows it. */
+const ONLY_KEY_PREFIX = "only:";
+
+/**
+ * W9 (UX redesign 7.2): a run of one language alone, or null when it cannot start now. The same tests as translatePick
+ * (translation runs on, a count that did not fail, changes allowed, an engine with nothing missing), judged on that
+ * language alone, so the row's button is never offered for a run its click would refuse.
+ */
+function onlyPick(ctx: TabContext, locale: string): { locale: string; name: string; total: number } | null {
+  if (!ctx.translation || approvalState(ctx) !== "ok_or_unknown") {
+    return null;
+  }
+  const flutter = ctx.check<TranslateFacts>("flutter");
+  // A failed count is refused too: the row would hold the last good check's old numbers.
+  if (!flutter || !flutter.ok || flutter.data?.planError) {
+    return null;
+  }
+  const row = languageRows(ctx).find((r) => r.locale === locale);
+  // Nothing to translate there (or a language the plan does not have): nothing to start.
+  if (!row || !row.total) {
+    return null;
+  }
+  // The engine judged for that language's own model, as the run would use it.
+  if (engineReadiness(ctx, [{ ...row, ticked: true }]).items.length) {
+    return null;
+  }
+  return { locale, name: row.name, total: row.total };
+}
+
+/** W9: the inline question of Translate Only {language}, or null when that run cannot start now. */
+function onlyQuestion(ctx: TabContext, locale: string): { text: string; action: string; data: ConfirmData } | null {
+  const next = onlyPick(ctx, locale);
+  if (!next) {
+    return null;
+  }
+  const args = { count: n(next.total), language: next.name };
+  // The run creates the language file when it does not exist yet, so the question says so.
+  const creates = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).some((c) => c.locale === locale);
+  const head = next.total === 1 ? ctx.t("Translate 1 text in {language}?", args) : ctx.t("Translate {count} texts in {language}?", args);
+  const changes = creates ? ctx.t("Its missing language file is created and the files in this project are changed.")
+    : ctx.t("The files in this project are changed.");
+  return { text: `${head} ${changes} ${ctx.t("A backup is kept.")}`, action: ctx.t("Translate Only {language}", args),
+    data: { kind: "translate", locales: [locale], total: next.total, narrow: { keys: [] }, only: true } };
+}
+
+/** W9: ask Translate Only {language}; a row that cannot start any more only redraws (the steps say why). */
+function askOnly(ctx: TabContext, locale: unknown): void {
+  const question = typeof locale === "string" ? onlyQuestion(ctx, locale) : null;
+  if (!question) {
+    ctx.refresh();
+    return;
+  }
+  // Free graphics memory is read again as the question opens, as for the Translate button.
+  ctx.requestCheck("engines", "translate asked");
+  ctx.askConfirm(question);
+}
+
+/**
+ * W9: a table row's Translate Only {language} as the screen draws it, or null when that language cannot start now.
+ * One click starts it (the W8 rule, with Undo This Run after): the token carries the run it was issued for. Without a
+ * token ("Ask before every file change", a paused run that a new run would replace, a host without tokens) the button
+ * is drawn without one and its op opens the inline question.
+ */
+function onlyStart(ctx: TabContext, locale: string): { token?: string; busy?: true; note?: string } | null {
+  const next = onlyPick(ctx, locale);
+  if (!next) {
+    return null;
+  }
+  if (!ctx.oneClick || ctx.option("run.confirmWrites") || ctx.pausedRun?.()) {
+    return {};
+  }
+  const key = ONLY_KEY_PREFIX + locale;
+  const data: ConfirmData = { kind: "translate", locales: [locale], total: next.total, narrow: { keys: [] }, only: true };
+  const busy = ctx.oneClickStatus ? ctx.oneClickStatus(key).busy : false;
+  // An out-of-date click gets the host's shared line under the row, so it is never dead.
+  const note = ctx.fixNote?.(key);
+  return { token: ctx.oneClick(key, data), ...(busy ? { busy: true as const } : {}), ...(note ? { note } : {}) };
+}
+
+/**
+ * W9 (UX redesign 7.2, owner decision D3): the home's language table, Overview's list moved under the Translate button,
+ * with what the next run would translate in each language (the run plan) and Translate Only {language} where that
+ * language alone can start now.
+ */
+export interface HomeTable extends LanguageTableView {
+  /** Per language code: the texts the next run would translate there and their kinds, and its own model when known. */
+  plan: Record<string, { texts: number; missing: number; changed: number; broken: number; model: string | null }>;
+  /** Per language code: Translate Only {language}, present only while that language alone can start now. */
+  only: Record<string, { token?: string; busy?: true; note?: string }>;
+}
+
+/** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
+function homeTable(ctx: TabContext, rows: LanguageRow[]): HomeTable {
+  const view = languageTableView(ctx);
+  const plan: HomeTable["plan"] = Object.fromEntries(rows.map((r) => [r.locale,
+    { texts: r.total, missing: r.missing, changed: r.changed, broken: r.broken, model: r.model }]));
+  const only: HomeTable["only"] = {};
+  for (const row of view.languages) {
+    // Only a language with texts in the plan can be translated alone; the rest have no button.
+    const start = plan[row.locale]?.texts ? onlyStart(ctx, row.locale) : null;
+    if (start) {
+      only[row.locale] = start;
+    }
+  }
+  // The repair and cleanup items moved to Problems (UX redesign section 8): the home's rows lead there instead.
+  const languages = view.languages.map((r) => ({ ...r, menu: r.menu.filter((m) => !MOVED_TO_PROBLEMS.includes(m)) }));
+  return { ...view, languages, plan, only };
+}
+
+/**
+ * W9: the ops of the language table that the shared controller (overview.ts) runs with this tab's context: sort, a
+ * cause or count that opens Problems, Change Languages, closing a result line, and the row menu (Review Waiting Texts,
+ * Show Problems, Export).
+ */
+const TABLE_OPS: readonly string[] = ["sort", "showProblems", "openLanguages", "dismiss", "menu"];
+
 /** The one-click key of Create Regional English / Varieties. */
 const REGIONAL_KEY = "regional";
 
@@ -1497,7 +1618,23 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   let again: { text: string; action: string; data: ConfirmData } | null = null;
   // The tool's progress names a language by its code; the run bar says the language's name.
   const names = languageNames(ctx);
-  if (data.kind === "translate") {
+  if (data.kind === "translate" && data.only) {
+    // W9: Translate Only {language} from a row of the language table: that language alone, none of the preview's
+    // ticked texts, whatever the Translate button's own scope is. Checked again at the click, as below.
+    const locale = data.locales[0];
+    const next = onlyPick(ctx, locale);
+    // The counts moved, or the engine or the approval changed since the button was drawn: ask about what would run.
+    if (!next || next.total !== data.total) {
+      askOnly(ctx, locale);
+      return;
+    }
+    locales = [locale];
+    before = next.total;
+    // Run Again after a stopped Ollama asks this same one-language question.
+    again = onlyQuestion(ctx, locale);
+    label = ctx.t("Translating {count} texts", { count: n(before) });
+    args = runArgs(facts.project, locales, { keys: [] });
+  } else if (data.kind === "translate") {
     const rows = languageRows(ctx);
     const picked = selection(rows);
     // The ticks or counts moved while the bar was open: ask again about what would really run.
@@ -1580,7 +1717,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   if (data.kind === "translate") {
     // W7: the run panel's "X of N" per language. A run narrowed to ticked texts has no honest per-language total.
     const rows = languageRows(ctx);
-    ctx.memory.panelTotals = runNarrow(ctx).keys.length ? null
+    // W9: a one-language run from the table is never narrowed by the preview's ticks, so its total is honest.
+    ctx.memory.panelTotals = !data.only && runNarrow(ctx).keys.length ? null
       : Object.fromEntries(locales.map((l) => [l, rows.find((r) => r.locale === l)?.total ?? 0]));
     // The newest run is the one Undo This Run takes back; the older run's offer goes with its result.
     clearUndo(ctx, PANEL_CARD);
@@ -1607,7 +1745,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // A refused start keeps them, since nothing ran.
     // A model that was not loaded keeps them too: the retry after the fix must run the same texts, not every text.
     // A run blocked by a stopped Ollama keeps them as well: Run Again must repeat that same run.
-    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals
+    // W9: a one-language run from the table did not use the ticks, so they stay for the Translate button.
+    if (!data.only && outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled" && !outcome.refusals
       && outcome.cause?.code !== "ollama_not_running") {
       pickedKeys(ctx).clear();
     }
@@ -1682,7 +1821,8 @@ export const controller: TabController = {
   // The review check says whether the project may be written at all. projconf names the found text list
   // place and the translation file patterns; settings carries the registry entry (background runs, read-only
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git"],
+  // W9: history carries Progress over time for the language table (Overview's chart, moved here).
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -1698,6 +1838,10 @@ export const controller: TabController = {
     // and Download {model}, {size}, whose click is the go-ahead for that download (owner decision D6).
     { fn: "engines.make_default", label: "Use This Model", gate: "write" },
     { fn: "engines.pull", label: "Download Model", gate: "download" },
+    // W9: Overview's language table and Progress over time, and a row's Export of that one language's report.
+    { fn: "health", label: "Language table", gate: "auto" },
+    { fn: "status.progress", label: "Progress over time", gate: "auto" },
+    { fn: "report", label: "Export", gate: "write" },
     // Moved off this tab (UI plan 4.4, items 6a, 6b and 35): the background helper (daemon.serve) to Setup >
     // Settings, the project choices (projconf.change, settings.set) to Setup > Languages, and the background-run
     // switch (projects.set_active) to Setup > Projects; this tab shows that switch read-only with a link.
@@ -1743,14 +1887,22 @@ export const controller: TabController = {
       case "job":
         // W7: a helper job's control acts from the panel's "Also running".
         return PANEL_CARD;
+      case "menu":
+      case "translateOnly":
+      case "translateLanguage": {
+        // W9: a table row's question, run bar (Export) and result open under that row.
+        const locale = (args as { locale?: unknown } | null)?.locale;
+        return typeof locale === "string" ? "lang:" + locale : null;
+      }
       case "oneClick":
         // `args` is the one-click key; the approval button's key starts with "approval". Update Flutter Text
         // List and the list's Undo report in the list card.
         if (typeof args !== "string") {
           return null;
         }
-        // W8: the Translate button's one click reports where its question did (its run bar and refusals).
-        if (args === TRANSLATE_KEY) {
+        // W8: the Translate button's one click reports where its question did (its run bar and refusals). W9: so does a
+        // row's Translate Only {language}: its run goes to the run panel, and a refusal is the same result card.
+        if (args === TRANSLATE_KEY || args.startsWith(ONLY_KEY_PREFIX)) {
           return "translate";
         }
         if (args === MANIFEST_KEY || args === undoKey(LIST_CARD)) {
@@ -1774,7 +1926,21 @@ export const controller: TabController = {
     }
   },
   handle: async (op, args, ctx) => {
-    if (op === "allLanguages") {
+    const item = (args as { item?: unknown } | null)?.item;
+    if (op === "translateOnly" || op === "translateLanguage" || (op === "menu" && item === "translate_missing")) {
+      // W9: Translate Only {language} of a table row, sent as an op only when the button had no one-click token (the
+      // gear option "Ask before every file change", a paused run, an older host): the inline question asks first.
+      // Overview's own handler would hand the language over to this tab, which is the tab itself now.
+      askOnly(ctx, (args as { locale?: unknown } | null)?.locale);
+    } else if (op === "menu" && MOVED_TO_PROBLEMS.includes(item as MenuItem)) {
+      // W9: a stale screen's repair or cleanup item: those run on Problems now, so nothing runs here; the redraw ends
+      // the click and the row's Fix {n} in Problems is the way there.
+      ctx.refresh();
+    } else if (TABLE_OPS.includes(op)) {
+      // W9: the language table's other ops are Overview's actions, run with this tab's context (its memory keys do
+      // not meet this tab's), so their result lines and run bars belong to the home.
+      await overview.handle(op, args, ctx);
+    } else if (op === "allLanguages") {
       // Translate All Languages beside the handed-over language's note: back to every language of the project.
       // The per-language ticks are gone (UI plan 4.4b), so this is the one way out of a one-language run.
       delete ctx.memory.focus;

@@ -61,7 +61,7 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, sectionOf } from "./screens/protocol";
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, sectionOf, tabOfLink } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -691,13 +691,14 @@ class Extension {
   }
 
   /**
-   * The openScreen command: a tab id or a screen id; from the palette (no id) Check > Overview.
+   * The openScreen command: a tab id or a screen id; from the palette (no id) the Translate home. W9: Overview is
+   * no longer a tab, so "overview" from an old link or a sibling extension opens the home (protocol.tabOfLink).
    * The second argument is a focus for the tab (the hover's {problemId, key, locale} for Problems);
    * it used to be dropped, so the hover's problem link only opened the tab. The third is SIDEBAR_CLICK
    * when a sidebar row was clicked.
    */
   private openScreen(target: unknown, focus?: unknown, from?: unknown): void {
-    const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
+    const id: SectionId | TabId = isSectionId(target) ? target : tabOfLink(target) ?? "translate";
     // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
     // load error. A click deserves the notice even after the start-up one.
     if (!this.repo()) {
@@ -891,7 +892,7 @@ class Extension {
     }
     paintBar(this.bar, item, (id) => new vscode.ThemeColor(id));
     // A paused run's click opens the tab whose screen shows its paused bar (with Resume); every other
-    // click that opens a screen opens Overview.
+    // click that opens a screen opens the Translate home (W9: it took over Overview's language table).
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       // A check at work opens What Is Running, which names it, its project and its time.
       : item.click === "running" ? "saropaTranslate.showRunning"
@@ -903,7 +904,7 @@ class Extension {
           : item.click === "run" && run ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [panelTab(run)] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
-          : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
+          : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate"] };
     this.bar.show();
   }
 
@@ -1228,7 +1229,9 @@ class Extension {
 
   /** The newest log of the project's and the tool's reports folders, in an editor tab. */
   private async openLastLog(): Promise<void> {
-    const files = [...new Set([this.logFolder("overview"), this.logFolder("engines")])].flatMap((folder) => {
+    // The project's own reports folder (any project tab's runs log there; W9: "translate" stands for them now that
+    // Overview is gone) and the tool's.
+    const files = [...new Set([this.logFolder("translate"), this.logFolder("engines")])].flatMap((folder) => {
       try {
         return fs.readdirSync(folder).map((name) => path.join(folder, name));
       } catch {
@@ -1271,7 +1274,8 @@ class Extension {
     // The project is recorded by its first check; before that there is nothing to report.
     if (!name) {
       void vscode.window.showInformationMessage(t("No report yet. This project has not been checked."));
-      this.openScreen("overview");
+      // W9: the home runs the project check that records the project (Overview did before).
+      this.openScreen("translate");
       return;
     }
     const out = path.join(this.context.globalStorageUri.fsPath, "report");
@@ -1580,7 +1584,8 @@ class Extension {
       this.context.subscriptions.push(vscode.commands.registerCommand(id, fn));
     // Public ids from before the screens (other Saropa extensions call openDashboard): each now opens
     // the screen tab that holds what the old dashboard page showed.
-    register("saropaTranslate.openDashboard", () => this.openScreen("overview"));
+    // W9: the dashboard's place is the Translate home, which holds Overview's language table now.
+    register("saropaTranslate.openDashboard", () => this.openScreen("translate"));
     register("saropaTranslate.openFindings", () => this.openScreen("problems"));
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
@@ -1601,7 +1606,7 @@ class Extension {
     register("saropaTranslate.refreshAudit", () => this.refreshSection("audit"));
     register("saropaTranslate.refreshRun", () => this.refreshSection("run"));
     register("saropaTranslate.openToolLogs", () => this.openLogFolder("engines"));
-    register("saropaTranslate.openLogs", () => this.openLogFolder("overview"));
+    register("saropaTranslate.openLogs", () => this.openLogFolder("translate"));
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
@@ -1795,7 +1800,8 @@ class Extension {
 
   /** saropa_showPage: open one of the screen tabs. */
   private async showPage(input: { page?: unknown }): Promise<string> {
-    const page = showPageTarget(input, TAB_IDS, t);
+    // W9: a model that still names the retired Overview page gets the Translate home, which took it over.
+    const page = showPageTarget({ page: tabOfLink(input.page) ?? input.page }, TAB_IDS, t);
     if (typeof page !== "string") {
       return page.error;
     }

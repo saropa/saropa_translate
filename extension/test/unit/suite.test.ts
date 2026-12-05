@@ -118,7 +118,7 @@ describe("suite day journal and daily summary (WS26 task 1)", () => {
     assert.equal(dailySummary(DAY, undefined, t, { setupGap: null }), undefined);
     const s = dailySummary(DAY, undefined, t, { setupGap: "Python is needed." })!;
     assert.equal(s.trouble[0].label, "Setup needs attention: Python is needed.");
-    assert.deepEqual(s.trouble[0].args, { page: "overview" });
+    assert.deepEqual(s.trouble[0].args, { page: "translate" }, "W9: the project overview is the Translate home");
   });
 
   it("a failed or file-less check is not a day's line; a review alone is not either", () => {

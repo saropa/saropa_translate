@@ -79,8 +79,9 @@ describe("after-run steps: the automatic runner", () => {
     assert.equal(r.started.length, 0);
   });
 
-  it("follows writes from Problems and Overview as well as Translate and Review", async () => {
-    for (const tab of ["translate", "review", "problems", "overview"]) {
+  // W9: Overview is no tab any more; its writes (repairs, cleanup) are made from Problems and the Translate home.
+  it("follows writes from Problems as well as Translate and Review", async () => {
+    for (const tab of ["translate", "review", "problems"]) {
       const r = rig([step()]);
       r.service.runChanged(ended(tab, { tab: tab as never }));
       await settle();
@@ -132,7 +133,7 @@ describe("after-run steps: the automatic runner", () => {
   it("a write that ends while the steps run gets its own pass afterwards", async () => {
     const r = rig([step()]);
     r.service.runChanged(ended("r1"));
-    r.service.runChanged(ended("r2", { tab: "overview" as never }));
+    r.service.runChanged(ended("r2", { tab: "problems" }));
     await settle();
     await settle();
     assert.equal(r.started.length, 2);

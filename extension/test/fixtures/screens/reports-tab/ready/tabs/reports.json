@@ -95,5 +95,9 @@
     }
   },
   "approvalSwitch": null,
-  "approvalNote": null
+  "approvalNote": null,
+  "checkAll": {
+    "dev": false,
+    "result": null
+  }
 }

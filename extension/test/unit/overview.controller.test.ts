@@ -72,7 +72,7 @@ function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
   const outcomes = opts.outcomes || [];
   const options = { ...GEAR_OPTIONS, ...(opts.options || {}) };
   const ctx: TabContext = {
-    t, tab: "overview", project: { name: "my_app", folder: FOLDER }, dev: !!opts.dev, translation: opts.translation ?? true,
+    t, tab: "translate", project: { name: "my_app", folder: FOLDER }, dev: !!opts.dev, translation: opts.translation ?? true,
     option: (key) => !!options[key],
     check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T>) || null,
     requestCheck: (kind) => { rec.requested.push(kind); },
@@ -934,7 +934,7 @@ describe("overview actions", () => {
 
   it("Check Every Project with every project excluded says nothing was checked, with the way to Setup > Projects", async () => {
     // The run as the run service words it: exit 0 with the tool's notice.
-    const cause = causeText(t, { code: "none_included", facts: {} }, "overview");
+    const cause = causeText(t, { code: "none_included", facts: {} }, "reports");
     const { ctx, rec } = fakeCtx(results(), { dev: true, outcomes: [{ cause, summary: `${cause.line} ${cause.fix}` }] });
     await controllerWith(rec).handle("checkAll", null, ctx);
     const result = overviewState(ctx).devResult;
@@ -1127,7 +1127,9 @@ describe("overview screenshot fixtures (test/fixtures/overview/<state>)", () => 
       const loaded = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null), new Date());
       assert.ok(loaded, name);
       // A whole view model in tabs/overview.json is sent as is; otherwise the controller builds it from the checks.
-      const state = (loaded!.tabs.get("overview") as OverviewState | undefined)
+      // W9: Overview is no tab any more, so fixture mode no longer loads tabs/overview.json; the test reads it itself.
+      const whole = path.join(dir, "tabs", "overview.json");
+      const state = (fs.existsSync(whole) ? JSON.parse(fs.readFileSync(whole, "utf8")) as OverviewState : undefined)
         || overviewState(fakeCtx(Object.fromEntries(loaded!.checks) as Partial<Record<CheckKind, CheckResult>>).ctx);
       assert.equal(state.view, EXPECTED[name], name);
     }
@@ -1144,7 +1146,8 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
       onResult: () => ({ dispose: () => undefined }), onProgress: () => ({ dispose: () => undefined }), setVisible: () => undefined,
     } as unknown as Scheduler;
     // Overview opens Problems with a language; Problems reads the hand-over through ctx.focus().
-    const linker: TabController = { id: "overview", section: "audit", checks: [], controls: [], count: () => null,
+    // W9: Overview is no tab any more; Issues (same section as Problems) stands in as the linking tab.
+    const linker: TabController = { id: "issues", section: "audit", checks: [], controls: [], count: () => null,
       state: () => ({}), handle: async (_op, args, ctx) => { ctx.open!("problems", args); } };
     const reader: TabController = { id: "problems", section: "audit", checks: [], controls: [], count: () => null,
       state: (ctx) => { seen.push(ctx.focus!()); return {}; }, handle: async () => undefined };
@@ -1159,12 +1162,12 @@ describe("screen host: one tab opens another with a focus (TabContext.open and f
       } },
       project: () => ({ name: "p", folder: FOLDER }), dev: () => false, translation: true, options: () => ({}), strings: () => ({}), lang: "en",
       openFile: () => undefined, executeCommand: () => undefined, newId: () => "id", fixtures: null, log: () => undefined,
-      controllers: (tab) => (tab === "overview" ? linker : tab === "problems" ? reader : linker),
+      controllers: (tab) => (tab === "issues" ? linker : tab === "problems" ? reader : linker),
     });
-    host.open("overview");
+    host.open("issues");
     await new Promise((r) => setImmediate(r));
-    await host.message("audit", { type: "op", tab: "overview", op: "go", args: { locale: "de" } });
-    await host.message("audit", { type: "op", tab: "overview", op: "go", args: { locale: "fr" } });
+    await host.message("audit", { type: "op", tab: "issues", op: "go", args: { locale: "de" } });
+    await host.message("audit", { type: "op", tab: "issues", op: "go", args: { locale: "fr" } });
     assert.deepEqual(created, ["audit"], "the same screen is reused");
     assert.ok(posted.some((p) => p.msg.type === "activate" && p.msg.tab === "problems"));
     const values = seen.filter(Boolean) as { seq: number; value: unknown }[];

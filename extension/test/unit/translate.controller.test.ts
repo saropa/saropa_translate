@@ -547,7 +547,7 @@ describe("translate tab view model", () => {
   it("a second start from another screen is refused with a line on its own run bar", async () => {
     const r = await rig({ engines: engines({ running: false }) });
     const args = ["engines", "ollama", "start", "--format", "jsonl"];
-    const first = r.runs.start({ tab: "overview", label: "Starting Ollama", script: "translate", args, log: "onFailure" });
+    const first = r.runs.start({ tab: "problems", label: "Starting Ollama", script: "translate", args, log: "onFailure" });
     const child = r.spawn.last.child;
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().engine.start!.token });
     assert.equal(r.spawn.calls.length, 1);
@@ -913,7 +913,7 @@ describe("translate tab runs", () => {
     const fs = await import("node:fs");
     const PAUSED = 'saropa-cause: {"v":1,"code":"run_paused","written":1,"left":2}\n';
     /** Start a translation run on a tab, pause it, and let the tool end it as paused. */
-    const pausedRun = async (tab: "translate" | "overview", locale: string) => {
+    const pausedRun = async (tab: "translate" | "problems", locale: string) => {
       const ended = r.runs.start({ tab, label: `Translating ${locale}`, script: "translate", args: ["run", "proj", "--locale", locale], log: "always" });
       const call = r.spawn.last;
       r.runs.pause(r.runs.state(tab === "translate" ? "run" : "audit")!.id);
@@ -922,7 +922,7 @@ describe("translate tab runs", () => {
       await ended;
     };
     await pausedRun("translate", "de");
-    await pausedRun("overview", "fr");
+    await pausedRun("problems", "fr");
     assert.equal(r.host.pausedRuns().length, 2);
     const offered: string[][] = [];
     // A dismissed pick resumes nothing.
@@ -930,7 +930,7 @@ describe("translate tab runs", () => {
     assert.deepEqual(offered.map((labels) => [...labels].sort()), [["Translating de", "Translating fr"]], "both are offered");
     assert.equal(r.host.pausedRuns().length, 2);
     const spawned = r.spawn.calls.length;
-    assert.equal(await r.host.resumeRun(undefined, async (runs) => runs.find((x) => x.tab === "overview")), "resumed");
+    assert.equal(await r.host.resumeRun(undefined, async (runs) => runs.find((x) => x.tab === "problems")), "resumed");
     assert.equal(r.spawn.calls.length, spawned + 1, "exactly one run started");
     assert.ok(r.spawn.last.args.includes("fr"));
     assert.deepEqual(r.host.pausedRuns().map((x) => x.label), ["Translating de"], "the other stays paused");
@@ -969,7 +969,7 @@ describe("translate tab runs", () => {
     await flush(20);
     assert.equal(calls, 2, "and only once");
     // An approval change on another screen also refuses as busy: the wait lasts until it ends too.
-    const approval = r.runs.start({ tab: "overview", label: "Allow", script: "translate", args: ["projects", "approve", "proj"], log: "always" });
+    const approval = r.runs.start({ tab: "problems", label: "Allow", script: "translate", args: ["projects", "approve", "proj"], log: "always" });
     const approvalChild = r.spawn.last.child;
     ctxOf("translate").whenIdle(() => { calls += 1; });
     await flush(10);
@@ -1001,7 +1001,7 @@ describe("translate tab runs", () => {
     const fs = await import("node:fs");
     const PAUSED = 'saropa-cause: {"v":1,"code":"run_paused","written":1,"left":2}\n';
     // Two paused runs, so the pick list is asked for.
-    for (const [tab, locale] of [["translate", "de"], ["overview", "fr"]] as const) {
+    for (const [tab, locale] of [["translate", "de"], ["problems", "fr"]] as const) {
       const ended = r.runs.start({ tab, label: `Translating ${locale}`, script: "translate", args: ["run", "proj", "--locale", locale], log: "always" });
       const call = r.spawn.last;
       r.runs.pause(r.runs.state(tab === "translate" ? "run" : "audit")!.id);
@@ -1012,7 +1012,7 @@ describe("translate tab runs", () => {
     const spawned = r.spawn.calls.length;
     // While the list is open, the picked run is resumed from its own bar.
     const answer = await r.host.resumeRun(undefined, async (runs) => {
-      const pick = runs.find((x) => x.tab === "overview")!;
+      const pick = runs.find((x) => x.tab === "problems")!;
       void r.runs.resume(pick.id);
       return pick;
     });

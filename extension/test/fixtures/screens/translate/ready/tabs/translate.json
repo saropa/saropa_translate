@@ -118,5 +118,161 @@
     "model": "",
     "models": [],
     "picked": 0
+  },
+  "table": {
+    "state": "ok",
+    "checkedAt": "2026-11-29T14:03:11Z",
+    "error": null,
+    "sort": "name",
+    "languages": [
+      {
+        "locale": "fr",
+        "name": "French",
+        "total": 120,
+        "clean": 120,
+        "warnings": 0,
+        "broken": 0,
+        "missing": 0,
+        "fallback": 0,
+        "cleanPct": "100",
+        "level": "ok",
+        "listed": "both",
+        "review": 0,
+        "bad": 0,
+        "menu": [
+          "export"
+        ],
+        "reasons": [],
+        "off": {},
+        "busy": false,
+        "running": false,
+        "result": null
+      },
+      {
+        "locale": "de",
+        "name": "German",
+        "total": 120,
+        "clean": 69,
+        "warnings": 0,
+        "broken": 0,
+        "missing": 51,
+        "fallback": 0,
+        "cleanPct": "57.5",
+        "level": "attention",
+        "listed": "both",
+        "review": 0,
+        "bad": 0,
+        "menu": [
+          "translate_missing",
+          "export"
+        ],
+        "reasons": [],
+        "off": {},
+        "busy": false,
+        "running": false,
+        "result": null
+      },
+      {
+        "locale": "ja",
+        "name": "Japanese",
+        "total": 120,
+        "clean": 67,
+        "warnings": 0,
+        "broken": 2,
+        "missing": 51,
+        "fallback": 0,
+        "cleanPct": "55.8",
+        "level": "problem",
+        "listed": "both",
+        "review": 0,
+        "bad": 0,
+        "menu": [
+          "translate_missing",
+          "show_problems",
+          "export"
+        ],
+        "reasons": [
+          {
+            "severity": "broken",
+            "kind": "placeholder_changed",
+            "count": 2
+          }
+        ],
+        "off": {},
+        "busy": false,
+        "running": false,
+        "result": null
+      },
+      {
+        "locale": "pt-BR",
+        "name": "Portuguese (Brazil)",
+        "total": 120,
+        "clean": 114,
+        "warnings": 0,
+        "broken": 0,
+        "missing": 6,
+        "fallback": 0,
+        "cleanPct": "95",
+        "level": "attention",
+        "listed": "both",
+        "review": 0,
+        "bad": 0,
+        "menu": [
+          "translate_missing",
+          "export"
+        ],
+        "reasons": [],
+        "off": {},
+        "busy": false,
+        "running": false,
+        "result": null
+      }
+    ],
+    "history": null,
+    "change": null,
+    "confirmFor": null,
+    "busy": false,
+    "translation": true,
+    "approval": "ok_or_unknown",
+    "outdated": null,
+    "plan": {
+      "fr": {
+        "texts": 0,
+        "missing": 0,
+        "changed": 0,
+        "broken": 0,
+        "model": null
+      },
+      "de": {
+        "texts": 55,
+        "missing": 51,
+        "changed": 4,
+        "broken": 0,
+        "model": "qwen3:8b"
+      },
+      "ja": {
+        "texts": 53,
+        "missing": 51,
+        "changed": 0,
+        "broken": 2,
+        "model": "qwen3:8b"
+      },
+      "pt-BR": {
+        "texts": 6,
+        "missing": 6,
+        "changed": 0,
+        "broken": 0,
+        "model": "qwen3:8b"
+      }
+    },
+    "only": {
+      "de": {
+        "token": "tok:only:de"
+      },
+      "ja": {
+        "token": "tok:only:ja"
+      },
+      "pt-BR": {}
+    }
   }
 }

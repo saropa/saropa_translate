@@ -94,7 +94,8 @@ describe("sections (R36)", () => {
     // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third; Projects
     // (the tool-wide list, UI plan 4.3b) is last.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Finish"],
-      ["Overview", "Problems", "Issues", "Reports"], ["Engine", "Languages", "Compare Models", "Settings", "Projects"]]);
+      // W9: no Overview row; its language table is the Translate home's.
+      ["Problems", "Issues", "Reports"], ["Engine", "Languages", "Compare Models", "Settings", "Projects"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
@@ -343,12 +344,13 @@ describe("older command ids open the screens", () => {
       assert.equal(tabOfPage(tab), tab);
     }
     // "projects" is a tab again (Setup > Projects, UI plan 4.3b), so it opens itself.
-    assert.deepEqual(["projects", "tool", "project"].map(tabOfPage), ["projects", "settings", "overview"]);
+    // W9: the project's languages and files are on Setup > Languages; Overview's old links open the Translate home.
+    assert.deepEqual(["projects", "tool", "project", "overview"].map(tabOfPage), ["projects", "settings", "languages", "translate"]);
     assert.deepEqual(["", "constructor", "nope", undefined, 3].map(tabOfPage), [null, null, null, null, null]);
   });
 
   it("openDashboard and openFindings keep their ids and open a screen tab", () => {
-    assert.match(EXTENSION_TS, /register\("saropaTranslate\.openDashboard", \(\) => this\.openScreen\("overview"\)\)/);
+    assert.match(EXTENSION_TS, /register\("saropaTranslate\.openDashboard", \(\) => this\.openScreen\("translate"\)\)/);
     assert.match(EXTENSION_TS, /register\("saropaTranslate\.openFindings", \(\) => this\.openScreen\("problems"\)\)/);
     const ids = MANIFEST.contributes.commands.map((c: { command: string }) => c.command);
     assert.ok(ids.includes("saropaTranslate.openDashboard") && ids.includes("saropaTranslate.openFindings"));
@@ -454,7 +456,7 @@ describe("what the sidebar shows (UX plan 6)", () => {
     // W4: the blue next-step dot is gone (a third signal); no entry carries one.
     assert.ok(Object.values(s.entries).every((e) => !("dot" in e) && !e.play && !e.blocked));
     assert.ok(Object.values(s.entries).every((e) => !e.count && !e.color && !e.level));
-    assert.equal(s.entries.overview.icon, "dashboard");
+    assert.equal(s.entries.problems.icon, "warning");
     assert.equal(s.badge, null);
     assert.deepEqual([s.runs, s.hideTranslate], [[], false]);
   });
@@ -486,32 +488,32 @@ describe("what the sidebar shows (UX plan 6)", () => {
     // Yellow only from the tab's own level: project totals alone never turn Translate yellow.
     assert.equal(sidebarState(input({ project: totals(2, 0, 4) }), t).entries.translate.level, null);
     const clean = sidebarState(input({ project: totals(0, 0, 0) }), t).entries;
-    assert.deepEqual([clean.overview.level, clean.problems.level, clean.translate.level], ["ok", "ok", "ok"]);
-    assert.equal(clean.overview.color, STATUS_ICONS.ok.color);
+    assert.deepEqual([clean.problems.level, clean.translate.level], ["ok", "ok"]);
+    assert.equal(clean.problems.color, STATUS_ICONS.ok.color);
     assert.equal(broken.translate.tooltip, "Translate: Needs attention\n4 texts to translate in 2 languages\nChecked 2:03 PM");
     assert.match(clean.translate.tooltip, /Every text is translated\./);
-    const onlyMissing = sidebarState(input({ project: totals(0, 0, 4) }), t).entries;
-    assert.match(onlyMissing.overview.tooltip, /Texts not translated yet: 4/);
   });
 
-  it("a failed check keeps the last good numbers and turns Overview red; no files is never green", () => {
+  it("a failed check keeps the last good numbers and turns Translate red; no files is never green", () => {
     const failed: CheckResult = { kind: "project", at: "x", ok: false, data: null,
       lastGood: { at: "2026-11-30T14:03:00", data: totals(7, 0, 0) } };
     const s = sidebarState(input({}, { check: (k) => (k === "project" ? failed : null) }), t);
     assert.equal(s.entries.problems.count, "7");
-    assert.equal(s.entries.overview.level, "problem");
+    // W9: the Translate row says it, as Overview's did; the home shows the failure card with Check Again.
+    assert.equal(s.entries.translate.level, "problem");
     const none = sidebarState(input({ project: { state: "no_files", totals: totals(0, 0, 0).totals } }), t).entries;
-    assert.equal(none.overview.level, "attention");
+    assert.equal(none.translate.level, "attention");
     assert.equal(none.problems.level, null);
   });
 
   it("an entry spins while its area is checked or its tab runs something", () => {
-    const s = sidebarState(input({}, { running: (k) => k === "project", runningTabs: ["benchmark"] }), t).entries;
-    for (const tab of ["overview", "benchmark"] as TabId[]) {
+    const s = sidebarState(input({}, { running: (k) => k === "flutter", runningTabs: ["benchmark"] }), t).entries;
+    for (const tab of ["translate", "benchmark"] as TabId[]) {
       assert.equal(s[tab].icon, "loading~spin", tab);
     }
-    // One kind per row: the project check no longer spins Problems and Translate beside Overview.
-    for (const tab of ["problems", "translate"] as TabId[]) {
+    // One kind per row: the project check spins no row (W9: Overview, which followed it, is gone), so Problems
+    // does not spin for it.
+    for (const tab of ["problems"] as TabId[]) {
       assert.notEqual(s[tab].icon, "loading~spin", tab);
     }
     assert.equal(s.settings.level, null);
@@ -604,9 +606,10 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual(sidebarState(input({}, { runs: [run({})], folder: false }), t).runs, []);
   });
 
-  it("a missing prerequisite marks Overview and Engines", () => {
+  it("a missing prerequisite marks Translate and Engines", () => {
     const s = sidebarState(input({ prereq: { state: "no_python" } }), t).entries;
-    assert.equal(s.overview.level, "attention");
+    // W9: the home shows the not-available card with its fix, as Overview did.
+    assert.equal(s.translate.level, "attention");
     assert.ok(s.engines.tooltip.includes("Python is needed."));
   });
 
@@ -669,6 +672,6 @@ describe("screenshot fixtures", () => {
     assert.deepEqual([draw("attention").badge, draw("attention").entries.engines.level], [162, "attention"]);
     assert.deepEqual([draw("clean").badge, draw("clean").entries.engines.level], [null, "ok"]);
     assert.equal(draw("running").entries.translate.level, "checking");
-    assert.equal(draw("setup-needed").entries.overview.level, "attention");
+    assert.equal(draw("setup-needed").entries.translate.level, "attention");
   });
 });

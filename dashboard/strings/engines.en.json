@@ -198,7 +198,7 @@
   "engines.action.choose_model": "Choose a Smaller Model",
   "engines.action.go_to_suggestion": "Show Suggestion",
   "engines.action.open_folder": "Open Folder",
-  "engines.action.open_overview": "Open Overview",
+  "engines.action.open_languages": "Open Languages",
   "engines.engine.hidden_title": "Hidden engines",
   "engines.action.hide_engine": "Hide This Engine",
   "engines.action.show_engine": "Show {name} Again",

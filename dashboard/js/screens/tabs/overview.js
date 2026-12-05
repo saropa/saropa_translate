@@ -1,29 +1,15 @@
 /*
- * Check > Overview: the tool's dashboard (UI plan 4.6, work item 10; owner rulings). It draws exactly the
- * view model extension/src/screens/tabs/overview.ts sends, and sends back only ops of this tab.
+ * Overview's parts (UI plan 4.6, work item 10; W9 of the translate-first redesign). Overview is no tab any more: its
+ * parts are drawn by the screens they moved to (extension/src/screens/tabs/overview.ts builds their state):
+ *   - the language table (Translate home, root.SaropaOverviewParts.languageTable): the change since the last check,
+ *     the sort, the collapsed language rows (flag, name, completeness bar, one status icon and word, ONE fix button
+ *     and a "..." menu) and Progress over time, closed, below the rows;
+ *   - the Repairs needed card (Problems, makeCard);
+ *   - the settings notes with their fixes (Setup > Languages, notesPart), and the add pick list, the file choices,
+ *     the Save to Project bar and the project choices that page already drew.
  *
- * Parts, top to bottom:
- *   - a card in place of the result when something is missing (Python, tool files, folder, files);
- *   - the headline: with broken texts, the critical fact ("9 broken texts in 3 languages", plan 5.7) and
- *     what it costs; else the languages and texts. The language count is a link to Setup > Languages. The
- *     counts, the change since the last check, and the tab's ONE primary button, named with its destination;
- *   - the language list as collapsed rows (plan 5.3): flag, name, completeness bar, one status icon and
- *     word, ONE fix button ("Repair 131 Texts", "Translate 11,730 Texts") and a "..." menu (also
- *     right-click and Shift+F10), sorted A to Z or by completeness (remembered). An opened row shows its
- *     wrong, doubtful and untranslated texts, each cause as a plain text link that opens those texts;
- *   - the Save to Project bar, only after a change (the notes' Add to Settings makes one);
- *   - the chart of progress over time (js/progress.js), closed, below the list, the 3 least complete
- *     languages drawn by default;
- *   - suggestion cards that execute (Few texts left, Repairs needed, Cleanup needed), the settings notes
- *     and the developer part, each closed.
- *
- * Moved to Setup > Languages (UI plan 4.3a): adding and removing languages, the approval, the translation
- * file choices and the project choices. Their builders stay in this file (root.SaropaOverviewParts),
- * because that page draws them.
- *
- * Why the parts are kept and updated rather than rebuilt: a count that rolls, a bar that grows and a
- * row that moves only show change when the node stays (style guide 6.1). The inline confirm bar sits
- * in the part that asked for it (a card, a row, the save bar), so the question is next to its cause.
+ * Why the parts are kept and updated rather than rebuilt: a count that rolls, a bar that grows and a row that moves
+ * only show change when the node stays (style guide 6.1). A question sits in the part that asked for it.
  */
 (function (root) {
   "use strict";
@@ -37,13 +23,13 @@
   // The four parts of a language's bar, in the ring's fixed order (style guide 6.3).
   const PARTS = [["clean", "ok"], ["warnings", "warn"], ["broken", "bad"], ["missing", "missing"]];
   // The row menu. Add to Project Languages and Remove Language moved to Setup > Languages (UI plan 4.3a);
-  // Change Languages, always there, is the link to that page.
-  const MENU_ITEMS = ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
-    "show_problems", "export", "change_languages"];
+  // Change Languages, always there, is the link to that page. W9: Translate Missing became the row's Translate Only
+  // button, and the repair and cleanup items moved to Problems (its Repairs needed card and Remove Bad Translations).
+  const MENU_ITEMS = ["review_waiting", "show_problems", "export", "change_languages"];
   const MENU_ICONS = { translate_missing: "globe", repair: "wrench", retranslate_broken: "refresh", cleanup_bad: "trash",
     review_waiting: "checklist", show_problems: "warning", export: "export", change_languages: "go-to-file" };
   // Menu items that open another place and write nothing: a run under way on this screen never holds them.
-  const MENU_NAVIGATION = ["translate_missing", "review_waiting", "show_problems", "change_languages"];
+  const MENU_NAVIGATION = ["review_waiting", "show_problems", "change_languages"];
   // The kept open or closed choice of a language row lives under this id plus the language (kit.foldChoice).
   const ROW_FOLD = "fold.overview.lang:";
   // How many languages the chart draws before the reader picks (UI plan 4.6): the least complete ones.
@@ -112,8 +98,6 @@
   }
   // More changed lines than this go behind a closed part with their count, so a long fix does not push the screen away.
   const MANIFEST_ROWS_OPEN = 6;
-  // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
-  const PYTHON_URL = "https://www.python.org/downloads/";
 
   /**
    * One change since the last check as a plain phrase: "2 new problems", "4 missing texts filled".
@@ -179,45 +163,6 @@
     ]), level);
   }
 
-  /** The prerequisite card: Python, tool files or folder (plan 4.2 rows 1 to 4). */
-  function prereqCard(state, ctx) {
-    const p = state.prereq || {};
-    const params = { minimum: p.minimum || "3.11", version: p.version || t("kit.unknown"), path: p.path || t("kit.unknown") };
-    if (p.state === "no_python" || p.state === "old_python") {
-      // A link, not a button: VS Code opens it in the browser, and nothing runs in the extension.
-      const get = el("a", { class: "btn btn-primary ov-link-button", href: PYTHON_URL }, [kit.icon("link-external"),
-        el("span", { class: "btn-label", text: t("overview.prereq.get_python") })]);
-      // Named for the act; the card's sentence names the setting, since the button can only open Settings.
-      const other = kit.button({ label: t("overview.prereq.other_python"), busyOnClick: false,
-        onClick: function () { ctx.command("workbench.action.openSettings"); } });
-      return card("problem", t("overview.prereq." + p.state + ".title", params), t("overview.prereq." + p.state + ".why", params), [get, other]);
-    }
-    if (p.state === "no_folder") {
-      return card("attention", t("overview.prereq.no_folder.title"), t("overview.prereq.no_folder.why"),
-        [kit.primary(t("overview.prereq.open_folder"), function () { ctx.command("vscode.openFolder"); })]);
-    }
-    return card("problem", t("overview.prereq.no_tool.title"), t("overview.prereq.no_tool.why"),
-      [kit.primary(t("overview.prereq.open_settings"), function () { ctx.command("workbench.action.openSettings"); })]);
-  }
-
-  /** No translation files: what was searched, the formats read, and the file picker (only here). */
-  function noFilesCard(state, ctx) {
-    // Background for the one step above it (pick the file): closed until asked for.
-    const formats = kit.fold({ id: "fold.overview.formats", title: t("overview.formats.title"), class: "ov-formats",
-      children: el("ul", null, ["flutter", "vscode", "web"].map(function (k) { return el("li", { text: t("overview.formats." + k) }); })) }).node;
-    return el("div", { class: "ov-stack" }, [
-      card("attention", t("overview.no_files.title"), t("overview.no_files.why"),
-        [kit.primary(t("overview.no_files.pick"), function () { ctx.op("pickSource"); }, { icon: "folder-opened" })], formats),
-      resultLine(state.result, "general", ctx),
-      // Progress or failure of Choose Translation File appears here, under its button.
-      kit.runSlot("general"),
-      // Fix: the notes below can add a file to the settings, and this screen had no Save to Project to keep it.
-      saveBar(state, ctx),
-      // The settings check runs without translation files too (a .resx project has notes).
-      notesBlock(state, ctx)
-    ]);
-  }
-
   /** The Add Language pick list and its button; `isPrimary` on the Only English card. */
   function addLanguage(state, ctx, isPrimary) {
     const available = (state.config && state.config.available) || [];
@@ -242,172 +187,23 @@
   }
 
   /**
-   * The unused texts of an English-only project: the count, the uncertain ones apart, and a link to them on
-   * Problems. Null when the scan found nothing; "not counted" when it could not run (never shown as none).
+   * The change since the last check as a list of whole phrases ("German: 2 new problems since 3:05 PM"), worse red
+   * and better green, each with an icon and a word too. W9: drawn by the home's language table (it was the headline's).
    */
-  function englishUnused(state, ctx) {
-    const totals = state.totals || {};
-    const counted = totals.unused !== null && totals.unused !== undefined;
-    const unused = counted ? totals.unused : 0;
-    const uncertain = state.uncertain || 0;
-    // Nothing found and nothing uncertain: no line, the card already says what to do next.
-    if (counted && !unused && !uncertain) { return null; }
-    const lines = [el("p", { class: "ov-head-unused", text: counted ? tp("overview.only_english.unused", unused)
-      : t("overview.only_english.unused_not_counted") })];
-    if (uncertain) {
-      lines.push(el("p", { class: "kit-muted", text: tp("overview.only_english.uncertain", uncertain) }));
-    }
-    // The way to the texts themselves: Problems, filtered to unused, where each opens in its English file.
-    if (unused || uncertain) {
-      lines.push(el("div", { class: "kit-actions" }, [kit.button({ label: t("overview.only_english.show_unused"), icon: "checklist", busyOnClick: false,
-        onClick: function () { ctx.op("showProblems", { severity: "unused" }); } })]));
-    }
-    return el("div", { class: "ov-english-unused" }, lines);
-  }
-
-  /**
-   * Only English: the count and Choose Languages as the one action, plus any unused texts. Languages are
-   * added on Setup > Languages (UI plan 4.3a), so the card's fix opens that page; adding needs no approval
-   * (it changes the tool's copy), so the approval is not this card's business any more.
-   */
-  function onlyEnglishCard(state, ctx) {
-    const texts = state.totals ? state.totals.texts : 0;
-    // Fix (UI guide 7.11): with every known language already added, no control can clear this card, so it
-    // is a plain fact (neutral), not a warning, and has no button.
-    const canAdd = ((state.config && state.config.available) || []).length > 0;
-    const choose = canAdd ? kit.primary(t("overview.only_english.choose"), function () { ctx.op("openLanguages"); }, { icon: "add" }) : null;
-    return el("div", { class: "ov-stack" }, [
-      card(canAdd ? "attention" : "neutral", t("overview.only_english.title"), tp("overview.only_english.why", texts), choose ? [choose] : [],
-        englishUnused(state, ctx)),
-      confirmFor(state, "general", ctx),
-      resultLine(state.result, "general", ctx),
-      // Progress or failure of Add Language appears here, under its button.
-      kit.runSlot("general"),
-      saveBar(state, ctx),
-      // An English-only project's settings notes (an l10n.yaml without a missing-texts file).
-      notesBlock(state, ctx)
-    ]);
-  }
-
-  // ---------------------------------------------------------------- the result
-
-  /**
-   * The headline's totals, "Translated wrongly: 3 · Not translated yet: 4": only the counts above zero, because zero counts
-   * said nothing but "none" (UI audit, Overview 1). Language rows draw their own lines (rowLines).
-   */
-  function countsLine(c, skipBroken) {
-    // With broken texts the title already states their number (plan 5.7: each fact once).
-    const parts = ["broken", "warnings", "missing"].filter(function (k) { return Number(c[k]) > 0 && !(skipBroken && k === "broken"); })
-      .map(function (k) { return t("overview.count." + k, { count: kit.number(c[k]) }); });
-    return parts.join(" · ");
-  }
-
-  /**
-   * "8 languages · 1,380 texts each": the language count is a text link to Setup > Languages, where the
-   * list is changed (UI plan 4.3a: other screens show the selection and link there).
-   */
-  function scopeParts(totals, ctx) {
-    const n = totals.languages || 0;
-    return [kit.button({ label: tp("overview.headline.lang_link", n, { count: kit.number(n) }), kind: "link", busyOnClick: false,
-      title: t("overview.headline.lang_link_title"), onClick: function () { ctx.op("openLanguages"); } }),
-    el("span", { class: "ov-head-dot", "aria-hidden": "true", text: "·" }),
-    el("span", { text: t("overview.headline.texts_each", { texts: kit.number(totals.texts || 0) }) })];
-  }
-
-  /** The headline: status, title, counts, change note and the primary button. Kept and updated. */
-  function makeHeadline(ctx) {
-    const h = {};
-    h.status = kit.status({});
-    h.title = el("span", { class: "ov-head-title" });
-    // What the broken texts cost the user (plan 5.7), only while there are some.
-    h.cost = el("p", { class: "ov-head-cost" });
-    // The languages and texts when the title says something else (broken, or all clean).
-    h.scope = el("p", { class: "ov-head-scope" });
-    h.counts = el("p", { class: "ov-head-counts" });
-    h.unused = el("p", { class: "ov-head-unused kit-muted" });
-    h.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria") });
-    h.action = el("div", { class: "kit-actions ov-head-action" });
-    h.approval = el("div", { class: "ov-approval" });
-    // Fix (visual pass 1): the counts, the unused line and the button each took a row, so the headline
-    // pushed the language list and the chart below the fold. The counts and unused texts now share one
-    // line, and the button sits to the right of the words (the plan's wireframe) on wide screens.
-    h.node = el("section", { class: "kit-headline ov-head" }, [
-      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]), h.cost, h.scope,
-      el("div", { class: "ov-head-line" }, [h.counts, h.unused]), h.change, h.action, h.approval]);
-    h.primaryKey = null;
-    /** Redraw from the state; the primary button is rebuilt only when what it does changes. */
-    h.update = function (state) {
-      const totals = state.totals || {};
-      const clean = state.level === "ok";
-      h.status.update({ level: state.level });
-      kit.statusFrame(h.node, state.level);
-      const broken = Number(totals.broken) > 0;
-      // Plan 5.7: with broken texts the title is the critical fact, with its number and unit; one sentence
-      // says what it costs. The marker stays the headline's one edge and icon.
-      if (broken) {
-        const where = (state.languages || []).filter(function (r) { return r.broken > 0; }).length;
-        // "in 3 languages" has its own plural, apart from the count of texts.
-        h.title.textContent = tp("overview.headline.broken", totals.broken, { count: kit.number(totals.broken),
-          where: tp("overview.headline.in_languages", where, { count: kit.number(where) }) });
-      } else if (clean) {
-        h.title.textContent = t("overview.headline.clean_all");
-      } else {
-        // The languages and texts are the title; the language count is the link to Setup > Languages.
-        h.title.replaceChildren.apply(h.title, scopeParts(totals, ctx));
-      }
-      h.cost.textContent = broken ? t("overview.headline.broken_cost") : "";
-      h.cost.hidden = !broken;
-      // Broken or clean: the languages and texts get their own line, with the same link.
-      h.scope.replaceChildren.apply(h.scope, broken || clean ? scopeParts(totals, ctx) : []);
-      h.scope.hidden = !(broken || clean);
-      h.counts.textContent = countsLine(totals, broken);
-      h.counts.hidden = clean || !h.counts.textContent;
-      // Unused texts: a number, or "still counting" while the slowest part has not finished (plan 4A.5).
-      const unusedKnown = totals.unused !== null && totals.unused !== undefined;
-      // Plain wording (coordinator review): "Texts no code uses: 2" read oddly; now a sentence with plurals.
-      h.unused.textContent = totals.unused_pending ? t("overview.headline.unused_pending")
-        : tp("overview.headline.unused", totals.unused || 0);
-      h.unused.hidden = !totals.unused_pending && (!unusedKnown || totals.unused === 0);
-      h.change.replaceChildren();
-      const change = state.change;
-      (change ? change.items : []).forEach(function (item) {
-        // Plain wording (coordinator review): "problems +2, missing -4" read as math. Each change is a
-        // whole phrase from the catalog ("2 new problems", "4 missing texts filled"), with plurals.
-        const params = { language: item.name, time: kit.relativeTime(change.at),
-          problems: changePhrase("problems", item.problems), missing: changePhrase("missing", item.missing) };
-        const key = item.problems && item.missing ? "both" : item.problems ? "problems" : "missing";
-        // Worse is red, better is green: the note says which way it went with an icon and a word too.
-        const worse = item.problems > 0 || item.missing > 0;
-        h.change.appendChild(el("li", { class: "ov-change-item" }, [
-          kit.icon(worse ? "arrow-up" : "arrow-down", { tone: worse ? "bad" : "ok" }),
-          el("span", { text: t("overview.change." + key, params) })]));
-      });
-      h.change.hidden = !change;
-      const p = state.primary;
-      // Fix: the button was dropped whenever the "Few texts left" card existed, but that card sits in a
-      // closed part and covers only the nearly complete languages, so missing texts had no primary at all.
-      // While a question is open its own button is the one blue button (one primary per tab), so the
-      // headline's is drawn gray; the open question is therefore part of the key.
-      const asking = Boolean(state.confirm);
-      const key = p ? p.kind + ":" + p.count + ":" + asking : "";
-      if (key !== h.primaryKey) {
-        h.primaryKey = key;
-        h.action.replaceChildren();
-        if (p) {
-          // Each label names where it goes when it leaves the tab (plan 5.5): "Fix 9 Wrong Translations in Problems".
-          const label = p.kind === "commit_check" ? t("overview.primary.commit_check") : tp("overview.primary." + p.kind, p.count);
-          const go = function () { ctx.op("primary"); };
-          h.action.appendChild(asking ? kit.button({ label: label, kind: "secondary", onClick: go }) : kit.primary(label, go));
-        }
-      }
-      // Plan 5.1 and 7 (style rules, item 4): the approval line left the headline. The headline's button only
-      // opens a tab, so the approval never holds it back and it stays the tab's one blue primary. Allow
-      // Changes is drawn only in the cards whose write it blocks (allowButton). The headline keeps the last
-      // approval click's result line and its run slot, so a click made in a card still reports here.
-      h.approval.replaceChildren();
-      kit.append(h.approval, [resultLine(state.approvalResult, "approval", ctx), kit.runSlot("approval")]);
-    };
-    return h;
+  function drawChange(list, change) {
+    list.replaceChildren();
+    (change ? change.items : []).forEach(function (item) {
+      // Plain wording (coordinator review): "problems +2, missing -4" read as math. Each change is a
+      // whole phrase from the catalog ("2 new problems", "4 missing texts filled"), with plurals.
+      const params = { language: item.name, time: kit.relativeTime(change.at),
+        problems: changePhrase("problems", item.problems), missing: changePhrase("missing", item.missing) };
+      const key = item.problems && item.missing ? "both" : item.problems ? "problems" : "missing";
+      const worse = item.problems > 0 || item.missing > 0;
+      list.appendChild(el("li", { class: "ov-change-item" }, [
+        kit.icon(worse ? "arrow-up" : "arrow-down", { tone: worse ? "bad" : "ok" }),
+        el("span", { text: t("overview.change." + key, params) })]));
+    });
+    list.hidden = !change || !change.items.length;
   }
 
   /** One suggestion card: title, why, the languages and counts, its button, then progress or result. */
@@ -475,8 +271,9 @@
       // action showed twice. While this card's question is open, the bar's button is the only one.
       c.actions.hidden = Boolean(state.confirm) && state.confirmFor === "card:" + id;
       c.slot.replaceChildren();
-      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line.
-      kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx), c.runSlot]);
+      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line. On a screen
+      // that places its question by anchor itself (state.placed, W9: Problems) the question is not drawn twice.
+      kit.append(c.slot, [state.placed ? null : confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx), c.runSlot]);
     };
     return c;
   }
@@ -538,9 +335,27 @@
       action || null]);
   }
 
-  /** True while the row's buttons that write must wait: a run on it or on this screen, or its own question. */
-  function rowWaits(row, state) {
-    return Boolean(row.running) || Boolean(state.busy) || (Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale);
+  /**
+   * W9: the home's Translate Only {language} (UX redesign 7.2): starts a run of that language alone. With a one-click
+   * token the click starts it (sent as a confirm, only from a person's click); without one the op asks inline first.
+   * Null where the home offers none (not that home, or the language cannot start alone now).
+   */
+  function onlyButton(row, state, ctx) {
+    const only = state.only && state.only[row.locale];
+    if (!only) { return null; }
+    const button = kit.button({ label: t("overview.row.translate_only", { language: row.name }), icon: "globe",
+      onClick: function (event) {
+        if (only.token) { kit.tokenClick(event, only.token, ctx.confirm); } else { ctx.op("translateOnly", { locale: row.locale }); }
+      } });
+    // The click's run is starting: a second click cannot start it again.
+    if (only.busy) { button.disabled = true; }
+    return button;
+  }
+
+  /** W9: Fix {n} in Problems: opens Problems on this language's broken texts, where the repairs and fixes are. */
+  function fixInProblemsButton(row, ctx) {
+    return kit.button({ label: tp("overview.row.fix_in_problems", row.broken, { count: kit.number(row.broken) }), icon: "wrench",
+      busyOnClick: false, onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "broken" }); } });
   }
 
   /** True when translation runs cannot fill this row's untranslated texts (off in this build). */
@@ -572,28 +387,19 @@
 
   /**
    * The ONE fix button on the closed row (plan 4.6, 5.3: a warning and its fix sit on the closed row):
-   *   - wrong translations: Repair {n} Texts, or Allow Changes while writes are held (none when read-only;
-   *     the opened row says why). Off, with the reason, while this window is outdated (item 28);
-   *   - untranslated texts only: Translate {n} Texts, which opens Translate (writes nothing, so neither the
-   *     approval nor a run holds it);
+   *   - wrong translations: Fix {n} in Problems (W9, UX redesign 7.2: the repairs moved there), which opens them;
+   *   - texts to translate: Translate Only {language} (W9), which starts that language alone;
    *   - doubtful texts with nothing to translate: Show {n} Doubtful Texts, which opens Problems;
    *   - a language only on disk: Change Languages, which opens Setup > Languages where it is added.
    * Null during a run on the row or the screen, or while its own question is open (the bar's button is the one).
    */
   function rowFix(row, state, ctx) {
     if (row.broken > 0) {
-      if (rowWaits(row, state)) { return null; }
-      if (state.approval === "needed" || state.approval === "read_only") { return allowButton(state, ctx); }
-      const repair = kit.button({ label: tp("overview.row.repair", row.broken, { count: kit.number(row.broken) }), icon: "wrench",
-        onClick: function () { ctx.op("repairLanguage", { locale: row.locale }); } });
-      if (state.outdated) {
-        // The host refuses repair --apply in an outdated window; the button says why it is off, and the
-        // header's Reload Window clears it.
-        repair.disabled = true;
-        repair.setAttribute("title", state.outdated.text);
-      }
-      return repair;
+      // Opening Problems writes nothing, so neither a run nor the approval holds it; a read-only row says why instead.
+      return state.approval === "read_only" ? null : fixInProblemsButton(row, ctx);
     }
+    const only = onlyButton(row, state, ctx);
+    if (only) { return only; }
     if (translateOffered(row, state)) { return translateButton(row, ctx); }
     // Fix (UI guide 7.11): a row with only doubtful texts had a warning and no fix while closed.
     if (row.warnings > 0) { return doubtfulButton(row, ctx); }
@@ -639,8 +445,9 @@
     if (row.missing > 0) {
       // With translation runs off, untranslated texts have no write that could fill them: the line says so.
       // With wrong translations too, the closed row's fix is Repair, so Translate sits in this line.
+      // W9: with broken texts the closed row's fix is Fix in Problems, so Translate Only sits in this line.
       const action = off ? el("span", { class: "kit-muted", text: t("overview.off.translation_off") })
-        : row.broken > 0 && translateOffered(row, state) ? translateButton(row, ctx) : null;
+        : row.broken > 0 ? (onlyButton(row, state, ctx) || (translateOffered(row, state) ? translateButton(row, ctx) : null)) : null;
       lines.push(countLine("missing", tp("overview.row.missing", row.missing, { count: kit.number(row.missing) }),
         [show("missing", t("overview.row.show_texts"), "checklist")], action));
     }
@@ -650,10 +457,11 @@
     if (row.running) {
       // The counts come from the last check, so they are named as such while the run changes the files.
       note(t("overview.row.running"));
-    } else if (row.broken > 0 && state.busy) {
+    } else if (row.broken > 0 && state.busy && !state.only) {
       note(t("overview.row.waiting"));
-    } else if (row.broken > 0 && !held && state.outdated) {
-      // Why Repair is off, and where its fix is (the header's Reload Window).
+    } else if (row.broken > 0 && !held && state.outdated && !state.only) {
+      // Why Repair is off, and where its fix is (the header's Reload Window). W9: the home has no Repair (state.only
+      // marks the home's table), so neither line is said there.
       note(t("overview.row.repair_outdated", { sentence: state.outdated.text }));
     }
     return lines;
@@ -676,6 +484,8 @@
     r.counts = el("ul", { class: "ov-row-counts" });
     r.countsKey = null;
     r.note = el("span", { class: "ov-row-note kit-muted" });
+    // W9: what the next run would translate in this language ("134 to translate"), from the home's run plan.
+    r.plan = el("span", { class: "ov-row-plan kit-muted", hidden: true });
     r.status = kit.status({});
     r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
     r.slot = el("div", { class: "ov-slot" });
@@ -708,7 +518,7 @@
     r.node = el("li", { class: "ov-row", tabindex: "0", dataset: { locale: locale } }, [
       el("div", { class: "ov-row-main" }, [
         r.toggle,
-        el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]),
+        el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]), r.plan,
         r.status.node, r.busy, r.fix, r.menu.button]),
       r.readOnly,
       r.sub,
@@ -733,7 +543,7 @@
       // The lines are rebuilt only when what they show changes, so keyboard focus stays on its button.
       const countsKey = JSON.stringify([row.broken, row.warnings, row.missing, row.reasons, row.running, row.menu, row.off,
         row.listed, row.name, state.busy, state.approval, state.approvalSwitch || null, state.outdated || null, state.translation,
-        Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale]);
+        Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale, (state.only || {})[row.locale] || null]);
       if (countsKey !== r.countsKey) {
         r.countsKey = countsKey;
         // Only non-zero counts make a line; a complete row says nothing more (the percent and badge do).
@@ -744,6 +554,13 @@
         const fix = rowFix(row, state, ctx);
         r.fix.replaceChildren.apply(r.fix, fix ? [fix] : []);
       }
+      // W9: the home's run plan: the texts the next run would translate here (new and changed ones).
+      const plan = state.plan && state.plan[row.locale];
+      const planned = plan ? Number(plan.texts) || 0 : 0;
+      // The language's own model is named after the count only when the languages use different ones (translate.js).
+      r.plan.textContent = planned ? tp("overview.row.to_translate", planned, { count: kit.number(planned) })
+        + (plan.modelLabel ? " · " + plan.modelLabel : "") : "";
+      r.plan.hidden = !planned;
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
       // Fix: a read-only row stayed red with nothing to press, and its one way out was hidden in the closed row.
@@ -770,8 +587,13 @@
         }));
       }
       r.slot.replaceChildren();
-      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line.
-      kit.append(r.slot, [confirmFor(state, "lang:" + row.locale, ctx), resultLine(row.result, "lang:" + row.locale, ctx), r.runSlot]);
+      const only = state.only && state.only[row.locale];
+      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line. On the home
+      // (state.placed) the screen's own placer puts the question into that slot, so it is not drawn twice; the shared
+      // line of an out-of-date Translate Only click sits here too, beside its button.
+      kit.append(r.slot, [state.placed ? null : confirmFor(state, "lang:" + row.locale, ctx),
+        only && only.note ? el("p", { class: "kit-muted", role: "status", text: only.note }) : null,
+        resultLine(row.result, "lang:" + row.locale, ctx), r.runSlot]);
     };
     return r;
   }
@@ -1531,6 +1353,9 @@
    * splits them over two of its parts (UI plan 4.3a); Overview passes nothing and draws them all.
    */
   function projectSettingsContent(ps, ctx, state, only) {
+    // Another project: unsent list text is dropped, so the next project's lists never show this one's draft. W9: called
+    // here since Overview's own tab, which did it on every state, is gone; this page draws the lists.
+    useProject(state);
     // A row is drawn when its data is there and, with `only`, when it is named.
     const want = function (name) { return Boolean(ps[name]) && (!only || only.indexOf(name) >= 0); };
     // Fix (UI guide 7.11): the section header turned yellow while the copy was held, but its only fix
@@ -1551,118 +1376,80 @@
     ];
   }
 
-  /** The whole result: headline, cards, languages, save bar, chart, notes. Built once, then updated. */
-  function makeResult(ctx) {
+  /**
+   * W9 (UX redesign 7.2): the home's language table, Overview's list moved under the Translate button. The change
+   * since the last check, the head with the count and the sort, the collapsed rows, then Progress over time, closed.
+   * Built once and updated, so rows keep their nodes (and focus) and move when the sort changes.
+   * update(table, confirm) takes the home's HomeTable (translate.ts) and the screen's open question.
+   */
+  function languageTable(ctx) {
     const v = {};
-    v.headline = makeHeadline(ctx);
-    v.general = el("div", { class: "ov-slot" });
-    // Where the run bar of the language and file changes (Add Language, Check Every Project) appears.
-    v.generalSlot = kit.runSlot("general");
-    v.cards = el("div", { class: "ov-cards" });
-    // Suggestions are extra steps beside the headline's one, so they start closed.
-    v.cardsFold = kit.fold({ id: "fold.overview.suggestions", title: t("overview.section.suggestions"), titleClass: "ov-section-title",
-      children: v.cards });
-    v.cardParts = {};
-    v.sort = kit.chips({ label: t("overview.sort.label"), items: [
-      { id: "name", label: t("overview.sort.name") }, { id: "complete", label: t("overview.sort.complete") }],
-      selected: "name", onSelect: function (id) {
-        // Remembered in the panel (survives hide and show) and in the extension (survives reopening).
-        ctx.ui.set(Object.assign({}, ctx.ui.get() || {}, { sort: id }));
-        v.sort.update(v.sortItems, id);
-        ctx.op("sort", { by: id });
-      } });
     v.sortItems = [{ id: "name", label: t("overview.sort.name") }, { id: "complete", label: t("overview.sort.complete") }];
+    v.sort = kit.chips({ label: t("overview.sort.label"), items: v.sortItems, selected: "name", onSelect: function (id) {
+      // Remembered in the panel (survives hide and show) and in the extension (survives reopening).
+      ctx.ui.set(Object.assign({}, ctx.ui.get() || {}, { sort: id }));
+      v.sort.update(v.sortItems, id);
+      ctx.op("sort", { by: id });
+    } });
+    v.sortSynced = false;
+    v.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria"), hidden: true });
     v.rows = el("ul", { class: "ov-rows", "aria-label": t("overview.section.languages") });
     v.rowParts = {};
-    v.save = el("div", { class: "ov-save-slot" });
+    v.count = kit.count(null);
     v.progressHolder = el("div", { class: "ov-progress" });
     v.progressKey = null;
-    v.notes = el("div", { class: "ov-notes-holder" });
-    v.dev = el("div", { class: "ov-dev" });
-    // One node kept across redraws, where Check Every Project's run bar appears.
-    v.devSlot = kit.runSlot("dev");
-    // UI plan 4.6: the headline, then the languages as a fixed section of collapsed rows (no fold around
-    // them: one level of nesting only, plan 5.3), then the chart, closed, below the list (not beside it),
-    // then the suggestions, notes and developer folds, closed. Adding languages, the file choices and the
-    // project choices moved to Setup > Languages (UI plan 4.3a). The save bar stays: the notes' Add to
-    // Settings still makes a change to save.
-    v.languagesCount = kit.count(null);
-    v.languages = el("section", { class: "ov-languages", "aria-label": t("overview.section.languages") }, [
-      el("div", { class: "ov-languages-head" }, [
-        el("h3", { class: "ov-section-title" }, [el("span", { text: t("overview.section.languages") }), v.languagesCount.node]),
-        v.sort.node]),
-      v.rows]);
     v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
       class: "ov-progress-section", children: v.progressHolder });
-    v.devFold = kit.fold({ id: "fold.overview.dev", title: t("overview.dev.title"), children: v.dev });
-    v.node = el("div", { class: "ov-result-view" }, [
-      v.headline.node, v.general, v.save, v.languages, v.progressFold.node, v.cardsFold.node, v.notes, v.devFold.node]);
+    v.languages = el("section", { class: "ov-languages", "aria-label": t("overview.section.languages") }, [
+      el("div", { class: "ov-languages-head" }, [
+        el("h3", { class: "ov-section-title" }, [el("span", { text: t("overview.section.languages") }), v.count.node]),
+        v.sort.node]),
+      v.change,
+      v.rows]);
+    // No box around the two: the list is the section, the chart a closed part below it (one level, plan 5.3).
+    v.node = el("div", { class: "ov ov-table" }, [v.languages, v.progressFold.node]);
+    /** Redraw from the home's table and the screen's open question. */
+    v.update = function (table, confirm) {
+      // The remembered sort (this panel's memory) is told to the extension once, on the first table.
+      const remembered = (ctx.ui.get() || {}).sort;
+      if (!v.sortSynced) {
+        v.sortSynced = true;
+        if ((remembered === "name" || remembered === "complete") && remembered !== table.sort) {
+          ctx.op("sort", { by: remembered });
+        }
+      }
+      // The rows read the question as their own while it is anchored on them ("lang:de"), so their buttons wait.
+      const state = Object.assign({}, table, { confirm: confirm || null, placed: true,
+        confirmFor: confirm && confirm.anchor ? confirm.anchor : table.confirmFor });
+      v.count.set(table.languages.length);
+      v.sort.update(v.sortItems, table.sort);
+      drawChange(v.change, table.change);
+      const seen = {};
+      table.languages.forEach(function (row) {
+        seen[row.locale] = true;
+        const part = v.rowParts[row.locale] || (v.rowParts[row.locale] = makeRow(row.locale, ctx));
+        part.update(row, state);
+        v.rows.appendChild(part.node);
+      });
+      Object.keys(v.rowParts).forEach(function (locale) {
+        if (!seen[locale]) { v.rowParts[locale].menu.destroy(); v.rowParts[locale].node.remove(); delete v.rowParts[locale]; }
+      });
+      try {
+        updateProgress(v, state);
+      } catch (err) {
+        // A chart that cannot draw must not hide the rows above it (one part never hides another).
+        v.progressKey = null;
+        v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+      }
+    };
+    /** The rows of one language, for a hand-over that lands on it (Translate's focus). */
+    v.rowOf = function (locale) { return v.rowParts[locale] ? v.rowParts[locale].node : null; };
+    /** The tab is going away: the menus and the chart let go of their listeners. */
+    v.destroy = function () {
+      Object.keys(v.rowParts).forEach(function (locale) { v.rowParts[locale].menu.destroy(); });
+      if (v.progress) { v.progress.destroy(); }
+    };
     return v;
-  }
-
-  /** The headers of the result's sections: count and worst status; a question or result opens its own. */
-  function updateFolds(v, state) {
-    // The list is a fixed section with its count; each row carries its own status (one marker per fact).
-    v.languagesCount.set(state.languages.length);
-    const target = state.confirm ? String(state.confirmFor || "") : "";
-    v.cardsFold.node.hidden = !state.cards.length;
-    // Broken texts (repairs) turn the header red; the other suggestions are warnings.
-    // Fix (UI guide 7.11): cards that are only facts (translation off, read-only project) are neutral, so
-    // they must not turn the header yellow or red; only cards that carry a fix count.
-    const live = state.cards.filter(function (c) { return !c.off && !(c.blocked && state.approval === "read_only"); });
-    v.cardsFold.update({ count: state.cards.length,
-      level: !live.length ? "neutral" : live.some(function (c) { return c.id === "repairs"; }) ? "problem" : "attention" });
-    if (target.indexOf("card:") === 0 || state.cards.some(function (c) { return c.result || c.busy; })) { v.cardsFold.reveal(); }
-    v.devFold.node.hidden = !state.dev;
-  }
-
-  /** Update the result parts from the state. */
-  function updateResult(v, state, ctx) {
-    v.headline.update(state);
-    v.general.replaceChildren();
-    kit.append(v.general, [confirmFor(state, "general", ctx), resultLine(state.result, "general", ctx), v.generalSlot]);
-    // Cards keyed by id: a card that stays keeps its node; one that no longer applies leaves.
-    const seenCards = {};
-    state.cards.forEach(function (data) {
-      seenCards[data.id] = true;
-      const part = v.cardParts[data.id] || (v.cardParts[data.id] = makeCard(data.id, ctx));
-      part.update(data, state);
-      v.cards.appendChild(part.node);
-    });
-    Object.keys(v.cardParts).forEach(function (id) {
-      if (!seenCards[id]) { v.cardParts[id].node.remove(); delete v.cardParts[id]; }
-    });
-
-    v.sort.update(v.sortItems, state.sort);
-    // Rows keyed by language; appending in the new order moves them without rebuilding.
-    const seenRows = {};
-    state.languages.forEach(function (row) {
-      seenRows[row.locale] = true;
-      const part = v.rowParts[row.locale] || (v.rowParts[row.locale] = makeRow(row.locale, ctx));
-      part.update(row, state);
-      v.rows.appendChild(part.node);
-    });
-    Object.keys(v.rowParts).forEach(function (locale) {
-      if (!seenRows[locale]) { v.rowParts[locale].menu.destroy(); v.rowParts[locale].node.remove(); delete v.rowParts[locale]; }
-    });
-    v.save.replaceChildren(saveBar(state, ctx));
-    try {
-      updateProgress(v, state);
-    } catch (err) {
-      // A chart that cannot draw must not hide the notes and buttons below it (one part never hides another).
-      v.progressKey = null;
-      v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
-    }
-    notesPart(state, v.notes, ctx);
-    updateFolds(v, state);
-    v.dev.replaceChildren();
-    if (state.dev) {
-      v.dev.appendChild(kit.button({ label: t("overview.dev.check_all"), icon: "checklist", onClick: function () { ctx.op("checkAll"); } }));
-      // The outcome and its fix stay in the section that holds the button, never at the top of the screen.
-      kit.append(v.dev, [resultLine(state.devResult, "dev", ctx), v.devSlot]);
-      // A section closed while the check ran opens again, so the result is never hidden.
-      if (state.devResult) { v.devFold.reveal(); }
-    }
   }
 
   /**
@@ -1718,170 +1505,13 @@
     }
   }
 
-  // ---------------------------------------------------------------- not checked yet
-
-  /** One gray, pulsing skeleton bar (the kit's kit-skel look); `cls` sets its size. */
-  function skel(cls) {
-    return el("span", { class: "kit-skel " + cls });
-  }
-
   /**
-   * Skeleton in the page's own shape: the headline block, then the language rows (the chart is a closed
-   * part below them, UI plan 4.6, so it has no placeholder).
-   * Why not the kit's "rings" skeleton: the page has no rings, so the placeholder did not show what
-   * was coming (visual pass 1), and its fill matched the editor background in Dark Modern. Hidden from
-   * screen readers; the first-check line above it carries the words.
-   */
-  function pageSkeleton() {
-    const rows = [];
-    for (let i = 0; i < 6; i += 1) {
-      rows.push(el("div", { class: "ov-skel-row" }, [skel("ov-skel-flag"), skel("ov-skel-name"), skel("ov-skel-bar"), skel("ov-skel-pill")]));
-    }
-    return el("div", { class: "kit-skeleton ov-skel", "aria-hidden": "true" }, [
-      el("div", { class: "ov-skel-block ov-skel-head" }, [skel("ov-skel-title"), skel("ov-skel-line"), skel("ov-skel-button")]),
-      el("div", { class: "ov-skel-rows" }, [skel("ov-skel-heading")].concat(rows))]);
-  }
-
-  /** The kit's first-check line ("Checking for the first time: ...") over the page-shaped skeleton. */
-  function firstCheckPage(ctx) {
-    const part = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
-    // The kit's own skeleton is removed and the page's shape added after the words, which stay the kit's.
-    part.node.querySelectorAll(".kit-skeleton").forEach(function (generic) { generic.remove(); });
-    part.node.appendChild(pageSkeleton());
-    return part;
-  }
-
-  // ---------------------------------------------------------------- the tab
-
-  let holder = null;
-  let first = null;
-  let result = null;
-  let body = null;
-  let failedSlot = null;
-  let lastView = null;
-  let sortSynced = false;
-
-  /** Show one of the full-tab bodies, replacing the result parts. */
-  function showBody(node) {
-    if (result) {
-      result.node.remove();
-    }
-    // A failure card belongs to the result view; a full-tab card replaces it.
-    if (failedSlot) { failedSlot.replaceChildren(); }
-    if (body) { body.remove(); }
-    body = node;
-    holder.appendChild(node);
-  }
-
-  /**
-   * The parts Setup > Languages draws (UI plan 4.3a, item 6a). Item 10 took the add pick list, the file
-   * choice and the project choices off Overview; the builders stay here because that page draws them (and
-   * Overview still draws the save bar and the Allow Changes button). Each takes (state, ctx) and sends Overview's ops, which the Languages
-   * controller hands to the same actions.
+   * W9: the parts other screens draw. The home draws the language table, Problems the Repairs needed card (makeCard),
+   * Setup > Languages the settings notes (notesPart) besides the add pick list, the file choices, the save bar and the
+   * project choices (UI plan 4.3a). Each takes (state, ctx) and sends Overview's ops, which each tab's controller hands
+   * to Overview's actions with its own context.
    */
   root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice,
     unlistedBlock: unlistedBlock, resultLine: resultLine, confirmFor: confirmFor, allowButton: allowButton,
-    projectSettingsContent: projectSettingsContent };
-
-  root.SaropaScreen.register("overview", {
-    /** Called once: the page-shaped skeleton with "Checking for the first time..." until the first state. */
-    mount: function (node, ctx) {
-      holder = el("div", { class: "kit-tab ov", role: "region", "aria-label": t("overview.aria") });
-      node.appendChild(holder);
-      first = firstCheckPage(ctx);
-      holder.appendChild(first.node);
-    },
-
-    /** A new state: draw the view it names; the result parts are kept between updates. */
-    update: function (state, ctx) {
-      if (!state) { return; }
-      // Another project: unsent list text is dropped and the settings section is rebuilt, so an identical
-      // settings view of the next project does not keep the previous project's draft in its box.
-      useProject(state);
-      // The remembered sort (this panel's memory) is told to the extension once, on the first state.
-      const remembered = (ctx.ui.get() || {}).sort;
-      if (!sortSynced) {
-        sortSynced = true;
-        if ((remembered === "name" || remembered === "complete") && remembered !== state.sort) {
-          ctx.op("sort", { by: remembered });
-        }
-      }
-      if (state.view === "first_check") {
-        if (!first) {
-          showBody(el("div"));
-          first = firstCheckPage(ctx);
-          body.appendChild(first.node);
-        }
-        lastView = state.view;
-        return;
-      }
-      if (first) {
-        first.node.remove();
-        first = null;
-      }
-      if (state.view === "unavailable") {
-        showBody(prereqCard(state, ctx));
-      } else if (state.view === "no_files") {
-        showBody(noFilesCard(state, ctx));
-      } else if (state.view === "only_english") {
-        showBody(onlyEnglishCard(state, ctx));
-      } else {
-        // The result, and in the failed view the failure card above the last good result (plan 4A.3).
-        if (body) { body.remove(); body = null; }
-        if (!failedSlot) {
-          failedSlot = el("div", { class: "ov-failed-slot" });
-          holder.appendChild(failedSlot);
-        }
-        failedSlot.replaceChildren();
-        if (state.view === "failed") {
-          failedSlot.appendChild(kit.failure(Object.assign(kit.causeProps(state.error, ctx,
-            { line: state.error && state.error.line ? state.error.line : t("overview.failed.line"), fix: t("overview.failed.fix") }),
-          { log: state.error && state.error.log,
-            // Fix: the card that failed had no retry of its own. This sends the header's Refresh.
-            retry: { label: t("overview.failed.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
-            onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null })));
-        }
-        const hasData = Boolean(state.totals) && state.languages && (state.languages.length || state.view === "result");
-        if (hasData) {
-          if (!result) {
-            result = makeResult(ctx);
-          }
-          if (state.view === "failed" && state.checkedAt) {
-            // The last good result is marked as such, with its time (style guide 4).
-            failedSlot.appendChild(el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")));
-          }
-          holder.appendChild(result.node);
-          updateResult(result, state, ctx);
-        } else if (result) {
-          result.node.remove();
-        }
-        // A failure with no good result before it: the settings notes the failed run made sit under
-        // the failure card, so a file that does not load hides no settings note.
-        if (state.view === "failed" && !hasData) {
-          // The notes can add a file to the settings, so Save to Project goes with them.
-          kit.append(failedSlot, [saveBar(state, ctx), notesBlock(state, ctx)]);
-        }
-      }
-      lastView = state.view;
-    },
-
-    /** The frame changed: the first-check words follow the step being read. */
-    frame: function (frameState) {
-      if (first && lastView !== "result") {
-        first.update(frameState && frameState.rechecking);
-      }
-    },
-
-    /** The tab is going away. */
-    destroy: function () {
-      if (result && result.progress) { result.progress.destroy(); }
-      if (result) {
-        Object.keys(result.rowParts).forEach(function (locale) { result.rowParts[locale].menu.destroy(); });
-      }
-      if (holder) { holder.remove(); }
-      holder = first = result = body = failedSlot = null;
-      lastView = null;
-      sortSynced = false;
-    }
-  });
+    projectSettingsContent: projectSettingsContent, languageTable: languageTable, makeCard: makeCard, notesPart: notesPart };
 })(typeof window !== "undefined" ? window : globalThis);

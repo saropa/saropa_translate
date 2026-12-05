@@ -302,12 +302,12 @@ describe("one marker per status in every tab (host.js)", () => {
     const kit = win.SaropaKit as Kit;
     win.advance(0);
     let holder: FakeElement | null = null;
-    (win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+    (win.SaropaScreen as { register(id: string, impl: object): void }).register("issues", {
       mount: (node: FakeElement) => { holder = node; },
       update: () => undefined,
     });
     const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-    send({ type: "init", section: "audit", tabs: [{ id: "overview", label: "Overview", count: null }], active: "overview",
+    send({ type: "init", section: "audit", tabs: [{ id: "issues", label: "Issues", count: null }], active: "issues",
       frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings: kitStrings() });
     assert.equal(callbacks.length, 1, "the mounted panel is watched");
     // The tab redraws by itself (no state message): only the observer can settle it.
@@ -332,14 +332,14 @@ describe("one marker per status in every tab (host.js)", () => {
     win.advance(0);
     // A tab that draws the owner's first screenshot and never calls settleMarkers itself.
     let holder: FakeElement | null = null;
-    (win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+    (win.SaropaScreen as { register(id: string, impl: object): void }).register("issues", {
       mount: (node: FakeElement) => { holder = node; },
       update: () => { holder!.replaceChildren(screenshotOne(kit).card); },
     });
     const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-    send({ type: "init", section: "audit", tabs: [{ id: "overview", label: "Overview", count: null }], active: "overview",
+    send({ type: "init", section: "audit", tabs: [{ id: "issues", label: "Issues", count: null }], active: "issues",
       frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings: kitStrings() });
-    send({ type: "tab", tab: "overview", state: {}, version: 1 });
+    send({ type: "tab", tab: "issues", state: {}, version: 1 });
     assert.ok(holder, "the tab mounted");
     assert.deepEqual(stackedMarkers(holder!), []);
   });

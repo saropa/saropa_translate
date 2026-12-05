@@ -357,7 +357,8 @@ export function dailySummary(date: string, day: DayRecord | undefined, t: Transl
   };
   const trouble: SuiteTroubleItem[] = [];
   if (gap) {
-    trouble.push({ label: t("Setup needs attention: {reason}", { reason: gap }), ...pageLink("overview") });
+    // W9: setup gaps are shown with their fix on the Translate home (Overview's place before).
+    trouble.push({ label: t("Setup needs attention: {reason}", { reason: gap }), ...pageLink("translate") });
   }
   for (const f of day?.failures || []) {
     trouble.push({ label: f.kind === "run" ? t("Run failed: {label}", { label: f.label }) : f.label, detail: f.detail, ...pageLink(f.page) });

@@ -43,7 +43,7 @@ function load(frame: object) {
   win.advance(0);
   const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "kit.en.json"), "utf8"));
-  send({ type: "init", section: "audit", tabs: [{ id: "overview", label: "Overview", count: null }], active: "overview", frame,
+  send({ type: "init", section: "audit", tabs: [{ id: "issues", label: "Issues", count: null }], active: "issues", frame,
     dev: false, features: {}, strings });
   const fresh = () => holder.findAll((e) => e.classList.contains("screen-fresh"))[0];
   /** Move the clock and run the timers. */
@@ -85,7 +85,7 @@ describe("the activity line", () => {
     assert.ok(item.tooltip.startsWith("Saropa: check failed: Flutter text list\n"));
     assert.ok(item.tooltip.includes("Close the other program.\nClick to open the failed check."));
     const project = barItem(quiet({ failed: true, failedHelp: "Install Python." }), t)!;
-    assert.ok(project.tooltip.includes("Install Python.\nClick to open Overview."));
+    assert.ok(project.tooltip.includes("Install Python.\nClick to open Translate."));
   });
 });
 

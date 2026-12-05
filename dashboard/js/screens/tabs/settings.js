@@ -1015,9 +1015,9 @@
     context.send({ type: "switchTab", tab: "projects" });
   }
 
-  /** Open Audit > Overview, where the project is checked and its languages are added or removed. */
+  /** Open the Translate home, where the project is checked (W9: Overview's place); languages are on Setup > Languages. */
   function openOverview() {
-    context.send({ type: "command", command: "saropaTranslate.openScreen", args: "overview" });
+    context.send({ type: "command", command: "saropaTranslate.openScreen", args: "translate" });
   }
 
   /**

@@ -18,6 +18,9 @@ import { HeldText } from "../../checks/kinds/flutter";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
 import { modelLabel } from "./reviewModel";
+// Type only (erased): the Repairs needed card's view, built by Overview's controller (W9).
+import type { SuggestionCard } from "./overview";
+import type { ApprovalState, ApprovalSwitch } from "../approval";
 
 /** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
 export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
@@ -233,10 +236,17 @@ export interface PluralsView {
 
 /** The whole view model of the tab (sent as plain JSON; the host adds `confirm`). */
 export interface ProblemsState {
+  /**
+   * W9: Overview's Repairs needed card, drawn on this tab: the card (none when nothing can be repaired), which card
+   * the open question belongs to, whether its run is under way, and the approval with its one-click Allow Changes.
+   */
+  repairs: { cards: SuggestionCard[]; confirmFor: string | null; busy: boolean; approval: ApprovalState;
+    approvalSwitch: ApprovalSwitch | null };
   status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
   checkedAt: string | null;
   /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */
-  unavailable?: { title: string; why: string; action: { label: string; command: string } | null };
+  /** `arg` is the command's one argument (W9: openScreen's tab, now that Overview's place is on another screen). */
+  unavailable?: { title: string; why: string; action: { label: string; command: string; arg?: string } | null };
   /** Failed: one plain line, the fix when known, the log path and a token to open it. */
   error?: { line: string; fix: string | null; log: string | null; logRef: string | null; cause?: CauseCard };
   /** True when the rows below a failure are the last good check, not the current one. */

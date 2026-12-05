@@ -36,7 +36,9 @@ export function checkName(kind: CheckKind, t: Translate): string {
 
 /** The tab whose screen shows a check's result and its failure card: where a click on a failure goes. */
 export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
-  prereq: "overview", project: "overview", history: "overview", repairs: "problems", projconf: "overview",
+  // W9: Overview's checks are shown by the Translate home (the language table, Progress over time and the not-available
+  // card), and the project settings check by Setup > Languages (its list, files and notes).
+  prereq: "translate", project: "translate", history: "translate", repairs: "problems", projconf: "languages",
   engines: "engines", keys: "engines", pc: "settings", settings: "settings", review: "review",
   flutter: "translate", reports: "reports", bench: "benchmark", review_all: "review", issues: "issues",
   // The Git state is shown on Translate > Finish, so a failed read is fixed there.

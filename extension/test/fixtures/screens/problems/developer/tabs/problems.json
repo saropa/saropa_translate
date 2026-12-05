@@ -2183,6 +2183,41 @@
   "outdated": null,
   "exported": null,
   "importRefused": [],
+  "repairs": {
+    "cards": [
+      {
+        "id": "repairs",
+        "languages": [
+          {
+            "locale": "de",
+            "name": "German",
+            "count": 7
+          },
+          {
+            "locale": "fr",
+            "name": "French",
+            "count": 1
+          },
+          {
+            "locale": "ja",
+            "name": "Japanese",
+            "count": 1
+          }
+        ],
+        "total": 9,
+        "more": false,
+        "model": true,
+        "off": null,
+        "busy": false,
+        "result": null,
+        "blocked": false
+      }
+    ],
+    "confirmFor": null,
+    "busy": false,
+    "approval": "ok_or_unknown",
+    "approvalSwitch": null
+  },
   "rowsLocale": "",
   "snapshot": null,
   "snapshotFailed": null,

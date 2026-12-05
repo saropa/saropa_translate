@@ -195,7 +195,8 @@
       return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
     }
     if (r.state === "no_files") {
-      return make(t("reports.release.go_overview"), function () { goTo(ctx, "overview"); });
+      // W9: the translation file is chosen on Setup > Languages (Overview's place is gone), on another screen.
+      return make(t("reports.release.go_overview"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
     }
     // Languages are chosen only on Setup > Languages; this sent the reader to Overview.
     if (r.state === "only_english") {
@@ -375,6 +376,19 @@
     return made.node;
   }
 
+  /**
+   * W9: Check Every Project, moved here from Overview's developer part (developer builds only): its button and its
+   * outcome line, drawn by Overview's result line (its close icon and its fix button). The run bar has its own slot.
+   */
+  function checkAllPart(c, ctx) {
+    const resultLine = root.SaropaOverviewParts ? root.SaropaOverviewParts.resultLine : null;
+    return [
+      el("div", { class: "kit-actions" }, kit.button({ label: t("reports.dev.check_all"), icon: "checklist",
+        onClick: function () { ctx.op("checkAll"); } })),
+      c.result && resultLine ? resultLine(c.result, "dev", ctx) : null
+    ];
+  }
+
   /** The README progress table part. */
   function readme(state, ctx) {
     const r = state.readme;
@@ -412,7 +426,8 @@
       why: t(folder ? "reports.unavailable.no_folder" : "reports.unavailable.other"),
       action: folder
         ? { label: t("reports.unavailable.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } }
-        : { label: t("reports.unavailable.overview"), onClick: function () { goTo(ctx, "overview"); } } });
+        // W9: the missing prerequisite's card and fix are on the Translate home, on another screen.
+        : { label: t("reports.unavailable.overview"), onClick: function () { ctx.command("saropaTranslate.openScreen", "translate"); } } });
   }
 
   let holder = null;
@@ -434,14 +449,18 @@
       if (!slots) {
         slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
           list: slot("reports-slot"), files: slot("reports-slot"), readme: slot("reports-slot"),
-          include: slot("reports-slot"), gate: slot("reports-slot") };
+          include: slot("reports-slot"), gate: slot("reports-slot"), dev: slot("reports-slot") };
+        // W9: the developer card (Check Every Project); its run bar's slot is kept across redraws of the card.
+        slots.devRun = kit.runSlot("dev");
+        slots.devCard = el("section", { class: "reports-card", "aria-label": t("reports.dev.title") },
+          [el("h3", { class: "reports-title", text: t("reports.dev.title") }), slots.dev.node, slots.devRun]);
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
           // The blocker list sits directly under the headline it explains, before the export controls.
           [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.list.node,
             slots.export.node, slots.include.node]);
         slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
           [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.readme.node, slots.gate.node]);
-        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep);
+        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep, slots.devCard);
       }
       const off = state.status === "unavailable";
       slots.blocked.draw(off ? state.prereq : null, function () { return off ? unavailable(state, ctx) : null; });
@@ -449,7 +468,8 @@
       [slots.blocked.node, slots.head, slots.files.node, slots.keep].forEach(function (n, i) {
         n.hidden = i === 0 ? !off : off;
       });
-      if (off) { return; }
+      // W9: the developer card goes with the other parts while the tab is unavailable.
+      if (off) { slots.devCard.hidden = true; return; }
       slots.release.draw(state.release, function () { return release(state.release, ctx); });
       slots.export.draw([state.export, state.release, state.files.where], function () {
         return exportRow(state.export, state.release, state.files.where, ctx);
@@ -463,6 +483,10 @@
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
       slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote], function () { return readme(state, ctx); });
       slots.gate.draw(state.gate, function () { return gatePart(state, ctx); });
+      // W9: drawn only in a developer build; an older host without the field draws nothing.
+      const checkAll = state.checkAll || { dev: false, result: null };
+      slots.devCard.hidden = !checkAll.dev;
+      slots.dev.draw(checkAll, function () { return checkAll.dev ? checkAllPart(checkAll, ctx) : null; });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
     frame: function (frameState) {

@@ -13,7 +13,6 @@ import { controller as languages } from "./tabs/languages";
 import { controller as engines } from "./tabs/engines";
 import { controller as finish } from "./tabs/finish";
 import { controller as issues } from "./tabs/issues";
-import { controller as overview } from "./tabs/overview";
 import { controller as problems } from "./tabs/problems";
 import { controller as projects } from "./tabs/projects";
 import { controller as reports } from "./tabs/reports";
@@ -22,7 +21,9 @@ import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 
 /** Every tab controller, in TAB_IDS order. */
-export const TABS: readonly TabController[] = [engines, languages, benchmark, settings, projects, translate, review, finish, overview, problems, issues, reports];
+// W9: Overview is not a tab any more. Its controller (tabs/overview.ts) is the shared language table and project
+// check actions that Translate, Problems, Languages and Reports run with their own context.
+export const TABS: readonly TabController[] = [engines, languages, benchmark, settings, projects, translate, review, finish, problems, issues, reports];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -38,7 +39,7 @@ export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
     engines: t("Engine"), languages: t("Languages"), benchmark: t("Compare Models"), settings: t("Settings"), projects: t("Projects"),
     translate: t("Translate"), review: t("Review"), finish: t("Finish"),
-    overview: t("Overview"), problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
+    problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
   };
   return labels[tab];
 }

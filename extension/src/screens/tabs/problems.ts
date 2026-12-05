@@ -58,7 +58,9 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
-import { backupRunOf } from "../undo";
+import { UndoData, backupRunOf, isUndoData } from "../undo";
+// W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
+import { controller as overview, partCtx, repairCards } from "./overview";
 import { ollamaBlocked } from "../ollamaStart";
 import { ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
@@ -94,6 +96,10 @@ import { modelLabel } from "./reviewModel";
 const CONTROLS: ControlSpec[] = [
   // Plan 4.7a R-P11: the primary names what Fix is ("by Rule"); it writes only fixes that need no checking.
   { fn: "repair.apply", label: "Fix Texts by Rule", gate: "write" },
+  // W9: Overview's Repairs needed card is drawn here: its preview of the safe fixes, and the bad saved translations
+  // it reads (the same list as Remove Bad Translations).
+  { fn: "repair.preview", label: "Repairs needed", gate: "auto" },
+  { fn: "bad_translations.check", label: "Remove Bad Translations", gate: "auto" },
   // R-P14: a plural suggestion is written only from its own Accept, after the person read it on the row.
   { fn: "repair.apply", label: "Accept", gate: "write" },
   // R-P13: Undo on the Fix result line puts back exactly what that Fix wrote (restore of its run).
@@ -374,22 +380,25 @@ function refFor(ctx: TabContext, mem: Memory, file: string, line?: number): stri
 /** The unavailable card for a missing prerequisite or folder, or null when everything is there. */
 function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: ProjectCheck | null): ProblemsState["unavailable"] | null {
   const t = ctx.t;
-  const overview = { label: t("Open Overview"), command: "saropaTranslate.openScreen" };
+  // W9: Overview is gone. The Translate home shows a missing prerequisite with its fix; Setup > Languages chooses the
+  // English file and adds languages.
+  const home = { label: t("Open Translate"), command: "saropaTranslate.openScreen", arg: "translate" };
+  const languages = { label: t("Open Languages"), command: "saropaTranslate.openScreen", arg: "languages" };
   if (!ctx.project || prereq?.state === "no_folder") {
     return { title: t("No folder is open"), why: t("Open your app's folder to see its translation problems."),
       action: { label: t("Open Folder"), command: "vscode.openFolder" } };
   }
-  // Python and the tool files are set up from Overview, which shows the full card with its fix.
+  // Python and the tool files are set up from the Translate home, which shows the full card with its fix.
   if (prereq && prereq.state !== "ok") {
-    return { title: t("Not ready to check yet"), why: t("Something the check needs is missing. Overview shows what and how to fix it."), action: overview };
+    return { title: t("Not ready to check yet"), why: t("Something the check needs is missing. Translate shows what and how to fix it."), action: home };
   }
   if (check?.state === "no_files") {
-    return { title: t("No translation files found"), why: t("Problems appear here once the folder has translation files."), action: overview };
+    return { title: t("No translation files found"), why: t("Problems appear here once the folder has translation files."), action: languages };
   }
   // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
   // listed even before a second language exists, so they are not hidden behind "add a language".
   if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
-    return { title: t("Only English so far"), why: t("Add a language on Overview; its problems will show here."), action: overview };
+    return { title: t("Only English so far"), why: t("Add a language on Setup > Languages; its problems will show here."), action: languages };
   }
   return null;
 }
@@ -508,6 +517,37 @@ async function doPlurals(ctx: TabContext): Promise<void> {
 }
 
 /** The view model; see ProblemsState. */
+/**
+ * W9: the context Overview's controller runs the Repairs needed card with. Its memory is a part of this tab's memory
+ * of its own, because both keep a `busy` (an array here, a target there) and result lines under other names.
+ */
+function cardCtx(ctx: TabContext): TabContext {
+  return partCtx(ctx, "repairCard");
+}
+
+/** True for the question or Undo of the Repairs needed card: its target (or the Undo's card) is "card:...". */
+function cardOwned(data: unknown): boolean {
+  if (isUndoData(data as UndoData)) {
+    return (data as UndoData).card.startsWith("card:");
+  }
+  const target = (data as { target?: unknown } | null)?.target;
+  return typeof target === "string" && target.startsWith("card:");
+}
+
+/**
+ * W9: the Repairs needed card (fix the safe ones by rule, then retranslate the rest), moved here from Overview. Its
+ * Allow Changes (drawn in the card while changes are not allowed, UI guide 7.11) uses the notice's one-click data, so
+ * both buttons carry the same token and neither makes the other stale.
+ */
+function repairsView(ctx: TabContext): ProblemsState["repairs"] {
+  const inner = cardCtx(ctx);
+  const cards = repairCards(inner);
+  const m = inner.memory as { confirmFor?: string | null; busy?: string };
+  // No card, no token: the approval key is shared, so a token is issued only where a card can draw its button.
+  const sw = cards.length ? approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow })) : null;
+  return { cards, confirmFor: m.confirmFor ?? null, busy: !!m.busy, approval: approvalState(ctx), approvalSwitch: sw };
+}
+
 export function problemsState(ctx: TabContext): ProblemsState {
   const mem = memoryOf(ctx);
   const pre = ctx.check<PrereqData>("prereq");
@@ -532,6 +572,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
     exported: mem.exported,
     // Without listed rows (before the first check) no left-out row can name its Edit; filled below once rows exist.
     importRefused: refusedView(mem, []),
+    // W9: Overview's Repairs needed card (empty while nothing can be repaired, and while the check is unavailable).
+    repairs: repairsView(ctx),
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -2462,7 +2504,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "undo":
       await doUndo(ctx, record(args).id);
       return;
+    case "card":
+      // W9: the Repairs needed card's button, run by Overview's controller with the card's own memory.
+      await overview.handle("card", args, cardCtx(ctx));
+      return;
     case "dismiss":
+      // W9: the Repairs needed card's result line is named by its target ("card:repairs"); its controller closes it.
+      if (typeof record(args).target === "string" && String(record(args).target).startsWith("card:")) {
+        await overview.handle("dismiss", args, cardCtx(ctx));
+        return;
+      }
       // The close button of one line: an Undo line (named by its id) gives up that Undo alone; else the notice goes.
       if (typeof record(args).id === "string") {
         mem.undos = mem.undos.filter((e) => e.id !== record(args).id);
@@ -2553,6 +2604,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "loadLanguage":
       case "loadAll":
         return "actions";
+      case "card":
+        // W9: the Repairs needed card's question, run bar and result open in that card.
+        return typeof a.id === "string" ? "card:" + a.id : null;
       case "translateMissing":
         // A refused open says why inside the Missing view, beside the button that was clicked.
         return "missing";
@@ -2577,19 +2631,32 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
           const named = memoryOf(ctx).unusedAt || [];
           return named.length === 1 ? "row:" + named[0] : "actions";
         }
-        // The notice's Allow Changes button: its line is in the card of the click that made it.
-        return typeof args === "string" && args.startsWith("approval") ? (memoryOf(ctx).notice?.anchor ?? "actions") : null;
+        // W9: the Repairs needed card's Undo button ("undo:card:repairs"): its run bar opens in that card.
+        if (typeof args === "string" && args.startsWith("undo:card:")) {
+          return args.slice("undo:".length);
+        }
+        // The notice's Allow Changes button: its line is in the card of the click that made it. Without a notice the
+        // button was the Repairs needed card's (W9), so the run bar opens there.
+        return typeof args === "string" && args.startsWith("approval")
+          ? (memoryOf(ctx).notice?.anchor ?? (repairCards(cardCtx(ctx)).some((c) => c.blocked) ? "card:repairs" : "actions")) : null;
       }
       default:
         return null;
     }
   },
   handle,
-  async confirm(_id, ctx) {
+  // No repeat hook (W9 too): the host asks Run Again's question as it was, and the screen places it by its anchor, so
+  // the Repairs needed card's question opens in that card without Overview's repeat.
+  async confirm(id, ctx) {
     let data = ctx.confirmData() as Pending | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
+      return;
+    }
+    // W9: the Repairs needed card's question or Undo is answered by the controller that asked it.
+    if (cardOwned(data)) {
+      await overview.confirm!(id, cardCtx(ctx));
       return;
     }
     // A Remove Unused Text one-click: it becomes the removal of the rows its button named (null: it said why).

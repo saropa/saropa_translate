@@ -242,6 +242,19 @@
     return fold.node;
   }
 
+  /**
+   * W9: the project settings notes, moved here from Overview: the notes about this project's settings and files with
+   * their fixes (Add to Settings, Add All, Fix Literal Text), or the neutral line on the tool's own folder. Drawn by
+   * Overview's builder; null when there are none to show (the gear option can hide them).
+   */
+  function notesPart(state, ctx) {
+    // Nothing to draw without notes and off the tool's own folder (the builder would draw nothing either).
+    if (!state.notes && !state.hubRepo) { return null; }
+    const holder = el("div", { class: "lang-notes" });
+    parts().notesPart(state, holder, ctx);
+    return holder;
+  }
+
   /** The Regional English part: Overview's regional rows only; null when the project has none. */
   function regionalPart(state, ctx) {
     const ps = state.projectSettings;
@@ -598,6 +611,7 @@
       languagesPart(state, ctx),
       changesPart(state, ctx),
       filesPart(state, ctx),
+      notesPart(state, ctx),
       regionalPart(state, ctx),
       runPart(state, ctx),
       gitPart(state, ctx),

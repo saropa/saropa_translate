@@ -250,6 +250,9 @@
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
       parts.plurals = el("div", { class: "pr-plurals-slot" });
+      // W9: Overview's Repairs needed card, drawn by its builder (root.SaropaOverviewParts.makeCard), kept per card id.
+      parts.repairs = el("div", { class: "pr-repairs-slot" });
+      parts.repairCards = {};
       // The Missing view: one line per language with Translate These, texts folded under each.
       parts.missing = el("section", { class: "pr-missing", "aria-label": t("problems.kind.missing"), hidden: true });
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
@@ -283,7 +286,7 @@
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.notice, parts.confirm, parts.plurals, parts.actions,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.totals, parts.notice, parts.confirm, parts.plurals, parts.repairs, parts.actions,
         parts.actionsSlot, parts.toolbar, parts.filters.node, parts.listHead, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
@@ -465,6 +468,7 @@
       drawTotals(status);
       drawNotice();
       drawPlurals();
+      drawRepairs();
       drawBad();
       drawChips();
       drawFilters();
@@ -504,7 +508,8 @@
       if (status === "unavailable") {
         const u = state.unavailable || {};
         parts.state.appendChild(kit.unavailable({ title: u.title, why: u.why,
-          action: u.action ? { label: u.action.label, onClick: function () { ctx.command(u.action.command); } } : null }));
+          // W9: the action may name its command's argument (openScreen's tab: Translate or Languages).
+          action: u.action ? { label: u.action.label, onClick: function () { ctx.command(u.action.command, u.action.arg); } } : null }));
         parts.body.hidden = true;
         return;
       }
@@ -1245,6 +1250,33 @@
     }
 
     /**
+     * W9 (UX redesign section 8): the Repairs needed card, moved here from Overview: the languages with wrong
+     * translations, its one button (write the safe fixes, then retranslate the rest) or Allow Changes while changes
+     * are not allowed, its result line and run bar. The screen's placer puts its question into the card's run slot.
+     */
+    function drawRepairs() {
+      const view = state.repairs || { cards: [] };
+      const builder = root.SaropaOverviewParts;
+      const seen = {};
+      if (builder) {
+        // The card reads the approval, the busy flag and the open question the way Overview's cards did.
+        const cardState = { approval: view.approval, approvalSwitch: view.approvalSwitch || null, busy: view.busy,
+          confirm: state.confirm || null, confirmFor: state.confirm && state.confirm.anchor ? state.confirm.anchor : view.confirmFor,
+          placed: true };
+        (view.cards || []).forEach(function (data) {
+          seen[data.id] = true;
+          const part = parts.repairCards[data.id] || (parts.repairCards[data.id] = builder.makeCard(data.id, ctx));
+          part.update(data, cardState);
+          parts.repairs.appendChild(part.node);
+        });
+      }
+      Object.keys(parts.repairCards).forEach(function (id) {
+        if (!seen[id]) { parts.repairCards[id].node.remove(); delete parts.repairCards[id]; }
+      });
+      parts.repairs.hidden = !Object.keys(seen).length;
+    }
+
+    /**
      * Flutter plural forms that replace each other: the count, each file's changes before and after (in a
      * collapsed section per file), then the one button. Texts the fix leaves for a hand edit get one plain
      * sentence saying what to do. The card stays after the fix while it holds the result line, so the
@@ -1930,7 +1962,8 @@
         // The change is only in the tool's copy of the project until saved: the button that saves sits in the line.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           kit.button({ label: t("problems.note.save"), kind: saveKind(), busyOnClick: false,
-            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
+            // W9: the Save to Project bar is on Setup > Languages (Overview's place is gone), on another screen.
+            onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })]), "ok")
           : null,
         // This row's run bar, question and result line appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);
@@ -2125,7 +2158,8 @@
         // A project-list change went through: its green line, with the button that saves it.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           kit.button({ label: t("problems.note.save"), kind: saveKind(), busyOnClick: false,
-            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok") : null,
+            // W9: the Save to Project bar is on Setup > Languages (Overview's place is gone), on another screen.
+            onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })]), "ok") : null,
         // A refused write says why in the row that asked.
         (state.errors || {})[row.id] ? el("p", { class: "pr-miss-error", role: "status", text: state.errors[row.id] }) : null,
         kit.runSlot("row:" + row.id)]);
