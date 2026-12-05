@@ -28,7 +28,8 @@ import tempfile  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
-from hub import cli  # noqa: E402
+from hub import causes, cli, project_config  # noqa: E402
+from hub.health import unused  # noqa: E402
 from hub.keyscan import C17_KEY, KINDS  # noqa: E402
 
 FIXTURES = _hub_env.fixture_dir("keyscan")
@@ -303,6 +304,39 @@ class RemoveCliTests(CliCase):
         code, _, err = self.run_cli("remove", str(self.root), "unusedKey", "--resource", "nope", "--preview")
         self.assertEqual(code, 1)
         self.assertIn("app", err)
+
+    def test_resource_by_english_file(self):
+        """The English file the project check names for an unused text works as --resource.
+
+        Regression (owner bug report): the check calls the resource ``lib/l10n/app_en.arb``, the screen
+        passes that on, and the command only knew the config name ``app``. The path comes from the check's
+        own scan, so the two cannot drift apart again.
+        """
+        config = project_config.load(self.root, "arb")
+        row = next(u for u in unused.scan(self.root, config).unused if u["key"] == "unusedKey")
+        self.assertEqual(row["resource"], "lib/l10n/app_en.arb")
+        # Both slash directions: a Windows caller may pass backslashes.
+        for ref in (row["resource"], row["resource"].replace("/", "\\")):
+            code, out, err = self.run_cli("remove", str(self.root), "unusedKey", f"--resource={ref}",
+                                          "--preview", "--json")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["resource"], "app")
+        self.assertEqual(self.snapshot(), self.before)
+
+    def test_unknown_resource_sends_its_own_cause(self):
+        """A screen gets a cause naming the settings file, not the unknown cause that says to press again.
+
+        A language file is not an English file, so it names no resource either.
+        """
+        with mock.patch.dict("os.environ", {causes.PROGRESS_ENV: causes.PROGRESS_MODE}):
+            code, _, err = self.run_cli("remove", str(self.root), "unusedKey", "--resource",
+                                        "lib/l10n/app_de.arb", "--preview")
+        self.assertEqual(code, 1)
+        sent = [json.loads(line[len(causes.CAUSE_PREFIX):]) for line in err.splitlines()
+                if line.startswith(causes.CAUSE_PREFIX)]
+        self.assertEqual([c["code"] for c in sent], ["resource_unknown"])
+        self.assertEqual(sent[0]["resource"], "lib/l10n/app_de.arb")
+        self.assertTrue((self.root / sent[0]["file"]).is_file())
 
 
 if __name__ == "__main__":

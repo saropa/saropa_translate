@@ -57,6 +57,17 @@ describe("failure causes: words and fixes", () => {
     assert.equal(causeText(t, cause, "engines").action, undefined);
   });
 
+  // Owner bug report: a resource the settings do not list said "Press the button again", which can never fix it.
+  it("an unlisted resource names the settings file as the fix, never pressing again", () => {
+    const cause: Cause = { code: "resource_unknown", facts: { resource: "lib/l10n/app_en.arb", file: ".saropa-translate/config.json" } };
+    const text = causeText(t, cause, "problems");
+    assert.match(text.line, /lib\/l10n\/app_en\.arb/);
+    assert.doesNotMatch(text.fix, /Press the button/);
+    assert.equal(text.action?.file, ".saropa-translate/config.json");
+    // With no settings file known, the Settings tab is still a button.
+    assert.equal(causeText(t, { code: "resource_unknown", facts: {} }, "problems").action?.tab, "settings");
+  });
+
   it("a file that does not exist gets no button, and its path is never sent", () => {
     const where = { t, project: { folder: path.join(REPO, "extension") }, ref: () => "token" };
     const bad = (file: string) => causeCard(where, { code: "file_unreadable", facts: { file, detail: "x" } })!;

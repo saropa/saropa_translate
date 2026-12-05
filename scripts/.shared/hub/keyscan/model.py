@@ -76,6 +76,22 @@ class KeyScanError(RuntimeError):
     """
 
 
+class UnknownResource(KeyScanError):
+    """The settings do not name exactly one resource for what the caller passed.
+
+    A class of its own so ``hub.causes`` can send a cause for it: pressing a
+    button again never changes the settings, so the screens must not say so.
+    *resource* is what was asked for; *settings_file* is the file that lists
+    the resources (empty when unknown), so a screen can offer to open it.
+    """
+
+    def __init__(self, message: str, resource: str, settings_file: str = ""):
+        """The console sentence plus the two facts a screen words the cause with."""
+        super().__init__(message)
+        self.resource = resource
+        self.settings_file = settings_file
+
+
 @dataclass(frozen=True)
 class KeyUse:
     """One literal key found in a source file."""

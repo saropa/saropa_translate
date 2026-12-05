@@ -3,8 +3,8 @@
 Run through ``scripts/translate.py``::
 
     translate.py keyscan scan <project> [--format md|csv|json]
-    translate.py keyscan remove <project> --resource NAME KEY [KEY ...] --preview
-    translate.py keyscan remove <project> --resource NAME KEY [KEY ...]
+    translate.py keyscan remove <project> --resource NAME|ENGLISH_FILE KEY [KEY ...] --preview
+    translate.py keyscan remove <project> --resource NAME|ENGLISH_FILE KEY [KEY ...]
 
 ``<project>`` is a registered project name or a folder holding
 ``.saropa-translate/`` (WS07 ``resolve_project``); the config comes from
@@ -59,8 +59,10 @@ from hub.keyscan import (
     KeyScanError,
     KeyScanResult,
     RemovalRefused,
+    UnknownResource,
     apply_removal,
     c6_writer,
+    matching_resources,
     preview_removal,
     resource_cfgs,
     scan_config,
@@ -187,13 +189,25 @@ def target_of(target: _common.Target, hub_root: Path) -> str:
     return TARGET_OTHER
 
 
-def _resource(cfgs: list[Mapping], name: str) -> Mapping:
-    """The resource config called *name*."""
-    for cfg in cfgs:
-        # Resource names are unique (WS07 schema), so the first match is the only one.
-        if cfg["name"] == name:
-            return cfg
-    raise KeyScanError(t("keyscan.config.no_resource", resource=name, names=", ".join(c["name"] for c in cfgs)))
+def _settings_file(target: _common.Target) -> str:
+    """The file that lists the project's resources: its own (project-relative), else the hub-side copy."""
+    own = project_config.config_path(target.root)
+    # Relative inside the project, so a screen resolves it against the open folder.
+    if own is not None:
+        return own.relative_to(Path(target.root)).as_posix()
+    return str(target.hub_config) if target.hub_config else ""
+
+
+def _resource(target: _common.Target, cfgs: list[Mapping], ref: str) -> Mapping:
+    """The one resource config *ref* names: a resource name or an English file of the resource."""
+    found = matching_resources(target.root, cfgs, ref)
+    # Exactly one: anything else would mean guessing which catalog to remove texts from.
+    if len(found) == 1:
+        return found[0]
+    # Several resources share the English file: name them. None: list every name the settings have.
+    key = "keyscan.config.shared_source" if found else "keyscan.config.no_resource"
+    names = ", ".join(c["name"] for c in (found or cfgs))
+    raise UnknownResource(t(key, resource=ref, names=names), ref, _settings_file(target))
 
 
 def _confirmed(out=None) -> bool:
@@ -224,7 +238,7 @@ def _show_preview(preview, out) -> None:
 def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     """Preview, then (typed or clicked yes) carry out the removal or print its change set."""
     result = scan_config(target.root, config)
-    cfg = _resource(resource_cfgs(config), args.resource)
+    cfg = _resource(target, resource_cfgs(config), args.resource)
     preview = preview_removal(target.root, cfg, args.keys, result)
     # --preview --json: the change set as data for a screen (each file with its language); only reads.
     as_json = bool(getattr(args, "json", False))

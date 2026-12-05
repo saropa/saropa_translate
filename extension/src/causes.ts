@@ -256,6 +256,14 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "source_unparsable":
       return made(withDetail(t("An English text cannot be read."), t("An English text cannot be read: {detail}", { detail })),
         then(t("Correct that English text in the project.")), openFile());
+    case "resource_unknown": {
+      // Fix (owner bug report): this fell to the unknown cause, which said to press the button again; the
+      // settings do not change by pressing, so the sentence names the settings file and offers to open it.
+      const resource = word("resource");
+      return made(resource ? t("The project's translation settings do not match one set of texts to {resource}.", { resource })
+        : t("The project's translation settings do not match the texts that were asked for."),
+      then(t("List that English file exactly once in the project's translation settings file.")), openFile() || settings());
+    }
     case "disk_full":
       return made(t("The disk is full."), then(t("Free disk space.")));
     case "backup_failed":

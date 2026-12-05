@@ -333,6 +333,35 @@ def resource_cfgs(config) -> list[dict]:
     return [{**dict(r.cfg), CFG_NAME: r.name, CFG_ADAPTER: r.adapter} for r in config.resources]
 
 
+def matching_resources(root: Path, cfgs: Iterable[Mapping], ref: str) -> list[Mapping]:
+    """The configs *ref* names: the resource of that name, else every resource with that English file.
+
+    Fix: the project check names each unused text's resource by its English
+    file (``lib/l10n/app_en.arb``, see ``hub.health.unused``), and the screens
+    pass that on to ``keyscan remove --resource``, which only matched config
+    names (``app``), so Remove Unused Text always stopped. The other write
+    commands (``set``, ``run``) already take the file path.
+    """
+    cfgs = list(cfgs)
+    # A name wins: it is unique (project config schema), so nothing needs reading.
+    named = [cfg for cfg in cfgs if cfg.get(CFG_NAME) == ref]
+    if named:
+        return named
+    # Windows callers may pass backslashes; adapters list project-relative paths with forward slashes.
+    wanted = ref.replace("\\", "/")
+    matches: list[Mapping] = []
+    for cfg in cfgs:
+        try:
+            refs = adapters.get(cfg.get(CFG_ADAPTER)).discover(Path(root), cfg)
+        except (KeyError, base.AdapterError):
+            # A resource whose files cannot be listed cannot own the path; a scanned one already failed the scan.
+            continue
+        # Only English files identify a resource: a removal is asked for by where the unused text is defined.
+        if any(r.is_source and r.path == wanted for r in refs):
+            matches.append(cfg)
+    return matches
+
+
 def scan_config(root: Path, config) -> KeyScanResult:
     """The C17 result for a project loaded with ``hub.project_config.load``."""
     return scan_project(root, resource_cfgs(config))
