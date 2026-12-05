@@ -73,6 +73,57 @@ describe("finish screen", () => {
     assert.equal(failed.buttons("Try Again").length, 1);
   });
 
+  it("names the settings file in force, opens a damaged one, and waits after writing ends", () => {
+    const empty = { files: [], history: [] };
+    const bad = { patterns: "unreadable", patternsError: { line: "bad file", logRef: null } };
+    const file = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa-translate/config.json", inHub: false, ref: "r1" } }));
+    assert.match(file.screen.textContent, /Repair \.saropa-translate\/config\.json and save it; saving checks it again/);
+    assert.equal(file.buttons("Open Settings File").length, 1);
+    const copy = show(view({ ...empty, ...bad, settingsFile: { name: ".saropa-translate/config.yaml", inHub: true, copyDamaged: true, ref: "r2" } }));
+    assert.match(copy.screen.textContent, /Repair the tool's own copy/);
+    assert.equal(copy.buttons("Open Settings File").length, 0);
+    copy.buttons("Open Tool's Copy")[0].click();
+    assert.deepEqual(copy.last(), { type: "openRef", ref: "r2" });
+    const none = show(view({ ...empty, patterns: "none", settingsFile: { name: null, inHub: true, ref: null } }));
+    assert.match(none.screen.textContent, /tool's own copy of the settings is in force/);
+    const wait = show(view({ ...empty, patterns: "ok", rereading: true }));
+    assert.ok(!/matches the last commit/.test(wait.screen.textContent));
+    assert.match(wait.screen.textContent, /Reading what changed in Git/);
+  });
+
+  // A damaged file's line is named where the reader gave one; otherwise the card says there is none to look for.
+  it("says where a damaged settings file fails, or plainly that no line is known", () => {
+    const empty = { files: [], history: [], patterns: "unreadable" };
+    const text = (error: Record<string, unknown>) => show(view({ ...empty,
+      patternsError: { line: "bad file", logRef: null, ...error } })).screen.textContent;
+    const at = text({ problems: ["Expecting value"], at: { line: 4, column: 7 } });
+    assert.match(at, /Line 4, column 7: Expecting value/);
+    assert.ok(!/no line is marked/.test(at));
+    assert.match(text({ problems: ["locales: must be a list"], at: null }),
+      /locales: must be a list\. The tool gives no line for this problem, so no line is marked\./);
+    assert.match(text({ problems: ["a: bad", "b: bad", "c: bad"], at: null }), /a: bad \(and 2 more problems\)/);
+    // An older tool sends no problems at all.
+    assert.match(text({}), /The tool gives no line for this problem/);
+    // Settings that could not be read at all are not a damaged file: nothing is said about lines.
+    assert.ok(!/no line/.test(show(view({ files: [], history: [], patterns: "failed",
+      patternsError: { line: "x", logRef: null } })).screen.textContent));
+  });
+
+  it("gives every failure line a way on", () => {
+    const last = { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: false, pushed: false, pushError: "rejected", canUndo: true };
+    // Nowhere to push to: Source Control stands beside the failure.
+    assert.equal(show(view({ files: [], history: [], last, push: null })).buttons("Open Source Control").length, 2);
+    // No remote: the one line that says so carries the one button beside the failure.
+    assert.equal(show(view({ files: [], history: [], last, push: { target: null, ahead: 1 } })).buttons("Open Source Control").length, 2);
+    // A failed recheck never says the older, empty list matches.
+    const stale = show(view({ files: [], history: [], patterns: "ok", lastGood: true, error: { line: "Git could not read this project.", logRef: null } }));
+    assert.ok(!/matches the last commit/.test(stale.screen.textContent));
+    assert.equal(stale.buttons("Try Again").length, 1);
+    // Pushed since: the old failure is gone.
+    assert.ok(!/The push failed/.test(show(view({ last: { ...last, pushed: true, canUndo: false } })).screen.textContent));
+    assert.match(show(view({ last, note: { code: "undo_failed", text: "locked" } })).screen.textContent, /choose Undo Commit again/);
+  });
+
   it("every state draws with at most one primary and no raw string id", () => {
     const states = [view(), view({ files: [], history: [] }), view({ status: "no_folder" }), view({ status: "no_host" }),
       view({ status: "no_git" }), view({ status: "no_repo" }), view({ status: "failed", error: { line: "Git could not read this project.", logRef: null } }),

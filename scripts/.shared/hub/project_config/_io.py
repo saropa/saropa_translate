@@ -25,6 +25,17 @@ from pathlib import Path
 class JsonFileError(ValueError):
     """A file exists but cannot be used: unreadable, not JSON, or not an object."""
 
+    def __init__(self, message: str, *, detail: str = "", line: int | None = None, column: int | None = None) -> None:
+        """*detail* is the problem without the file's label; *line* and *column* (from 1) only when the reader gave them.
+
+        Why: a screen marks the failing line of a settings file, and reading the numbers back out of
+        the message would tie that mark to the message's wording.
+        """
+        super().__init__(message)
+        self.detail = detail
+        self.line = line
+        self.column = column
+
 
 def read_object(path: Path, *, label: str) -> dict | None:
     """The JSON object in *path*, or None when the file does not exist.
@@ -38,17 +49,24 @@ def read_object(path: Path, *, label: str) -> dict | None:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:  # locked, no permission, wrong encoding
-        raise JsonFileError(f"{label}: cannot read: {exc}") from exc
+        # The system's own words without its path (contract C5); a decoding error names no path at all.
+        detail = f"cannot read: {getattr(exc, 'strerror', None) or getattr(exc, 'reason', None) or type(exc).__name__}"
+        raise JsonFileError(f"{label}: cannot read: {exc}", detail=detail) from exc
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         # YAML syntax lands here until the owner approves a YAML reader.
         hint = " (YAML syntax needs a YAML reader the owner has not approved yet; write JSON)" \
             if path.suffix in (".yaml", ".yml") else ""
-        raise JsonFileError(f"{label}: not valid JSON at line {exc.lineno} column {exc.colno}{hint}") from exc
+        # Someone writing YAML in a .yaml file gets a bare parser message, so the format is named too.
+        detail = f"{exc.msg} (the file is read as JSON)" if hint else exc.msg
+        raise JsonFileError(f"{label}: not valid JSON at line {exc.lineno} column {exc.colno}{hint}",
+                            detail=detail, line=exc.lineno, column=exc.colno) from exc
     # A list or scalar at the top is damage, not an empty file.
     if not isinstance(data, dict):
-        raise JsonFileError(f"{label}: expected a JSON object at the top level")
+        # Valid JSON of the wrong shape is no one line's fault, so none is named.
+        raise JsonFileError(f"{label}: expected a JSON object at the top level",
+                            detail="expected a JSON object at the top level")
     return data
 
 

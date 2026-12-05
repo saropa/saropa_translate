@@ -8,7 +8,8 @@
  *
  * Which files are listed: only files Git reports changed that match a translation file pattern of the
  * project (`resources[].pattern` of the settings in force and of detection, `{file_tag}` standing for the
- * language), never an English source file. The tool's own history files under `.saropa-translate/`
+ * language, and only where that part is a language tag or one the project spells, since a pattern matches any
+ * name and the automatic commit acts on this list), never an English source file. The tool's own history files under `.saropa-translate/`
  * (levels.jsonl, parked.jsonl, provenance/*.jsonl) are a separate list, unticked by default: they are
  * committed only when the person ticks them.
  *
@@ -20,6 +21,7 @@
  */
 import { FilePattern, ProjectConfig } from "../checks/types";
 import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
+import { isLanguageTag } from "./languageTags";
 
 /** How Git sees one changed file. */
 export type Change = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
@@ -110,7 +112,24 @@ export function isHistoryFile(file: string): boolean {
  */
 export function translationPatterns(config: ProjectConfig): FilePattern[] {
   // A tool older than `config.resources` sends none; detection alone then answers, as before.
-  return [...(config.config?.resources ?? []), ...(config.detected?.resources ?? [])];
+  const all: FilePattern[] = [...(config.config?.resources ?? []), ...(config.detected?.resources ?? [])];
+  // Every spelling of a language the project declares or holds, so an unusual one is never hidden: the listed
+  // languages (a resource's own list is a part of them), those found on disk, named ones and file spellings.
+  const spelled = config.config?.file_tags ?? {};
+  const tags = [...(config.config?.locales ?? []), ...(config.detected?.locales ?? []),
+    ...(config.detected?.resources ?? []).flatMap((r) => r.locales ?? []), ...Object.keys(config.names ?? {}),
+    ...Object.keys(config.config?.language_names ?? {}), ...Object.keys(spelled), ...Object.values(spelled).flat()];
+  return all.map((r) => ({ source: r.source, pattern: r.pattern, tags }));
+}
+
+/**
+ * True when the text a pattern captured names a language: a real language tag, or one the project spells.
+ * Fix: {file_tag} matches any name, so a settings pattern such as `web/{file_tag}.json` listed (and could
+ * auto-commit) the person's own `web/app.json` or `web/manifest.json`.
+ */
+function namesLanguage(tag: string, known: readonly string[]): boolean {
+  const want = sameTag(tag);
+  return isLanguageTag(tag) || known.some((k) => sameTag(k) === want);
 }
 
 /**
@@ -119,7 +138,7 @@ export function translationPatterns(config: ProjectConfig): FilePattern[] {
  * tool never writes them, so a change there is the person's.
  */
 export function classify(entries: readonly GitEntry[], resources: readonly FilePattern[]): FinishFiles {
-  const matchers = resources.map((r) => patternMatcher(r.pattern));
+  const matchers = resources.map((r) => ({ match: patternMatcher(r.pattern), known: r.tags ?? [] }));
   // Every set's English file, not only the matching set's own: one set's pattern can match another's English
   // (`strings.{file_tag}.json` beside a second set of the same shape), and that file is still the person's.
   const sources = new Set(resources.map((r) => r.source.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase()));
@@ -134,9 +153,10 @@ export function classify(entries: readonly GitEntry[], resources: readonly FileP
     if (sources.has(e.path.toLowerCase())) {
       continue;
     }
-    for (const match of matchers) {
+    for (const { match, known } of matchers) {
       const tag = match ? match(e.path) : null;
-      if (tag) {
+      // A capture that names no language is another file that happens to sit beside the translations.
+      if (tag && namesLanguage(tag, known)) {
         translation.push({ ...e, tag });
         break;
       }

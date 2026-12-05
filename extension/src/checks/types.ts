@@ -341,6 +341,11 @@ export interface FilePattern {
   source: string;
   /** Where each language's file is, with {file_tag} for the language. */
   pattern: string;
+  /**
+   * The project's language tags in every spelling (added by finishModel.translationPatterns, not sent by the
+   * tool): a captured file tag that is no real language tag counts only when it is one of these.
+   */
+  tags?: readonly string[];
 }
 
 /**
@@ -394,6 +399,15 @@ export interface SettingsProject {
   };
 }
 
+/** What is wrong with a damaged settings file. Every field is absent from a tool older than it. */
+export interface SettingsProblem {
+  /** The reader's or the schema check's own sentences. */
+  problems?: string[];
+  /** The failing line and column, from 1; only when the reader gave them. */
+  line?: number;
+  column?: number;
+}
+
 /**
  * project-config.v1 (`translate.py projconf <folder> show --json`).
  *
@@ -402,8 +416,11 @@ export interface SettingsProject {
  */
 export interface ProjectConfig {
   schema?: "project-config.v1";
-  /** Set only when a settings file exists and cannot be read. */
-  error: Refusal | null;
+  /**
+   * Set only when a settings file exists and cannot be read. `copy_path` (full path) is sent when the damaged
+   * file is the tool's own copy, which lies outside the project.
+   */
+  error: (Refusal & { copy_path?: string } & SettingsProblem) | null;
   saved: { exists: boolean; file: string | null; in_hub: boolean };
   detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[];
     /**
@@ -419,6 +436,11 @@ export interface ProjectConfig {
   available: { locale: string; name: string }[];
   disagreements: { kind: "on_disk_not_listed" | "listed_not_on_disk" | string; locale: string }[];
   approved: boolean;
+  /**
+   * The project's name in the tool's list, which the background helper's jobs go by; null when the folder is
+   * not listed. Absent from a tool older than this field.
+   */
+  registered_name?: string | null;
   /**
    * Added by the projconf check kind (not by `projconf show`): what Save to Project would write, from
    * `projconf save --preview --json`, when the tool holds its own copy; null otherwise.
