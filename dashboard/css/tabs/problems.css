@@ -115,6 +115,10 @@
   text-decoration-color: var(--state-warn);
 }
 .pr-fix .pr-mark { text-decoration-color: var(--state-ok); }
+/* A held card's text and held answer, their differences marked: no side padding and no rounding, since a mark can
+   sit inside a run of Thai or Chinese written without spaces, where padding would open a gap and break cursive
+   joining in Arabic. The underline, not the fill alone, carries the difference. */
+.pr-held-diff .pr-mark { padding: 0; border-radius: 0; }
 /* Fix: the green of a passed state on this 12 px word was far under 4.5:1 in light themes; the word
    "Fix" and the green underline of the changed part carry the meaning. */
 .pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }

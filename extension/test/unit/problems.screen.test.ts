@@ -838,6 +838,44 @@ describe("Problems screen: Accept as Is on a held row", () => {
     assert.ok(marked.includes(ANSWER_BN) && marked.includes(KEPT_BN));
   });
 
+  it("marks where the file's text and the held answer differ, as text only, in the text's own direction", () => {
+    // Feature: the reader compared the two texts word by word unaided; the changed words are now marked on each side.
+    const s = screen();
+    const state = heldModel("plural_singular_kept");
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), id);
+    const sides = r.findAll((el) => el.classList.contains("pr-held-diff"));
+    assert.equal(sides.length, 2);
+    // Both sides keep their full text, their language and dir auto (a right-to-left text reads in its own order).
+    assert.deepEqual(sides.map((el) => el.textContent).sort(), [ANSWER_BN, KEPT_BN].sort());
+    assert.ok(sides.every((el) => el.getAttribute("dir") === "auto" && el.getAttribute("lang") === "bn"));
+    // The kept text's changed word is marked, and the shared "other" branch is not.
+    const marks = (el: FakeElement) => el.findAll((m) => m.tagName === "mark").map((m) => m.textContent);
+    const kept = sides.find((el) => el.textContent === KEPT_BN)!;
+    assert.ok(marks(kept).includes("একটি"));
+    assert.ok(marks(kept).every((m) => !m.includes("other")));
+    assert.ok(marks(sides.find((el) => el.textContent === ANSWER_BN)!).length >= 1);
+  });
+
+  it("markup in a held text is drawn as text, never as elements", () => {
+    const s = screen();
+    const state = heldModel("plural_singular_kept", "<b>old</b> {n}");
+    const held = state.rows.find((r) => r.kind === "plural_held")!;
+    held.draft = "<img src=x onerror=alert(1)> {n}";
+    held.heldMarks = { before: [[0, 10]], after: [[0, 28]] };
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), held.id);
+    // Only the two compared texts are looked at (the row's flag is an image of its own); inside them, only marks.
+    const sides = r.findAll((el) => el.classList.contains("pr-held-diff"));
+    assert.equal(sides.length, 2);
+    assert.ok(sides.every((side) => side.findAll((el) => el !== side && el.tagName !== "mark").length === 0));
+    assert.ok(r.textContent.includes("<img src=x onerror=alert(1)> {n}"));
+    assert.ok(r.textContent.includes("<b>old</b> {n}"));
+  });
+
   it("without the kept text (an older tool) the card offers no Accept as Is and shows no held answer line", () => {
     const s = screen();
     const state = heldModel("plural_singular_kept", null);

@@ -343,3 +343,18 @@ Tests (one file per process, isolated cache), all passing:
 - `scripts/build.py check` passed.
 
 No model or translation run was made.
+
+## Held Card Differences (2026-12-05)
+
+A held card that shows both the text in the file ("Kept text" or "Text in the file") and the "Held answer" now marks the words that differ on each side, so the change Accept as Is would make is visible without comparing two plural messages by eye.
+
+- `extension/src/screens/tabs/textDiff.ts` (new, pure): `textDiff(before, after, locale)` cuts both texts with `Intl.Segmenter` word granularity (grapheme-safe, dictionary breaks for scripts without spaces; ICU braces are their own segments), skips the equal start and end, and runs a longest-common-subsequence table over the changed middle. Changed runs parted only by whitespace join into one range. Ranges are UTF-16 `[start, end)` positions, the form the dashboard's `marked()` already draws. Bounds: either text over `MAX_CHARS` (4,000) or a changed middle over `MAX_CELLS` (120,000 comparisons) gives null, and the card shows both texts plainly as before. Without `Intl.Segmenter` a regex fallback keeps letters with their marks and zero-width-joined emoji whole. Segmenters are cached per language tag; a `_` tag is rewritten to `-`, and a rejected tag falls back to the default locale.
+- `buildHeldRows` (`problemsModel.ts`) sets `heldMarks` only when the card shows both texts (Accept as Is offered, or its refusal sentence shown), and leaves it absent for equal texts, over-long texts and the fixed-number hold (whose card shows one text).
+- `dashboard/js/screens/tabs/problems.js`: `heldMarked()` draws each side through `marked()` (text nodes and `<mark>` only, so no text is read as markup) with `dir="auto"`, so a right-to-left text keeps its own order. `problems.css`: `.pr-held-diff .pr-mark` drops the mark's side padding and rounding, which would open gaps inside unspaced scripts and break Arabic joining; the existing underline plus the theme's selection shade carry the difference, so it does not rely on color alone.
+- No new strings, dependencies or assets.
+
+Tests, all passing: extension (`npx tsc -p .` clean) `textDiff` (14, new: Latin, ICU plural, Thai, Chinese, combining marks, emoji and astral characters on grapheme boundaries, Arabic and Hebrew, bad tags, both cost limits, the regex fallback, the row model), `problems.screen` (78; two new: marks on both sides with `dir` and `lang`, markup drawn as text), `problems.held` (34), `problems.controller` (87), `style.guards` (40), `markers.guards` (4). `scripts/build.py check` passed.
+
+Limits: the fixed-number card shows no held answer, so it has nothing to compare; a change in whitespace alone is marked as a shaded space; the marks are not announced as "changed" by name, only as highlighted text where the screen reader reports `<mark>`.
+
+No model or translation run was made.

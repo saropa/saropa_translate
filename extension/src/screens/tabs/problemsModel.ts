@@ -18,6 +18,7 @@ import { HeldText } from "../../checks/kinds/flutter";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
 import { modelLabel } from "./reviewModel";
+import { TextDiff, textDiff } from "./textDiff";
 // Type only (erased): the Repairs needed card's view, built by Overview's controller (W9).
 import type { SuggestionCard } from "./overview";
 import type { ApprovalState, ApprovalSwitch } from "../approval";
@@ -204,6 +205,13 @@ export interface RowView {
    * button that would only refuse. Absent on every other row.
    */
   heldBlocked?: string;
+  /**
+   * Held rows whose card shows both the text in the file (`value`) and the held answer (`draft`): where the two
+   * differ, as [start, end) ranges on each (`before` in value, `after` in draft), so the card marks them. Absent when
+   * the card shows only one of them, when they are equal, or when the texts are too long to compare cheaply (the card
+   * then shows both plainly).
+   */
+  heldMarks?: TextDiff;
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
   /**
@@ -898,6 +906,14 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
     if (translation) {
       actions.push("retry");
     }
+    // A one-form hold whose answer the tool would refuse: the card says why and names the fix instead of the button.
+    const heldBlocked = h.why === HOLD_SINGULAR_KEPT && h.draft && !actions.includes("acceptHeld") && h.acceptableReason
+      ? h.acceptableReason : null;
+    // The card shows the held answer beside the file's text only with Accept as Is or its refusal sentence (the
+    // screen's own rule, problems.js); only then are there two texts to compare, so only then are the differences
+    // marked. textDiff gives null for equal or over-long texts, and the card then shows both plainly.
+    const marks = current !== null && h.draft && (actions.includes("acceptHeld") || heldBlocked)
+      ? textDiff(current, h.draft, h.locale) : null;
     return {
       id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
       // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and
@@ -913,9 +929,9 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       ...(h.kept === true ? { kept: true } : {}),
       // The hashes travel only with the button that sends them.
       ...(actions.includes("acceptHeld") ? { answerHash: h.answerHash!, currentHash: h.currentHash! } : {}),
-      // A one-form hold whose answer the tool would refuse: the card says why and names the fix instead of the button.
-      ...(h.why === HOLD_SINGULAR_KEPT && h.draft && !actions.includes("acceptHeld") && h.acceptableReason
-        ? { heldBlocked: h.acceptableReason } : {}),
+      ...(heldBlocked ? { heldBlocked } : {}),
+      // Absent rather than null, so rows with nothing to mark read exactly as before.
+      ...(marks ? { heldMarks: marks } : {}),
     };
   });
 }
