@@ -303,6 +303,15 @@ export function stubTab(id: TabId, section: SectionId, checks: CheckKind[]): Tab
   };
 }
 
+/**
+ * What stands between a tab and its main act, for the sidebar (W4). `ready`: nothing blocks, so the row offers the
+ * play icon. `step`: the first unmet step's id while something blocks; null while nothing is known to block.
+ */
+export interface TabGate {
+  ready: boolean;
+  step: string | null;
+}
+
 /** One tab's controller (contract C-C). */
 export interface TabController {
   id: TabId;
@@ -332,6 +341,12 @@ export interface TabController {
    * read as two counts of one thing). Null or absent: the tooltip is the status word alone, as before.
    */
   countTip?(ctx: TabContext): string | null;
+  /**
+   * W4 (UX redesign 7.1): whether the tab's main act could start now, for the sidebar row. Only Translate gives
+   * one: `ready` puts the play icon on its row; `step` names the first blocked step (BlockStep id), which the row
+   * says in a few words. Null or absent: the row shows its count only.
+   */
+  gate?(ctx: TabContext): TabGate | null;
   /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /**

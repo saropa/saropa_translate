@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { CheckKind } from "../../src/checks/types";
-import { checkRows, helperRows, parseProcesses, processRows, runRows, summaryLine, words } from "../../src/running";
+import { checkRows, helperRows, parseProcesses, processRows, runRows, sidebarRuns, summaryLine, words } from "../../src/running";
 import { RunState } from "../../src/screens/protocol";
 import { StatusDoc } from "../../src/types";
 import { t } from "./helpers";
@@ -40,6 +40,41 @@ describe("the window's checks and runs", () => {
     assert.equal(rows[1].label, "Paused: Translate · 0:05");
     assert.equal(rows[1].model, false);
     assert.equal(rows[0].id, "run:translate:r");
+  });
+});
+
+describe("the sidebar's run rows (W4)", () => {
+  const run = (over: Partial<RunState>): RunState => ({ id: "r", tab: "translate", label: "Translate", phase: "running",
+    startedAt: "2026-12-04T14:40:30Z", ...over });
+  const endMs = () => NOW + 60 * 60_000;
+  const end = () => "9:40 PM";
+
+  it("a running translation shows its language and counts, and a pace line once measured", () => {
+    const [row] = sidebarRuns([run({ pausable: true, step: "Translating: German", done: 340, total: 1204, languages: 3,
+      speed: { texts: 10, words: 212, ms: 60_000 } })], null, f, endMs, end);
+    assert.deepEqual([row.label, row.description, row.pace], ["Translating", "German · 340 of 1204", "212 words a minute · ends about 9:40 PM"]);
+    assert.deepEqual([row.source, row.phase, row.runId, row.tab, row.pausable, row.multiLanguage], ["window", "running", "r", "translate", true, true]);
+    assert.match(row.tooltip, /Click to open the run\./);
+    // Not measured yet: no pace, never a guess.
+    assert.equal(sidebarRuns([run({ pausable: true, done: 0, total: 9 })], null, f, () => null, end)[0].pace, undefined);
+  });
+
+  it("a paused run says how much is written; a run that cannot pause and ended runs get no row", () => {
+    const rows = sidebarRuns([run({ phase: "paused", done: 340, total: 1204 }), run({ id: "x", phase: "running" }),
+      run({ id: "d", phase: "done" }), null], null, f, endMs, end);
+    assert.deepEqual(rows.map((r) => [r.label, r.description, r.phase]), [["Paused", "340 of 1204 written", "paused"]]);
+    // The same paused run handed twice (screen run and paused bar) is one row.
+    assert.equal(sidebarRuns([run({ phase: "paused" }), run({ phase: "paused" })], null, f, endMs, end).length, 1);
+  });
+
+  it("the helper's running and paused jobs get rows with their job id; queued and ended ones do not", () => {
+    const job = (job_id: string, state: string) => ({ job_id, project: "jupiter-tablet", locales: ["fr"], state, done: 40, failed: 0, total: 300 });
+    const doc = { schema: "jobs.v1", generated_at: "", daemon: {} as never, alerts: [],
+      jobs: [job("a", "running"), job("b", "paused"), job("c", "queued"), job("d", "done")] } as StatusDoc;
+    const rows = sidebarRuns([], doc, f, endMs, end);
+    assert.deepEqual(rows.map((r) => [r.label, r.description, r.jobId, r.source]), [
+      ["Background", "jupiter-tablet · fr · 40 of 300", "a", "helper"],
+      ["Paused", "jupiter-tablet · fr · 40 of 300 written", "b", "helper"]]);
   });
 });
 

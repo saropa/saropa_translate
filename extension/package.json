@@ -99,17 +99,20 @@
       {
         "command": "saropaTranslate.pauseJob",
         "title": "%command.pauseJob%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-pause)"
       },
       {
         "command": "saropaTranslate.resumeJob",
         "title": "%command.resumeJob%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-start)"
       },
       {
         "command": "saropaTranslate.cancelJob",
         "title": "%command.cancelJob%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "saropaTranslate.setJobPriority",
@@ -149,12 +152,14 @@
       {
         "command": "saropaTranslate.stopRun",
         "title": "%command.stopRun%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "saropaTranslate.pauseRun",
         "title": "%command.pauseRun%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-pause)"
       },
       {
         "command": "saropaTranslate.pauseRunAfterLanguage",
@@ -169,7 +174,14 @@
       {
         "command": "saropaTranslate.resumeRun",
         "title": "%command.resumeRun%",
-        "category": "%command.category%"
+        "category": "%command.category%",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "saropaTranslate.translateNow",
+        "title": "%command.translateNow%",
+        "category": "%command.category%",
+        "icon": "$(play)"
       },
       {
         "command": "saropaTranslate.refreshScreen",
@@ -541,12 +553,49 @@
           "when": "saropaTranslate.translationFeatures"
         }
       ],
-      "view/title": [
+      "view/item/context": [
         {
-          "command": "saropaTranslate.showRunning",
-          "when": "view == saropaTranslate.setup || view == saropaTranslate.run || view == saropaTranslate.audit",
-          "group": "navigation@0"
+          "command": "saropaTranslate.translateNow",
+          "when": "view == saropaTranslate.run && viewItem == saropaTranslateReady",
+          "group": "inline@1"
         },
+        {
+          "command": "saropaTranslate.pauseRun",
+          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\.pausable/",
+          "group": "inline@1"
+        },
+        {
+          "command": "saropaTranslate.resumeRun",
+          "when": "view == saropaTranslate.run && viewItem == saropaRun.window.paused",
+          "group": "inline@1"
+        },
+        {
+          "command": "saropaTranslate.stopRun",
+          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "saropaTranslate.pauseJob",
+          "when": "view == saropaTranslate.run && viewItem == saropaRun.helper.running",
+          "group": "inline@1"
+        },
+        {
+          "command": "saropaTranslate.resumeJob",
+          "when": "view == saropaTranslate.run && viewItem == saropaRun.helper.paused",
+          "group": "inline@1"
+        },
+        {
+          "command": "saropaTranslate.cancelJob",
+          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.helper\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "saropaTranslate.pauseRunAfterLanguage",
+          "when": "view == saropaTranslate.run && viewItem =~ /^saropaRun\\.window\\.running\\..*multi$/",
+          "group": "1_run@1"
+        }
+      ],
+      "view/title": [
         {
           "command": "saropaTranslate.setupOptions",
           "when": "view == saropaTranslate.setup",
@@ -608,34 +657,19 @@
           "group": "1_actions@1"
         },
         {
-          "command": "saropaTranslate.stopRun",
-          "when": "view == saropaTranslate.run",
-          "group": "1_actions@2"
-        },
-        {
-          "command": "saropaTranslate.pauseRun",
-          "when": "view == saropaTranslate.run",
-          "group": "1_actions@3"
-        },
-        {
           "command": "saropaTranslate.pauseRunAfterLanguage",
           "when": "view == saropaTranslate.run && saropaTranslate.multiLanguageRun",
-          "group": "1_actions@4"
+          "group": "1_actions@2"
         },
         {
           "command": "saropaTranslate.keepRunGoing",
           "when": "view == saropaTranslate.run && saropaTranslate.pauseAfterLanguagePending",
-          "group": "1_actions@5"
-        },
-        {
-          "command": "saropaTranslate.resumeRun",
-          "when": "view == saropaTranslate.run",
-          "group": "1_actions@6"
+          "group": "1_actions@3"
         },
         {
           "command": "saropaTranslate.openLastLog",
           "when": "view == saropaTranslate.run",
-          "group": "1_actions@7"
+          "group": "1_actions@4"
         }
       ]
     },
@@ -651,11 +685,6 @@
     "views": {
       "saropaTranslate": [
         {
-          "id": "saropaTranslate.setup",
-          "name": "%view.setup%",
-          "icon": "$(tools)"
-        },
-        {
           "id": "saropaTranslate.run",
           "name": "%view.run%",
           "icon": "$(globe)"
@@ -664,6 +693,12 @@
           "id": "saropaTranslate.audit",
           "name": "%view.audit%",
           "icon": "$(checklist)"
+        },
+        {
+          "id": "saropaTranslate.setup",
+          "name": "%view.setup%",
+          "icon": "$(tools)",
+          "visibility": "collapsed"
         }
       ]
     },

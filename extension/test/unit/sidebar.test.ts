@@ -19,8 +19,9 @@ import { CheckKind, CheckResult } from "../../src/checks/types";
 import { GEAR_OPTIONS, SECTION_IDS, TAB_IDS, TabId } from "../../src/screens/protocol";
 import { sectionLabel, tabLabel } from "../../src/screens/registry";
 import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
-import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, badgeFor, clockTime, rowSelection,
-  sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
+import { COUNTED_TABS, ENTRY_CHECKS, OVERFLOW_ACTIONS, OncePerSession, SIDEBAR_CLICK, SidebarInput, TRANSLATE_READY_CONTEXT, badgeFor,
+  blockedWords, clockTime, rowSelection, runContext, runOfNode, sectionOptions, sections, sidebarState, tabOfPage } from "../../src/sidebarModel";
+import { SidebarRun } from "../../src/running";
 import { EXTENSION, t } from "./helpers";
 
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(EXTENSION, "package.json"), "utf8"));
@@ -86,34 +87,40 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
-  it("Setup, Translate and Check in job order; Languages then Compare Models sit between Engine and Settings", () => {
+  it("Translate, Check, then Setup (W4); Languages then Compare Models sit between Engine and Settings", () => {
     const s = sections(t);
-    assert.deepEqual(s.map((x) => x.title), ["Setup", "Translate", "Check"]);
+    // W4 (owner decision D2): the daily task first, the one-time setup last.
+    assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
     // Languages is the project's own setup, second (UI plan 4.3a); Compare Models stays optional, third; Projects
     // (the tool-wide list, UI plan 4.3b) is last.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engine", "Languages", "Compare Models", "Settings", "Projects"],
-      ["Translate", "Review", "Finish"], ["Overview", "Problems", "Issues", "Reports"]]);
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Review", "Finish"],
+      ["Overview", "Problems", "Issues", "Reports"], ["Engine", "Languages", "Compare Models", "Settings", "Projects"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
     }
-    // Owner ruling: screen titles equal sidebar names, and the sections are the screens in their order.
-    assert.deepEqual(s.map((x) => x.id), [...SECTION_IDS]);
-    assert.deepEqual(s.map((x) => x.title), SECTION_IDS.map((id) => sectionLabel(id, t)));
+    // Owner ruling: screen titles equal sidebar names; each section is one screen with exactly its tabs. The screens'
+    // own order (SECTION_IDS) is a contract with the webview and stays as it was.
+    assert.deepEqual(s.map((x) => x.id), ["run", "audit", "setup"]);
+    assert.deepEqual([...s.map((x) => x.id)].sort(), [...SECTION_IDS].sort());
+    assert.deepEqual(s.map((x) => x.title), s.map((x) => sectionLabel(x.id, t)));
     // One word and an icon each (Compare Models is the one owner-ruled two-word name), and the entries are
-    // exactly the screen tabs, in their order.
+    // exactly the screen tabs.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.match(e.label, e.tab === "benchmark" ? /^Compare Models$/ : /^[A-Z][a-z]+$/);
       assert.ok(e.icon);
     }
-    assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)), [...TAB_IDS]);
+    assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)).sort(), [...TAB_IDS].sort());
   });
 
-  it("package.json has the container with the activity-bar icon and the three views, in job order", () => {
+  it("package.json has the container with the activity-bar icon and the three views, Setup last and collapsed", () => {
     const c = MANIFEST.contributes;
     assert.equal(c.viewsContainers.activitybar[0].icon, "media/saropa-translate-activitybar.svg");
     assert.ok(fs.existsSync(path.join(EXTENSION, c.viewsContainers.activitybar[0].icon)));
     assert.deepEqual(c.views.saropaTranslate.map((v: { id: string }) => v.id), sections(t).map((s) => s.view));
+    // Only Setup starts collapsed: the home's steps lead into it when needed.
+    assert.deepEqual(c.views.saropaTranslate.filter((v: { visibility?: string }) => v.visibility === "collapsed")
+      .map((v: { id: string }) => v.id), ["saropaTranslate.setup"]);
   });
 
   it("one badge only: the problem count, hidden when zero, unknown or switched off", () => {
@@ -142,6 +149,47 @@ describe("section gear and overflow menus", () => {
       assert.deepEqual(mine.filter((m) => m.group !== "navigation").map((m) => m.command),
         OVERFLOW_ACTIONS[s.id].map((o) => `saropaTranslate.${o}`));
     }
+  });
+
+  it("W4: no What Is Running title icon, and Stop, Pause and Resume left the overflow menu for the run rows", () => {
+    assert.ok(!titleMenu.some((m) => m.command === "saropaTranslate.showRunning"));
+    for (const id of ["stopRun", "pauseRun", "resumeRun"]) {
+      assert.ok(!titleMenu.some((m) => m.command === `saropaTranslate.${id}`), id);
+    }
+    // The quick pick stays reachable from the Command Palette (not hidden there).
+    const palette = MANIFEST.contributes.menus.commandPalette as { command: string; when: string }[];
+    assert.ok(!palette.some((m) => m.command === "saropaTranslate.showRunning" && m.when === "false"));
+  });
+
+  it("W4: the row icons are inline on the Translate section, chosen by the rows' context values", () => {
+    const items = MANIFEST.contributes.menus["view/item/context"] as { command: string; when: string; group: string }[];
+    // Every icon command is registered, sits in the Translate view, and has an icon to draw.
+    for (const m of items) {
+      assert.ok(m.when.startsWith("view == saropaTranslate.run && "), m.command);
+      assert.ok(EXTENSION_TS.includes(`register("${m.command}"`), m.command);
+      const cmd = MANIFEST.contributes.commands.find((x: { command: string }) => x.command === m.command);
+      assert.ok(!m.group.startsWith("inline") || /^\$\(.+\)$/.test(cmd?.icon || ""), m.command);
+    }
+    /** The inline commands shown for one context value, from the `when` clauses (== and =~ only). */
+    const shown = (value: string) => items.filter((m) => m.group.startsWith("inline")).filter((m) => {
+      const clause = m.when.split(" && ")[1];
+      const regex = /^viewItem =~ \/(.+)\/$/.exec(clause);
+      return regex ? new RegExp(regex[1]).test(value) : clause === `viewItem == ${value}`;
+    }).map((m) => m.command.replace("saropaTranslate.", ""));
+    const row = (over: Partial<SidebarRun>): SidebarRun => ({ id: "x", source: "window", phase: "running", label: "", description: "",
+      tooltip: "", ...over });
+    assert.deepEqual(shown(TRANSLATE_READY_CONTEXT), ["translateNow"]);
+    assert.deepEqual(shown(runContext(row({ pausable: true, multiLanguage: true }))), ["pauseRun", "stopRun"]);
+    // A run that cannot pause still has Stop; a paused run has Resume and Stop.
+    assert.deepEqual(shown(runContext(row({}))), ["stopRun"]);
+    assert.deepEqual(shown(runContext(row({ phase: "paused" }))), ["resumeRun", "stopRun"]);
+    assert.deepEqual(shown(runContext(row({ source: "helper" }))), ["pauseJob", "cancelJob"]);
+    assert.deepEqual(shown(runContext(row({ source: "helper", phase: "paused" }))), ["resumeJob", "cancelJob"]);
+    // A command handed a row reads the run from it; anything else is no row.
+    assert.equal(runOfNode({ kind: "run", run: row({ jobId: "j" }) })?.jobId, "j");
+    assert.equal(runOfNode("run"), null);
+    assert.equal(runOfNode({ kind: "run", run: null }), null);
+    assert.equal(runOfNode(undefined), null);
   });
 
   it("switching and listing projects are gone; locating the tool hides when it is bundled", () => {
@@ -401,14 +449,14 @@ const totals = (broken: number, warnings: number, missing: number) =>
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(EXTENSION, "test", "fixtures", "screens", name), "utf8"));
 
 describe("what the sidebar shows (UX plan 6)", () => {
-  it("before the first check: the blue dot on Overview only, no numbers, the entries' own icons", () => {
+  it("before the first check: no numbers, no play icon, no step words, the entries' own icons", () => {
     const s = sidebarState(input(), t);
-    assert.deepEqual(Object.values(s.entries).filter((e) => e.dot).map((e) => e.tab), ["overview"]);
+    // W4: the blue next-step dot is gone (a third signal); no entry carries one.
+    assert.ok(Object.values(s.entries).every((e) => !("dot" in e) && !e.play && !e.blocked));
     assert.ok(Object.values(s.entries).every((e) => !e.count && !e.color && !e.level));
     assert.equal(s.entries.overview.icon, "dashboard");
     assert.equal(s.badge, null);
-    // No folder: nothing to start.
-    assert.equal(sidebarState(input({}, { folder: false }), t).entries.overview.dot, false);
+    assert.deepEqual([s.runs, s.hideTranslate], [[], false]);
   });
 
   it("counts: Problems is broken, plus warnings when that option is on; Translate is its tab's next run", () => {
@@ -419,7 +467,6 @@ describe("what the sidebar shows (UX plan 6)", () => {
     const planned = sidebarState(input({ project: totals(1620, 3, 51) }, { tabs: [{ id: "translate" as TabId, count: 499 }] }), t);
     assert.equal(planned.entries.translate.count, "499");
     assert.equal(s.badge, 1620);
-    assert.equal(s.entries.overview.dot, false);
     const withWarnings = sidebarState(input({ project: totals(2, 3, 0) }, { option: (k) => k === "audit.warningsAsProblems" || !!GEAR_OPTIONS[k] }), t);
     assert.equal(withWarnings.entries.problems.count, "5");
     // The badge option hides the badge, not the number beside Problems.
@@ -441,8 +488,7 @@ describe("what the sidebar shows (UX plan 6)", () => {
     const clean = sidebarState(input({ project: totals(0, 0, 0) }), t).entries;
     assert.deepEqual([clean.overview.level, clean.problems.level, clean.translate.level], ["ok", "ok", "ok"]);
     assert.equal(clean.overview.color, STATUS_ICONS.ok.color);
-    // The dot sits on Translate here: texts to translate come before wrong translations in the job.
-    assert.equal(broken.translate.tooltip, "Translate: Needs attention\n4 texts to translate in 2 languages\nNext step.\nChecked 2:03 PM");
+    assert.equal(broken.translate.tooltip, "Translate: Needs attention\n4 texts to translate in 2 languages\nChecked 2:03 PM");
     assert.match(clean.translate.tooltip, /Every text is translated\./);
     const onlyMissing = sidebarState(input({ project: totals(0, 0, 4) }), t).entries;
     assert.match(onlyMissing.overview.tooltip, /Texts not translated yet: 4/);
@@ -519,25 +565,43 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.match(both.entries.problems.tooltip, /\n5 texts translated wrongly or that may be wrong(\n|$)/);
   });
 
-  it("the blue dot marks the first unfinished stage: engine, translate, review, first check, problems", () => {
-    const dotted = (data: Partial<Record<CheckKind, unknown>>, over: Partial<SidebarInput> = {}) =>
-      TAB_IDS.filter((id) => sidebarState(input(data, over), t).entries[id].dot);
-    const engines = (name: string) => fixture(`engines-status.${name}.json`);
-    const tabs = (translate: number, review: number) => [{ id: "translate" as TabId, count: translate || null },
-      { id: "review" as TabId, count: review || null }];
-    // An engine that is not ready keeps Setup open, whatever the project needs.
-    assert.deepEqual(dotted({ engines: engines("not-installed"), project: totals(2, 0, 4) }, { tabs: tabs(4, 3) }), ["engines"]);
-    assert.deepEqual(dotted({ prereq: { state: "no_python" } }), ["engines"]);
-    // Ready engine: texts to translate first, then texts waiting, then wrong translations.
-    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 4) }, { tabs: tabs(4, 3) }), ["translate"]);
-    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 0) }, { tabs: tabs(0, 3) }), ["review"]);
-    assert.deepEqual(dotted({ engines: engines("current"), project: totals(2, 0, 0) }, { tabs: tabs(0, 0) }), ["problems"]);
-    // Never checked: the project check is where a new user starts; all done: no dot.
-    assert.deepEqual(dotted({ engines: engines("current") }), ["overview"]);
-    assert.deepEqual(dotted({ engines: engines("current"), project: totals(0, 0, 0) }), []);
-    // Without a folder only Setup can be unfinished.
-    assert.deepEqual(dotted({ engines: engines("current") }, { folder: false }), []);
-    assert.match(sidebarState(input(), t).entries.overview.tooltip, /Next step\./);
+  it("W4: the play icon on Translate only when nothing blocks; a blocked row says its first step", () => {
+    const tabs = [{ id: "translate" as TabId, count: 1204, level: "attention" as const, languages: 3 }];
+    const ready = sidebarState(input({}, { tabs, gate: { ready: true, step: null } }), t).entries;
+    assert.deepEqual([ready.translate.play, ready.translate.blocked, ready.translate.count], [true, "", "1,204"]);
+    // No other row ever offers it.
+    assert.deepEqual(TAB_IDS.filter((id) => ready[id].play), ["translate"]);
+    // Blocked: the step in a few words replaces nothing else; the tooltip has the sentence and where the fix is.
+    const blocked = sidebarState(input({}, { tabs, gate: { ready: false, step: "ollama_running" } }), t).entries.translate;
+    assert.deepEqual([blocked.play, blocked.blocked], [false, "Start Ollama first"]);
+    assert.match(blocked.tooltip, /\nThe engine is not running\. Open Translate for the step that fixes it\./);
+    // Every step id of translate.ts BlockStep that can block has words; an unknown one shows none (no guess).
+    for (const step of ["engine_checked", "ollama_installed", "ollama_running", "model_chosen", "model_downloaded", "model_fits", "approval"]) {
+      const words = blockedWords(step, t)!;
+      assert.ok(words.short.split(" ").length >= 2 && words.short.split(" ").length <= 4, step);
+      assert.match(words.sentence, /\.$/, step);
+    }
+    assert.equal(blockedWords("new_step", t), null);
+    assert.equal(sidebarState(input({}, { tabs, gate: { ready: false, step: null } }), t).entries.translate.blocked, "");
+    // No folder: no project, so neither the icon nor a step lingers.
+    const closed = sidebarState(input({}, { tabs, gate: { ready: true, step: null }, folder: false }), t).entries.translate;
+    assert.deepEqual([closed.play, closed.blocked], [false, ""]);
+  });
+
+  it("W4: run rows lead the section; a Translate run stands in for the Translate row and hides the play icon", () => {
+    const run = (over: Partial<SidebarRun>): SidebarRun => ({ id: "run:r", source: "window", phase: "running", label: "Translating",
+      description: "German · 340 of 1,204", tooltip: "", runId: "r", tab: "translate", pausable: true, ...over });
+    const gate = { ready: true, step: null };
+    const own = sidebarState(input({}, { gate, runs: [run({})] }), t);
+    assert.deepEqual([own.runs.length, own.hideTranslate, own.entries.translate.play], [1, true, false]);
+    // A Redo on Review keeps the Translate row, still without the play icon (a second start would be refused).
+    const redo = sidebarState(input({}, { gate, runs: [run({ tab: "review" })] }), t);
+    assert.deepEqual([redo.hideTranslate, redo.entries.translate.play], [false, false]);
+    // A helper job may be another project's: the Translate row and its icon stay.
+    const helper = sidebarState(input({}, { gate, runs: [run({ source: "helper", tab: undefined, runId: undefined, jobId: "j" })] }), t);
+    assert.deepEqual([helper.runs.length, helper.hideTranslate, helper.entries.translate.play], [1, false, true]);
+    // No folder: no run rows of a project linger.
+    assert.deepEqual(sidebarState(input({}, { runs: [run({})], folder: false }), t).runs, []);
   });
 
   it("a missing prerequisite marks Overview and Engines", () => {
@@ -599,7 +663,9 @@ describe("screenshot fixtures", () => {
       return sidebarState(input({}, { check: (k) => fixtures.checks.get(k) || null,
         runningTabs: fixtures.frame.run ? [fixtures.frame.run.tab] : [] }), t);
     };
-    assert.equal(draw("first-run").entries.overview.dot, true);
+    // First run: nothing counted yet, so no badge and no number on any row.
+    assert.equal(draw("first-run").badge, null);
+    assert.ok(Object.values(draw("first-run").entries).every((e) => !e.count));
     assert.deepEqual([draw("attention").badge, draw("attention").entries.engines.level], [162, "attention"]);
     assert.deepEqual([draw("clean").badge, draw("clean").entries.engines.level], [null, "ok"]);
     assert.equal(draw("running").entries.translate.level, "checking");

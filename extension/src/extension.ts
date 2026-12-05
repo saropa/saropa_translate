@@ -13,7 +13,7 @@
  * them, and the sidebar entries open them. The older command ids (openDashboard, openFindings,
  * openPage) are public links and open the matching screen tab.
  *
- * Around the screens, from the checks and runs: the sidebar (counts, status icons, badge, blue dot),
+ * Around the screens, from the checks and runs: the sidebar (counts, status icons, badge, run rows),
  * the one status bar item, at most one notification at a time, and <data>/tool.json for the installed
  * commit check.
  *
@@ -35,7 +35,7 @@ import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
   jobAlertChoices, newBrokenNotice, runEndedText, statusEvents } from "./notifier";
-import { checkRows, helperRows, runRows } from "./running";
+import { checkRows, helperRows, runRows, sidebarRuns } from "./running";
 import { showRunning } from "./services/runningView";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
@@ -47,7 +47,7 @@ import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runE
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
-  openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
+  openedContext, prereqReason, projectTotals, runOfNode, sections, sidebarState, tabOfPage, SIDEBAR_CLICK } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -61,7 +61,7 @@ import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId } from "./screens/protocol";
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, sectionOf } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService, killTree } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -662,6 +662,23 @@ class Extension {
   }
 
   /**
+   * The Translate row's play icon (W4, owner decision D5): open the Translate home and press its Translate button.
+   * That is the same op as the button, so the same inline question opens and the run starts only from a click on
+   * the screen (the go-ahead never comes from a command). When something blocks, the home shows the steps instead,
+   * which is the visible outcome of the click.
+   */
+  private async translateNow(): Promise<void> {
+    // The screens load from the tool folder; without it the click offers to locate the tool, as openScreen does.
+    if (!this.repo()) {
+      this.repoNotice.reset();
+      this.promptForRepo();
+      return;
+    }
+    await this.screens.press("translate", "translate");
+    void vscode.commands.executeCommand("setContext", openedContext("translate"), true);
+  }
+
+  /**
    * The Setup menu's Get Started item: the only way the walkthrough opens. The key is set first,
    * because the walkthrough does not exist for VS Code while its `when` clause is false.
    */
@@ -695,11 +712,18 @@ class Extension {
       // and tab strips agree) and, in fixture mode, the sample run for screenshots.
       const frames = SECTION_IDS.map((s) => this.screens.frame(s));
       const runs = frames.map((f) => f.run).filter((r): r is RunState => r?.phase === "running");
+      // W4 (UX redesign 7.1): a row per translation running or paused, from the frames (so fixture mode draws its
+      // sample run too) and the helper's last status; the pace uses the same expected end as the status bar.
+      const nowMs = Date.now();
+      const runLines = sidebarRuns(frames.flatMap((f) => [f.run, f.paused]), TRANSLATION_FEATURES ? this.lastStatus : null,
+        { t, number, time, nowMs }, (run) => runEndMs(run, nowMs), (ms) => endTime(ms, vscode.env.language, nowMs));
       const state = sidebarState({
         check: (kind) => this.scheduler.get(kind), running: (kind) => this.scheduler.isRunning(kind),
         runningTabs: runs.map((r) => r.tab),
         tabs: frames.flatMap((f) => f.tabs),
         option: (key) => !!options[key], folder: !!folder, time, number,
+        // W4: the play icon or the first blocked step of the Translate row, from the Translate tab's own tests.
+        gate: this.screens.gate("translate"), runs: runLines,
       }, t);
       this.sidebar.update(state);
       // Fix: a paused translation run (the frame's paused bar, also loaded from global state after an
@@ -1011,9 +1035,36 @@ class Extension {
     vscode.window.setStatusBarMessage(t("Saropa: refreshing"), 3000);
   }
 
-  /** Stop whatever runs; says so when nothing does. */
+  /**
+   * The screen a run command acts on: a run row's own screen (W4: VS Code hands an icon's command the row), a
+   * section id from a screen or a caller, or undefined (every screen) from the palette.
+   */
+  private runSection(arg: unknown): SectionId | undefined {
+    const row = runOfNode(arg);
+    if (row?.tab) {
+      return sectionOf(row.tab);
+    }
+    return isSectionId(arg) ? arg : undefined;
+  }
+
+  /**
+   * Stop whatever runs; says so when nothing does. W4: a run row's Stop ends that one run, a paused one included
+   * (the run service ends a paused run for good), and a helper row's Stop cancels that job.
+   */
   private stopRuns(section: unknown): void {
-    if (!this.screens.stopRun(isSectionId(section) ? section : undefined)) {
+    const row = runOfNode(section);
+    if (row?.jobId) {
+      void this.jobCommand("jobs.cancel", row.jobId);
+      return;
+    }
+    // A row's run by id: the screen-wide stop below leaves a paused run waiting.
+    if (row?.runId) {
+      if (!this.runs.stop(row.runId)) {
+        vscode.window.setStatusBarMessage(t("The run has already ended."), 4000);
+      }
+      return;
+    }
+    if (!this.screens.stopRun(this.runSection(section))) {
       vscode.window.setStatusBarMessage(t("Nothing is running."), 4000);
     }
   }
@@ -1024,7 +1075,13 @@ class Extension {
    * "Nothing to pause", which was wrong for both.
    */
   private pauseRuns(section: unknown): void {
-    const answer = this.screens.pauseRun(isSectionId(section) ? section : undefined);
+    // W4: a helper row's Pause pauses that background job.
+    const job = runOfNode(section)?.jobId;
+    if (job) {
+      void this.jobCommand("jobs.pause", job);
+      return;
+    }
+    const answer = this.screens.pauseRun(this.runSection(section));
     const line = answer === "asked" ? t("Pausing: the run stops once the texts already sent are written.")
       : answer === "already" ? t("The run is already pausing. It stops once the texts already sent are written.")
         // The run goes on; Stop is the way left to end it now (7.11: the line names its fix).
@@ -1038,7 +1095,7 @@ class Extension {
    * then pauses before the next one; Resume goes on with the languages left. Every answer has its own line.
    */
   private pauseRunsAfterLanguage(section: unknown): void {
-    const answer = this.screens.pauseRun(isSectionId(section) ? section : undefined, "language");
+    const answer = this.screens.pauseRun(this.runSection(section), "language");
     const line = answer === "asked" ? t("Pausing after this language: the run finishes it, then pauses.")
       : answer === "already" ? t("The run is already pausing.")
         // The last language has no next one to stop before; Pause stops it now (7.11: the line names the fix).
@@ -1053,7 +1110,7 @@ class Extension {
    * way. Every answer has its own line; a run that already paused shows Resume on its paused bar.
    */
   private keepRunsGoing(section: unknown): void {
-    const answer = this.screens.keepGoingRun(isSectionId(section) ? section : undefined);
+    const answer = this.screens.keepGoingRun(this.runSection(section));
     const line = answer === "kept" ? t("The run keeps going past this language.")
       // The pause request stays, so the run pauses after the language as asked; Stop ends it now (7.11).
       : answer === "failed" ? t("The pause request could not be taken back, so the run pauses after this language. Use Stop to end it now.")
@@ -1068,7 +1125,13 @@ class Extension {
    * so the owner resumes the one meant; the run's screen opens, where its run bar or refusal shows.
    */
   private async resumeRuns(section: unknown): Promise<void> {
-    const answer = await this.screens.resumeRun(isSectionId(section) ? section : undefined, async (runs) => {
+    // W4: a helper row's Resume resumes that background job (its setup is checked first, as from the menu).
+    const job = runOfNode(section)?.jobId;
+    if (job) {
+      await this.jobCommand("jobs.resume", job);
+      return;
+    }
+    const answer = await this.screens.resumeRun(this.runSection(section), async (runs) => {
       const pick = await vscode.window.showQuickPick(runs.map((run) => ({
         label: run.label,
         description: t("{done} of {total} texts done", { done: (run.done ?? 0).toLocaleString(vscode.env.language),
@@ -1456,7 +1519,8 @@ class Extension {
     register("saropaTranslate.openFindings", () => this.openScreen("problems"));
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
-    // One place for everything under way (owner report 2026-12-04): sidebar title button, status menu, bar click.
+    // One place for everything under way (owner report 2026-12-04): status menu and the Command Palette. W4: the
+    // sidebar's title-bar icon is gone (VS Code showed it only under the pointer); run rows answer that question there.
     register("saropaTranslate.showRunning", () => this.showRunning());
     register("saropaTranslate.turnAlertsOn", () => this.turnAlertsOn());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
@@ -1486,6 +1550,8 @@ class Extension {
     register("saropaTranslate.pauseRunAfterLanguage", (section?: unknown) => this.pauseRunsAfterLanguage(section));
     register("saropaTranslate.keepRunGoing", (section?: unknown) => this.keepRunsGoing(section));
     register("saropaTranslate.resumeRun", (section?: unknown) => this.resumeRuns(section));
+    // W4 (owner decision D5): the play icon on the sidebar's Translate row presses the home's Translate button.
+    register("saropaTranslate.translateNow", () => this.translateNow());
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
     void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());
@@ -1574,9 +1640,10 @@ class Extension {
   private registerTranslation(register: (id: string, fn: () => unknown) => void): void {
     register("saropaTranslate.openInBrowser", () => this.openInBrowser());
     register("saropaTranslate.runJobNow", () => this.jobCommand("jobs.run_now"));
-    register("saropaTranslate.pauseJob", () => this.jobCommand("jobs.pause"));
-    register("saropaTranslate.resumeJob", () => this.jobCommand("jobs.resume"));
-    register("saropaTranslate.cancelJob", () => this.jobCommand("jobs.cancel"));
+    // W4: from a sidebar run row's icon the row's own job is acted on; from the palette a list asks which.
+    register("saropaTranslate.pauseJob", (row?: unknown) => this.jobCommand("jobs.pause", runOfNode(row)?.jobId));
+    register("saropaTranslate.resumeJob", (row?: unknown) => this.jobCommand("jobs.resume", runOfNode(row)?.jobId));
+    register("saropaTranslate.cancelJob", (row?: unknown) => this.jobCommand("jobs.cancel", runOfNode(row)?.jobId));
     register("saropaTranslate.setJobPriority", () => this.jobCommand("jobs.priority"));
     register("saropaTranslate.moveJob", () => this.jobCommand("jobs.reorder"));
     register("saropaTranslate.snoozeToasts", () => this.snooze());
@@ -1951,18 +2018,23 @@ class Extension {
     return open;
   }
 
-  /** One job control through the live bridge, with its outcome shown. */
-  private async jobCommand(kind: string): Promise<void> {
+  /**
+   * One job control through the live bridge, with its outcome shown. `jobId` (W4): the job of the sidebar row whose
+   * icon was clicked, so no list is shown; a job that can no longer take the action gets the same line as none.
+   */
+  private async jobCommand(kind: string, jobId?: string): Promise<void> {
     if (!this.lastStatus) {
       void vscode.window.showWarningMessage(t("Job controls need the translation daemon, which is not running."));
       return;
     }
-    const jobs = this.jobsFor(kind);
+    const jobs = this.jobsFor(kind).filter((j) => jobId === undefined || j.job_id === jobId);
     if (!jobs.length) {
       void vscode.window.showInformationMessage(t("No job can take this action right now."));
       return;
     }
-    const pick = await vscode.window.showQuickPick(jobs.map((j) => jobPickItem(j, t)), { placeHolder: t("Choose a job") });
+    // A row's own job is the one meant; only the palette and the status menu ask which.
+    const pick = jobId !== undefined ? jobPickItem(jobs[0], t)
+      : await vscode.window.showQuickPick(jobs.map((j) => jobPickItem(j, t)), { placeHolder: t("Choose a job") });
     if (!pick) {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
