@@ -3,7 +3,9 @@
  * kind id; besides the Flutter text list it reads what a run would translate and the regional English
  * preview, because those are only shown on this tab.
  *
- *   translate.py run <project> --dry-run --json        what a run would send (contacts nothing)
+ *   translate.py run <project> --dry-run --json --summary
+ *                                                      what a run would send (contacts nothing): counts per
+ *                                                      language and the first texts of each (W1)
  *   translate.py variants <project> --dry-run --json   regional English that spelling rules would write, and
  *                                                      (WS27) the regional varieties made from each base
  *   translate.py variety_preview <project> --json --limit 20
@@ -203,6 +205,11 @@ export interface TranslateFacts {
    * Optional: absent when none is held, or from an older tool.
    */
   held?: HeldText[];
+  /**
+   * Every held text the plan counted (run-dry.v1 --summary `held_total`), present only when it is more than `held`
+   * lists: the summary keeps the first 50 held rows (W1).
+   */
+  heldTotal?: number;
   planError: string | null;
   regional: RegionalFacts | null;
   regionalError: string | null;
@@ -244,11 +251,33 @@ function documentOf<T>(result: CliResult, schema: string): T | null {
   return doc && typeof doc === "object" && doc.schema === schema ? (doc as unknown as T) : null;
 }
 
-/** Count a run-dry.v1 document per language. */
+/** One language of run-dry.v1 `by_locale` (the --summary count, W1). */
+interface LocaleCount {
+  missing?: unknown;
+  changed?: unknown;
+  broken?: unknown;
+  model?: unknown;
+}
+
+/**
+ * Count a run-dry.v1 document per language. A --summary document (W1) carries the counts in `by_locale` and only
+ * the first texts of each language in `requests`, so the counts come from `by_locale` and the requests feed only
+ * the preview; a full document (no `by_locale`) is counted from its requests, as before.
+ */
 export function languagePlans(doc: { estimate?: { locales?: Record<string, { model?: string | null }> };
   // model is null for a language with no model chosen yet (run-dry.v1 no_model).
-  requests?: { resource: string; key: string; locale: string; level: string; model?: string | null }[] }): LanguagePlan[] {
+  requests?: { resource: string; key: string; locale: string; level: string; model?: string | null }[];
+  by_locale?: Record<string, LocaleCount> }): LanguagePlan[] {
   const out = new Map<string, LanguagePlan>();
+  const counted = !!doc.by_locale && typeof doc.by_locale === "object";
+  // The summary's counts first, so a language whose rows were all cut from `requests` still has its numbers.
+  if (counted) {
+    for (const [locale, raw] of Object.entries(doc.by_locale!)) {
+      const r = (raw || {}) as LocaleCount;
+      const named = doc.estimate?.locales?.[locale]?.model || (typeof r.model === "string" ? r.model : null);
+      out.set(locale, { locale, missing: num(r.missing), changed: num(r.changed), broken: num(r.broken), model: named, preview: [] });
+    }
+  }
   for (const request of doc.requests || []) {
     let plan = out.get(request.locale);
     if (!plan) {
@@ -256,13 +285,16 @@ export function languagePlans(doc: { estimate?: { locales?: Record<string, { mod
       plan = { locale: request.locale, missing: 0, changed: 0, broken: 0, model: named, preview: [] };
       out.set(request.locale, plan);
     }
-    // The tool's levels: "outdated" is English changed, "failed" is a broken translation, else missing.
-    if (request.level === "outdated") {
-      plan.changed += 1;
-    } else if (request.level === "failed") {
-      plan.broken += 1;
-    } else {
-      plan.missing += 1;
+    // With by_locale the counts are already whole; counting the cut request list again would undercount.
+    if (!counted) {
+      // The tool's levels: "outdated" is English changed, "failed" is a broken translation, else missing.
+      if (request.level === "outdated") {
+        plan.changed += 1;
+      } else if (request.level === "failed") {
+        plan.broken += 1;
+      } else {
+        plan.missing += 1;
+      }
     }
     if (plan.preview.length < PREVIEW_PER_LANGUAGE) {
       plan.preview.push({ resource: request.resource, key: request.key, locale: request.locale });
@@ -374,9 +406,12 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   const facts: TranslateFacts = { project, languages: null, planError: null, regional: null, regionalError: null,
     flutter: ctx.exists(path.join(folder, "pubspec.yaml")), manifest: null, manifestError: null };
 
-  const plan = await ctx.cli(["run", project, "--dry-run", "--json"]);
+  // Fix (W1): the full request list of a large project (contacts) printed more than the 50,000,000-character check
+  // cap, the check was stopped, and Translate stayed disabled with Count Again failing the same way. --summary
+  // prints per-language counts and the first texts of each language instead, so the count fits on any project.
+  const plan = await ctx.cli(["run", project, "--dry-run", "--json", "--summary"]);
   const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
-    no_model?: unknown; held?: unknown }>(plan, "run-dry.v1");
+    no_model?: unknown; held?: unknown; held_total?: unknown }>(plan, "run-dry.v1");
   if (planDoc) {
     facts.languages = languagePlans(planDoc);
     // Kept only when some language lacks a model, so a project with every model chosen reads as before.
@@ -394,6 +429,12 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     const held = heldTexts(planDoc);
     if (held.length) {
       facts.held = held;
+    }
+    // The summary lists the first held texts only (W1); the whole number is kept when some were left out, so a
+    // reader can say how many there are rather than take the listed ones for all of them.
+    const heldTotal = num(planDoc.held_total);
+    if (heldTotal > held.length) {
+      facts.heldTotal = heldTotal;
     }
   } else {
     facts.planError = failureLine(plan);

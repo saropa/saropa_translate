@@ -14,6 +14,20 @@ Exit `0`; `2` cannot plan, for example a source that does not parse (nothing on 
 | `no_model` | list of locale tags with strings to translate but no model chosen (additive; absent from older tools). A real run refuses until a model is chosen |
 | `held` | list of `{resource, key, locale, model, english, file, line, why, draft}` (additive; absent from older tools; `english`, `file`, `line` and `why` are absent from tools before 2026-12-03, `draft` from tools before its addition the same day): texts not sent again because the same request (same English, model and prompt version) already parked with only `icu.exact_form_shared` in its number-outside case (a fixed number in a plural form shown for other numbers). `file` is the language file, `line` the text's 1-based line in it or null when the file does not hold the text, `why` the park's stable hold code (`plural_number_outside`), `draft` the model's rejected answer (park field `answer`, kept on held parks only) with the fixed digits of each flagged `=N` text and one space beside them removed (`icu.without_fixed_number`), or null when no answer was kept, it does not parse or nothing is flagged that way; a reader offers it as the start of a hand edit and never writes it by itself. Counted in `estimate.skipped` as `plural_number_held`. Sent again once the English, model or prompt version changes, once a value is written by hand, by a run for that key (`--key`, narrowed to its language file with `--resource`, as Audit > Problems' Translate Again sends it), or by a real run whose loaded model differs from the one that parked it (another tag after a step-down, or the same tag with another digest; both digests must be known). A real run whose every remaining text is held still checks each model's digest (without loading it) when the project is approved and the owner go-ahead is set, and otherwise ends "Nothing to translate" as before; a daemon job releases held texts whose model digest changed (its `limits.max_strings` still applies) |
 
+## Summary form (`--summary`)
+
+`translate.py run <project> --dry-run --json --summary` prints the same `run-dry.v1` document for a project too large to list whole (the editor's count passed its 50,000,000-character output cap on a project with about 200,000 texts). Without `--summary` the output is unchanged. With it:
+
+| Field | Change |
+|---|---|
+| `requests` | only the first 50 rows of each language, in plan order (so a preview of any chosen languages has rows) |
+| `requests_total` | number: every request row before the cut, the `no_model` ones included |
+| `by_locale` | `{tag: {missing, changed, broken, model}}`, sorted by tag, counting every request row: `missing` level `missing`, `changed` level `outdated`, `broken` level `failed`; `model` is the language's model tag, or null for a `no_model` language |
+| `held` | only the first 50 rows |
+| `held_total` | number: every held row before the cut |
+
+`estimate`, `would_create`, `no_model`, `schema` and `project` are as in the full document. A reader takes the counts from `by_locale` (never from the cut `requests`) and uses `requests` for previews only.
+
 Token counts are never shown on screens as time.
 
 ## Fixtures

@@ -8,7 +8,7 @@ row aliases), because the first WS10 runs and docs used that name.
 Command (``scripts/translate.py run ...``)::
 
     run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
-                  [--limit N] [--model TAG] [--dry-run] [--json] [--backup-root DIR]
+                  [--limit N] [--model TAG] [--dry-run] [--json [--summary]] [--backup-root DIR]
                   [--pause-file PATH] [--preview | --accept-preview ID]
 
 Preview (UI plan 4.8, owner ruling): ``--preview`` runs the model on the
@@ -87,6 +87,10 @@ LEVEL_CHOICES = ("missing", "failed", "outdated")
 PAUSE_AFTER_LANGUAGE = "after-language"
 # What a pause file asks for: stop after the request under way, or after the language under way.
 PAUSE_NOW, PAUSE_LANGUAGE = "now", "language"
+# How many request rows per language, and held rows in all, a --summary dry run keeps (summary_document).
+SUMMARY_ROWS = 50
+# The tool's levels as the screens name them: English changed, a broken translation, else missing (by_locale).
+_LEVEL_COUNT = {"outdated": "changed", "failed": "broken"}
 
 
 def configure(parser) -> None:
@@ -102,6 +106,10 @@ def configure(parser) -> None:
     parser.add_argument("--model", default=None, metavar="TAG", help=t("engine.run.opt.model"))
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engine.run.opt.dry_run"))
     parser.add_argument("--json", action="store_true", help=t("engine.run.opt.json"))
+    # W1 (UX redesign): the screens' count printed every request in full and passed the extension's 50,000,000-
+    # character output cap on a large project (contacts), so the Translate tab could not count at all. --summary
+    # keeps the same run-dry.v1 document but cuts the long lists and adds per-language counts (summary_document).
+    parser.add_argument("--summary", action="store_true", help=t("engine.run.opt.summary"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("engine.run.opt.backup_root"))
     # The pause request travels as a file, not a signal: Windows has no signal a child can catch
@@ -200,6 +208,34 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     return project, settings, plan
 
 
+def summary_document(document: dict) -> dict:
+    """The ``--summary`` form of a run-dry.v1 *document*: per-language counts and short lists (W1).
+
+    Why: the full document lists every planned request with its modes, and on a
+    project with tens of thousands of texts it passed the extension's output cap,
+    so the screens could not count at all. The summary adds ``by_locale``
+    (``{tag: {missing, changed, broken, model}}``, every request counted, the
+    ``no_model`` ones included), keeps the first ``SUMMARY_ROWS`` requests of each
+    language (so a preview of any ticked languages still has rows) with
+    ``requests_total``, and the first ``SUMMARY_ROWS`` held rows with
+    ``held_total``. Every other field is unchanged.
+    """
+    by_locale: dict[str, dict] = {}
+    kept: list[dict] = []
+    for row in document["requests"]:
+        slot = by_locale.setdefault(row["locale"], {"missing": 0, "changed": 0, "broken": 0, "model": row.get("model")})
+        slot[_LEVEL_COUNT.get(row.get("level"), "missing")] += 1
+        # A language's model is named once any of its rows names one (no_model rows carry null).
+        if slot["model"] is None and row.get("model"):
+            slot["model"] = row["model"]
+        # Only each language's first rows are printed; the counts above still take every row.
+        if slot["missing"] + slot["changed"] + slot["broken"] <= SUMMARY_ROWS:
+            kept.append(row)
+    held = document["held"]
+    return {**document, "requests": kept, "requests_total": len(document["requests"]),
+            "by_locale": dict(sorted(by_locale.items())), "held": held[:SUMMARY_ROWS], "held_total": len(held)}
+
+
 def _print_estimate(plan: runner.RunPlan) -> None:
     """The estimate lines: totals, then one line per locale."""
     est = plan.estimate()
@@ -237,11 +273,13 @@ def run(args) -> int:
         # would_create: the locale files a real run creates (additive to run-dry.v1).
         # no_model (additive): locales whose strings are listed with model null because no model is
         # chosen for them yet; a reader asks the user to choose one before a real run.
-        _common.print_json({"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
-                            "requests": plan.request_list() + plan.unassigned, "would_create": plan.would_create(),
-                            # held (additive): texts not sent again (runner.held_reason), one row each.
-                            "held": plan.held,
-                            "no_model": plan.no_model_locales()})
+        document = {"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
+                    "requests": plan.request_list() + plan.unassigned, "would_create": plan.would_create(),
+                    # held (additive): texts not sent again (runner.held_reason), one row each.
+                    "held": plan.held,
+                    "no_model": plan.no_model_locales()}
+        # Only --summary changes the document; without it the output is exactly as before (W1).
+        _common.print_json(summary_document(document) if getattr(args, "summary", False) else document)
         return EXIT_OK
     # A preview (UI plan 4.8) runs the model but writes nothing to the project; it has its own path below.
     if getattr(args, "preview", False) and not args.dry_run:

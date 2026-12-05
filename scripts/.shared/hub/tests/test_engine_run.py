@@ -140,6 +140,47 @@ class DryRunTests(_ProjectCase):
         self.assertEqual(data["schema"], "run-dry.v1")
         self.assertEqual([r["key"] for r in data["requests"]], ["a", "c", "d"])
         self.assertEqual(data["requests"][0]["num_ctx"], 2048)
+        # Without --summary the document has none of the summary fields (W1: output unchanged).
+        self.assertNotIn("by_locale", data)
+        self.assertNotIn("requests_total", data)
+
+    def test_summary_counts_per_language_and_changes_nothing(self):
+        """W1: --summary keeps run-dry.v1, adds by_locale and the totals; no file is changed."""
+        before = tree(self.tmp)
+        code, out, err = self.cli("--model", "m:1", "--dry-run", "--json", "--summary")
+        self.assertEqual(code, run_cli.EXIT_OK, err)
+        data = json.loads(out)
+        self.assertEqual(data["schema"], "run-dry.v1")
+        # de has three missing texts (b is translated); fr has all four missing.
+        self.assertEqual(data["by_locale"], {"de": {"missing": 3, "changed": 0, "broken": 0, "model": "m:1"},
+                                             "fr": {"missing": 4, "changed": 0, "broken": 0, "model": "m:1"}})
+        self.assertEqual(data["requests_total"], 7)
+        self.assertEqual(len(data["requests"]), 7)
+        self.assertEqual((data["held"], data["held_total"]), ([], 0))
+        self.assertEqual(tree(self.tmp), before)
+
+    def test_summary_document_cuts_each_language_and_held(self):
+        """W1: only the first SUMMARY_ROWS rows of each language and of held are kept; counts take every row."""
+        cap = run_cli.SUMMARY_ROWS
+        levels = ["missing", "outdated", "failed"]
+        requests = [{"resource": "r", "key": f"k{i}", "locale": loc, "level": levels[i % 3], "model": "m:1"}
+                    for loc in ("de", "fr") for i in range(cap + 10)]
+        # A no_model language: its rows count, and its model stays null.
+        requests += [{"resource": "r", "key": "x", "locale": "ja", "level": "missing", "model": None}]
+        held = [{"resource": "r", "key": f"h{i}", "locale": "de"} for i in range(cap + 3)]
+        document = {"schema": "run-dry.v1", "project": "p", "estimate": {}, "requests": requests,
+                    "would_create": [], "held": held, "no_model": ["ja"]}
+        data = run_cli.summary_document(document)
+        self.assertEqual(data["requests_total"], 2 * (cap + 10) + 1)
+        self.assertEqual(len(data["requests"]), 2 * cap + 1)
+        # Each language keeps its own first rows, so a preview of any ticked language has texts.
+        self.assertEqual([r["key"] for r in data["requests"] if r["locale"] == "fr"], [f"k{i}" for i in range(cap)])
+        self.assertEqual(sum(data["by_locale"]["de"][k] for k in ("missing", "changed", "broken")), cap + 10)
+        self.assertEqual(data["by_locale"]["de"]["changed"], len([i for i in range(cap + 10) if i % 3 == 1]))
+        self.assertEqual(data["by_locale"]["ja"], {"missing": 1, "changed": 0, "broken": 0, "model": None})
+        self.assertEqual((len(data["held"]), data["held_total"]), (cap, cap + 3))
+        # The fields a summary does not touch pass through as they are.
+        self.assertEqual((data["no_model"], data["would_create"]), (["ja"], []))
 
     def test_model_from_settings(self):
         """engine.model in the C15 settings is used when --model is not given."""
