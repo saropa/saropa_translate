@@ -124,6 +124,30 @@ class Item:
     # The text the file held when planned (None: no value). An APPLY write goes ahead only while the file
     # still holds it, so a change made between the plan and the write is never overwritten.
     current: str | None = None
+    # A REFUSED item's blocking checks as (check id, form) pairs: the form is the plural or select form the
+    # check failed in ("one"), else "". Kept so the report can name the exact cause in plain words for each
+    # left-out row, instead of the one generic "failed a check" sentence the screen used to show.
+    checks: tuple[tuple[str, str], ...] = ()
+
+
+def refusal_checks(exc: commit.RefusedWrite) -> tuple[tuple[str, str], ...]:
+    """The blocking checks of a refused write as (check id, form) pairs; empty when no check refused it.
+
+    The English-copy rule is a write-path reason, not a C2 finding, so it is
+    added from ``exc.reasons``. Other write-path reasons (protected, blocked,
+    read only) are not checks of the value and stay in the item's detail.
+    """
+    out: list[tuple[str, str]] = []
+    for finding in exc.findings:
+        # A branch reads like ("count:one",): the last level's selector is the form the owner can find in the text.
+        form = finding.branch[-1].rpartition(":")[2] if finding.branch else ""
+        # The same check in the same form is one cause, however many spans it counted.
+        if (finding.check_id, form) not in out:
+            out.append((finding.check_id, form))
+    # The English copy has no finding object; its reason name is its check id on screen.
+    if commit.ENGLISH_COPY in exc.reasons:
+        out.append((commit.ENGLISH_COPY, ""))
+    return tuple(out)
 
 
 def load(path: Path) -> list[Decision]:
@@ -336,7 +360,8 @@ def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
         # and an already-present damaged value is not blessed as manual.
         commit._check_value(project, res, sid, entry, decision.value, protected, known_bad, None)
     except commit.RefusedWrite as exc:
-        return Item(decision, REFUSED, ref, str(exc))
+        # The checks go with the item so the report can say which check refused it, and in which form.
+        return Item(decision, REFUSED, ref, str(exc), checks=refusal_checks(exc))
     # The text seen now goes with the item, so apply can refuse a write over a change made since this plan.
     return Item(decision, RECORD if current == decision.value else APPLY, ref, current=current)
 
@@ -406,8 +431,8 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
             # A text changed since the plan is drift (someone changed it), the same status the plan gives.
             if commit.CHANGED_SINCE_PLAN in exc.reasons:
                 return replace(item, status=DRIFT, detail=str(exc))
-            # Otherwise the value cannot be written or rendered.
-            return replace(item, status=REFUSED, detail=str(exc))
+            # Otherwise the value cannot be written or rendered; its checks name the plain cause in the report.
+            return replace(item, status=REFUSED, detail=str(exc), checks=refusal_checks(exc))
     elif item.status == RECORD:
         # Fix: this branch writes the project's provenance and protected.jsonl without commit_value,
         # so a read-only project (saropa_lints) was written; it is refused like an APPLY item is there.

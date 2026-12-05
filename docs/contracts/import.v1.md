@@ -24,10 +24,11 @@ or file error (nothing on stdout, except after a part-written run, which prints 
 | `dry_run` | boolean | |
 | `origin` | `"person"` or `"ai"` | Who wrote the answers |
 | `counts` | object | Status to count; only statuses that occur. Statuses: `apply`, `record`, `done`, `orphan`, `drift`, `conflict`, `refused`, `unknown_locale`, `missing_file`, `unknown_resource` |
-| `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status; `detail` is the exact cause |
+| `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status (for `refused`, one sentence per failed check, with the plural or select form it failed in, such as "... Form: one."); `detail` is the exact cause |
 | `changes` | list | `{status, locale, key, path, row, from (string or null), to}` for every `apply` and `record` item: the text before and the answer |
 | `run_id` | string | Only for a real run that wrote at least one text (an `apply` item): the backup run, for `restore --run`. Absent when no file changed (nothing for Undo to put back) |
 | `restored` | list of strings | Lines of the run-end check that put old values back |
+| `summary` | string | One plain sentence for the run: answers written (or that can be written), rows left out with what to do, texts put back, and the error of an interrupted run. Screens show it, so an exit `1` is never reported as a failure without a reason |
 | `error`, `not_attempted` | string, integer | Only for an interrupted run |
 
 `apply` rows are values to write; `record` rows only record the value's origin; `done` need nothing.
