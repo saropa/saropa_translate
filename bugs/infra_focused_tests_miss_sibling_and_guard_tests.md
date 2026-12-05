@@ -72,7 +72,7 @@ Make the selection mechanical instead of by hand, inside the existing entry scri
    so the list cannot go stale silently: a guard test asserts that every test file calling `readdirSync` on a source
    folder is in the list.
 3. The command prints the count run and the files not run, so a report can state both. Agents and the finish
-   checklist (`hub-finish`) call it with the merge base of their branch instead of naming test files by hand.
+   checklist (`/finish`) call it with the merge base of their branch instead of naming test files by hand.
 
 When a change touches a shared module (`protocol.ts`, `tab.ts`, `steps.ts`), the selection is most of the suite; that
 is the correct answer for that change, still run by path and in the background.
