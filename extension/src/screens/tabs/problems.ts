@@ -246,6 +246,8 @@ interface Memory {
    * click removes those rows only; used up by the click.
    */
   unusedAt: string[] | null;
+  /** Where that button sits when it is neither a row nor the action bar ("block", "totals"), else null. */
+  unusedFrom: string | null;
 }
 
 /** How the last undoable action is undone. */
@@ -302,7 +304,7 @@ interface UndoEntry {
   anchor: string;
   /** Set while its Undo runs: the button waits, so one change is not taken back twice. */
   busy?: true;
-  /** The log of an Undo that failed. */
+  /** The log of an Undo that failed, or of an action whose run bar stepped aside (resultInTab). */
   logRef?: string;
 }
 
@@ -357,6 +359,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.importRefused ??= [];
   m.snapshot ??= null;
   m.unusedAt ??= null;
+  m.unusedFrom ??= null;
   return m as Memory;
 }
 
@@ -455,6 +458,12 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
   // A click with an outdated token changed nothing: the notice says so, with the fresh button.
   return sw.stale ? { ...notice, tone: "warn", text: approvalStaleFor(ctx, false), approveToken: sw.token }
     : { ...notice, approveToken: sw.token };
+}
+
+/** The places outside the rows and the action bar whose buttons start runs; each has its own run slot. */
+function placeOf(from: unknown): "block" | "totals" | null {
+  // Only known places: an unknown one would name a card that is not drawn.
+  return from === "block" || from === "totals" ? from : null;
 }
 
 /** The doubled plural form card from the newest preview, or null when there is nothing to fix. */
@@ -1068,15 +1077,18 @@ function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
  * The result line of a reversible action, with its Undo. It is the action's one result line (no notice beside it,
  * which would say the same thing twice), and an older notice goes. Without anything to undo it is a plain notice.
  */
-function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, undo: Undo | null, subject = ""): void {
+function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, undo: Undo | null, subject = "",
+                   log: string | null = null): void {
   // No backup was kept (or nothing was written): the line has no button to offer.
   if (!undo) {
-    setNotice(ctx, tone, text);
+    setNotice(ctx, tone, text, false, log);
     return;
   }
   const mem = memoryOf(ctx);
   mem.undoSeq += 1;
-  mem.undos.push({ id: `undo-${mem.undoSeq}`, undo, tone, text, title: text, subject, anchor: ctx.anchor || "actions" });
+  // `log`: for a run whose bar steps aside (resultInTab), the result line keeps Open Log.
+  mem.undos.push({ id: `undo-${mem.undoSeq}`, undo, tone, text, title: text, subject, anchor: ctx.anchor || "actions",
+    ...(log ? { logRef: ctx.ref(log) } : {}) });
   clearNotice(mem);
   ctx.refresh();
 }
@@ -1197,6 +1209,8 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
     // replace the temp file with any path. The tab's own file now wins. The kinds come from the check's groups too:
     // its row list may be cut, and a kind with no listed row was dropped from the filter, exporting every kind.
     outcome = await ctx.run({ label: ctx.t("Exporting problems for an AI"), script: "translate", log: "onFailure",
+      // The tab says the result itself: the run bar shows only progress, so a failure is not said twice.
+      resultInTab: true,
       args: exportArgs(projectArg(ctx), scope === "all" ? {} : { ...filters, select },
         (data?.languages || []).map((l) => l.locale),
         [...new Set([...(data?.groups || []).map((g) => g.kind), ...(data?.problems || []).map((p) => p.kind)])]) });
@@ -1207,8 +1221,14 @@ async function doExport(ctx: TabContext, args: unknown): Promise<void> {
   }
   const json = record(outcome.json);
   if (json.schema !== "problems-export-result.v1" || typeof json.file !== "string") {
-    // The run bar names the failure; the line says it in the card that asked, with the log when one was written.
-    setNotice(ctx, "bad", outcome.summary || ctx.t("The export did not finish."), false, outcome.log);
+    // Stopped by the person: a plain fact with the way to start again.
+    if (outcome.reason === "cancel") {
+      setNotice(ctx, "neutral", ctx.t("Export stopped. Press the export button to export again."));
+      return;
+    }
+    // The one line of the failure, in the card that asked, with its fix and the log when one was written.
+    setNotice(ctx, "bad", ctx.t("{reason} Press the export button to try again.", { reason: outcome.summary || ctx.t("The export did not finish.") }),
+      false, outcome.log);
     return;
   }
   const count = typeof json.problems === "number" ? json.problems : 0;
@@ -1233,9 +1253,11 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
   const origin: ImportOrigin = record(args).origin === "person" ? "person" : "ai";
   const plan = await prepareImport(ctx, projectArg(ctx), (line) => {
     if (line) {
-      setNotice(ctx, line.tone === "problem" ? "bad" : line.tone === "attention" ? "warn" : "neutral", line.text);
+      setNotice(ctx, line.tone === "problem" ? "bad" : line.tone === "attention" ? "warn" : "neutral", line.text, false, line.log ?? null);
     } else {
-      setNotice(ctx, "neutral", ctx.t("Checking the corrections file."));
+      // The check starts: an older line goes, and the run bar alone says what is being checked (never both).
+      clearNotice(memoryOf(ctx));
+      ctx.refresh();
     }
   }, origin, importOptions(ctx));
   if (!plan) {
@@ -1284,6 +1306,9 @@ function importOptions(ctx: TabContext): ImportOptions {
     checked: (json) => {
       memoryOf(ctx).importRefused = refusedRows(json);
     },
+    // This tab says the check's failures itself, each once and with its fix (style guide 7.11).
+    unreadable: (reason) => ctx.t("The file could not be read: {reason} Close it in other programs, then use Import Corrections again.", { reason }),
+    failed: (reason) => ctx.t("{reason} Use Import Corrections to try again.", { reason }),
   };
 }
 
@@ -1297,13 +1322,16 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
   try {
     outcome = await ctx.run({ label: data.count === 1 ? ctx.t("Importing 1 correction") : ctx.t("Importing {count} corrections", { count: data.count }),
       script: "translate", args: importArgs(projectArg(ctx), data.file, false, data.origin), log: "always",
+      // The tab says the result itself: the run bar shows only progress, so a result is not said twice.
+      resultInTab: true,
       writesProject: true, writesLocales: data.locales.length ? data.locales : "all" });
   } finally {
     reviewHooks.removeTemp(data.file);
   }
   const json = record(outcome.json);
   if (json.schema !== "import.v1") {
-    setNotice(ctx, "bad", outcome.summary || ctx.t("The import did not finish."), false, outcome.log);
+    setNotice(ctx, "bad", ctx.t("{reason} Use Import Corrections to try again.", { reason: outcome.summary || ctx.t("The import did not finish.") }),
+      false, outcome.log);
     return;
   }
   const counts = record(json.counts);
@@ -1319,7 +1347,7 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
     : ctx.t("Corrections imported: {count}.", { count: written });
   // The languages written name the import on its Undo line.
   setResult(ctx, mem.importRefused.length ? "warn" : "ok", text, undo,
-    data.locales.length ? languageList(ctx, data.locales.map((locale) => ({ locale }))) : "");
+    data.locales.length ? languageList(ctx, data.locales.map((locale) => ({ locale }))) : "", outcome.log);
   // The written texts change the problem list: the check runs again.
   ctx.requestCheck("project", "import corrections");
 }
@@ -2436,6 +2464,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // the token the screen holds stays the one the click redeems.
       const ids = record(args).ids;
       memoryOf(ctx).unusedAt = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : null;
+      memoryOf(ctx).unusedFrom = placeOf(record(args).from);
       return;
     }
     case "dismissLabels": {
@@ -2708,6 +2737,15 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   anchor(op, args, ctx) {
     const a = record(args);
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
+    // A button of the top block or the totals line: its run, question and result stay under it (style guide 7.14).
+    const place = placeOf(a.from);
+    if (place && (op === "fix" || op === "removeUnused")) {
+      return place;
+    }
+    // Accept names the card it was clicked in, also when the text has several rows.
+    if (op === "accept" && typeof a.row === "string") {
+      return "row:" + a.row;
+    }
     switch (op) {
       case "fix":
       case "accept":
@@ -2758,7 +2796,12 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "oneClick": {
         // A Remove Unused Text button: like the op, one row's button names that row, a button for many the action bar.
         if (args === REMOVE_UNUSED_KEY) {
-          const named = memoryOf(ctx).unusedAt || [];
+          const mem = memoryOf(ctx);
+          // The block's or totals line's button keeps its own place, however many rows it names.
+          if (mem.unusedFrom) {
+            return mem.unusedFrom;
+          }
+          const named = mem.unusedAt || [];
           return named.length === 1 ? "row:" + named[0] : "actions";
         }
         // W9: the Repairs needed card's Undo button ("undo:card:repairs"): its run bar opens in that card.
