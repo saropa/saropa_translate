@@ -642,7 +642,8 @@ class AcceptHeldTests(unittest.TestCase):
         plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: "m:1",
                                levels=("missing", "failed", "outdated", "translated"))
         self.assertEqual([h["why"] for h in plan.held], [HOLD_SINGULAR_KEPT])
-        row = plan.held[0]
+        # The printed line is built from the rows with the text on disk and its hash (held_with_current).
+        row = run_cli.held_with_current(plan)[0]
         command = run_cli.accept_held_command(self.name, row, str(self.hub))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -659,7 +660,7 @@ class AcceptHeldTests(unittest.TestCase):
         self.assertIn("--answer-hash " + value_hash(COLLAPSED), command)
         # The words after the entry script, unquoted, as the shell hands them over; --settings-dir comes first.
         argv = [str(self.hub.resolve()), "set", self.name, "k", "fr", "--accept-held",
-                "--answer-hash", value_hash(COLLAPSED), "--resource", row["resource"]]
+                "--answer-hash", value_hash(COLLAPSED), "--current-hash", value_hash(OLD), "--resource", row["resource"]]
         self.assertEqual(command, run_cli._command_line(
             [sys.executable, str(run_cli.ENTRY_SCRIPT), "--settings-dir", *argv]))
         words = ["--settings-dir", argv[0], *argv[2:], "--backup-root", str(self.backups)]

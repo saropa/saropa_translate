@@ -35,10 +35,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from hub.memory import _jsonl
-from hub.memory._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
+from hub.memory import _jsonl, provenance
+from hub.memory._common import STATE_FOLDER, StringId, new_id, ordered, utc_now, value_hash
 from hub.validate import HARD, Finding
 from hub.validate.icu import outside_case
 
@@ -148,3 +149,119 @@ class ParkingLot:
                 continue
             out.append(rec)
         return out
+
+
+# Why Accept as Is (``set --accept-held``) cannot write a held answer, as stable codes. One function decides
+# (accept_held_refusal) for both ``set`` and the dry run's held rows (run-dry.v1 ``held[].acceptable_reason``), so
+# Audit > Problems never offers a click the write would refuse. Stable: the extension words each code; never reworded.
+ACCEPT_NO_ANSWER = "no_answer"
+ACCEPT_TEXT_CHANGED = "text_changed"
+ACCEPT_TEXT_UNKNOWN = "text_unknown"
+ACCEPT_ENGLISH_CHANGED = "english_changed"
+# Second harden pass, weak spot (b): how far before a park a provenance record must be stamped to count as the text
+# the park kept. The two stores stamp utc_now separately, so a record written just after the park on a machine whose
+# clock runs a little behind (or a merge from another machine) can carry a time slightly before the park. A record
+# inside this window cannot be placed before or after the park, so nothing is written and Write by Hand is named.
+# No real run writes a text and parks the same text within two seconds (a run sends each text once).
+PARK_CLOCK_MARGIN = timedelta(seconds=2)
+
+
+def _stamp(value: object) -> datetime | None:
+    """The UTC time of a stored ``time`` field (utc_now's ISO form), or None when it is missing or unreadable."""
+    # A missing or non-text time cannot be placed in the history at all.
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    # utc_now always writes Z; a time without a zone is read as UTC rather than as the machine's local time.
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _unpinned_text_refusal(project_root: Path, sid: StringId, park: Mapping, current: str | None) -> str | None:
+    """For a park without ``previous_hash``: None when the text on disk is the one it kept, else a refusal code.
+
+    The park predates the pin, so its provenance history stands in: the
+    text the park kept is the newest record (``_common.ordered``: by time,
+    then file order) stamped at least ``PARK_CLOCK_MARGIN`` before the park.
+    A record stamped at or after the park is a newer write over that text
+    (``ACCEPT_TEXT_CHANGED``); one stamped inside the margin cannot be placed
+    (``ACCEPT_TEXT_UNKNOWN``). With no record before the park a later save
+    cannot be ruled out (``ACCEPT_TEXT_UNKNOWN``). A save outside the tool
+    leaves no record but changes the hash, so the text on disk must still be
+    that record's text.
+    """
+    parked_at = _stamp(park.get("time"))
+    # A park without a readable time cannot be placed in the history: no record can be said to be from before it.
+    if parked_at is None:
+        return ACCEPT_TEXT_UNKNOWN
+    before = None
+    # A record at or after the park (definite: a newer write) and one that cannot be placed (unknown) are both
+    # looked for over the whole history, so a definite later write is named even when an unclear one comes first.
+    after = unclear = False
+    # Fix (second harden pass, item 4): file order was taken as time order, but after a union merge it is not, so
+    # the "newest record before the park" could be an older one. ordered() sorts by time, then file order.
+    for rec in ordered(provenance.history(project_root, sid)):
+        stamped = _stamp(rec.get("time"))
+        # A record that cannot be placed in time could be after the park: nothing is written on a guess.
+        if stamped is None:
+            unclear = True
+        # Same instant or later: the two stores cannot say which came first, so it counts as a newer word on the text.
+        elif stamped >= parked_at:
+            after = True
+        # Inside the clock margin: possibly written after the park on a clock running behind (weak spot b).
+        elif parked_at - stamped < PARK_CLOCK_MARGIN:
+            unclear = True
+        else:
+            # Ordered by time, so the last record kept here is the newest one safely before the park.
+            before = rec
+    # A newer write over the text the park kept: the answer was not judged against it.
+    if after:
+        return ACCEPT_TEXT_CHANGED
+    # A record that may be from after the park: what the park kept cannot be told, so nothing is written.
+    if unclear:
+        return ACCEPT_TEXT_UNKNOWN
+    # No record from before the park: what the park kept is unknown, so a later save cannot be ruled out.
+    if before is None:
+        return ACCEPT_TEXT_UNKNOWN
+    # The text on disk is not the one the tool last wrote: it was saved outside the tool since.
+    if current is None or value_hash(current) != before.get("value_hash"):
+        return ACCEPT_TEXT_CHANGED
+    return None
+
+
+def accept_held_refusal(project_root: Path, sid: StringId, park: Mapping | None, english: str | None,
+                        current: str | None) -> str | None:
+    """Why Accept as Is cannot write the answer of *park* now (an ``ACCEPT_*`` code), or None when it can.
+
+    *park* is the newest park of the text, *english* the English the file's
+    source holds now (None when it has none) and *current* the text the
+    language file holds now (None when it holds none). Second harden pass,
+    item 2: ``set`` ran this check only at the click, so the screen offered
+    Accept as Is where it would always refuse. ``set --accept-held`` and the
+    dry run's held rows both call this one function.
+
+    Order: an answer to accept, then the text on disk (its pin, or the
+    history standing in for an older park), then the English. The text
+    comes before the English so the card can say whether the text it shows
+    is the one the park kept, whichever else changed.
+    """
+    # No park, another hold or none, or an older park without its answer: nothing to accept.
+    if park is None or hold_in(park) != HOLD_SINGULAR_KEPT or not park.get("answer"):
+        return ACCEPT_NO_ANSWER
+    pinned = park.get("previous_hash")
+    # A park with its pin: the text on disk must still be the one the refusal kept.
+    if pinned:
+        if current is None or value_hash(current) != pinned:
+            return ACCEPT_TEXT_CHANGED
+    else:
+        # Fix (review): a park from before previous_hash was judged by the English alone, so a hand edit saved after
+        # the park was overwritten. Its provenance history stands in for the missing pin.
+        refusal = _unpinned_text_refusal(project_root, sid, park, current)
+        if refusal:
+            return refusal
+    # The answer was made for another English (or the English is gone): it may no longer say what the English says.
+    if english is None or park.get("source_hash") != value_hash(english):
+        return ACCEPT_ENGLISH_CHANGED
+    return None

@@ -38,6 +38,13 @@
   // Accept as Is follows it on a row held for using the same words for one as for many: one click writes that answer.
   // A suggestion flagged for review (plan 4.7a R-P14) shows Accept, Edit and Reject in place of Fix: it is read on
   // its row and written only from its own Accept, never with a fix by rule.
+  // Why Accept as Is is not offered on a held row (hub parking ACCEPT_* codes) -> the sentence naming its fix.
+  const HELD_BLOCKED_KEYS = {
+    text_changed: "problems.row.held_blocked.text_changed",
+    text_unknown: "problems.row.held_blocked.text_unknown",
+    english_changed: "problems.row.held_blocked.english_changed",
+    no_answer: "problems.row.held_blocked.no_answer",
+  };
   const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "allowDiff", "removeUnused", "retry"];
   // The reason key the extension gives a row whose suggestion was turned down (problemsModel.ts REJECTED).
   const REJECTED = "rejected";
@@ -1912,13 +1919,23 @@
           if (row.value !== null) { value.setAttribute("lang", row.locale); }
           // Fix (review): a held row said "Not translated yet" over the text its file holds. That text is now on the
           // row, named "Kept text" (the run kept it and did not write its answer); the language name labels the rest.
-          const valueLabel = row.kind === HELD && row.value !== null ? t("problems.row.kept_text") : lang;
+          // Fix (second harden pass): a text changed after the park (or one the tool cannot vouch for) is not the text
+          // the run kept, so only a row the tool marks kept says "Kept text"; any other says "Text in the file".
+          const valueLabel = row.kind === HELD && row.value !== null
+            ? t(row.kept ? "problems.row.kept_text" : "problems.row.file_text") : lang;
           lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: valueLabel }), value]));
           // Fix (review): Accept as Is wrote an answer the card never showed (it was drawn only in Edit's field). The
           // answer it writes is shown here, beside the text it replaces, so the click saves what was read.
-          if (rowOffers(row, "acceptHeld") && row.draft) {
+          // A row whose Accept as Is the tool would refuse (heldBlocked) shows the answer too, so the two texts the
+          // sentence below asks to compare are both on the card.
+          if ((rowOffers(row, "acceptHeld") || row.heldBlocked) && row.draft) {
             lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }),
               el("span", { class: "pr-text", lang: row.locale, text: row.draft })]));
+          }
+          // Fix (second harden pass, item 2): Accept as Is was offered where the tool would always refuse. Without the
+          // button the card says why, naming the fix on this same card (Write by Hand or Edit; style guide 7.11).
+          if (row.heldBlocked) {
+            lines.push(el("p", { class: "kit-muted pr-held-blocked", text: t(HELD_BLOCKED_KEYS[row.heldBlocked] || HELD_BLOCKED_KEYS.text_unknown) }));
           }
         }
         if (row.repair) {

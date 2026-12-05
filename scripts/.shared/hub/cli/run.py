@@ -72,8 +72,16 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
-from hub.memory._common import value_hash
-from hub.translate.parking import HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT
+from hub.memory._common import StringId, value_hash
+from hub.translate.parking import (
+    ACCEPT_ENGLISH_CHANGED,
+    ACCEPT_NO_ANSWER,
+    ACCEPT_TEXT_CHANGED,
+    ACCEPT_TEXT_UNKNOWN,
+    HOLD_NUMBER_OUTSIDE,
+    HOLD_SINGULAR_KEPT,
+    accept_held_refusal,
+)
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.translate import loading, preview, runner
@@ -258,6 +266,15 @@ HELD_LINE_KEYS: dict[str, str] = {
 }
 # The held line for a code without its own sentence: neutral, and still says what to do.
 HELD_LINE_OTHER = "engine.run.held_line_other"
+# The singular held line when Accept as Is would be refused (parking.accept_held_refusal): no command, the reason.
+HELD_LINE_SINGULAR_BLOCKED = "engine.run.held_line_singular_blocked"
+# Refusal code -> the reason that line gives, each with what to do instead of the command.
+HELD_WHY_KEYS: dict[str, str] = {
+    ACCEPT_NO_ANSWER: "engine.run.held_why.no_answer",
+    ACCEPT_TEXT_CHANGED: "engine.run.held_why.text_changed",
+    ACCEPT_TEXT_UNKNOWN: "engine.run.held_why.text_unknown",
+    ACCEPT_ENGLISH_CHANGED: "engine.run.held_why.english_changed",
+}
 # Hold code -> the end-of-run notice (causes.py code, worded with its fix in the extension's causes.ts).
 HELD_CAUSES: dict[str, str] = {
     HOLD_NUMBER_OUTSIDE: runner.HELD_SHARED,
@@ -298,18 +315,55 @@ def _command_line(argv: list[str], windows: bool = sys.platform == "win32") -> s
 
 
 def held_with_current(plan: runner.RunPlan) -> list[dict]:
-    """The plan's held rows, each with ``current``: the text its language file holds now (null when none).
+    """The plan's held rows, each with the text its file holds now and whether Accept as Is can write its answer.
 
     Fix (review): Audit > Problems showed a held row as "Not translated yet"
     and Accept as Is wrote an answer next to a text the card never showed.
-    The text on disk is the planned work item's ``previous`` (read when the
-    plan was made, from the same audit rows the plan used), matched by file,
-    key and language, so no file is read twice. A row without its work item
-    (none is expected) gets null and the screen offers no Accept as Is.
+    ``current`` is the text the file holds now: the planned work item's
+    ``previous`` (read when the plan was made, from the same audit rows the
+    plan used), matched by file, key and language, so no file is read twice.
+    A row without its work item (none is expected) gets null and the screen
+    offers no Accept as Is.
+
+    Second harden pass: the screen offered Accept as Is where ``set`` would
+    always refuse, and hashed the answer itself. Each row now also carries
+    ``acceptable`` and ``acceptable_reason`` (``parking.accept_held_refusal``,
+    the one check ``set --accept-held`` runs; null reason when acceptable,
+    and both false/null for a hold that has no Accept as Is), ``kept`` (the
+    text on disk is the one the park kept, so the card may call it that),
+    and ``answer_hash`` / ``current_hash`` (``value_hash`` of the exact
+    ``draft`` and ``current``), which the screen sends back unchanged as
+    ``--answer-hash`` / ``--current-hash``.
     """
     kept = {(work.ref.path, work.key, work.locale): work.previous for work, _digest in plan.held_work}
-    # A copy per row: plan.held is the plan's own list, which later steps of a run still read.
-    return [{**row, "current": kept.get((row.get("file"), row.get("key"), row.get("locale")))} for row in plan.held]
+    # Read once for every row: the newest park per text, as the plan judged the holds (an unreadable store is none).
+    parks = runner._newest_parks(plan.project.root) if any(r.get("why") == HOLD_SINGULAR_KEPT for r in plan.held) else {}
+    rows = []
+    for row in plan.held:
+        current = kept.get((row.get("file"), row.get("key"), row.get("locale")))
+        acceptable, reason, is_kept = False, None, False
+        # Only the singular hold has Accept as Is; any other hold's answer is never written as it is.
+        if row.get("why") == HOLD_SINGULAR_KEPT:
+            sid = StringId(row["resource"], row["key"], row["locale"])
+            try:
+                reason = accept_held_refusal(plan.project.root, sid, parks.get((row["resource"], row["key"],
+                                                                                 row["locale"])),
+                                             row.get("english"), current)
+            # RuntimeError covers StoreReadError, a damaged history line.
+            except (OSError, ValueError, RuntimeError) as exc:
+                # An unreadable history cannot vouch for the text: no click is offered, Write by Hand still is.
+                _common.err(t("engine.run.error", error=str(exc)))
+                reason = ACCEPT_TEXT_UNKNOWN
+            acceptable = reason is None
+            # The text is the one the park kept unless the check found it changed or could not tell.
+            is_kept = reason not in (ACCEPT_TEXT_CHANGED, ACCEPT_TEXT_UNKNOWN, ACCEPT_NO_ANSWER)
+        # A copy per row: plan.held is the plan's own list, which later steps of a run still read.
+        rows.append({**row, "current": current, "acceptable": acceptable, "acceptable_reason": reason,
+                     "kept": is_kept,
+                     # Hashes of the exact bytes shown, so neither end normalizes or recomputes them (weak spot a).
+                     "answer_hash": value_hash(row.get("draft")) if row.get("draft") else None,
+                     "current_hash": value_hash(current)})
+    return rows
 
 
 def accept_held_command(project: str, row: dict, settings_dir: str | None = None) -> str:
@@ -323,6 +377,10 @@ def accept_held_command(project: str, row: dict, settings_dir: str | None = None
     pasted after a later run had parked another answer wrote that one, unseen.
     It names the answer of *row* (``draft``, which for this hold is the parked
     answer unchanged) by ``value_hash``, and ``set`` refuses any other.
+
+    Second harden pass (weak spot d): it also names the text the line was
+    printed against (``current_hash`` of a held_with_current row), so a text
+    saved after the line was printed is refused rather than overwritten.
     """
     argv = [sys.executable, str(ENTRY_SCRIPT)]
     # --settings-dir is the dispatcher's global option (before the command): the park and the project
@@ -332,7 +390,10 @@ def accept_held_command(project: str, row: dict, settings_dir: str | None = None
     argv += ["set", project, row["key"], row["locale"], "--accept-held"]
     # No kept answer means there is nothing to name: set then refuses the command as having no held answer.
     if row.get("draft"):
-        argv += ["--answer-hash", value_hash(row["draft"])]
+        argv += ["--answer-hash", row.get("answer_hash") or value_hash(row["draft"])]
+    # The text on disk when the line was printed; a row without one (no text in the file) names none.
+    if row.get("current_hash"):
+        argv += ["--current-hash", row["current_hash"]]
     argv += ["--resource", row["resource"]]
     return _command_line(argv)
 
@@ -349,11 +410,18 @@ def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> No
                prompt_tokens=row["prompt_tokens"], output_tokens=row["output_tokens"]))
     for reason, count in sorted(est["skipped"].items()):
         _say(t("engine.run.skipped", reason=reason, count=count))
-    # Each held text by name with what to do (runner.held_reason): a count alone would not say which.
-    for row in plan.held:
-        # Only the singular hold's sentence has {command}; the others take the same values and leave it unused.
-        _say(t(held_line_key(row.get("why")), resource=row["resource"], string=row["key"], locale=row["locale"],
+    # Each held text by name with what to do (runner.held_reason): a count alone would not say which. The rows carry
+    # the text on disk and the Accept as Is verdict (held_with_current), so the command line names both hashes.
+    for row in held_with_current(plan):
+        key = held_line_key(row.get("why"))
+        # Fix (second harden pass, item 2): a singular line printed a command set would always refuse. When the shared
+        # check says no, the line says why and what to do instead, with no command.
+        if row.get("why") == HOLD_SINGULAR_KEPT and not row.get("acceptable"):
+            key = HELD_LINE_SINGULAR_BLOCKED
+        # Only the singular hold's sentences have {command} and {why}; the others take the same values, unused.
+        _say(t(key, resource=row["resource"], string=row["key"], locale=row["locale"],
                model=row["model"],
+               why=t(HELD_WHY_KEYS.get(row.get("acceptable_reason") or "", HELD_WHY_KEYS[ACCEPT_TEXT_UNKNOWN])),
                # Only the singular line has this field: the answer its command writes, so it is read before the
                # command is run (the hash alone would pin an answer the terminal never showed).
                answer=row.get("draft") or "",
@@ -395,7 +463,9 @@ def run(args) -> int:
     # A preview (UI plan 4.8) runs the model but writes nothing to the project; it has its own path below.
     if getattr(args, "preview", False) and not args.dry_run:
         return run_preview(args, root, plan, settings)
-    _print_estimate(plan)
+    # Fix (second harden pass, item 1): --settings-dir was not passed, so the held line's command read the default
+    # folder, where the project may not be registered and its parks were not judged.
+    _print_estimate(plan, getattr(args, "settings_dir", None))
     if args.dry_run:
         for line in plan.request_list():
             _say(t("engine.run.request", resource=line["resource"], string=line["key"], locale=line["locale"],
@@ -465,7 +535,8 @@ def run_preview(args, root: Path, plan: runner.RunPlan, settings: engine_setting
     """
     out = sys.stderr if args.json else sys.stdout
     with contextlib.redirect_stdout(out):
-        _print_estimate(plan)
+        # Fix (second harden pass, item 1): the same --settings-dir as the run, repeated in the held line's command.
+        _print_estimate(plan, getattr(args, "settings_dir", None))
         try:
             go = GoAhead.owner_run()
         except NoGoAhead as exc:

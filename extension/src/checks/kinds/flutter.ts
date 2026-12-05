@@ -83,6 +83,23 @@ export interface HeldText {
    * Fix (review): the card said "Not translated yet" over a kept text, and Accept as Is replaced a text never shown.
    */
   current?: string | null;
+  /**
+   * Second harden pass (run-dry.v1 `held[].acceptable`): true only when the tool's own Accept as Is check
+   * (hub parking.accept_held_refusal, the one `set --accept-held` runs) would write the answer now. Fix: the card offered
+   * Accept as Is where the tool would always refuse (the text changed after the park, or an old park had no record).
+   */
+  acceptable?: boolean;
+  /** Why Accept as Is would be refused (a stable code: text_changed, text_unknown, english_changed, no_answer), else null. */
+  acceptableReason?: string | null;
+  /** True when the text the file holds now is the one the run kept at the park; only then is it "Kept text". */
+  kept?: boolean;
+  /**
+   * The tool's hashes of the exact answer and text it listed (run-dry.v1 `answer_hash`, `current_hash`), sent back
+   * unchanged as --answer-hash and --current-hash. Weak spot (a): the screen hashed the answer itself, so the two
+   * ends could disagree on the bytes; now only the tool hashes.
+   */
+  answerHash?: string | null;
+  currentHash?: string | null;
 }
 
 /**
@@ -103,7 +120,14 @@ export function heldTexts(doc: { held?: unknown }): HeldText[] {
       // Only a non-empty text is a draft; anything else (absent, null, another type) means the plain Edit.
       draft: typeof r.draft === "string" && r.draft !== "" ? r.draft : null,
       // Any text (even empty) is what the file holds; anything else (absent from an older tool, null) is unknown.
-      current: typeof r.current === "string" ? r.current : null }));
+      current: typeof r.current === "string" ? r.current : null,
+      // Only an explicit true offers Accept as Is: an older tool without the field offers none (Write by Hand remains).
+      acceptable: r.acceptable === true,
+      acceptableReason: typeof r.acceptable_reason === "string" && r.acceptable_reason ? r.acceptable_reason : null,
+      kept: r.kept === true,
+      // Passed on byte for byte: the tool spelled them, and only it may (weak spot a).
+      answerHash: typeof r.answer_hash === "string" && r.answer_hash ? r.answer_hash : null,
+      currentHash: typeof r.current_hash === "string" && r.current_hash ? r.current_hash : null }));
 }
 
 /** The regional English preview (variants-dry.v1, shortened). */
