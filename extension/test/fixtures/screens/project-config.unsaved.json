@@ -132,6 +132,7 @@
         "default": "full"
       }
     ],
+    "resources": [],
     "locales_from_defaults": false
   },
   "names": {

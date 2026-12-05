@@ -34,7 +34,7 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
-import { GitData, classify } from "../../git/finishModel";
+import { GitData, classify, translationPatterns } from "../../git/finishModel";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
@@ -642,7 +642,7 @@ function changedFiles(ctx: TabContext): number {
   if (!git || git.state !== "ok" || !config) {
     return 0;
   }
-  return classify(git.entries, config.detected.resources).translation.length;
+  return classify(git.entries, translationPatterns(config)).translation.length;
 }
 
 /**

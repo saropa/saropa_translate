@@ -23,7 +23,7 @@ import { RunState } from "../screens/protocol";
 import { KeptStore } from "../screens/tab";
 import { ReviewCheck, allRows, waiting } from "../screens/tabs/reviewModel";
 import { Translate } from "../types";
-import { FinishFile, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch, pushTarget, readGitState, readLast,
+import { FinishFile, GitFailed, LastCommit, classify, translationPatterns, commitFiles, keptKey, pushBranch, pushTarget, readGitState, readLast,
   readSettings, sameTag } from "./finishModel";
 import { projectKey } from "../screens/runService";
 import { GitRun } from "./gitCli";
@@ -284,7 +284,7 @@ export class AutoCommit {
       }
       const fileTags = config.config?.file_tags;
       // Only files in a language the tool wrote: another changed translation file is the person's to commit.
-      const files = writtenFiles(classify(state.entries, config.detected.resources).translation, pending.wrote, fileTags);
+      const files = writtenFiles(classify(state.entries, translationPatterns(config)).translation, pending.wrote, fileTags);
       if (!files.length) {
         // The run changed no translation file (or they were committed by hand): nothing to do.
         keep(undefined);
