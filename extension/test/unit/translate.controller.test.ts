@@ -1641,3 +1641,27 @@ describe("translate blocked steps", () => {
     assert.deepEqual(r.state().steps, []);
   });
 });
+
+// W4 (UX redesign 7.1): the sidebar's Translate row reads the tab's gate: the play icon when nothing blocks, the first
+// blocked step otherwise; the play icon presses the same Translate button, which only asks.
+describe("translate gate for the sidebar", () => {
+  it("ready exactly when the Translate button would ask; else the first blocked step", async () => {
+    assert.deepEqual((await rig()).host.gate("translate"), { ready: true, step: null });
+    assert.deepEqual((await rig({ engines: engines({ running: false }, false) })).host.gate("translate"), { ready: false, step: "ollama_running" });
+    assert.deepEqual((await rig({ review: () => reviewOf(false) })).host.gate("translate"), { ready: false, step: "approval" });
+    // Nothing to translate: not ready, and no step to name.
+    assert.deepEqual((await rig({ facts: () => facts([["de", "missing", 0]]) })).host.gate("translate"), { ready: false, step: null });
+    // Nothing can start a run (translation off): no gate at all, so the row says nothing about steps.
+    assert.equal((await rig({ translation: false })).host.gate("translate"), null);
+    // Tabs without a gate give none.
+    assert.equal((await rig()).host.gate("review"), null);
+  });
+
+  it("the play icon's press opens the same question as the button and starts nothing", async () => {
+    const r = await rig();
+    await r.host.press("translate", "translate");
+    await flush(30);
+    assert.match(r.state().confirm!.text, /^Translate \d+ texts in 2 languages\?/);
+    assert.equal(r.spawn.calls.length, 0, "a press is not the go-ahead: the run waits for the question's click");
+  });
+});

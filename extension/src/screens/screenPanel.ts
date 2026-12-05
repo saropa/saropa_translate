@@ -34,7 +34,7 @@ import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
-import { ConfirmRequest, FinishGit, KeptStore, PickFileRequest, Repeat, TabContext, TabController } from "./tab";
+import { ConfirmRequest, FinishGit, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -267,6 +267,28 @@ export class ScreenHost {
       visibility: () => this.updateVisible(),
     });
     this.screens.set(section, { section, handle, active: tab, ready: false });
+  }
+
+  /**
+   * Open a tab and press one of its own buttons, as the screen's op message does (W4: the sidebar's play icon on the
+   * Translate row). An op is never a click with the go-ahead: Translate's op opens the same inline question as its
+   * button, so the run still starts only from a click on the screen.
+   */
+  async press(tab: TabId, op: string): Promise<void> {
+    this.open(tab);
+    // The anchor puts the question in the card that owns the button, as the button's own op does.
+    const ctx = this.ctx(tab, false, null, this.anchorOf(tab, op, undefined));
+    await this.act(ctx, () => this.controller(tab).handle(op, undefined, ctx));
+  }
+
+  /** What stands between a tab and its main act (TabController.gate), for the sidebar; null when the tab gives none. */
+  gate(tab: TabId): TabGate | null {
+    try {
+      return this.controller(tab).gate?.(this.ctx(tab, false, null)) ?? null;
+    } catch {
+      // A gate that cannot be worked out offers no play icon and names no step; the row keeps its count.
+      return null;
+    }
   }
 
   /** Recheck what a screen shows (the header's Refresh icon, or the command). No section: every open screen. */

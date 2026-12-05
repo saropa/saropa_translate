@@ -38,7 +38,7 @@ import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approva
 import { CauseCard, CauseText, ScreenFix, causeCard, outcomeCard, screenFix } from "../../causes";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
-import { TabContext, TabController } from "../tab";
+import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
 import { runBeforeSteps } from "./afterRunSteps";
@@ -1081,6 +1081,32 @@ function n(value: number): string {
   return value.toLocaleString("en-US");
 }
 
+/**
+ * W4 (UX redesign 7.1): the sidebar's view of the Translate button. Ready only when askTranslate would open its
+ * question (the same tests), so the row's play icon never offers a start the tab refuses. Otherwise the first
+ * blocked step of blockSteps, which the row names in a few words and the home shows with its fix.
+ *
+ * Null when nothing can start a run here (translation off, a read-only project): the row then says nothing about
+ * steps, since a warning nothing can clear is not shown (UI style guide 7.11).
+ */
+export function translateGate(ctx: TabContext): TabGate | null {
+  const approval = approvalState(ctx);
+  if (!ctx.translation || approval === "read_only") {
+    return null;
+  }
+  const rows = languageRows(ctx);
+  const flutter = ctx.check<TranslateFacts>("flutter");
+  const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
+  const engine = engineReadiness(ctx, rows);
+  // askTranslate's own conditions: texts to send, an engine with nothing missing, a count, and changes allowed.
+  if (selection(rows).texts > 0 && !engine.items.length && !uncounted && approval === "ok_or_unknown") {
+    return { ready: true, step: null };
+  }
+  // No approval switch is passed: the row needs the step's id only, never its one-click token.
+  const first = blockSteps(ctx, rows, engine, null, uncounted).find((s) => s.state === "blocked");
+  return { ready: false, step: first?.id ?? null };
+}
+
 /** Ask before translating: the click on this bar is the go-ahead for that one run. */
 function askTranslate(ctx: TabContext): void {
   const rows = languageRows(ctx);
@@ -1474,6 +1500,8 @@ export const controller: TabController = {
     ? "attention" : null),
   // The languages that count covers (rows with texts to do), for the sidebar's "in {k} languages".
   countLanguages: (ctx) => languageRows(ctx).filter((r) => r.total > 0).length || null,
+  // W4: the sidebar's play icon (nothing blocks) or the first blocked step's words on the Translate row.
+  gate: (ctx) => translateGate(ctx),
   /**
    * The card that owns each control, so its run bar, failure and question open beside the clicked
    * button instead of at the top of the screen. The approval button's one-click key maps to the

@@ -95,6 +95,119 @@ export function runRows(runs: readonly (RunState | null | undefined)[], project:
   });
 }
 
+// ---- the sidebar's run rows (W4, UX redesign 7.1) ----------------------------------------
+
+/**
+ * One run row of the sidebar's Translate section: a translation running or paused in this window, or a job of the
+ * background helper. The row answers "what is translating?" without opening anything (owner decision D8), and its
+ * icons act on that one run.
+ */
+export interface SidebarRun {
+  /** run:<run id> or job:<job id>; unchanged while the run lasts. */
+  id: string;
+  /** Where the run lives: this window's run service, or the background helper. */
+  source: "window" | "helper";
+  phase: "running" | "paused";
+  label: string;
+  /** The row's progress words: "German · 340 of 1,204", or "340 of 1,204 written" when paused. */
+  description: string;
+  /** The child row's pace: "212 words a minute · ends about 9:40 PM". Absent until the run service measured one. */
+  pace?: string;
+  tooltip: string;
+  /** A window run: its id, the tab whose screen shows it (the row's click opens it), and whether Pause applies. */
+  runId?: string;
+  tab?: TabId;
+  pausable?: boolean;
+  /** Pause After This Language applies: the window run has more than one language left. */
+  multiLanguage?: boolean;
+  /** A helper job: the id its Pause, Resume and Stop act on. */
+  jobId?: string;
+}
+
+/** "340 of 1,204", or "" when the run has not counted yet. */
+function doneOf(done: number | undefined, total: number | undefined, f: Format): string {
+  return done !== undefined && total !== undefined ? f.t("{done} of {total}", { done: f.number(done), total: f.number(total) }) : "";
+}
+
+/**
+ * The language part of a run's step ("Translating: German" gives "German"): the run service writes the step as
+ * "<label>: <item>". A step without an item gives "", so the row shows the counts alone.
+ */
+function stepItem(step: string | undefined): string {
+  const at = step ? step.indexOf(": ") : -1;
+  return at < 0 ? "" : step!.slice(at + 2);
+}
+
+/**
+ * The pace of a running run from the run service's measured speed only (the run bar's sum): words a minute and the
+ * expected end. Absent until measured, never a guess. `endMs` is statusBar.runEndMs's answer, `end` its clock.
+ */
+function paceLine(run: RunState, endMs: number | null, end: (ms: number) => string, f: Format): string | undefined {
+  const speed = run.phase === "running" ? run.speed : undefined;
+  // Without finished words over measured time there is no rate to state.
+  const perMinute = speed && speed.ms > 0 && speed.words > 0 ? Math.round((speed.words / speed.ms) * 60_000) : null;
+  if (perMinute !== null && endMs !== null) {
+    return f.t("{words} words a minute · ends about {time}", { words: f.number(perMinute), time: end(endMs) });
+  }
+  if (perMinute !== null) {
+    return f.t("{words} words a minute", { words: f.number(perMinute) });
+  }
+  // A run that writes texts without word counts still has an expected end once its speed is known.
+  return endMs !== null ? f.t("Ends about {time}", { time: end(endMs) }) : undefined;
+}
+
+/**
+ * The sidebar's run rows: this window's translation runs (running and pausable, or paused) and the helper's running
+ * or paused jobs. A run that cannot pause (a preview, a repair) is short and spins its own tab's row instead, so the
+ * section does not flicker with rows for two-second writes. `endMs` gives a run's expected end (statusBar.runEndMs).
+ */
+export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc: StatusDoc | null, f: Format,
+  endMs: (run: RunState) => number | null, end: (ms: number) => string): SidebarRun[] {
+  const { t } = f;
+  const rows: SidebarRun[] = [];
+  const seen = new Set<string>();
+  for (const run of runs) {
+    // One row per run: the same run can reach here as a screen's run and as its paused bar.
+    if (!run || seen.has(run.id)) {
+      continue;
+    }
+    const going = run.phase === "running" && !!run.pausable;
+    if (!going && run.phase !== "paused") {
+      continue;
+    }
+    seen.add(run.id);
+    const counts = doneOf(run.done, run.total, f);
+    const description = run.phase === "paused"
+      ? (counts ? t("{counts} written", { counts }) : run.label)
+      // No count yet (the model is loading): the step says what the run is doing.
+      : [stepItem(run.step), counts].filter(Boolean).join(" · ") || run.step || run.label;
+    const pace = paceLine(run, run.phase === "running" ? endMs(run) : null, end, f);
+    rows.push({ id: `run:${run.id}`, source: "window", phase: run.phase as "running" | "paused",
+      label: run.phase === "paused" ? t("Paused") : t("Translating"), description, ...(pace ? { pace } : {}),
+      // The run's own name first, then what the row stands for and the way to it.
+      tooltip: [run.label, run.step && run.step !== run.label ? run.step : "", counts ? t("{counts} texts", { counts }) : "",
+        pace || "", started(run.startedAt, f), t("Click to open the run.")].filter(Boolean).join("\n"),
+      runId: run.id, tab: run.tab, pausable: !!run.pausable,
+      ...((run.languages ?? 0) > 1 && run.phase === "running" ? { multiLanguage: true } : {}) });
+  }
+  for (const job of doc?.jobs || []) {
+    // Only work under way or waiting for Resume: queued jobs wait in the status menu and on Setup > Projects.
+    if (job.state !== "running" && job.state !== "paused") {
+      continue;
+    }
+    const counts = doneOf(job.done, job.total, f);
+    const locales = (job.locales || []).join(", ");
+    const progress = job.state === "paused" ? t("{counts} written", { counts }) : counts;
+    rows.push({ id: `job:${job.job_id}`, source: "helper", phase: job.state === "paused" ? "paused" : "running",
+      label: job.state === "paused" ? t("Paused") : t("Background"),
+      description: [job.project, locales, progress].filter(Boolean).join(" · "),
+      tooltip: [t("The background helper's translation of {project}", { project: job.project }), locales,
+        job.updated_at ? t("Last change {time}", { time: f.time(job.updated_at) }) : ""].filter(Boolean).join("\n"),
+      jobId: job.job_id });
+  }
+  return rows;
+}
+
 /** Job states that are over; such jobs are not listed. Same set as services/cancelStuck.ts. */
 const OVER = new Set(["done", "failed", "stopped"]);
 

@@ -1,18 +1,24 @@
 /*
- * The sidebar's shape and what it shows (owner rule R36, UI reorganization plan 4.1): three sections in
- * job order, Setup, Translate and Check, each a list of entries with an icon and a plain name. The only
- * extra text is a number that asks for attention, and only four entries have one (Translate, Review,
- * Problems, Issues), each always in the same unit, named in its tooltip. Status is shown by the matching
- * colored codicon (screens/status.ts) with the word in the tooltip. The Check section carries one badge,
- * the problem count. The blue dot marks the first stage of the job that is not done. Each section's title
- * bar has a gear (its options, shown as checkboxes) and an overflow menu.
+ * The sidebar's shape and what it shows (owner rule R36, UI reorganization plan 4.1, UX redesign 7.1): three
+ * sections, Translate, Check and Setup (W4: the daily task first; Setup is a one-time job, collapsed by default in
+ * package.json), each a list of entries with an icon and a plain name. The only extra text is a number that asks
+ * for attention, and only four entries have one (Translate, Review, Problems, Issues), each always in the same
+ * unit, named in its tooltip. Two exceptions (owner decision D8 and 7.1): a run row shows its progress words, and
+ * a blocked Translate row says its first step in a few words. Status is shown by the matching colored codicon
+ * (screens/status.ts) with the word in the tooltip. The Check section carries one badge, the problem count. Each
+ * section's title bar has a gear (its options, shown as checkboxes) and an overflow menu.
+ *
+ * Fix (UX redesign 3.1): the blue "next step" dot was a third signal beside the status icon and the count; it is
+ * gone. The Translate home says the next step; the sidebar keeps icon and count.
  *
  * Pure data and pure functions, no vscode import, so the unit tests check it and package.json
  * against each other.
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
+import { SidebarRun } from "./running";
 import { GEAR_OPTIONS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
+import { TabGate } from "./screens/tab";
 import { Translate } from "./types";
 
 /** One sidebar entry: the screen tab it opens, its icon (a codicon name) and its label. */
@@ -33,23 +39,14 @@ export interface Section {
 }
 
 /**
- * The three sections in display order: the order of the job (set up, translate, then check). The titles
- * are the screen titles word for word (registry.sectionLabel; a test holds them equal). The section ids
- * and view ids stay "run" and "audit" so the person's saved layout and options survive the rename.
+ * The three sections in display order (W4, owner decision D2): Translate, Check, then Setup. The daily task
+ * (translate, watch) comes first; Setup is met through the Translate home's fix buttons and sits last, collapsed
+ * by default (package.json "visibility"). The titles are the screen titles word for word (registry.sectionLabel;
+ * a test holds them equal). The section ids and view ids stay "run" and "audit" so the person's saved layout and
+ * options survive the rename. The screens' own order (protocol.SECTION_IDS) is a contract and is not changed here.
  */
 export function sections(t: Translate): Section[] {
   return [
-    { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
-      { tab: "engines", icon: "server-process", label: t("Engine") },
-      // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
-      { tab: "languages", icon: "list-unordered", label: t("Languages") },
-      // Optional, so it never gets the next-step dot; the tooltip says so (plan 4.1).
-      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
-        hint: t("Optional: compare models on this PC before the first translation.") },
-      { tab: "settings", icon: "settings-gear", label: t("Settings") },
-      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
-      { tab: "projects", icon: "list-ordered", label: t("Projects") },
-    ] },
     { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
@@ -64,8 +61,57 @@ export function sections(t: Translate): Section[] {
       { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
     ] },
+    { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
+      { tab: "engines", icon: "server-process", label: t("Engine") },
+      // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
+      { tab: "languages", icon: "list-unordered", label: t("Languages") },
+      // Optional; the tooltip says so (plan 4.1).
+      { tab: "benchmark", icon: "pulse", label: t("Compare Models"),
+        hint: t("Optional: compare models on this PC before the first translation.") },
+      { tab: "settings", icon: "settings-gear", label: t("Settings") },
+      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. No number.
+      { tab: "projects", icon: "list-ordered", label: t("Projects") },
+    ] },
   ];
 }
+
+/**
+ * A run row of the tree (W4), and its one child row carrying the pace. VS Code hands the row itself to the command
+ * of an icon on it, so the commands read the run from this shape (runOfNode).
+ */
+export interface RunNode {
+  kind: "run" | "pace";
+  run: SidebarRun;
+}
+
+/**
+ * The run a row icon's command was given, or null when the command came from elsewhere (the palette, a menu, a
+ * screen), which passes nothing or a section id. Checked by shape, since a command argument can be anything.
+ */
+export function runOfNode(value: unknown): SidebarRun | null {
+  const node = value as Partial<RunNode> | null;
+  const run = node && typeof node === "object" && (node.kind === "run" || node.kind === "pace") ? node.run : null;
+  return run && typeof run === "object" && typeof run.id === "string" ? run : null;
+}
+
+/**
+ * The context value of a run row, which package.json's view/item/context `when` clauses read to pick its icons:
+ * Pause and Stop while it runs (Pause only when the run can pause), Resume and Stop while it is paused, and Pause
+ * After This Language in the row's menu while more than one language is left.
+ */
+export function runContext(run: SidebarRun): string {
+  const parts = ["saropaRun", run.source, run.phase];
+  if (run.source === "window" && run.phase === "running" && run.pausable) {
+    parts.push("pausable");
+  }
+  if (run.multiLanguage) {
+    parts.push("multi");
+  }
+  return parts.join(".");
+}
+
+/** The context value of the Translate row while nothing blocks a run: its inline play icon (owner decision D5). */
+export const TRANSLATE_READY_CONTEXT = "saropaTranslateReady";
 
 /** The one view that carries a badge (the problem count). */
 export const BADGE_VIEW = "saropaTranslate.audit";
@@ -138,6 +184,13 @@ export interface SidebarInput {
   time(iso: string): string;
   /** Digits with thousands separators. */
   number(value: number): string;
+  /**
+   * W4: what stands between the Translate tab and a run (its controller's gate): the play icon when ready, the first
+   * blocked step's words otherwise. Absent or null: neither.
+   */
+  gate?: TabGate | null;
+  /** W4: the run rows (running.sidebarRuns): this window's translation runs and the helper's jobs. */
+  runs?: readonly SidebarRun[];
 }
 
 /** How one entry looks. */
@@ -151,12 +204,24 @@ export interface EntryState {
   /** The number beside the label, or "" for none. */
   count: string;
   tooltip: string;
-  /** The blue "next step" dot: on the first entry of the job that is not done (firstUnfinished). */
-  dot: boolean;
+  /**
+   * W4 (owner decision D5): the play icon on the row, shown only on Translate and only when nothing blocks a run.
+   * It presses the same Translate button as the home.
+   */
+  play: boolean;
+  /** W4: the first blocked step in a few words ("Start Ollama first"), shown in place of the number; "" for none. */
+  blocked: string;
 }
 
 export interface SidebarState {
   entries: Record<TabId, EntryState>;
+  /** W4: the run rows at the top of the Translate section, in order: this window's runs, then the helper's jobs. */
+  runs: SidebarRun[];
+  /**
+   * W4: a run of the Translate tab itself is under way or paused, so its run row stands in for the Translate row (7.1
+   * "Running"): one row per run, and that row's click opens the same home.
+   */
+  hideTranslate: boolean;
   /** The Check badge count, or null. */
   badge: number | null;
   /** The problem count of the project (broken, plus warnings when that option is on), or null. */
@@ -314,37 +379,22 @@ function unitLine(tab: TabId, count: number, languages: number | undefined, warn
 }
 
 /**
- * The entry that gets the blue dot: the first entry of the first stage of the job that is not done (plan
- * 4.1), or null when nothing known is left to do. A stage whose state is not known yet is passed over, so
- * the dot never guesses.
- *
- *   1. Setup: the engine is not ready, or the tool cannot run (a missing prerequisite).
- *   2. Translate: texts to translate, then texts waiting for review.
- *   3. Check: the project was never checked (where a new user starts), then wrong translations.
- *
- * Compare Models and Settings are never a stage: both are optional.
+ * A blocked Translate row's words (W4, UX redesign 7.1): the first step in two to four words for the row, and the
+ * whole sentence for the tooltip. The click opens the home, where the step's fix button is (style guide 7.11: the
+ * tooltip says where the fix is). Keyed by translate.ts BlockStep ids; an id this build does not know gives null,
+ * so the row keeps its number rather than a guess.
  */
-function firstUnfinished(levels: Partial<Record<TabId, StatusLevel | null>>, counts: Partial<Record<TabId, number | null>>,
-  input: SidebarInput, blocked: boolean): TabId | null {
-  const engine = levels.engines;
-  // A spinning engine row has no verdict yet; only a known warning or failure keeps Setup open.
-  if (blocked || engine === "attention" || engine === "problem") {
-    return "engines";
+export function blockedWords(step: string | null | undefined, t: Translate): { short: string; sentence: string } | null {
+  switch (step) {
+    case "engine_checked": return { short: t("Check the engine"), sentence: t("The engine could not be checked.") };
+    case "ollama_installed": return { short: t("Install Ollama first"), sentence: t("The engine is not installed.") };
+    case "ollama_running": return { short: t("Start Ollama first"), sentence: t("The engine is not running.") };
+    case "model_chosen": return { short: t("Choose a model first"), sentence: t("No model is chosen.") };
+    case "model_downloaded": return { short: t("Download the model first"), sentence: t("The model is not on this PC.") };
+    case "model_fits": return { short: t("Choose a smaller model"), sentence: t("The model is too big for the graphics card.") };
+    case "approval": return { short: t("Allow changes first"), sentence: t("Changes to this project are not allowed yet.") };
+    default: return null;
   }
-  // Every later stage is about the open project; without a folder there is nothing to point at.
-  if (!input.folder) {
-    return null;
-  }
-  if ((counts.translate ?? 0) > 0) {
-    return "translate";
-  }
-  if ((counts.review ?? 0) > 0) {
-    return "review";
-  }
-  if (!input.check("project")) {
-    return "overview";
-  }
-  return (counts.problems ?? 0) > 0 ? "problems" : null;
 }
 
 /** Every entry's icon, color, number and tooltip, plus the Check badge. */
@@ -354,7 +404,6 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
   const problems = totals ? totals.broken + (warnings ? totals.warnings : 0) : null;
   const blocked = prereqReason(input.check("prereq"), t);
   const all = sections(t).flatMap((s) => s.entries);
-  // Worked out for every entry first, so the dot can look across stages before any row is drawn.
   const parts = all.map((entry) => {
     const tab = entry.tab;
     const own = input.tabs.find((x) => x.id === tab);
@@ -389,30 +438,38 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     const level: StatusLevel | null = spinning ? "checking" : judged?.level || null;
     return { entry, own, count, judged, level };
   });
-  const levels = Object.fromEntries(parts.map((p) => [p.entry.tab, p.judged?.level ?? null]));
-  const counts = Object.fromEntries(parts.map((p) => [p.entry.tab, p.count]));
-  const next = firstUnfinished(levels, counts, input, !!blocked);
+  // Without a folder there is no project, so no run row of a project and no step may linger from the last one.
+  const runs = input.folder ? [...(input.runs || [])] : [];
+  // Only this window's runs can hide the Translate row: a helper job may be for another project.
+  const hideTranslate = runs.some((r) => r.source === "window" && r.tab === "translate");
+  const gate = input.folder ? input.gate ?? null : null;
+  // The play icon only when nothing blocks and no run of this window goes: a second start would be refused as busy.
+  const play = !!gate?.ready && !runs.some((r) => r.source === "window");
+  const words = gate && !gate.ready ? blockedWords(gate.step, t) : null;
   const entries = {} as Record<TabId, EntryState>;
   for (const { entry, own, count, judged, level } of parts) {
     const tab = entry.tab;
     const checked = goodData(input.check(checkedKind(tab)))?.at;
-    const dot = tab === next;
     const shown = count !== null && count > 0;
+    // Only the Translate row carries the gate: the home is where its button and its steps are.
+    const stepWords = tab === "translate" ? words : null;
     // The unit line names the number; it says what the reason would, so the reason goes when it shows
-    // (one fact once per tooltip).
+    // (one fact once per tooltip). A blocked step's sentence and where its fix is come right after it.
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
       shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || entry.hint || "",
-      dot ? t("Next step.") : "",
+      stepWords ? `${stepWords.sentence} ${t("Open Translate for the step that fixes it.")}` : "",
       checked ? t("Checked {time}", { time: input.time(checked) }) : ""];
     entries[tab] = {
-      tab, level, dot,
+      tab, level,
       icon: level ? STATUS_ICONS[level].icon : entry.icon,
       color: level ? STATUS_ICONS[level].color : null,
       count: shown ? input.number(count) : "",
       tooltip: lines.filter(Boolean).join("\n"),
+      play: tab === "translate" && play,
+      blocked: stepWords?.short || "",
     };
   }
-  return { entries, problems, badge: input.option("audit.problemBadge") && problems ? problems : null };
+  return { entries, problems, badge: input.option("audit.problemBadge") && problems ? problems : null, runs, hideTranslate };
 }
 
 /** A tooltip time: the 12-hour clock for today, else the date. */
@@ -518,9 +575,11 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // chooseRepoFolder is shown only while the tool does not come inside the extension (package.json `when`).
   // Get Started is the first stage's guide, so it lives in Setup's menu (plan 4.1), last as the optional item.
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder", "getStarted"],
-  // Pause and Resume sit beside Stop: the same run, the same menu (owner bug "need pause+resume"). Pause After
-  // This Language shows only while a run over several languages goes (package.json `when`).
-  run: ["refreshRun", "stopRun", "pauseRun", "pauseRunAfterLanguage", "keepRunGoing", "resumeRun", "openLastLog"],
+  // W4 (UX redesign 7.1): Stop, Pause and Resume left this menu, where they were listed whether or not anything ran;
+  // they are icons on each run row now (view/item/context) and stay in the Command Palette. Pause After This Language
+  // and Keep Going show only while they apply (package.json `when`); with Open Last Log they stay here until the
+  // home's run panel (W7) carries them.
+  run: ["refreshRun", "pauseRunAfterLanguage", "keepRunGoing", "openLastLog"],
   audit: ["refreshAudit", "openReport", "openLogs"],
 };
 
