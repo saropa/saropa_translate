@@ -2,7 +2,8 @@
 
 Commands (``scripts/translate.py import ...``)::
 
-    import <project> <file> [--origin person|ai] [--dry-run] [--json] [--backup-root DIR]
+    import <project> <file> [--origin person|ai] [--accept-english all|ROW[,ROW...]] [--dry-run] [--json]
+           [--backup-root DIR]
 
 The module is not called ``import.py`` because that is a Python keyword, so
 ``import`` is the entry table's alias of ``import_overrides``.
@@ -14,7 +15,13 @@ named by its registered name whose changes the owner approved
 text, never recorded as the owner's). ``--json`` lists every row that needs
 a person by text ID with a plain reason, and what a write changes, so a
 screen can show the check before the write; a real run carries its
-``run_id`` for ``restore --run``.
+``run_id`` for ``restore --run``. ``--accept-english`` accepts rows refused
+only because the answer is the English text ("Accept as Translated"): ``all``
+of them, or the rows named by their index in ``overrides``. Every other check
+still applies; an accepted row is written as the owner's decision with the
+English-copy finding accepted for that value. In ``--json`` each such row
+that is still refused says ``same_as_english`` and carries ``override``, the
+exact answer to import again with ``--accept-english all``.
 
 Exit codes: 0 every row is imported (or would be); 1 some rows need the
 owner (orphan keys, drift, conflicts, refused values, unknown languages);
@@ -55,6 +62,9 @@ def configure(parser) -> None:
     # that imports AI answers passes --origin ai.
     parser.add_argument("--origin", choices=overrides.ORIGINS, default=overrides.ORIGIN_PERSON,
                         help=t("write.import.opt.origin"))
+    # Repeatable: "all", or row numbers (comma-separated or one per flag), as import.v1 problems name them.
+    parser.add_argument("--accept-english", dest="accept_english", action="append", metavar="ROWS", default=None,
+                        help=t("write.import.opt.accept_english"))
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("write.import.opt.dry_run"))
     parser.add_argument("--json", action="store_true", help=t("write.import.opt.json"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
@@ -65,6 +75,25 @@ def new_run_id() -> str:
     """A run id: time plus a short random part (a safe folder name for backups)."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"import-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def accept_rows(values: list[str] | None):
+    """``--accept-english`` as ``plan`` takes it: None, ``ACCEPT_ALL`` or a set of row numbers; ValueError if bad."""
+    # Not given: nothing is accepted, the English-copy rule refuses as before.
+    if not values:
+        return None
+    rows: set[int] = set()
+    for value in values:
+        for part in (p.strip() for p in value.split(",")):
+            # "all" anywhere wins: every same-as-English row is accepted.
+            if part.lower() == overrides.ACCEPT_ALL:
+                return overrides.ACCEPT_ALL
+            # A row is a non-negative index into the file's overrides list; anything else is a usage error,
+            # never silently dropped (a typo would otherwise accept nothing and look like a refusal).
+            if not part.isdigit():
+                raise ValueError(t("write.import.bad_accept", value=part))
+            rows.add(int(part))
+    return rows
 
 
 def _say(text: str) -> None:
@@ -103,18 +132,31 @@ def _reason(item) -> str:
     return " ".join(parts) if parts else t(f"write.import.reason.{item.status}")
 
 
-def _problems(items) -> list[dict]:
-    """The rows that need the owner, as plain data: text ID, file, row and a plain reason (R-P10)."""
+def _problem(item) -> dict:
+    """One row that needs the owner, as plain data; a same-as-English row also carries the answer to accept."""
     # reason is the plain sentence (the exact failed checks for a refused row); detail keeps the exact
     # cause (the value found, the failed check), so a refused row is never only counted.
-    return [{"status": i.status, "locale": i.decision.locale, "key": i.decision.key,
-             "path": i.ref.path if i.ref else None, "resource": i.decision.resource, "row": i.decision.row,
-             "reason": _reason(i), "detail": i.detail}
-            for i in items if i.status in overrides.ATTENTION]
+    row = {"status": item.status, "locale": item.decision.locale, "key": item.decision.key,
+           "path": item.ref.path if item.ref else None, "resource": item.decision.resource,
+           "row": item.decision.row, "reason": _reason(item), "detail": item.detail,
+           "same_as_english": overrides.same_as_english(item)}
+    # Accept as Translated needs the answer again, even after the screen's temp copy of the file is gone: the row
+    # is given back as one override, pinned to its file and to the text the file holds now, ready to import again
+    # with --accept-english all.
+    if row["same_as_english"]:
+        row["override"] = {"locale": item.decision.locale, "key": item.decision.key, "resource": item.ref.path,
+                           "from_value": item.current, "new_value": item.decision.value,
+                           "reason": item.decision.reason}
+    return row
+
+
+def _problems(items) -> list[dict]:
+    """The rows that need the owner, as plain data: text ID, file, row and a plain reason (R-P10)."""
+    return [_problem(i) for i in items if i.status in overrides.ATTENTION]
 
 
 def _summary(counts: dict, problems: list, restored: list, dry_run: bool,
-             interrupted: overrides.ImportInterrupted | None) -> str:
+             interrupted: overrides.ImportInterrupted | None, accepted: int = 0) -> str:
     """One plain sentence for the whole run: what was written, what was left out, and what to do.
 
     Fix: the report had no sentence of its own. Exit 1 only says "some rows
@@ -124,9 +166,16 @@ def _summary(counts: dict, problems: list, restored: list, dry_run: bool,
     """
     written = counts.get(overrides.APPLY, 0)
     parts = [t("write.import.summary.would_write" if dry_run else "write.import.summary.written", count=written)]
+    # Answers kept although they match the English are named, so the owner sees the acceptance took effect.
+    if accepted:
+        parts.append(t("write.import.summary.accepted", count=accepted))
     # Left-out rows are counted with what to do, so the line is never a warning without its fix.
     if problems:
         parts.append(t("write.import.summary.left_out", count=len(problems)))
+    same = sum(1 for p in problems if p.get("same_as_english"))
+    # Rows refused only for matching the English have a second fix: accept them as translated.
+    if same:
+        parts.append(t("write.import.summary.same_as_english", count=same))
     # Texts put back by the end-of-run check are a separate fact with their own fix.
     if restored:
         parts.append(t("write.import.summary.restored", count=len(restored)))
@@ -139,8 +188,10 @@ def _summary(counts: dict, problems: list, restored: list, dry_run: bool,
 
 def _changes(items, current: dict) -> list[dict]:
     """What the import writes or records, per file: text ID, the text now and the answer (R-P10 preview)."""
+    # accepted: the answer is the English text, kept as translated on the owner's Accept as Translated.
     return [{"status": i.status, "locale": i.decision.locale, "key": i.decision.key, "path": i.ref.path,
-             "row": i.decision.row, "from": current.get((i.ref.path, i.decision.key)), "to": i.decision.value}
+             "row": i.decision.row, "from": current.get((i.ref.path, i.decision.key)), "to": i.decision.value,
+             "accepted": i.accepted}
             for i in items if i.status in (overrides.APPLY, overrides.RECORD)]
 
 
@@ -174,8 +225,10 @@ def run(args) -> int:
         if refusal:
             _common.err(refusal)
             return EXIT_USAGE
+        # Read before the project: a mistyped row list is a usage error, whatever the project.
+        accept = accept_rows(args.accept_english)
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
-        items = overrides.plan(project, overrides.load(args.file), args.origin)
+        items = overrides.plan(project, overrides.load(args.file), args.origin, accept)
         # The old texts are read before any write, so the report shows what each write replaced.
         current = _current_values(project, items)
         if not args.dry_run:
@@ -191,12 +244,14 @@ def run(args) -> int:
         return EXIT_USAGE
     counts = dict(Counter(i.status for i in items))
     problems = _problems(items)
+    # Rows kept as translated although they match the English (only those the write or record carried through).
+    accepted = sum(1 for i in items if i.accepted and i.status in (overrides.APPLY, overrides.RECORD))
     if args.json:
         # summary: the one sentence the screen shows for the run (the run bar reads a report's summary).
         report = {"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
                   "origin": args.origin, "counts": counts, "problems": problems,
-                  "changes": _changes(items, current), "restored": restored,
-                  "summary": _summary(counts, problems, restored, args.dry_run, interrupted)}
+                  "changes": _changes(items, current), "restored": restored, "accepted": accepted,
+                  "summary": _summary(counts, problems, restored, args.dry_run, interrupted, accepted)}
         # Only a real run that wrote a text has a backup to restore from (restore --run, the screen's Undo).
         # Fix: a run that only recorded or wrote nothing named its run id too, and Undo on it failed with
         # "no backup of run"; with no file changed there is nothing to put back, so no run id is offered.
@@ -215,6 +270,9 @@ def run(args) -> int:
                    detail=detail))
         for status, count in sorted(counts.items()):
             _say(t("write.import.count", status=status, count=count))
+        # The plain-text run names its acceptances too, so the CLI says as much as the screen.
+        if accepted:
+            _say(t("write.import.summary.accepted", count=accepted))
         for line in restored:
             _say(t("write.set.verify_failed", line=line))
         if args.dry_run:

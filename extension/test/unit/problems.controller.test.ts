@@ -1247,6 +1247,56 @@ describe("Problems export for AI and import", () => {
     }
   });
 
+  it("offers Accept as Translated on rows refused only for matching the English, keeps them with Undo", async () => {
+    const saved = { ...reviewHooks };
+    try {
+      const temps: string[] = [];
+      reviewHooks.pickFile = async () => "D:\answers.json";
+      reviewHooks.readText = () => JSON.stringify({ overrides: [{ locale: "es", key: "confirmNo", from_value: null, new_value: "No", reason: "x" }] });
+      reviewHooks.writeTemp = (_name, body) => { temps.push(body); return "CORR.json"; };
+      reviewHooks.removeTemp = () => undefined;
+      const same = { status: "refused", locale: "es", key: "confirmNo", path: "lib/l10n/app_es.arb", reason: "The answer is the same as the English text.",
+        same_as_english: true, override: { locale: "es", key: "confirmNo", resource: "lib/l10n/app_es.arb", from_value: null, new_value: "No", reason: "x" } };
+      const other = { status: "refused", locale: "fr", key: "appTitle", path: "lib/l10n/app_fr.arb", reason: "A placeholder is missing.", same_as_english: false };
+      const r = rig({ outcome: (req) => (req.args[0] === "restore"
+        ? { json: { schema: "restore.v1", project: "my_app", restored: 1, skipped: 0 } }
+        : req.args.includes("--accept-english")
+        ? { json: { schema: "import.v1", dry_run: false, counts: { apply: 1 }, accepted: 1, run_id: "import-9", problems: [] } }
+        : { json: { schema: "import.v1", dry_run: true, counts: { apply: 0 }, problems: [same, other] } }) });
+      // Nothing can be written: only the check runs, and the left-out rows are listed.
+      await controller.handle("importCorrections", { origin: "ai" }, r.ctx);
+      assert.equal(r.runs.length, 1);
+      const listed = r.state().importRefused!;
+      // Only the same-as-English row carries the Accept token; a placeholder failure never does.
+      assert.equal(listed.find((x) => x.label === "es · confirmNo")!.accept, "es|lib/l10n/app_es.arb|confirmNo");
+      assert.equal(listed.find((x) => x.label === "fr · appTitle")!.accept, undefined);
+      await controller.handle("acceptEnglish", { row: "es|lib/l10n/app_es.arb|confirmNo" }, r.ctx);
+      // The same import, with only that answer, the import's origin and --accept-english all; no confirm (Undo).
+      assert.deepEqual(r.runs[1].args, ["import_overrides", "my_app", "CORR.json", "--origin", "ai", "--accept-english", "all", "--json"]);
+      assert.deepEqual(JSON.parse(temps[temps.length - 1]), { overrides: [same.override] });
+      assert.equal(r.runs[1].writesProject, true);
+      assert.equal(r.confirms.length, 0);
+      const s = r.state();
+      // The kept row leaves the list; the other stays with its reason.
+      assert.deepEqual(s.importRefused!.map((x) => x.label), ["fr · appTitle"]);
+      assert.equal(s.undos.length, 1);
+      assert.equal(s.undos[0].text, "Kept as translated: 1.");
+      // A stale click still says something.
+      await controller.handle("acceptEnglish", { row: "es|lib/l10n/app_es.arb|confirmNo" }, r.ctx);
+      assert.equal(r.state().notice!.text, "That row is no longer waiting to be accepted.");
+      // Undo restores that run with protected texts (the accepted text is the owner's), and lists the row again.
+      await controller.handle("undo", {}, r.ctx);
+      const undoRun = r.runs[r.runs.length - 1];
+      assert.equal(undoRun.args[0], "restore");
+      assert.ok(undoRun.args.includes("--run=import-9"), undoRun.args.join(" "));
+      assert.ok(undoRun.args.includes("--include-protected"), undoRun.args.join(" "));
+      assert.equal(r.state().undos.length, 0);
+      assert.equal(r.state().importRefused!.find((x) => x.label === "es · confirmNo")!.accept, "es|lib/l10n/app_es.arb|confirmNo");
+    } finally {
+      Object.assign(reviewHooks, saved);
+    }
+  });
+
   it("says an import stopped part-way, with the tool's own reason, instead of a complete result", async () => {
     const saved = { ...reviewHooks };
     try {
