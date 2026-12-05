@@ -5,13 +5,15 @@ and ``two`` as one branch, so a plural holding a pair has one text too many.
 The fix removes one branch of each pair, at any depth (``pair_choice``):
 the keyword (``zero``, ``one``, ``two``) where the language shows it for the
 ``=N`` count alone (``cldr_plurals.flutter_twin_is_exact``), and the ``=N``
-branch where the keyword serves more counts and writes the number. In
-Russian ``one`` also serves 21 and 31, and in Bengali and French ``one``
-serves 0 too: keeping the ``=1`` text ("one file") there would show it for
-those counts, while the keyword text with ``{count}`` reads right for all of
-them. A pair whose wide keyword does not write the number has no safe
-removal; it is left for a person, listed by ``scan`` (``FileFix.left``) and
-stays on Problems.
+branch where the keyword serves more counts and says the same words with the
+count written in. In Russian ``one`` also serves 21 and 31, and in Bengali
+and French ``one`` serves 0 too: keeping the ``=1`` text ("1 file") there
+would show it for those counts, while the same words with ``{count}`` read
+right for all of them. A rule cannot judge grammar, so a wide keyword worded
+differently from ``=N`` (a plural "{count} files", or no number at all) has
+no safe removal: ``=N`` may be the only correct singular text. Such a pair is
+left for a person, listed by ``scan`` (``FileFix.left``) and stays on
+Problems.
 
 Why not ``commit_value``: it renders the whole value again, rewrites the file
 once per value (hundreds of times for one press) and refuses a value that has
@@ -40,7 +42,7 @@ from hub.memory._common import StringId, value_hash
 from hub.memory.protected import ProtectedStore
 from hub.spans import IcuBlock, Parsed, SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, cldr_plurals
-from hub.validate.icu import exact_spread, overlapping, selector_overlaps, shows_number
+from hub.validate.icu import exact_spread, overlapping, own_number_at, selector_overlaps
 
 from .approval import is_read_only
 from .atomic import atomic_write_bytes
@@ -87,38 +89,66 @@ def pair_choice(block: IcuBlock, pair: tuple[str, str], locale: str | None) -> s
 
     * The keyword serves only counts the block names with ``=N`` (German
       ``one``, French ``one`` beside ``=0``): it goes and ``=N`` stays, as the
-      English has it.
+      English has it. Not when ``=N`` is worded like ``other`` and the keyword
+      is not: the keyword then holds the only wording of its own for ``N``.
     * The keyword serves more counts (Russian ``one``: 21, 31; Bengali and
-      French ``one``: 0) and writes the number: ``=N`` goes. The keyword text
-      then reads right for every count it is shown for; an ``=N`` text in its
-      place would be shown for those counts too.
-    * The keyword serves more counts and does not write the number: neither
-      text is right for all its counts, so nothing is removed (a hand edit).
-      This holds even when the message writes the count outside the block,
-      which ``icu.exact_form_shared`` exempts: there the two texts differ in
-      words, and which of them a person meant cannot be told by rule.
+      French ``one``: 0) and says what ``=N`` says, with the count where
+      ``=N`` has its number (or the very same text): ``=N`` goes. The keyword
+      text then reads right for every count it is shown for.
+    * The keyword serves more counts and is worded in any other way: it may be
+      plural wording ("{count} files") or name no number, and ``=N`` may be
+      the only correct singular, so nothing is removed (a hand edit). This
+      holds even when the message writes the count outside the block, which
+      ``icu.exact_form_shared`` exempts: there the two texts differ in words,
+      and which of them a person meant cannot be told by rule.
     * Unknown language (no locale or not in the tables): nothing is assumed.
     """
     if not locale:
         return None
     exact = next(s for s in pair if s.startswith("="))
     name = next(s for s in pair if not s.startswith("="))
+    bodies = {b.selector: b.body for b in block.branches}
     selectors = [b.selector for b in block.branches]
     explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("=") and s[1:].isdigit())
+    count, number = block.argument, int(exact[1:])
     # Fix (review): removing a keyword that serves more counts than "=N" (Russian one: 21, 31) changed what
     # the app shows for those counts to the "=N" text. Only an exact twin goes this way.
     if cldr_plurals.flutter_twin_is_exact(locale, name, explicit):
+        other = bodies.get("other")
+        # Fix: an "=1" that is a copy of "other" ("1 Dateien") was kept and the singular "one" deleted.
+        if (other is not None and _same_words(bodies[exact], other, count, number)
+                and not _same_words(bodies[exact], bodies[name], count, number)):
+            return None
         return name
     # An unknown language never reaches here as "wide": flutter_twin_is_exact is False for it too.
     if cldr_plurals.flutter_category(locale, 0) is None:
         return None
-    body = next(b.body for b in block.branches if b.selector == name)
-    twin = next(b.body for b in block.branches if b.selector == exact)
-    # Both forms say the same thing: the app shows the same text whichever goes, so "=N" goes.
-    if _text(body) == _text(twin):
-        return exact
-    # Owner ruling: where the keyword writes the number, removing "=N" and keeping the keyword is correct.
-    return exact if shows_number(body, block.argument) else None
+    # Owner ruling, narrowed: where the keyword writes the number, removing "=N" is right only when the
+    # keyword is worded like "=N". Fix: writing the number was the whole test, so a plural "one"
+    # ("{count} tentatives restantes") passed and the only singular text ("=1") was deleted.
+    return exact if _same_words(bodies[exact], bodies[name], count, number) else None
+
+
+def _same_words(fixed: Parsed, other: Parsed, argument: str, number: int) -> bool:
+    """True when *other* says what *fixed* says: the same text, or *argument* where *fixed* writes *number*.
+
+    "1 file" and "{count} file" are the same words for ``number`` 1. Digits of
+    any script count, and only one standalone number is replaced
+    (``icu.own_number_at``): with none, or several, nothing is proven and the
+    answer is False, so no text is removed on a guess.
+    """
+    text, wanted = _text(fixed), _text(other)
+    # Both forms say the same thing: the app shows the same text whichever goes.
+    if text == wanted:
+        return True
+    spans = own_number_at(fixed, number, standalone=True)
+    # Zero or several numbers: which one stands for the count is not known.
+    if len(spans) != 1:
+        return False
+    # Spans are offsets in the whole message; the body's own text starts at its first item.
+    base = fixed.items[0].start
+    start, end = (at - base for at in spans[0])
+    return text[:start] + "{" + argument + "}" + text[end:] == wanted
 
 
 def _text(body: Parsed) -> str:

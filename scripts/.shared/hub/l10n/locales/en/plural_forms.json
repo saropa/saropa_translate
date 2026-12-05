@@ -12,7 +12,7 @@
   "plural_forms.preview.before": "    before: {text}",
   "plural_forms.preview.after": "    after:  {text}",
   "plural_forms.preview.left_row": "{file}: {count} texts left for a hand edit: {keys}",
-  "plural_forms.preview.left": "Texts left for a hand edit: {count}. In each, this language shows the zero, one or two form for more than one number and that form does not write the number, so no form can go without risk to what the app shows. Edit the text in its language file: keep the zero, one or two form, make it right for every number it is shown for, and remove the =0, =1 or =2 form.",
+  "plural_forms.preview.left": "Texts left for a hand edit: {count}. In each, the two forms are worded differently and no rule can tell which one is right for every number the app shows it for, so neither is removed. Edit the text in its language file: keep the zero, one or two form, make it right for every number it is shown for, and remove the =0, =1 or =2 form.",
   "plural_forms.apply.failed_row": "Not written {file}: {reason}",
   "plural_forms.apply.summary": "Texts changed: {texts}. Files: {files}.",
   "plural_forms.apply.backup": "Backup of the changed files: {path}",

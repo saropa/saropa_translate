@@ -10,9 +10,12 @@ its whole category, `cldr_plurals.FLUTTER_RULE`):
 - The keyword, where the language shows it for the `=N` count alone (German `one`; French `one` when
   `=0` is there too). `=N` stays, as the English has it.
 - The `=N` form, where the keyword serves more counts (Russian `one`: 21, 31; Bengali, French `one`:
-  0) and its text writes the number placeholder, or both forms have the same text. The keyword text
-  then reads right for every count it is shown for.
-- Neither, where the wider keyword does not write the number, and for an unknown language. Such a
+  0) and says the same words as `=N` with the number placeholder where `=N` writes its number
+  ("1 file", "{count} file"), or both forms have the same text. The keyword text then reads right for
+  every count it is shown for.
+- Neither, where the wider keyword is worded in any other way (it may be plural wording, so `=N` may
+  be the only correct singular), where an exact `=N` is worded like `other` and its keyword is not,
+  and for an unknown language. Such a
   text is not changed and not counted in `texts`; it is counted in `left` and stays on Problems for a
   hand edit.
 

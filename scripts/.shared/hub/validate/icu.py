@@ -122,15 +122,13 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
     # 21, 31) is rightly written as its keyword ("one") with the number instead (icu.exact_form_shared),
     # so it is not a lost frame selector when that keyword is there in its place.
     if flutter:
-        # Fix (review): judged on the English selectors without their keyword twins, as prompts/units.py plans
-        # them. An English template holding "=1" and "one" (the twin wins in Flutter) made "=1" look exact,
-        # so the translation the tool itself asked for failed here as a lost selector.
-        twins = set(cldr_plurals.FLUTTER_TWINS.values())
-        planned = tuple(s for s in en_sel if s not in twins
-                        or not any(cldr_plurals.FLUTTER_TWINS.get(e) == s for e in en_sel))
-        spread = cldr_plurals.flutter_exact_spread(ctx.locale, planned)
+        # Fix: each "=N" is judged by the language alone, beside "other" only. Judged among all the English
+        # selectors, an English "=0" took the count 0, French "=1" then looked exact, and the hand-corrected
+        # "=0{...} one{{n} chose}" failed as a lost selector. With "=0" kept, that "one" is shown for 1
+        # alone, so it stands for "=1" without loss. This also covers an English "=1" beside "one".
         swapped = {s for s in set(en_exact) - set(tr_exact)
-                   if cldr_plurals.FLUTTER_TWINS.get(s) in tr_sel and spread.get(s)}
+                   if cldr_plurals.FLUTTER_TWINS.get(s) in tr_sel
+                   and cldr_plurals.flutter_exact_spread(ctx.locale, (s, "other")).get(s)}
         en_exact = sorted(set(en_exact) - swapped)
     # Explicit selectors are frame, kept byte for byte (plan 3.7 item 2).
     if en_exact != tr_exact:

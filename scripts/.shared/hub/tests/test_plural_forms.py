@@ -81,14 +81,14 @@ class CutTests(unittest.TestCase):
         # intl never gives Vietnamese "one" (CLDR 49 does, for 0 and 1): Flutter reaches it for 1 alone.
         self.assertEqual(fixed("{n, plural, =1{a} one{b} other{c}}", "vi"), "{n, plural, =1{a} other{c}}")
 
-    def test_wide_keyword_with_the_number_keeps_the_keyword(self):
-        """Owner ruling: where the wider keyword writes the number, "=N" goes and the keyword stays.
+    def test_wide_keyword_with_the_same_words_keeps_the_keyword(self):
+        """Owner ruling: where the wider keyword says the "=N" words with the number, "=N" goes and it stays.
 
         The contacts Bengali shape (actionConfirmDeleteContactAvatars): "one"
         comes after "=1", so Flutter already shows the "one" text for 0 and 1;
         the fix changes nothing the app shows.
         """
-        bn = "{count, plural, =1{x} =2{y} one{z {count}} other{w {count}}}"
+        bn = "{count, plural, =1{z 1} =2{y} one{z {count}} other{w {count}}}"
         after = fixed(bn, "bn")
         self.assertEqual(after, "{count, plural, =2{y} one{z {count}} other{w {count}}}")
         before_sel = ["=1", "=2", "one", "other"]
@@ -96,8 +96,47 @@ class CutTests(unittest.TestCase):
         for n in range(0, 30):
             shown = (cldr_plurals.flutter_shown("bn", before_sel, n), cldr_plurals.flutter_shown("bn", after_sel, n))
             self.assertEqual(shown[0], shown[1], n)
-        self.assertEqual(fixed("{n, plural, =1{a} one{{n} b} few{c} many{d} other{e}}", "ru"),
+        self.assertEqual(fixed("{n, plural, =1{1 b} one{{n} b} few{c} many{d} other{e}}", "ru"),
                          "{n, plural, one{{n} b} few{c} many{d} other{e}}")
+        # Digits of another script are the same number ("১টি" is "1টি").
+        self.assertEqual(fixed("{n, plural, =1{১টি ফাইল} one{{n}টি ফাইল} other{{n}টি ফাইল}}", "bn"),
+                         "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}")
+
+    def test_wide_keyword_in_other_words_never_deletes_the_exact_text(self):
+        """A "one" that writes the number but words it differently may be plural: "=1" is then the only singular.
+
+        The consumer shapes: French "one" a copy of "other", and Portuguese
+        "one" plural yet worded unlike "other". Removing "=1" left "1 tentatives
+        restantes" and no finding.
+        """
+        for locale, value in (
+                ("fr", "{count, plural, =1{1 tentative restante} one{{count} tentatives restantes} "
+                       "other{{count} tentatives restantes}}"),
+                ("pt", "{count, plural, =1{Resta 1 tentativa.} one{Restam {count} tentativas.} "
+                       "other{Ainda restam {count} tentativas.}}"),
+                # "=1" after "one": the app shows the "=1" text, so removing it would change the display too.
+                ("fr", "{minutes, plural, one{Dans {minutes} minutes} =1{Dans 1 minute} other{{minutes} min}}"),
+                # Words, no digit: nothing proves the keyword says the same thing.
+                ("ru", "{n, plural, =1{один файл} one{{n} файл} few{c} many{d} other{e}}")):
+            with self.subTest(value=value):
+                self.assertEqual(engine.extra_ranges(value, locale), [])
+                self.assertTrue(engine.left_for_hand(value, locale))
+
+    def test_exact_text_that_is_the_plural_copy_never_replaces_the_keyword(self):
+        """Where the keyword is exact (German), an "=1" worded like "other" is not kept over a different "one"."""
+        for value in ("{n, plural, =1{{n} Dateien} one{{n} Datei} other{{n} Dateien}}",
+                      "{n, plural, =1{1 Dateien} one{{n} Datei} other{{n} Dateien}}"):
+            with self.subTest(value=value):
+                self.assertEqual(engine.extra_ranges(value, "de"), [])
+                self.assertTrue(engine.left_for_hand(value, "de"))
+
+    def test_hand_corrected_form_is_left_as_it_is(self):
+        """"one{{count} singular}" holds no pair: nothing is removed and nothing is listed."""
+        for locale in ("fr", "pt"):
+            for value in ("{count, plural, one{{count} tentative} other{{count} tentatives}}",
+                          "{count, plural, =0{rien} one{{count} chose} other{{count} choses}}"):
+                self.assertEqual(engine.extra_ranges(value, locale), [], value)
+                self.assertFalse(engine.left_for_hand(value, locale), value)
 
     def test_same_text_in_both_forms(self):
         """Both forms say the same: the app shows the same whichever goes, so "=N" goes."""

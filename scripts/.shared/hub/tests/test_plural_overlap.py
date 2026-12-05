@@ -188,6 +188,33 @@ class ExactSharedTests(unittest.TestCase):
         en = "{n, plural, =1{1 file} other{{n} files}}"
         self.assertIn("icu.skeleton", ids(en, "{n, plural, one{{n} Datei} other{{n} Dateien}}", locale="de"))
 
+    def test_hand_corrected_one_is_accepted_with_or_without_zero(self):
+        """French and Portuguese "one{{n} singular}" in place of English "=1" passes, beside "=0" too.
+
+        With "=0" the English "=1" no longer spreads inside that block, so the
+        corrected text failed as a lost selector (icu.skeleton).
+        """
+        plain = "{n, plural, =1{1 thing} other{{n} things}}"
+        zero = "{n, plural, =0{none} =1{1 thing} other{{n} things}}"
+        for locale in ("fr", "pt"):
+            for en, value in ((plain, "{n, plural, one{{n} chose} other{{n} choses}}"),
+                              (zero, "{n, plural, =0{rien} one{{n} chose} other{{n} choses}}")):
+                with self.subTest(locale=locale, value=value):
+                    self.assertEqual([i for i in ids(en, value, locale=locale) if i.startswith("icu.")], [])
+        # German "=1" never spreads: writing "one" there is still a lost selector, beside "=0" too.
+        self.assertIn("icu.skeleton", ids(zero, "{n, plural, =0{keine} one{{n} Ding} other{{n} Dinge}}", locale="de"))
+        # Dropping "=0" is still a lost selector: French "zero" is never reached by category, so nothing swaps it.
+        self.assertIn("icu.skeleton", ids(zero, "{n, plural, one{{n} chose} other{{n} choses}}", locale="fr"))
+
+    def test_literal_one_without_zero_is_flagged_where_one_holds_zero(self):
+        """French and Portuguese "=1{1 ...}" with no "=0" reads "1 ..." for a count of 0."""
+        en = "{n, plural, =1{1 thing} other{{n} things}}"
+        for locale in ("fr", "pt"):
+            hit = [f for f in found(en, "{n, plural, =1{1 chose} other{{n} choses}}", locale=locale)
+                   if f.check_id == SHARED]
+            self.assertEqual([f.branch for f in hit], [("n:=1",)], locale)
+            self.assertIn("also shown for 0", hit[0].detail)
+
     def test_overlap_is_reported_once(self):
         """A block with "=1" and "one" is the overlap check's alone."""
         found_ids = ids(EN, BAD)
