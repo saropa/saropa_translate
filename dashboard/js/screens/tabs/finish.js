@@ -124,14 +124,58 @@
     return null;
   }
 
+  /** Opens Translate, where a running translation shows its progress. */
+  function translateButton(ctx) {
+    return kit.button({ label: t("finish.writing.open"), icon: "arrow-right", kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "translate" }); } });
+  }
+
+  /** Change in Languages: where the project's settings and translation files are set. */
+  function languagesButton(ctx) {
+    return kit.button({ label: t("finish.settings.change"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op("openLanguages"); } });
+  }
+
+  /**
+   * The files card's first lines. Fix: with no known file pattern, or while a run was still writing, an empty
+   * list said "Every translation file matches the last commit", which the tab could not know.
+   */
+  function filesHead(state, ctx) {
+    const n = state.files.length;
+    const p = state.patterns;
+    if (p === "failed" || p === "unreadable") {
+      const e = state.patternsError || {};
+      return [kit.failure({ line: e.line || t("finish.patterns.failed"),
+        fix: t(p === "unreadable" ? "finish.patterns.unreadable_fix" : "finish.patterns.failed_fix"),
+        retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
+        onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
+      p === "unreadable" ? el("div", { class: "kit-actions" }, languagesButton(ctx)) : null];
+    }
+    // The settings check runs by itself; this is a wait, not a result.
+    if (p === "reading") {
+      return kit.headline({ tone: "info", title: t("finish.patterns.reading") });
+    }
+    if (p === "none") {
+      return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: t("finish.patterns.none_detail"), checkedAt: state.checkedAt }),
+        el("div", { class: "kit-actions" }, languagesButton(ctx))];
+    }
+    if (n) {
+      return [kit.headline({ tone: "info", title: tp("finish.files.headline", n), checkedAt: state.checkedAt,
+        detail: state.branch ? t("finish.files.detail", { branch: state.branch }) : t("finish.files.detail_detached") }),
+      state.writing ? noteLine(null, t("finish.writing.changed"), translateButton(ctx)) : null];
+    }
+    if (state.writing) {
+      return [kit.headline({ tone: "info", title: t("finish.writing.none"), detail: t("finish.writing.none_detail"), checkedAt: state.checkedAt }),
+        el("div", { class: "kit-actions" }, translateButton(ctx))];
+    }
+    return kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail"), checkedAt: state.checkedAt });
+  }
+
   /** The files card: headline, both lists, the message, Commit and the result line. */
   function filesCard(state, ctx) {
     const ticked = tickedPaths(state);
     const n = state.files.length;
-    const head = n
-      ? kit.headline({ tone: "info", title: tp("finish.files.headline", n), checkedAt: state.checkedAt,
-        detail: state.branch ? t("finish.files.detail", { branch: state.branch }) : t("finish.files.detail_detached") })
-      : kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail"), checkedAt: state.checkedAt });
+    const head = filesHead(state, ctx);
     const history = state.history.length ? kit.fold({ id: "finish.history", title: t("finish.history.title"), count: state.history.length,
       class: "finish-history", children: [el("p", { class: "kit-muted", text: t("finish.history.body") }),
         el("ul", { class: "finish-list" }, state.history.map(function (f) { return fileRow(f, state, ctx); }))] }).node : null;
@@ -347,7 +391,8 @@
         return;
       }
       // A failed recheck keeps the last good lists under the failure line with Try Again.
-      const files = [state.files, state.history, state.branch, state.busy, state.note, state.auto, state.checkedAt, state.message];
+      const files = [state.files, state.history, state.branch, state.busy, state.note, state.auto, state.checkedAt, state.message,
+        state.patterns, state.patternsError, state.writing];
       slots.files.draw(files, function () {
         return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
           retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } } }) : null, filesCard(state, ctx)];

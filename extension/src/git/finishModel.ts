@@ -7,9 +7,10 @@
  *   - push it to the branch's remote, on its own click.
  *
  * Which files are listed: only files Git reports changed that match a translation file pattern of the
- * project (`resources[].pattern`, `{file_tag}` standing for the language), never the English source file.
- * The tool's own history files under `.saropa-translate/` (levels.jsonl, provenance/*.jsonl) are a separate
- * list, unticked by default: they are committed only when the person ticks them.
+ * project (`resources[].pattern` of the settings in force and of detection, `{file_tag}` standing for the
+ * language), never an English source file. The tool's own history files under `.saropa-translate/`
+ * (levels.jsonl, parked.jsonl, provenance/*.jsonl) are a separate list, unticked by default: they are
+ * committed only when the person ticks them.
  *
  * The per-project choices "After review, commit the translation files" and "Push after committing" (both
  * Off by default) and the last commit the tab made are kept in the extension's own store, keyed by the
@@ -17,7 +18,7 @@
  *
  * No vscode import: tested against temporary repositories.
  */
-import { DetectedResource } from "../checks/types";
+import { FilePattern, ProjectConfig } from "../checks/types";
 import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
 
 /** How Git sees one changed file. */
@@ -89,7 +90,7 @@ export function patternMatcher(pattern: string): ((file: string) => string | nul
   };
 }
 
-/** True for one of the tool's history files: levels.jsonl, or a provenance/*.jsonl file. */
+/** True for one of the tool's history files: levels.jsonl, parked.jsonl, or a provenance/*.jsonl file. */
 export function isHistoryFile(file: string): boolean {
   const lower = file.toLowerCase();
   const dir = HISTORY_DIR + "/";
@@ -97,17 +98,31 @@ export function isHistoryFile(file: string): boolean {
     return false;
   }
   const rest = lower.slice(dir.length);
-  return rest === "levels.jsonl" || (rest.startsWith("provenance/") && rest.endsWith(".jsonl") && !rest.slice(11).includes("/"));
+  // parked.jsonl (texts a run held back) was in neither list, so a change to it was never shown at all.
+  return rest === "levels.jsonl" || rest === "parked.jsonl"
+    || (rest.startsWith("provenance/") && rest.endsWith(".jsonl") && !rest.slice(11).includes("/"));
+}
+
+/**
+ * Every translation file pattern of a project: the settings in force, then what detection finds on disk (a
+ * manifest the settings leave out). Fix: only detection was used, and it cannot guess sets listed by hand, so
+ * their changed files were reported as matching the last commit.
+ */
+export function translationPatterns(config: ProjectConfig): FilePattern[] {
+  // A tool older than `config.resources` sends none; detection alone then answers, as before.
+  return [...(config.config?.resources ?? []), ...(config.detected?.resources ?? [])];
 }
 
 /**
  * Sort the changed files into translation files and history files; anything else is left out (the person's
- * own code changes are never offered for a translation commit). The English source file is left out too: the
- * tool never writes it, so a change there is the person's.
+ * own code changes are never offered for a translation commit). English source files are left out too: the
+ * tool never writes them, so a change there is the person's.
  */
-export function classify(entries: readonly GitEntry[], resources: readonly DetectedResource[]): FinishFiles {
-  const matchers = resources.map((r) => ({ match: patternMatcher(r.pattern),
-    source: r.source.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() }));
+export function classify(entries: readonly GitEntry[], resources: readonly FilePattern[]): FinishFiles {
+  const matchers = resources.map((r) => patternMatcher(r.pattern));
+  // Every set's English file, not only the matching set's own: one set's pattern can match another's English
+  // (`strings.{file_tag}.json` beside a second set of the same shape), and that file is still the person's.
+  const sources = new Set(resources.map((r) => r.source.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase()));
   const translation: FinishFile[] = [];
   const history: FinishFile[] = [];
   for (const e of entries) {
@@ -115,8 +130,12 @@ export function classify(entries: readonly GitEntry[], resources: readonly Detec
       history.push({ ...e, tag: null });
       continue;
     }
-    for (const m of matchers) {
-      const tag = m.match && e.path.toLowerCase() !== m.source ? m.match(e.path) : null;
+    // English is never offered, whichever pattern would match it.
+    if (sources.has(e.path.toLowerCase())) {
+      continue;
+    }
+    for (const match of matchers) {
+      const tag = match ? match(e.path) : null;
       if (tag) {
         translation.push({ ...e, tag });
         break;

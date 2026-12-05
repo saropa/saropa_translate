@@ -54,6 +54,25 @@ function show(state: Record<string, unknown>) {
 }
 
 describe("finish screen", () => {
+  it("never says every file matches while the patterns are unknown or a run is writing", () => {
+    const empty = { files: [], history: [] };
+    const clean = show(view({ ...empty, patterns: "ok", writing: false }));
+    assert.match(clean.screen.textContent, /Every translation file matches the last commit/);
+    for (const over of [{ patterns: "reading" }, { patterns: "none" }, { patterns: "failed", patternsError: { line: "x", logRef: null } },
+      { patterns: "unreadable", patternsError: { line: "bad file", logRef: null } }, { patterns: "ok", writing: true }]) {
+      const d = show(view({ ...empty, ...over }));
+      assert.ok(!/matches the last commit/.test(d.screen.textContent), JSON.stringify(over));
+      assert.ok(!/finish\.[a-z_]+\.[a-z_]/.test(d.screen.textContent), "a string id shows: " + d.screen.textContent.slice(0, 200));
+    }
+    const running = show(view({ ...empty, patterns: "ok", writing: true }));
+    running.buttons("Open Translate")[0].click();
+    assert.deepEqual(running.last(), { type: "switchTab", tab: "translate" });
+    // With files listed, the note beside them says they can still change.
+    assert.match(show(view({ patterns: "ok", writing: true })).screen.textContent, /these files can change/);
+    const failed = show(view({ ...empty, patterns: "failed", patternsError: { line: "x", logRef: null } }));
+    assert.equal(failed.buttons("Try Again").length, 1);
+  });
+
   it("every state draws with at most one primary and no raw string id", () => {
     const states = [view(), view({ files: [], history: [] }), view({ status: "no_folder" }), view({ status: "no_host" }),
       view({ status: "no_git" }), view({ status: "no_repo" }), view({ status: "failed", error: { line: "Git could not read this project.", logRef: null } }),

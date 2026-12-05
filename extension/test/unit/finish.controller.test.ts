@@ -65,7 +65,60 @@ async function harness(dir: string, options: { git?: boolean } = {}) {
   return { ctx, kept, opened, requested, state, op, reread };
 }
 
+/** Replace the settings check's answer (null: not answered yet); the other checks stay as the harness made them. */
+function withProjconf(ctx: TabContext, answer: { ok: boolean; data: unknown } | null): void {
+  const before = ctx.check;
+  ctx.check = <T>(kind: CheckKind) => (kind !== "projconf" ? before<T>(kind)
+    : answer && { kind, at: "2026-12-04T10:00:00Z", lastGood: null, ...answer } as CheckResult<T>);
+}
+
 describe("finish tab", () => {
+  // Regression: sets listed only in the settings (detection cannot guess their names) were never listed, so the
+  // tab said every translation file matched the last commit while Git showed them changed and untracked.
+  it("lists files that only the settings' patterns name, and parked.jsonl with the history files", async () => {
+    const dir = await tempRepo();
+    write(dir, "dashboard/strings.en.json", "{}\n");
+    write(dir, "dashboard/strings.ar.json", "{}\n");
+    write(dir, "dashboard/strings/finish.ar.json", "{}\n");
+    write(dir, "dashboard/strings/finish.en.json", "{}\n");
+    write(dir, ".saropa-translate/parked.jsonl", "{}\n");
+    const h = await harness(dir);
+    const settings = { ...CONFIG, config: { resources: [
+      { source: "dashboard/strings.en.json", pattern: "dashboard/strings.{file_tag}.json" },
+      { source: "dashboard/strings/finish.en.json", pattern: "dashboard/strings/finish.{file_tag}.json" }] } } as unknown as ProjectConfig;
+    withProjconf(h.ctx, { ok: true, data: settings });
+    const s = h.state();
+    assert.equal(s.patterns, "ok");
+    assert.deepEqual(s.files.map((f) => f.path), ["dashboard/strings.ar.json", "dashboard/strings/finish.ar.json"]);
+    assert.deepEqual(s.history.map((f) => f.path), [".saropa-translate/parked.jsonl"]);
+  });
+
+  it("says when the patterns are not known, and when a run or a helper job is writing", async () => {
+    const dir = await tempRepo();
+    write(dir, ".saropa-translate/levels.jsonl", "{}\n");
+    const h = await harness(dir);
+    assert.equal(h.state().writing, false);
+    h.ctx.writing = () => ({ all: false, locales: ["ar"] });
+    assert.equal(h.state().writing, true);
+    h.ctx.writing = () => ({ all: false, locales: [] });
+    const job = { job_id: "1", project: "p", locales: ["ar"], state: "queued", done: 0, failed: 0, total: 1 };
+    h.ctx.jobs = () => [job, { ...job, project: "other", state: "running" }];
+    assert.equal(h.state().writing, false);
+    h.ctx.jobs = () => [{ ...job, state: "running" }];
+    assert.equal(h.state().writing, true);
+    // No settings answer yet, a failed one, a damaged file and no pattern at all: never "ok".
+    withProjconf(h.ctx, null);
+    assert.equal(h.state().patterns, "reading");
+    // The history files need no pattern.
+    assert.equal(h.state().history.length, 1);
+    withProjconf(h.ctx, { ok: false, data: null });
+    assert.equal(h.state().patterns, "failed");
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, error: { reason_key: "projconf.refused.unreadable", reason: "bad file" } } });
+    assert.equal(h.state().patterns, "unreadable");
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, detected: { ...CONFIG.detected, resources: [] } } });
+    assert.equal(h.state().patterns, "none");
+  });
+
   it("lists the changed translation files ticked and the history files unticked, with a prefilled message", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
