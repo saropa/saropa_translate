@@ -354,10 +354,14 @@ def _adapt_backend(root: Path, go: GoAhead):
 
     settings = engine_settings.load(root)
     # The same client and backend as ``run`` (no new engine, Design 3); the client refuses without *go*.
+    from hub.engines import route  # noqa: PLC0415 - @llama.cpp models go to the hub's own llama-server
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
-    return OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
-                         offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                         stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
+    resources = real_resources()
+    hub_root = hub_settings.paths.hub_root(root)
+    backend = OllamaBackend(client, resources=resources, think_off=settings.think_off,
+                            offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                            stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(hub_root))
+    return route.wrap(backend, settings, go, resources, hub_root)
 
 
 def _adapt_preflight(args, project: ProjectRef, vplan, root: Path) -> tuple[str | None, list[str]]:

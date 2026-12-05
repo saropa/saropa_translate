@@ -626,11 +626,15 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
         OllamaClient,
     )
     from hub.pc_profile.live import real_resources  # noqa: PLC0415 - WS18 live readers; builds the required context
+    from hub.engines import route  # noqa: PLC0415 - @llama.cpp models go to the hub's own llama-server
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
-    backend = OllamaBackend(client, resources=real_resources(), think_off=settings.think_off,
+    resources = real_resources()
+    hub_root = hub_settings.paths.hub_root(root)
+    backend = OllamaBackend(client, resources=resources, think_off=settings.think_off,
                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
                             stall_seconds=float(settings.stall_seconds),
-                            sizes=LoadedSizes(hub_settings.paths.hub_root(root)))
+                            sizes=LoadedSizes(hub_root))
+    backend = route.wrap(backend, settings, go, resources, hub_root)
     return run_models(plan, settings, backend, new_run_id(), pause_requested(pause_file),
                       pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE), keep=keep)
 
