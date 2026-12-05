@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from hub.spans import IcuBlock, Parsed, Run, Span
 from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import cldr_plurals, ordinal_forms
-from hub.validate.icu import own_number_at, written_names
+from hub.validate.icu import names_own_number, own_number_at, shows_number, written_names
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
 _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
@@ -173,6 +173,10 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
         if selector in english:
             idx = block.branches.index(english[selector])
             body = english[selector].body
+            # English "one{1 file}" asked for as it is would bring a literal "1" into a form this language also
+            # shows for other counts (icu.exact_form_shared): ask from English "other", which writes the count.
+            if _literal_keyword(block, selector, wanted, locale, flutter, written):
+                body = source_other.body
             # The locale goes in too: an ordinal hint names the written form.
             hint = _hint(block, selector, others, added=False, locale=locale, language=language)
             # Fix (owner-approved hardening): an "=N" kept because the count is written outside the block was
@@ -188,6 +192,21 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
             level = _level(source_other.body.items, sub, hint, locale, language, flutter, written)
             out.append(Branch(selector, f" {selector}{{", level, True))
     return Block(block, head, tuple(out), tail)
+
+
+def _literal_keyword(block: IcuBlock, selector: str, wanted: list[str], locale: str, flutter: bool,
+                     written: frozenset[str]) -> bool:
+    """True when English keyword form *selector* names its own number and *locale* shows it for other counts too."""
+    # Only an ARB cardinal keyword form of a known language can spread this way.
+    if not (flutter and locale and block.icu_type == "plural" and selector in cldr_plurals.KEYWORD_COUNTS):
+        return False
+    # A count written outside the block is not repeated inside it.
+    if block.argument in written or selector not in cldr_plurals.flutter_keyword_spread(locale, tuple(wanted)):
+        return False
+    bodies = {b.selector: b.body for b in block.branches}
+    # "other" must write the count, or asking from it gains nothing.
+    return ("other" in bodies and shows_number(bodies["other"], block.argument)
+            and names_own_number(bodies[selector], selector, block.argument))
 
 
 def _kept_spread(block: IcuBlock, selector: str, locale: str, flutter: bool, written: frozenset[str]) -> bool:

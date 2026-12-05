@@ -27,6 +27,8 @@ translated block against its English block:
   Flutter also shows for other counts of the language and that names a
   fixed number instead of writing the count (``exact_spread``; its
   number-outside exemption and the digit guard on it are documented there).
+  The same check covers a ``zero``, ``one`` or ``two`` text that writes its
+  own number in digits ("1 fichier") where Flutter shows it for other counts.
 * ``icu.categories_extra`` (soft): a category the locale does not use
   (Japanese ``one``) is noted, never failed (owner ruling): ICU never
   selects it, so it cannot show wrong text.
@@ -79,12 +81,21 @@ def _compare_block(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple
     out = _selectors(en, tr, ctx, path)
     en_branches = {b.selector: b for b in en.branches}
     is_plural = en.icu_type != "select"
+    # Keyword forms Flutter shows for more than their own number in this language (French "one": 0 and 1).
+    spread = cldr_plurals.flutter_keyword_spread(ctx.locale, tuple(b.selector for b in tr.branches)) \
+        if ctx.profile in FLUTTER_PROFILES and en.icu_type == "plural" else {}
     for branch in tr.branches:
         # An added category is compared with English "other" (plan 3.7 item 4).
         en_branch = en_branches.get(branch.selector, en_branches.get("other"))
         # A select key English lacks was reported by _selectors; nothing to compare.
         if en_branch is None or (not is_plural and branch.selector not in en_branches):
             continue
+        # An English "one{1 file}" is right in English only. Where this language shows "one" for more counts the
+        # translation must write the count (icu.exact_form_shared), which the English "one" lacks: comparing the
+        # two then failed parity.count, so no value could pass both. English "other" is the counterpart there.
+        if (branch.selector in spread and "other" in en_branches and shows_number(branch.body, en.argument)
+                and names_own_number(en_branch.body, branch.selector, en.argument)):
+            en_branch = en_branches["other"]
         sub = (*path, f"{en.argument}:{branch.selector}")
         explicit = branch.selector.startswith("=")
         exempt = en.argument if is_plural and explicit else None
@@ -377,6 +388,20 @@ def own_number_at(body: Parsed, n: int, standalone: bool = False) -> list[tuple[
     return out
 
 
+def fixed_number(selector: str) -> int:
+    """The number an ``=N`` selector or a ``zero``, ``one`` or ``two`` keyword is named for."""
+    return int(selector[1:]) if selector.startswith("=") else cldr_plurals.KEYWORD_COUNTS[selector]
+
+
+def names_own_number(body: Parsed, selector: str, argument: str) -> bool:
+    """True when keyword form *selector* writes its own number as a fixed count ("1 file") and never *argument*.
+
+    Only a whole number on its own counts (``_standalone``): a suffixed or
+    joined one ("1er", "1-й", "1.5") is part of a word or another number.
+    """
+    return not shows_number(body, argument) and bool(own_number_at(body, fixed_number(selector), standalone=True))
+
+
 def written_names(items: Sequence[Run | Span]) -> frozenset[str]:
     """Names written as plain placeholders among *items* (ICU blocks are not placeholders, nor is their content).
 
@@ -410,6 +435,14 @@ def exact_spread(parsed: Parsed, locale: str, path: tuple[str, ...] = (),
                  written: frozenset[str] = frozenset()) -> list[Finding]:
     """icu.exact_form_shared for every plural block of *parsed* at any depth (Flutter profiles only).
 
+    A ``zero``, ``one`` or ``two`` keyword text is judged too, but only when
+    it writes its own number in digits (``names_own_number``) and Flutter
+    shows it for other counts: French ``one{1 fichier}`` reads "1 fichier"
+    for 0. A keyword text with no digit is not flagged: whether its words
+    name one thing ("un fichier"), or only agree with a number ("fichier"),
+    or are plural wording ("{count} fichiers" under ``one``) is grammar,
+    which no rule here can judge.
+
     gen-l10n compiles ``=0``, ``=1`` and ``=2`` into the ``zero``, ``one`` and
     ``two`` arguments, and Flutter shows each argument for its whole category
     (``cldr_plurals.flutter_exact_spread``). So a Russian ``=1`` text without
@@ -442,19 +475,28 @@ def exact_spread(parsed: Parsed, locale: str, path: tuple[str, ...] = (),
             selectors = tuple(b.selector for b in item.branches)
             twinned = {first for pair in overlapping(selectors) for first in pair}
             bodies = {b.selector: b.body for b in item.branches}
-            for selector, counts in cldr_plurals.flutter_exact_spread(locale, selectors).items():
+            spread = {**cldr_plurals.flutter_exact_spread(locale, selectors),
+                      **cldr_plurals.flutter_keyword_spread(locale, selectors)}
+            for selector, counts in spread.items():
                 # The overlap finding covers a block holding both halves; a text with the number is right.
                 if selector in twinned or shows_number(bodies[selector], item.argument):
                     continue
-                # Number written outside: exempt, unless the "=N" text writes its own fixed digits (see above).
-                if outside and not own_number_at(bodies[selector], int(selector[1:])):
+                keyword = not selector.startswith("=")
+                # A keyword text is wrong only when it names its own number; its words alone cannot be judged.
+                if keyword and not names_own_number(bodies[selector], selector, item.argument):
                     continue
-                name = cldr_plurals.FLUTTER_TWINS[selector]
+                # Number written outside: exempt, unless the "=N" text writes its own fixed digits (see above).
+                if outside and not own_number_at(bodies[selector], fixed_number(selector)):
+                    continue
+                name = cldr_plurals.FLUTTER_TWINS.get(selector, selector)
                 shown = ", ".join(str(n) for n in counts[:5])
                 # Fix (owner-approved hardening): the number-outside case said "write it as 'one' with the
                 # number", while the request asks for that "=N" with no number (prompts.units); both now
                 # say the same: the number is already written outside, so the form keeps only its words.
-                fix = OUTSIDE_FIX if outside else f"write it as {name!r} with the number instead"
+                # A keyword form is already in place: only its digit has to become the count.
+                rewrite = "write the number placeholder in place of the digit" if keyword \
+                    else f"write it as {name!r} with the number instead"
+                fix = OUTSIDE_FIX if outside else rewrite
                 out.append(finding("icu.exact_form_shared",
                                    f"{item.argument}: in {locale} the {selector!r} text is also shown for {shown}; "
                                    f"{fix}",
@@ -507,7 +549,7 @@ def without_fixed_number(value: str | None, locale: str, profile: str) -> str | 
         # Only the number-outside case: in the other case the form must become its keyword, not lose a digit.
         if branch is None or not outside_case(found):
             continue
-        cuts.update(own_number_at(branch.body, int(branch.selector[1:])))
+        cuts.update(own_number_at(branch.body, fixed_number(branch.selector)))
     # Nothing flagged in that case: no draft, so the screen shows the plain Edit.
     if not cuts:
         return None

@@ -152,6 +152,17 @@ The owner approved a code fix after the report was filed.
 
 ---
 
+## Resolution of the remaining limits (2026-12-05)
+
+- Literal number in a keyword form: `icu.exact_form_shared` now also flags a `zero`, `one` or `two` text that writes its own number as a whole digit run, never writes the count, and is shown for other counts (validator version 11). Fix by rule puts the count in place of the digit (refused where the count is written outside the block). The request plan and the English pairing follow it. Real files, read only: 321 contacts texts flagged (185 untranslated English copies, 136 translated), 0 in jupiter-tablet, saropa_kykto and saropa_radiance_vector.
+- Not detected, because it needs grammar: plural wording under `one` ("{count} fichiers"); a number written as a word ("un fichier", "один файл"), which cannot be told from a word agreeing with a number; a suffixed or joined digit ("1er", "1-й").
+- Digit-less `=1` kept on purpose: no rule over the language files can know that the app never passes 0, so the check stays. It's Fine accepts one exact text; `audit` and `levels list` now honor it, as Problems, the problems export, the known-problems gate and `levels preview` already did. No acceptance was written into any project.
+- Damage by the old rule: one Fix Plural Texts backup on this machine (jupiter-tablet, 8 texts the current rule refuses), all 8 now worded in the singular. Git history since 2026-12-03 (all refs) and uncommitted ARB files of contacts, contacts.old, jupiter-tablet, saropa_kykto, saropa_radiance_vector and saropa_translate: no old-rule damage still present.
+- Found by the same scan: 306 uncommitted contacts texts lost their `=1` singular to redo run `redo-20261204T224717Z-94919386`. Reported in `bugs/qa_queue/contacts_mt_plural_singular_text_dropped_by_redo.md` with a stub in contacts; the request-plan cause is open in `bugs/infra_translate_one_form_written_from_english_other.md`.
+- Tests: `test_plural_literal_keyword.py` (new).
+
+---
+
 ## Tests Added
 
 - `hub/tests/test_plural_forms.py`: `test_wide_keyword_in_other_words_never_deletes_the_exact_text`, `test_exact_text_that_is_the_plural_copy_never_replaces_the_keyword`, `test_hand_corrected_form_is_left_as_it_is`; `test_wide_keyword_with_the_same_words_keeps_the_keyword` replaces the placeholder-body test.
@@ -172,7 +183,7 @@ The owner approved a code fix after the report was filed.
 
 Closed. Remaining limits:
 
-- No check reads a literal number or plural wording inside a `one` branch: `exact_spread` inspects `=N` branches only. `one{1 chose}` or `one{{count} choses}` in `fr` passes.
+- At closing, no check read a literal number or plural wording inside a `one` branch (see "Resolution of the remaining limits").
 - `=1` texts with no digit that the consumer left on purpose because no call passes 0 or 1 is clamped away (for example `unreadRowTitleDots`) still fit the `icu.exact_form_shared` condition; the hub does not know call sites.
 - Pairs whose keyword is reworded rather than equal (including the Bengali shape the earlier ruling covered, when the words differ) now wait for a hand edit.
 - Texts already removed by the old rule are not restored by this fix.

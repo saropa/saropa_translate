@@ -40,7 +40,10 @@ from typing import Literal
 # 10: an ARB "one" in place of an English "=1" (likewise zero, two) is no lost
 #    selector where the language's "=1" alone would be shown for other counts,
 #    even with "=0" beside it (French, Portuguese "=0{...} one{{n} ...}")
-VALIDATOR_VERSION: str = "10"
+# 11: an ARB "zero", "one" or "two" text that writes its own number in digits
+#    and is shown for other counts of the language (French "one{1 fichier}")
+#    is hard (icu.exact_form_shared)
+VALIDATOR_VERSION: str = "11"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -81,8 +84,9 @@ HARD_CHECK_VERSIONS: dict[str, str] = {
     # Tightened in 8: letters of any other known script, in every language with a known script.
     "script.foreign_letters": "8",
     "icu.selector_overlap": "5",
-    # Added in 6: stored values it fails show up in "levels preview" (default --since 5) for retranslation.
-    "icu.exact_form_shared": "6",
+    # Added in 6: stored values it fails show up in "levels preview" for retranslation.
+    # Tightened in 11: literal numbers in "zero", "one" and "two" forms.
+    "icu.exact_form_shared": "11",
     # Added in 7 (garble.py): stored values they fail show up in "levels preview" for retranslation.
     "encoding.mojibake": "7", "leak.code": "7",
     # Tightened in 9: a stray "**" is refused even when the English has bold of its own.

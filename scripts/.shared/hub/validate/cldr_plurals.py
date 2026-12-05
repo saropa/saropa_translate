@@ -368,6 +368,28 @@ def flutter_exact_spread(locale: str, selectors: tuple[str, ...]) -> dict[str, t
     return {selector: tuple(counts) for selector, counts in out.items()}
 
 
+# The one count each twin keyword is named for (``one`` for 1): the same pairs as FLUTTER_TWINS.
+KEYWORD_COUNTS: dict[str, int] = {name: int(exact[1:]) for exact, name in FLUTTER_TWINS.items()}
+
+
+@functools.lru_cache(maxsize=4096)
+def flutter_keyword_spread(locale: str, selectors: tuple[str, ...]) -> dict[str, tuple[int, ...]]:
+    """Each ``zero``, ``one`` or ``two`` text Flutter also shows for counts other than 0, 1 or 2.
+
+    French and Bengali ``one`` is shown for 0 (unless ``=0`` or ``zero`` is
+    there), Russian ``one`` for 21 and 31. Empty for an unknown locale and
+    where the keyword is shown for its own number alone (German ``one``,
+    Arabic ``two``). Counts come from FLUTTER_SAMPLES.
+    """
+    out: dict[str, list[int]] = {}
+    for n in FLUTTER_SAMPLES:
+        shown = flutter_shown(locale, selectors, n)
+        # Only a keyword text shown for a count other than the one it is named for spreads.
+        if shown in KEYWORD_COUNTS and KEYWORD_COUNTS[shown] != n:
+            out.setdefault(shown, []).append(n)
+    return {selector: tuple(counts) for selector, counts in out.items()}
+
+
 def flutter_twin_is_exact(locale: str, name: str, explicit: frozenset[int]) -> bool:
     """True when, in Flutter, the keyword form *name* is shown only for counts the block's ``=N`` forms name.
 

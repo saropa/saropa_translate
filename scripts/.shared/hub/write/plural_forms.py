@@ -211,12 +211,18 @@ def extra_ranges(value: str, locale: str | None) -> list[tuple[int, int]]:
             return []
         # Nor may the cut leave an "=N" text shown for other counts that was not so before (a safety net:
         # pair_choice keeps "=N" only where its keyword served nothing more).
-        before = {f.detail for f in exact_spread(parsed, locale)} if locale else set()
-        if locale and not {f.detail for f in exact_spread(after, locale)} <= before:
+        # Only "=N" findings count here: a keyword left with a literal number after an identical "=N" was cut
+        # shows the same text as before, and the check then flags that keyword on its own row.
+        if locale and not _exact_details(after, locale) <= _exact_details(parsed, locale):
             return []
     except SpanParseError:
         return []
     return ranges
+
+
+def _exact_details(parsed: Parsed, locale: str) -> set[str]:
+    """Details of the shared-form findings about "=N" branches (not those about keyword forms)."""
+    return {f.detail for f in exact_spread(parsed, locale) if f.branch[-1].rsplit(":", 1)[1].startswith("=")}
 
 
 def left_for_hand(value: str, locale: str | None, ranges: list[tuple[int, int]] | None = None) -> bool:

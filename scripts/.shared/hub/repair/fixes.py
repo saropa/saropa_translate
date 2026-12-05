@@ -41,7 +41,7 @@ from hub.spans.pairing import by_argument
 from hub.spans.profiles import FLUTTER_PROFILES, get_profile
 from hub.validate import ValidateContext, cldr_plurals
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
-from hub.validate.icu import exact_spread, own_number_at
+from hub.validate.icu import exact_spread, fixed_number, outside_case, own_number_at
 
 from .kinds import PLACEHOLDER_SPANS
 
@@ -438,7 +438,7 @@ def _keyword_from_exact(value: str, branch: IcuBranch, count: str) -> str | None
     its own ("Один файл", "1 of 1", "1.5 MB", "1st file", "1-й";
     ``icu._standalone``): then no text is safe to write.
     """
-    spans = own_number_at(branch.body, int(branch.selector[1:]), standalone=True)
+    spans = own_number_at(branch.body, fixed_number(branch.selector), standalone=True)
     # Zero or several "N": which one is the count is not known.
     if len(spans) != 1:
         return None
@@ -524,7 +524,8 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
       (``_wordless``: "#", "{n}"), which reads the same for every count;
     * in ARB, a spreading ``=N`` (``icu.exact_form_shared``) as its keyword
       with its own words and the count in place of its one digit ``N``
-      (``_keyword_from_exact``);
+      (``_keyword_from_exact``), and likewise a ``zero``, ``one`` or ``two``
+      form that writes its own number;
     * outside ARB, a missing ``one`` built the same way from the block's
       ``=1`` text, where the language's ``one`` holds 1 (``_one_from_exact``).
 
@@ -544,7 +545,7 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     # path from the check itself, so the repair replaces exactly what it reports. Fix (review): matching on
     # the last step alone also swapped an unflagged block with the same argument and selector elsewhere in
     # the text (a selectordinal "=1", say).
-    shared = {f.branch for f in exact_spread(tr_parsed, ctx.locale)} if flutter else set()
+    shared = {f.branch: outside_case(f) for f in exact_spread(tr_parsed, ctx.locale)} if flutter else {}
     for block, path in _blocks_at(tr_parsed.items, ()):
         # Select blocks have keys, not plural forms.
         if block.icu_type == "select":
@@ -555,15 +556,24 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
         swap = [b for b in block.branches if (*path, f"{block.argument}:{b.selector}") in shared] \
             if other and block.icu_type == "plural" else []
         for branch in swap:
+            keyword = not branch.selector.startswith("=")
+            # A keyword form beside a count the message already writes must lose its digit, not gain a second
+            # count: which words remain right is a person's call.
+            if keyword and shared[(*path, f"{block.argument}:{branch.selector}")]:
+                raise NoFix(PLURAL_NEEDS_WORDS)
             body = _keyword_from_exact(value, branch, "{" + block.argument + "}")
             # No digit "N" to turn into the count: copying "other" instead gave wrong words, so nothing is written.
             if body is None:
                 raise NoFix(PLURAL_NEEDS_WORDS)
+            # A keyword form keeps its selector: only its body changes.
+            if keyword:
+                edits.append(Edit(branch.start, branch.end, body))
+                continue
             at = _selector_start(value, block, branch.selector)
             name = cldr_plurals.FLUTTER_TWINS[branch.selector]
             edits.append(Edit(at, branch.end + 1, f"{name}{{{body}}}"))
         selectors = [b.selector for b in block.branches if b not in swap]
-        selectors += [cldr_plurals.FLUTTER_TWINS[b.selector] for b in swap]
+        selectors += [cldr_plurals.FLUTTER_TWINS.get(b.selector, b.selector) for b in swap]
         explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("="))
         # ARB: adding the keyword twin of an "=N" form would override that form.
         required = cldr_plurals.required(ctx.locale, explicit, ordinal=block.icu_type == "selectordinal",

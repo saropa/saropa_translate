@@ -34,10 +34,11 @@ def configure(parser) -> None:
     parser.add_argument("--fail-on", choices=FAIL_ON, default=None, help=t("audit.opt.fail_on"))
 
 
-def project_block(target: _common.Target, *, locales=None, doctor: bool = False) -> dict:
+def project_block(target: _common.Target, *, locales=None, doctor: bool = False, hub=None) -> dict:
     """The C5 block of one project; raises ConfigError or AuditError."""
     config = project_config.load(target.root, target.name, fallback=target.hub_config)
-    block = _audit.audit_project(target.root, config, locales=locales)
+    # *hub* is where a read-only project's accepted findings are kept.
+    block = _audit.audit_project(target.root, config, locales=locales, hub=hub)
     # C17 joins C5 under key_scan (WS23 plan): the key scan page, and its
     # "remove unused" action on the live dashboard, read it from the audit.
     scan = key_scan_block(target.root, config)
@@ -133,7 +134,7 @@ def run(args) -> int:
     # One indeterminate line: audit_project reads every language in one call and reports no steps.
     _common.progress(t("audit.progress.read"), step="read_locale")
     try:
-        block = project_block(target, doctor=args.doctor)
+        block = project_block(target, doctor=args.doctor, hub=root)
     except project_config.ConfigError as exc:
         _common.err(t("audit.error.config", project=target.name, detail="; ".join(exc.problems)))
         return _common.FAILED
