@@ -315,6 +315,36 @@ describe("translate check kind", () => {
     assert.equal(calls[0][1], FOLDER);
   });
 
+  // W1: the full request list of contacts passed the 50,000,000-character check cap, so the count asks for the
+  // summary, takes its counts from by_locale (the cut request list would undercount) and its preview from the rows.
+  it("asks for the summary count and reads per-language counts from by_locale", async () => {
+    const calls: string[][] = [];
+    const doc = { ...dry([["de", "missing", 2], ["fr", "failed", 1]]), requests_total: 12_003,
+      by_locale: { de: { missing: 9_000, changed: 2_000, broken: 1_000, model: "qwen3:8b" },
+        fr: { missing: 0, changed: 0, broken: 3, model: "qwen3:8b" } },
+      held: [{ resource: "l/app_de.arb", key: "h", locale: "de", model: "qwen3:8b" }], held_total: 70 };
+    const data = await runTranslateFacts(context({ run: { json: doc },
+      variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], changes: [], errors: [] } },
+    }, false, calls), () => null);
+    assert.deepEqual(calls[0], ["run", FOLDER, "--dry-run", "--json", "--summary"]);
+    const [de, fr] = data.languages!;
+    assert.deepEqual([de.locale, de.missing, de.changed, de.broken, de.model], ["de", 9_000, 2_000, 1_000, "qwen3:8b"]);
+    assert.deepEqual([fr.locale, fr.missing, fr.broken], ["fr", 0, 3]);
+    // The preview still comes from the rows the summary kept.
+    assert.deepEqual(de.preview.map((p) => p.key), ["hello", "k1"]);
+    // Held rows beyond the listed ones are counted, not lost.
+    assert.equal(data.held!.length, 1);
+    assert.equal(data.heldTotal, 70);
+  });
+
+  it("names a language listed only in by_locale, and a full document still counts its rows", () => {
+    const summary = languagePlans({ requests: [], by_locale: { ja: { missing: 4, model: null } } });
+    assert.deepEqual(summary.map((p) => [p.locale, p.missing, p.changed, p.broken, p.model, p.preview.length]),
+      [["ja", 4, 0, 0, null, 0]]);
+    const full = languagePlans(dry([["de", "outdated", 3]]));
+    assert.deepEqual([full[0].changed, full[0].missing], [3, 0]);
+  });
+
   it("uses the saved name, keeps one part's failure apart and skips the list outside Flutter", async () => {
     const calls: string[][] = [];
     const registry = JSON.stringify({ projects: { saved: { path: FOLDER } } });

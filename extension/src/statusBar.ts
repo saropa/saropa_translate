@@ -216,6 +216,11 @@ export interface BarInput {
   /** A screen's run under way, or null. */
   run: { label: string; done?: number; total?: number } | null;
   /**
+   * The expected end of the run under way, already formatted ("9:40 PM"), or null while nothing is measured
+   * (runEndMs). W1: the bar says when the run ends without opening any screen.
+   */
+  runEnd?: string | null;
+  /**
    * A translation run paused and waiting for Resume (a screen's paused bar, also after an editor restart),
    * or null. tab is the screen tab whose paused bar holds Resume. Fix: the bar showed nothing for a paused
    * run, so once its screen was closed a run waiting for Resume was invisible.
@@ -397,6 +402,39 @@ export class Trend {
   }
 }
 
+/**
+ * When a running run is expected to end, in epoch milliseconds, from the run service's measured speed only (the
+ * same sum as the run bar's runPace in dashboard/js/screens/kit.js), or null: not running, nothing measured yet,
+ * or no total. Null is never replaced by a guess, so the bar shows no end until the run bar does.
+ */
+export function runEndMs(run: { phase: string; done?: number; total?: number;
+  speed?: { texts: number; words: number; ms: number } } | null, nowMs: number): number | null {
+  const speed = run && run.phase === "running" ? run.speed : null;
+  // Without finished texts over measured time there is no rate to project from.
+  if (!speed || !(speed.texts > 0) || !(speed.ms > 0)) {
+    return null;
+  }
+  // An unknown total has no "left" to finish.
+  if (!(typeof run!.total === "number" && run!.total > 0)) {
+    return null;
+  }
+  const left = Math.max(0, run!.total - (run!.done || 0));
+  return nowMs + left * (speed.ms / speed.texts);
+}
+
+/**
+ * An expected end as the bar says it: the 12-hour clock ("9:40 PM"), with the short weekday in front when the end
+ * is not today ("Fri 2:10 AM"). Why not the tooltips' clockTime: it turns another day into a date alone, and a
+ * long run's end needs its hour.
+ */
+export function endTime(endMs: number, lang: string, nowMs: number = Date.now()): string {
+  const at = new Date(endMs);
+  const clock = at.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit", hour12: true });
+  // Today needs no day; any other day names it so the hour is not read as today's.
+  return at.toDateString() === new Date(nowMs).toDateString()
+    ? clock : `${at.toLocaleDateString(lang, { weekday: "short" })} ${clock}`;
+}
+
 /** The item to show. */
 export interface BarItem {
   text: string;
@@ -410,9 +448,9 @@ export interface BarItem {
   heading?: string;
   /**
    * What a click does: open Overview, the paused run's screen (Resume), the daemon's job menu, the tool folder
-   * picker, the failed check, or What Is Running (while a check is at work).
+   * picker, the failed check, What Is Running (while a check is at work), or the tab of the run under way ("run").
    */
-  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure" | "running";
+  click: "overview" | "paused" | "statusMenu" | "locateTool" | "failure" | "running" | "run";
 }
 
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
@@ -459,7 +497,15 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     const text = done !== undefined && total !== undefined
       ? t("Saropa: {label} {done} of {total}", { label, done: input.number(done), total: input.number(total) })
       : t("Saropa: {label}", { label });
-    return withWait(withPaused(withActivity(item("checking", text, t("Click to open Overview.")))));
+    // Fix (W1, B2): the click opened Overview, not the run, and with any Saropa screen on view the bar was a bare
+    // spinner. A run's words now always stand on the bar, with the expected end once it is measured, and the
+    // click opens the run's own tab, so the run is watched from anywhere.
+    const shown = item("checking", text, t("Click to open the run."), "run");
+    const words = input.activity || text;
+    const line = input.runEnd ? t("{activity} · ends {time}", { activity: words, time: input.runEnd }) : words;
+    // The tooltip's first line is already the label: the bar's line heads it only when it says more (no repeat).
+    const tooltip = line === text ? shown.tooltip : `${line}\n${shown.tooltip}`;
+    return withWait(withPaused({ ...shown, text: `${shown.text} ${line}`, tooltip }));
   }
   if (!input.toolFound) {
     // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.

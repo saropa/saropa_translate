@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { BarInput, barItem, catalogReasons, paintBar, progress, menuHeading, sparkline, statusModel, Trend } from "../../src/statusBar";
+import { BarInput, barItem, catalogReasons, paintBar, progress, menuHeading, endTime, runEndMs, sparkline, statusModel, Trend } from "../../src/statusBar";
 import { DaemonBlock, HubError, StatusDoc } from "../../src/types";
 import { REPO, t } from "./helpers";
 
@@ -110,7 +110,8 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(paused.click, "paused");
     assert.ok(paused.tooltip.startsWith("Saropa: translation paused, 40 of 100 texts done\n"));
     const running = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, run: { label: "Translating", done: 41, total: 100 } }), t)!;
-    assert.equal(running.click, "overview");
+    // W1: a run under way opens its own tab, not Overview.
+    assert.equal(running.click, "run");
     const noTool = barItem(quiet({ paused: { tab: "translate", done: 40, total: 100 }, toolFound: false }), t)!;
     assert.equal(noTool.click, "locateTool");
   });
@@ -139,7 +140,7 @@ describe("the one status bar item (plan 4A.7)", () => {
     }
     // A run under way on another screen keeps its spinner and shows the pause icon beside it too.
     const running = barItem(quiet({ paused, run: { label: "Translating", done: 1, total: 9 } }), t)!;
-    assert.equal(running.text, "$(loading~spin) $(debug-pause)");
+    assert.equal(running.text, "$(loading~spin) Saropa: Translating 1 of 9 $(debug-pause)");
     // Without the tool Resume cannot run: "tool needed" stays alone, with its own fix (Locate Tool).
     const noTool = barItem(quiet({ paused, toolFound: false }), t)!;
     assert.doesNotMatch(noTool.text, /debug-pause/);
@@ -161,8 +162,38 @@ describe("the one status bar item (plan 4A.7)", () => {
 
   it("a run comes first, with done of total", () => {
     const run = barItem(quiet({ run: { label: "Writing fixes", done: 2, total: 8 }, broken: 5 }), t)!;
-    assert.equal(run.text, "$(loading~spin)");
+    assert.equal(run.text, "$(loading~spin) Saropa: Writing fixes 2 of 8");
     assert.ok(run.tooltip.startsWith("Saropa: Writing fixes 2 of 8\n"));
+    // The label heads the tooltip once, not twice.
+    assert.ok(!run.tooltip.startsWith("Saropa: Writing fixes 2 of 8\nSaropa: Writing fixes 2 of 8"));
+  });
+
+  // W1 (B2): with a Saropa screen on view the bar was a bare spinner and its click opened Overview.
+  it("a run keeps its words on the bar with a screen open, adds the expected end and opens the run", () => {
+    const over = { run: { label: "Translating", done: 340, total: 1204 }, activity: "Translating (340 of 1204) · 2:14", screenOpen: true };
+    const plain = barItem(quiet(over), t)!;
+    assert.equal(plain.text, "$(loading~spin) Translating (340 of 1204) · 2:14");
+    assert.equal(plain.click, "run");
+    assert.match(plain.tooltip, /Click to open the run\./);
+    const timed = barItem(quiet({ ...over, runEnd: "9:40 PM" }), t)!;
+    assert.equal(timed.text, "$(loading~spin) Translating (340 of 1204) · 2:14 · ends 9:40 PM");
+    assert.ok(timed.tooltip.startsWith("Translating (340 of 1204) · 2:14 · ends 9:40 PM\n"));
+  });
+
+  it("the expected end comes from the measured speed only", () => {
+    const speed = { texts: 10, words: 50, ms: 60_000 };
+    // 90 texts left at 6 seconds a text: 540 seconds from now.
+    assert.equal(runEndMs({ phase: "running", done: 10, total: 100, speed }, 1_000), 1_000 + 540_000);
+    assert.equal(runEndMs({ phase: "running", done: 10, total: 100 }, 1_000), null);
+    assert.equal(runEndMs({ phase: "running", done: 10, speed }, 1_000), null);
+    assert.equal(runEndMs({ phase: "paused", done: 10, total: 100, speed }, 1_000), null);
+    assert.equal(runEndMs(null, 1_000), null);
+  });
+
+  it("the expected end keeps its hour, with the weekday when it is not today", () => {
+    const now = new Date(2026, 11, 4, 20, 0).getTime();
+    assert.equal(endTime(new Date(2026, 11, 4, 21, 40).getTime(), "en-US", now), "9:40 PM");
+    assert.equal(endTime(new Date(2026, 11, 5, 2, 10).getTime(), "en-US", now), "Sat 2:10 AM");
   });
 
   it("says what is in the way: the tool, the setup, a failed check, a busy helper", () => {

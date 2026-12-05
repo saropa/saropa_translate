@@ -9,6 +9,7 @@
   "engine.run.opt.model": "model tag for this run only, instead of the chosen model",
   "engine.run.opt.dry_run": "print the estimate and every request, contact nothing and write nothing",
   "engine.run.opt.json": "with --dry-run: print the estimate and requests as JSON; with --preview or --accept-preview: print the result as JSON",
+  "engine.run.opt.summary": "with --dry-run --json: print counts per language, the first 50 requests of each language and the first 50 held texts, with their totals, instead of every request",
   "engine.run.opt.preview": "translate the planned texts and show them without writing anything into the project; the answers are kept until accepted with --accept-preview",
   "engine.run.opt.accept_preview": "write the kept answers of this preview into the project, with a backup that restore --run can undo",
   "engine.run.opt.backup_root": "folder for the run's backups (default: the per-machine backup folder)",

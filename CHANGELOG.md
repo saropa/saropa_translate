@@ -37,6 +37,22 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.5.1] - Unreleased
+
+A translation of a large project can be started and watched again: the Translate tab counts the texts on any project, and the status bar shows the run with its expected end and opens it on a click.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-1)
+
+### Added
+
+- `translate.py run <project> --dry-run --json --summary` prints the same `run-dry.v1` document with per-language counts (`by_locale`), the first 50 texts of each language with `requests_total`, and the first 50 held texts with `held_total`, instead of every planned request (contract `docs/contracts/run-dry.v1.md`).
+
+### Fixed
+
+- Translate: on a large project (about 200,000 texts on Saropa Contacts) the texts could not be counted, so Translate stayed disabled and Count Again failed the same way; the count now asks for the summary form and fits on any project.
+- Status bar: while a run goes, the bar shows its progress words even with a Saropa screen open, adds the expected end once the speed is measured ("ends 9:40 PM"), and a click opens the run's own tab instead of Overview.
+
+---
+
 ## [0.5.0] - 2026-12-04
 
 Saropa Translate is reorganized around the job (set up, translate, check) with a native VS Code look and new Projects and Languages setup pages; Problems reaches every text, with a guided fix path and an export for AI help; many changes now run on one click with Undo; translating while the PC is idle works; a project can commit its translation files and run its own steps after a run; new checks catch more damaged translations; and the project check is faster.

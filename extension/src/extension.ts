@@ -43,7 +43,7 @@ import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixabl
 import { causeText } from "./causes";
 import { OutdatedWindow, outdatedWindow } from "./outdated";
 import { activityLine, CHECK_TAB, checkActivity, checkName, leadingCheck, since } from "./activity";
-import { barItem, BarInput, catalogReasons, menuHeading, paintBar, statusModel, Trend } from "./statusBar";
+import { barItem, BarInput, catalogReasons, endTime, menuHeading, paintBar, runEndMs, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
@@ -739,8 +739,13 @@ class Extension {
       screenOpen: this.screenVisible(), failure: folder ? this.otherFailure() : null,
       failedHelp: this.failureHelp("project"),
     };
-    // The line is worked out at each paint, so its elapsed time is current.
-    const paint = () => this.paintStatusItem({ ...input, activity: this.activityNow(run, number) }, paused);
+    // The line is worked out at each paint, so its elapsed time is current. W1: so is the run's expected end
+    // (runEndMs), which moves with the measured speed; null until the run service has measured one.
+    const paint = () => {
+      const end = runEndMs(run, Date.now());
+      const runEnd = end === null ? null : endTime(end, vscode.env.language);
+      this.paintStatusItem({ ...input, activity: this.activityNow(run, number), runEnd }, paused, run);
+    };
     paint();
     // The elapsed time moves each second, only while something runs; otherwise no timer is left going.
     this.stopActivityTick();
@@ -789,7 +794,7 @@ class Extension {
   }
 
   /** Put one bar input onto the VS Code item, with what its click does. */
-  private paintStatusItem(input: BarInput, paused: RunState | null): void {
+  private paintStatusItem(input: BarInput, paused: RunState | null, run: RunState | null = null): void {
     const item = barItem(input, t);
     // Kept for the status menu, which opens later (also from the Command Palette).
     this.barHeading = menuHeading(item);
@@ -805,6 +810,8 @@ class Extension {
       : item.click === "running" ? "saropaTranslate.showRunning"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
         : item.click === "paused" && paused ? { command: "saropaTranslate.openScreen", title: t("Resume"), arguments: [paused.tab] }
+          // Fix (W1, B2): a run under way opened Overview; its click now opens the run's own tab, which shows it.
+          : item.click === "run" && run ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [run.tab] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab] }
           : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };
