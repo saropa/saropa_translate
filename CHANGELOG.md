@@ -37,10 +37,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.5.1] - Unreleased
+## [0.6.0] - Unreleased
 
 A translation of a large project can be started and watched again: the Translate tab counts the texts on any project, and the status bar shows the run with its expected end and opens it on a click.
-[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-5-1)
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-0)
 
 ### Added
 
