@@ -113,10 +113,141 @@ describe("finish tab", () => {
     assert.equal(h.state().history.length, 1);
     withProjconf(h.ctx, { ok: false, data: null });
     assert.equal(h.state().patterns, "failed");
-    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, error: { reason_key: "projconf.refused.unreadable", reason: "bad file" } } });
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, error: { reason_key: "projconf.refused.unreadable", reason: "bad file" },
+      saved: { exists: true, file: ".saropa-translate/config.yaml", in_hub: false } } });
     assert.equal(h.state().patterns, "unreadable");
+    assert.deepEqual(h.state().settingsFile,
+      { name: ".saropa-translate/config.yaml", inHub: false, copyDamaged: false, ref: "ref:config.yaml" });
+    assert.deepEqual(h.state().patternsError, { line: "bad file", logRef: null, problems: [], at: null });
+    // A line the reader gave is passed on, and the file opens there.
+    const refs: [string, number | undefined][] = [];
+    const plainRef = h.ctx.ref;
+    h.ctx.ref = (file, line) => { refs.push([path.basename(file), line]); return plainRef(file, line); };
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, saved: { exists: true, file: ".saropa-translate/config.yaml", in_hub: false },
+      error: { reason_key: "projconf.refused.unreadable", reason: "bad file", problems: ["Expecting value"], line: 3, column: 5 } } });
+    assert.deepEqual(h.state().patternsError, { line: "bad file", logRef: null, problems: ["Expecting value"], at: { line: 3, column: 5 } });
+    assert.deepEqual(refs.at(-1), ["config.yaml", 3]);
+    h.ctx.ref = plainRef;
+    // The tool's copy damaged: its own path is what opens.
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, saved: { exists: false, file: null, in_hub: true },
+      error: { reason_key: "projconf.refused.unreadable", reason: "bad file", copy_path: path.join(dir, "copy_of_p.json") } } });
+    assert.deepEqual(h.state().settingsFile, { name: null, inHub: true, copyDamaged: true, ref: "ref:copy_of_p.json" });
     withProjconf(h.ctx, { ok: true, data: { ...CONFIG, detected: { ...CONFIG.detected, resources: [] } } });
     assert.equal(h.state().patterns, "none");
+  });
+
+  // Regression: {file_tag} matches any name, so a settings pattern listed the person's own web/manifest.json.
+  it("lists only files whose captured name can be a language, or is a tag the settings spell", async () => {
+    const dir = await tempRepo();
+    for (const name of ["en", "de", "pt_BR", "klingon", "manifest", "app", "web", "log", "my-config", "pirate", "dev"]) {
+      write(dir, `web/${name}.json`, "{}\n");
+    }
+    const h = await harness(dir);
+    const settings = { detected: { locales: [], resources: [], candidates: [] }, names: {},
+      config: { locales: ["tlh", "dev"], file_tags: { tlh: ["klingon"] }, language_names: { pirate: "Pirate" },
+        resources: [{ source: "web/en.json", pattern: "web/{file_tag}.json" }] } };
+    withProjconf(h.ctx, { ok: true, data: settings });
+    // klingon (a file spelling), pirate (a named language) and dev (a listed one) are declared, so they stay.
+    assert.deepEqual(h.state().files.map((f) => f.path),
+      ["web/de.json", "web/dev.json", "web/klingon.json", "web/pirate.json", "web/pt_BR.json"]);
+  });
+
+  // Regression: the helper names jobs by the registry name; a multi-write click has gaps with no live run; and the
+  // redraw at a job's end used the Git read from before its last writes.
+  it("follows a job under the registered name and a writing click, and reads Git again before calling files settled", async () => {
+    const dir = await tempRepo();
+    const h = await harness(dir);
+    withProjconf(h.ctx, { ok: true, data: { ...CONFIG, registered_name: "registered_name" } });
+    h.ctx.writingAction = () => true;
+    assert.equal(h.state().writing, true);
+    h.ctx.writingAction = () => false;
+    const job = { job_id: "1", project: "Registered_Name", locales: ["ar"], state: "running", done: 0, failed: 0, total: 1 };
+    // The folder's own name belongs to some other listed project once the registered name is known.
+    h.ctx.jobs = () => [{ ...job, project: "p" }];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(h.state().writing, false);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await h.reread();
+    h.requested.length = 0;
+    h.ctx.jobs = () => [job];
+    assert.equal(h.state().writing, true);
+    // The job ends: the Git read in hand began before that, so the tab waits and asks for another.
+    h.ctx.jobs = () => [];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const ended = h.state();
+    assert.deepEqual([ended.writing, ended.rereading], [false, true]);
+    assert.deepEqual(h.requested, ["git"]);
+    // A redraw with the same read still waits, without asking twice.
+    assert.equal(h.state().rereading, true);
+    assert.deepEqual(h.requested, ["git"]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await h.reread();
+    assert.equal(h.state().rereading, false);
+  });
+
+  // A job that started and ended while the tab was never drawn left no trace in the tab, so an older read stood.
+  it("reads Git again for an end it never watched, and waits past a read that was already under way", async () => {
+    const dir = await tempRepo();
+    const h = await harness(dir);
+    /** A good Git answer that began and ended at the given times. */
+    let read = { startedAt: new Date(Date.now() - 60_000), at: new Date(Date.now() - 59_000) };
+    const before = h.ctx.check;
+    h.ctx.check = <T>(kind: CheckKind) => {
+      const result = before<T>(kind);
+      return kind === "git" && result ? { ...result, startedAt: read.startedAt.toISOString(), at: read.at.toISOString() } : result;
+    };
+    const done = { job_id: "2", project: "p", locales: ["ar"], state: "done", done: 1, failed: 0, total: 1,
+      updated_at: new Date(Date.now() - 10_000).toISOString() };
+    // Another project's ended job is none of this tab's.
+    h.ctx.endedJobs = () => [{ ...done, project: "other" }];
+    assert.equal(h.state().rereading, false);
+    h.ctx.endedJobs = () => [done];
+    assert.equal(h.state().rereading, true);
+    assert.deepEqual(h.requested, ["git"]);
+    // The read in flight when the job ended: it finished after the end but began before it.
+    read = { startedAt: new Date(Date.now() - 20_000), at: new Date() };
+    assert.equal(h.state().rereading, true);
+    assert.deepEqual(h.requested, ["git", "git"]);
+    read = { startedAt: new Date(), at: new Date() };
+    assert.equal(h.state().rereading, false);
+    // A run or click this window saw end counts the same way; a stamp far ahead is never waited for.
+    h.ctx.endedJobs = () => [{ ...done, updated_at: new Date(Date.now() + 3_600_000).toISOString() }];
+    assert.equal(h.state().rereading, false);
+    h.ctx.writeEndedAt = () => Date.now() + 500;
+    assert.equal(h.state().rereading, true);
+    assert.equal(h.requested.length, 3);
+  });
+
+  it("counts a paused job that wrote, keeps the window's own end time, and stops waiting after a failed read", async () => {
+    const dir = await tempRepo();
+    const h = await harness(dir);
+    const job = { job_id: "3", project: "p", locales: ["ar"], state: "paused", done: 2, failed: 0, total: 5,
+      updated_at: new Date(Date.now() + 100).toISOString() };
+    h.ctx.jobs = () => [{ ...job, done: 0 }];
+    assert.equal(h.state().rereading, false);
+    h.ctx.jobs = () => [job];
+    assert.equal(h.state().rereading, true);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await h.reread();
+    assert.equal(h.state().rereading, false);
+    // Watched while writing; the window stamps the end, and a read made after it stands however late the tab looks.
+    h.ctx.jobs = () => [];
+    h.ctx.writing = () => ({ all: true, locales: [] });
+    assert.equal(h.state().writing, true);
+    h.ctx.writing = () => ({ all: false, locales: [] });
+    const end = Date.now() + 1;
+    h.ctx.writeEndedAt = () => end;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await h.reread();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(h.state().rereading, false);
+    // A read that began after the end and failed: nothing more is under way.
+    h.ctx.writeEndedAt = () => Date.now();
+    const before = h.ctx.check;
+    h.ctx.check = <T>(kind: CheckKind) => (kind !== "git" ? before<T>(kind)
+      : { kind, at: new Date(Date.now() + 10).toISOString(), ok: false, data: null, lastGood: null,
+        error: { line: "no" } } as unknown as CheckResult<T>);
+    assert.equal(h.state().rereading, false);
   });
 
   it("lists the changed translation files ticked and the history files unticked, with a prefilled message", async () => {

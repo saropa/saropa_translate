@@ -105,6 +105,18 @@ export interface TabContext {
    */
   writing?(): RunWriting;
   /**
+   * True while a click that writes translation files is still under way, between its runs too (one write per
+   * row, fixes then retranslation), when `writing` names nothing. Absent like `writing`.
+   */
+  writingAction?(): boolean;
+  /**
+   * When this window last saw writing end (a live run, or a multi-write click), in epoch milliseconds, whether
+   * or not any screen was drawn then; null when it saw none for this project. Absent like `writing`.
+   */
+  writeEndedAt?(): number | null;
+  /** The background helper's ended jobs it still lists (done, failed, canceled). Absent like `jobs`. */
+  endedJobs?(): JobRow[];
+  /**
    * True while a model run started now would be refused (UX redesign W6: one model run at a time in the window, none
    * while the background helper translates this project). A tab asks before the work that only leads up to its model
    * run, then starts the run anyway so the refusal and its Show It reach the screen. Absent in older hosts and test

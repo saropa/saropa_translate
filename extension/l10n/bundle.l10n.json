@@ -1015,6 +1015,7 @@
   "This project is not set up for changes yet.": "This project is not set up for changes yet.",
   "This project is protected and is never changed.": "This project is protected and is never changed.",
   "This run is no longer paused.": "This run is no longer paused.",
+  "This settings file cannot be read: {problem} (column {column}). Correct it and save; saving checks it again.": "This settings file cannot be read: {problem} (column {column}). Correct it and save; saving checks it again.",
   "This step changed since the list was drawn. The list is being checked again.": "This step changed since the list was drawn. The list is being checked again.",
   "This text has no open issue.": "This text has no open issue.",
   "This text now stays English. It is not saved to the project yet.": "This text now stays English. It is not saved to the project yet.",
