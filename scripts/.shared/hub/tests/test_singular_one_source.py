@@ -10,6 +10,9 @@ keeps an old singular wording against an engine value whose ``one`` is the
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import io
 import sys
 import tempfile
 import unittest
@@ -35,7 +38,7 @@ from hub.cli import run as run_cli  # noqa: E402
 from hub.cli import restore as restore_cli  # noqa: E402
 from hub.cli import set as set_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
-from hub.l10n import configure  # noqa: E402
+from hub.l10n import configure, t  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
 from hub.spans.profiles import PROFILES, Profile  # noqa: E402
 from hub.translate import runner  # noqa: E402
@@ -209,6 +212,28 @@ class RequestTests(unittest.TestCase):
         self.assertNotIn(units.NUMBER_OUTSIDE_HINT, branch_sources("{n} {n, plural, one{file} other{files}}",
                                                                    "fr")["one"][1])
 
+    def test_pound_count_unlike_other_keeps_the_older_source(self):
+        """Review: "=1{1 record}" beside "other{# of # records}" gave "# record", refused by icu.hash_count on every
+        run; a "#" count unlike "other" now asks from "other"."""
+        sent = branch_sources("{n, plural, =1{1 record} other{# of # records}}", "fr")
+        self.assertEqual(sent["one"][0], "# of # records")
+        # The count already written ("#") but only once, beside two in "other": the same rule.
+        sent = branch_sources("{n, plural, =1{# record} other{# of # records}}", "fr")
+        self.assertEqual(sent["one"][0], "# of # records")
+        # Equal counts keep the singular words.
+        sent = branch_sources("{n, plural, =1{1 record} other{# records}}", "fr")
+        self.assertEqual(sent["one"][0], "# record")
+
+    def test_pound_count_inside_a_nested_select_counts(self):
+        """A select inside the form still shows the plural's number for "#", so its counts must match per key."""
+        english = "{n, plural, =1{1 {g, select, f{her} other{its}}} other{# {g, select, f{# hers} other{its}}}}"
+        block = parse(english, "arb").items[0]
+        bodies = {b.selector: b.body for b in block.branches}
+        self.assertIsNone(units._singular_with_count(bodies["=1"], "=1", bodies["other"], "n"))
+        same = parse(english.replace("f{# hers}", "f{hers}"), "arb").items[0]
+        bodies = {b.selector: b.body for b in same.branches}
+        self.assertIsNotNone(units._singular_with_count(bodies["=1"], "=1", bodies["other"], "n"))
+
 
 # The report's before and after values (fr, statusLinkedWithCount).
 BEFORE = ("Lié avec {count, plural, =1{1 autre enregistrement} one{{count} autres dossiers} "
@@ -367,6 +392,25 @@ class WriteTests(unittest.TestCase):
         self.assertEqual(self.stored(), BEFORE)
 
 
+    def test_history_is_read_only_when_wording_is_lost(self):
+        """Review: the old text's English was looked up for every string, reading the whole provenance file."""
+        from hub.write import commit  # noqa: PLC0415
+        looked: list = []
+        original = commit._previous_source
+
+        def counting(*args):
+            looked.append(args)
+            return original(*args)
+        commit._previous_source = counting
+        try:
+            self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", SINGULAR), [])
+            self.assertEqual(looked, [])
+            self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", COLLAPSED), ["count:one"])
+            self.assertEqual(len(looked), 1)
+        finally:
+            commit._previous_source = original
+
+
 class HoldTests(unittest.TestCase):
     """Review findings 2 and 9: a refused answer is held, not sent again, and said in plain words with its fix."""
 
@@ -419,6 +463,12 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(kept[0]["status"], runner.PREVIEW_HELD)
         self.assertEqual(kept[0]["reason"], detail)
         self.assertNotIn("singular_wording_lost", detail)
+        # Review: a preview parks nothing, so its sentence is its own and names a fix that exists: translating the
+        # text, which is what lists it on Problems.
+        self.assertEqual(detail, t("engine.run.preview.singular_kept"))
+        self.assertNotEqual(detail, t("engine.run.singular_kept"))
+        self.assertIn("Translate tab", detail)
+        self.assertEqual(ParkingLot.for_project(self.project.root).records(), [])
 
     def test_notice_per_hold_code(self):
         """The end-of-run notice names each hold with its own code (each worded with its fix on screen)."""
@@ -578,6 +628,42 @@ class AcceptHeldTests(unittest.TestCase):
         self.assertEqual(code, set_cli.EXIT_REFUSED)
         self.assertIn("not approved yet", out)
         self.assertEqual(self.stored(), OLD)
+
+    def test_held_line_prints_a_command_that_runs(self):
+        """Review: the held line printed "set <project> ...", which could not be run. Its command names this Python,
+        the entry script, the settings folder, the project and the file, and set accepts it as printed."""
+        self.hold()
+        plan = runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: "m:1",
+                               levels=("missing", "failed", "outdated", "translated"))
+        self.assertEqual([h["why"] for h in plan.held], [HOLD_SINGULAR_KEPT])
+        row = plan.held[0]
+        command = run_cli.accept_held_command(self.name, row, str(self.hub))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_cli._print_estimate(dataclasses.replace(plan, project=dataclasses.replace(plan.project,
+                                                                                          name=self.name)),
+                                    str(self.hub))
+        self.assertIn("keep it with this command: " + command, out.getvalue())
+        self.assertNotIn("<project>", out.getvalue())
+        self.assertTrue(run_cli.ENTRY_SCRIPT.is_file(), run_cli.ENTRY_SCRIPT)
+        self.assertIn(sys.executable, command)
+        self.assertIn(str(run_cli.ENTRY_SCRIPT), command)
+        # The words after the entry script, unquoted, as the shell hands them over; --settings-dir comes first.
+        argv = [str(self.hub.resolve()), "set", self.name, "k", "fr", "--accept-held", "--resource", row["resource"]]
+        self.assertEqual(command, run_cli._command_line(
+            [sys.executable, str(run_cli.ENTRY_SCRIPT), "--settings-dir", *argv]))
+        code, said, err = wp.run_cli(set_cli, ["--settings-dir", argv[0], *argv[2:], "--backup-root",
+                                               str(self.backups)])
+        self.assertEqual(code, 0, said + err)
+        self.assertEqual(self.stored(), COLLAPSED)
+
+    def test_command_line_quoting(self):
+        """PowerShell: a space, "$" or quote stays literal, and a quoted program is started with "&"."""
+        self.assertEqual(run_cli._command_line(["C:\\py\\python.exe", "set", "a.b", "fr"], windows=True),
+                         "C:\\py\\python.exe set a.b fr")
+        self.assertEqual(run_cli._command_line(["C:\\My Py\\python.exe", "it's $x"], windows=True),
+                         "& 'C:\\My Py\\python.exe' 'it''s $x'")
+        self.assertEqual(run_cli._command_line(["/usr/bin/python3", "a b"], windows=False), "/usr/bin/python3 'a b'")
 
     def test_other_write_options_are_usage_errors(self):
         """The value comes from the park: a typed value or another write option is a usage error."""

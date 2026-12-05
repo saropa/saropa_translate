@@ -223,7 +223,7 @@ def _shows_number(body: Parsed, argument: str, pound: bool, in_select: bool) -> 
     """``shows_number``; *pound* is False where ``#`` stands for another count (see below).
 
     *in_select*: the level is a select branch inside the plural, where the
-    parser leaves ``#`` in the text runs (see ``_pounds``), yet ICU still
+    parser leaves ``#`` in the text runs (see ``pound_count``), yet ICU still
     shows the plural's number for it.
     """
     head = re.compile(r"\{\s*" + re.escape(argument) + r"\s*[,}]")
@@ -565,8 +565,11 @@ def without_fixed_number(value: str | None, locale: str, profile: str) -> str | 
     return out
 
 
-def _pounds(body: Parsed) -> int:
-    """Number of ``#`` in one branch body at its own level.
+def pound_count(items: Sequence[Run | Span | IcuBlock]) -> int:
+    """Number of ``#`` among the items of one branch body, at its own level.
+
+    Public: ``hub.prompts.units`` counts the same way before it asks for a
+    singular form (one source of truth for ``icu.hash_count``).
 
     Counts ``icu_pound`` spans and, for a select nested in a plural (where
     the parser leaves ``#`` in the text, since a select branch is not a
@@ -574,7 +577,7 @@ def _pounds(body: Parsed) -> int:
     their own branches.
     """
     total = 0
-    for item in body.items:
+    for item in items:
         if isinstance(item, Run):
             total += item.text.count("#")
         elif isinstance(item, Span) and item.kind == "icu_pound":
@@ -584,7 +587,7 @@ def _pounds(body: Parsed) -> int:
 
 def _hash_count(en_body: Parsed, tr_body: Parsed, path: tuple[str, ...]) -> list[Finding]:
     """icu.hash_count: the English number of ``#`` in one branch."""
-    want, got = _pounds(en_body), _pounds(tr_body)
+    want, got = pound_count(en_body.items), pound_count(tr_body.items)
     if want == got:
         return []
     return [finding("icu.hash_count", f"'#': English {want}, value {got}", span_kind="icu_pound",

@@ -816,8 +816,12 @@ def _keep(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, kept:
     # without this a preview showed the row as ready and Accept was then refused. Same decision as the write
     # (commit.singular_refusal), shown as a plain sentence that says what to do (review: it showed the raw code).
     if not blocking and _singular_refused(project, item, value):
-        kept.append(preview_row(item, result, value, PREVIEW_HELD, t("engine.run.singular_kept"), extra))
-        return REFUSED, t("engine.run.singular_kept")
+        # Fix (review): this reused the run's sentence, which sends the person to Accept as Is on Problems. A
+        # preview writes no park, so Problems has no such row; the preview's own sentence names a fix that exists
+        # (a real run of the text, whose held answer is then listed there).
+        reason = t("engine.run.preview.singular_kept")
+        kept.append(preview_row(item, result, value, PREVIEW_HELD, reason, extra))
+        return REFUSED, reason
     if blocking:
         # The write path would refuse it: shown as held, with the check that holds it, so accept never tries it.
         kept.append(preview_row(item, result, value, PREVIEW_HELD, ", ".join(blocking), extra))
