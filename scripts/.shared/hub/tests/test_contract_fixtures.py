@@ -88,8 +88,16 @@ class FixtureTests(unittest.TestCase):
                     continue
                 with self.subTest(fixture=path.name, key=key):
                     self.assertIn(key, english)
-                    # "reason" or "line" is that catalog text when present.
-                    for field in ("reason", "line"):
+                    # "line" has two meanings. In a settings-file error (project-config.v1) it is the
+                    # damaged file's line number and always travels with "column"; both count from 1.
+                    # Comparing that number with catalog text was the bug, so check it as a position.
+                    position = "column" in obj
+                    if position:
+                        for field in ("line", "column"):
+                            self.assertIs(type(obj.get(field)), int, field)
+                            self.assertGreaterEqual(obj[field], 1, field)
+                    # "reason", and a "line" that is not a position, are that catalog text when present.
+                    for field in ("reason",) if position else ("reason", "line"):
                         if field in obj:
                             self.assertEqual(obj[field], english[key])
 
