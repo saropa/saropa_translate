@@ -1098,6 +1098,8 @@
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
             } }) : null,
+          // The button that clears the line (UX redesign W6: Show It opens the model run this action waits for).
+          n.fix ? kit.fixButton(n.fix, ctx) : null,
           // A failed approval change keeps its log reachable (the run bar is gone by now).
           n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(n.logRef); } }) : null,

@@ -45,7 +45,7 @@ type Started = Omit<RunRequest, "tab"> & { click: boolean };
 
 /** A fake tab context: records runs, confirmations and check requests; answers runs from `answer`. */
 function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translation?: boolean; options?: Record<string, boolean>; dev?: boolean;
-  answer?: (r: Started) => Partial<RunOutcome> } = {}) {
+  answer?: (r: Started) => Partial<RunOutcome>; modelBusy?: boolean } = {}) {
   const runs: Started[] = [];
   const confirms: ConfirmRequest[] = [];
   const requested: CheckKind[] = [];
@@ -85,6 +85,8 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
     ref: (file) => `ref:${file}`,
     refresh: () => { refreshes += 1; },
     stopNote: (id, note) => { notes.push([id, note]); },
+    // W6: whether the host would refuse a model run now (another one goes).
+    modelBusy: () => !!opts.modelBusy,
     memory,
   });
   const oneClicks: Record<string, unknown> = {};
@@ -368,6 +370,31 @@ describe("review tab: redo", () => {
     const failed = rig({ answer: () => ({ ok: false, reason: "exit", code: 2, summary: "The run did not finish." }) });
     await controller.handle("lock", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, failed.ctx);
     assert.equal(failed.view().errors[idOf("labelOk", "es")], "The run did not finish.");
+  });
+});
+
+describe("review tab: one model run at a time (W6)", () => {
+  /** The facts line the preview's log ends with (as in the redo tests above). */
+  const facts = () => "page-facts: " + JSON.stringify({ project: "my_app", count: 3, models: ["qwen3:8b"], approved: true, at_risk: 0 });
+
+  it("a Redo refused because another model run goes skips the steps before it and says so with Show It", async () => {
+    const line = "A translation is running. Pause or stop it, or wait for it to end. Then try again.";
+    const r = rig({ modelBusy: true, answer: (x) => (x.args[1] === "run" ? { ok: false, code: null, reason: "busy", summary: line, message: line,
+      cause: { code: "model_busy", line: "A translation is running.", fix: "Pause or stop it, or wait for it to end. Then try again.",
+        action: { label: "Show It", tab: "translate" } } } : {}) });
+    files.texts.set("D:\\logs\\run.log", "Redo preview\n" + facts());
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    await r.click();
+    // The steps before a translation only prepare texts for a run that cannot start: they are not asked for.
+    assert.deepEqual(r.befores, []);
+    const run = r.runs[1];
+    assert.equal(run.args[1], "run");
+    assert.equal(run.ownRefusal, true, "the tab says the refusal itself, not the run bar too");
+    const notice = r.view().notice!;
+    assert.equal(notice.tone, "attention");
+    assert.equal(notice.text, line);
+    assert.deepEqual(notice.fix, { label: "Show It", tab: "translate" });
+    assert.deepEqual(r.view().busy, []);
   });
 });
 

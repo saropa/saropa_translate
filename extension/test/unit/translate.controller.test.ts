@@ -556,6 +556,29 @@ describe("translate tab view model", () => {
     await flush(30);
   });
 
+  // UX redesign W6: one model run at a time in the window; a second is refused with Show It, never queued.
+  it("Translate while another screen's model run goes is refused in the result card with Show It, and runs nothing", async () => {
+    const r = await rig();
+    const other = r.runs.start({ tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always" });
+    const child = r.spawn.last.child;
+    const before = r.befores.length;
+    await r.op("translate");
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, 1, "no second model run started");
+    assert.equal(r.befores.length, before, "the steps before a run are skipped for a run that cannot start");
+    const result = r.state().result!;
+    assert.equal(result.line, "", "the cause says it once");
+    assert.equal(result.level, "attention");
+    assert.equal(result.cause!.line, "A translation is running.");
+    assert.deepEqual(result.cause!.action, { label: "Show It", tab: "problems" });
+    // The run bar of this screen says nothing: the card is the one place (ownFix).
+    assert.equal(r.runs.state("run"), null);
+    child.close(0);
+    await other;
+    await flush(30);
+  });
+
   // The card keeps what the run wrote; if Ollama stops again, it offers Start Ollama again instead of Run Again.
   it("a run that wrote texts before Ollama stopped keeps its counts; Run Again gives way if Ollama stops again", async () => {
     let list: [string, string, number][] = [["de", "missing", 3], ["ja", "failed", 2]];

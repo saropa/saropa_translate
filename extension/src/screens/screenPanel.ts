@@ -1137,6 +1137,8 @@ export class ScreenHost {
       refuseFix: (key) => this.refuse(tab, key),
       // The languages every live run writes, whichever screen started it (optional on run service test doubles).
       writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },
+      // W6: whether a model run would be refused now (optional on run service test doubles: then nothing waits).
+      modelBusy: () => this.deps.runs.modelWaits?.() ?? false,
       whenIdle: (callback) => {
         const section = sectionOf(tab);
         const waits = this.idleWaits.get(section) ?? [];

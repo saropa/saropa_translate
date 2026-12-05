@@ -233,7 +233,9 @@ export async function speedConfirm(pending: SpeedPending, ctx: TabContext, data:
     // The click on this bar is the owner's go-ahead, for this one process.
     ownerGo: true, repeat: "confirm", log: "always" });
   ctx.requestCheck("bench", "speed test ended");
-  // A stopped Ollama is said on the run bar alone (ollamaBlocked).
+  // A stopped Ollama is said on the run bar alone (ollamaBlocked), and so is a start refused because another model
+  // run goes (W6, model_busy): the bar carries its line and Show It, and a note here would say it twice.
   say(ctx, outcome.ok ? { level: "ok", key: "benchmark.speed.note.done" }
-    : ollamaBlocked(outcome) ? null : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+    : ollamaBlocked(outcome) || outcome.cause?.code === "model_busy" ? null
+      : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
 }

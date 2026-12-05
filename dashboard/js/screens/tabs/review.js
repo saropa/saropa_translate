@@ -774,6 +774,8 @@
       }
       kit.statusFrame(p.notice, n.tone);
       kit.append(p.notice, [kit.status({ level: n.tone }).node, el("span", { class: "review-notice-text", text: n.text }),
+        // The button that clears the line (UX redesign W6: Show It opens the model run a Redo waits for).
+        n.fix ? kit.fixButton(n.fix, ctx) : null,
         n.ref ? kit.button({ label: n.refLabel || t("review.notice.open"), kind: "secondary", busyOnClick: false, icon: "go-to-file",
           onClick: function () { ctx.openRef(n.ref); } }) : null,
         kit.iconButton("close", t("review.notice.dismiss"), function () { ctx.op("dismissNotice", null); })]);

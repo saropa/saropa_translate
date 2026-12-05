@@ -6,6 +6,8 @@
  *   - the owner go-ahead reaches the child only when the request says ownerGo AND came from a confirm
  *     click (pageGate.childEnvFor), for that one child; every other child has it removed;
  *   - one run per screen at a time; a second start on the same screen is refused with a reason;
+ *   - one model run at a time in the window (isModelRun; UX redesign W6), from any screen, and none while the
+ *     background helper translates the open project: a second is refused, never queued, with Show It (model_busy);
  *   - writesProject pauses the file watch during the run and starts one project check at its end
  *     (plan 4A.4), so the run's own writes do not trigger a storm of checks;
  *   - no terminal, no output panel: the output goes to <project>\reports\<stamp>_saropa_translate.log
@@ -42,7 +44,7 @@ import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { wroteNothing } from "./wroteNothing";
-import { PauseAt, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
+import { PauseAt, RunFix, RunState, SectionId, TabId, isTabId, sectionOf } from "./protocol";
 import type { KeptStore } from "./tab";
 
 /**
@@ -64,6 +66,12 @@ interface RunRequestBase {
    * Stop (steps.ts). Not used by the run service itself.
    */
   item?: StepItem;
+  /**
+   * The tab draws a refused start's line itself, with the cause's button (UX redesign W6: Review's notice, Problems'
+   * row line). The run service then puts nothing on the run bar for that refusal, so the line is not said twice.
+   * A request with ownFix already draws its own cause, so it needs no flag.
+   */
+  ownRefusal?: boolean;
   /** "publish" is the maintainer release script; only its dry-run mode is offered on a screen. */
   script: "translate" | "build" | "publish";
   args: string[];
@@ -247,7 +255,8 @@ export interface RunOutcome {
   refusals?: Refusal[];
   /**
    * Why the run failed, stopped early or wrote nothing, worded with its fix (causes.ts). Absent on a
-   * clean run and on a refused start, whose summary already says both.
+   * clean run and on a refused start, whose summary already says both; except a start refused because another model
+   * run goes (W6, model_busy), whose cause carries the Show It button the tab draws.
    */
   cause?: CauseText;
 }
@@ -289,6 +298,12 @@ export interface RunServiceDeps {
   project?(): string | null;
   /** The folder for the pause request files (os.tmpdir() by default). */
   pauseDir?(): string;
+  /**
+   * True while the background helper translates the open project (UX redesign W6). A model run started here would
+   * load a second model on the same graphics card for the same files, so it is refused. Absent (tests, fixture
+   * mode): the helper is never in the way. The helper's own jobs are never stopped or refused from here.
+   */
+  helperTranslating?(): boolean;
 }
 
 /**
@@ -405,6 +420,44 @@ export const MIN_SPEED_MS = 10_000;
 export function isPausable(request: Pick<RunRequest, "script" | "args">): boolean {
   return request.script === "translate" && (((request.args[0] === "run" || request.args[0] === "translate")
     && !request.args.includes("--dry-run")) || isRedoRun(request));
+}
+
+/**
+ * True for a run that loads a model (UX redesign W6, B7): only one goes at a time in this window, whatever screen
+ * starts it. A fixed list by command, like asksTypedYes, so a new model command is added here on purpose:
+ *   run / translate without --dry-run  a translation (Translate, Translate Again, Retranslate) or a model --preview;
+ *   redo run                           a Review redo, and a regional Translate Again;
+ *   variants --adapt                   regional texts adapted by the model;
+ *   bench_run, bench_speed             Compare Models and its speed test;
+ *   engines trial                      a new model tried on sample texts;
+ *   semantic_check                     the meaning check (an embedding model).
+ * Not model runs: downloads, removals and starting Ollama (no model does work), previews that count only (--dry-run).
+ */
+export function isModelRun(request: Pick<RunRequest, "script" | "args">): boolean {
+  if (request.script !== "translate") {
+    return false;
+  }
+  const [command, action] = request.args;
+  // Only options before "--" count: after it, a value such as a text id may look like an option.
+  const end = request.args.indexOf("--");
+  const options = end < 0 ? request.args : request.args.slice(0, end);
+  switch (command) {
+    case "run":
+    case "translate":
+      return !options.includes("--dry-run");
+    case "redo":
+      return action === "run";
+    case "variants":
+      return options.includes("--adapt");
+    case "bench_run":
+    case "bench_speed":
+    case "semantic_check":
+      return true;
+    case "engines":
+      return action === "trial";
+    default:
+      return false;
+  }
 }
 
 /** True for a Review redo (`redo run`): a model run whose texts come from a --select file, not --locale. */
@@ -784,14 +837,28 @@ export class RunService {
     const section = run.section;
     const rec = run.paused!;
     // The refusal is said on the paused bar itself, beside the Resume button that was pressed.
-    const keep = (reason: RunReason, summary: string): Promise<RunOutcome> => {
+    // `fix` (W6): the button that goes with the line, drawn beside it on the paused bar; any other refusal has none,
+    // so an older refusal's button never stays beside a newer line.
+    const keep = (reason: RunReason, summary: string, fix?: RunFix): Promise<RunOutcome> => {
       run.state.notice = summary;
       run.state.noticeSeq = (run.state.noticeSeq || 0) + 1;
+      if (fix) {
+        run.state.noticeFix = fix;
+      } else {
+        delete run.state.noticeFix;
+      }
       this.deps.onChange(section, { ...run.state });
       return refuse(reason, summary);
     };
     if (this.deps.disabled?.()) {
       return keep("disabled", t("Runs are off while the screens show sample data."));
+    }
+    // W6: a paused run is always a model run (readPaused), and Resume starts it again, so it waits like any start
+    // while another model run goes. Checked before the screen's own busy rule, so the line names the real cause.
+    const other = this.modelBusy();
+    if (other) {
+      const text = causeText(t, other, rec.tab);
+      return keep("busy", `${text.line} ${text.fix}`, text.action);
     }
     if (this.busy(section)) {
       return keep("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
@@ -1004,7 +1071,7 @@ export class RunService {
    * Put a failure on a screen's run bar without a child: an op that threw, or a click refused before
    * anything ran. Every click must end in a visible outcome (global rule: no silent async).
    */
-  report(tab: TabId, label: string, summary: string, anchor?: string | null): RunState {
+  report(tab: TabId, label: string, summary: string, anchor?: string | null, fix?: RunFix): RunState {
     const section = sectionOf(tab);
     // A running run keeps the bar; the failure of a second click must not hide it.
     if (this.busy(section)) {
@@ -1016,6 +1083,10 @@ export class RunService {
     // A click that threw is still reported in the card of the control that was clicked.
     if (anchor) {
       state.anchor = anchor;
+    }
+    // The button that clears the refusal (W6: Show It), drawn on the bar beside the line.
+    if (fix) {
+      state.fix = fix;
     }
     this.live.set(id, { state, section, log: null, cancel: () => undefined });
     this.latest.set(section, id);
@@ -1053,6 +1124,13 @@ export class RunService {
       Promise.resolve({ ok: false, code: null, reason, json: null, log: null, summary });
     if (this.deps.disabled?.()) {
       return refuse("disabled", t("Runs are off while the screens show sample data."));
+    }
+    // UX redesign W6 (B7, owner decision D7): one model run at a time in this window, from any screen, and none while
+    // the background helper translates this project. Two would load two models on one graphics card. Refused, not
+    // queued; checked before the screen's own rule, so the line names the run in the way and offers Show It.
+    const other = isModelRun(request) ? this.modelBusy() : null;
+    if (other) {
+      return this.refuseModel(request, other);
     }
     // One run per screen: a second would fight the first for the run bar and the files.
     if (this.busy(section)) {
@@ -1512,6 +1590,56 @@ export class RunService {
       return `${cause.line} ${cause.fix}`;
     }
     return own || t("Finished.");
+  }
+
+  /**
+   * The model run under way in this window (isModelRun), or null: its id, the tab whose screen shows it and the
+   * project it started in. The host uses it to hold back a background job's Run Now on the same project (W6).
+   */
+  modelRunning(): { id: string; tab: TabId; project: string | null } | null {
+    for (const run of this.live.values()) {
+      // Ended, stopped and paused runs hold no model; a report (no request) is no run.
+      if (run.state.phase === "running" && run.request && isModelRun(run.request)) {
+        return { id: run.state.id, tab: run.state.tab, project: run.project ?? null };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * True while a model run would be refused (W6): another model run goes in this window, or the background helper
+   * translates the open project. A tab asks before work that only leads up to its model run (the steps before a
+   * translation), so that work is not done for a run that cannot start.
+   */
+  modelWaits(): boolean {
+    return this.modelBusy() !== null;
+  }
+
+  /**
+   * Why a model run may not start now (W6), as a cause the screens word with Show It, or null when nothing is in
+   * the way. This window's own model run comes first: its tab is where Show It goes. Then the background helper
+   * translating the open project, whose job has no tab (Show It opens What Is Running).
+   */
+  private modelBusy(): Cause | null {
+    const running = this.modelRunning();
+    if (running) {
+      return { code: "model_busy", facts: { tab: running.tab } };
+    }
+    return this.deps.helperTranslating?.() ? { code: "model_busy", facts: { by: "helper" } } : null;
+  }
+
+  /**
+   * Refuse a model run because another one goes (W6). Every click ends in a visible outcome: a tab that draws its own
+   * refusal (ownFix, ownRefusal) gets the cause in the outcome and draws Show It itself; for any other screen (Compare
+   * Models, the meaning check, a regional adapt) the line and Show It go on the run bar in the clicked card.
+   */
+  private refuseModel(request: RunRequest, other: Cause): Promise<RunOutcome> {
+    const text = causeText(this.deps.t, other, request.tab);
+    const summary = `${text.line} ${text.fix}`;
+    if (!request.ownFix && !request.ownRefusal) {
+      this.report(request.tab, request.label, summary, request.anchor, text.action);
+    }
+    return Promise.resolve({ ok: false, code: null, reason: "busy", json: null, log: null, summary, message: summary, cause: text });
   }
 
   /** Keep only the newest finished run per screen, so memory does not grow with every run. */

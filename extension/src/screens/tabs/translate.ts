@@ -1365,7 +1365,11 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // shown as this card's failed result (with its log), so translating old text never happens silently. Regional
   // writes too (fix: they skipped the before steps, so regional files were made from texts the steps had not
   // fetched yet). The text list update is not a translation run, so no step runs before it.
-  if (data.kind === "translate" || data.kind === "regional") {
+  // W6: a translation that would be refused (another model run goes) skips the steps before it, which would only
+  // fetch or prepare texts for a run that cannot start; the run below is still asked for, so its refusal and Show It
+  // reach this card.
+  const waits = data.kind === "translate" && !!ctx.modelBusy?.();
+  if ((data.kind === "translate" || data.kind === "regional") && !waits) {
     const prior = await runBeforeSteps(ctx);
     // Stopped on the steps' run bar: that bar says so; a result card saying "did not finish" would repeat it as a problem.
     if (!prior.ok && prior.stopped) {
@@ -1440,7 +1444,13 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // A refused load is worded from its numbers (causeViews); a stop the person asked for needs no cause.
     ...(outcome.cause && !outcome.refusals && outcome.reason !== "cancel" ? { cause: outcome.cause } : {}) };
   // Nothing ran at all: there is nothing to count, only the reason to show.
-  if (refused) {
+  // W6: a start refused because another model run goes carries its cause (what is running, what to do, Show It), so
+  // the card says it through the cause alone: the summary is the same two sentences, and shown too it said them twice.
+  // Attention, not a failure: nothing is wrong, the card waits for the other run.
+  const modelBusy = refused && outcome.cause?.code === "model_busy";
+  if (modelBusy) {
+    ended.view = { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line: "", log: null, logRef: null, fixInLine: true };
+  } else if (refused) {
     ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };
   }
   ctx.memory.ended = ended;

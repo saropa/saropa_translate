@@ -116,6 +116,11 @@ export interface RunState {
   priorMs?: number;
   /** On a paused run: why the last Resume click did not start (with what to do); absent otherwise. */
   notice?: string;
+  /**
+   * On a paused run: the button that goes with `notice`, when one clears it (UX redesign W6: a Resume refused because
+   * another model run goes offers Show It). Absent with no notice, or when the notice's sentence is the whole fix.
+   */
+  noticeFix?: RunFix;
   /** Grows with every refused Resume, so the screen can tell a new refusal from the one it already shows. */
   noticeSeq?: number;
   /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
@@ -308,6 +313,13 @@ export type FromScreen =
   | { type: "fold"; id: string; open: boolean };
 
 /**
+ * What Is Running (running.ts), a read-only list. UX redesign W6: a model run refused because the background
+ * helper translates the same project offers Show It, and the helper's job has no tab of its own, so the button
+ * opens this list, where the job is listed with its controls.
+ */
+export const SHOW_RUNNING_COMMAND = "saropaTranslate.showRunning";
+
+/**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
  * the project; anything else a screen wants goes through an op of its tab, which the controller checks.
  */
@@ -320,6 +332,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "workbench.action.reloadWindow",
   // Finish's "Open Source Control": VS Code's own Git view, for anything beyond the translation commit.
   "workbench.view.scm",
+  // What Is Running: a read-only list (UX redesign W6, the background helper's Show It).
+  SHOW_RUNNING_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

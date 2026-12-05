@@ -232,6 +232,28 @@ describe("translate screen states", () => {
     assert.equal(bar.hidden, false);
   });
 
+  // UX redesign W6: a Resume refused because another model run goes says so on the paused bar, with Show It beside it.
+  it("a refused Resume's line on the paused bar carries Show It, which opens the running run's tab", () => {
+    const l = show("engine_missing");
+    const frame = { ...json(path.join(STATES, "engine_missing", "frame.json")), tabs: [] };
+    const paused = { id: "p1", tab: "translate", label: "Translating", phase: "paused", startedAt: "2026-12-03T10:00:00Z",
+      endedAt: "2026-12-03T10:00:00Z", done: 3, total: 10, pausable: true };
+    const body = l.win.document.body;
+    const showIt = () => body.querySelectorAll("button").filter((b: FakeElement) => b.textContent === "Show It" && visible(b, body));
+    // No refusal: the plain kept line and no button.
+    l.send({ type: "frame", frame: { ...frame, paused } });
+    assert.equal(showIt().length, 0);
+    l.send({ type: "frame", frame: { ...frame, paused: { ...paused, notice: "A translation is running.", noticeSeq: 1,
+      noticeFix: { label: "Show It", tab: "problems" } } } });
+    assert.match(body.textContent, /A translation is running\./);
+    assert.equal(showIt().length, 1);
+    showIt()[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "problems" });
+    // A later refusal with no button of its own drops the old one.
+    l.send({ type: "frame", frame: { ...frame, paused: { ...paused, notice: "The tool files are not on this PC.", noticeSeq: 2 } } });
+    assert.equal(showIt().length, 0);
+  });
+
   it("with no model chosen the step offers Use {model} in place, and Other Models opens Engine", () => {
     const steps = [{ id: "ollama_installed", state: "done" }, { id: "ollama_running", state: "done" },
       { id: "model_chosen", state: "blocked", model: "Qwen 3.5 9B", fix: { act: "use", token: "use", model: "Qwen 3.5 9B" }, more: { act: "others" } }];

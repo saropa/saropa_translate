@@ -105,6 +105,13 @@ export interface TabContext {
    */
   writing?(): RunWriting;
   /**
+   * True while a model run started now would be refused (UX redesign W6: one model run at a time in the window, none
+   * while the background helper translates this project). A tab asks before the work that only leads up to its model
+   * run, then starts the run anyway so the refusal and its Show It reach the screen. Absent in older hosts and test
+   * contexts: nothing is known to be in the way.
+   */
+  modelBusy?(): boolean;
+  /**
    * Call back once no run is under way on this tab's screen (at once when none is). A read refused because
    * another run was going uses it to try again by itself when that run ends.
    */

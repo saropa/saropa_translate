@@ -60,7 +60,7 @@
  */
 import { backupRunOf } from "../undo";
 import { ollamaBlocked } from "../ollamaStart";
-import { causeCard } from "../../causes";
+import { ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -951,10 +951,13 @@ function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
 }
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). Standing Undos are not touched. */
-function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, approve = false, log: string | null = null): void {
+function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, approve = false, log: string | null = null,
+                   fix?: ScreenFix): void {
   const mem = memoryOf(ctx);
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
-  mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
+  // `fix` (W6): the button that clears the line, drawn beside it (a tab or command, never a file, so it is kept as is).
+  mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
+    ...(fix ? { fix } : {}) };
   ctx.refresh();
 }
 
@@ -1750,7 +1753,14 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
   // writesLocales "args": the run names its one language (--locale), so only that language's row shows it running.
   const outcome = await ctx.run({ label: ctx.t("Translating {id} again", { id: row.key }), script: "translate",
     args: retryArgs(projectArg(ctx), row), ownerGo: true, repeat: "confirm", writesProject: true, writesLocales: "args",
-    log: "always" });
+    // W6: a refused model run is said on this tab's own line, with Show It, not on the run bar as well.
+    log: "always", ownRefusal: true });
+  // W6: another model run goes. Nothing is wrong, the text waits for it: attention, with Show It to that run.
+  if (outcome.cause?.code === "model_busy") {
+    const fix = screenFix(outcome.cause.action, ctx, ctx.anchor ?? null);
+    setNotice(ctx, "warn", outcome.summary, false, null, fix);
+    return;
+  }
   // The owner's own pause is shown by the paused run bar with Resume; no line here calls it a failure.
   if (outcome.reason === "paused") {
     ctx.refresh();
@@ -2086,8 +2096,14 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     case "meaning": {
       // The model run: the owner go-ahead reaches this one child because this call is the confirm click.
+      // ownRefusal (W6): a refused model run is said on this tab's own line below, with Show It, not on the run bar too.
       const outcome = await ctx.run({ label: ctx.t("Checking meaning"), script: "translate", args: meaningArgs(projectArg(ctx), data.locales),
-        ownerGo: true, repeat: "confirm", log: "always" });
+        ownerGo: true, repeat: "confirm", log: "always", ownRefusal: true });
+      // W6: another model run goes. Nothing is wrong, the check waits for it: attention, with Show It to that run.
+      if (outcome.cause?.code === "model_busy") {
+        setNotice(ctx, "warn", outcome.summary, false, null, screenFix(outcome.cause.action, ctx, ctx.anchor ?? null));
+        return;
+      }
       // A stopped Ollama is said on the run bar alone (ollamaBlocked); an older notice goes.
       if (ollamaBlocked(outcome)) {
         memoryOf(ctx).notice = null;
