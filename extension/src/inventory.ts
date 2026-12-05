@@ -113,6 +113,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("set.remove", "problems"),
   control("set.accept_finding", "problems"),
   control("set.unaccept_finding", "problems"),
+  // Accept as Is on a held row: writes the run's held answer (set --accept-held), one click with Undo.
+  control("set.accept_held", "problems"),
   // The short-label warnings: one, or the whole group, and the undo.
   control("findings.accept", "problems"),
   control("findings.unaccept", "problems"),

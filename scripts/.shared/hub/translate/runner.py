@@ -732,14 +732,16 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
             return PARKED, park_singular_kept(parking, sid, item.request.english, value, attempts=result.attempts,
                                               model=item.request.model,
                                               prompt_version=result.meta.get("prompt_version", PROMPT_VERSION),
-                                              run_id=run_id, model_digest=result.meta.get("model_digest"))
+                                              run_id=run_id, model_digest=result.meta.get("model_digest"),
+                                              previous=exc.previous)
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
     return (WRITTEN if done.changed else UNCHANGED), None
 
 
 def park_singular_kept(parking: ParkingLot, sid: StringId, english: str, value: str, *, attempts: int,
-                       model: str | None, prompt_version: str, run_id: str, model_digest: str | None) -> str:
+                       model: str | None, prompt_version: str, run_id: str, model_digest: str | None,
+                       previous: str | None = None) -> str:
     """Park an engine *value* the write path refused for ``SINGULAR_LOST``; returns the plain sentence to show.
 
     One place for every writer that meets this refusal (``_settle`` for a run,
@@ -749,10 +751,16 @@ def park_singular_kept(parking: ParkingLot, sid: StringId, english: str, value: 
     Write by Hand. The park carries no finding (``hub.validate`` has no check
     for it: the old text, not the value, is the evidence), so every reader
     words it from the hold code.
+
+    *previous* is the text on disk the refusal kept (``RefusedWrite.previous``);
+    its hash goes in the park so Accept as Is (``set --accept-held``) refuses
+    once that text changed. None (a caller without it) leaves that check out.
     """
     parking.park(sid, english, eb.REASON_FINDINGS, (), attempts=attempts, model=model,
                  prompt_version=prompt_version, run_id=run_id, model_digest=model_digest, answer=value,
-                 hold=HOLD_SINGULAR_KEPT)
+                 hold=HOLD_SINGULAR_KEPT,
+                 # No kept text known: no pin, and Accept as Is judges by the English alone.
+                 previous_hash=value_hash(previous) if previous is not None else None)
     return t("engine.run.singular_kept")
 
 

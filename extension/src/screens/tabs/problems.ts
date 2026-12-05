@@ -41,6 +41,9 @@
  *                                                                    text the run would leave out is said, not asked)
  *   Write by Hand          set <value>                              (Edit started from the held answer minus its
  *                                                                    fixed number; Edit's own Save and inline confirm)
+ *   Accept as Is           set --accept-held --json                 (a held answer that used the same words for one
+ *                                                                    as for many, written unchanged on one click;
+ *                                                                    backup, Undo: restore of its run)
  *
  * Held texts (run-dry.v1 `held`, read by the "flutter" check after each project check) are rows of their own
  * group: the run does not send them again, so each row offers its fixes, Edit (by hand, `set`) and Translate
@@ -53,7 +56,7 @@
  * (hub.write.approval); the tab checks that first so a refused write never looks like a broken row.
  *
  * Rules kept: nothing is written before an inline confirm except the undoable choices (It's Fine and Keep in
- * English, which change no translation, and Fix by rule, Accept, Write Text and Import Corrections, which keep a
+ * English, which change no translation, and Fix by rule, Accept, Write Text, Accept as Is and Import Corrections, which keep a
  * backup and offer Undo: owner ruling 6b, reversible actions run on their click); a model run gets the owner go-ahead only
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
@@ -84,7 +87,7 @@ import {
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs, fixUndoArgs, restoreResult, splitFixes, withoutRejected,
   PathView, brokenSteps, countTexts, onWarningPath, pathView, warningSteps, snapshotArgs, snapshotProblems, withPlacesUnknown,
-  retryCheckArgs, retryPlan,
+  retryCheckArgs, retryPlan, acceptHeldArgs,
 } from "./problemsModel";
 import { outdatedSentence } from "../../outdated";
 import { ImportOrigin, importArgs } from "./reviewModel";
@@ -126,6 +129,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "run.real", label: "Translate Again", gate: "model" },
   // A held text's Edit opened with the model's answer minus its fixed number; it saves through set like Edit.
   { fn: "set.value", label: "Write by Hand", gate: "write" },
+  // A held answer that used the same words for one as for many, kept as it is on one click (backup and Undo).
+  { fn: "set.accept_held", label: "Accept as Is", gate: "write" },
   // Plan 4.7a R-P1 to R-P3: every problem (or the shown or ticked ones) in one file for an AI; read only.
   { fn: "problems_export", label: "Export for AI", gate: "read" },
   // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
@@ -1967,6 +1972,38 @@ function clickedUnusedRows(ctx: TabContext, tokenIds: readonly string[]): RowVie
   return rows;
 }
 
+/**
+ * Accept as Is on a held row (`set --accept-held`): the answer the run held back for using the same words for one item
+ * as for many is written unchanged, on this one click (style guide 7.3: a backup, then Undo, no question). In a
+ * language whose words for 1 rightly match other (Bengali) that answer is right, and Write by Hand would only make the
+ * person save it unread. The row shows its progress while it runs and leaves the list when written; the result line
+ * offers Undo (the owner's own write is protected, so Undo includes it). A refusal (no held answer any more, the
+ * English or the text changed since) turns the row red with the tool's line, which names the fix (Edit or Translate
+ * Again).
+ */
+async function acceptHeld(ctx: TabContext, row: RowView): Promise<void> {
+  // One action: the write and the known-problems tidy after it share one Stop (steps.ts).
+  ctx = stepped(ctx);
+  // The backup run the write names (set.v1 backup_run): Undo of exactly this text (plan 6b and 9.8).
+  let run: string | null = null;
+  const written = await eachRow(ctx, [row], () => ctx.t("Saving the held answer"),
+    (r) => acceptHeldArgs(projectArg(ctx), r), "always",
+    (_row, outcome) => { run = outcome.ok ? backupRunOf(outcome.json) : null; });
+  // Refused or stopped: the row already says why (eachRow), so nothing more is said here.
+  if (!written.length) {
+    return;
+  }
+  // After Stop the tidy's run is skipped by the stepped context.
+  await shrinkKnown(ctx);
+  if (run) {
+    setResult(ctx, "ok", ctx.t("Answer saved as it is. A backup is kept."),
+      { kind: "fix", run, ids: written, locales: [row.locale], includeProtected: true, what: "write" }, subjectOf(ctx, [row]));
+    return;
+  }
+  // The file already held the answer: no bytes changed, so there is nothing to undo; the line says so plainly.
+  setNotice(ctx, "neutral", ctx.t("The text already holds this answer. Nothing changed."));
+}
+
 /** The confirmed actions. */
 async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   // Each confirmed action is one action: its writes and the known-problems tidy after them share one Stop (steps.ts).
@@ -2455,6 +2492,22 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           { id: row.key, language: languageList(ctx, [row]) }), t("Translate Again"), { kind: "retry", row });
       return;
     }
+    case "acceptHeld": {
+      // Writes into the project like Edit, so the same approval gate comes first.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      const row = rowOf(ctx, args);
+      // Only a held row whose answer used the same words for one as for many offers it (buildHeldRows).
+      if (!row || !row.actions.includes("acceptHeld")) {
+        // Nothing to fix (the row is gone or never offered it): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
+        return;
+      }
+      // Style guide 7.3: a reversible write runs on its one click, keeps a backup and offers Undo; no question.
+      await acceptHeld(ctx, row);
+      return;
+    }
     case "openIssue": {
       // The row's issue number, checked against the row itself so the screen cannot open another one.
       const row = rowOf(ctx, args);
@@ -2594,6 +2647,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "removeUnused":
       case "meaning":
       case "retry":
+      // Accept as Is: its progress, refusal and Undo line open in the held row's own card.
+      case "acceptHeld":
         // One row: its own row; several (a selection): the action bar above the list.
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":

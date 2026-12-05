@@ -44,6 +44,7 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Added
 
+- Problems: a text held because its new `one` form used the same words as `other` has **Accept as Is**, which saves that new text on one click with a backup and Undo (`translate.py set <project> <key> <locale> --accept-held`); it is refused in the card when the English or the text changed since.
 - Checks: a Flutter `zero`, `one` or `two` form that writes its number as a digit ("one{1 fichier}") is now flagged where the language also shows it for other numbers (French and Portuguese 0, Russian 21), with Fix by rule putting the number placeholder in its place (validator version 11). Plural wording and numbers written as words are not detected.
 - Translate: the steps before the first run fix themselves in place: **Use {model}** when no model is chosen (with Other Models… for the full list), **Download {model}, {size}** when the model is not on this PC (the click is the go-ahead for that one download, its progress shows under the step), and **Use {model} Instead** when the model needs more graphics card memory than this PC has.
 - Sidebar: each translation running or paused, in this window or in the background helper, has its own row at the top of the Translate section with its progress ("German · 340 of 1,204"), a second line with words a minute and the expected end, and Pause, Stop and Resume icons that act on that run; a click on the row opens the run.
@@ -57,6 +58,7 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Fixed
 
+- Translate: held texts name their own reason on every run line, notice and Problems row (an unknown reason reads neutrally instead of as a fixed number), a background job holds a refused `one` form like a run does instead of retrying it every job, the `one` form request uses the same placeholder and tag comparison as the checks, a changed English is recognized from the record of the text that wrote it, and the coverage report reads It's Fine acceptances from its own settings folder.
 - `audit` and `levels list`: a finding accepted with It's Fine (`set --accept-finding`) is no longer reported again for the same text, so a plural form kept on purpose stays quiet.
 - Translating an English `one` form that writes "1" into a language that also shows `one` for other numbers asks from the English `other` form, and the count placeholder in the result is no longer refused as one too many.
 - Fix Plural Texts: where French, Portuguese, Russian, Bengali and other languages also show the `one` form for other numbers, the `=1` text was removed whenever `one` wrote the number, even when `one` was plural wording, so the only correct singular was lost and the finding with it. `=1` is now removed only when `one` says the same words with the number placeholder; any other pair is left for a hand edit. A `=1` text worded like `other` is no longer kept over a different `one`.

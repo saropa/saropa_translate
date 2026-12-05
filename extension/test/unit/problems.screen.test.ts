@@ -779,9 +779,46 @@ describe("Problems screen strings", () => {
     for (const sev of ["broken", "warning", "missing", "unused"]) {
       assert.ok(catalog[`problems.severity.${sev}`] && catalog[`problems.head.${sev}.other`], sev);
     }
-    for (const action of ["fix", "accept", "edit", "reject", "handEdit", "fine", "removeUnused", "retry"]) {
+    for (const action of ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "removeUnused", "retry"]) {
       assert.ok(catalog[`problems.button.${action}`], action);
     }
+  });
+});
+
+describe("Problems screen: Accept as Is on a held row", () => {
+  /** The view model with one text held for using the same words for one item as for many, its answer kept. */
+  function heldModel(why: string): ProblemsState {
+    const held = [{ resource: "lib/l10n/app_bn.arb", key: "filesCount", locale: "bn", model: "qwen3.5:9b",
+      english: "{n, plural, =1{1 file} other{{n} files}}", file: "lib/l10n/app_bn.arb", line: 4, why,
+      draft: "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}" }];
+    return model({ checks: { flutter: passed("flutter", { project: "my_app", languages: [], planError: null, regional: null,
+      regionalError: null, flutter: true, manifest: null, manifestError: null, held }) } });
+  }
+
+  it("the row's card shows Accept as Is beside Edit and Write by Hand, and its click sends the one op", () => {
+    const s = screen();
+    const state = heldModel("plural_singular_kept");
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    const r = row(s.panel(), id);
+    assert.equal(buttons(r, "Edit").length >= 1, true);
+    assert.equal(buttons(r, "Write by Hand").length >= 1, true);
+    // The why line names the button that keeps the answer (style guide 7.11: the warning names its fix).
+    assert.ok(r.textContent.includes("use Accept as Is"));
+    const accept = buttons(r, "Accept as Is");
+    assert.equal(accept.length, 1);
+    accept[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "acceptHeld", args: { id } });
+  });
+
+  it("a row held for a fixed number has no Accept as Is", () => {
+    const s = screen();
+    const state = heldModel("plural_number_outside");
+    const id = state.rows.find((r) => r.kind === "plural_held")!.id;
+    s.show(state);
+    openGroups(s.panel());
+    assert.equal(buttons(row(s.panel(), id), "Accept as Is").length, 0);
   });
 });
 

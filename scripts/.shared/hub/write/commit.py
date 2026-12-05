@@ -141,11 +141,18 @@ class RefusedWrite(Exception):
     so a refusal with no finding still says why.
     """
 
-    def __init__(self, message: str, findings: Sequence[Finding] = (), reasons: Sequence[str] = ()) -> None:
-        """Keep the findings and reasons; the message names both."""
+    def __init__(self, message: str, findings: Sequence[Finding] = (), reasons: Sequence[str] = (), *,
+                 previous: str | None = None) -> None:
+        """Keep the findings and reasons; the message names both.
+
+        *previous* is the text on disk the refusal kept, set only where a
+        caller needs it after the refusal (``SINGULAR_LOST``: the park stores
+        its hash, so Accept as Is can tell a text changed since the park).
+        """
         super().__init__(message)
         self.findings: list[Finding] = list(findings)
         self.reasons: list[str] = list(reasons) or ([HARD_FINDING] if findings else [])
+        self.previous: str | None = previous
 
 
 @dataclass(frozen=True)
@@ -392,7 +399,9 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         if lost:
             raise RefusedWrite(f"{key} [{locale}]: the new text says {', '.join(lost)} with the same words as "
                                f"'other', dropping the singular wording the old text had; the old text is kept",
-                               reasons=[SINGULAR_LOST])
+                               # The kept text goes with the refusal: its park pins it, so Accept as Is
+                               # (``set --accept-held``) never writes over a text changed since.
+                               reasons=[SINGULAR_LOST], previous=previous)
     if accept_finding is not None and not is_owner:
         raise RefusedWrite("only the owner can accept a finding", reasons=[ACCEPT_REFUSED])
     soft: tuple[Finding, ...] = ()
