@@ -264,6 +264,23 @@ describe("review tab: redo", () => {
     assert.equal(run.writesProject, true);
     assert.ok(!run.args.includes("--model"));
     assert.ok(r.requested.includes("review"));
+    // W5: the selection file goes to the run service (kept for a Resume), and the start time rides along so a
+    // Resume of the same args skips the texts already redone. A run that ended for good leaves no file behind.
+    const select = run.args[run.args.indexOf("--select") + 1];
+    assert.deepEqual(run.files, [select]);
+    assert.ok(run.args.some((a) => /^--started-at=\d{4}-\d\d-\d\dT/.test(a)));
+    assert.ok(files.removed.includes(select));
+  });
+
+  it("a paused redo keeps its selection file for Resume and marks no row with an error", async () => {
+    const r = rig({ answer: (req) => (req.args[1] === "run" ? { ok: false, code: 1, reason: "paused", summary: "Paused." } : {}) });
+    files.texts.set("D:\\logs\\run.log", "Redo preview\n" + facts());
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    await r.click();
+    const run = r.runs[1];
+    const select = run.args[run.args.indexOf("--select") + 1];
+    assert.ok(!files.removed.includes(select), "Resume runs the same args, so the file must still be there");
+    assert.deepEqual(r.view().errors, {}, "a pause is no failure");
   });
 
   it("a step set to run before a translation run goes first; when it fails, nothing is redone and the line says why", async () => {

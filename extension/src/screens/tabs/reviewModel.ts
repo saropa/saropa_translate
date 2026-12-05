@@ -736,9 +736,15 @@ export function redoPreviewArgs(project: string, selectFile: string, model: stri
   return ["redo", "preview", project, ...redoTail(selectFile, model, narrow), "--page-facts"];
 }
 
-/** The model redo itself (runs only after the inline confirmation; it alone carries the go-ahead). */
-export function redoRunArgs(project: string, selectFile: string, model: string | null, narrow: RedoNarrow = NO_NARROW): string[] {
-  return ["redo", "run", project, ...redoTail(selectFile, model, narrow)];
+/**
+ * The model redo itself (runs only after the inline confirmation; it alone carries the go-ahead). `startedAt` (W5)
+ * is the ISO moment of the click: Resume runs these same args again, and the tool then leaves out the texts this
+ * redo already redid (they are the hub's own values now and still match --engine hub and --select).
+ */
+export function redoRunArgs(project: string, selectFile: string, model: string | null, narrow: RedoNarrow = NO_NARROW,
+  startedAt: string | null = null): string[] {
+  // "=" keeps the value glued to its flag, as for the other values a person cannot type here.
+  return ["redo", "run", project, ...redoTail(selectFile, model, narrow), ...(startedAt ? [`--started-at=${startedAt}`] : [])];
 }
 
 /** The decisions of an earlier redo (hub/redo/journal.py): not decided yet, kept, or put back. */

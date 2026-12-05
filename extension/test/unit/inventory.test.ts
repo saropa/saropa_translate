@@ -283,7 +283,8 @@ describe("flags a screen passes (inventory flags)", () => {
     assert.deepEqual(pinned("run.real"), ["--accept-preview", "--key", "--limit", "--model", "--pause-file", "--preview", "--resource"]);
     // Review's redo uses the one model setting (UI plan 4.8, item 16): no --model from the screen.
     assert.deepEqual(pinned("redo.preview"), ["--old-model", "--source"]);
-    assert.deepEqual(pinned("redo.run"), ["--old-model", "--source"]);
+    // W5: the redo pauses (--pause-file) and resumes without redoing its finished texts (--started-at).
+    assert.deepEqual(pinned("redo.run"), ["--old-model", "--pause-file", "--source", "--started-at"]);
     assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);
     assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource"]);
   });

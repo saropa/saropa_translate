@@ -54,6 +54,9 @@ class Found:
         model: the exact model when the hub recorded one, else "".
         notes: plain-word note ids (``qwen_version_unknown``, ``cache_differs``).
         cache_folder: the old cache folder of an ``old_cache`` match.
+        written: when the hub record behind a ``hub`` value was written (its ISO ``time``), else "".
+            A resumed ``redo run`` reads it to leave out what its earlier parts already redid
+            (``redo run --started-at``); it is not part of the JSON rows.
     """
 
     row: audit_levels.Row
@@ -62,6 +65,7 @@ class Found:
     model: str
     notes: tuple[str, ...] = ()
     cache_folder: Path | None = None
+    written: str = ""
 
     def as_dict(self) -> dict:
         """JSON-ready form (project-relative resource; the cache folder as given on this machine)."""
@@ -119,7 +123,8 @@ def _classify_one(row: audit_levels.Row, history: list[dict], caches: Sequence[o
     for rec in reversed(history):
         if rec.get("value_hash") == shipped and not rec.get("removed"):
             engine, model = _family_of_record(rec)
-            return Found(row, SOURCE_HUB, engine, model)
+            # The record's time goes along so a resumed redo can tell its own earlier writes apart (W5).
+            return Found(row, SOURCE_HUB, engine, model, written=str(rec.get("time") or ""))
     hit = oldcache.matching_hit(caches, row.locale, row.english, row.value)
     if hit is not None:
         notes = (oldcache.QWEN_VERSION_UNKNOWN,) if hit.engine == "qwen" else ()

@@ -15,8 +15,8 @@
  * stdout and stderr are kept apart, and stdin can be written: this service needs the JSON document
  * on stdout alone, and the key set path (W3-1) needs stdin.
  *
- * Pause and resume (owner bug "need pause+resume", plans/history/2026.12/2026.12.03/need_pause_resume.md): a real translation run (`run` without --dry-run) is
- * started with `--pause-file <temp file>`. Pause creates that file; the tool then writes the answers it
+ * Pause and resume (owner bug "need pause+resume", plans/history/2026.12/2026.12.03/need_pause_resume.md): a real translation run (`run` without --dry-run,
+ * or a Review redo, `redo run`: UX redesign W5) is started with `--pause-file <temp file>`. Pause creates that file; the tool then writes the answers it
  * already has, sends nothing more and ends with the `run_paused` cause. The run is kept as "paused" in
  * the extension's global state (deps.kept), so Resume works after an editor restart too; Resume runs the
  * same command again, which plans only the texts still left. The run bar also carries the measured speed
@@ -114,6 +114,12 @@ interface RunRequestBase {
    * output streams into its card"); other runs leave it off, since their stderr lines are notes for the log.
    */
   liveOutput?: boolean;
+  /**
+   * Files the command reads that a Resume needs again (W5: a Review redo's --select file). The run service owns
+   * them from the start: it removes them when the run ends other than paused, and when a paused run is stopped
+   * or replaced. A paused run keeps them, in its kept record too, so Resume finds them after a restart.
+   */
+  files?: string[];
 }
 
 /** Lines of a live-output run's newest output the bar shows (the whole output is in the log). */
@@ -194,7 +200,9 @@ export function writtenLocales(request: Pick<RunRequestBase, "script" | "args"> 
   };
   // A real translation run (no --dry-run) writes the languages it names, or every language without
   // --locale, whatever it declared: it is the one write a screen can never leave unmarked.
-  if (isPausable(request)) {
+  // W5: a redo is pausable too, but names its texts in a --select file, not with --locale; its declared
+  // languages (the chosen rows') are the true ones, so it falls through to the declaration below.
+  if (isPausable(request) && !isRedoRun(request)) {
     return named();
   }
   // A run that reads only touches no translation file, even if a stray list came along.
@@ -313,6 +321,24 @@ export interface PausedRun {
   /** Working time of every part so far (paused time never counts). */
   activeMs: number;
   pausedAt: string;
+  /**
+   * The languages the run declared it writes, for a run whose args do not name them (a redo, W5). Absent: the
+   * args' own --locale values, or every language (a translation run).
+   */
+  locales?: string[];
+  /** The files the command reads that Resume needs again (RunRequest.files); removed when the run ends for good. */
+  files?: string[];
+}
+
+/** Remove files a run owned (RunRequest.files); one already gone or held open is left to the system's temp cleanup. */
+function removeFiles(files: readonly string[] | undefined): void {
+  for (const file of files ?? []) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // Held open by a virus scanner, say: harmless, each run's file has its own name.
+    }
+  }
 }
 
 /**
@@ -371,12 +397,19 @@ export const MIN_SPEED_TEXTS = 3;
 export const MIN_SPEED_MS = 10_000;
 
 /**
- * True for a real translation run: the `run` command (or its alias `translate`) without --dry-run. Only
- * those take --pause-file; a preview or any other command has nothing to pause.
+ * True for a real translation run: the `run` command (or its alias `translate`) without --dry-run, or a Review
+ * redo (`redo run`). Only those take --pause-file; a preview or any other command has nothing to pause.
+ * W5 (UX redesign, B6): a redo loads a model and translates thousands of texts, but was not counted here, so
+ * it showed no words a minute, no expected end and no Pause; `redo run` now takes the same pause file.
  */
 export function isPausable(request: Pick<RunRequest, "script" | "args">): boolean {
-  return request.script === "translate" && (request.args[0] === "run" || request.args[0] === "translate")
-    && !request.args.includes("--dry-run");
+  return request.script === "translate" && (((request.args[0] === "run" || request.args[0] === "translate")
+    && !request.args.includes("--dry-run")) || isRedoRun(request));
+}
+
+/** True for a Review redo (`redo run`): a model run whose texts come from a --select file, not --locale. */
+export function isRedoRun(request: Pick<RunRequest, "script" | "args">): boolean {
+  return request.script === "translate" && request.args[0] === "redo" && request.args[1] === "run";
 }
 
 /**
@@ -445,6 +478,11 @@ export function readPaused(value: unknown): PausedRun | null {
   if (!r || typeof r !== "object" || (r.v !== 1 && r.v !== 2) || typeof r.id !== "string" || !isTabId(r.tab) || typeof r.label !== "string"
     || !Array.isArray(r.args) || !r.args.every((a) => typeof a === "string") || !num(r.done) || !num(r.total)
     || !num(r.words) || !num(r.activeMs) || typeof r.pausedAt !== "string") {
+    return null;
+  }
+  // The W5 fields are optional, but when present they must be lists of text: a damaged one is dropped whole.
+  const texts = (x: unknown) => x === undefined || (Array.isArray(x) && x.every((v) => typeof v === "string"));
+  if (!texts(r.locales) || !texts(r.files)) {
     return null;
   }
   // Only a real translation run is ever resumed from a kept entry, whatever the entry says.
@@ -774,14 +812,17 @@ export class RunService {
       this.live.set(runId, { ...run, state, paused: undefined });
       this.latest.set(section, runId);
       this.forgetOld(section, runId);
+      // The run ended for good here, so the files it kept for Resume go too.
+      removeFiles(rec.files);
       this.deps.onChange(section, { ...state });
       return Promise.resolve({ ok: true, code: 0, reason: "exit", json: null, log: null, summary: state.summary! });
     }
-    // A kept run is always a real translation run (readPaused), so it writes the languages its args name.
-    const writes: ReadsOnly | WritesProject = rec.writesProject ? { writesProject: true, writesLocales: "args" } : {};
+    // A kept run is always a real translation run (readPaused), so it writes the languages its args name; a redo
+    // (W5) the languages it declared at its start, since its args name texts by a --select file instead.
+    const writes: ReadsOnly | WritesProject = rec.writesProject ? { writesProject: true, writesLocales: rec.locales ?? "args" } : {};
     const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args,
       ownerGo: rec.ownerGo, click: true, ...writes, log: rec.log,
-      ...(rec.anchor ? { anchor: rec.anchor } : {}) };
+      ...(rec.anchor ? { anchor: rec.anchor } : {}), ...(rec.files?.length ? { files: rec.files } : {}) };
     // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
     return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
   }
@@ -864,7 +905,10 @@ export class RunService {
       writesProject: !!request.writesProject, log: request.log, ...(request.anchor ? { anchor: request.anchor } : {}),
       // The project the run started in (Live.project); the open one only for a Live made without it.
       project: run.project !== undefined ? run.project : this.deps.project?.() ?? null, done: s.done || 0, total: s.total || 0, words: s.words || 0,
-      ...(s.speed ? { speed: s.speed } : {}), activeMs, pausedAt: endedAt.toISOString() };
+      ...(s.speed ? { speed: s.speed } : {}), activeMs, pausedAt: endedAt.toISOString(),
+      // W5: a redo's declared languages (its args name none) and its --select file, both needed by Resume.
+      ...(request.writesProject && Array.isArray(request.writesLocales) && isRedoRun(request) ? { locales: [...request.writesLocales] } : {}),
+      ...(request.files?.length ? { files: [...request.files] } : {}) };
   }
 
   /**
@@ -920,6 +964,8 @@ export class RunService {
       const [key, run] = held;
       const section = run.section;
       this.dropPaused(key);
+      // Stopped for good: no Resume will read the files it kept (W5, a redo's --select file).
+      removeFiles(run.paused?.files);
       // Fix (review): a preview (not pausable) may be running on the same screen beside the paused bar.
       // Pointing the run bar at the stopped paused run hid that preview's bar and Stop button and made
       // busy() false, so a second child could start next to it. The paused bar going away is then the
@@ -1070,6 +1116,8 @@ export class RunService {
       const open = this.deps.project?.() ?? null;
       const own = from || !open ? null : pausedKey(section, open);
       if (own !== null) {
+        // The replaced run is never resumed, so the files it kept for Resume go with it (W5).
+        removeFiles(this.paused.get(own)?.paused?.files);
         this.dropPaused(own);
       }
       pauseFile = path.join(this.deps.pauseDir?.() ?? os.tmpdir(), `saropa-translate-pause-${id}-${started.getTime()}.flag`);
@@ -1307,6 +1355,16 @@ export class RunService {
           // A higher count than the clicked one ends the screen's "Resuming..." wait (frame.js paintPaused).
           back.state.noticeSeq = fromSeq + 1;
           this.keepPaused(back);
+        }
+        // W5: the files the command read (a redo's --select file) stay only while a Resume may still need them:
+        // after a pause, a Resume whose child never started (paused again just above), or a run the editor's close
+        // kept as paused (dispose sets live.paused before it stops the child). Any other end is final.
+        if (reason !== "paused" && !live.paused && !(from && reason === "spawn")) {
+          removeFiles(request.files);
+        }
+        // A resumed redo has no Review tab waiting on its outcome either, so its list is read again here.
+        if (from && isRedoRun(request)) {
+          this.deps.requestCheck("review", "resumed redo ended");
         }
         hold?.dispose();
         // The run's own writes were ignored, so one check now covers them all (a quiet run wrote nothing).

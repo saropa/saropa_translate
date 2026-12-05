@@ -666,26 +666,31 @@ function approvedNameOf(ctx: TabContext): string | null {
  * (RunRequest.writesLocales); absent, the run only reads.
  */
 async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args: string[],
-                      opts: { writes?: WritesLocales; writesIn?: ProjectWrites[]; ownerGo?: boolean; temp?: string; item?: StepItem } = {}): Promise<RunOutcome> {
+                      opts: { writes?: WritesLocales; writesIn?: ProjectWrites[]; ownerGo?: boolean; temp?: string; item?: StepItem;
+                        files?: string[] } = {}): Promise<RunOutcome> {
   const m = mem(ctx);
   const ids = rows.map((r) => r.id);
   m.busy = [...new Set([...m.busy, ...ids])];
   ids.forEach((id) => { delete m.errors[id]; });
   m.notice = null;
   ctx.refresh();
+  // The outcome, once known: a paused run keeps its files (opts.files) for Resume; every other end removes them.
+  let ended: RunOutcome | null = null;
   try {
     // Fix (review): a write is declared with its languages, so the Overview rows it touches say a run is on.
     const writes = opts.writes !== undefined
       ? { writesProject: true as const, writesLocales: opts.writes, ...(opts.writesIn ? { writesIn: opts.writesIn } : {}) } : {};
     // `item` names this step in the summary after Stop of a multi-step action (steps.ts).
-    const outcome = await ctx.run({ label, script: "translate", args, ...writes, log: "always",
+    const outcome = ended = await ctx.run({ label, script: "translate", args, ...writes, log: "always",
       // Only the redo loads a model, and it is the one run of its click.
       ownerGo: !!opts.ownerGo, repeat: opts.ownerGo ? "confirm" : "never",
-      ...(opts.item ? { item: opts.item } : {}) });
+      // Files the run service keeps for a Resume and removes once the run ends for good (W5: the redo's selection).
+      ...(opts.item ? { item: opts.item } : {}), ...(opts.files?.length ? { files: opts.files } : {}) });
     // A start that was refused never reached the run bar, so the tab says why.
     if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
       m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
-    } else if (!outcome.ok && outcome.reason !== "cancel" && !ollamaBlocked(outcome)) {
+    } else if (!outcome.ok && outcome.reason !== "cancel" && outcome.reason !== "paused" && !ollamaBlocked(outcome)) {
+      // A paused redo (W5) is no failure: the paused bar says so with Resume, so its rows get no error line.
       // Stopped, or skipped after Stop (steps.ts): the rows leave the busy state without an error. The run bar
       // says Stop (with what was done and what not, past one step); "Stopped." on every row repeated it.
       // A stopped Ollama is said once, on the run bar, whose words follow it (ollamaBlocked).
@@ -695,6 +700,11 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
   } finally {
     if (opts.temp) {
       reviewHooks.removeTemp(opts.temp);
+    }
+    // The run service removes the files of a run that ran; a start refused before any child (busy, no tool) or a
+    // thrown run never reaches it, so they are removed here too. Only a paused run keeps them for its Resume.
+    if (ended?.reason !== "paused") {
+      (opts.files ?? []).forEach((file) => reviewHooks.removeTemp(file));
     }
     m.busy = m.busy.filter((id) => !ids.includes(id));
     // The journal and level history live outside the watched translation files: read the list again.
@@ -834,9 +844,12 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const chosen = byIds(a.ids);
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       // The one run that loads a model: the owner go-ahead goes to this child only, from this click.
+      // W5: a redo pauses and resumes like a translation run. Resume runs the same args, so the selection file is
+      // handed to the run service (files), which keeps it while the run waits paused, instead of runFor removing it
+      // at once; and the start time goes along so Resume skips the texts already redone (reviewHooks.now: tests).
       await runFor(ctx, chosen, pl(a.count, t("Redoing 1 text"), t("Redoing {count} texts", { count: a.count })),
-        redoRunArgs(name!, temp, a.model, a.narrow),
-        { writes: localesOf(chosen), ownerGo: true, temp });
+        redoRunArgs(name!, temp, a.model, a.narrow, reviewHooks.now().toISOString()),
+        { writes: localesOf(chosen), ownerGo: true, files: [temp] });
       return;
     }
     case "queue": {
