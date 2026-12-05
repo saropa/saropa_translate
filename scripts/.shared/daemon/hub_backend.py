@@ -154,7 +154,8 @@ class HubBackend:
         from hub import project_config  # noqa: PLC0415
         from hub.audit import levels as lvl  # noqa: PLC0415
         config = project_config.load(entry.path, entry.name)
-        return config, lvl.collect(entry.path, config)
+        # The helper's hub folder, where a read-only project's accepted findings are kept.
+        return config, lvl.collect(entry.path, config, hub=self.root)
 
     def levels_doc(self) -> Mapping | None:
         """The live ``levels.v1`` document over every registered project; None when none is readable."""

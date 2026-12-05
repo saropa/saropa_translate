@@ -97,7 +97,8 @@ def run(args) -> int:
 def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
     """repair.v1: what could be repaired; writes nothing."""
     try:
-        rows = engine.scan(project, args.locale or None)
+        # This run's hub folder: a read-only project's accepted findings are kept there.
+        rows = engine.scan(project, args.locale or None, _common.hub_root(args))
     except engine.ScanError as exc:
         # A file that cannot be read must never look like "nothing to repair".
         _common.err(t("repair.error.read", error=str(exc)))
@@ -122,7 +123,8 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
     try:
         # Known before any write: no backup root means no write at all (invariant 4).
         backup_root = project.backup_root if project.backup_root is not None else default_root()
-        rows = engine.scan(project, args.locale or None)
+        # The same acceptances as the preview, so apply works out the same repairs.
+        rows = engine.scan(project, args.locale or None, _common.hub_root(args))
         doc = engine.apply(project, rows, select, Path(backup_root))
     except BackupError as exc:
         _common.err(t("repair.error.backup", error=str(exc)))

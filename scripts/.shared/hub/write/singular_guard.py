@@ -16,7 +16,24 @@ Words are compared with the count normalized: the count placeholder (or
 token, so ``=1{1 dossier}`` beside ``other{{n} dossier}`` (a language that
 does not change the noun) is not counted as singular wording.
 
-Pure functions over the two strings; ``hub.write.commit`` calls
+Narrowed (review) so a right translation is not refused:
+
+* ARB only, and only where the language shows the keyword for more counts
+  than its own number (``cldr_plurals.flutter_keyword_spread``: French and
+  Bengali ``one`` for 0, Russian for 21). That is the only case the request
+  ever swapped a ``=N`` away, and where the number is one alone (Turkish
+  ``one`` is 1 only) "Bir dosya" becoming "{n} dosya" reads right.
+* Only where the English pair has words of its own beside English
+  ``other`` (when the English is given): an English that words 1 like
+  every other count gives the translation nothing to keep.
+* ``hub.write.commit`` also skips it when the English changed since the old
+  value was written: that old text answers another English.
+
+What it still cannot judge (a language whose words for 1 rightly match
+``other``, as Bengali "একটি ফাইল" becoming "{n}টি ফাইল") is held for a person
+by the runner (``parking.HOLD_SINGULAR_KEPT``), not refused on every run.
+
+Pure functions over the strings; ``hub.write.commit`` calls
 ``lost_singular`` for engine writes only (owner edits, restores and imports
 are a person's or an undo's call).
 """
@@ -26,6 +43,7 @@ import re
 from collections.abc import Iterator, Sequence
 
 from hub.spans import IcuBlock, Parsed, Run, Span, SpanParseError, parse
+from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import cldr_plurals
 from hub.validate.icu import own_number_at
 
@@ -35,49 +53,85 @@ _COUNT = "\x00count\x00"
 _PAIRS: tuple[tuple[str, str], ...] = tuple(cldr_plurals.FLUTTER_TWINS.items())
 
 
-def lost_singular(previous: str | None, value: str | None, profile: str) -> list[str]:
-    """Branch paths (``count:one``) whose distinct singular wording *value* drops; empty when nothing is lost.
+def lost_singular(previous: str | None, value: str | None, profile: str, locale: str = "",
+                  english: str | None = None) -> list[str]:
+    """Branch paths (``count:one``) whose distinct own wording *value* drops; empty when nothing is lost.
 
     Empty when either text is missing or cannot be parsed under *profile*
-    (the validators report a broken value; this guard judges only wording).
+    (the validators report a broken value; this guard judges only wording),
+    outside ARB, and for an unknown *locale*. *english*, when given, must
+    word the pair apart from its ``other`` too.
     """
     # A new key or a removal has no old wording to protect, or no new wording to judge.
     if not previous or not value:
         return []
+    # Only gen-l10n's twins swap "=N" for a keyword shown for other counts; an unknown language has no table.
+    if profile not in FLUTTER_PROFILES or not locale:
+        return []
     try:
         old = parse(previous, profile)
         new = parse(value, profile)
+        source = parse(english, profile) if english is not None else None
     except (SpanParseError, ValueError):
         return []
-    # Keyed by enclosing path and argument: two plural blocks side by side have different arguments.
-    new_blocks = {(path, block.argument): block for path, block in _plural_blocks(new.items, ())}
+    new_blocks = _indexed(new.items)
+    en_blocks = _indexed(source.items) if source is not None else None
     out: list[str] = []
-    for path, old_block in _plural_blocks(old.items, ()):
-        new_block = new_blocks.get((path, old_block.argument))
+    for ident, old_block in _indexed(old.items).items():
+        new_block = new_blocks.get(ident)
         # The block moved or went: a structure change is the validators' business, not this guard's.
         if new_block is None:
             continue
-        out += ["/".join((*path, f"{old_block.argument}:{name}"))
-                for exact, name in _PAIRS if _pair_lost(old_block, new_block, exact, name)]
+        spread = cldr_plurals.flutter_keyword_spread(locale, tuple(b.selector for b in new_block.branches))
+        for exact, name in _PAIRS:
+            # Where the keyword is shown for its own number alone, "{n} ..." there reads right: nothing is lost.
+            if name not in spread and exact not in cldr_plurals.flutter_exact_spread(
+                    locale, tuple(b.selector for b in new_block.branches)):
+                continue
+            # The English gives this pair no words of its own: the translation has none to keep.
+            if en_blocks is not None and not _has_own(en_blocks.get(ident), exact, name):
+                continue
+            if _has_own(old_block, exact, name) and _only_other(new_block, exact, name):
+                out.append("/".join((*ident[0], f"{old_block.argument}:{name}")))
     return out
 
 
-def _pair_lost(old: IcuBlock, new: IcuBlock, exact: str, name: str) -> bool:
-    """True when the ``exact``/``name`` pair had words of its own in *old* and has only ``other``'s in *new*."""
-    old_other, new_other = _branch(old, "other"), _branch(new, "other")
-    # Without "other" on both sides there is nothing to compare against.
-    if old_other is None or new_other is None:
+def _has_own(block: IcuBlock | None, exact: str, name: str) -> bool:
+    """True when *block* has a form of the pair whose words differ from its ``other`` (count normalized)."""
+    other = _branch(block, "other") if block is not None else None
+    # No block or no "other" to compare against: no own wording can be told.
+    if other is None:
         return False
-    old_forms = [b for b in old.branches if b.selector in (exact, name)]
-    new_forms = [b for b in new.branches if b.selector in (exact, name)]
-    # The new value has no form of this pair at all: not "worded like other", so not judged here.
-    if not old_forms or not new_forms:
+    words = _words(other.body, None, block.argument)
+    return any(_words(b.body, b.selector, block.argument) != words
+               for b in block.branches if b.selector in (exact, name))
+
+
+def _only_other(block: IcuBlock, exact: str, name: str) -> bool:
+    """True when *block* has a form of the pair and every such form is word for word its ``other``."""
+    other = _branch(block, "other")
+    forms = [b for b in block.branches if b.selector in (exact, name)]
+    # No "other", or no form of the pair at all: not "worded like other", so not judged here.
+    if other is None or not forms:
         return False
-    other_old = _words(old_other.body, None, old.argument)
-    other_new = _words(new_other.body, None, new.argument)
-    had_own = any(_words(b.body, b.selector, old.argument) != other_old for b in old_forms)
-    keeps_own = any(_words(b.body, b.selector, new.argument) != other_new for b in new_forms)
-    return had_own and not keeps_own
+    words = _words(other.body, None, block.argument)
+    return all(_words(b.body, b.selector, block.argument) == words for b in forms)
+
+
+def _indexed(items: Sequence) -> dict[tuple[tuple[str, ...], str, int], IcuBlock]:
+    """Plural blocks keyed by (enclosing path, argument, occurrence among blocks with that path and argument).
+
+    Fix (review): keyed by path and argument alone, two blocks on the same
+    argument side by side ("{n, plural, ...} of {n, plural, ...}") shared a
+    key, so the second was judged against the first. They pair by order now.
+    """
+    out: dict[tuple[tuple[str, ...], str, int], IcuBlock] = {}
+    seen: dict[tuple[tuple[str, ...], str], int] = {}
+    for path, block in _plural_blocks(items, ()):
+        n = seen.get((path, block.argument), 0)
+        seen[(path, block.argument)] = n + 1
+        out[(path, block.argument, n)] = block
+    return out
 
 
 def _words(body: Parsed, selector: str | None, argument: str) -> str:

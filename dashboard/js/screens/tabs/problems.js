@@ -1631,6 +1631,11 @@
 
     /** Why a held text is held, in the screen's own words (its detail is the tool's stable code, not a sentence). */
     function heldWhy(row) {
+      // A text held because its answer used the "other" words for one item (hub parking.HOLD_SINGULAR_KEPT) has
+      // its own sentence; every other code reads as the fixed-number hold, as before.
+      if (row.detail === "plural_singular_kept") {
+        return row.model ? t("problems.held.why_singular", { model: row.model }) : t("problems.held.why_singular_unnamed");
+      }
       return row.model ? t("problems.held.why", { model: row.model }) : t("problems.held.why_unnamed");
     }
 

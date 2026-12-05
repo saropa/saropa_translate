@@ -44,6 +44,7 @@ from hub.adapters import base as adapter_base
 from hub.audit import levels as audit_levels
 from hub.engines import base as eb
 from hub.engines.settings import EngineSettings, ModelPlan
+from hub.l10n import t
 from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
@@ -52,12 +53,11 @@ from hub.spans import SpanParseError, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext
 from hub.validate.icu import without_fixed_number
 from hub.variants import script_edit, varieties
-from hub.write import singular_guard
 from hub.write.commit import (MISSING_FILE, SINGULAR_LOST, ProjectRef, RefusedWrite, blocking_findings, commit_value,
-                              end_run)
+                              end_run, singular_refusal)
 
 from . import ladder
-from .parking import HOLD_NUMBER_OUTSIDE, ParkingLot, hold_in
+from .parking import HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT, ParkingLot, hold_in
 
 ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
@@ -75,6 +75,8 @@ PAUSED = "paused"
 # plan.skipped reason of a text held back because its request already parked on a fixed number in a plural
 # form shown for other counts (held_reason); never sent again until its English, model or prompt changes.
 HELD_SHARED = "plural_number_held"
+# The cause of texts held because their answer dropped a plural form's own words (parking.HOLD_SINGULAR_KEPT).
+HELD_SINGULAR = "plural_singular_held"
 
 
 class RunRefused(RuntimeError):
@@ -251,8 +253,12 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
-             resources: Sequence[str] = ()) -> RunPlan:
+             resources: Sequence[str] = (), hub: Path | None = None) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
+
+    *hub* is the tool's settings folder the run uses (None: the default). Fix (review): the level rows read
+    "It's Fine" acceptances from the default folder only, so a run under ``--settings-dir`` judged texts
+    against another folder's acceptances.
 
     *count_unassigned* is for the dry run only: a string whose locale has no model is
     counted in ``plan.unassigned`` instead of refusing, so a screen can show what waits
@@ -271,7 +277,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
     known_bad = KnownBadStore.for_project(project.root)
     project_modes = (project.config.extra or {}).get("placeholder_modes")
     model_plans: dict[str, ModelPlan] = {}
-    all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config)
+    all_rows = list(rows) if rows is not None else audit_levels.collect(project.root, project.config, hub=hub)
     flt = audit_levels.Filter(keys=tuple(keys), resources=frozenset(resources))
     parks = _newest_parks(project.root)
     # Key lines per language file, read only for files with a held text (one parse each).
@@ -300,8 +306,7 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
                               "why": hold_in(park or {}) or HOLD_NUMBER_OUTSIDE,
                               # Feature (owner-approved): the rejected answer with the fixed number taken out,
                               # the start of Write by Hand on Problems; null without a stored answer.
-                              "draft": without_fixed_number((park or {}).get("answer"), row.locale,
-                                                            work.request.parsed.profile)})
+                              "draft": _held_draft(park or {}, row.locale, work.request.parsed.profile)})
             plan.held_work.append((work, (park or {}).get("model_digest") or None))
             continue
         if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
@@ -358,6 +363,31 @@ def _line_of(project: ProjectRef, resource_name: str, ref: adapter_base.Resource
     return cache[ref.path].get(key)
 
 
+def _held_draft(park: Mapping, locale: str, profile: str) -> str | None:
+    """The start of Write by Hand for a held text, by its hold code; None for the plain Edit.
+
+    The number-outside case offers the answer without its fixed number. A
+    text held because its answer dropped a plural form's own words
+    (``HOLD_SINGULAR_KEPT``) offers that answer as it is: in a language
+    whose words for 1 rightly match "other" a person saves it, else edits
+    the one form.
+    """
+    answer = park.get("answer")
+    # The guard's case: the refused answer passed every check, so it is a fair start for a person.
+    if hold_in(park) == HOLD_SINGULAR_KEPT:
+        return answer or None
+    return without_fixed_number(answer, locale, profile)
+
+
+def _singular_refused(project: ProjectRef, item: WorkItem, value: str) -> bool:
+    """True when the write path would refuse *value* for dropping a plural form's own words (preview runs)."""
+    try:
+        return bool(singular_refusal(project, item.ref, item.key, item.locale, value))
+    except RefusedWrite:
+        # A file or key the write path cannot read: blocking_findings already said so, or the write will.
+        return False
+
+
 def held_reason(park: Mapping | None, english: str, model: str, digest: str | None = None) -> bool:
     """True when *park* says the same request already parked on ``icu.exact_form_shared`` alone.
 
@@ -393,8 +423,10 @@ def held_reason(park: Mapping | None, english: str, model: str, digest: str | No
     # The same tag now names another build of the model: a new request in all but name.
     if digest and park.get("model_digest") and park.get("model_digest") != digest:
         return False
-    # Only the number-outside case, the one the ladder retries once with the defect named.
-    return hold_in(park) == HOLD_NUMBER_OUTSIDE
+    # Only the hold codes: the number-outside case, the one the ladder retries once with the defect named, and an
+    # answer the write path refused for dropping a plural form's own words (HOLD_SINGULAR_KEPT, review fix: it was
+    # refused and sent again on every run).
+    return hold_in(park) in HOLD_CODES
 
 
 def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, room: int | None = None) -> list[WorkItem]:
@@ -693,6 +725,15 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
                                               result.meta.get("prompt_version", PROMPT_VERSION)),
                             run_id=run_id, create_missing=create_missing, **extra)
     except RefusedWrite as exc:
+        # Fix (review): an answer refused for dropping a plural form's own words was sent again on every run and
+        # refused again (same request, same answer). It is parked with its hold code instead: the run skips it
+        # until the English, model or prompt changes, and Problems lists it with Edit and the answer to start from.
+        if SINGULAR_LOST in exc.reasons:
+            parking.park(sid, item.request.english, eb.REASON_FINDINGS, (), attempts=result.attempts,
+                         model=item.request.model,
+                         prompt_version=result.meta.get("prompt_version", PROMPT_VERSION), run_id=run_id,
+                         model_digest=result.meta.get("model_digest"), answer=value, hold=HOLD_SINGULAR_KEPT)
+            return PARKED, t("engine.run.singular_kept")
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)
     return (WRITTEN if done.changed else UNCHANGED), None
@@ -747,10 +788,11 @@ def _keep(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, kept:
         # (as a real run does); the ladder already checked the answer. Any other refusal holds it back.
         blocking = [] if MISSING_FILE in exc.reasons else (list(exc.reasons) or [str(exc)])
     # The write path's singular guard judges old text against new, which blocking_findings (one value) cannot:
-    # without this a preview showed the row as ready and Accept was then refused.
-    profile = item.request.validate.profile if item.request.validate is not None else "generic"
-    if not blocking and singular_guard.lost_singular(item.previous, value, profile):
-        blocking = [SINGULAR_LOST]
+    # without this a preview showed the row as ready and Accept was then refused. Same decision as the write
+    # (commit.singular_refusal), shown as a plain sentence that says what to do (review: it showed the raw code).
+    if not blocking and _singular_refused(project, item, value):
+        kept.append(preview_row(item, result, value, PREVIEW_HELD, t("engine.run.singular_kept"), extra))
+        return REFUSED, t("engine.run.singular_kept")
     if blocking:
         # The write path would refuse it: shown as held, with the check that holds it, so accept never tries it.
         kept.append(preview_row(item, result, value, PREVIEW_HELD, ", ".join(blocking), extra))

@@ -145,7 +145,9 @@ class JobRunner:
                                glossary=runner.merged_glossary(_glossary(self.hub_root), own.get("glossary") or []),
                                # Fix (WS27 task 9): the daemon skipped only WS24's English tags, so a
                                # queued job refilled region texts that variants makes from the base.
-                               skip_locales=engine_skip(project))
+                               skip_locales=engine_skip(project),
+                               # Acceptances are read from this helper's own settings folder (review fix).
+                               hub=self.hub_root)
         backend = self.backend_factory(job, settings, **self._gate_options(job))
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
@@ -167,7 +169,8 @@ class JobRunner:
         covered = set(varieties.engine_skip_pairs(project.config))
         # WS27 (task 9): base-covered region texts are made by variants and never planned (``_state``
         # skips them), so their rows are left out here instead of stalling one by one as "not planned".
-        rows = [r for r in audit_levels.collect(project.root, project.config)
+        # The job's own hub folder, so a text accepted there is not queued as failed.
+        rows = [r for r in audit_levels.collect(project.root, project.config, hub=self.hub_root)
                 if (r.resource_name, r.locale) not in covered]
         found = levels_jobs.items_for(job, rows)
         # Kept so a batch can look ahead in the order the worker will ask.

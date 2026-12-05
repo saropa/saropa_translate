@@ -206,7 +206,8 @@ def _caches(args, project: ProjectRef) -> list[oldcache.OldCache]:
 def _found(args, project: ProjectRef, caches) -> list[redo_find.Found]:
     """Every shipped value with its engine, filtered by the command's options."""
     try:
-        rows = audit_levels.collect(project.root, project.config)
+        # This run's hub folder, so a text accepted there is not offered as failed.
+        rows = audit_levels.collect(project.root, project.config, hub=_common.hub_root(args))
     except AuditError as exc:
         raise _Stop(str(exc), _common.FAILED) from exc
     try:
@@ -473,7 +474,9 @@ def _journal_changes(root: Path, project: ProjectRef, run_id: str, items: list[d
     the run-end check) go into the journal. A string already journaled for the
     run is skipped, so settling the same pending run twice adds nothing twice.
     """
-    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
+    # The same hub folder as the rest of the redo (accepted findings are read from it).
+    now = {(r.resource, r.key, r.locale): r.value
+           for r in audit_levels.collect(project.root, project.config, hub=root)}
     done = journal.journaled(root, project.name, run_id)
     changed = 0
     for item in items:
@@ -641,7 +644,9 @@ def _restore(args, root: Path) -> int:
     """``restore``: write the old values back through commit_value (after --preview)."""
     target, project = _project(args, root)
     picked = [e for e in _entries(args, root, project) if e.decision != journal.RESTORED]
-    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
+    # The same hub folder as the rest of the redo (accepted findings are read from it).
+    now = {(r.resource, r.key, r.locale): r.value
+           for r in audit_levels.collect(project.root, project.config, hub=root)}
     refs = runner._refs(project)
     if args.preview:
         _say(t("redo.restore.preview_title", count=len(picked)))

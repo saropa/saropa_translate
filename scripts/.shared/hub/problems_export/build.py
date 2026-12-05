@@ -188,7 +188,7 @@ def _unused_rows(snap: Snapshot, filters: Filters) -> list[dict]:
             for u in snap.unused if not u["dynamic"] and _found(filters.search, u["key"])]
 
 
-def _repairs(snap: Snapshot, rows: list[dict]) -> tuple[dict[str, object], dict[str, str]]:
+def _repairs(snap: Snapshot, rows: list[dict], hub: Path) -> tuple[dict[str, object], dict[str, str]]:
     """``(problem id -> repair, problem id -> skip reason key)`` for the broken rows in *rows*.
 
     Every broken row goes to the engine, not only the two kinds it repairs:
@@ -199,7 +199,8 @@ def _repairs(snap: Snapshot, rows: list[dict]) -> tuple[dict[str, object], dict[
     # Nothing broken: the engine is not even asked.
     if not markers or snap.judged is None:
         return {}, {}
-    plan = health_fixes.plan(markers, snap.judged, snap.found.folder, snap.found.config)
+    # *hub* goes along so a suggestion never rewrites a form accepted in the hub folder.
+    plan = health_fixes.plan(markers, snap.judged, snap.found.folder, snap.found.config, hub)
     repairs = {r.row.problem_id: r for r in plan.repairs}
     skipped = {s["problem_id"]: s["reason_key"] for s in plan.skipped}
     return repairs, skipped
@@ -279,7 +280,7 @@ def tool_version() -> str | None:
 def build(snap: Snapshot, filters: Filters, *, generated_at: str, hub: Path) -> dict:
     """The ``problems-export.v1`` document of *snap* under *filters*."""
     rows = [row for row in snap.rows if _matches(row, filters)]
-    repairs, skipped = _repairs(snap, rows)
+    repairs, skipped = _repairs(snap, rows, hub)
     unused = _unused_rows(snap, filters)
     config = snap.found.config
     name = config.name if config is not None else snap.found.name

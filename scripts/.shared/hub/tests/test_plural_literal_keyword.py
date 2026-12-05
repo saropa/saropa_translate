@@ -16,19 +16,25 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import contextlib  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
-from hub import audit, project_config  # noqa: E402
+from hub import audit, cli, progress, project_config  # noqa: E402
 from hub.audit import levels  # noqa: E402
 from hub.health import labels  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
+from hub.memory._jsonl import StoreReadError  # noqa: E402
+from hub.progress import history  # noqa: E402
 from hub.prompts import units  # noqa: E402
-from hub.repair import fixes  # noqa: E402
+from hub.repair import engine, fixes, kinds  # noqa: E402
 from hub.settings import paths  # noqa: E402
 from hub.spans import parse  # noqa: E402
 from hub.validate import ValidateContext, validate  # noqa: E402
+from hub.write.commit import ProjectRef  # noqa: E402
 from hub.write.plural_forms import cut, extra_ranges  # noqa: E402
 
 CHECK = "icu.exact_form_shared"
@@ -141,6 +147,121 @@ class AcceptedTests(unittest.TestCase):
             self.assertNotIn(CHECK, seen()[1])
             target.write_text(json.dumps({"k": value.replace("une", "une petite")}), encoding="utf-8")
             self.assertIn(CHECK, seen()[0])
+
+
+KEY_FILE = "lib/l10n/app_fr.arb"
+
+
+def arb_project(root, locale, value):
+    """A one-text ARB project named "demo" under *root*; returns its config."""
+    folder = root / "lib" / "l10n"
+    folder.mkdir(parents=True)
+    (folder / "app_en.arb").write_text(json.dumps({"k": EN}), encoding="utf-8")
+    (folder / f"app_{locale}.arb").write_text(json.dumps({"k": value}), encoding="utf-8")
+    (root / ".saropa-translate").mkdir()
+    (root / ".saropa-translate" / "config.yaml").write_text(json.dumps({
+        "schema": "project-config.v1", "name": "demo", "locales": [locale],
+        "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                       "pattern": "lib/l10n/app_{file_tag}.arb"}]}),
+        encoding="utf-8")
+    return project_config.load(root, "demo", fallback=None)
+
+
+class _Temp(unittest.TestCase):
+    """A temp folder holding a project and a hub folder that is not the default one."""
+
+    def setUp(self):
+        """Make both folders."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "demo"
+        self.root.mkdir()
+        self.hub = Path(tmp.name) / "hub"
+        self.hub.mkdir()
+
+
+class HubFolderTests(_Temp):
+    """A read-only project's acceptances are read from the hub folder in use, not the default one."""
+
+    def test_levels_and_history_honor_the_given_hub_folder(self):
+        """Accepted in another hub folder: silent in the level list and the recorded progress point."""
+        value = "{n, plural, =1{une pause} other{{n} pauses}}"
+        config = arb_project(self.root, "fr", value)
+        # Read-only is what sends acceptances to the hub folder; saropa_lints itself is never touched.
+        with mock.patch.object(labels, "is_protected_project", return_value=True):
+            labels.dismissal_store(self.root, self.hub).accept_many(
+                [(StringId(KEY_FILE, "k", "fr"), value)], CHECK, "never zero", "owner")
+            listed = [c for row in levels.collect(self.root, config, hub=self.hub) for c in row.findings]
+            self.assertNotIn(CHECK, listed)
+            self.assertIsNone(progress.record_audit(self.hub, self.root, "demo", progress.AUDIT))
+        point = history.read_history(self.hub, "demo")[-1]["locales"]["fr"]
+        self.assertEqual((point["hard"], point["review"]["failed"]), (0, 0))
+
+
+class DamagedStoreTests(_Temp):
+    """A damaged protected.jsonl is worded like any unreadable file."""
+
+    def setUp(self):
+        """A flagged text (so the store is read), a cut-off store line and a registry."""
+        super().setUp()
+        self.config = arb_project(self.root, "fr", "{n, plural, =1{une pause} other{{n} pauses}}")
+        (self.root / ".saropa-translate" / "protected.jsonl").write_text("{", encoding="utf-8")
+        (self.hub / "registry.json").write_text(json.dumps(
+            {"schema": "registry.v1", "projects": {"demo": {"path": str(self.root)}}}), encoding="utf-8")
+
+    def test_audit_and_list_raise_audit_error(self):
+        """The library raises the error its callers word, with the store error as its cause."""
+        for read in (audit.audit_project, levels.collect):
+            with self.assertRaises(audit.AuditError) as caught:
+                read(self.root, self.config)
+            self.assertIsInstance(caught.exception.__cause__, StoreReadError)
+
+    def test_audit_and_scan_commands_fail_with_a_message(self):
+        """Exit 1 and the file named; no exception escapes."""
+        for argv in (["audit", "demo"], ["scan", "--project", "demo"]):
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), *argv])
+            self.assertEqual(code, 1, (argv, err.getvalue()))
+            self.assertIn("protected.jsonl", err.getvalue())
+
+    def test_repair_scan_stops(self):
+        """The repair never guesses that nothing was accepted."""
+        with self.assertRaises(engine.ScanError):
+            engine.scan(ProjectRef("demo", self.root, self.config), hub=self.hub)
+
+
+class AcceptedRepairTests(_Temp):
+    """Fix by rule leaves forms accepted with "It's Fine" alone."""
+
+    def scan(self, locale, value, accept):
+        """The repair rows of a one-text project, after accepting the check when *accept*."""
+        config = arb_project(self.root, locale, value)
+        if accept:
+            labels.dismissal_store(self.root, self.hub).accept_many(
+                [(StringId(f"lib/l10n/app_{locale}.arb", "k", locale), value)], CHECK, "kept", "owner")
+        return engine.scan(ProjectRef("demo", self.root, config), hub=self.hub)
+
+    def test_accepted_only_finding_gives_no_row(self):
+        """Nothing is left of the plural problem."""
+        rows = self.scan("fr", "{n, plural, =1{1 fichier} other{{n} fichiers}}", True)
+        self.assertEqual([r for r in rows if CHECK in r.checks or r.kind == kinds.PLURAL], [])
+
+    def test_without_acceptance_the_repair_is_offered(self):
+        """The control case: the same text unaccepted is rewritten."""
+        plan = engine.plan(self.scan("fr", "{n, plural, =1{1 fichier} other{{n} fichiers}}", False))
+        self.assertEqual([r.fix.after for r in plan.repairs], ["{n, plural, one{{n} fichier} other{{n} fichiers}}"])
+
+    def test_other_plural_finding_does_not_rewrite_the_accepted_form(self):
+        """Missing forms keep the row; no offered repair touches the accepted "=1"."""
+        value = "{n, plural, =1{1 файл} other{{n}}}"
+        rows = self.scan("ru", value, True)
+        self.assertEqual([(sorted(r.checks), r.keep_shared) for r in rows], [(["icu.categories"], True)])
+        after = fixes.plural_fix(EN, value, rows[0].ctx, keep_shared=True).after
+        self.assertIn("=1{1 файл}", after)
+        plan = engine.plan(rows)
+        # The new value would need its own "It's Fine", so it is not offered at all.
+        self.assertEqual((plan.repairs, [s["reason_key"] for s in plan.skipped]), ([], [fixes.STILL_BROKEN]))
 
 
 if __name__ == "__main__":

@@ -19,10 +19,11 @@ from .catalogs import Catalogs
 REPAIRABLE = frozenset({K.PLACEHOLDER, K.PLURAL})
 
 
-def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
+def fill(rows: list[dict], judged: Catalogs, root: Path, config, hub: Path | None = None) -> str:
     """Set ``fix`` on every row in *rows*: ``{available, id}`` (``id`` is the ``r-`` repair id or None).
 
-    Returns a note for the log when the repairs could not be worked out, else "".
+    *hub* is the hub data folder (a read-only project's accepted findings are
+    kept there). Returns a note for the log when the repairs could not be worked out, else "".
     """
     for row in rows:
         row["fix"] = {"available": False, "id": None}
@@ -37,7 +38,7 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
         return ""
     try:
         markers = {(r["resource"], r["locale"], r["key"]) for same in wanted.values() for r in same}
-        for repair in plan(markers, judged, root, config).repairs:
+        for repair in plan(markers, judged, root, config, hub).repairs:
             # A repair of a row that was cut from the list has no row to mark.
             for row in wanted.get(repair.row.problem_id, []):
                 row["fix"] = {"available": True, "id": repair.id}
@@ -47,7 +48,7 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
     return ""
 
 
-def plan(markers, judged: Catalogs, root: Path, config):
+def plan(markers, judged: Catalogs, root: Path, config, hub: Path | None = None):
     """The repair engine's plan (``engine.Plan``) for the texts *markers* names, from the judged files.
 
     *markers* are ``(language file, locale, key)`` of texts with a finding.
@@ -63,6 +64,8 @@ def plan(markers, judged: Catalogs, root: Path, config):
 
     project = ProjectRef(config.name, Path(root), config, None)
     known_bad = KnownBadStore.for_project(project.root)
+    # The same acceptances as `repair` reads, so the check never offers to rewrite a form kept on purpose.
+    accepted = engine.acceptances(project.root, hub)
     resources = {res.name: res for res in config.resources}
     # Which pair judged each text. Fix: this used to keep one pair per (language file, language),
     # but a language file serves every English file of its resource (one html_tm TM for all
@@ -81,5 +84,5 @@ def plan(markers, judged: Catalogs, root: Path, config):
         pair, item = texts[marker]
         entry = base.Entry(marker[2], item["english"], item["value"], item["profile"], {})
         found += engine._rows(project, resources[pair.resource], pair.ref, entry,  # noqa: SLF001
-                              known_bad)
+                              known_bad, accepted)
     return engine.plan(found)

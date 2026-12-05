@@ -70,6 +70,7 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
+from hub.translate.parking import HOLD_SINGULAR_KEPT
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.translate import loading, preview, runner
@@ -198,7 +199,7 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     locales = args.locale or list(project.config.locales)
     plan = runner.plan_run(project, locales=locales, settings=settings,
                            model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
-                           levels=args.level or runner.DEFAULT_LEVELS, keys=args.key,
+                           levels=args.level or runner.DEFAULT_LEVELS, keys=args.key, hub=Path(root),
                            resources=getattr(args, "resource", None) or [],
                            glossary=runner.merged_glossary(_shared(root).get("glossary") or [],
                                                            own.get("glossary") or []),
@@ -257,8 +258,10 @@ def _print_estimate(plan: runner.RunPlan) -> None:
         _say(t("engine.run.skipped", reason=reason, count=count))
     # Each held text by name with what to do (runner.held_reason): a count alone would not say which.
     for row in plan.held:
-        _say(t("engine.run.held_line", resource=row["resource"], string=row["key"], locale=row["locale"],
-               model=row["model"]))
+        # Each hold code has its own sentence (review fix: a text held for dropping a plural form's own words
+        # read as a fixed-number hold); both say what to do.
+        key = "engine.run.held_line_singular" if row.get("why") == HOLD_SINGULAR_KEPT else "engine.run.held_line"
+        _say(t(key, resource=row["resource"], string=row["key"], locale=row["locale"], model=row["model"]))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:
@@ -494,9 +497,12 @@ def _report_held(plan: runner.RunPlan) -> None:
     so a run that then failed with no cause of its own (a crash) showed this
     notice as the reason it failed. A failed or paused run never reports it.
     """
-    # Nothing held: nothing to say.
-    if plan.held:
-        causes.report(runner.HELD_SHARED, count=len(plan.held))
+    # One notice per hold code, each worded with its own fix (causes.ts); nothing held: nothing to say.
+    singular = sum(1 for row in plan.held if row.get("why") == HOLD_SINGULAR_KEPT)
+    if len(plan.held) - singular:
+        causes.report(runner.HELD_SHARED, count=len(plan.held) - singular)
+    if singular:
+        causes.report(runner.HELD_SINGULAR, count=singular)
 
 
 def record_run(root: Path, project: ProjectRef) -> None:

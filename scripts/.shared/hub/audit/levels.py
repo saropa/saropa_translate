@@ -43,6 +43,7 @@ from hub.memory import _jsonl
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
 from hub.memory._common import StringId, value_hash
+from hub.memory._jsonl import StoreReadError
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.project_config import ProjectConfig
@@ -138,13 +139,15 @@ def _known_source(history: list[dict]) -> str | None:
 
 
 def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = None, *,
-            check: bool = True) -> list[Row]:
+            check: bool = True, hub: Path | None = None) -> list[Row]:
     """Every string of the project with its level, in config, file and locale order.
 
     A missing locale file yields ``missing`` rows (every key); an unreadable
     file raises AuditError, as in the audit. ``check=False`` skips validating
     present values, for a caller that only needs the ``missing`` rows: an
-    unrecorded value then reads ``translated`` and has no findings.
+    unrecorded value then reads ``translated`` and has no findings. *hub* is the
+    hub data folder, where a read-only project's accepted findings are kept
+    (None: the default one).
     """
     store = store or lv.LevelStore.for_project(root)
     by_string: dict[StringId, list[dict]] = {}
@@ -155,7 +158,8 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     from hub.settings import paths  # noqa: PLC0415
 
     # Findings accepted with "It's Fine" do not make a text "failed" in the list either.
-    accepted = labels.dismissal_store(Path(root), paths.hub_root())
+    # Fix: always the default hub folder was read, so a run on another one (--settings-dir, tests) missed its own.
+    accepted = labels.dismissal_store(Path(root), paths.hub_root(hub))
     rows: list[Row] = []
     for resource in config.resources:
         adapter = adapters.get(resource.adapter)
@@ -196,7 +200,11 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
         found = {f.check_id for f in validate(entry.english, entry.value, ctx) if f.severity == HARD}
         # Only a text with findings needs the acceptance lookup.
         if found and accepted is not None:
-            found -= accepted.accepted_findings(sid, entry.value)
+            try:
+                found -= accepted.accepted_findings(sid, entry.value)
+            except StoreReadError as exc:
+                # A damaged acceptance file stops like any unreadable file: callers word AuditError, not this.
+                raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
         hard = tuple(sorted(found))
     if history:
         level, recorded = history[-1]["level_to"], True

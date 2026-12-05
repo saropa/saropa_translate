@@ -42,6 +42,7 @@ from pathlib import Path
 from hub import adapters
 from hub.adapters import base
 from hub.memory._common import StringId
+from hub.memory._jsonl import StoreReadError
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.variants import varieties
@@ -253,7 +254,12 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
         judged = validate(entry.english, entry.value, ctx)
         # The store is read only for a text that has findings.
-        fine = accepted.accepted_findings(StringId(ref.path, entry.key, ref.locale), entry.value) if judged else ()
+        try:
+            fine = accepted.accepted_findings(StringId(ref.path, entry.key, ref.locale), entry.value) if judged else ()
+        except StoreReadError as exc:
+            # Fix: a damaged protected.jsonl ended `audit` and `scan` in a traceback. Both word an AuditError as
+            # "a file cannot be read"; the chained cause still tells the screens the tool's records are damaged.
+            raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
         for item in judged:
             # Accepted for exactly this text: a later change of the text brings the finding back.
             if item.check_id in fine:

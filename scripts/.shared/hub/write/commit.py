@@ -387,8 +387,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     # "one{{count} autres dossiers}" (word for word the "other" text) over a value whose "=1" held the only
     # singular wording, and no validator can tell plural wording from singular. Engine writes only: the old
     # value is the evidence, and an owner edit or a restore is a person's or an undo's decision.
-    if provenance.actor == "engine" and value is not None and previous is not None:
-        lost = singular_guard.lost_singular(previous, value, res.profile or entry.profile)
+    if provenance.actor == "engine":
+        lost = _singular_lost(levels, sid, entry, res, previous, value)
         if lost:
             raise RefusedWrite(f"{key} [{locale}]: the new text says {', '.join(lost)} with the same words as "
                                f"'other', dropping the singular wording the old text had; the old text is kept",
@@ -626,6 +626,36 @@ def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, k
     _findings, hard, blocking_ids = _judge(project, res, sid, entry, value, KnownBadStore.for_project(project.root),
                                            copy_of_base)
     return blocking_ids, hard
+
+
+def _singular_lost(levels: lv.LevelStore, sid: StringId, entry, res: Resource, previous: str | None,
+                   value: str | None) -> list[str]:
+    """The pairs whose own wording an engine *value* would drop over *previous* (``singular_guard``); [] if none.
+
+    One decision for the write and the preview (``singular_refusal``), so
+    a preview never shows as ready what the write then refuses.
+    """
+    # A removal or a new key has nothing to compare.
+    if value is None or previous is None:
+        return []
+    # Fix (review): not when the English changed since the old value was written (its newest recorded source
+    # differs): that old text answers another English, and keeping it would block the update for good.
+    if _known_source(levels, sid) not in (None, value_hash(entry.english)):
+        return []
+    return singular_guard.lost_singular(previous, value, res.profile or entry.profile, sid.locale, entry.english)
+
+
+def singular_refusal(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
+                     value: str) -> list[str]:
+    """Read only: the pairs an engine write of *value* would be refused for (``SINGULAR_LOST``), as commit_value judges.
+
+    For a preview run (``runner._keep``), whose rows ``blocking_findings``
+    judges by the value alone: this guard needs the text on disk and its history.
+    """
+    adapter, sources, res = _resolve(project, resource)
+    entry, _source = _entry(project, adapter, resource, sources, key)
+    sid = StringId(resource.path, key, locale)
+    return _singular_lost(lv.LevelStore.for_project(Path(project.root)), sid, entry, res, entry.value, value)
 
 
 def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding, copy_of_base=None):
