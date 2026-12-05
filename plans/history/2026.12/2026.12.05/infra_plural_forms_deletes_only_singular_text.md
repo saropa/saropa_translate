@@ -246,3 +246,38 @@ Covers `422d597c`, `fc9905e1`, `721c5744`, `ab2ea310` and the review pass `d57b4
   - The new strings are English only.
   - No real VS Code screenshot of Accept as Is was taken.
   - The model's answers to the new `one` request still need an owner-approved run (`bugs/infra_translate_one_form_written_from_english_other.md`, Fix Ready).
+
+---
+
+## Review Follow-up (2026-12-05)
+
+Six review findings on `d7f3b83d..88f2a762`. All six were confirmed and fixed.
+
+Findings 2, 3, 4 and 6, fixed in `202edc91`:
+
+- Preview rows held for lost singular wording reused the run's sentence, which points to Accept as Is on Problems, although a preview parks nothing. Fix: the preview has its own sentence (`engine.run.preview.singular_kept`), which names a real run of the language and then Problems.
+- The run's held line printed `set <project> ...`, which could not be run. Fix: it prints a full `set --accept-held` command (this Python, the entry script, settings folder, project, resource), quoted for PowerShell or a POSIX shell.
+- The singular frame check did not count `#`, so a form that `icu.hash_count` refuses was asked for on every run. Fix: the count must match English `other` (`icu.pound_count`), nested selects included.
+- The write guard read the old text's English from the provenance file for every string written. Fix: history is read only when the two strings show a lost wording.
+
+Findings 1 and 5, fixed in `603e94e3`:
+
+- Finding 1: Accept as Is saved an answer the card never showed, and `set --accept-held` wrote the newest park's answer even after a later run parked another one. Fix: held rows in `run-dry.v1` carry `current`; the card shows Kept text beside Held answer and offers Accept as Is only when both are known; the click passes `--answer-hash` (`sha256:` of the answer shown); `set` refuses a different newest answer, and the screen reads the held list again after a refusal.
+- Finding 5: a park without `previous_hash` was judged by the English alone, so a hand edit saved after it was overwritten. Fix: the provenance history stands in for the pin; the newest record at or before the park must hold the text on disk and no record may follow the park.
+
+Completion of finding 1 for the terminal: the held line's command had no `--answer-hash`. It now carries the hash of the held answer, and the line shows that answer.
+
+Behavior changes:
+
+- An old park with no provenance record from before the park is refused, and the line points to Write by Hand.
+- Edit on a held row starts from the file's text.
+- The French dashboard strings have no entries for the two new card labels (`problems.row.kept_text`, `problems.row.held_answer`).
+
+Tests (one file per process, isolated cache), all passing:
+
+- `202edc91`: `test_singular_one_source` (49), `test_held_reasons` (7), `test_run_preview` (13), `test_plural_literal_keyword` (15), `test_plural_number_hardening` (46), `test_plural_overlap` (28), `test_validate_parity` (15), `test_spans_icu` (20), `test_ordinal_forms` (16), `test_plural_forms` (19), `test_engine_run` (29), `test_write_set_cli` (15), `test_write_levels` (19), `test_parity_gaps` (29), `test_engine_encode` (24), `test_engine_ladder` (28), `test_cli_run_locale` (4), `test_redo` (34), `test_l10n_hardcoded` (11), `test_l10n_config` (8), `test_variety_preview` (9).
+- `603e94e3`: `test_accept_held_pins` (10, new), `test_store_models` (63); extension `problems.held` (30), `problems.screen` (74), `problems.controller` (87), `translate.controller` (98).
+- Held-line command: `test_singular_one_source` (49, now asserting the hash and the refusal of a wrong one), `test_accept_held_pins` (10), `test_engine_run` (29), `test_write_set_cli` (15), `test_held_reasons` (7), `test_l10n_hardcoded` (11), `test_l10n_config` (8).
+- `scripts/build.py check` passed.
+
+Commits: `202edc91`, `603e94e3`, `cf1d551c`. No model or translation run was made.

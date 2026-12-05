@@ -93,6 +93,14 @@ A refused answer is now held by runs and background jobs alike, named in plain w
 
 ---
 
+## Review Follow-up (2026-12-05)
+
+- The `=N` source is now used only when its `#` count also matches English `other` (`202edc91`).
+- A held answer is saved only as shown: the Problems card shows Kept text and Held answer, `set --accept-held --answer-hash` refuses any other answer, and the run's held line shows the answer with that command (`603e94e3`, `cf1d551c`). A preview row held for this has its own sentence.
+- `test_singular_one_source.py` now has 49 tests.
+
+---
+
 ## Still Unverified (needs an owner-approved model run)
 
 - Whether qwen3.5:9b writes singular wording for the new source ("{count} other record") in bn, fa, fil, fr and hi. The keys in `bugs/qa_queue/contacts_mt_plural_singular_text_dropped_by_redo.md` are the sample; a run on them shows it.
