@@ -284,7 +284,7 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
   "quant": "UD-IQ4_XS", "quant_source": "memory",   // or "setting" (engine.llamacpp_quant)
   "card": {"name": "...", "total_gb": 8.6, "free_gb": 7.9},
   "ram": {"total_gb": 29.0, "free_gb": 20.1},
-  "server": {"exe": ".../bin/llama-server.exe", "build": null, "min_build": 12973, "new_enough": false},
+  "server": {"exe": ".../bin/llama-server.exe", "found": false, "build": null, "min_build": 12973, "new_enough": false},
   "disk": {"kind": "nvme", "root": "D:\\", "warning": null, "free_gb": 410.2},  // warning: not_nvme | hdd
   "quants": [{"quant": "UD-IQ4_XS", "download_gb": 32.04, "fits": true, "n_cpu_moe": 33, "card_gb": 7.5,
               "ram_need_gb": 21.4, "small": false, "downloaded": false, "missing": [], "chosen": true}]
@@ -293,7 +293,9 @@ For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card
 
 `install --format jsonl` and `download [--quant Q] --format jsonl` print `{"event": "progress", "file", "done",
 "total"}` lines, then `{"event": "done", ...}` or `{"event": "refused", "code", "detail"}` (codes `no_go_ahead`,
-`no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`). Both need the owner go-ahead for the run.
+`no_build`, `no_fit`, `unknown_quant`, `not_listed`, `disk`, `failed`, `unreadable`). Both need the owner go-ahead for the run.
+Every install attempt writes `<hub folder>/logs/llamacpp-install-<time>.log`; its path is printed on stderr and is the
+`log` field of the final event.
 
 ## Log
 

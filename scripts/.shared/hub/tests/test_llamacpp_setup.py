@@ -449,10 +449,29 @@ class CliTests(unittest.TestCase):
         listing = [{"tag_name": "v0.7.0", "assets": []}, rel]
         self.opener.table[sources.RELEASE_URL] = lambda u, h: FakeResponse(json.dumps(listing).encode(), 200, u)
         self.opener.table[rel["assets"][0]["browser_download_url"]] = serve(archive, rel["assets"][0]["browser_download_url"])
-        code, out, _err = self.cli("install", "--format", "jsonl")
+        # The installed program answers --version in the newer releases' form.
+        said = "version: 1.1.1-dev (build 12980, commit 7258196bf)\nbuilt with Clang for Windows x86_64"
+        with mock.patch.object(cli, "_runner", lambda: (lambda a, t: (0, said))):
+            code, out, err = self.cli("install", "--format", "jsonl")
         self.assertEqual(code, 0, out)
-        self.assertTrue(json.loads(out.splitlines()[-1])["changed"])
+        done = json.loads(out.splitlines()[-1])
+        self.assertTrue(done["changed"])
+        self.assertEqual(done["build"], 12980)
+        self.assertIn(done["log"], err)
+        self.assertIn("build 12980", Path(done["log"]).read_text(encoding="utf-8"))
         self.assertEqual(files.server_exe(self.folder).read_bytes(), b"server")
+        # A program that reports no build is a failure with its log, never "done".
+        code, out, err = self.cli("install", "--format", "jsonl")
+        self.assertEqual(code, 1, out)
+        refused = json.loads(out.splitlines()[-1])
+        self.assertEqual(refused["code"], "unreadable")
+        self.assertIn("no output, exit code 1", Path(refused["log"]).read_text(encoding="utf-8"))
+
+    def test_both_version_forms_are_read(self):
+        """Older releases lead with the build number, newer ones name it inside the parentheses."""
+        self.assertEqual(build.parse_version("version: 12973 (1a2b3c4)"), 12973)
+        self.assertEqual(build.parse_version("version: 1.1.1-dev (build 13023, commit 7258196bf)"), 13023)
+        self.assertIsNone(build.parse_version("version: 1.1.1-dev"))
 
 
 if __name__ == "__main__":

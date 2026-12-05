@@ -45,8 +45,8 @@ export interface LlamaView {
   pc: { card: string; cardGb: number | null; ramGb: number | null };
   /** The quant this PC runs: its download size, memory need and expert layers kept in memory. */
   quant: { name: string; downloadGb: number; ramGb: number; layers: number; downloaded: boolean };
-  /** llama-server build found (null: none) and the minimum. */
-  server: { build: number | null; min: number };
+  /** llama-server build read (null: none), the minimum, and whether the program is on disk at all. */
+  server: { build: number | null; min: number; found: boolean };
   /** String key of the drive warning with its fix in words, or null for NVMe or an unknown drive. */
   diskWarning: string | null;
   inUse: boolean;
@@ -55,15 +55,18 @@ export interface LlamaView {
   /** Stop Using, while the model is in use. */
   stop: LlamaButton | null;
   busy: boolean;
-  /** The last install, download or setting change: the tool's sentence, and whether it worked. */
-  outcome: { text: string; ok: boolean; logRef: string | null } | null;
+  /** The last install, download or setting change. */
+  outcome: LlamaOutcome | null;
   level: StatusLevel | "neutral";
 }
+
+/** The tool's sentence, whether the step worked, and its log: the token behind Open Log and the full path shown. */
+export interface LlamaOutcome { text: string; ok: boolean; logRef: string | null; logPath: string | null }
 
 /** What the part keeps between clicks. */
 interface Memory {
   busy: boolean;
-  outcome: { text: string; ok: boolean; logRef: string | null } | null;
+  outcome: LlamaOutcome | null;
 }
 
 /** What a confirmation click carries back (kept by the host, never sent to the screen). */
@@ -125,7 +128,7 @@ export function llamaView(ctx: TabContext): LlamaView | null {
     name: s.name,
     pc: { card: s.card.name || "", cardGb: s.card.total_gb, ramGb: s.ram.total_gb },
     quant: { name: q.quant, downloadGb: q.download_gb, ramGb: q.ram_need_gb, layers: q.n_cpu_moe, downloaded: q.downloaded },
-    server: { build: s.server.build, min: s.server.min_build },
+    server: { build: s.server.build, min: s.server.min_build, found: !!s.server.found },
     diskWarning,
     inUse,
     step: stepFor(s, q.quant, q.download_gb),
@@ -155,6 +158,11 @@ function confirmRequest(ctx: TabContext, act: "install" | "download"): ConfirmRe
     data: { kind: "llamacpp", act, quant: q.quant } satisfies LlamaPending };
 }
 
+/** An outcome with its log, when one was written, both as the Open Log token and as the path in words. */
+function logged(ctx: TabContext, text: string, ok: boolean, log: string | null): LlamaOutcome {
+  return { text, ok, logRef: log ? ctx.ref(log) : null, logPath: log };
+}
+
 /** Save the engine model setting (Use This Model, Stop Using) and read the status again. */
 async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   const m = mem(ctx);
@@ -164,7 +172,8 @@ async function setModel(ctx: TabContext, model: string | null): Promise<void> {
   const outcome = await ctx.run({ label: model ? ctx.t("Choosing the larger model") : ctx.t("Going back to the model table's choice"),
     script: "translate", args: llamaUseArgs(model), log: "onFailure", resultInTab: true });
   m.busy = false;
-  m.outcome = outcome.ok ? null : { text: outcome.message || outcome.summary, ok: false, logRef: outcome.log ? ctx.ref(outcome.log) : null };
+  // A saved setting needs no line; a refused one says why and where its log is.
+  m.outcome = outcome.ok ? null : logged(ctx, outcome.message || outcome.summary, false, outcome.log);
   ctx.requestCheck("engines", "llama.cpp model choice");
   ctx.refresh();
 }
@@ -217,10 +226,13 @@ export async function runLlamaPending(p: LlamaPending, ctx: TabContext): Promise
   const outcome = await ctx.run({ label: p.act === "install" ? ctx.t("Installing llama.cpp") : ctx.t("Downloading {quant}", { quant: p.quant || "" }),
     script: "translate", args, ownerGo: true, repeat: "never", log: "always", resultInTab: true });
   m.busy = false;
-  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as { event?: unknown; detail?: unknown };
-  const detail = typeof doc.detail === "string" && doc.detail ? doc.detail : outcome.message || outcome.summary;
-  m.outcome = outcome.ok ? { text: outcome.summary, ok: true, logRef: null }
-    : { text: detail, ok: false, logRef: outcome.log ? ctx.ref(outcome.log) : null };
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as { detail?: unknown; log?: unknown };
+  // The tool's own sentence says what happened, on success too (the run's summary was a bare "Finished.").
+  const detail = typeof doc.detail === "string" && doc.detail ? doc.detail
+    : (!outcome.ok && outcome.message) || outcome.summary;
+  // An install keeps its own short log; anything else, or a run that died early, has the run's log.
+  const log = typeof doc.log === "string" && doc.log ? doc.log : outcome.log;
+  m.outcome = logged(ctx, detail, outcome.ok, log);
   ctx.requestCheck("engines", p.act === "install" ? "llama.cpp install" : "llama.cpp download");
   ctx.refresh();
 }

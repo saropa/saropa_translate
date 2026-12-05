@@ -14,6 +14,9 @@ Command (``scripts/translate.py llamacpp ...``)::
 * ``install`` installs or upgrades llama.cpp from the latest GitHub release
   (Windows CUDA build for this driver, with its CUDA runtime), keeping the
   old build until the new one is in place. Owner go-ahead for that run.
+  Every attempt writes ``<hub folder>/logs/llamacpp-install-<time>.log``; its
+  full path is printed and is the ``log`` field of the final jsonl event. An
+  installed program that reports no build number is a failure, not "done".
 * ``download`` downloads the chosen quant's files from Hugging Face
   (resumable, size- and sha256-checked), after checking the drive has room.
   Owner go-ahead for that run.
@@ -27,6 +30,8 @@ from __future__ import annotations
 
 import json
 import sys
+import traceback
+from datetime import datetime
 from pathlib import Path
 
 from hub.engines import settings as engine_settings
@@ -134,11 +139,44 @@ def _done(fmt: str, event: dict, text: str) -> None:
         print(text)
 
 
-def _refused(fmt: str, code: str, text: str) -> None:
+def _refused(fmt: str, code: str, text: str, *, log: str | None = None) -> None:
     """A refusal: a JSON event for jsonl and the sentence on stderr."""
     if fmt == "jsonl":
-        print(json.dumps({"event": "refused", "code": code, "detail": text}), flush=True)
+        event = {"event": "refused", "code": code, "detail": text}
+        # Only an install keeps its own log; its path travels with the refusal.
+        if log:
+            event["log"] = log
+        print(json.dumps(event), flush=True)
     _common.err(text)
+
+
+class _InstallLog:
+    """One install attempt's own log file, written line by line so a killed run still leaves what it did."""
+
+    def __init__(self, root: Path):
+        """Create ``<root>/logs/llamacpp-install-<time>.log``; ``path`` is None when the disk refuses."""
+        now = datetime.now()
+        # Microseconds keep two clicks in one second from sharing a file.
+        path = root / "logs" / f"llamacpp-install-{now:%Y%m%d-%H%M%S-%f}.log"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+        except OSError as exc:
+            # An unwritable log never stops the install; it is said instead of silently skipped.
+            _common.err(t("llamacpp.install.log_unwritable", path=str(path), detail=str(exc)))
+            path = None
+        self.path = path
+
+    def line(self, text: str) -> None:
+        """Append one timed line."""
+        if self.path is None:
+            return
+        try:
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
+        except OSError:
+            # The disk filled part way: the install's own result is still reported.
+            pass
 
 
 # ---- actions ---------------------------------------------------------------------------------
@@ -174,31 +212,69 @@ def _status(args, root: Path) -> int:
 
 
 def _install(args, root: Path) -> int:
-    """``install``: install or upgrade llama.cpp (owner go-ahead)."""
+    """``install``: install or upgrade llama.cpp (owner go-ahead). Every attempt leaves a log and says where."""
+    log = _InstallLog(root)
+    # Said first, on stderr, so the failure sentence stays the last line the screens quote.
+    if log.path is not None:
+        print(t("llamacpp.install.log", path=str(log.path)), file=sys.stderr, flush=True)
+    try:
+        return _run_install(args, root, log)
+    except Exception as exc:  # noqa: BLE001 - a damaged archive or a hung program must reach the log and the card
+        log.line(traceback.format_exc())
+        _fail(args.format, log, "failed", t("llamacpp.install.failed", detail=f"{type(exc).__name__}: {exc}"))
+        return _common.FAILED
+
+
+def _fail(fmt: str, log: _InstallLog, code: str, text: str) -> None:
+    """An install refusal: written to the log, then said with the log's path."""
+    log.line(f"refused ({code}): {text}")
+    _refused(fmt, code, text, log=str(log.path) if log.path else None)
+
+
+def _ok(fmt: str, log: _InstallLog, event: dict, text: str) -> int:
+    """A finished install: the sentence in the log and in the event, so the screen shows it, not a bare "Finished."."""
+    log.line(f"done: {text}")
+    _done(fmt, {**event, "detail": text, "log": str(log.path) if log.path else None}, text)
+    return _common.OK
+
+
+def _run_install(args, root: Path, log: _InstallLog) -> int:
+    """The steps of one install attempt, each noted in *log*."""
     try:
         _go()
     except NoGoAhead as exc:
-        _refused(args.format, "no_go_ahead", t("llamacpp.no_go", detail=str(exc)))
+        _fail(args.format, log, "no_go_ahead", t("llamacpp.no_go", detail=str(exc)))
         return _common.USAGE
     folder = _folder(_settings(root), root)
+    log.line(f"llama.cpp folder: {folder}")
     try:
-        release = sources.latest(folder, sources.driver_cuda(_runner()), _opener())
-        before = build.installed_build(files.server_exe(folder), _runner())
+        cuda = sources.driver_cuda(_runner())
+        log.line(f"highest CUDA the driver supports: {cuda or 'unknown'}")
+        release = sources.latest(folder, cuda, _opener())
+        log.line(f"newest release for this PC: b{release.build}, {release.main.url}")
+        before, said = build.probe(files.server_exe(folder), _runner())
+        log.line(f"installed build before: {before}; --version said: {said.strip() or '(not installed)'}")
         if before is not None and before >= release.build:
-            _done(args.format, {"event": "done", "build": before, "changed": False},
-                  t("llamacpp.install.current", build=before))
-            return _common.OK
+            return _ok(args.format, log, {"event": "done", "build": before, "changed": False},
+                       t("llamacpp.install.current", build=before))
         exe = sources.install(folder, release, _opener(), _emit_progress(args.format))
+        log.line(f"downloaded and unpacked: {exe}")
     except sources.NoBuild as exc:
-        _refused(args.format, "no_build", t("llamacpp.install.no_build", detail=str(exc)))
+        _fail(args.format, log, "no_build", t("llamacpp.install.no_build", detail=str(exc)))
         return _common.FAILED
     except (download.DownloadError, OSError) as exc:
-        _refused(args.format, "failed", t("llamacpp.install.failed", detail=str(exc)))
+        log.line(traceback.format_exc())
+        _fail(args.format, log, "failed", t("llamacpp.install.failed", detail=str(exc)))
         return _common.FAILED
-    after = build.installed_build(exe, _runner())
-    _done(args.format, {"event": "done", "build": after, "changed": True, "cuda": "%d.%d" % release.cuda},
-          t("llamacpp.install.done", build=after if after is not None else release.build, path=str(exe)))
-    return _common.OK
+    after, said = build.probe(exe, _runner())
+    log.line(f"installed build after: {after}; --version said: {said.strip()}")
+    # The program is the proof: with no readable build the status would still say "not installed", so never "done".
+    if after is None:
+        first = (said.strip().splitlines() or ["-"])[0]
+        _fail(args.format, log, "unreadable", t("llamacpp.install.unreadable", path=str(exe), output=first))
+        return _common.FAILED
+    return _ok(args.format, log, {"event": "done", "build": after, "changed": True, "cuda": "%d.%d" % release.cuda},
+               t("llamacpp.install.done", build=after, path=str(exe)))
 
 
 def _download(args, root: Path) -> int:
