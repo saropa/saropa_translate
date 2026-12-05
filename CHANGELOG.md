@@ -37,6 +37,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.6.2] - Unreleased
+
+Install llama.cpp now recognizes the llama.cpp it installs, and says what happened and where the log is.
+[log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-6-2)
+
+### Fixed
+
+- Install llama.cpp said only "Finished." and the card went on saying llama.cpp was not installed: newer llama.cpp releases print their version in another form, which was not read. Both forms are read now, an installed program that reports no build number is a failure and no longer "Finished.", every install attempt writes its own log (`logs/llamacpp-install-<time>.log` in the tool's data folder), and the card shows the tool's sentence, the log's full path and Open Log after a success as well as a failure.
+- A failed llama.cpp install or model download (including too little room on the drive) now says what to do next.
+
 ## [0.6.1] - 2026-12-05
 
 Qwen4-35B-A3B through llama.cpp installs again and can be compared with the other models, and removing unused texts from the Problems tab works again.

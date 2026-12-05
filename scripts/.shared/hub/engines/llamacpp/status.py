@@ -90,7 +90,8 @@ def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str 
                  "free_gb": round(card.free / GB, 1) if card and card.free is not None else None},
         "ram": {"total_gb": round(ram.total / GB, 1) if ram.total else None,
                 "free_gb": round(ram.free / GB, 1) if ram.free is not None else None},
-        "server": {"exe": str(exe), "build": found, "min_build": model.min_build,
+        # "found" tells a missing program from one whose build cannot be read; the screen words them differently.
+        "server": {"exe": str(exe), "found": exe.is_file(), "build": found, "min_build": model.min_build,
                    "new_enough": build.new_enough(found, model.min_build)},
         "disk": {"kind": kind, "root": root, "warning": disk_warning(kind),
                  "free_gb": round(disk.free / GB, 1) if disk.free is not None else None},

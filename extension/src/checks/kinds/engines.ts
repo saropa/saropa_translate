@@ -216,7 +216,8 @@ export interface CliLlama {
   quant: string | null;
   card: { name: string | null; total_gb: number | null; free_gb: number | null };
   ram: { total_gb: number | null; free_gb: number | null };
-  server: { build: number | null; min_build: number; new_enough: boolean };
+  /** `found`: the program is on disk, whether or not its build could be read. */
+  server: { found?: boolean; build: number | null; min_build: number; new_enough: boolean };
   disk: { kind: "nvme" | "ssd" | "hdd" | "unknown"; warning: "not_nvme" | "hdd" | null; free_gb: number | null };
   quants: CliLlamaQuant[];
   in_use?: boolean;

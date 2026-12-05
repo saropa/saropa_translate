@@ -1099,7 +1099,8 @@
         ram_gb: v.pc.ramGb === null ? "-" : v.pc.ramGb }) })]),
       el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.quant", { quant: v.quant.name, size: v.quant.downloadGb.toFixed(1),
         ram: v.quant.ramGb.toFixed(1), layers: v.quant.layers }) })]),
-      muted(v.server.build === null ? ctx.t("engines.llamacpp.server_none", { min: v.server.min })
+      // A program that is there but gives no build is not "not installed".
+      muted(v.server.build === null ? ctx.t(v.server.found ? "engines.llamacpp.server_unread" : "engines.llamacpp.server_none", { min: v.server.min })
         : ctx.t("engines.llamacpp.server", { build: v.server.build, min: v.server.min })),
       // The drive warning says its fix (the folder setting) in the same card.
       v.diskWarning ? el("p", { role: "alert", text: ctx.t(v.diskWarning) }) : null,
@@ -1111,6 +1112,8 @@
       children.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
         v.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(v.outcome.logRef); } }) : null]));
+      // The log's full path, after a success too: "no log" was reported while one had been written unseen.
+      if (v.outcome.logPath) { children.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
     }
     // Gray buttons (UX redesign 5.2: the headline keeps the tab's one blue button); they step aside while the bar asks.
     const buttons = [v.step, v.stop].filter(Boolean);

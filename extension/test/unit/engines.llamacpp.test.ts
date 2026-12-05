@@ -121,7 +121,15 @@ describe("Larger model through llama.cpp", () => {
     const h = harness(status("download"), () => ({ ok: false, code: 1, json: { event: "refused", code: "disk", detail: "Not enough room." }, log: "x.log" }));
     await runLlamaPending({ kind: "llamacpp", act: "download", quant: "UD-IQ4_XS" }, h.ctx);
     const v = llamaView(h.ctx)!;
-    assert.deepEqual(v.outcome, { text: "Not enough room.", ok: false, logRef: "ref:x.log" });
+    assert.deepEqual(v.outcome, { text: "Not enough room.", ok: false, logRef: "ref:x.log", logPath: "x.log" });
     assert.equal(v.level, "attention");
+  });
+
+  it("a finished install says the tool's sentence and keeps its log in the card", async () => {
+    const h = harness(status("install"), () => ({ summary: "Finished.", log: "run.log",
+      json: { event: "done", detail: "llama.cpp build 13023 is installed.", log: "install.log" } }));
+    await runLlamaPending({ kind: "llamacpp", act: "install", quant: null }, h.ctx);
+    assert.deepEqual(llamaView(h.ctx)!.outcome,
+      { text: "llama.cpp build 13023 is installed.", ok: true, logRef: "ref:install.log", logPath: "install.log" });
   });
 });
