@@ -1,6 +1,7 @@
-# set.v1: `set <project> <key> <locale> ["<value>"] [--remove] [--keep-as-is] --json`
+# set.v1: `set <project> <key> <locale> ["<value>"] [--remove] [--keep-as-is] [--accept-held] --json`
 
-Read by Run > Review (Save Text), for the shared Undo of plan 6b and 9.8. Without `--json` the command prints text lines.
+Read by Run > Review (Save Text) and Audit > Problems (Edit, Write by Hand, Remove Translation, Accept as Is), for the
+shared Undo of plan 6b and 9.8. Without `--json` the command prints text lines.
 
 A write that went through (exit 0) prints one document:
 
@@ -14,6 +15,14 @@ A write that went through (exit 0) prints one document:
 - `backup_run`: the run whose backup `restore <project> --run ID --apply` undoes (restore.v1). Null when no bytes
   changed (Keep As Is, the same text again, an override on the current value): there is nothing to put back.
 - `summary`: the outcome sentence; `lines`: it and any soft findings.
+
+`--accept-held` (Problems' Accept as Is) takes no value: it writes the answer a run held back with hold code
+`plural_singular_kept` (run-dry.v1 `held[].draft`), as an owner write (the singular guard is for engine writes; every
+validator still runs). It is refused (exit 1, nothing written) when the text has no such held answer (its newest park
+has another hold or none), when the English changed since the park (`source_hash`), or when the text on disk changed
+since the park (`previous_hash`; parks written before that field are judged by the English alone). Its `summary` is
+"Saved the held answer for <key> [<locale>] in <path>." and `backup_run` names the run Undo restores (with
+`--include-protected`, as the owner's own write is protected).
 
 A refusal (exit 1) and a usage error (exit 2) print their text lines as without `--json`; there is no document.
 `--unaccept-finding` writes no catalog file and prints its text line.

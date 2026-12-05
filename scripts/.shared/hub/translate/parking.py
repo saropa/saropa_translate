@@ -25,7 +25,11 @@ are read as before):
 * ``answer``: the model's whole rejected answer, kept only on a held park
   (``hold`` set; null otherwise), so Audit > Problems can start a hand edit
   from it with the fixed number taken out (``icu.without_fixed_number``,
-  run-dry.v1 ``held[].draft``). It is never written as a translation.
+  run-dry.v1 ``held[].draft``). A run never writes it as a translation; only a
+  person's Accept as Is (``set --accept-held``) does, for ``HOLD_SINGULAR_KEPT``.
+* ``previous_hash``: on a ``HOLD_SINGULAR_KEPT`` park, the hash of the text on
+  disk the refusal kept (null otherwise, and absent from older records), so
+  Accept as Is refuses once that text changed since the park.
 """
 from __future__ import annotations
 
@@ -102,7 +106,7 @@ class ParkingLot:
 
     def park(self, sid: StringId, english: str, reason: str, findings: Sequence[Finding], *, attempts: int,
              model: str | None, prompt_version: str, run_id: str, model_digest: str | None = None,
-             answer: str | None = None, hold: str | None = None) -> dict:
+             answer: str | None = None, hold: str | None = None, previous_hash: str | None = None) -> dict:
         """Append one park record and return it.
 
         ``hold`` is always written (null when no hold applies), so a reader
@@ -111,6 +115,8 @@ class ParkingLot:
         screen offers it back for a hand edit, so other parks do not grow.
         *hold* names the hold code when the caller decided it (the write
         path's refusal, ``HOLD_SINGULAR_KEPT``); else it follows *findings*.
+        *previous_hash* is the hash of the text on disk the park leaves in
+        place, kept on a held park only (Accept as Is compares it).
         """
         # A code the caller decided wins; the findings decide otherwise (the number-outside case).
         hold = hold or hold_of(findings)
@@ -120,6 +126,8 @@ class ParkingLot:
             "findings": [f.as_dict() for f in findings], "attempts": attempts,
             "model": model, "model_digest": model_digest or None, "prompt_version": prompt_version,
             "run_id": run_id, "hold": hold, "answer": answer if hold and answer else None,
+            # Only a held park is offered back for writing, so only it pins the text it would replace.
+            "previous_hash": previous_hash if hold else None,
         }
         _jsonl.append_record(self.path, record)
         return record

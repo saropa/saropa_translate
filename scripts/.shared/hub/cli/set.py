@@ -7,6 +7,18 @@ Commands (``scripts/translate.py set ...``)::
     set <project> <key> <locale> --remove --reason "<text>"
     set <project> <key> <locale> --unaccept-finding <finding-id> [--reason "<text>"]
     set <project> <key> <locale> "<current value>" --keep-as-is [--reason "<text>"]
+    set <project> <key> <locale> --accept-held [--resource PATH] [--reason "<text>"] [--json]
+
+``--accept-held`` (Audit > Problems' Accept as Is): writes the answer a run
+held back with hold code ``plural_singular_kept`` (its one form worded like
+"other" over an older text with words of its own; in a language whose words
+for 1 rightly match "other" that answer is right). The value is the park's
+``answer``, written as an owner write through ``commit_value``: the singular
+guard is for engine writes only, and every validator still runs. Refused,
+with nothing written, when the text has no such held answer, when the English
+changed since the park (``source_hash``), or when the text on disk changed
+since the park (``previous_hash``, kept by parks made since it was added).
+The write keeps a backup, and ``--json`` names its ``backup_run`` for Undo.
 
 ``--keep-as-is`` (WS27 task 12, Review's Keep As Is, Design 9 and 5): the
 owner confirms the text the file holds now, unchanged. ``commit_value``
@@ -54,11 +66,12 @@ from pathlib import Path
 from hub.adapters import get as get_adapter
 from hub.health import labels
 from hub.l10n import t
-from hub.memory._common import StringId
+from hub.memory._common import StringId, value_hash
 from hub.memory._jsonl import StoreReadError
 from hub.memory.provenance import Provenance
 from hub.project_config import ConfigError
 from hub.settings import registry
+from hub.translate.parking import HOLD_SINGULAR_KEPT, ParkingLot, hold_in
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, RefusedWrite, blocking_findings, commit_value, end_run, is_read_only
@@ -69,6 +82,8 @@ NAME = "set"
 HELP = "write.set.help"
 # Exit codes (WS07 _common): 0 written or unchanged, 1 refused, 2 usage or config error.
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
+# History reason of an Accept as Is without its own --reason (C12 asks a reason of owner writes over a failed text).
+ACCEPT_HELD_REASON = "held answer accepted as is by the owner"
 
 
 def configure(parser) -> None:
@@ -85,6 +100,8 @@ def configure(parser) -> None:
                         help=t("write.set.opt.unaccept_finding"))
     parser.add_argument("--reason", default=None, help=t("write.set.opt.reason"))
     parser.add_argument("--keep-as-is", dest="keep_as_is", action="store_true", help=t("write.set.opt.keep_as_is"))
+    # Accept as Is on a held row: the value comes from the run's held answer, never from the command line.
+    parser.add_argument("--accept-held", dest="accept_held", action="store_true", help=t("write.set.opt.accept_held"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
     # The screens' Undo needs the run id of the write; a person at a terminal keeps the text lines.
@@ -127,8 +144,8 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
-def _current_value(project: ProjectRef, ref, key: str) -> str | None:
-    """The value the locale file holds now for *key*; None when it has none."""
+def _current_entry(project: ProjectRef, ref, key: str):
+    """The adapter entry of *key* in the locale file (its English and value now); None when no English has it."""
     for res in project.config.resources:
         adapter = get_adapter(res.adapter)
         refs = adapter.discover(project.root, res.cfg)
@@ -138,8 +155,46 @@ def _current_value(project: ProjectRef, ref, key: str) -> str | None:
         for source in (r for r in refs if r.is_source):
             for entry in adapter.read(project.root, ref, source):
                 if entry.key == key:
-                    return entry.value
+                    return entry
     return None
+
+
+def _current_value(project: ProjectRef, ref, key: str) -> str | None:
+    """The value the locale file holds now for *key*; None when it has none."""
+    entry = _current_entry(project, ref, key)
+    # No entry and an entry without a translation both mean the file holds no value.
+    return entry.value if entry is not None else None
+
+
+def _held_answer(project: ProjectRef, ref, key: str, locale: str) -> tuple[str | None, str | None, str | None]:
+    """Accept as Is: ``(answer, current text, refusal line)``; the refusal line is None when the answer may be written.
+
+    The newest park of the text decides (a later park replaces an earlier
+    one, as ``runner._newest_parks`` reads them). Only a park held with
+    ``HOLD_SINGULAR_KEPT`` and a kept answer is accepted: any other park's
+    answer failed a check or is the number-outside case, whose answer is
+    known wrong. The answer was made for one English and over one text on
+    disk; once either changed, a person has not judged it for the text as it
+    is now, so nothing is written.
+    """
+    newest = None
+    for rec in ParkingLot.for_project(project.root).records():
+        # File order is time order: the last match is the newest park of this text.
+        if (rec.get("resource"), rec.get("key"), rec.get("locale")) == (ref.path, key, locale):
+            newest = rec
+    entry = _current_entry(project, ref, key)
+    current = entry.value if entry is not None else None
+    # No park, another hold or none, or an older park without its answer: nothing to accept.
+    if newest is None or hold_in(newest) != HOLD_SINGULAR_KEPT or not newest.get("answer"):
+        return None, current, t("write.set.held_none", string=key, locale=locale)
+    # The answer was made for another English: it may no longer say what the English says.
+    if entry is None or newest.get("source_hash") != value_hash(entry.english):
+        return None, current, t("write.set.held_english_changed", string=key, locale=locale)
+    pinned = newest.get("previous_hash")
+    # Parks from before previous_hash carry no pin: the text on disk cannot be compared, so only the English decides.
+    if pinned and (current is None or value_hash(current) != pinned):
+        return None, current, t("write.set.held_text_changed", string=key, locale=locale)
+    return newest["answer"], current, None
 
 
 def _unaccept(args, project: ProjectRef, ref, hub: Path) -> int:
@@ -198,8 +253,14 @@ def _accept_read_only(args, project: ProjectRef, ref, hub: Path) -> int:
 
 def run(args) -> int:
     """Run ``set``; returns the exit code."""
+    # Accept as Is writes the held answer: a typed value or any other write option would contradict it.
+    if args.accept_held:
+        if (args.value is not None or args.remove or args.accept_finding or args.unaccept_finding
+                or args.keep_as_is):
+            _common.err(t("write.set.held_alone"))
+            return EXIT_USAGE
     # The undo writes no value, so it takes none and no other write option.
-    if args.unaccept_finding:
+    elif args.unaccept_finding:
         if args.value is not None or args.remove or args.accept_finding:
             _common.err(t("write.set.unaccept_alone"))
             return EXIT_USAGE
@@ -263,11 +324,28 @@ def run(args) -> int:
         if current != args.value:
             _say(t("write.set.keep_changed", string=args.key, locale=args.locale))
             return EXIT_REFUSED
+    # Pinning the text on disk: only Accept as Is checks it again inside the write (check_previous).
+    pin: dict = {}
+    if args.accept_held:
+        try:
+            answer, current, refusal = _held_answer(project, ref, args.key, args.locale)
+        except (OSError, ValueError, RuntimeError, StoreReadError) as exc:
+            # An unreadable park store or file is reported; no answer is guessed.
+            _common.err(t("write.config.error", error=str(exc)))
+            return EXIT_USAGE
+        if refusal:
+            _say(refusal)
+            return EXIT_REFUSED
+        args.value = answer
+        # The text just compared must still be the one on disk at the write, so a save in between is not overwritten.
+        pin = {"expect_previous": current, "check_previous": True}
     run_id = new_run_id()
     try:
         result = commit_value(project, ref, args.key, args.locale, None if args.remove else args.value,
-                              owner_provenance(), run_id=run_id, accept_finding=accept, reason=args.reason,
-                              revalidate=args.keep_as_is)
+                              owner_provenance(), run_id=run_id, accept_finding=accept,
+                              # An Accept as Is without its own reason records what the owner did.
+                              reason=args.reason or (ACCEPT_HELD_REASON if args.accept_held else None),
+                              revalidate=args.keep_as_is, **pin)
     except RefusedWrite as exc:
         _say(t("write.set.refused", reason=str(exc)))
         for f in exc.findings:
@@ -297,6 +375,9 @@ def run(args) -> int:
             lines.append(t("write.set.unchanged", string=args.key, locale=args.locale))
     elif result.value is None:
         lines.append(t("write.set.removed", string=args.key, locale=args.locale, path=ref.path))
+    elif args.accept_held:
+        # The screen shows this line on the row's Undo line: it names what was saved, not a typed text.
+        lines.append(t("write.set.held_accepted", string=args.key, locale=args.locale, path=ref.path))
     else:
         lines.append(t("write.set.written", string=args.key, locale=args.locale, path=ref.path))
     soft = [t("write.set.soft", check=f.check_id, detail=f.detail) for f in result.soft_findings]

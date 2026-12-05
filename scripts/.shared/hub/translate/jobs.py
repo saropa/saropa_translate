@@ -280,7 +280,9 @@ class JobRunner:
                     refused[key] = runner.park_singular_kept(
                         ParkingLot.for_project(state.project.root), StringId(work.ref.path, key, locale),
                         work.request.english, value, attempts=1, model=model, prompt_version=_prompt_version(),
-                        run_id=run_id, model_digest=digest)
+                        run_id=run_id, model_digest=digest,
+                        # The kept text, pinned in the park so Accept as Is never writes over a later change.
+                        previous=exc.previous)
                     continue
                 refused[key] = ", ".join(exc.reasons) or str(exc)
         report = end_run(run_id)

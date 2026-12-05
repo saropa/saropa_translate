@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 
 import { HeldText, heldTexts } from "../../src/checks/kinds/flutter";
 import { controller } from "../../src/screens/tabs/problems";
-import { HELD, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs } from "../../src/screens/tabs/problemsModel";
+import { FIX_UNDO_REASON, HELD, HOLD_SINGULAR_KEPT, acceptHeldArgs, buildGroups, buildHeldRows, exactKeyPattern, heldId, retryArgs }
+  from "../../src/screens/tabs/problemsModel";
 import { fixture, passed, rig } from "./problemsFixtures";
 import { ProjectCheck } from "../../src/checks/types";
 
@@ -83,8 +84,22 @@ describe("held texts: rows and command lines", () => {
     const answer = "{n, plural, one{{n} dossiers} other{{n} dossiers}}";
     const [row] = buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer }], ref, true);
     assert.equal(row.detail, "plural_singular_kept");
-    assert.deepEqual(row.actions, ["edit", "handEdit", "retry"]);
+    // Accept as Is follows Write by Hand: one click keeps the answer where its words are right (Bengali).
+    assert.deepEqual(row.actions, ["edit", "handEdit", "acceptHeld", "retry"]);
     assert.equal(row.draft, answer);
+    assert.deepEqual(buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer }], ref, false)[0].actions,
+      ["edit", "handEdit", "acceptHeld"]);
+  });
+
+  it("Accept as Is is offered only for the one-form hold with a kept answer", () => {
+    // The number-outside draft is a repaired answer, never written unread; no answer kept means nothing to accept.
+    assert.equal(buildHeldRows([{ ...HELD_ROW, draft: DRAFT }], ref, true)[0].actions.includes("acceptHeld"), false);
+    assert.equal(buildHeldRows([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: null }], ref, true)[0].actions.includes("acceptHeld"), false);
+  });
+
+  it("Accept as Is names exactly one text and sends no text of its own (the tool reads its held answer)", () => {
+    assert.deepEqual(acceptHeldArgs("my_app", { key: "-odd", locale: "bn", resource: "lib/l10n/app_bn.arb" }),
+      ["set", "--resource", "lib/l10n/app_bn.arb", "--accept-held", "--json", "--", "my_app", "-odd", "bn"]);
   });
 
   it("a text with no line names its file alone", () => {
@@ -231,6 +246,65 @@ describe("held texts: the tab", () => {
     await controller.handle("edit", { id: row.id, value: DRAFT }, r.ctx);
     assert.equal(r.confirms.length, 0);
     assert.deepEqual(r.runs[0].args.slice(0, 5), ["set", "--resource", "lib/l10n/app_ru.arb", "--json", "--"]);
+  });
+
+  /** The run plan with the row held for using the same words for one item as for many, its answer kept. */
+  const SINGULAR_ANSWER = "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}";
+  const singular = () => plan([{ ...HELD_ROW, why: HOLD_SINGULAR_KEPT, draft: SINGULAR_ANSWER }]);
+
+  it("Accept as Is writes the held answer on its click, shows it in the row, and offers Undo", async () => {
+    const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set"
+      ? { json: { schema: "set.v1", backup_run: "set-r9", summary: "Saved the held answer." } }
+      : req.args[0] === "restore" ? { json: { schema: "restore.v1", restored: 1, skipped: 0, summary: "Restored 1 values." } } : {}) });
+    const row = r.state().rows.find((x) => x.kind === HELD)!;
+    assert.ok(row.actions.includes("acceptHeld"));
+    // Its run bar, refusal and Undo line open in the row's own card.
+    assert.equal(controller.anchor!("acceptHeld", { id: row.id }, r.ctx), "row:" + row.id);
+    await controller.handle("acceptHeld", { id: row.id }, r.ctx);
+    // Style guide 7.3: no question; the one write, exactly this text, declared as writing its language.
+    assert.equal(r.confirms.length, 0);
+    const write = r.runs[0];
+    assert.deepEqual(write.args, ["set", "--resource", "lib/l10n/app_ru.arb", "--accept-held", "--json", "--", "my_app", "filesCount", "ru"]);
+    assert.equal(write.writesProject, true);
+    assert.deepEqual(write.writesLocales, ["ru"]);
+    assert.equal(write.ownerGo, undefined, "no model runs");
+    // The row leaves the list as written; the result is said once, on its Undo line.
+    assert.ok(!r.state().rows.some((x) => x.id === row.id));
+    assert.equal(r.state().undos[0].text, "Answer saved as it is. A backup is kept.");
+    assert.equal(r.state().notice, null);
+    // Undo restores exactly that run; the owner's own write is protected, so Undo includes protected texts.
+    await controller.handle("undo", { id: r.state().undos[0].id }, r.ctx);
+    const undo = r.runs.find((x) => x.args[0] === "restore")!;
+    assert.deepEqual(undo.args, ["restore", "my_app", "--run=set-r9", "--apply", "--include-protected", "--reason", FIX_UNDO_REASON, "--json"]);
+    assert.deepEqual(r.state().undos, []);
+  });
+
+  it("a refused Accept as Is turns its row red with the tool's line and its fix", async () => {
+    const line = "filesCount [ru] changed since the answer was held; nothing written. Look at the text now, then use Edit.";
+    const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set" ? { ok: false, code: 1, summary: line } : {}) });
+    const row = r.state().rows.find((x) => x.kind === HELD)!;
+    await controller.handle("acceptHeld", { id: row.id }, r.ctx);
+    const s = r.state();
+    assert.equal(s.errors[row.id], line);
+    // The row stays with its Edit, the fix the line names; nothing to undo and no tidy after a refusal.
+    assert.ok(s.rows.some((x) => x.id === row.id && x.actions.includes("edit")));
+    assert.deepEqual(s.undos, []);
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["set"]);
+  });
+
+  it("Accept as Is on a row that does not offer it runs nothing and says so", async () => {
+    const r = rig({ checks: { flutter: plan([{ ...HELD_ROW, draft: DRAFT }]) } });
+    await controller.handle("acceptHeld", { id: r.state().rows.find((x) => x.kind === HELD)!.id }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().notice?.tone, "neutral");
+  });
+
+  it("an answer the file already held changes nothing and offers no Undo", async () => {
+    const r = rig({ checks: { flutter: singular() }, outcome: (req) => (req.args[0] === "set"
+      ? { json: { schema: "set.v1", backup_run: null, summary: "already" } } : {}) });
+    await controller.handle("acceptHeld", { id: r.state().rows.find((x) => x.kind === HELD)!.id }, r.ctx);
+    assert.deepEqual(r.state().undos, []);
+    assert.equal(r.state().notice?.tone, "neutral");
   });
 
   it("the tab watches the run plan, so the list follows each new plan without running it", () => {

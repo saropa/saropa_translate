@@ -40,7 +40,13 @@ export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "rem
    * Write by Hand: the row's Edit field opened with the model's held answer, its fixed number taken out (held rows
    * with a kept answer only). It saves through Edit's own Save and inline confirm, never by itself.
    */
-  | "handEdit";
+  | "handEdit"
+  /**
+   * Accept as Is: the held answer written unchanged on its one click (`set --accept-held`, backup and Undo). Only on
+   * a row held because its one form uses the same words as other (HOLD_SINGULAR_KEPT) with a kept answer: in a
+   * language whose words for 1 rightly match other, that answer is right as it is.
+   */
+  | "acceptHeld";
 
 /** The severities in their fixed order, worst first (contract: groups and rows follow it). */
 export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "missing", "unused"];
@@ -57,6 +63,12 @@ export const NOT_IN_CATALOG = "not_in_catalog";
  * is in its row: Edit (write it by hand) or Translate Again (try once more on purpose). Not a project-check.v1 kind.
  */
 export const HELD = "plural_held";
+/**
+ * The hold code of a text whose answer used the same words for one item as for many over an older text with words of
+ * its own (hub parking.HOLD_SINGULAR_KEPT, run-dry.v1 `held[].why`). Only these rows offer Accept as Is: the answer
+ * passed every check, and the person decides whether its words are right for the language.
+ */
+export const HOLD_SINGULAR_KEPT = "plural_singular_kept";
 /**
  * A text the unused scan could not call unused (project-check.v1 `unused` entry with `dynamic` true): code may
  * still read it. Its own group after "unused", never counted as unused and never offered for removal, so a
@@ -842,15 +854,20 @@ export function heldId(resource: string, key: string, locale: string): string {
  * The rows of the texts the translation run holds back (run-dry.v1 `held`). Each names its language file and line
  * (when the file holds the text), the model whose answer is held (`model`, by name) and why (`detail`, the stable
  * hold code the screen words). Edit is always offered (the fix by hand); Write by Hand only when the tool kept the
- * held answer (`draft`), so it never opens an empty shortcut; Translate Again only when model runs are allowed
- * (`translation`), since it runs a model.
+ * held answer (`draft`), so it never opens an empty shortcut; Accept as Is only when that answer was held for using
+ * the same words for one as for many (HOLD_SINGULAR_KEPT), the one hold whose answer can be right as it is; Translate
+ * Again only when model runs are allowed (`translation`), since it runs a model.
  */
 export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translation: boolean): RowView[] {
   return held.map((h) => {
-    // The fixes in button order: Edit, then Write by Hand when there is a draft, then Translate Again when allowed.
+    // The fixes in button order: Edit, then Write by Hand when there is a draft, then Accept as Is, then Translate Again.
     const actions: RowAction[] = ["edit"];
     if (h.draft) {
       actions.push("handEdit");
+      // The number-outside hold's draft is a repaired answer, never one to write unread; only this hold's is.
+      if (h.why === HOLD_SINGULAR_KEPT) {
+        actions.push("acceptHeld");
+      }
     }
     if (translation) {
       actions.push("retry");
@@ -1019,6 +1036,15 @@ export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale
   // --json (set.v1): the answer names the backup run that Undo restores (plan 6b and 9.8). Before "--", since
   // everything after it is the text itself.
   return ["set", "--resource", row.resource, "--json", "--", project, row.key, row.locale, value];
+}
+
+/**
+ * `set --resource FILE --accept-held --json -- <project> <id> <language>`: Accept as Is, the held answer written as it
+ * is. The tool reads the answer from its own held record, so no text travels on the command line, and it refuses when
+ * the English or the text changed since the answer was held. --json (set.v1) names the backup run Undo restores.
+ */
+export function acceptHeldArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">): string[] {
+  return ["set", "--resource", row.resource, "--accept-held", "--json", "--", project, row.key, row.locale];
 }
 
 /** `set ... --remove --reason R --json`: remove a translation, so the app shows English. */

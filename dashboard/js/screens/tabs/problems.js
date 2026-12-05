@@ -35,9 +35,10 @@
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
   // Translate Again is a button: with Edit it is one of the two fixes of a held text, so neither hides in a menu.
   // Write by Hand sits next to Edit on a held row with a kept answer: the same field, started from that answer.
+  // Accept as Is follows it on a row held for using the same words for one as for many: one click writes that answer.
   // A suggestion flagged for review (plan 4.7a R-P14) shows Accept, Edit and Reject in place of Fix: it is read on
   // its row and written only from its own Accept, never with a fix by rule.
-  const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "fine", "allowDiff", "removeUnused", "retry"];
+  const ROW_BUTTONS = ["fix", "accept", "edit", "reject", "handEdit", "acceptHeld", "fine", "allowDiff", "removeUnused", "retry"];
   // The reason key the extension gives a row whose suggestion was turned down (problemsModel.ts REJECTED).
   const REJECTED = "rejected";
   // How long the "problem is gone" line stays: it asks for nothing, so it clears itself.
@@ -1611,7 +1612,8 @@
       const fixTip = action === "fix" ? t("problems.button.fix_tip") : null;
       const button = kit.button({ label: t("problems.button." + action), disabled: blocked, title: blocked ? off : fixTip,
         ariaLabel: t("problems.button.aria", { action: fixTip || t("problems.button." + action), row: rowLabel(row) }),
-        busyOnClick: action === "fix" || action === "accept" || action === "removeUnused",
+        // Accept as Is writes on its click too, so it shows its busy look at once like the other writes.
+        busyOnClick: action === "fix" || action === "accept" || action === "removeUnused" || action === "acceptHeld",
         // Read Suggestion only opens the card (its Accept is there); every other action runs as on the card.
         onClick: function () { if (action === READ) { openCard(row.id); return; } rowAction(currentRow(row.id) || row, action); } });
       button.dataset.row = row.id;
@@ -1826,6 +1828,8 @@
       if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
       // The extension asks first (inline): it runs a model, and only the confirm click starts it.
       if (action === "retry") { ctx.op("retry", { id: row.id }); return; }
+      // Accept as Is: one click writes the held answer as it is (a backup and Undo, so no question first).
+      if (action === "acceptHeld") { ctx.op("acceptHeld", { id: row.id }); return; }
       if (action === "where" && row.where[0]) { ctx.openRef(row.where[0].ref); return; }
       if (action === "file" && row.file) { ctx.openRef(row.file.ref); return; }
       if (action.indexOf("where:") === 0) {
@@ -1972,8 +1976,8 @@
         return mark(kit.button({ label: t("problems.button." + action), title: blocked ? off : fixTip, disabled: blocked,
           kind: action === lead && !blocked ? "action" : null,
           ariaLabel: fixTip ? t("problems.button.aria", { action: fixTip, row: rowLabel(row) }) : named(action),
-          // Writes show their busy look at once; Reject only redraws the row.
-          busyOnClick: action === "fix" || action === "accept" || action === "removeUnused", onClick: function () { rowAction(row, action); } }), action);
+          // Writes show their busy look at once (Accept as Is included); Reject only redraws the row.
+          busyOnClick: action === "fix" || action === "accept" || action === "removeUnused" || action === "acceptHeld", onClick: function () { rowAction(row, action); } }), action);
       });
       // The first place of use is a link on the row; further places are in the menu.
       if (row.actions.indexOf("where") >= 0) {

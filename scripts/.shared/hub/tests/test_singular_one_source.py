@@ -32,6 +32,8 @@ from hub.spans import parse  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.write import singular_guard  # noqa: E402
 from hub.cli import run as run_cli  # noqa: E402
+from hub.cli import restore as restore_cli  # noqa: E402
+from hub.cli import set as set_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
@@ -430,6 +432,163 @@ class HoldTests(unittest.TestCase):
         finally:
             run_cli.causes.report = original
         self.assertEqual(said, [(runner.HELD_SHARED, 1), (runner.HELD_SINGULAR, 2)])
+
+    def test_park_pins_the_kept_text(self):
+        """The park stores the hash of the text the refusal kept, so Accept as Is can tell a later change."""
+        from hub.memory._common import value_hash  # noqa: PLC0415
+        lot = ParkingLot.for_project(self.project.root)
+        runner._settle(self.project, self.item, self.result(COLLAPSED), lot, "r-pin")
+        end_run("r-pin")
+        self.assertEqual(lot.records()[-1]["previous_hash"], value_hash(BEFORE))
+
+
+# Accept as Is: the old text with its own singular words (it passes every check, so Undo can put it back), and a
+# text someone saved after the park.
+OLD = SINGULAR
+EDITED = "Lié avec {count, plural, one{{count} autre fiche} other{{count} autres fiches}}"
+
+
+class AcceptHeldTests(unittest.TestCase):
+    """``set --accept-held`` (Problems' Accept as Is): the held answer written by the owner's one click.
+
+    For a language whose words for 1 rightly match "other" (Bengali "{n}টি ফাইল") the refused answer is right,
+    and a person keeps it with one click. The write is the owner's (no singular guard, every validator still runs),
+    keeps a backup with Undo, and is refused when there is no such held answer or the English or the text on disk
+    changed since the park.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """A registered, approved ARB-profile project with the report's French text and its answer held."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": OLD}}, profile="arb")
+        self.hub = self.tmp / "hub"
+        self.backups = self.tmp / "backups"
+        self.name = wp.approve(self.hub, self.project)
+        self.lot = ParkingLot.for_project(self.project.root)
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def hold(self, english: str = EN, previous: str | None = OLD, answer: str = COLLAPSED) -> None:
+        """Park *answer* as the run does after the singular refusal (runner.park_singular_kept)."""
+        from hub.memory._common import StringId  # noqa: PLC0415
+        runner.park_singular_kept(self.lot, StringId(wp.ref("fr").path, "k", "fr"), english, answer, attempts=1,
+                                  model="m:1", prompt_version=PROMPT_VERSION, run_id="r-park", model_digest=None,
+                                  previous=previous)
+
+    def accept(self, *extra: str) -> tuple[int, str, str]:
+        """Run ``set --accept-held --json`` for the French text; returns (exit code, stdout, stderr)."""
+        return wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "k", "fr", "--accept-held",
+                                    "--backup-root", str(self.backups), "--json", *extra])
+
+    def stored(self) -> str:
+        """The French text on disk."""
+        return wp.locale_values(self.project, "fr")["k"]
+
+    def test_writes_the_held_answer_as_the_owner_and_undo_puts_the_old_text_back(self):
+        """The answer is written (owner provenance, protected); set.v1 names the run restore undoes."""
+        import json  # noqa: PLC0415
+        from hub.memory._common import StringId  # noqa: PLC0415
+        from hub.memory.protected import ProtectedStore  # noqa: PLC0415
+        self.hold()
+        code, out, err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_OK, out + err)
+        doc = json.loads(out)
+        self.assertEqual((doc["schema"], doc["changed"], doc["removed"]), ("set.v1", True, False))
+        self.assertTrue(doc["backup_run"].startswith("set-"))
+        self.assertIn("Saved the held answer for k [fr]", doc["summary"])
+        self.assertEqual(self.stored(), COLLAPSED)
+        # An owner value: protected from the next machine run, like any text a person saved.
+        sid = StringId(wp.ref("fr").path, "k", "fr")
+        self.assertEqual(ProtectedStore.for_project(self.project.root).protection(sid).tier, "manual")
+        # The screen's Undo: restore of exactly that run, protected texts included (the person's own write).
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.hub), self.name, "--run", doc["backup_run"],
+                                                  "--apply", "--include-protected", "--json",
+                                                  "--backup-root", str(self.backups)])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_no_held_answer_is_refused(self):
+        """No park, or a park of another hold: nothing to accept, nothing written, and the line names Edit."""
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("has no held answer", out)
+        self.assertIn("Edit", out)
+        from hub.memory._common import StringId  # noqa: PLC0415
+        # A number-outside park keeps an answer known to be wrong: it is never accepted as is.
+        self.lot.park(StringId(wp.ref("fr").path, "k", "fr"), EN, "findings", (), attempts=2, model="m:1",
+                      prompt_version=PROMPT_VERSION, run_id="r-x", answer=COLLAPSED, hold="plural_number_outside")
+        self.assertEqual(self.accept()[0], set_cli.EXIT_REFUSED)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_newest_park_decides(self):
+        """A later park of the same text without a hold replaces the held one: nothing to accept."""
+        from hub.memory._common import StringId  # noqa: PLC0415
+        self.hold()
+        self.lot.park(StringId(wp.ref("fr").path, "k", "fr"), EN, "findings", (), attempts=2, model="m:1",
+                      prompt_version=PROMPT_VERSION, run_id="r-later")
+        self.assertEqual(self.accept()[0], set_cli.EXIT_REFUSED)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_english_changed_since_the_park_is_refused(self):
+        """The answer was made for another English: it is not written."""
+        self.hold(english=EN.replace("Linked", "Joined"))
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("English of k changed", out)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_text_changed_since_the_park_is_refused(self):
+        """Someone saved the text after the park: the answer is not written over it."""
+        self.hold()
+        (Path(self.project.root) / wp.PATTERN.replace("{file_tag}", "fr")).write_bytes(wp.dump({"k": EDITED}))
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("changed since the answer was held", out)
+        self.assertEqual(self.stored(), EDITED)
+
+    def test_park_without_a_pin_is_judged_by_the_english(self):
+        """A park from before previous_hash has no pinned text: the English alone decides, and it is written."""
+        self.hold(previous=None)
+        self.assertIsNone(self.lot.records()[-1]["previous_hash"])
+        self.assertEqual(self.accept()[0], set_cli.EXIT_OK)
+        self.assertEqual(self.stored(), COLLAPSED)
+
+    def test_validators_still_run(self):
+        """An owner write is not guarded for singular words, but a damaged answer is still refused."""
+        self.hold(answer="Lié avec {count, plural, one{autres dossiers} other{{count} autres dossiers")
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED, out)
+        self.assertIn("Refused", out)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_unapproved_project_is_refused(self):
+        """Write approval applies as for every set: nothing is written into a project not approved."""
+        from hub.settings import register  # noqa: PLC0415
+        self.hold()
+        register.set_approval(self.hub, self.name, False)
+        code, out, _err = self.accept()
+        self.assertEqual(code, set_cli.EXIT_REFUSED)
+        self.assertIn("not approved yet", out)
+        self.assertEqual(self.stored(), OLD)
+
+    def test_other_write_options_are_usage_errors(self):
+        """The value comes from the park: a typed value or another write option is a usage error."""
+        self.hold()
+        for extra in (["--remove"], ["--keep-as-is"], ["--accept-finding", "x", "--reason", "y"]):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.accept(*extra)[0], set_cli.EXIT_USAGE)
+        code, _out, _err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), self.name, "k", "fr", "typed",
+                                                "--accept-held", "--backup-root", str(self.backups)])
+        self.assertEqual(code, set_cli.EXIT_USAGE)
+        self.assertEqual(self.stored(), OLD)
 
 
 if __name__ == "__main__":

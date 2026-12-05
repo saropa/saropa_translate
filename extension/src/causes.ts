@@ -312,8 +312,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(f.count === 1
         ? t("1 text kept its older wording: the new text used the same words for one item as for many.")
         : t("{count} texts kept their older wording: the new texts used the same words for one item as for many.", { count: typeof f.count === "number" ? f.count : 0 }),
-        // The Problems tab lists each one with Edit, opened with the new text to save if its words are right.
-        t("Each one is listed under Problems: save the new text there if its words are right."), problems());
+        // The Problems tab lists each one with Accept as Is (one click keeps the new text) and Edit (fix its words).
+        t("Each one is listed under Problems: use Accept as Is there if its words are right."), problems());
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),
