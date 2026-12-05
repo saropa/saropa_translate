@@ -1411,6 +1411,25 @@ describe("Problems walk fixes", () => {
     assert.equal(r.state().notice!.text, "The list changed before the click, so nothing was removed. Press the button again.");
   });
 
+  // Style guide 7.14 and 7.11: one failure line, in the action bar's card, with its fix; the run bar steps aside.
+  it("a failed export says it once under the action bar, with its fix", async () => {
+    const r = rig({ outcome: () => ({ ok: false, reason: "exit", summary: "The run did not finish." }) });
+    await controller.handle("export", {}, r.ctx);
+    assert.equal(r.runs[0].resultInTab, true);
+    assert.equal(r.state().notice!.text, "The run did not finish. Press the export button to try again.");
+    for (const op of ["export", "importCorrections", "dismissExport", "hideKnown"]) {
+      assert.equal(controller.anchor!(op, {}, r.ctx), "actions");
+    }
+  });
+
+  it("a run is anchored to the place of its button: the block, the totals line or the clicked row's card", () => {
+    const r = rig();
+    assert.equal(controller.anchor!("fix", { ids: ["a", "b"], from: "block" }, r.ctx), "block");
+    assert.equal(controller.anchor!("removeUnused", { ids: ["a"], from: "totals" }, r.ctx), "totals");
+    assert.equal(controller.anchor!("fix", { ids: ["a", "b"], from: "made-up" }, r.ctx), "actions");
+    assert.equal(controller.anchor!("accept", { ids: ["a", "b"], row: "a" }, r.ctx), "row:a");
+  });
+
   it("an export of one problem reads in the singular", async () => {
     const r = rig({ outcome: () => ({ json: { schema: "problems-export-result.v1", file: "D:/my_app/reports/p.json", problems: 1 } }) });
     await controller.handle("export", {}, r.ctx);
