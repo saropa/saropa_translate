@@ -41,7 +41,7 @@ names what the plan does not yet settle. Build state per workstream: `plans/READ
 | R33 | **The first published build is a private install file (.vsix) of the VS Code extension for the owner's own VS Code, limited to audit and reports (no translation runs)** | `extension/`, `extension/src/features.ts`, `scripts/build.py package` | |
 | R34 | **First principle: 100% of CLI functions MUST be available from a UI element.** | Not in the hub plan yet | |
 | R35 | **Extension web views use color and animation, with progress bars, status progress and similar live feedback.** The earlier "no time estimates" part is withdrawn by the owner: a running translation shows its expected end and words a minute, and can be paused and resumed | `docs/UI_STYLE_GUIDE.md` 6.2, `dashboard/js/screens/frame.js` | |
-| R36 | **The sidebar has three sections, Setup, Audit, Run, with icon plus short plain-word labels and no sentences** | Not in the hub plan yet | |
+| R36 | **The sidebar has three sections with icon plus short plain-word labels and no sentences.** Amended by the owner's translate-first decisions (D2, D8): the sections are Translate, Check, Setup, in that order, with Setup collapsed; while a run goes or is paused its row shows its progress in words | `docs/UI_STYLE_GUIDE.md` 2.2, `docs/analysis/ux_redesign_translate_first.md` 7.1 and 10 | |
 | R37 | **The project is always the project open in the current VS Code window** | Not in the hub plan yet | |
 | R38 | **No command-line jargon in UI labels** | Not in the hub plan yet | |
 | R39 | **Setup is about the tooling only (engines, tool and PC settings): tabs Engines and Settings. There is no Project tab or sidebar entry; the open folder is the project and needs no page** | `plans/PLAN_extension_ux.md` 7.1 | |
