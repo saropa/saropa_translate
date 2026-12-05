@@ -1,6 +1,6 @@
 # BUG: A run replaces a singular "=1" text with a "one" form written from English "other"
 
-**Status: Open**
+**Status: Fix Ready** (code and guard done; the model's answers to the new request need one owner-approved run to judge)
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -50,13 +50,30 @@ Build the swapped keyword from the English `=N` body with the count placeholder 
 
 ## Changes Made
 
+- `scripts/.shared/hub/prompts/units.py` (`_block` 186, 210; `_singular_with_count` 249; `_count_span` 288; `_swapped_hint` 234; `SINGULAR_WITH_COUNT_HINT` 230): a keyword asked for in place of an ARB `=N`, and an English literal `one{1 file}`, are sent the singular text with the `other` form's count placeholder in place of the one standalone digit (`{count} other record`), with a hint to keep the singular words and the count. English `other` stays the source where there is no single standalone digit, or where the count is written outside the block.
+- `scripts/.shared/hub/prompts/__init__.py:30`: prompt version 8.
+- `scripts/.shared/hub/write/singular_guard.py` (new): `lost_singular(previous, value, profile)` lists each plural pair (`=N`/keyword) whose old wording differed from `other` and whose every new form is word for word the new `other`; the count placeholder and the form's own digit compare as one token.
+- `scripts/.shared/hub/write/commit.py:75, 391`: engine writes that lose the singular wording are refused (`singular_wording_lost`); the old text stays. Owner edits, restores and imports are not guarded.
+- `scripts/.shared/hub/translate/runner.py:752`: preview runs hold the same rows instead of failing at Accept.
+
 ---
 
 ## Tests Added
 
+`scripts/.shared/hub/tests/test_singular_one_source.py` (16 tests, fake engine and cached values from the contacts report): request source for fr/bn/fa/fil/hi, de unchanged, fallbacks, number-outside case, literal `one{1 file}`, fake-engine ladder round trip, guard cases (report value, nested and side-by-side blocks, nothing to lose), and `commit_value` refusing the report's value while keeping the old text. Focused files also run: test_plural_literal_keyword, test_plural_overlap, test_plural_number_hardening, test_engine_encode, test_engine_prompts, test_engine_followups, test_ordinal_forms, test_prompt_locale_names, test_validate_engine_output, test_write_commit, test_engine_run, test_run_preview: all pass.
+
 ---
 
 ## Commits
+
+- `721c5744` fix: one form for an ARB =1 is asked with singular words and a run keeps old singular text
+
+---
+
+## Still Unverified (needs an owner-approved model run)
+
+- Whether qwen3.5:9b writes singular wording for the new source ("{count} other record") in bn, fa, fil, fr and hi. The keys in `bugs/qa_queue/contacts_mt_plural_singular_text_dropped_by_redo.md` are the sample; a run on them shows it.
+- Contacts values already overwritten by run `redo-20261204T224717Z-94919386` are not changed by this fix: the guard only stops future engine writes. Their recovery is in the QA report.
 
 ---
 
