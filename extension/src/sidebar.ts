@@ -49,6 +49,14 @@ class SectionTree implements vscode.TreeDataProvider<Node> {
     this.changed.fire();
   }
 
+  /**
+   * W8: whether `node` is this tree's own entry object for `tab` (compared by identity, not by shape), so a command
+   * can tell a click on its row from a call that only copies the row's fields.
+   */
+  owns(node: unknown, tab: Entry["tab"]): boolean {
+    return this.section.entries.some((e) => e === node && e.tab === tab);
+  }
+
   /** Redraw under new item ids, which drops the selection (and keeps every row's look). */
   clearSelection(): void {
     this.generation += 1;
@@ -158,6 +166,17 @@ export class Sidebar {
   /** The disposables VS Code must release on deactivation. */
   get disposables(): vscode.Disposable[] {
     return [...this.views];
+  }
+
+  /**
+   * W8 (owner decision D5): true when `arg` is the Translate row this sidebar drew, with its play icon showing now.
+   * VS Code hands an inline icon's command the row's own element, the very object getChildren returned, so only a
+   * click on that icon passes this test: the Command Palette passes nothing, and another extension or a script
+   * cannot get hold of the element. Only then is the command a person's click that may start a run.
+   */
+  isPlayRow(arg: unknown): boolean {
+    return !!arg && typeof arg === "object" && !!this.state?.entries.translate?.play
+      && this.trees.some((tree) => tree.owns(arg, "translate"));
   }
 
   /** Redraw every section. */

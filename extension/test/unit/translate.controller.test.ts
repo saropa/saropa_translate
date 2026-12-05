@@ -82,7 +82,9 @@ function noSteps(steps: unknown[] = []): unknown {
 
 /** A host over fakes, with the real translate controller. */
 async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean;
-  review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null> } = {}) {
+  review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null>;
+  /** The gear options (C-F), e.g. run.confirmWrites ("Ask before every file change"); none by default. */
+  options?: Record<string, boolean> } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -139,7 +141,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     services: new ServiceRouter({ render: { request: () => Promise.resolve(null), dispose: () => undefined },
       lookup: { request: () => Promise.resolve(null), dispose: () => undefined } }),
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: opts.translation ?? true,
-    options: () => ({}), strings: () => ({}), lang: "en", openFile: () => undefined, executeCommand: () => undefined,
+    options: () => opts.options ?? {}, strings: () => ({}), lang: "en", openFile: () => undefined, executeCommand: () => undefined,
     newId: () => `i${++n}`, fixtures: null, log: () => undefined,
     helper: opts.helper, pickFile: opts.pickFile as never,
   });
@@ -1723,5 +1725,96 @@ describe("translate gate for the sidebar", () => {
     await flush(30);
     assert.match(r.state().confirm!.text, /^Translate \d+ texts in 2 languages\?/);
     assert.equal(r.spawn.calls.length, 0, "a press is not the go-ahead: the run waits for the question's click");
+  });
+});
+
+// W8 (UX redesign D1 and D5): the Translate button starts the run on its first click, with Undo This Run after; the gear
+// option "Ask before every file change" brings the question back. The click is still the only go-ahead.
+describe("translate on one click", () => {
+  it("the button's token starts the run with the go-ahead, no question first, and Undo This Run follows", async () => {
+    const r = await rig();
+    const start = r.state().translateStart!;
+    assert.ok(start.token, "the button carries a one-click token");
+    await r.message({ type: "confirm", tab: "translate", confirmId: start.token });
+    assert.equal(r.state().confirm, null, "no question opens");
+    assert.deepEqual(runCommand(r.spawn.last.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE, "the click hands the go-ahead to this child");
+    // A second click on the same button while the run goes starts nothing.
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: start.token });
+    assert.equal(r.spawn.calls.length, calls, "a double click runs once");
+    r.spawn.last.child.stderr.emit("data",
+      `saropa-progress: ${JSON.stringify({ v: 1, step: "translate", label: "Translating", done: 1, total: 6, item: "de", key: "hello", run: "b1" })}\n`);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.equal(r.state().panel.undo!.label, "Undo This Run", "the run is taken back from the panel");
+  });
+
+  it("a made-up or out-of-date token starts nothing, and the line under the button says so", async () => {
+    const r = await rig();
+    await r.message({ type: "confirm", tab: "translate", confirmId: "forged" });
+    assert.equal(r.spawn.calls.length, 0, "a token the host did not issue runs nothing");
+    const old = r.state().translateStart!.token;
+    // The counts change, so the button's token is for a run that no longer exists.
+    r.current.facts = () => facts([["de", "missing", 2]]);
+    r.scheduler.request("flutter", "test");
+    await flush(30);
+    assert.notEqual(r.state().translateStart!.token, old);
+    await r.message({ type: "confirm", tab: "translate", confirmId: old });
+    assert.equal(r.spawn.calls.length, 0);
+    assert.match(r.state().translateStart!.note!, /out of date/);
+  });
+
+  it("with 'Ask before every file change' on, the button asks first, as before", async () => {
+    const r = await rig({ options: { "run.confirmWrites": true } });
+    assert.equal(r.state().translateStart, null, "no one-click token: the op opens the question");
+    await r.op("translate");
+    assert.ok(r.state().confirm, "the question is open");
+    assert.equal(r.spawn.calls.length, 0);
+    await r.confirm();
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE);
+  });
+
+  it("nothing to run (a blocked engine, changes not allowed) offers no one-click start", async () => {
+    assert.equal((await rig({ engines: engines({ running: false }, false) })).state().translateStart, null);
+    assert.equal((await rig({ review: () => reviewOf(false) })).state().translateStart, null);
+  });
+
+  it("a one-click run stopped because Ollama was down offers Run Again, which only asks", async () => {
+    const r = await rig();
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().translateStart!.token });
+    const run = r.spawn.last;
+    r.current.engines = engines({ running: false });
+    run.child.err('saropa-cause: {"v":1,"code":"ollama_not_running"}\n').close(1);
+    await flush(30);
+    r.current.engines = engines();
+    r.scheduler.request("engines", "test");
+    await flush(30);
+    const again = r.state().result!.cause!.action!;
+    assert.equal(again.label, "Run Again");
+    const calls = r.spawn.calls.length;
+    await r.message({ type: "confirm", tab: "translate", confirmId: again.token });
+    assert.equal(r.spawn.calls.length, calls, "Run Again starts nothing by itself");
+    assert.match(r.state().confirm!.text, /^Translate \d+ texts in 2 languages\?/);
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(0, -1), run.args.slice(0, -1), "the same run");
+    r.spawn.last.child.close(0);
+    await flush(30);
+  });
+
+  it("the sidebar's play icon starts the run through the same token; with the gear option on it only asks", async () => {
+    const r = await rig();
+    assert.equal(r.host.clickOneClick("translate", "translate"), true);
+    // Its token is spent at once: a second click right after finds nothing to act on.
+    assert.equal(r.host.clickOneClick("translate", "translate"), false);
+    await flush(30);
+    assert.equal(r.state().confirm, null);
+    assert.equal(r.spawn.calls.length, 1, "one run");
+    assert.equal(r.spawn.last.options.env![OWNER_GO_ENV], OWNER_GO_VALUE);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    const asks = await rig({ options: { "run.confirmWrites": true } });
+    assert.equal(asks.host.clickOneClick("translate", "translate"), false, "the caller falls back to the question");
+    assert.equal(asks.spawn.calls.length, 0);
   });
 });

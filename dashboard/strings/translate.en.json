@@ -110,6 +110,7 @@
   "translate.go.busy": "Another run is under way on this screen.",
   "translate.go.nothing_chosen": "Nothing is left to translate in the chosen languages.",
   "translate.go.stop_keeps": "Stop keeps everything already written.",
+  "translate.go.undo": "Starts on this click. A backup is kept, and Undo This Run takes the run back.",
   "translate.preview.open": "Preview Texts",
   "translate.preview.close": "Close Preview",
   "translate.preview.title": "First texts to be translated",

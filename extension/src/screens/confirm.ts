@@ -164,6 +164,17 @@ export class OneClickStore {
     }
   }
 
+  /**
+   * The standing token of one action, or null when none stands or its click is already being acted on.
+   * W8 (owner decision D5): the sidebar's play icon is a click on a row the extension drew, so it redeems the
+   * same standing token as the home's Translate button; a spent token returns null so a second click starts
+   * nothing new.
+   */
+  current(tab: TabId, key: string): string | null {
+    const held = this.open.get(tab)?.get(key);
+    return held && !held.spent ? held.id : null;
+  }
+
   /** What a tab shows about one action: busy while its click is acted on, stale after a stale click. */
   status(tab: TabId, key: string): { busy: boolean; stale: boolean } {
     return { busy: Boolean(this.open.get(tab)?.get(key)?.spent), stale: Boolean(this.stale.get(tab)?.has(key)) };

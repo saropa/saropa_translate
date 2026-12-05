@@ -588,13 +588,18 @@
     view.actions.hidden = state.total === 0;
     const blocked = blockedReason();
     view.go.querySelectorAll("span.btn-label")[0].textContent = goLabel();
-    view.go.disabled = blocked !== null;
+    // W8: the button also waits while its own one click is being acted on, so a double click starts one run.
+    view.go.disabled = blocked !== null || Boolean(state.translateStart && state.translateStart.busy);
     // The open question carries this same label; two of one button would read as two actions.
     // Nor is it offered while the project may not be written; Preview stays.
     // W3: while steps block the first run they stand in the button's place, so the button is not drawn at all.
     view.go.hidden = writeBlocked() || stepsShown() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
     // The model is named once, in the engine card; the texts are in the headline and the button.
     let line = blocked ? t(blocked) : kit.tp("translate.go.line", state.selected.languages);
+    // W8: a one-click start says what follows the click, since no question names it first; an out-of-date click
+    // says it started nothing (the host's sentence), so the click is never without an outcome.
+    const start = state.translateStart;
+    if (!blocked && start) { line = start.note || line + " " + t("translate.go.undo"); }
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
@@ -1496,7 +1501,13 @@
       view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
         class: "translate-languages", children: el("div", {}, [view.list]) });
       view.languages = view.languagesFold.node;
-      view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function () { ctx.op("translate"); } });
+      // W8 (UX redesign D1): with a one-click token the click starts the run (sent as a confirm, only from a person's
+      // click: tokenClick); without one (the gear option "Ask before every file change", a paused run, an older host)
+      // the op opens the inline question as before.
+      view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function (event) {
+        const start = state && state.translateStart;
+        if (start && start.token) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
+      } });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
       // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.

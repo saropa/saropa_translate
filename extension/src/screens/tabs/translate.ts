@@ -11,8 +11,11 @@
  *
  * Rules:
  *   - the tab fills itself from read-only checks; there is no Check button and nothing to type;
- *   - a translation run starts only from the click on its confirm bar, which is the one place the
- *     owner go-ahead can be handed on, and only to that child (the run service enforces it);
+ *   - a translation run starts only from a person's click, which is the one place the owner go-ahead can be
+ *     handed on, and only to that child (the run service enforces it). W8 (UX redesign D1): that click is the
+ *     Translate button's own one-click token (translateStart), with Undo This Run after; the inline question
+ *     comes back with the gear option "Ask before every file change", while a paused run waits (a new run
+ *     replaces it), and for an op that is not a click (the regional Translate {language}, a command, Run Again);
  *   - the engine checklist, the languages, regional English and the text list are separate parts; one
  *     failing or finishing never hides another;
  *   - W3 (UX redesign 7.2): while anything blocks a run, the numbered steps (blockSteps) stand where the
@@ -313,6 +316,14 @@ export interface TranslateState {
   manifestUpdate: { token: string; busy?: true } | null;
   /** The shared Undo line of the list card (screens/undo.ts): Undo of the last update, or its result. */
   listUndo: UndoLine | null;
+  /**
+   * W8 (UX redesign D1): the Translate button as one click. Its one-click token starts the run (the click is the
+   * go-ahead for that run, Undo This Run follows); `busy` while its click is acted on; `note` says why the last
+   * click started nothing (an out-of-date button). Null when the button asks first instead (its op opens the
+   * inline question): the gear option "Ask before every file change" is on, a paused run would be replaced, the
+   * run cannot start now, or the host issues no tokens.
+   */
+  translateStart: { token: string; busy?: true; note?: string } | null;
   /**
    * Create Regional English / Varieties as one click (plan 6b and 9.8: rules only, a backup is kept and the run
    * is undone from the card, so no confirm). Null when nothing waits, none is ticked or the project may not be
@@ -1105,6 +1116,7 @@ export function translateState(ctx: TabContext): TranslateState {
       found: foundManifestPlace(dataOf(ctx.check<ProjectConfig>("projconf"))) },
     manifestUpdate: manifestUpdate(ctx),
     listUndo: undoLine(ctx, LIST_CARD),
+    translateStart: translateStart(ctx),
     regionalWrite: regionalWrite(ctx),
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
     panel: panelView(ctx, names),
@@ -1199,8 +1211,9 @@ function n(value: number): string {
 }
 
 /**
- * W4 (UX redesign 7.1): the sidebar's view of the Translate button. Ready only when askTranslate would open its
- * question (the same tests), so the row's play icon never offers a start the tab refuses. Otherwise the first
+ * W4 (UX redesign 7.1): the sidebar's view of the Translate button. Ready only when the button would start a run or
+ * open its question (translatePick's tests), so the row's play icon never offers a start the tab refuses. W8: the play
+ * icon then starts the run on its click (translateStart's token) or, where the button asks, opens the question. Otherwise the first
  * blocked step of blockSteps, which the row names in a few words and the home shows with its fix.
  *
  * Null when nothing can start a run here (translation off, a read-only project): the row then says nothing about
@@ -1224,22 +1237,79 @@ export function translateGate(ctx: TabContext): TabGate | null {
   return { ready: false, step: first?.id ?? null };
 }
 
-/** Ask before translating: the click on this bar is the go-ahead for that one run. */
-function askTranslate(ctx: TabContext): void {
+/**
+ * What the next translation run would be, or null when none can start now. One test for the question, the one-click
+ * button and the run itself, so the button is never offered for a run the click would refuse.
+ */
+function translatePick(ctx: TabContext): { picked: { locales: string[]; texts: number }; narrow: RunNarrow } | null {
   const rows = languageRows(ctx);
   const picked = selection(rows);
   const engine = engineReadiness(ctx, rows);
-  // The screen disables or leaves out the button in these cases; a stale click still gets a visible redraw
-  // (for the approval, the redraw is what shows the Allow Changes line).
+  // The screen disables or leaves out the button in these cases.
   // A failed count is refused too: the rows then hold the last good check's old numbers.
   const flutter = ctx.check<TranslateFacts>("flutter");
   const uncounted = !!flutter && (!flutter.ok || !!flutter.data?.planError);
   if (!ctx.translation || !picked.texts || engine.items.length || uncounted || approvalState(ctx) !== "ok_or_unknown") {
+    return null;
+  }
+  return { picked, narrow: runNarrow(ctx) };
+}
+
+/** The one-click key of the Translate button (W8); the sidebar's play icon redeems the same key. */
+export const TRANSLATE_KEY = "translate";
+
+/**
+ * W8 (UX redesign D1 and D5): the Translate button's one-click token, or null when the button asks first.
+ *
+ * Why one click is safe here: a translation run keeps a backup of every value it writes (and records each language
+ * file it creates), every part names its backup run on its progress lines, and the run panel offers Undo This Run
+ * for all of them (W7). The click is still the person's own: the token is issued by the extension for this tab and
+ * this run, and is used once (OneClickStore). The question stays where Undo would not cover what the click does:
+ * the gear option "Ask before every file change" is on (the owner's way back to asking), or a paused run waits (a
+ * new run replaces it, and it can no longer be resumed or undone from the panel).
+ */
+function translateStart(ctx: TabContext): TranslateState["translateStart"] {
+  // A host without one-click tokens (tests, older hosts) keeps the question.
+  if (!ctx.oneClick || ctx.option("run.confirmWrites") || ctx.pausedRun?.()) {
+    return null;
+  }
+  const next = translatePick(ctx);
+  if (!next) {
+    return null;
+  }
+  // The token carries the run it was issued for, so a click on a button drawn before the counts or ticks changed
+  // is stale and starts nothing (startRun compares it again at the click).
+  const data: ConfirmData = { kind: "translate", locales: next.picked.locales, total: next.picked.texts, narrow: next.narrow };
+  const busy = ctx.oneClickStatus ? ctx.oneClickStatus(TRANSLATE_KEY).busy : false;
+  // An out-of-date click gets a line under the button (the host's shared sentence), so it is never dead.
+  const note = ctx.fixNote?.(TRANSLATE_KEY);
+  return { token: ctx.oneClick(TRANSLATE_KEY, data), ...(busy ? { busy: true as const } : {}), ...(note ? { note } : {}) };
+}
+
+/** Ask before translating: the click on this bar is the go-ahead for that one run. */
+function askTranslate(ctx: TabContext): void {
+  const question = translateQuestion(ctx);
+  // A stale click still gets a visible redraw (for the approval, the redraw is what shows the Allow Changes line).
+  if (!question) {
     ctx.refresh();
     return;
   }
+  // Free graphics memory is read again as the question opens, so the warning above it is current.
+  ctx.requestCheck("engines", "translate asked");
+  ctx.askConfirm(question);
+}
+
+/**
+ * The inline question of the next translation run, or null when none can start. W8: also the question a one-click
+ * run that Ollama stopped offers again (Run Again asks; it never starts a run by itself).
+ */
+function translateQuestion(ctx: TabContext): { text: string; action: string; data: ConfirmData } | null {
+  const next = translatePick(ctx);
+  if (!next) {
+    return null;
+  }
+  const { picked, narrow } = next;
   // The model is named once, on the model line, so the question does not repeat it.
-  const narrow = runNarrow(ctx);
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
   // Only the files of the ticked languages: an unticked language's file is not created by this run.
@@ -1263,11 +1333,9 @@ function askTranslate(ctx: TabContext): void {
     : files ? ctx.t("{files} missing language files are created and the files in this project are changed.", args)
     : ctx.t("The files in this project are changed.");
   const text = `${head} ${changes} ${ctx.t("A backup is kept.")}`;
-  // Free graphics memory is read again as the question opens, so the warning above it is current.
-  ctx.requestCheck("engines", "translate asked");
   const action = count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
   const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts, narrow };
-  ctx.askConfirm({ text, action, data });
+  return { text, action, data };
 }
 
 /** The one-click key of Create Regional English / Varieties. */
@@ -1425,6 +1493,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   let before = 0;
   let label: string;
   let args: string[];
+  // W8: the question Run Again asks for a translation run (set below); null for the other runs, which repeat their click.
+  let again: { text: string; action: string; data: ConfirmData } | null = null;
   // The tool's progress names a language by its code; the run bar says the language's name.
   const names = languageNames(ctx);
   if (data.kind === "translate") {
@@ -1444,6 +1514,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     }
     locales = picked.locales;
     before = picked.texts;
+    // W8: the question that would start this same run, read now (the steps before translation may change the
+    // counts). A run stopped because Ollama was not running offers Run Again, which asks this question: a one-click
+    // start has no redeemed question of its own, and Run Again never starts a run by itself.
+    again = translateQuestion(ctx);
     label = ctx.t("Translating {count} texts", { count: n(before) });
     // The narrowing is read again here: the bar may have been open while the engine or the list changed.
     args = runArgs(facts.project, locales, runNarrow(ctx));
@@ -1521,7 +1595,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Fix (review): regional English writes translation files too, but declared no languages, so its rows never
   // said a run was on them. It writes the ticked regional languages; a translation run names its own (--locale).
   const writesLocales = data.kind === "translate" ? "args" as const : data.kind === "regional" ? regionalTicked(ctx) : [];
-  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: "confirm", writesProject: true, writesLocales,
+  // W8: a translation run repeats through its own question whichever click started it (the one-click button, the
+  // sidebar's play icon or the question itself); the other runs repeat the click that started them, as before.
+  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", repeat: again ?? "confirm", writesProject: true, writesLocales,
     log: "always", resultInTab: true, ownFix: true, itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
@@ -1672,6 +1748,10 @@ export const controller: TabController = {
         // List and the list's Undo report in the list card.
         if (typeof args !== "string") {
           return null;
+        }
+        // W8: the Translate button's one click reports where its question did (its run bar and refusals).
+        if (args === TRANSLATE_KEY) {
+          return "translate";
         }
         if (args === MANIFEST_KEY || args === undoKey(LIST_CARD)) {
           return LIST_CARD;
