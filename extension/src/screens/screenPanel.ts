@@ -29,7 +29,7 @@ import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, sta
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, PauseAt, RunState, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
-import { RunOutcome, RunService, writtenLocales } from "./runService";
+import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
 import { HelperControl } from "../services/helper";
 import { IdleRunsControl } from "../services/idleRuns";
@@ -142,6 +142,8 @@ export interface ScreenHostDeps {
    * poll). Absent in tests and older hosts: TabContext.jobs then lists none.
    */
   jobs?(): JobRow[];
+  /** The helper's ended jobs from the same poll, for TabContext.endedJobs. Absent like `jobs`. */
+  endedJobs?(): JobRow[];
   /** W7: one job control on one job (extension.ts jobCommand), for TabContext.jobAction. Absent: no job buttons. */
   jobAction?(kind: string, jobId: string): Promise<void>;
 }
@@ -181,6 +183,15 @@ interface Screen {
   ready: boolean;
 }
 
+/** True when `after` no longer writes something `before` did: all languages, or one of its languages. */
+function stoppedWriting(before: { all: boolean; locales: string[] }, after: { all: boolean; locales: string[] } | null): boolean {
+  // A run of every language covers whatever follows only while one such run is still live.
+  if (before.all) {
+    return !after?.all;
+  }
+  return before.locales.some((tag) => !after?.all && !after?.locales.includes(tag));
+}
+
 /** True for the arguments of `engines ollama start`. */
 function isOllamaStartArgs(args: readonly string[]): boolean {
   return START_OLLAMA_ARGS.every((arg, i) => args[i] === arg);
@@ -211,6 +222,12 @@ export class ScreenHost {
   private lastWriting = "null";
   /** Callbacks waiting for a screen to have no run under way (TabContext.whenIdle), by screen. */
   private readonly idleWaits = new Map<SectionId, Array<() => void>>();
+  /** The writing clicks of writingActions that write the open project (TabContext.writingAction). */
+  private readonly openWrites = new Set<TabContext>();
+
+  /** When live runs or a writing click last ended, epoch milliseconds (TabContext.writeEndedAt). */
+  private writeEnded: number | null = null;
+
   /** Contexts of clicks that started a write and have not ended yet (writingAction). */
   private readonly writingActions = new Set<TabContext>();
   /** Ended clicks, so a run a controller starts after its click returned holds nothing for good. */
@@ -527,8 +544,13 @@ export class ScreenHost {
     // Fix (review): a language row says a run works on it from the run service's live runs (TabContext.writing),
     // which a run on another screen or a resumed run also changes. When the languages being written change,
     // the open tabs get their state again (an identical state is dropped, so this costs no repaint).
-    const writing = JSON.stringify(this.deps.runs.writing?.() ?? null);
+    const now = this.deps.runs.writing?.() ?? null;
+    const writing = JSON.stringify(now);
     if (writing !== this.lastWriting) {
+      // A language that stopped being written (or the last run ending) is an end Finish must read Git after.
+      if (this.lastWriting !== "null" && stoppedWriting(JSON.parse(this.lastWriting), now)) {
+        this.writeEnded = Date.now();
+      }
       this.lastWriting = writing;
       for (const screen of this.screens.values()) {
         this.sendTab(screen.active, true);
@@ -538,6 +560,10 @@ export class ScreenHost {
 
   /** Another folder is the project: drop questions, tokens and memory of the old one, redraw. */
   projectChanged(): void {
+    // Writes and ends seen in the old project say nothing about the new one's files.
+    this.writeEnded = null;
+    this.openWrites.clear();
+    this.lastWriting = "null";
     this.confirms.clear();
     // Fix (review): a re-read waiting for an idle screen belongs to the old project; it must never run.
     this.idleWaits.clear();
@@ -1173,6 +1199,12 @@ export class ScreenHost {
         // translation run are not the click's write.
         if (!request.beforeTranslation && writtenLocales(request) !== null && !this.endedActions.has(context)) {
           this.writingActions.add(context);
+          // A run over several folders names them; one that leaves the open project out writes nothing of it.
+          const writesIn = request.writesProject ? request.writesIn : undefined;
+          const open = this.deps.project()?.folder;
+          if (open && (!writesIn || writesIn.some((w) => projectKey(w.folder) === projectKey(open)))) {
+            this.openWrites.add(context);
+          }
         }
         const outcome = await this.deps.runs.start({ ...request, tab, click: clicked, anchor: at });
         // A fresh preview made while asking again is not a newer run of the card: its offer stays.
@@ -1187,6 +1219,10 @@ export class ScreenHost {
       refuseFix: (key) => this.refuse(tab, key),
       // The languages every live run writes, whichever screen started it (optional on run service test doubles).
       writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },
+      // A click that writes row by row is still writing between its runs; Finish must not call the files settled.
+      writingAction: () => this.openWrites.size > 0,
+      writeEndedAt: () => this.writeEnded,
+      endedJobs: () => this.deps.endedJobs?.() ?? [],
       // W6: whether a model run would be refused now (optional on run service test doubles: then nothing waits).
       modelBusy: () => this.deps.runs.modelWaits?.() ?? false,
       // W7 (the run panel): the screen's newest and paused runs, what Undo This Run restores, and the helper's jobs.
@@ -1262,6 +1298,11 @@ export class ScreenHost {
       await work();
     } finally {
       this.endedActions.add(ctx);
+      // Remembered here, not by a tab: Finish may never have been drawn while the click wrote.
+      if (this.openWrites.delete(ctx)) {
+        this.writeEnded = Date.now();
+        this.sendTab("finish", true);
+      }
       if (this.writingActions.delete(ctx) && !this.writingActions.size) {
         this.deps.writesEnded?.();
       }

@@ -52,8 +52,9 @@ import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
 import { SettingsData } from "./checks/kinds/settings";
+import { SettingsMarks } from "./settingsMarks";
 import { Scheduler, runCheckChild } from "./checks/scheduler";
-import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectRef } from "./checks/types";
+import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectConfig, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { hoverProviders, kindWords } from "./hover";
 import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
@@ -347,6 +348,8 @@ class Extension {
       // UX redesign W7: the home's "Also running" lists the helper's open jobs from the last status poll, and its
       // Pause, Resume, Stop and Run Next go through the status menu's own job path (setup check, one model run).
       jobs: () => (this.lastStatus?.jobs || []).filter((j) => !FINAL_JOB_STATES.has(j.state)),
+      // Finish reads Git again after a job's end, also one that started and ended before it was ever drawn.
+      endedJobs: () => (this.lastStatus?.jobs || []).filter((j) => FINAL_JOB_STATES.has(j.state)),
       jobAction: (kind, jobId) => this.jobCommand(kind, jobId),
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
@@ -514,6 +517,13 @@ class Extension {
       await vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(at, at), preview: false });
     } catch (err) {
       this.log.appendLine(`open ${file}: ${String((err as Error)?.message || err)}`);
+      // Fix: a file with no text editor (binary bytes, no right to read) made the click do nothing visible.
+      // VS Code's own open shows an editor tab that says why.
+      try {
+        await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file));
+      } catch (again) {
+        this.log.appendLine(`open ${file}: ${String((again as Error)?.message || again)}`);
+      }
     }
   }
 
@@ -1329,6 +1339,9 @@ class Extension {
   /** The folder the screens and checks last worked on (undefined before the first look). */
   private screensFolder: string | null | undefined;
 
+  /** The mark on the failing line of a damaged project settings file; set once the checks are wired. */
+  private settingsMarks: SettingsMarks | null = null;
+
   private openFolders(): string[] {
     return (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
   }
@@ -1401,6 +1414,9 @@ class Extension {
       this.screensFolder = folder;
       this.scheduler.projectChanged();
       this.screens.projectChanged();
+      // The old project's mark must not stay on the screen of the new one.
+      this.settingsMarks?.reset();
+      this.recheckSettings();
       // The new folder's last check is what "new broken text" is measured against.
       this.seedBroken();
     }
@@ -1684,6 +1700,7 @@ class Extension {
       return vscode.Disposable.from(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
     });
     this.seedBroken();
+    this.markSettings();
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
       // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
@@ -1691,6 +1708,10 @@ class Extension {
         this.limiter.configure(this.limits());
       }
       this.recordTool(result);
+      // A damaged settings file gets its failing line marked, and loses the mark once it reads again.
+      if (result.kind === "projconf") {
+        this.settingsMarks?.checked(this.projectFolder(), result as CheckResult<ProjectConfig>);
+      }
       this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
       // Review's newest list may be the go-ahead for the automatic commit after review.
@@ -1716,11 +1737,43 @@ class Extension {
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
     const timer = setTimeout(() => {
       this.scheduler.start();
+      this.recheckSettings();
       // An update installed between the window's start and this activation shows at once (R-P16).
       this.checkOutdated();
       this.suite.connectSiblings();
     }, STARTUP_DELAY_MS);
     this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });
+  }
+
+  /**
+   * The editor's mark on a damaged settings file (settingsMarks.ts), and the check a save asks for where the file
+   * watch cannot see it. Wired before any check runs, so the first answer is marked too.
+   */
+  private markSettings(): void {
+    const collection = vscode.languages.createDiagnosticCollection("saropaTranslate.settings");
+    this.settingsMarks = new SettingsMarks({
+      set: (file, line, message) => {
+        // The whole line: the reader's column can be past the end of the line it names.
+        const range = new vscode.Range(line - 1, 0, line - 1, Number.MAX_SAFE_INTEGER);
+        const mark = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Error);
+        mark.source = "Saropa Translate";
+        collection.clear();
+        collection.set(vscode.Uri.file(file), [mark]);
+      },
+      clear: () => collection.clear(),
+    }, t);
+    this.context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument((doc) => {
+      if (this.settingsMarks?.needsCheck(this.projectFolder(), doc.uri.fsPath, !this.scheduler.watch.isSuspended)) {
+        this.scheduler.request("projconf", "settings file saved");
+      }
+    }));
+  }
+
+  /** Check the settings again when the kept answer says they are damaged, so the line is marked again. */
+  private recheckSettings(): void {
+    if (this.settingsMarks?.needsRecheck(this.scheduler.get<ProjectConfig>("projconf"))) {
+      this.scheduler.request("projconf", "damaged settings kept from before");
+    }
   }
 
   /** Commands that start, steer or prepare a translation (features.ts TRANSLATION_COMMANDS). */

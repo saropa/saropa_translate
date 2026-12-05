@@ -1,6 +1,7 @@
 {
   "schema": "project-config.v1",
   "error": null,
+  "registered_name": null,
   "saved": {
     "exists": true,
     "file": ".saropa-translate/config.yaml",
