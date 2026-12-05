@@ -57,9 +57,12 @@ The guide the owner pasted was compared with published sources. What changed in 
 ## Tasks
 
 1. [x] Runner core: model list, fit, build check, files, launch, server, backend, routing, settings, tests.
-2. [ ] Setup: llama.cpp install and upgrade from the GitHub release (Windows CUDA build) and model file
-   download from Hugging Face, each on the owner's click, resumable, size-checked; NVMe check of the
-   model folder; `translate.py engines llamacpp` status and plan command.
+2. [x] Setup: `translate.py llamacpp status|install|download`. Install takes the latest GitHub release's
+   Windows CUDA build for the driver's CUDA version plus its runtime, unpacks to `bin.new` and swaps only
+   when `llama-server` is there. Download lists the quant's files from Hugging Face, checks disk room,
+   resumes `.part` files with Range requests and checks size and sha256. Status reports the next step
+   (no_fit, install, upgrade, download, ready) and warns when the folder is not on NVMe. Both downloads
+   need the owner's go-ahead for the run.
 3. [ ] Engine page: the `@llama.cpp` version listed under Qwen4 with its quant, split and memory need,
    Download and Make Default.
 4. [ ] PC checks in `bugs/human/` (LOCAL): first load, speed, memory, translation quality against qwen3.5:9b.
