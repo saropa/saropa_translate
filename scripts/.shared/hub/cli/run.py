@@ -72,6 +72,7 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
+from hub.memory._common import value_hash
 from hub.translate.parking import HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT
 from hub.project_config import ConfigError
 from hub.settings import registry
@@ -317,13 +318,22 @@ def accept_held_command(project: str, row: dict, settings_dir: str | None = None
     Fix (review): the held line printed ``set <project> ...``, which names no
     program, no project and no file, so it could not be run. ``--resource``
     is always given: the same text ID may exist in several files.
+
+    Fix (review follow-up): the command had no ``--answer-hash``, so a command
+    pasted after a later run had parked another answer wrote that one, unseen.
+    It names the answer of *row* (``draft``, which for this hold is the parked
+    answer unchanged) by ``value_hash``, and ``set`` refuses any other.
     """
     argv = [sys.executable, str(ENTRY_SCRIPT)]
     # --settings-dir is the dispatcher's global option (before the command): the park and the project
     # registration were read there, so the command must read the same folder.
     if settings_dir:
         argv += ["--settings-dir", str(Path(settings_dir).resolve())]
-    argv += ["set", project, row["key"], row["locale"], "--accept-held", "--resource", row["resource"]]
+    argv += ["set", project, row["key"], row["locale"], "--accept-held"]
+    # No kept answer means there is nothing to name: set then refuses the command as having no held answer.
+    if row.get("draft"):
+        argv += ["--answer-hash", value_hash(row["draft"])]
+    argv += ["--resource", row["resource"]]
     return _command_line(argv)
 
 
@@ -343,7 +353,11 @@ def _print_estimate(plan: runner.RunPlan, settings_dir: str | None = None) -> No
     for row in plan.held:
         # Only the singular hold's sentence has {command}; the others take the same values and leave it unused.
         _say(t(held_line_key(row.get("why")), resource=row["resource"], string=row["key"], locale=row["locale"],
-               model=row["model"], command=accept_held_command(plan.project.name, row, settings_dir)))
+               model=row["model"],
+               # Only the singular line has this field: the answer its command writes, so it is read before the
+               # command is run (the hash alone would pin an answer the terminal never showed).
+               answer=row.get("draft") or "",
+               command=accept_held_command(plan.project.name, row, settings_dir)))
     created = plan.would_create()
     # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
     if created:
