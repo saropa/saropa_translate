@@ -76,7 +76,8 @@ def run(args) -> int:
     for entry in chosen:
         target = _common.Target(entry.name, entry.path, True)
         try:
-            blocks.append(audit_cmd.project_block(target, locales=args.locale or None))
+            # The hub root goes along: a read-only project's accepted findings are kept there.
+            blocks.append(audit_cmd.project_block(target, locales=args.locale or None, hub=root))
             roots[blocks[-1]["name"]] = target.root
         except project_config.ConfigError as exc:
             _common.err(t("audit.error.config", project=entry.name, detail="; ".join(exc.problems)))

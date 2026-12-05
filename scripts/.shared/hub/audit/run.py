@@ -41,6 +41,7 @@ from pathlib import Path
 
 from hub import adapters
 from hub.adapters import base
+from hub.memory._common import StringId
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.variants import varieties
@@ -92,19 +93,28 @@ def utc_stamp(moment: _dt.datetime | None = None) -> str:
     return when.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def audit_project(root: Path, config: ProjectConfig, *, locales: Iterable[str] | None = None) -> dict:
+def audit_project(root: Path, config: ProjectConfig, *, locales: Iterable[str] | None = None,
+                  hub: Path | None = None) -> dict:
     """One C5 ``projects[]`` block for the project at *root*.
 
     *locales* narrows the audit to those locales (``scan --locale``); None
     audits every configured locale.
     """
+    # Lazy: hub.health reads the audit package, so a top-level import would be circular.
+    from hub.health import labels  # noqa: PLC0415
+    from hub.settings import paths  # noqa: PLC0415
+
+    # Fix: a finding a person accepted ("It's Fine", set --accept-finding) came back in every audit, although
+    # Problems dropped it. A text kept on purpose (a French "=1" the app never shows for 0) is now silent here too.
+    # A read-only project's acceptances live in the hub folder (labels.dismissal_store).
+    accepted = labels.dismissal_store(Path(root), paths.hub_root(hub))
     wanted = set(locales) if locales is not None else None
     rows: dict[str, _LocaleTotals] = {}
     findings: list[dict] = []
     config_findings: list[dict] = []
     keys = _KeySets()
     for resource in config.resources:
-        _audit_resource(Path(root), config, resource, wanted, rows, findings, config_findings, keys)
+        _audit_resource(Path(root), config, resource, wanted, rows, findings, config_findings, keys, accepted)
     # Judged after every resource: sources of one bundle can sit in several of them.
     _duplicate_keys(keys, config_findings)
     _orphan_keys(keys, config_findings)
@@ -129,7 +139,7 @@ def audit_project(root: Path, config: ProjectConfig, *, locales: Iterable[str] |
 
 def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wanted: set[str] | None,
                     rows: dict[str, _LocaleTotals], findings: list[dict], config_findings: list[dict],
-                    keys: _KeySets) -> None:
+                    keys: _KeySets, accepted) -> None:
     """Add one resource's counts and findings."""
     adapter = adapters.get(resource.adapter)
     try:
@@ -162,7 +172,7 @@ def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wante
                 continue
             except base.AdapterError as exc:
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
-            _count_entries(config, resource, ref, entries, row, findings)
+            _count_entries(config, resource, ref, entries, row, findings, accepted)
             # Union over sources: one locale file may serve several English files.
             keys.expected.setdefault(ref.path, set()).update(base.file_key(e) for e in entries)
             if ref.path not in keys.held:
@@ -218,7 +228,7 @@ def _orphan_keys(keys: _KeySets, config_findings: list[dict]) -> None:
 
 
 def _count_entries(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
-                   entries: list[base.Entry], row: _LocaleTotals, findings: list[dict]) -> None:
+                   entries: list[base.Entry], row: _LocaleTotals, findings: list[dict], accepted) -> None:
     """Missing, English-fallback, identical-allowed and finding counts for one locale file."""
     # WS27 (Design 11): an "only differences" region file leaves texts to its base on purpose.
     covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
@@ -241,7 +251,13 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
-        for item in validate(entry.english, entry.value, ctx):
+        judged = validate(entry.english, entry.value, ctx)
+        # The store is read only for a text that has findings.
+        fine = accepted.accepted_findings(StringId(ref.path, entry.key, ref.locale), entry.value) if judged else ()
+        for item in judged:
+            # Accepted for exactly this text: a later change of the text brings the finding back.
+            if item.check_id in fine:
+                continue
             # Remembered apart: this key is not in "present", so it must not be taken from it.
             if fallback:
                 row.fallback_flagged.add((ref.path, entry.key))

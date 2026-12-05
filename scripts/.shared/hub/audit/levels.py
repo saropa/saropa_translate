@@ -150,6 +150,12 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
     by_string: dict[StringId, list[dict]] = {}
     for rec in store.records():
         by_string.setdefault(StringId.of(rec), []).append(rec)
+    # Lazy: hub.health reads the audit package, so a top-level import would be circular.
+    from hub.health import labels  # noqa: PLC0415
+    from hub.settings import paths  # noqa: PLC0415
+
+    # Findings accepted with "It's Fine" do not make a text "failed" in the list either.
+    accepted = labels.dismissal_store(Path(root), paths.hub_root())
     rows: list[Row] = []
     for resource in config.resources:
         adapter = adapters.get(resource.adapter)
@@ -172,11 +178,11 @@ def collect(root: Path, config: ProjectConfig, store: lv.LevelStore | None = Non
                 except base.AdapterError as exc:
                     raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
                 for entry in entries:
-                    rows.append(_row(config, resource, ref, entry, by_string, check))
+                    rows.append(_row(config, resource, ref, entry, by_string, check, accepted))
     return rows
 
 
-def _row(config, resource, ref, entry, by_string, check: bool = True) -> Row:
+def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=None) -> Row:
     """One Row: findings, recorded or derived level, source hashes."""
     sid = StringId(ref.path, entry.key, ref.locale)
     history = by_string.get(sid, [])
@@ -187,7 +193,11 @@ def _row(config, resource, ref, entry, by_string, check: bool = True) -> Row:
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
-        hard = tuple(sorted({f.check_id for f in validate(entry.english, entry.value, ctx) if f.severity == HARD}))
+        found = {f.check_id for f in validate(entry.english, entry.value, ctx) if f.severity == HARD}
+        # Only a text with findings needs the acceptance lookup.
+        if found and accepted is not None:
+            found -= accepted.accepted_findings(sid, entry.value)
+        hard = tuple(sorted(found))
     if history:
         level, recorded = history[-1]["level_to"], True
     elif entry.value is None:

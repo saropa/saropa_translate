@@ -44,6 +44,7 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Added
 
+- Checks: a Flutter `zero`, `one` or `two` form that writes its number as a digit ("one{1 fichier}") is now flagged where the language also shows it for other numbers (French and Portuguese 0, Russian 21), with Fix by rule putting the number placeholder in its place (validator version 11). Plural wording and numbers written as words are not detected.
 - Translate: the steps before the first run fix themselves in place: **Use {model}** when no model is chosen (with Other Models… for the full list), **Download {model}, {size}** when the model is not on this PC (the click is the go-ahead for that one download, its progress shows under the step), and **Use {model} Instead** when the model needs more graphics card memory than this PC has.
 - Sidebar: each translation running or paused, in this window or in the background helper, has its own row at the top of the Translate section with its progress ("German · 340 of 1,204"), a second line with words a minute and the expected end, and Pause, Stop and Resume icons that act on that run; a click on the row opens the run.
 - Sidebar: the Translate row has a play icon when nothing blocks a run; it opens Translate and asks the same question as the Translate button. When something blocks, the row says the first step in a few words ("Start Ollama first") and its tooltip says what is wrong; the click opens Translate, where that step's fix is.
@@ -56,6 +57,8 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Fixed
 
+- `audit` and `levels list`: a finding accepted with It's Fine (`set --accept-finding`) is no longer reported again for the same text, so a plural form kept on purpose stays quiet.
+- Translating an English `one` form that writes "1" into a language that also shows `one` for other numbers asks from the English `other` form, and the count placeholder in the result is no longer refused as one too many.
 - Fix Plural Texts: where French, Portuguese, Russian, Bengali and other languages also show the `one` form for other numbers, the `=1` text was removed whenever `one` wrote the number, even when `one` was plural wording, so the only correct singular was lost and the finding with it. `=1` is now removed only when `one` says the same words with the number placeholder; any other pair is left for a hand edit. A `=1` text worded like `other` is no longer kept over a different `one`.
 - Checks: French and Portuguese `=0{…} one{{count} …}` in place of English `=0` and `=1` is accepted; it was refused as a lost `=1` form (validator version 10).
 - Check help for coding agents: the fix text for two plural forms in one slot told the reader to remove the `=1` form and put the number in the other, even when the other had plural wording; it now says to make that form's words right first.
