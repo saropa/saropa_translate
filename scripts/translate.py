@@ -134,6 +134,12 @@ COMMANDS: tuple[Command, ...] = (
             "Engine upgrade: status, online check, pull, trial, make-default, go-back, remove, old-strings",
             "pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only",
             "engines"),
+    # PLAN_qwen4_llamacpp_8gb.md: the hub's own llama.cpp server for @llama.cpp models. status reads only;
+    # install and download go online and need the owner's go-ahead for that run.
+    Command("llamacpp", "hub", "llamacpp",
+            "llama.cpp runner (Qwen4-35B-A3B on 8 GB): status, install llama.cpp, download model files",
+            "install and download: owner go-ahead; status read only",
+            "engines"),
     # --- benchmarks: the E1 benchmark and its offline tools.
     Command("bench_run", "file", "cmd_bench_run.py",
             "Benchmark E1; --dry-run prints every request and contacts nothing",

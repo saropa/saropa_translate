@@ -1,0 +1,98 @@
+"""Read-only status of a llama.cpp model on this PC, and the one next step to run it.
+
+Reads total and free card and system memory (WS18 live readers), the
+installed ``llama-server`` build, the quant files on disk and the drive that
+holds the hub's llama.cpp folder. It starts nothing, downloads nothing and
+needs no go-ahead (owner ruling: checks run by themselves).
+
+``next`` is the first step still missing, in the order a person does them:
+``no_fit`` (this PC cannot run any quant), ``install`` (no llama-server),
+``upgrade`` (llama-server older than the model needs), ``download`` (the
+chosen quant's files are not all there), ``ready``.
+
+The drive: the n-gram table (11.5 GB) is read from disk a few rows per
+token, so the folder belongs on an NVMe drive. ``disk`` is ``nvme``,
+``ssd`` (SATA or unknown bus), ``hdd``, or ``unknown``; ``disk_warning`` is set
+for ``ssd`` and ``hdd`` (published runs used NVMe; a SATA SSD is unmeasured,
+a hard disk stalls on every token).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from . import build, catalog, files, fit
+
+NEXT_STEPS = ("no_fit", "install", "upgrade", "download", "ready")
+GB = fit.GB
+
+
+def _drive(folder: Path, drive_info: Callable) -> tuple[str, str]:
+    """(disk kind, drive root) of the drive holding *folder* or its nearest existing parent."""
+    probe = folder
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    try:
+        info = drive_info(probe)
+    except OSError:
+        return "unknown", ""
+    if getattr(info, "bus", "") == "nvme":
+        return "nvme", info.root
+    media = getattr(info, "media", "unknown")
+    return (media if media in ("ssd", "hdd") else "unknown"), info.root
+
+
+def disk_warning(kind: str) -> str | None:
+    """A warning code for a drive slower than NVMe, None for NVMe or unknown."""
+    return {"hdd": "hdd", "ssd": "not_nvme"}.get(kind)
+
+
+def report(model: catalog.Model, folder: Path, resources, *, quant_setting: str | None = None,
+           version_runner: build.Runner = build.subprocess_runner, drive_info: Callable | None = None) -> dict:
+    """The status document (see the module doc); every size in decimal GB, rounded to 0.1."""
+    if drive_info is None:
+        from hub import storage  # noqa: PLC0415 - Windows device queries, loaded only for a status
+        drive_info = storage.drive_info
+    ram = resources.free_ram()
+    cards = [r for r in resources.free_vram() if r.ok]
+    card = max(cards, key=lambda r: r.total or 0, default=None)
+    choice = fit.choose(model, ram.total, card.total if card else None)
+    chosen = model.quant(quant_setting) if quant_setting else choice.quant
+    exe = files.server_exe(folder)
+    found = build.installed_build(exe, version_runner)
+    kind, root = _drive(folder, drive_info)
+    disk = resources.free_disk(folder if folder.exists() else folder.parent)
+    quants = []
+    for s, ok in choice.all:
+        got = files.find(folder, model.hf_repo, s.quant.quant)
+        quants.append({"quant": s.quant.quant, "download_gb": s.quant.download_gb, "fits": ok,
+                       "n_cpu_moe": s.n_cpu_moe, "card_gb": round(s.vram_gb, 1), "ram_need_gb": round(s.ram_need_gb, 1),
+                       "small": s.quant.small, "downloaded": got.complete, "missing": list(got.missing),
+                       "chosen": chosen is not None and s.quant.quant == chosen.quant})
+    have = files.find(folder, model.hf_repo, chosen.quant) if chosen else None
+    if chosen is None:
+        step = "no_fit"
+    elif found is None:
+        step = "install"
+    elif not build.new_enough(found, model.min_build):
+        step = "upgrade"
+    elif not have.complete:
+        step = "download"
+    else:
+        step = "ready"
+    return {
+        "model": model.id, "name": model.name, "folder": str(folder), "next": step,
+        "fit_reason": choice.reason,
+        "quant": chosen.quant if chosen else None,
+        "quant_source": "setting" if quant_setting else "memory",
+        "card": {"name": card.target if card else None,
+                 "total_gb": round(card.total / GB, 1) if card and card.total else None,
+                 "free_gb": round(card.free / GB, 1) if card and card.free is not None else None},
+        "ram": {"total_gb": round(ram.total / GB, 1) if ram.total else None,
+                "free_gb": round(ram.free / GB, 1) if ram.free is not None else None},
+        "server": {"exe": str(exe), "build": found, "min_build": model.min_build,
+                   "new_enough": build.new_enough(found, model.min_build)},
+        "disk": {"kind": kind, "root": root, "warning": disk_warning(kind),
+                 "free_gb": round(disk.free / GB, 1) if disk.free is not None else None},
+        "quants": quants,
+    }

@@ -36,6 +36,11 @@ settings set engine.<field> ...``), checked by ``check``.
 | ``stream`` | true | streamed answers, so a stall is seen (plan 6.7) |
 | ``stall_seconds`` | 30 | no token for this long mid-answer parks the string (plan 6.7) |
 | ``ollama_models`` | none (Ollama's own choice) | the model folder the person chose for Ollama; the hub shows the steps to apply it and never edits Ollama's settings |
+| ``llamacpp_folder`` | none (``<hub folder>/llamacpp``) | where the hub keeps llama-server and the ``@llama.cpp`` model files; best on an NVMe drive (the n-gram table is read from disk) |
+| ``llamacpp_port`` | 11480 | the hub's llama-server port; the host is always 127.0.0.1 |
+| ``llamacpp_quant`` | none (best that fits) | a quant name that overrides the choice by memory (``hub.engines.llamacpp.fit``) |
+| ``llamacpp_n_cpu_moe`` | none (from free card memory) | expert layers kept in system memory, overriding the live split |
+| ``llamacpp_moe_cache_mib`` | none (off) | llama.cpp's expert cache on the card in MiB; untested on the owner's card, so off until measured |
 
 ``step_down`` only ever names models the owner wrote there: the hub never
 picks a model on its own (plan 3.9 "never fall back to an engine the
@@ -75,6 +80,12 @@ DEFAULTS: dict = {
     "stream": True,
     "stall_seconds": 30,
     "ollama_models": None,
+    # The hub's own llama.cpp server (hub.engines.llamacpp) for @llama.cpp models.
+    "llamacpp_folder": None,
+    "llamacpp_port": 11480,
+    "llamacpp_quant": None,
+    "llamacpp_n_cpu_moe": None,
+    "llamacpp_moe_cache_mib": None,
 }
 # More strings than this in one request would crowd num_ctx for no measured gain.
 MAX_BATCH = 20
@@ -182,6 +193,17 @@ def check(value: object, where: str = SECTION) -> list[str]:
             problems.append(f"{at}: a positive number of seconds")
         elif key == "ollama_models" and item is not None and not (isinstance(item, str) and item.strip()):
             problems.append(f"{at}: a folder path, or null for Ollama's own choice")
+        elif key == "llamacpp_folder" and item is not None and not (isinstance(item, str) and item.strip()):
+            problems.append(f"{at}: a folder path, or null for the hub folder")
+        elif key == "llamacpp_port" and not (_positive(item, int) and item < 65536):
+            problems.append(f"{at}: a port number from 1 to 65535")
+        elif key == "llamacpp_quant" and item is not None and not (isinstance(item, str) and item.strip()):
+            problems.append(f"{at}: a quant name such as UD-IQ4_XS, or null for the best that fits")
+        elif key == "llamacpp_n_cpu_moe" and item is not None and not (
+                isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= 200):
+            problems.append(f"{at}: a whole number of layers from 0, or null for the live split")
+        elif key == "llamacpp_moe_cache_mib" and item is not None and not _positive(item, int):
+            problems.append(f"{at}: a positive number of MiB, or null for off")
         elif key == "keep_alive" and not (isinstance(item, str) and item.strip()):
             problems.append(f"{at}: a duration such as 10m")
     return problems
