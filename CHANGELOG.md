@@ -91,6 +91,7 @@ A translation of a large project can be started and watched again: the Translate
 - One blue button per tab is guarded: the screen host counts every button drawn blue (not only the marked primary) and warns with their labels, the screen tests count the same way (`fakeDom.blueButtons`), and a style guard lists the only places the blue `action` kind may be used.
 - Progress lines (`saropa-progress`) carry `key` (the finished text's ID) and `run` (the backup run id of the part), and a redo writes a pending record (`<hub>/redo/<project>.pending/<run>.json`) before it writes, which the next redo command journals when its process is gone.
 - The UI style guide (`docs/UI_STYLE_GUIDE.md`) follows the translate-first redesign (W11): screen and sidebar order Translate, Check, Setup with Setup collapsed, Overview merged into the Translate home, Commit in place of Finish, sidebar run rows with progress words (decision D8), the run panel, one blue button per tab, one click then Undo, the status bar's run words, blocked steps as one numbered list (7.11 kept whole), and one model run at a time with Show It; owner requirement R36 notes the amended sidebar.
+- The link-button style guard (`style.guards.test.ts`) and style guide 5.2 accept a navigation link (arrow-right icon, nothing runs on click) beside inline toggles, matching UX redesign 7.5 / W10; the guard failed on the Problems, Issues and Reports links added in W10.
 
 ---
 

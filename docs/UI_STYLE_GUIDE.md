@@ -170,8 +170,10 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
 3. **Text and icon actions**:
    - **Inside a list row, a group header or a language row, every button that is not the tab's primary is
      drawn as text** (link color, no fill, no edge, underlined on hover). Rows never carry boxed buttons.
-   - Link (`.btn-link`, kind `link`): only an inline Show / Hide / More toggle or an inline count that opens
-     the place it names.
+   - Link (`.btn-link`, kind `link`): only an inline Show / Hide / More toggle, an inline count that opens
+     the place it names, or a step that only opens another tab or editor (Translate These, Fix {n} Texts in
+     Problems). A navigation link carries the `arrow-right` icon and runs nothing on click
+     (`busyOnClick: false`); it is never the tab's blue button, which acts on the tab's own list.
    - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", (i), x, Refresh,
      Expand All. Never a filled square.
 
