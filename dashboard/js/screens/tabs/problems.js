@@ -100,16 +100,47 @@
   }
 
   /**
-   * One side of a held card's comparison: marked() with the ranges the row model found (text nodes only, so no text is
-   * read as markup); pr-held-diff drops the mark's side padding, which would break cursive joining. The direction is
-   * set by the caller from the row's language (heldDirection).
+   * One side of a held card's comparison, drawn by fillHeld with the ranges the row model found; pr-held-diff drops
+   * the mark's side padding, which would break cursive joining. The direction is set by the caller from the row's
+   * language (heldDirection).
    * Fix (review): a mark holding only a line break drew nothing visible. It gets pr-mark-break, whose CSS draws a
    * return symbol as generated content: not part of the text, so copying the text copies it unchanged, and with
    * empty alternative text, so a screen reader does not read the symbol.
    */
-  function heldMarked(text, ranges) {
-    const node = marked(text, ranges);
-    node.classList.add("pr-held-diff");
+  function heldMarked(text, ranges, folds) {
+    return fillHeld(el("span", { class: "pr-text pr-held-diff" }), text, ranges, folds);
+  }
+
+  /**
+   * Draws a held text into node (its old content replaced), so "Show Changes Only" redraws both texts in place
+   * without rebuilding the card (focus stays on the toggle). Like marked(): changed ranges become marks, the rest
+   * text nodes, all clipped to the text, so no text is read as markup and bad ranges never draw twice. `folds`
+   * (empty unless changes only are shown) are the unchanged stretches the row model chose: each is drawn as a muted
+   * "..." sign (generated content, so never copied) beside its own text kept in the page but out of sight (sr-only),
+   * so copying a selection and a screen reader still get the whole text, and the saved text is never touched.
+   */
+  function fillHeld(node, text, ranges, folds) {
+    node.replaceChildren();
+    const cuts = (ranges || []).map(function (r) { return { start: r[0], end: r[1], fold: false }; })
+      .concat((folds || []).map(function (r) { return { start: r[0], end: r[1], fold: true }; }))
+      .sort(function (a, b) { return a.start - b.start; });
+    let at = 0;
+    cuts.forEach(function (cut) {
+      const start = Math.max(at, Math.min(text.length, cut.start));
+      const end = Math.max(start, Math.min(text.length, cut.end));
+      // The text before this cut, plain.
+      if (start > at) { node.appendChild(root.document.createTextNode(text.slice(at, start))); }
+      // A fold hides its stretch from sight only; a mark shows a change. A cut clipped to nothing draws nothing.
+      if (end > start) {
+        node.appendChild(cut.fold
+          ? el("span", { class: "pr-fold" }, [el("span", { class: "pr-fold-sign", "aria-hidden": "true" }),
+            el("span", { class: "sr-only", text: text.slice(start, end) })])
+          : el("mark", { class: "pr-mark", text: text.slice(start, end) }));
+      }
+      at = end;
+    });
+    // The text after the last cut, plain.
+    if (at < text.length) { node.appendChild(root.document.createTextNode(text.slice(at))); }
     // node.children holds the marks (a real DOM lists only elements; the test DOM also text nodes, skipped here).
     Array.prototype.forEach.call(node.children || [], function (child) {
       // Only a mark whose whole text is whitespace with a line break in it is otherwise invisible.
@@ -164,6 +195,9 @@
     const pickers = {};
     // Open inline bars of Allow This Difference and Add to Glossary, by row id (kept across redraws).
     const bars = {};
+    // Held cards showing changes only, by row id: true while folded. Kept across redraws (a check or refresh redraws
+    // the list), so the choice stays until the toggle is pressed again; a row that leaves the list just stops reading it.
+    const heldFolded = {};
     const menus = {};
     const parts = {};
     // The Missing view, per language: open or closed, and how many of its texts are listed (paging).
@@ -1906,6 +1940,36 @@
       if (bar && bar.first) { bar.first.focus(); }
     }
 
+    /** The stretches to fold on one side of a held card ("before" or "after"): none unless its toggle is on. */
+    function heldFoldsOf(row, side) {
+      return heldFolded[row.id] && row.heldFolds ? row.heldFolds[side] || [] : [];
+    }
+
+    /**
+     * "Show Changes Only" on a held card: one text link (a row never carries a boxed button) that folds the unchanged
+     * stretches of both texts and, pressed again ("Show Full Text"), shows them whole. It redraws the two texts in
+     * place, so focus stays on it; aria-expanded says whether the full texts are shown. Nothing is sent or written: the
+     * saved text and what Accept as Is saves come from the tool, never from what is drawn.
+     */
+    function foldToggle(row, value, answer) {
+      const button = kit.button({ label: t("problems.row.show_changes_only"), kind: "link", busyOnClick: false,
+        onClick: function () {
+          heldFolded[row.id] = !heldFolded[row.id];
+          fillHeld(value, row.value, row.heldMarks.before, heldFoldsOf(row, "before"));
+          fillHeld(answer, row.draft, row.heldMarks.after, heldFoldsOf(row, "after"));
+          setFoldLabel(button, row);
+        } });
+      setFoldLabel(button, row);
+      return button;
+    }
+
+    /** The toggle's label and state for the row's current choice (also after a redraw, which reads heldFolded). */
+    function setFoldLabel(button, row) {
+      const folded = Boolean(heldFolded[row.id]);
+      button.querySelectorAll(".btn-label")[0].textContent = t(folded ? "problems.row.show_full_text" : "problems.row.show_changes_only");
+      button.setAttribute("aria-expanded", String(!folded));
+    }
+
     /**
      * The content of one row: language, English, translation, the safe fix, actions and open forms. `opts.lead` names
      * the action drawn blue (the walk-through's step action); in the list no row button leads.
@@ -1952,7 +2016,7 @@
           // (heldMarks, from the row model), so the reader sees what Accept as Is would change without reading both.
           const value = row.value === null ? el("span", { class: "pr-text kit-muted", text: t("problems.row.not_translated") })
             : row.repair ? marked(row.value, row.repair.highlight.before)
-            : row.heldMarks ? heldMarked(row.value, row.heldMarks.before)
+            : row.heldMarks ? heldMarked(row.value, row.heldMarks.before, heldFoldsOf(row, "before"))
             : el("span", { class: "pr-text", text: row.value });
           // The translation is marked with its language, so a screen reader reads it in that language.
           if (row.value !== null) { value.setAttribute("lang", row.locale); }
@@ -1971,9 +2035,12 @@
           // sentence below asks to compare are both on the card.
           if ((rowOffers(row, "acceptHeld") || row.heldBlocked) && row.draft) {
             // The answer's side of the comparison: its own changed words marked, the rest plain.
-            const answer = heldDirection(row.heldMarks ? heldMarked(row.draft, row.heldMarks.after)
+            const answer = heldDirection(row.heldMarks ? heldMarked(row.draft, row.heldMarks.after, heldFoldsOf(row, "after"))
               : el("span", { class: "pr-text", text: row.draft }), row);
-            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer]));
+            // "Show Changes Only" sits at the end of the answer line (the line's action column), offered only when
+            // the row model found a stretch long enough to fold (heldFolds implies marks on both texts).
+            const fold = row.heldMarks && row.heldFolds && row.value !== null ? mark(foldToggle(row, value, answer), "foldHeld") : null;
+            lines.push(el("div", { class: "pr-line pr-held-answer" }, [el("span", { class: "pr-label", text: t("problems.row.held_answer") }), answer, fold]));
           }
           // Fix (second harden pass, item 2): Accept as Is was offered where the tool would always refuse. Without the
           // button the card says why, naming the fix on this same card (Write by Hand or Edit; style guide 7.11).

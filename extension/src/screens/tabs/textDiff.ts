@@ -246,3 +246,98 @@ export function textDiff(before: string, after: string, locale?: string | null):
   }
   return { before: ranges(before, a, changedA), after: ranges(after, b, changedB) };
 }
+
+/** True for a piece holding a letter or digit: a word that counts as context (braces and spaces do not). */
+function wordy(piece: string): boolean {
+  return /[\p{L}\p{N}]/u.test(piece);
+}
+
+/** Words kept in sight on each side of a change when the card shows changes only, so a mark keeps its context. */
+export const FOLD_CONTEXT = 3;
+
+/** Shortest unchanged stretch (UTF-16 units) worth folding; a shorter one costs more to read as "..." than as text. */
+export const FOLD_MIN = 24;
+
+/**
+ * The unchanged stretches of `text` that "Show Changes Only" folds, as [start, end) ranges, given the text's marks
+ * (from textDiff). Each stretch between, before or after the marks keeps FOLD_CONTEXT words beside every mark it
+ * touches; the rest is folded when at least FOLD_MIN long. Every edge is a word-piece boundary from tokens(), so a
+ * fold never splits a grapheme. No marks, or nothing long enough: an empty list, and the card offers no toggle.
+ */
+export function foldRanges(text: string, marks: readonly Range[], locale?: string | null): Range[] {
+  // Without a change there is nothing to keep in sight, so nothing is folded (the toggle is not offered).
+  if (!marks.length) {
+    return [];
+  }
+  const pieces = tokens(text, locale);
+  // bounds[k]: where piece k starts; the last entry is the text's end.
+  const bounds: number[] = [0];
+  for (const piece of pieces) {
+    bounds.push(bounds[bounds.length - 1] + piece.length);
+  }
+  // The first piece boundary at or after an offset (a mark edge is one already; this only guards odd input). A binary
+  // search: a text with many marks has many gaps, and a scan from the start for each would be quadratic.
+  const atOrAfter = (offset: number): number => {
+    let lo = 0;
+    let hi = bounds.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (bounds[mid] < offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  };
+  // The last piece boundary at or before an offset (same search, from the other side).
+  const atOrBefore = (offset: number): number => {
+    let lo = 0;
+    let hi = bounds.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (bounds[mid] > offset) {
+        hi = mid - 1;
+      } else {
+        lo = mid;
+      }
+    }
+    return lo;
+  };
+  const sorted = marks.slice().sort((x, y) => x[0] - y[0]);
+  // The unchanged stretches: before the first mark, between marks, after the last; each says which side has a mark.
+  const gaps: { start: number; end: number; markBefore: boolean; markAfter: boolean }[] = [];
+  let at = 0;
+  sorted.forEach(([start, end], index) => {
+    gaps.push({ start: at, end: start, markBefore: index > 0, markAfter: true });
+    at = Math.max(at, end);
+  });
+  gaps.push({ start: at, end: text.length, markBefore: true, markAfter: false });
+  const out: Range[] = [];
+  for (const gap of gaps) {
+    let first = atOrAfter(gap.start);
+    let last = atOrBefore(gap.end);
+    // Keep FOLD_CONTEXT words after the mark before this stretch. Only pieces with a letter or digit count: ICU
+    // braces and spaces are kept but not counted, or "} other{" would use up the context and hide the words.
+    if (gap.markBefore) {
+      for (let words = 0; words < FOLD_CONTEXT && first < last; first++) {
+        if (wordy(pieces[first])) {
+          words++;
+        }
+      }
+    }
+    // Keep FOLD_CONTEXT words before the mark after this stretch.
+    if (gap.markAfter) {
+      for (let words = 0; words < FOLD_CONTEXT && last > first; last--) {
+        if (wordy(pieces[last - 1])) {
+          words++;
+        }
+      }
+    }
+    // Only a stretch long enough to be worth a "..." is folded.
+    if (bounds[last] - bounds[first] >= FOLD_MIN) {
+      out.push([bounds[first], bounds[last]]);
+    }
+  }
+  return out;
+}

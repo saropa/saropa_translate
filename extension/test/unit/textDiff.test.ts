@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 
 import { HeldText } from "../../src/checks/kinds/flutter";
 import { HOLD_SINGULAR_KEPT, buildHeldRows } from "../../src/screens/tabs/problemsModel";
-import { MAX_CELLS, MAX_CHARS, Range, TextDiff, textDiff, textDirection, tokens } from "../../src/screens/tabs/textDiff";
+import { FOLD_MIN, MAX_CELLS, MAX_CHARS, Range, TextDiff, foldRanges, textDiff, textDirection, tokens } from "../../src/screens/tabs/textDiff";
 
 /** The text with each marked range in [brackets], so an expectation reads as the card would show it. */
 function show(text: string, ranges: Range[]): string {
@@ -192,6 +192,61 @@ describe("textDirection: a held text's writing direction", () => {
   });
 });
 
+/** The text as "Show Changes Only" shows it: each folded stretch replaced by "~" (the screen draws a muted sign). */
+function folded(text: string, folds: Range[]): string {
+  let out = "";
+  let at = 0;
+  for (const [start, end] of folds) {
+    out += text.slice(at, start) + "~";
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+describe("foldRanges: what Show Changes Only folds", () => {
+  const LONG = "this sentence is long enough to be worth folding away";
+
+  it("folds long unchanged stretches, keeping three words beside each change", () => {
+    const before = `{n, plural, one{${LONG} one file} other{${LONG} {n} files}}`;
+    const after = `{n, plural, one{${LONG} {n} files} other{${LONG} {n} files}}`;
+    const d = textDiff(before, after, "en") as TextDiff;
+    const folds = foldRanges(after, d.after, "en");
+    assert.equal(folded(after, folds), "~worth folding away {n} files} other{this sentence~");
+    // The folds sit outside every mark, so a change is never hidden.
+    for (const [fs, fe] of folds) {
+      assert.ok(d.after.every(([ms, me]) => fe <= ms || fs >= me));
+      assert.ok(fe - fs >= FOLD_MIN);
+    }
+  });
+
+  it("folds nothing without a change, or when every unchanged stretch is short", () => {
+    assert.deepEqual(foldRanges(LONG, [], "en"), []);
+    const d = textDiff("one red file", "one blue file", "en") as TextDiff;
+    assert.deepEqual(foldRanges("one blue file", d.after, "en"), []);
+  });
+
+  it("fold edges are word boundaries in every script: never inside a grapheme", () => {
+    const cases: [string, string, string][] = [
+      ["ไฟล์นี้ยาวมากพอที่จะพับเก็บได้แน่นอนเลยครับ หนึ่ง ไฟล์นี้ยาวมากพอที่จะพับเก็บได้แน่นอนเลยครับ",
+        "ไฟล์นี้ยาวมากพอที่จะพับเก็บได้แน่นอนเลยครับ สอง ไฟล์นี้ยาวมากพอที่จะพับเก็บได้แน่นอนเลยครับ", "th"],
+      ["هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات ملف واحد هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات",
+        "هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات {n} ملفات هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات", "ar"],
+      [`${"👍🏽 cafe\u0301 ".repeat(8)}old ${"👍🏽 cafe\u0301 ".repeat(8)}`,
+        `${"👍🏽 cafe\u0301 ".repeat(8)}new ${"👍🏽 cafe\u0301 ".repeat(8)}`, "fr"],
+    ];
+    for (const [a, b, locale] of cases) {
+      const d = textDiff(a, b, locale) as TextDiff;
+      const folds = foldRanges(b, d.after, locale);
+      assert.ok(folds.length >= 1, locale);
+      const edges = new Set<number>([b.length]);
+      for (const g of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(b)) {
+        edges.add(g.index);
+      }
+      assert.ok(folds.every(([s, e]) => edges.has(s) && edges.has(e)), locale);
+    }
+  });
+});
+
 describe("textDiff: the held row model", () => {
   /** A one-form held row whose answer differs from the file's text in its "one" branch. */
   const BASE: HeldText = { resource: "lib/l10n/app_de.arb", key: "filesCount", locale: "de", model: "qwen3.5:9b",
@@ -206,6 +261,15 @@ describe("textDiff: the held row model", () => {
     assert.ok(row.heldMarks);
     assert.equal(show(BASE.current!, row.heldMarks!.before), "{n, plural, one{[eine Datei]} other{{n} Dateien}}");
     assert.equal(show(BASE.draft!, row.heldMarks!.after), "{n, plural, one{[{n} Dateien]} other{{n} Dateien}}");
+  });
+
+  it("only a row with a long enough unchanged stretch carries folds", () => {
+    const [short] = buildHeldRows([BASE], ref, false);
+    assert.equal("heldFolds" in short, false);
+    const pad = "Diese Datei wird beim Speichern in den Ordner geschrieben";
+    const [long] = buildHeldRows([{ ...BASE, current: `${pad} {n, plural, one{eine Datei} other{{n} Dateien}}`,
+      draft: `${pad} {n, plural, one{{n} Dateien} other{{n} Dateien}}` }], ref, false);
+    assert.ok(long.heldFolds && long.heldFolds.before.length === 1 && long.heldFolds.after.length === 1);
   });
 
   it("a blocked card (both texts still shown) carries marks; a fixed-number card or equal texts carry none", () => {
