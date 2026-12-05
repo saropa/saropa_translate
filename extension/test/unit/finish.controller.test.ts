@@ -79,6 +79,10 @@ describe("finish tab", () => {
     assert.deepEqual(s.history, [{ path: ".saropa-translate/levels.jsonl", change: "untracked", language: null, ticked: false }]);
     assert.equal(s.message, "Update translations: French");
     assert.deepEqual(s.settings, { commitAfterReview: false, pushAfterCommit: false, canSave: true });
+    // UX redesign 7.1 ("Commit 3"): the sidebar and tab strip count the changed translation files, not history files.
+    assert.equal(controller.count(h.ctx), 1);
+    // Without Git there is nothing to count, so no number may show.
+    assert.equal(controller.count((await harness(dir, { git: false })).ctx), null);
   });
 
   it("Show Changes opens VS Code's diff for a listed file only", async () => {
@@ -105,6 +109,8 @@ describe("finish tab", () => {
     assert.ok(h.requested.includes("git"));
     const s = h.state();
     assert.equal(s.files.length, 0);
+    // Nothing left to commit: the Commit row shows no number.
+    assert.equal(controller.count(h.ctx), null);
     assert.equal(s.last?.message, "French by hand");
     assert.equal(s.last?.canUndo, true);
     // No remote: Push says so instead of offering a button that cannot work.

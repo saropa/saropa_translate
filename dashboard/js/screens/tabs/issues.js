@@ -422,7 +422,8 @@
      */
     function noteAction(n) {
       if (n.code !== "unsaved") { return null; }
-      return kit.button({ label: t("issues.note.open_languages"), icon: "go-to-file", kind: "action", busyOnClick: false,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      return kit.button({ label: t("issues.note.open_languages"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } });
     }
 
@@ -579,8 +580,9 @@
       // Not after a failed read: the failure block above already offers Update Issue List.
       const sync = state.syncError && state.status !== "failed" ? el("div", { class: "is-sync" }, [
         el("p", { class: "is-note" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: t("issues.sync.line") })]),
-        // Blue "action": the safe fix of this warning (plan 5.1); it has no primary marker, so the tab keeps one.
-        el("div", { class: "kit-actions" }, kit.button({ label: t("issues.sync.button"), icon: "refresh", kind: "action", disabled: busy,
+        // The safe fix of this warning (plan 5.1). Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab
+        // keeps one blue button.
+        el("div", { class: "kit-actions" }, kit.button({ label: t("issues.sync.button"), icon: "refresh", kind: "secondary", disabled: busy,
           onClick: function () { ctx.op("sync"); } }))]) : null;
       return [
         el("div", { class: "is-critical" }, [
@@ -637,7 +639,8 @@
           });
           // Gray beside the top block's blue button: one blue per card (plan 5.1).
           offer = [pickers, el("div", { class: "kit-actions" }, kit.button({ label: t("issues.all.button"), icon: "wrench",
-            kind: lead ? "secondary" : "action",
+            // Gray always (UX redesign 5.2): the tab keeps one blue button.
+            kind: "secondary",
             disabled: busy, busyOnClick: false, onClick: function () {
               const choices = {};
               all.picks.forEach(function (p) { choices[p.number] = shownPicks[p.number].value || p.choices[0]; });
@@ -931,14 +934,17 @@
         ? el("p", { class: "is-note", role: "status", text: state.approvalError }) : null];
     }
 
-    /** The fix buttons of one issue: only the fix itself is blue ("action"); every other button is gray. */
+    /**
+     * The fix buttons of one issue, all gray. Fix (UX redesign 5.2, one blue button per tab): the fix itself was the
+     * blue "action" kind, a second blue button beside the top block's primary while an issue was open.
+     */
     function fixButtons(d, busy) {
       const next = d.next;
       const open = function (ref, label, kind) {
         return kit.button({ label: t(label), icon: "go-to-file", kind: kind, busyOnClick: false, onClick: function () { ctx.openRef(ref); } });
       };
       const act = function (label, icon, op, args) {
-        return kit.button({ label: label, icon: icon, kind: "action", disabled: busy, busyOnClick: false,
+        return kit.button({ label: label, icon: icon, kind: "secondary", disabled: busy, busyOnClick: false,
           onClick: function () { ctx.op(op, args()); } });
       };
       if (next.kind === "problems") {
@@ -949,13 +955,13 @@
         // Their sentence names Setup > Languages, so that page is one click away.
         return only ? [go, languagesButton()] : [go];
       }
-      if (next.kind === "example") { return next.ref ? [open(next.ref, "issues.action.example", "action")] : []; }
+      if (next.kind === "example") { return next.ref ? [open(next.ref, "issues.action.example", "secondary")] : []; }
       if (next.kind === "manifest") { return [act(t("issues.action.add_manifest"), "add", "manifest", function () { return { number: d.number }; })]; }
       if (next.kind === "translate") {
         if (!state.translation) {
           // Fix: "Add the texts to the language file by hand" offered nothing to open.
           const sample = (d.samples || []).find(function (s) { return s.ref; });
-          return sample ? [open(sample.ref, "issues.action.language_file", "action")] : [];
+          return sample ? [open(sample.ref, "issues.action.language_file", "secondary")] : [];
         }
         if (state.approval !== "ok_or_unknown") { return []; }
         const count = typeof d.translatable === "number" ? d.translatable : d.count;
@@ -973,10 +979,8 @@
       }
       const fix = own ? act(t(FIX_LABELS[d.rule] || "issues.action.fix"), "wrench", "applyFix",
         function () { return { number: d.number, choice: picker ? picker.value : next.choices[0] }; }) : null;
-      // Without a fix of the tool's own, opening the file at its line is the forward step. Where that fix is
-      // only waiting for Allow Changes, Allow Changes is the card's blue button and this one is gray.
-      const waiting = next.choices.length > 0 && state.approval === "needed";
-      return [picker, fix, next.ref ? open(next.ref, "issues.action.settings", own || waiting ? "secondary" : "action") : null];
+      // Without a fix of the tool's own, opening the file at its line is the way forward; gray like every fix here.
+      return [picker, fix, next.ref ? open(next.ref, "issues.action.settings", "secondary") : null];
     }
 
     /** "Open Languages": Setup > Languages, the one page where a project's languages are added. */

@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, EXTENSION } from "./helpers";
 
 const STATES = path.join(EXTENSION, "test", "fixtures", "states", "benchmark");
@@ -40,12 +40,7 @@ function show(state: Record<string, unknown>) {
   send({ type: "tab", tab: "benchmark", state, version: 1 });
   const buttons = (label: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === label);
   /** Primary buttons not hidden by themselves or a parent. */
-  const primaries = () => screen.findAll((e) => e.classList.contains("btn-primary")).filter((e) => {
-    for (let at: FakeElement | null = e; at; at = at.parentNode) {
-      if (at.hidden) { return false; }
-    }
-    return true;
-  });
+  const primaries = () => blueButtons(screen);
   return { screen, posted, send, buttons, primaries };
 }
 
@@ -156,14 +151,14 @@ describe("benchmark screen", () => {
 });
 
 describe("benchmark screen, Use {model} as Default (UI plan 4.8)", () => {
-  it("draws one blue action under the results headline that sends the suggested tag; the tab keeps one primary", () => {
+  it("draws one gray action under the results headline that sends the suggested tag; the tab keeps one blue button", () => {
     const state = fixture("success");
     state.result.useDefault = { tag: "index-translate:9b", name: "Index-Translate, 9B" };
     const s = show(state);
     const use = s.buttons("Use Index-Translate, 9B as Default");
     assert.equal(use.length, 1);
-    // Blue "action" kind: the card's forward step, never a second marked primary (style guide 5.1).
-    assert.ok(use[0].classList.contains("btn") && !use[0].classList.contains("btn-primary") && !use[0].classList.contains("btn-secondary"));
+    // UX redesign 5.2: one blue button per tab (Run Comparison), so the card's forward step is gray.
+    assert.ok(use[0].classList.contains("btn-secondary") && !use[0].classList.contains("btn-primary"));
     assert.ok(s.primaries().length <= 1);
     use[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "useDefault", args: { tag: "index-translate:9b" } });

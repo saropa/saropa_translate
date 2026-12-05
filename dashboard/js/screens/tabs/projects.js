@@ -80,9 +80,11 @@
     // This window's project is already open: a new window of the same folder fixed nothing, so its fix is
     // its own Languages page.
     const fix = !blocked ? null : row.here
-      ? kit.button({ label: t("projects.row.open_languages"), kind: "action", busyOnClick: false,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      ? kit.button({ label: t("projects.row.open_languages"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })
-      : openButton(row, state, ctx, "action");
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      : openButton(row, state, ctx);
     // Waiting and nothing-to-do are neutral info; a blocked row is a warning.
     return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : "")), fix);
   }
@@ -92,7 +94,8 @@
     const n = state.note;
     if (!n || n.name !== row.name) { return null; }
     const words = n.code === "refused" ? t("projects.note.refused", { message: n.text || "" }) : t("projects.note." + n.code);
-    const retry = n.retry ? kit.button({ label: t("projects.retry"), icon: "refresh", kind: "action", busyOnClick: false,
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    const retry = n.retry ? kit.button({ label: t("projects.retry"), icon: "refresh", kind: "secondary", busyOnClick: false,
       disabled: Boolean(state.busy), onClick: function () { ctx.op(n.retry.op, n.retry.args); } }) : null;
     const log = n.logRef ? kit.button({ label: t("projects.open_log"), icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(n.logRef); } }) : null;
@@ -128,7 +131,7 @@
     ]);
   }
 
-  /** Open Settings, where the idle switch and its card live. kind: "action" beside a warning. */
+  /** Open Settings, where the idle switch and its card live. Gray everywhere (UX redesign 5.2). */
   function settingsButton(ctx, kind) {
     return kit.button({ label: t("projects.idle.open_settings"), icon: "settings-gear", kind: kind || "secondary",
       busyOnClick: false, onClick: function () { ctx.send({ type: "switchTab", tab: "settings" }); } });
@@ -147,7 +150,8 @@
       // Neutral: idle runs being off is a choice, not a fault; the way to change it is named beside it.
       state.idleOn === false ? noteLine(null, t("projects.idle.off"), settingsButton(ctx)) : null,
       // One line for what stops every idle run; Settings names the cause and its fix. No row claims to wait.
-      state.idleBlocked ? noteLine("attention", t("projects.idle.cannot_start"), settingsButton(ctx, "action")) : null
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      state.idleBlocked ? noteLine("attention", t("projects.idle.cannot_start"), settingsButton(ctx)) : null
     ];
   }
 

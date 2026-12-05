@@ -176,8 +176,8 @@ describe("the one status bar item (plan 4A.7)", () => {
     assert.equal(plain.click, "run");
     assert.match(plain.tooltip, /Click to open the run\./);
     const timed = barItem(quiet({ ...over, runEnd: "9:40 PM" }), t)!;
-    assert.equal(timed.text, "$(loading~spin) Translating (340 of 1204) · 2:14 · ends 9:40 PM");
-    assert.ok(timed.tooltip.startsWith("Translating (340 of 1204) · 2:14 · ends 9:40 PM\n"));
+    assert.equal(timed.text, "$(loading~spin) Translating (340 of 1204) · 2:14 · ends about 9:40 PM");
+    assert.ok(timed.tooltip.startsWith("Translating (340 of 1204) · 2:14 · ends about 9:40 PM\n"));
   });
 
   it("the expected end comes from the measured speed only", () => {

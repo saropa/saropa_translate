@@ -710,7 +710,30 @@ describe("tab API: register, ctx, services, confirmations", () => {
     });
     l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
     l.send({ type: "tab", tab: "issues", version: 1, state: {} });
-    assert.ok(l.win.warnings.some((w) => w.includes("2 primary buttons")));
+    assert.ok(l.win.warnings.some((w) => w.includes("2 blue buttons")));
+  });
+
+  // UX redesign 5.2: one blue button per tab. The blue "action" kind beside the marked primary is a second blue button;
+  // gray, text and a non-primary button inside a list row (drawn as text) are not counted.
+  it("warns when a blue action button stands beside the tab's primary, and not for gray, link or row buttons", () => {
+    const l = load();
+    custom(l, (node, _state, ctx) => {
+      node.replaceChildren(ctx.kit.primary("Translate 12 Texts", () => undefined),
+        ctx.kit.button({ label: "Start Ollama", kind: "action", onClick: () => undefined }));
+    });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
+    l.send({ type: "tab", tab: "issues", version: 1, state: {} });
+    assert.ok(l.win.warnings.some((w) => w.includes("2 blue buttons") && w.includes("Start Ollama")));
+    const quiet = load();
+    custom(quiet, (node, _state, ctx) => {
+      const row = ctx.kit.el("div", { class: "kit-row" }, ctx.kit.button({ label: "Open", kind: "action", onClick: () => undefined }));
+      node.replaceChildren(ctx.kit.primary("Translate 12 Texts", () => undefined),
+        ctx.kit.button({ label: "Check Again", kind: "secondary", onClick: () => undefined }),
+        ctx.kit.button({ label: "Show", kind: "link", onClick: () => undefined }), row);
+    });
+    quiet.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: FRAME });
+    quiet.send({ type: "tab", tab: "issues", version: 1, state: {} });
+    assert.ok(!quiet.win.warnings.some((w) => w.includes("blue buttons")), quiet.win.warnings.join("\n"));
   });
 
   it("a new init tears down the old frame and its timers", () => {
@@ -1133,13 +1156,13 @@ describe("approval line (one click each way)", () => {
     assert.equal(kit.approvalLine({ state: "ok_or_unknown" }), null);
   });
 
-  it("allowButton is the blue Allow Changes alone, for a card whose write is blocked", () => {
+  it("allowButton is the gray Allow Changes alone, for a card whose write is blocked", () => {
     const { kit } = load();
     const sent: string[] = [];
     const button = kit.allowButton({ state: "needed", primary: false, switch: { allowed: false, token: "c1" }, onSwitch: (tk: string) => sent.push(tk) });
     assert.equal(button.textContent, "Allow Changes");
-    // The blue .btn without the per-tab primary marker (owner ruling: the safe fix is blue).
-    assert.ok(button.classList.contains("btn") && !button.classList.contains("btn-secondary") && !button.classList.contains("btn-primary"));
+    // UX redesign 5.2: beside the tab's own primary (primary: false) the fix is gray, one blue button per tab.
+    assert.ok(button.classList.contains("btn-secondary") && !button.classList.contains("btn-primary"));
     button.fire("click");
     assert.deepEqual(sent, ["c1"]);
     // Read-only or unknown: nothing can be allowed, so no button.

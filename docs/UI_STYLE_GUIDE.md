@@ -27,7 +27,8 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
 2. **The sidebar** has three sections in the same order, Translate, Check, Setup; Setup is collapsed by
    default. Entries are icon plus name. The only extra text is:
-   - a count that asks for attention (Translate, Review, Problems, Issues), with its unit in the tooltip;
+   - a count that asks for attention (Translate, Review, Commit, Problems, Issues), with its unit in the
+     tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
    - while a translation runs or is paused, one row per run at the top of the Translate section (this
@@ -161,7 +162,9 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
 1. **Primary** (`.btn`, kit kind `primary`): blue, **one blue button per tab**, the step that moves the task
    forward. Kind `action` draws the same blue without the primary marker; use it only when the tab shows no
    other blue button, never as a second blue one. In a list of steps (7.11) only the first unmet step's fix
-   is blue; later steps' fixes are secondary or text.
+   is blue; later steps' fixes are secondary or text. The fix beside a warning (`kit.fixButton`, and
+   `kit.allowButton` beside the tab's primary) is secondary unless it is that one blue step; it keeps its
+   button (7.11). The host warns, and the screen tests fail, when a tab shows a second blue button.
 2. **Secondary** (`.btn-secondary`, the default kind): VS Code's gray secondary button, for every other
    standalone choice. Cancel, Dismiss, Back, Skip and Keep are always secondary.
 3. **Text and icon actions**:
@@ -256,7 +259,7 @@ except a spinner. Under reduce motion nothing moves.
    while its screen is hidden; one at a time, with **Open**. "Do not show again" only on harmless notices.
    The store rating request is the one exception, with its own buttons.
 7. **Status bar**: at most one item, only while something runs or needs attention. While a run goes the item
-   always shows its words, with the expected end once measured ("Translating 340 of 1,204 · ends 9:40 PM"),
+   always shows its words, with the expected end once measured ("Translating 340 of 1,204 · ends about 9:40 PM"),
    also with a Saropa screen open; its click opens the run.
 8. **Sidebar counts and icon colors** update after every check, even with no screen open.
 9. **Every click responds within 100 ms** (pressed state, spinner, row change).
@@ -277,7 +280,8 @@ except a spinner. Under reduce motion nothing moves.
     ("Allowing...") at the click.
 13. **One model run at a time.** While a model run goes in this window (any screen) or the background helper
     translates the open project, a second model run is refused, not queued, on the clicked card's own line:
-    "A translation is running." with **Show It**, which opens the running run.
+    "A translation is running." with **Show It**, which opens where the run is shown: the Translate home's run
+    panel for a translation, a Redo or a background helper job (never What Is Running), else the run's own tab.
 
 ## 8. Before a screen goes to the owner
 

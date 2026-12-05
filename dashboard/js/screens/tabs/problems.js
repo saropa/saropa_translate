@@ -1099,8 +1099,8 @@
           // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
           // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
           // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
-          // Blue only while no block or headline holds the tab's primary (item 8: two blue buttons competed).
-          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: blockPrimary ? "secondary" : "action", busyOnClick: true,
+          // Fix (UX redesign 5.2): gray always; as the blue "action" kind it competed with the headline's primary.
+          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "secondary", busyOnClick: true,
             onClick: function (event) {
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
@@ -1315,8 +1315,8 @@
         // A project the tool never writes gets the way to fix it by hand instead of a button.
         children.push(found.readOnly
           ? el("p", { class: "kit-muted", text: t("problems.plurals.read_only") })
-          // Gray while the top block holds the tab's one primary (item 8), blue as the card's own step otherwise.
-          : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: blockPrimary ? "secondary" : "action",
+          // Fix (UX redesign 5.2): gray always; as the blue "action" kind it competed with the headline's primary.
+          : el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.plurals.action", found.texts), kind: "secondary",
             onClick: function () { ctx.op("fixPlurals"); } })));
       }
       // Texts no button can fix: what to do and where, as plain information (they are rows in the list too).
@@ -1424,7 +1424,8 @@
         parts.lines.appendChild(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
           kit.status({ level: "attention", compact: true }).node,
           el("span", { class: "pr-notice-text", text: all.reason ? t("problems.line.all_failed") + " " + all.reason : t("problems.line.all_failed") }),
-          kit.button({ label: t("problems.line.try_again"), kind: "action", icon: "refresh",
+          // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+          kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadAll", { retry: true }); } }),
           all.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(all.logRef); } }) : null
@@ -1440,7 +1441,8 @@
           el("span", { class: "pr-notice-text", text: failed.reason
             ? t("problems.line.language_failed", { language: failed.name }) + " " + failed.reason
             : t("problems.line.language_failed", { language: failed.name }) }),
-          kit.button({ label: t("problems.line.try_again"), kind: "action", icon: "refresh",
+          // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+          kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadLanguage", { locale: failed.locale, retry: true }); } }),
           failed.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(failed.logRef); } }) : null

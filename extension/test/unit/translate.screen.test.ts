@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES } from "./helpers";
 
 const STATES = path.join(FIXTURES, "screens", "translate");
@@ -54,7 +54,7 @@ function visible(node: FakeElement, panel: FakeElement): boolean {
   return true;
 }
 
-const primaries = (panel: FakeElement) => panel.querySelectorAll("button.btn-primary").filter((b) => visible(b, panel));
+const primaries = (panel: FakeElement) => blueButtons(panel).filter((b) => visible(b, panel));
 const button = (panel: FakeElement, label: string) => {
   const found = panel.querySelectorAll("button").filter((b) => b.textContent === label && visible(b, panel));
   assert.ok(found.length > 0, `no button "${label}"`);
@@ -414,9 +414,9 @@ describe("translate screen: regional ticks and the text list place", () => {
     assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestFolder", args: null });
     changes[1].click();
     assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestTemplate", args: null });
-    // Update Flutter Text List is the card's safe fix: blue even when it is not the primary.
+    // UX redesign 5.2 (one blue button per tab): Update Flutter Text List is gray unless it is the primary.
     const update = button(auto.panel, "Update Flutter Text List");
-    assert.ok(!update.classList.contains("btn-secondary"));
+    assert.equal(update.classList.contains("btn-secondary"), !update.classList.contains("btn-primary"));
     const chosen = show("ready", { manifest: { stale: false, differences: [] }, ...place({ folder: "D:/p/lib/l10n" }) });
     assert.match(chosen.panel.textContent, /D:\/p\/lib\/l10n/);
     assert.ok(button(chosen.panel, "Update Flutter Text List"));

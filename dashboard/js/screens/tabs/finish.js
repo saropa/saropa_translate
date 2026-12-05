@@ -117,7 +117,8 @@
       const text = a.waiting.narrowed ? t("finish.auto.narrowed")
         : tp("finish.auto.waiting", a.waiting.count, { languages: a.waiting.languages.join(", ") });
       return noteLine(null, text,
-        kit.button({ label: t("finish.auto.open_review"), kind: "action", busyOnClick: false,
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+        kit.button({ label: t("finish.auto.open_review"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } }));
     }
     return null;
@@ -168,7 +169,8 @@
     // Fix (W10, UX redesign 3.4): only waiting translation files counted, so with history files ticked (Commit drawn,
     // blue) Push was blue too. Push is blue only when the files card draws no Commit button, i.e. nothing waits.
     const commitShown = state.files.length > 0 || tickedPaths(state).length > 0;
-    const pushKind = commitShown ? "action" : "primary";
+    // Fix (UX redesign 5.2 and 7.4): beside Commit, Push was the blue "action" kind, a second blue button; it is gray.
+    const pushKind = commitShown ? "secondary" : "primary";
     const pushButton = function (label) {
       return kit.button({ label: state.busy === "push" ? t("finish.push.busy") : label, kind: pushKind, icon: "cloud-upload",
         disabled: busy, busyOnClick: true, onClick: function () { ctx.op("push"); } });
@@ -227,7 +229,8 @@
 
   /** Check Again for an unreadable commit check or a refusal that is not about approval. */
   function guardRecheck(ctx) {
-    return kit.button({ label: t("finish.guard.recheck"), kind: "action", busyOnClick: true, onClick: function () { ctx.op("recheckReports"); } });
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    return kit.button({ label: t("finish.guard.recheck"), kind: "secondary", busyOnClick: true, onClick: function () { ctx.op("recheckReports"); } });
   }
 
   /**
@@ -242,7 +245,8 @@
     // A button that cannot work is left out, never shown disabled without a reason.
     const blocked = Boolean(g.refused.length) || !preview;
     const change = g.state === "unknown" || asking || blocked ? null : kit.button({
-      label: t(g.state === "installed" ? "finish.guard.remove" : "finish.guard.install"), kind: "action", busyOnClick: false,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      label: t(g.state === "installed" ? "finish.guard.remove" : "finish.guard.install"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.op(g.state === "installed" ? "guardRemove" : "guardInstall"); } });
     // Only the approval refusal has a one-click fix here; any other refusal is cleared at its cause, then read again.
     const approve = g.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); });

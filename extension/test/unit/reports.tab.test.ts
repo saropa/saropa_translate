@@ -17,7 +17,7 @@ import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { CONTROLS, ReportsView, browserCommand, makeController } from "../../src/screens/tabs/reports";
 import { gateOptionsOf, setGateOptions } from "../../src/screens/tabs/gateOptions";
 import { INCLUDE_FLAGS, IncludeFiles, JOBS_NOTE, includeDocument, stamp } from "../../src/screens/tabs/reportsInclude";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const SCREENS = path.join(FIXTURES, "screens");
@@ -323,7 +323,7 @@ function screen(state: unknown) {
     }
     return true;
   });
-  return { win, root, posted, buttons, send, primaries: () => buttons().filter((b) => b.classList.contains("btn-primary")),
+  return { win, root, posted, buttons, send, primaries: () => blueButtons(root),
     button: (label: string) => buttons().find((b) => b.textContent === label) };
 }
 

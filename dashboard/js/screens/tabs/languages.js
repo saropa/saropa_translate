@@ -407,7 +407,8 @@
     const a = state.afterRun;
     const asking = step.asking && Boolean(state.confirm);
     // Not allowed (or changed since): the one fix is Allow Step, in this card.
-    const allow = !step.enabled ? kit.button({ label: t("languages.after.allow"), kind: "action", disabled: asking,
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    const allow = !step.enabled ? kit.button({ label: t("languages.after.allow"), kind: "secondary", disabled: asking,
       onClick: function () { ctx.op("afterAllow", { name: step.name }); } }) : null;
     const runNow = step.enabled ? kit.button({ label: t("languages.after.run"), icon: "play", kind: "secondary", disabled: asking,
       onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } }) : null;
@@ -564,7 +565,8 @@
     const a = state.afterRun;
     if (!a) { return null; }
     if (a.state === "loading") { return card(t("languages.after.title"), null, [kit.skeleton("list", 1)]); }
-    const recheck = el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.recheck"), kind: "action",
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    const recheck = el("div", { class: "kit-actions" }, kit.button({ label: t("languages.after.recheck"), kind: "secondary",
       onClick: function () { ctx.op("afterRecheck"); } }));
     const failed = a.state === "failed" || a.error ? kit.failure({ line: (a.error && a.error.line) || t("languages.after.failed"),
       fix: t("languages.after.failed_fix"), retry: { label: t("languages.after.recheck"), onClick: function () { ctx.op("afterRecheck"); } },

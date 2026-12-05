@@ -456,7 +456,8 @@ describe("what the sidebar shows (UX plan 6)", () => {
     // W4: the blue next-step dot is gone (a third signal); no entry carries one.
     assert.ok(Object.values(s.entries).every((e) => !("dot" in e) && !e.play && !e.blocked));
     assert.ok(Object.values(s.entries).every((e) => !e.count && !e.color && !e.level));
-    assert.equal(s.entries.problems.icon, "warning");
+    // UX redesign 7.1: the Problems row's own icon is the error icon.
+    assert.equal(s.entries.problems.icon, "error");
     assert.equal(s.badge, null);
     assert.deepEqual([s.runs, s.hideTranslate], [[], false]);
   });
@@ -551,12 +552,14 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual([open.level, open.count], ["attention", ""]);
   });
 
-  it("only Translate, Review, Problems and Issues show a number, each with its unit in the tooltip", () => {
-    assert.deepEqual([...COUNTED_TABS].sort(), ["issues", "problems", "review", "translate"]);
-    // Every tab offers a number; only the four counted ones may show it.
+  it("only Translate, Review, Commit, Problems and Issues show a number, each with its unit in the tooltip", () => {
+    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "issues", "problems", "review", "translate"]);
+    // Every tab offers a number; only the five counted ones may show it.
     const tabs = TAB_IDS.map((id) => ({ id, count: 1 }));
     const s = sidebarState(input({ project: totals(1, 0, 0) }, { tabs }), t).entries;
-    assert.deepEqual(TAB_IDS.filter((id) => s[id].count), ["translate", "review", "problems", "issues"]);
+    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "issues", "problems", "review", "translate"]);
+    // UX redesign 7.1 ("Commit 3"): the Commit row's unit is the translation files waiting for a commit.
+    assert.match(s.finish.tooltip, /\n1 translation file changed since the last commit(\n|$)/);
     // One of each has its own sentence ("1 texts" is wrong English), and no language count is shown unknown.
     assert.match(s.translate.tooltip, /\n1 text to translate(\n|$)/);
     assert.match(s.review.tooltip, /\n1 text waiting for review(\n|$)/);

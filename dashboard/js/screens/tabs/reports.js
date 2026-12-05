@@ -58,7 +58,8 @@
    * (style guide 7.11); the op asks for a new reports check.
    */
   function recheckButton(ctx) {
-    return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.next.recheck"), kind: "action", busyOnClick: true,
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.next.recheck"), kind: "secondary", busyOnClick: true,
       onClick: function () { ctx.op("recheckReports"); } }));
   }
 
@@ -333,7 +334,8 @@
       g.state === "unknown" ? [el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }), recheckButton(ctx)] : null,
       // "Would block" names its fix: open Problems for the counted texts, or untick a rule above.
       g.state === "blocked" ? [el("p", { class: "kit-muted", text: t("reports.gate.blocked_fix") }),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "action", busyOnClick: false,
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "secondary", busyOnClick: false,
           onClick: function () { goTo(ctx, "problems"); } }))] : null
     ]);
   }

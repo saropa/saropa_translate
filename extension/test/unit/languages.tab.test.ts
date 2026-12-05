@@ -18,7 +18,7 @@ import { LanguagesState, controller, languagesState } from "../../src/screens/ta
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { runBeforeSteps } from "../../src/screens/tabs/afterRunSteps";
 import { keptKey } from "../../src/git/finishModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const FOLDER = "D:\\src\\my_app";
@@ -459,7 +459,7 @@ function screen(state: unknown) {
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
   send({ type: "tab", tab: "languages", version: 1, state });
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
-  const primaries = (): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.classList.contains("btn-primary"));
+  const primaries = (): FakeElement[] => blueButtons(root);
   // The host's warnings (a failed update, two primaries) land in the fake window's console.
   return { root, posted, buttons, primaries, errors: win.warnings };
 }

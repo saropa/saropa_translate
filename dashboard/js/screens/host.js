@@ -159,14 +159,40 @@
     return true;
   }
 
-  /** Style guide 2 and plan 7: exactly one primary button per tab. Two is a defect worth a warning. */
+  /** The classes whose rows draw every non-primary .btn as text (buttons.css), so such a button is not blue. */
+  const ROW_CLASSES = ["kit-row", "kit-group-head", "ov-row"];
+
+  /**
+   * True when a button is drawn blue (style guide 5.2): the .btn look that is neither secondary nor a link, and not
+   * a non-primary button inside a list row, which buttons.css draws as text. Kept in step with
+   * extension/test/unit/fakeDom.ts blueButtons, which the screen tests count with.
+   */
+  function drawnBlue(b, panel) {
+    const c = b.classList;
+    // Gray, text and toolbar looks are never blue.
+    if (!c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link")) { return false; }
+    // The tab's marked primary stays blue even inside a row.
+    if (c.contains("btn-primary")) { return true; }
+    for (let at = b.parentNode; at && at !== panel; at = at.parentNode) {
+      // A row draws its non-primary buttons as text.
+      if (at.classList && ROW_CLASSES.some(function (name) { return at.classList.contains(name); })) { return false; }
+    }
+    return true;
+  }
+
+  /**
+   * Style guide 5.2: one blue button per tab. Fix (UX redesign 5.2): only the marked primary was counted, so a
+   * blue "action" fix beside it passed; every button drawn blue is counted now. Two is a defect worth a warning.
+   */
   function checkPrimary(tab) {
     const panel = frame && frame.panel(tab);
     if (!panel) { return; }
-    const visible = Array.prototype.slice.call(panel.querySelectorAll("button.btn-primary"))
-      .filter(function (b) { return shown(b, panel); });
+    const visible = Array.prototype.slice.call(panel.querySelectorAll("button"))
+      .filter(function (b) { return drawnBlue(b, panel) && shown(b, panel); });
     if (visible.length > 1) {
-      warn("tab " + tab + " shows " + visible.length + " primary buttons; the rule is one");
+      // The labels name the offenders, so the warning says which button to make gray.
+      warn("tab " + tab + " shows " + visible.length + " blue buttons; the rule is one ("
+        + visible.map(function (b) { return (b.textContent || "").trim(); }).join(" | ") + ")");
     }
   }
 

@@ -912,7 +912,8 @@
       const write = state.regionalWrite || null;
       // Fix: a frame update re-enabled the button from the run bar alone; the other two reasons are kept for it.
       view.regionalOffNow = !ticked.length || Boolean(write && write.busy);
-      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "action",
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "secondary",
         disabled: busy() || view.regionalOffNow,
         onClick: write ? function (event) { kit.tokenClick(event, write.token, ctx.confirm); } : function () { ctx.op("regional"); } });
     }
@@ -1135,11 +1136,12 @@
     // and the extension says to click again.
     const update = state.manifestUpdate || null;
     if ((m.stale || chosen) && !writeBlocked()) {
-      // The safe fix that clears the card's warning is blue (UI plan 4.4b, rule 5.1): it writes only the list
+      // The safe fix that clears the card's warning (UI plan 4.4b): it writes only the list
       // file, keeps a backup and offers Undo.
       // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
       view.listOffNow = Boolean(update && update.busy);
-      view.listButton = kit.button({ label: t("translate.list.button"), kind: "action", disabled: busy() || view.listOffNow,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      view.listButton = kit.button({ label: t("translate.list.button"), kind: "secondary", disabled: busy() || view.listOffNow,
         onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); } });
     }
     // Fix (UI plan 4.4c, item 21): the rows said "Found automatically" where the path belongs, behind a closed
@@ -1333,9 +1335,9 @@
   }
 
   /**
-   * Make node the tab's primary button or not. safe: a safe fix of a card's warning (Update Flutter Text List,
-   * Create Regional English), which stays blue when it is not the primary (UI plan 4.4b, rule 5.1); every
-   * other button takes the gray secondary look.
+   * Make node the tab's primary button or not. safe: keep the node's own look when it is not the primary (no gray
+   * class added); since UX redesign 5.2 (one blue button per tab) every caller passes false, so a button that is
+   * not the primary takes the gray secondary look.
    */
   function setPrimary(node, on, safe) {
     if (!node) { return; }
@@ -1373,8 +1375,10 @@
     [view.approvalButton, view.review, view.go, view.allButton, view.finish]
       .concat(failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen, false); });
-    // The two file updates and the first step's fix are safe fixes: blue whether or not they are the primary.
-    [view.regionalButton, view.listButton, view.stepFix].forEach(function (node) { setPrimary(node, node === chosen, true); });
+    // Fix (UX redesign 5.2, one blue button per tab): the two file updates and the first step's fix stayed blue as
+    // "safe fixes" beside the chosen primary (Translate 114 Texts plus two more blue buttons); they are gray unless
+    // chosen now.
+    [view.regionalButton, view.listButton, view.stepFix].forEach(function (node) { setPrimary(node, node === chosen, false); });
   }
 
   /**

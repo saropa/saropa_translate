@@ -1853,9 +1853,10 @@
     // sw.busy: the extension is acting on this button's click; it waits so a second click cannot start
     // the same run again (the run bar shows the spinner meanwhile).
     const waiting = Boolean(s.disabled) || Boolean(sw && sw.busy);
-    // The safe fix of a blocked write is blue (owner ruling); only the per-tab primary marker varies.
+    // Fix (UX redesign 5.2, one blue button per tab): beside the tab's own primary (primary: false) Allow Changes was
+    // the blue "action" kind, a second blue button; it is gray there now, and still the button that clears the block.
     // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
-    return button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "action" : "primary",
+    return button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
       disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow });
   }
 
@@ -1883,17 +1884,20 @@
 
   /**
    * The one button that helps with a failure cause (extension causes.ts): it opens a Saropa tab, an
-   * allowed command or a file token. Null without an action. ctx is the tab context from host.js.
+   * allowed command or a file token. Null without an action. ctx is the tab context from host.js. kind is the
+   * button kind, "secondary" when absent.
    */
-  function fixButton(action, ctx) {
+  function fixButton(action, ctx, kind) {
     if (!action) { return null; }
+    // Fix (UX redesign 5.2, one blue button per tab): every cause fix was the blue "action" kind, so a tab with its
+    // own primary and a warning showed two or more blue buttons. A fix is gray by default and still a button named
+    // for the act (style guide 7.11); a tab whose fix is its one forward step (the first unmet step) passes
+    // "primary" or "action".
+    const look = kind || "secondary";
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
-    // Owner ruling (plan 5.1): the safe button that clears a warning is blue. Every cause fix is safe (it
-    // opens a tab, a file or a folder picker, or starts the local engine): none runs a model, downloads or
-    // writes. "action" is the blue .btn without the per-tab primary marker, so the tab's one primary stays.
     if (action.token) {
-      const start = button({ label: action.label, kind: "action", onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
+      const start = button({ label: action.label, kind: look, onClick: function (event) { tokenClick(event, action.token, ctx.confirm); } });
       // Named on the node, so the frame can tell that a card already shows this same button (frame.hideTwin).
       start.dataset.token = action.token;
       if (!action.note && !action.slot) { return start; }
@@ -1902,7 +1906,7 @@
         action.note ? el("p", { class: "kit-muted", role: "status", text: action.note }) : null,
         action.slot ? runSlot(action.slot) : null]);
     }
-    return button({ label: action.label, kind: "action", busyOnClick: false, onClick: function () {
+    return button({ label: action.label, kind: look, busyOnClick: false, onClick: function () {
       if (action.ref) { ctx.openRef(action.ref); return; }
       if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
       ctx.command(action.command);

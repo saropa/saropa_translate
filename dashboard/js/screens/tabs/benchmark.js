@@ -160,7 +160,8 @@
       missing.length ? el("div", { class: "bench-missing" }, [
         el("p", {}, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
           el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]),
-        kit.button({ label: t("benchmark.model.install"), kind: "action", busyOnClick: false,
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
+        kit.button({ label: t("benchmark.model.install"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } })]) : null,
       // No level on the header: the line above is the single warning and holds the fix (one warning level).
       fold("models", t("benchmark.models.change"), [list, tags], { count: chosen.length })]);
@@ -546,7 +547,7 @@
 
   /**
    * The results' forward step (UI plan 4.8): "Use {model} as Default", the Engine tab's own make-default
-   * for the best passing model on this PC. Blue "action" (no primary marker): the card's own next step, while
+   * for the best passing model on this PC. Gray (UX redesign 5.2, one blue button per tab), the card's own next step, while
    * Run Comparison stays the tab's one marked primary (style guide 5.1). When that model is the default
    * already, one plain line says so instead, since the button would change nothing. Null for neither.
    */
@@ -554,7 +555,8 @@
     const t = ctx.t;
     if (result.useDefault) {
       const pick = result.useDefault;
-      const button = kit.button({ label: t("benchmark.action.use_default", { model: pick.name }), kind: "action", disabled: locked,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
+      const button = kit.button({ label: t("benchmark.action.use_default", { model: pick.name }), kind: "secondary", disabled: locked,
         onClick: function () { ctx.op("useDefault", { tag: pick.tag }); } });
       button.dataset.key = "use-default";
       return el("div", { class: "kit-actions" }, [button]);
@@ -663,7 +665,8 @@
     let step = null;
     if (p.canAccept) {
       // Plural by the language's rules (kit.tp), so one translation never reads "These 1 Translations".
-      const use = kit.button({ label: kit.tp("benchmark.trial.preview.accept", p.ok), kind: "action", disabled: locked,
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
+      const use = kit.button({ label: kit.tp("benchmark.trial.preview.accept", p.ok), kind: "secondary", disabled: locked,
         onClick: function () { ctx.op("trialAccept", { preview: p.id }); } });
       use.dataset.key = "trial-accept";
       step = el("div", { class: "kit-actions" }, [use]);
@@ -732,7 +735,8 @@
       }
       let useDefault = null;
       if (trial.useDefault) {
-        const button = kit.button({ label: t("benchmark.action.use_default", { model: trial.useDefault.version }), kind: "action",
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; Run Comparison is the tab's one blue button.
+        const button = kit.button({ label: t("benchmark.action.use_default", { model: trial.useDefault.version }), kind: "secondary",
           disabled: locked, onClick: function () { ctx.op("trialDefault", { tag: trial.useDefault.tag }); } });
         button.dataset.key = "trial-default";
         useDefault = el("div", { class: "kit-actions" }, [button]);

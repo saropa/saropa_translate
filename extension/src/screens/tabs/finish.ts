@@ -425,8 +425,21 @@ export const controller: TabController = {
   checks: ["prereq", "git", "projconf", "reports", "review"],
   controls,
   state,
-  // No number in the sidebar or the tab strip (style guide 2.2 counts four tabs only).
-  count: () => null,
+  // Fix (UX redesign 7.1 and 7.2, "Commit 3"): the sidebar's Commit row and the tab strip showed no number, so the
+  // translation files waiting for a commit were visible only inside the tab. The count is the changed translation
+  // files (history files are the tool's bookkeeping, not what the user commits), null when Git cannot be read.
+  count: (ctx) => {
+    // No project or no Git: nothing can be counted, and no number may linger.
+    if (!ctx.project || !ctx.git) {
+      return null;
+    }
+    const { data } = gitOf(ctx);
+    // A Git read that failed or found no repository has no files to count.
+    if (!data || data.state !== "ok") {
+      return null;
+    }
+    return filesOf(ctx, data).translation.length || null;
+  },
   handle,
   /**
    * The Git clicks draw their result lines in their own cards with no run bar. The commit check runs the tool,

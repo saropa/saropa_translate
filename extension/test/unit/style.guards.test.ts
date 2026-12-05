@@ -539,13 +539,46 @@ describe("button looks (style guide 5.2)", () => {
     assert.ok(/--toolbar-hover-bg:\s*var\(--vscode-toolbar-hoverBackground\b/.test(tokens));
   });
 
-  // Owner ruling (plan 5.1): the safe button that clears a warning is blue (kind "action", no primary marker).
-  it("kit.fixButton, the fix beside a warning or failure, is the blue action kind", () => {
+  // UX redesign 5.2 (replaces the plan 5.1 ruling that every warning's fix is blue): one blue button per tab, so the
+  // fix beside a warning is gray unless its caller names it the tab's one forward step.
+  it("kit.fixButton, the fix beside a warning or failure, is gray unless its caller passes a kind", () => {
     const kit = code(path.join(DASHBOARD, "js", "screens", "kit.js"));
     const body = functionBody(kit, "fixButton");
     assert.ok(body, "kit.fixButton found");
-    const kinds = [...body.matchAll(/\bbutton\(\{[^]*?kind:\s*"(\w+)"/g)].map((m) => m[1]);
-    assert.deepEqual(kinds, ["action", "action"]);
+    assert.ok(/const look = kind \|\| "secondary";/.test(body), "the default kind is secondary");
+    const kinds = [...body.matchAll(/\bbutton\(\{[^]*?kind:\s*(\w+)/g)].map((m) => m[1]);
+    assert.deepEqual(kinds, ["look", "look"]);
+  });
+
+  /**
+   * UX redesign 5.2: one blue button per tab. The blue "action" kind (no primary marker) is allowed only where the tab
+   * shows no other blue button. Each place is listed with why; a new blue "action" button fails here until it is
+   * checked against its tab and listed, so a second blue button cannot slip in unseen.
+   */
+  const BLUE_ACTION_PLACES: Record<string, number> = {
+    // The first unmet step's fix in the home's blocked-step list (later steps are text links).
+    "dashboard/js/screens/tabs/translate.js": 1,
+    // Resume on a paused run's bar: the paused run's one forward step; the Translate button is replaced meanwhile.
+    "dashboard/js/screens/frame.js": 1,
+    // Start Background Helper on Settings, a tab with no primary of its own.
+    "dashboard/js/screens/tabs/settings.js": 1,
+    // A problem row's lead action, inside its li.kit-row, which buttons.css draws as text, never blue.
+    "dashboard/js/screens/tabs/problems.js": 1,
+  };
+
+  it("the blue action kind is used only in the listed places that hold a tab's one blue button", () => {
+    const found: Record<string, number> = {};
+    // Every tab script and the frame (the run bar and the header are drawn on every tab).
+    const files = [...filesUnder(path.join(DASHBOARD, "js", "screens", "tabs"), [".js"]),
+      path.join(DASHBOARD, "js", "screens", "frame.js")];
+    for (const file of files) {
+      const n = (code(file).match(/\?\s*"action"\s*:|kind:\s*"action"|,\s*"action"\s*\)/g) || []).length;
+      // Only files that use the kind are listed, so the table names every place.
+      if (n) {
+        found[rel(file)] = n;
+      }
+    }
+    assert.deepEqual(found, BLUE_ACTION_PLACES);
   });
 
   it("the link look is text only: transparent, link-colored, no fill anywhere", () => {
