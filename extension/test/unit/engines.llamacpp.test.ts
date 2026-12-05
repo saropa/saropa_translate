@@ -1,0 +1,127 @@
+/*
+ * Setup > Engine, the larger model through llama.cpp (enginesLlamacpp.ts): the card's view for each next step,
+ * Install and Download behind the inline confirmation with the owner go-ahead, Use This Model and Stop Using through
+ * the engine model setting, and the drive warning with its fix. The run service is a fake: nothing is downloaded,
+ * installed or started.
+ */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { CliLlama } from "../../src/checks/kinds/engines";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { handleLlamaOp, isLlamaPending, llamaView, runLlamaPending } from "../../src/screens/tabs/enginesLlamacpp";
+import { t } from "./helpers";
+
+const MODEL = "qwen4-35b-a3b@llama.cpp";
+
+/** A llama.cpp status at *next*, the owner's PC class (8 GB card, 29 GB of memory). */
+function status(next: CliLlama["next"], extra: Partial<CliLlama> = {}): CliLlama {
+  return {
+    model: MODEL, name: "Qwen4-35B-A3B (llama.cpp)", next, fit_reason: null, quant: "UD-IQ4_XS",
+    card: { name: "RTX 3070", total_gb: 8.6, free_gb: 7.9 }, ram: { total_gb: 29.0, free_gb: 20.0 },
+    server: { build: next === "install" ? null : next === "upgrade" ? 12969 : 12980, min_build: 12973, new_enough: next !== "install" && next !== "upgrade" },
+    disk: { kind: "nvme", warning: null, free_gb: 400 },
+    quants: [{ quant: "UD-IQ4_XS", download_gb: 32.04, fits: true, n_cpu_moe: 33, ram_need_gb: 21.4, downloaded: next === "ready", chosen: true },
+      { quant: "UD-IQ2_XXS", download_gb: 23.39, fits: true, n_cpu_moe: 24, ram_need_gb: 12.0, downloaded: false, chosen: false }],
+    ...extra,
+  };
+}
+
+/** A fake host whose engines check carries *llama*; runs answer from `answer(args)`. */
+function harness(llama: CliLlama | null, answer: (args: string[]) => Partial<RunOutcome> = () => ({})) {
+  const runs: Omit<RunRequest, "tab" | "click">[] = [];
+  const asked: ConfirmRequest[] = [];
+  const checks: string[] = [];
+  const ctx = {
+    t, tab: "engines", project: null, dev: false, translation: true, option: () => false,
+    check: (kind: string) => kind === "engines" ? { ok: true, data: { llamacpp: llama } } : null,
+    requestCheck: (kind: string) => { checks.push(kind); },
+    run: async (request: Omit<RunRequest, "tab" | "click">) => {
+      runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...answer(request.args) } as RunOutcome;
+    },
+    askConfirm: (r: ConfirmRequest) => { asked.push(r); return "c"; }, confirmData: () => null, clicked: true,
+    ref: (f: string) => `ref:${f}`, refresh: () => undefined, memory: {} as Record<string, unknown>,
+  } as unknown as TabContext;
+  return { ctx, runs, asked, checks };
+}
+
+describe("Larger model through llama.cpp", () => {
+  it("shows no card without a status or when no quant fits", () => {
+    assert.equal(llamaView(harness(null).ctx), null);
+    assert.equal(llamaView(harness(status("no_fit", { quants: [] })).ctx), null);
+  });
+
+  it("offers the next step in order: install, update, download, use; then Stop Using", () => {
+    assert.equal(llamaView(harness(status("install")).ctx)!.step!.op, "llamaInstall");
+    const upgrade = llamaView(harness(status("upgrade")).ctx)!;
+    assert.deepEqual(upgrade.step, { op: "llamaInstall", label: "engines.llamacpp.upgrade", params: { min: 12973 } });
+    const download = llamaView(harness(status("download")).ctx)!;
+    assert.deepEqual(download.step, { op: "llamaDownload", label: "engines.llamacpp.download", params: { quant: "UD-IQ4_XS", size: "32.0 GB" } });
+    assert.equal(download.quant.layers, 33);
+    assert.equal(download.level, "neutral", "an optional offer is never a warning");
+    assert.equal(llamaView(harness(status("ready")).ctx)!.step!.op, "llamaUse");
+    const using = llamaView(harness(status("ready", { in_use: true })).ctx)!;
+    assert.equal(using.step, null);
+    assert.equal(using.stop!.op, "llamaStop");
+    assert.equal(using.level, "ok");
+  });
+
+  it("warns about a drive that is not NVMe, with the fix in the same card", () => {
+    const v = llamaView(harness(status("download", { disk: { kind: "ssd", warning: "not_nvme", free_gb: 100 } })).ctx)!;
+    assert.equal(v.diskWarning, "engines.llamacpp.disk_ssd");
+    assert.equal(v.level, "attention");
+  });
+
+  it("asks before a download and runs it only from the confirmation, with the go-ahead", async () => {
+    const h = harness(status("download"));
+    await handleLlamaOp("llamaDownload", null, h.ctx);
+    assert.equal(h.runs.length, 0, "the click only asks");
+    assert.equal(h.asked[0].anchor, "llamacpp");
+    const data = h.asked[0].data;
+    assert.ok(isLlamaPending(data));
+    await runLlamaPending(data, h.ctx);
+    assert.deepEqual(h.runs[0].args, ["llamacpp", "download", "--quant", "UD-IQ4_XS", "--format", "jsonl"]);
+    assert.equal(h.runs[0].ownerGo, true);
+    assert.deepEqual(h.checks, ["engines"]);
+  });
+
+  it("asks before an install and runs it with the go-ahead", async () => {
+    const h = harness(status("upgrade"));
+    await handleLlamaOp("llamaInstall", null, h.ctx);
+    const data = h.asked[0].data;
+    assert.ok(isLlamaPending(data));
+    await runLlamaPending(data, h.ctx);
+    assert.deepEqual(h.runs[0].args, ["llamacpp", "install", "--format", "jsonl"]);
+    assert.equal(h.runs[0].ownerGo, true);
+  });
+
+  it("a stale click asks nothing, and a confirmation for another quant runs nothing", async () => {
+    const h = harness(status("ready"));
+    await handleLlamaOp("llamaDownload", null, h.ctx);
+    await handleLlamaOp("llamaInstall", null, h.ctx);
+    assert.equal(h.asked.length, 0);
+    await runLlamaPending({ kind: "llamacpp", act: "download", quant: "UD-IQ1_S" }, harness(status("download")).ctx);
+    assert.equal(h.runs.length, 0);
+  });
+
+  it("Use This Model and Stop Using write the engine model setting and read the status again", async () => {
+    const h = harness(status("ready"));
+    await handleLlamaOp("llamaUse", null, h.ctx);
+    assert.deepEqual(h.runs[0].args, ["settings", "set", "shared", "shared.engine.model", JSON.stringify(MODEL)]);
+    assert.ok(!h.runs[0].ownerGo, "a setting change needs no go-ahead");
+    const using = harness(status("ready", { in_use: true }));
+    await handleLlamaOp("llamaStop", null, using.ctx);
+    assert.deepEqual(using.runs[0].args, ["settings", "set", "shared", "shared.engine.model", "null"]);
+    assert.deepEqual(using.checks, ["engines"]);
+  });
+
+  it("a failed download shows the tool's sentence and its log as a warning", async () => {
+    const h = harness(status("download"), () => ({ ok: false, code: 1, json: { event: "refused", code: "disk", detail: "Not enough room." }, log: "x.log" }));
+    await runLlamaPending({ kind: "llamacpp", act: "download", quant: "UD-IQ4_XS" }, h.ctx);
+    const v = llamaView(h.ctx)!;
+    assert.deepEqual(v.outcome, { text: "Not enough room.", ok: false, logRef: "ref:x.log" });
+    assert.equal(v.level, "attention");
+  });
+});

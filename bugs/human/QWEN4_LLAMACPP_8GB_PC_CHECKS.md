@@ -1,0 +1,75 @@
+# PC checks: Qwen4-35B-A3B on the 8 GB card through llama.cpp
+
+Plan: `plans/PLAN_qwen4_llamacpp_8gb.md` (tasks 1-3 merged). These steps need the real PC
+(RTX 3070 8 GB, 32 GB RAM) and the owner's go-ahead for each install and download. Tick each box and
+write the numbers in the Results section. File a bug in `bugs/` for anything that fails.
+
+## 1. Status before anything is installed
+
+- [ ] Open Setup > Engine. The Models section shows the llama.cpp card for Qwen4-35B-A3B.
+- [ ] The card names UD-IQ4_XS as the quant and shows the expert split (about 33 of 40 layers in system
+      memory) and the memory need.
+- [ ] Console: `python scripts/translate.py llamacpp status` says the same and the next step is install.
+- [ ] If the llama.cpp folder is not on an NVMe drive, the card and status warn about it. Move the folder
+      (`engine.llamacpp_folder`) to an NVMe drive if so.
+
+## 2. Install llama.cpp
+
+- [ ] Press Install llama.cpp on the card and confirm. Progress shows, and it ends with a build of
+      b12973 or newer.
+- [ ] The folder holds `bin/llama-server.exe` and the CUDA runtime DLLs.
+- [ ] `bin\llama-server.exe --version` prints the same build.
+- [ ] Press the button again later when a newer release is out: it says Upgrade and swaps the folder.
+
+## 3. Download the model
+
+- [ ] Press Download UD-IQ4_XS and confirm. Progress shows the file and the bytes.
+- [ ] Stop VS Code part way, open it again and press Download again: it resumes from the `.part` file.
+- [ ] When it ends, status says ready and the files are in the unsloth Qwen4 folder under `models`.
+
+## 4. First load and a short run
+
+- [ ] Press Use This Model. `shared.engine.model` is now `qwen4-35b-a3b@llama.cpp`.
+- [ ] Translate one small project language (about 50 texts). `llama-server` starts on 127.0.0.1:11480,
+      the run finishes, and the server stops at the end.
+- [ ] Task Manager during the run: write dedicated GPU memory, shared GPU memory and RAM used.
+- [ ] Note the load time (start to first text) and texts per minute.
+- [ ] Shared GPU memory stays near 0. If it grows, the NVIDIA memory fallback is on; follow the setup
+      warning for llama-server.exe.
+
+## 5. Fit constants
+
+The fit rule uses estimates: desktop 1.0 GB, compute 1.5 GB, system reserve 4.0 GB, live margin 0.3 GB.
+
+- [ ] Note the n_cpu_moe value in the server log (`logs/llama-server.log` in the llama.cpp folder).
+- [ ] Note free VRAM after load (nvidia-smi). If more than 1 GB is free, try `engine.llamacpp_n_cpu_moe`
+      at 4 lower and repeat the short run. Write the speed. If it fails to start, write the error.
+- [ ] If the first start ran out of memory and the hub retried, note how many retries.
+
+## 6. MoE cache (optional speed setting)
+
+- [ ] Set `engine.llamacpp_moe_cache_mib` to 1024 and repeat the short run. Write the speed.
+- [ ] Repeat with 2048. Keep the best value or set it back to null.
+
+## 7. Translation quality against qwen3.5:9b
+
+- [ ] Pick the same 100 texts in German and Japanese. Translate with qwen3.5:9b, then with
+      `qwen4-35b-a3b@llama.cpp` (Redo on those texts).
+- [ ] Compare the Review counts (held back, placeholder errors, runaways) and read 20 of each.
+- [ ] Write which is better and by how much. This answers whether Qwen4 through llama.cpp should be
+      the default on 8 GB cards (decision D7); nothing picks it automatically until then.
+
+## Results
+
+| Check | Value |
+|---|---|
+| llama.cpp build | |
+| Drive kind of the llama.cpp folder | |
+| Download time | |
+| Load time | |
+| Texts per minute (default) | |
+| Dedicated / shared GPU memory | |
+| RAM used | |
+| n_cpu_moe used / best working | |
+| Speed with moe cache 1024 / 2048 | |
+| Quality vs qwen3.5:9b | |
