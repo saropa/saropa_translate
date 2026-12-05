@@ -118,5 +118,36 @@
     "model": "",
     "models": [],
     "picked": 0
-  }
+  },
+  "steps": [
+    {
+      "id": "ollama_installed",
+      "state": "done"
+    },
+    {
+      "id": "ollama_running",
+      "state": "done"
+    },
+    {
+      "id": "model_downloaded",
+      "state": "done",
+      "model": "Qwen 3 8B"
+    },
+    {
+      "id": "languages",
+      "state": "done",
+      "count": 4,
+      "fix": {
+        "act": "languages"
+      }
+    },
+    {
+      "id": "approval",
+      "state": "blocked",
+      "project": "my_app",
+      "fix": {
+        "act": "allow"
+      }
+    }
+  ]
 }

@@ -44,6 +44,7 @@ A translation of a large project can be started and watched again: the Translate
 
 ### Added
 
+- Translate: the steps before the first run fix themselves in place: **Use {model}** when no model is chosen (with Other Models… for the full list), **Download {model}, {size}** when the model is not on this PC (the click is the go-ahead for that one download, its progress shows under the step), and **Use {model} Instead** when the model needs more graphics card memory than this PC has.
 - `translate.py run <project> --dry-run --json --summary` prints the same `run-dry.v1` document with per-language counts (`by_locale`), the first 50 texts of each language with `requests_total`, and the first 50 held texts with `held_total`, instead of every planned request (contract `docs/contracts/run-dry.v1.md`).
 
 ### Fixed
@@ -51,6 +52,7 @@ A translation of a large project can be started and watched again: the Translate
 - Translate: on a large project (about 200,000 texts on Saropa Contacts) the texts could not be counted, so Translate stayed disabled and Count Again failed the same way; the count now asks for the summary form and fits on any project.
 - Status bar: while a run goes, the bar shows its progress words even with a Saropa screen open, adds the expected end once the speed is measured ("ends 9:40 PM"), and a click opens the run's own tab instead of Overview.
 - Translate and Redo: a text that Ollama refuses because its answer keeps repeating ("token repeat limit reached") is held back in Review as a runaway, and the run goes on with the other texts instead of stopping (a Redo of 7,219 texts had stopped at 1,076). Any other Ollama server error is tried again, and stops the run only after three in a row.
+- Translate: when something blocks a run, the numbered steps (Ollama installed and running, the model chosen, downloaded and small enough, the languages, changes allowed) now stand where the Translate button is, instead of an engine checklist at the bottom of the tab; only the next step has a blue button, a later step says which step it waits for, and the Translate button returns when the last step clears. Allow Changes is one of these steps, and in the regional and Flutter text list cards it is a gray button.
 
 ---
 

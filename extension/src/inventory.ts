@@ -325,11 +325,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("engines.status", "engines", { also: ["translate"] }),
   // Goes to the network for version numbers only: by itself at most once a day (setup.onlineModelCheck).
   auto("engines.online", "engines"),
-  control("engines.pull", "engines"),
+  // W3: the Translate tab's blocked steps offer Download {model}, {size} in place.
+  control("engines.pull", "engines", { also: ["translate"] }),
   // UI plan 4.8 (work item 16): the trial moved to Setup > Compare Models; Engine's upgrade card opens it there.
   control("engines.trial", "benchmark"),
   // Also the forward step of Compare Models' results, "Use {model} as Default" (UI plan 4.8).
-  control("engines.make_default", "engines", { also: ["benchmark"] }),
+  // W3: the Translate tab's blocked steps offer Use {model} and Use {model} Instead in place.
+  control("engines.make_default", "engines", { also: ["benchmark", "translate"] }),
   control("engines.go_back", "engines"),
   control("engines.remove", "engines"),
   // Scan for unused Ollama files and stores; delete, move, ignore and use-this-folder follow from its result.

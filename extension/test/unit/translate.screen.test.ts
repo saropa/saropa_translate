@@ -153,28 +153,50 @@ describe("translate screen states", () => {
     assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
   });
 
-  it("the checklist has one button, which asks for the Engine tab", () => {
+  // W3 (UX redesign 7.2): the steps stand where the Translate button is; only the first unmet step's fix is blue.
+  it("the steps replace the button: numbered, the next step blue, a later one waits, a met one keeps its change", () => {
     const l = show("engine_missing");
-    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 1);
-    assert.doesNotMatch(l.panel.textContent, /not reported/);
-    button(l.panel, "Open Engine").click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    assert.ok(!l.panel.querySelectorAll("button").some((b) => b.textContent === "Translate 114 Texts" && visible(b, l.panel)));
+    const rows = l.panel.querySelectorAll("li.translate-step");
+    assert.deepEqual(rows.map((r) => r.dataset.step), ["ollama_installed", "ollama_running", "model_downloaded", "languages"]);
+    assert.match(l.panel.textContent, /2 steps before the first run/);
+    assert.match(rows[2].textContent, /Qwen 3 8B is not on this PC\.Waits for step 2/);
+    // A step that waits has no button of its own: its fix needs the earlier one first.
+    assert.equal(rows[2].querySelectorAll("button").length, 0);
+    // The met languages step keeps Change Languages as text, never a boxed or blue button.
+    const change = button(l.panel, "Change Languages");
+    assert.ok(change.classList.contains("btn-link"));
+    change.click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    // No Open Engine: Start Ollama clears the step in place.
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
   });
 
-  // Owner bug report: a stopped engine is started from this card, not from Setup > Engine.
-  it("a stopped engine is started in the engine card, which holds the start's run bar", () => {
+  // Owner bug report: a stopped engine is started where the run is blocked, not from Setup > Engine.
+  it("a stopped engine is started from its step, which holds the start's run bar", () => {
     const l = show("engine_missing");
     assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Ollama").length, 1);
     button(l.panel, "Start Ollama").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "start-engine" });
-    assert.equal(l.panel.querySelectorAll(".run-slot").filter((s) => s.dataset.anchor === "engine").length, 1);
-    // With only the stopped engine left, Start Ollama is the card's one button: no Open Engine beside it.
-    const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
-    const only = show("engine_missing", { engine: { ...base.engine, items: [{ id: "not_running", level: "problem" }] } });
-    assert.equal(only.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
-    button(only.panel, "Start Ollama");
+    const slots = l.panel.querySelectorAll(".run-slot").filter((s) => s.dataset.anchor === "engine");
+    assert.equal(slots.length, 1);
+    assert.ok(l.panel.querySelectorAll("li.translate-step")[1].contains(slots[0]), "under the step that offered it");
   });
 
+  it("Download {model}, {size} as the next step sends its own token; a later independent fix is text", () => {
+    const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
+    const steps = [{ id: "ollama_installed", state: "done" }, { id: "ollama_running", state: "done" },
+      { id: "model_downloaded", state: "blocked", model: "Qwen 3.5 9B", fix: { act: "download", token: "dl", model: "Qwen 3.5 9B", size: "6.6 GB" } },
+      { id: "approval", state: "waiting", project: "contacts", fix: { act: "allow" } }];
+    const l = show("engine_missing", { steps, engine: { ...base.engine, start: undefined } });
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Download Qwen 3.5 9B, 6.6 GB"]);
+    button(l.panel, "Download Qwen 3.5 9B, 6.6 GB").click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "dl" });
+    // Allow Changes is a later step here, so it is text, not a second blue button.
+    const allow = button(l.panel, "Allow Changes");
+    assert.ok(allow.classList.contains("btn-link") && !allow.classList.contains("btn-primary"));
+    assert.match(l.panel.textContent, /Changes to contacts are not allowed\./);
+  });
   // A failed start left Start Ollama on the card and again on the run bar under it.
   it("draws one Start Ollama when the run bar and its card hold the same button", () => {
     const l = show("engine_missing");
@@ -210,13 +232,27 @@ describe("translate screen states", () => {
     assert.equal(bar.hidden, false);
   });
 
-  it("with no model chosen the button says Choose a Model and still opens Engines", () => {
-    const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
-    const l = show("engine_missing", { engine: { ...base.engine, level: "problem", items: [{ id: "no_model", level: "problem" }] } });
-    assert.ok(l.panel.textContent.includes("No model is chosen"));
-    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
-    button(l.panel, "Choose a Model").click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  it("with no model chosen the step offers Use {model} in place, and Other Models opens Engine", () => {
+    const steps = [{ id: "ollama_installed", state: "done" }, { id: "ollama_running", state: "done" },
+      { id: "model_chosen", state: "blocked", model: "Qwen 3.5 9B", fix: { act: "use", token: "use", model: "Qwen 3.5 9B" }, more: { act: "others" } }];
+    const l = show("engine_missing", { steps });
+    assert.match(l.panel.textContent, /No model is chosen\. Qwen 3\.5 9B fits this graphics card\./);
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Use Qwen 3.5 9B"]);
+    button(l.panel, "Use Qwen 3.5 9B").click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "use" });
+    button(l.panel, "Other Models…").click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    // No model known to fit: Choose a Model opens Engine.
+    const none = show("engine_missing", { steps: [{ id: "model_chosen", state: "blocked", fix: { act: "choose" } }] });
+    assert.match(none.panel.textContent, /No model is chosen\./);
+    button(none.panel, "Choose a Model").click();
+    assert.deepEqual(none.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+    // Too big: Use {model} Instead.
+    const big = show("engine_missing", { steps: [{ id: "model_fits", state: "blocked", model: "Big 14B",
+      fix: { act: "smaller", token: "small", model: "Mid 9B" } }] });
+    assert.match(big.panel.textContent, /Big 14B needs more graphics card memory than this PC has\./);
+    button(big.panel, "Use Mid 9B Instead").click();
+    assert.deepEqual(big.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "small" });
   });
 
   it("no batch size or per-run model: each preview text sends its own op (UI plan 4.8)", () => {
@@ -502,8 +538,8 @@ describe("translate screen: every warning has its fix", () => {
     for (const c of neededCards) {
       const buttons = allowIn(c);
       assert.equal(buttons.length, 1);
-      // Blue (the safe fix), without the tab's one primary marker.
-      assert.ok(!buttons[0].classList.contains("btn-secondary") && !buttons[0].classList.contains("btn-primary"));
+      // W3 owner brief: a setup act is never the prominent button of a work card, so it is the gray secondary.
+      assert.ok(buttons[0].classList.contains("btn-secondary") && !buttons[0].classList.contains("btn-primary"));
     }
     assert.doesNotMatch(needed.panel.textContent, /Press Allow Changes at the top of this tab first\./);
     const ro = show("read_only");
@@ -625,9 +661,11 @@ describe("translate screen: handover walk fixes", () => {
     assert.ok(!primaries(l.panel).some((b) => b.disabled));
   });
 
-  it("an engine that could not be checked offers Check Again in its card", () => {
+  it("an engine that could not be checked offers Check Again in its step", () => {
     const base = stateOf("ready");
-    const l = show("ready", { engine: { ...base.engine, level: "problem", items: [{ id: "unreadable", level: "problem" }] } });
+    const l = show("ready", { engine: { ...base.engine, level: "problem", items: [{ id: "unreadable", level: "problem" }] },
+      steps: [{ id: "engine_checked", state: "blocked", fix: { act: "recheck" } }] });
+    assert.match(l.panel.textContent, /The engine could not be checked\./);
     button(l.panel, "Check Again").click();
     assert.deepEqual(l.posted.at(-1), { type: "refresh" });
   });

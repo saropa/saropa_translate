@@ -14,6 +14,10 @@
  * never hides another's. Language rows, and the main buttons, are kept and updated in place, so focus
  * and the ticks survive a new state.
  *
+ * W3 (UX redesign 7.2): while anything blocks a run, the numbered steps (drawSteps) stand where the Translate
+ * button is, and the engine fold keeps only the model, the memory warning and a better model. Only the first
+ * unmet step's fix is blue; later fixes are text, and Allow Changes is one of the steps.
+ *
  * Exactly one primary button shows at a time (see pickPrimary).
  */
 (function (root) {
@@ -128,38 +132,129 @@
     return lines;
   }
 
-  /** The engine: the model when ready, else the checklist and one button that goes to fix it. */
+  /** True while the numbered steps before the first run stand where the Translate button is (W3). */
+  function stepsShown() {
+    return Boolean(state.steps && state.steps.length);
+  }
+
+  /** The words of a step's fix button, from its act (the extension sends only names and sizes). */
+  function stepFixLabel(fix) {
+    if (fix.act === "allow") { return t(fix.busy ? "kit.approval.allowing" : "kit.approval.button"); }
+    if (fix.act === "download" && !fix.size) { return t("translate.step.fix.download_nosize", { model: fix.model || "" }); }
+    return t("translate.step.fix." + fix.act, { model: fix.model || "", size: fix.size || "" });
+  }
+
+  /**
+   * A step's fix as a button. first: the first unmet step, whose fix is the blue one (kind "action"; pickPrimary
+   * makes it the tab's primary). Every other fix is a text action (style guide 5.2: rows never carry boxed
+   * buttons), so Allow Changes and the rest are never the prominent button unless they are the next step.
+   */
+  function stepButton(fix, first) {
+    const kind = first ? "action" : "link";
+    const label = stepFixLabel(fix);
+    // A one-click token (Start Ollama, Use, Download, Allow Changes): sent as a confirm from a person's click only.
+    if (fix.token) {
+      const node = kit.button({ label: label, kind: kind, busyOnClick: true, disabled: busy() || Boolean(fix.busy),
+        onClick: function (event) { kit.tokenClick(event, fix.token, ctx.confirm); } });
+      // Named on the node, so the run bar can tell this card already shows the same button (frame.hideTwin).
+      node.dataset.token = fix.token;
+      view.stepButtons.push({ node: node, off: Boolean(fix.busy) });
+      return node;
+    }
+    // The rest open a place or check again; none of them changes anything, so none waits for an answer.
+    const open = {
+      allow: function () { ctx.op("approveProject"); },
+      engine: openEngines, choose: openEngines, others: openEngines, languages: openLanguages,
+      recheck: function () { ctx.send({ type: "refresh" }); }
+    }[fix.act] || openEngines;
+    const node = kit.button({ label: label, kind: kind, busyOnClick: false, onClick: open });
+    // Allow Changes without a token still answers (the op says why nothing changed), but not during a run.
+    if (fix.act === "allow") {
+      node.disabled = busy();
+      view.stepButtons.push({ node: node, off: false });
+    }
+    return node;
+  }
+
+  /** The status mark of a step: check when met, error on the next step, warning on a later one, a circle when it waits. */
+  function stepMark(step) {
+    if (step.state === "done") { return kit.status({ level: "ok", compact: true }).node; }
+    if (step.state === "checking") { return kit.status({ level: "checking", compact: true }).node; }
+    if (step.state === "blocked") { return kit.status({ level: "problem", compact: true }).node; }
+    // Waiting for an earlier step is neutral: nothing can be done on this row yet (UX redesign 5, rule 7.11).
+    if (step.waitsFor) { return kit.icon("circle-large-outline", { label: t("translate.step.waits", { number: step.waitsFor }) }); }
+    return kit.status({ level: "attention", compact: true }).node;
+  }
+
+  /** The sentence of one step, from its id and state. */
+  function stepText(step) {
+    const values = { model: step.model || "", project: step.project || "", count: kit.number(step.count || 0) };
+    if (step.id === "languages") { return kit.tp("translate.step.languages.done", step.count || 0); }
+    if (step.id === "model_chosen" && step.model) { return t("translate.step.model_chosen.suggest", values); }
+    const phase = step.state === "done" ? "done" : step.state === "checking" ? "checking" : "blocked";
+    // A project the tool has no name for yet is "this project", never an empty name.
+    const unnamed = step.id === "approval" && !step.project ? "_unnamed" : "";
+    return t("translate.step." + step.id + "." + phase + unnamed, values);
+  }
+
+  /**
+   * W3 (UX redesign 7.2, fix B4): the numbered steps before the first run, where the Translate button is. Only
+   * the first unmet step has the blue fix, which runs in place (its progress shows in the run slot under it); a
+   * later step says what it waits for, or carries its fix as a text action. The list ticks itself off as the
+   * checks answer; when the last step clears, the extension sends no steps and the Translate button returns.
+   */
+  function drawSteps() {
+    view.steps.replaceChildren();
+    view.stepFix = null;
+    view.stepButtons = [];
+    view.stepSlotPlaced = false;
+    if (!stepsShown()) { return; }
+    const rows = state.steps.map(function (step, i) {
+      // Allow Changes reads the approval switch itself, the one source of its token and its busy mark.
+      const sw = state.approvalSwitch;
+      if (step.id === "approval" && step.fix && sw && !sw.allowed) {
+        step = Object.assign({}, step, { fix: Object.assign({}, step.fix, { token: sw.token, busy: sw.busy ? true : undefined }) });
+      }
+      const first = step.state === "blocked";
+      const fix = step.fix && step.state !== "done" && step.state !== "checking" && !step.waitsFor ? stepButton(step.fix, first) : null;
+      if (first) { view.stepFix = fix; }
+      // A met step keeps only a quiet way to change it (Change Languages), as text.
+      const change = step.state === "done" && step.fix ? stepButton(step.fix, false) : null;
+      const more = step.more && !step.waitsFor && step.state !== "done" ? stepButton(step.more, false) : null;
+      const waits = step.state === "waiting" && step.waitsFor
+        ? el("span", { class: "kit-muted", text: t("translate.step.waits", { number: step.waitsFor }) }) : null;
+      // The approval row carries its own refusal line and run slot, beside the button that was clicked.
+      const approval = step.id === "approval" ? approvalNotes(true) : null;
+      // Start Ollama, Use and Download report under the step that offered them (anchor "engine").
+      const slot = first && !view.stepSlotPlaced ? kit.runSlot("engine") : null;
+      if (slot) { view.stepSlotPlaced = true; }
+      return el("li", { class: "translate-step is-" + step.state, dataset: { step: step.id } }, [
+        el("div", { class: "translate-step-line" }, [
+          el("span", { class: "translate-step-number", text: kit.number(i + 1) }),
+          stepMark(step),
+          el("span", { class: "translate-grow", text: stepText(step) }),
+          fix || change || more || waits ? el("span", { class: "translate-step-fix" }, [fix, more, change, waits]) : null]),
+        // Why the last click started nothing, in the step's own row (errors inline, never a top banner).
+        step.fix && step.fix.note ? el("p", { class: "kit-muted", role: "status", text: step.fix.note }) : null,
+        step.error ? el("p", { class: "kit-muted", role: "status", text: step.error }) : null,
+        approval, slot]);
+    });
+    // No unmet step had a row to hold the slot (only a check under way): the slot still exists once.
+    const tail = view.stepSlotPlaced ? null : kit.runSlot("engine");
+    if (tail) { view.stepSlotPlaced = true; }
+    view.steps.appendChild(el("ol", { class: "translate-steps", "aria-label": t("translate.steps.title") }, rows));
+    if (tail) { view.steps.appendChild(tail); }
+  }
+
+  /** The engine fold: the model in use, the graphics memory warning and a better model. Its checklist is the steps. */
   function drawEngine() {
     const engine = state.engine;
     const ready = engine.items.length === 0;
-    const lines = engine.items.map(function (item) {
-      return el("li", { class: "translate-check" }, [
-        kit.status({ level: item.level, compact: true }).node,
-        el("span", { class: "translate-grow", text: t("translate.engine.item." + item.id, { model: item.model || "" }) })
-      ]);
-    });
-    // Fix (owner bug report): a stopped engine is started here (engine.start, a one-click token), not on
-    // Setup > Engine. Open Engine stays only for the lines Start Ollama cannot clear.
-    const start = engine.start ? kit.fixButton(engine.start, ctx) : null;
-    // Every other line is fixed on the same tab, so there is one button; a running check has nothing to fix.
-    const fixable = engine.items.some(function (item) {
-      return item.level !== "checking" && !(start && item.id === "not_running");
-    });
-    // With no model chosen the button says that is what it is for (a fresh setup's first step);
-    // the model is chosen on Setup > Engine either way.
-    const choose = engine.items.some(function (item) { return item.id === "no_model"; });
     const memory = memoryLines(engine);
     const body = [
-      // A check still under way has no checklist to finish, so that sentence waits for its answer.
-      ready || onlyChecking() ? null : el("p", { text: t(choose ? "translate.engine.choose_why" : "translate.engine.not_ready") }),
-      lines.length ? el("ul", { class: "translate-checks" }, lines) : null,
-      start || fixable ? el("div", { class: "kit-actions" }, [start,
-        // Fix: an engine that could not be checked offered only Open Engine, which does not check it again.
-        engine.items.some(function (item) { return item.id === "unreadable"; }) ? checkMemoryAgain() : null,
-        fixable ? kit.button({ label: t(choose ? "translate.engine.choose" : "translate.engine.open"),
-          icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false }) : null]) : null,
-      // Start Ollama's progress and result show here, in the card that offered it (anchor "engine").
-      kit.runSlot("engine"),
+      // W3: the checklist lines and their fixes moved to the numbered steps where the button is. Without the
+      // steps (a read-only project, translation off) nothing can be run, so the run slot stays here.
+      stepsShown() ? null : kit.runSlot("engine"),
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       memory,
       engine.better ? el("div", { class: "translate-better" }, [
@@ -171,9 +266,11 @@
         ready ? kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false }) : null
       ]) : null
     ];
-    // Open only while the engine needs something; a ready engine is a closed line.
-    view.engine.replaceChildren(card("engine", t("translate.engine.title"), engine.level, undefined, body, !ready || Boolean(memory),
-      lines.length || null));
+    // W3: what blocks the engine is said once, on the numbered steps, so the fold carries no second marker for
+    // it (one signal per status): neutral while a step is open, its own level (the memory warning) otherwise.
+    const level = memory ? "attention" : ready ? engine.level : "neutral";
+    // Open only for the memory warning, the one thing this fold still asks to be read.
+    view.engine.replaceChildren(card("engine", t("translate.engine.title"), level, undefined, body, Boolean(memory)));
   }
 
   /**
@@ -310,7 +407,9 @@
   function drawSummary() {
     const rows = state.languages;
     const lines = [];
-    if (rows.length) {
+    // W3: the languages step of the steps list says the same fact with the same Change Languages, so the line
+    // is left out while the steps show (each fact once per screen).
+    if (rows.length && !stepsShown()) {
       const tip = rows.map(function (r) { return t("translate.summary.language_tip", { language: r.name, count: kit.number(r.total) }); }).join("\n");
       lines.push(el("p", { class: "translate-summary-line", title: tip }, [
         el("span", { class: "translate-summary-label", text: t("translate.summary.languages") }),
@@ -354,9 +453,37 @@
     return Boolean(state && state.approvalSwitch && state.approvalSwitch.busy);
   }
 
+  /** True while the numbered steps hold the approval (W3): its line, refusal and run slot are drawn there. */
+  function approvalInSteps() {
+    return stepsShown() && state.steps.some(function (s) { return s.id === "approval"; });
+  }
+
+  /**
+   * Why the last approval click failed, or that it changed nothing, and the approval's run slot. inStep: drawn
+   * in the approval step's row (W3), so the refusal stands beside the button that was clicked.
+   */
+  function approvalNotes(inStep) {
+    // One line for the last click: the tool's reason when it refused, else what changed.
+    const error = state.approvalError
+      ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
+        el("span", { class: "translate-grow", text: state.approvalError }),
+        // A failed approval change keeps its log reachable (the run bar is gone by now).
+        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
+          onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
+      : state.approvalDone
+        ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
+          el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
+    // An outdated click on an allowed project: no warning or success icon, since nothing happened or needs doing.
+    const note = state.approvalNote ? el("p", { class: "kit-muted", role: "status", text: state.approvalNote }) : null;
+    // The slot shows the approval change's progress or failure beside the button that was clicked.
+    return [error, note, kit.runSlot("approval")];
+  }
+
   /** The Allow Changes line (or the read-only sentence) and why the last try failed; null when neither. */
   function approvalBox() {
     view.approvalButton = null;
+    // W3: while the steps hold the approval, Allow Changes is one numbered step there, never a second button here.
+    if (approvalInSteps()) { return null; }
     // The switch's click sends its one-click token as a confirm: one click allows or disallows.
     const line = kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: busy(),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
@@ -365,31 +492,22 @@
     if (line && !(state.approvalSwitch && state.approvalSwitch.allowed)) {
       view.approvalButton = line.querySelectorAll("button")[0] || null;
     }
-    // One line for the last click: the tool's reason when it refused, else what changed.
-    const error = state.approvalError
-      ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
-        el("span", { class: "translate-grow", text: state.approvalError }),
-        // A failed approval change keeps its log reachable (the run bar is gone by now).
-        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
-      : state.approvalDone
-        ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
-          el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
-    // An outdated click on an allowed project: no warning or success icon, since nothing happened or needs doing.
-    const note = state.approvalNote ? el("p", { class: "kit-muted", role: "status", text: state.approvalNote }) : null;
-    // The slot shows the approval change's progress or failure beside the button that was clicked.
-    return line || error || note ? el("div", { class: "translate-approval" }, [line, error, note, kit.runSlot("approval")]) : null;
+    const notes = approvalNotes(false);
+    // Nothing to say (allowed or unknown, no last click): no box, as before the steps.
+    return line || notes[0] || notes[1] ? el("div", { class: "translate-approval" }, [line].concat(notes)) : null;
   }
 
   /**
    * Allow Changes inside a card whose own write it blocks (plan 5.1: inline only where an action is blocked).
    * It replaces the sentence "Press Allow Changes at the top of this tab first", which named a fix the card
-   * did not hold (UI guide 7.11). The blue "action" kind: the tab's one primary stays where it is.
+   * did not hold (UI guide 7.11). Fix (W3 owner brief): it was blue, so a setup act outranked the card's own
+   * work; it is the gray secondary button now, and blue only as the first unmet step of the Translate steps.
    */
   function cardAllow() {
     const button = kit.allowButton({ state: state.approval, primary: false, disabled: busy(),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject"); } });
+    if (button) { button.classList.add("btn-secondary"); }
     return button ? el("div", { class: "kit-actions" }, button) : null;
   }
 
@@ -416,12 +534,19 @@
       title: done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
       // Fix: "Nothing to do here." stood above a waiting Review of the changed files; it is said only when
       // there is truly no next step.
-      detail: done && !filesWait && !finishFiles() ? t("translate.head.done_detail") : null,
+      // W3: while steps block the first run, the detail says how many are left (UX redesign 7.2).
+      detail: done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
+        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null,
       checkedAt: state.checkedAt
     });
     // Inside the headline card, beside what it holds back.
     kit.append(headline, [approval]);
     view.headline.appendChild(headline);
+  }
+
+  /** How many steps are still unmet (the next one and the later ones; a check under way is not counted). */
+  function unmetSteps() {
+    return (state.steps || []).filter(function (s) { return s.state === "blocked" || s.state === "waiting"; }).length;
   }
 
   /** Why the Translate button is off, or null when it may be clicked. */
@@ -466,14 +591,16 @@
     view.go.disabled = blocked !== null;
     // The open question carries this same label; two of one button would read as two actions.
     // Nor is it offered while the project may not be written; Preview stays.
-    view.go.hidden = writeBlocked() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
+    // W3: while steps block the first run they stand in the button's place, so the button is not drawn at all.
+    view.go.hidden = writeBlocked() || stepsShown() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
     // The model is named once, in the engine card; the texts are in the headline and the button.
     let line = blocked ? t(blocked) : kit.tp("translate.go.line", state.selected.languages);
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
     // The line under the button says what a click would do, so it goes with the button.
-    view.goLine.hidden = writeBlocked();
+    // With the steps shown the line under a missing button would name a click there is no button for.
+    view.goLine.hidden = writeBlocked() || stepsShown();
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
       t(state.preview.open ? "translate.preview.close" : "translate.preview.open");
     // A screen reader hears whether the preview below is open.
@@ -1151,36 +1278,37 @@
   }
 
   /**
-   * Exactly one primary: none while the confirm bar (it has its own) is open; else Allow Changes while
-   * it is needed; else review of held back texts, then the engine when it blocks the run, then Translate, then
-   * Translate All Languages (a handed-over language is done), then Finish (nothing left to translate), then
-   * the two file updates. A button that is off is never the primary.
+   * Exactly one primary: none while the confirm bar (it has its own) is open; else review of held back texts,
+   * then the first unmet step's fix (W3: Start Ollama, Use or Download a model, Allow Changes), then Translate,
+   * then Translate All Languages (a handed-over language is done), then Finish (nothing left to translate),
+   * then the two file updates. A button that is off is never the primary.
    */
   function pickPrimary() {
-    const engineButtons = view.engine.querySelectorAll("button");
-    // Fix: an engine button became primary on a project that cannot be written, where no run can follow.
-    const blockedByEngine = state.translation && state.total > 0 && !writeBlocked() && state.engine.items.length > 0
-      && engineButtons.length > 0;
+    // W3: the first unmet step's fix replaces the engine fold's buttons and the headline's Allow Changes. A fix
+    // that is waiting on its own click (busy) is not the primary; nothing else is either, the step is next.
+    const stepFix = view.stepFix && !view.stepFix.disabled ? view.stepFix : null;
     // Fix: a disabled Translate stayed primary (a finished one-language run, an engine still being checked), and
     // it stayed primary beside Resume while a run was paused.
-    const go = state.total > 0 && !blockedByEngine && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
+    const go = state.total > 0 && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
     // The handed-over language has nothing left while others wait: the way back to them is the next step.
-    const all = state.total > 0 && !blockedByEngine && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
+    const all = state.total > 0 && !stepsShown() && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
     // Fix: after a run that left nothing, no button was primary while its changes waited on Finish.
     const finish = state.total === 0 ? view.finish : null;
-    const order = [view.review, blockedByEngine ? engineButtons[0] : null, go, all, finish, view.regionalButton, view.listButton];
+    const order = [view.review, stepFix, go, all, finish, view.regionalButton, view.listButton];
     const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
-    // When the counts failed, the log is the next step; nothing else may start from unknown numbers.
-    let chosen = state.status === "failed" ? failureButtons[0] || null : order.find(Boolean) || null;
-    // Until writes are allowed, allowing them is the next step.
-    if (view.approvalButton) { chosen = view.approvalButton; }
+    // When the counts failed, the log is the next step, unless a step comes first (a missing engine or model is
+    // a common reason the count failed); nothing else may start from unknown numbers.
+    let chosen = state.status === "failed" && !stepFix ? failureButtons[0] || null : order.find(Boolean) || null;
+    // Fix (W3 owner brief): the headline's Allow Changes was made the primary whenever writes were not allowed, so
+    // a setup act outranked the screen's work. It is blue only as the first unmet step of the steps list; the
+    // headline line (drawn only without steps: nothing to translate, or translation off) stays a gray button.
     // An open question carries its own primary, and a run has only Stop.
     if (state.confirm || busy()) { chosen = null; }
     [view.approvalButton, view.review, view.go, view.allButton, view.finish]
-      .concat(Array.prototype.slice.call(engineButtons), failureButtons)
+      .concat(failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen, false); });
-    // The two file updates are safe fixes: blue whether or not they are the primary.
-    [view.regionalButton, view.listButton].forEach(function (node) { setPrimary(node, node === chosen, true); });
+    // The two file updates and the first step's fix are safe fixes: blue whether or not they are the primary.
+    [view.regionalButton, view.listButton, view.stepFix].forEach(function (node) { setPrimary(node, node === chosen, true); });
   }
 
   /**
@@ -1232,6 +1360,8 @@
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
         retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
     }
+    // The steps first: the headline counts them, and the approval step decides where Allow Changes is drawn.
+    drawSteps();
     drawHeadline();
     // With nothing to translate the file updates are the next step, so the language list moves below them.
     view.body.classList.toggle("is-done", state.status === "ready" && state.total === 0);
@@ -1254,8 +1384,8 @@
     mount: function (node, context) {
       ctx = context;
       view = { rows: {}, approvalButton: null, review: null, finish: null, allButton: null, first: null,
-        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false };
-      ["whole", "failure", "headline", "summary", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
+        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [] };
+      ["whole", "failure", "headline", "steps", "summary", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -1282,7 +1412,8 @@
       // The order of UI plan 4.4: headline and Translate, the languages and model lines, the last run, then the
       // folds (counts per language, regional, regional differences directly under it per WS27 Design 9, the
       // text list), and the engine last: it opens only when it blocks.
-      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.actions, view.runSlot, view.summary,
+      // W3: the numbered steps sit directly above the actions, in the button's place (UX redesign 7.2).
+      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.steps, view.actions, view.runSlot, view.summary,
         view.focusNote, view.result, view.confirm, view.preview, view.languages, view.regional, view.differences, view.textList, view.engine]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
@@ -1313,6 +1444,8 @@
       if (view.regionalButton) { view.regionalButton.disabled = busy() || view.regionalOffNow; }
       if (view.listButton) { view.listButton.disabled = busy() || view.listOffNow; }
       if (view.allButton) { view.allButton.disabled = busy(); }
+      // W3: a step's fix waits while any run of this screen goes, and keeps waiting while its own click is acted on.
+      view.stepButtons.forEach(function (b) { b.node.disabled = busy() || b.off; });
       // A run paused or resumed while the question is open changes what the question must say.
       drawConfirm();
       pickPrimary();
