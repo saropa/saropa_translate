@@ -70,6 +70,10 @@ The guide the owner pasted was compared with published sources. What changed in 
    The engines check reads `llamacpp status` last and never fails on it.
 4. [ ] PC checks (LOCAL): `bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md`: install, download, first load,
    speed, memory, fit constants, moe cache, translation quality against qwen3.5:9b.
+5. [x] Compare Models: contestant Q4 (`bench/llamacpp_client.py` routes `@llama.cpp` ids to llama-server;
+   the runner does not skip a split model), Try a Model offers the model when ready and routes the trial,
+   Use as Default sets `shared.engine.model`. Install reads `/releases?per_page=20`, not `/releases/latest`
+   (the numbered builds are pre-releases; "latest" is v0.7.0 with no Windows files).
 
 ## Open points
 

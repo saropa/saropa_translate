@@ -192,11 +192,20 @@ def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
         if cand.adapter.excluded_locales:
             # Said up front, so a missing locale in the list is not a surprise.
             w(f"   note: locales not supported, left out: {', '.join(sorted(cand.adapter.excluded_locales))}\n")
-        w(f"   step: GET /api/tags, refuse if {cand.model} is not pulled (never pulls)\n")
-        w("   step: GET /api/ps; while another client's model is loaded (or free VRAM is short), wait up to "
-          "--wait-gpu-minutes, then stop (never unloads it)\n")
-        w(f"   step: POST /api/generate load, keep_alive {base.RUN_KEEP_ALIVE}, options {{\"num_ctx\": {plan.num_ctx}}}\n")
-        w("   step: GET /api/ps, require size_vram == size, else unload and skip the candidate\n")
+        if cand.split:
+            # The hub's own llama-server (bench.llamacpp_client), not Ollama.
+            w(f"   step: refuse if llama.cpp or the files of {cand.model} are not on this PC (never downloads)\n")
+            w("   step: GET /api/ps; while another client's model is loaded, wait up to "
+              "--wait-gpu-minutes, then stop (never unloads it)\n")
+            w(f"   step: start llama-server on 127.0.0.1 with the quant and expert split for this PC, context "
+              f"{plan.num_ctx} or more\n")
+            w("   step: runs split across card and system memory (not skipped for size_vram != size)\n")
+        else:
+            w(f"   step: GET /api/tags, refuse if {cand.model} is not pulled (never pulls)\n")
+            w("   step: GET /api/ps; while another client's model is loaded (or free VRAM is short), wait up to "
+              "--wait-gpu-minutes, then stop (never unloads it)\n")
+            w(f"   step: POST /api/generate load, keep_alive {base.RUN_KEEP_ALIVE}, options {{\"num_ctx\": {plan.num_ctx}}}\n")
+            w("   step: GET /api/ps, require size_vram == size, else unload and skip the candidate\n")
         w("   step: sample nvidia-smi memory.used every 1 s while the candidate runs\n")
         for p in reqs:
             opts = json.dumps(p.built.body["options"], sort_keys=True)
@@ -213,7 +222,8 @@ def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
                         w(f"        {line}\n")
         w(f"   step: on any hard finding, one retry naming the defect, temperature {base.RETRY_TEMPERATURE} "
           "(not listed above: it depends on the first answer)\n")
-        w(f"   step: POST /api/generate unload, keep_alive 0; GET /api/ps to confirm\n\n")
+        # A split candidate's server is stopped; an Ollama model is unloaded.
+        w("   step: stop llama-server\n\n" if cand.split else "   step: POST /api/generate unload, keep_alive 0; GET /api/ps to confirm\n\n")
     return print_counts(plan, out=out)
 
 
@@ -364,7 +374,11 @@ class Executor:
             record["size_vram"] = entry.get("size_vram")
             record["context_length"] = entry.get("context_length")
             record["fits_gpu"] = bool(entry) and entry.get("size") == entry.get("size_vram")
-            if not record["fits_gpu"]:
+            if cand.split:
+                # A split model (llama.cpp) is not on the card alone by design; record that and run it.
+                record["fits_gpu"] = False
+                record["split"] = True
+            elif not record["fits_gpu"]:
                 # Plan 5.6: otherwise unload and step down; for the benchmark,
                 # the candidate fails the GPU criterion and is not run.
                 record["skipped"] = "size_vram != size (spills to CPU)"

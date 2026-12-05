@@ -153,12 +153,17 @@ def _backend_for(settings, root: Path) -> Callable[[str], object]:
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import OllamaBackend  # noqa: PLC0415
 
+    from hub.engines import route  # noqa: PLC0415 - @llama.cpp models go to the hub's own llama-server
+
     def make(_model: str):
         """One backend per model, so each is loaded and unloaded on its own."""
         client = _action_client()
-        return OllamaBackend(client, resources=_resources(), think_off=settings.think_off,
-                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
-                             stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(root))
+        resources = _resources()
+        backend = OllamaBackend(client, resources=resources, think_off=settings.think_off,
+                                offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                                stall_seconds=float(settings.stall_seconds), sizes=LoadedSizes(root))
+        # A llama.cpp model (Try a Model on Compare Models) starts and stops its own server.
+        return route.wrap(backend, settings, GoAhead.owner_run(), resources, root)
     return make
 
 
@@ -583,8 +588,11 @@ def _trial(args, root: Path) -> int:
         # the two is missing and give its pull command; "not pulled" alone blamed the wrong model.
         role = "old" if exc.model.lower() == old.lower() else "new"
         eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc), "missing": exc.model, "role": role})
+        # A llama.cpp model's files come from the tool's own download, not from Ollama.
+        from hub.engines.llamacpp import catalog  # noqa: PLC0415
+        command = "translate.py llamacpp download" if catalog.is_llamacpp(exc.model) else f"ollama pull {exc.model}"
         _stopped(args, t(f"engines.trial.missing_{role}", model=exc.model, other=new if role == "old" else old,
-                         command=f"ollama pull {exc.model}"))
+                         command=command))
         return _common.FAILED
     except (LoadRefused, NoGoAhead, OllamaError, OllamaUnavailable) as exc:
         eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc)})

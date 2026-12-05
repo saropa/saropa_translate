@@ -1,6 +1,6 @@
 """Per-model prompt adapters (plan 5.9) and the round-1 candidate table (plan 5.7).
 
-Four adapters: ``qwen_chat`` (candidates A, A0, R), ``index_translate`` (B),
+Four adapters: ``qwen_chat`` (candidates A, A0, R, Q4), ``index_translate`` (B),
 ``hy_mt2`` (C, C0, C5) and ``translategemma`` (D). Each sends its family's own
 documented prompt format; running a model with another family's format is
 what made the earlier comparison script unfair to Index-Translate-9B (plan,
@@ -30,6 +30,8 @@ HY_MT2_Q4_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M"
 HY_MT2_Q5_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"
 # Ollama library tag (plan 5.3: 3.3 GB). Not pulled.
 GEMMA_TAG = "translategemma:4b"
+# Qwen4-35B-A3B through the hub's own llama.cpp server (plans/PLAN_qwen4_llamacpp_8gb.md).
+QWEN4_LLAMACPP_ID = "qwen4-35b-a3b@llama.cpp"
 # Hy-MT2 card sampling for the 7B (temperature 0.7, top_p 0.6, top_k 20,
 # repetition_penalty 1.05; Ollama's name is repeat_penalty).
 HY_MT2_CARD = {"temperature": 0.7, "top_p": 0.6, "top_k": 20, "repeat_penalty": 1.05}
@@ -45,6 +47,9 @@ class Candidate:
     note: str = ""
     # Model registry ID (hub.models, contract C9) the quality records name (C11).
     model_id: str = ""
+    # True for a model that runs split across the card and system memory by design (the hub's
+    # llama.cpp server): the runner does not skip it for not being fully on the card.
+    split: bool = False
 
 
 _QWEN = QwenChatAdapter()
@@ -74,6 +79,10 @@ CANDIDATES: dict[str, Candidate] = {
                     "Hy-MT2-7B Q5_K_M, card sampling; no sw", "hy-mt2-7b"),
     "D": Candidate("D", GEMMA_TAG, _GEMMA, {"temperature": 0.0},
                    "translategemma:4b, its required message format, greedy", "translategemma"),
+    # The Qwen chat prompt, the model list's own sampling (top_k 20, top_p 0.8, thinking off) and A's
+    # temperature, so the two compare. It runs split across card, memory and disk (bench.llamacpp_client).
+    "Q4": Candidate("Q4", QWEN4_LLAMACPP_ID, _QWEN, {"temperature": 0.1},
+                    "Qwen4-35B-A3B through llama.cpp, split across card and memory, thinking off", "qwen4", split=True),
 }
 
 # Plan 5.7 names no other round-1 candidate; the table stays for later rounds.
