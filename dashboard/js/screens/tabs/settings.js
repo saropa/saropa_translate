@@ -520,7 +520,8 @@
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "set-result-text", text: result.line }),
       // The restart's neutral "could not confirm the folder yet" line: Re-check reads Ollama's log again.
-      result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "action", busyOnClick: false, icon: "refresh",
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "secondary", busyOnClick: false, icon: "refresh",
         onClick: function () { context.op("recheckFolder", { id: result.id }); } }) : null,
       result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
@@ -1043,9 +1044,9 @@
     // click that just allowed changes leaves only its refusal or note, so the button goes with the warning.
     const line = a.allowed ? null : el("p", { class: "set-approval" }, [kit.icon("warning", { tone: "warn" }),
       el("span", { text: t("settings.project.blocked") })]);
-    // Plan 5.1 (item 4): Allow Changes is the safe fix of the "not allowed" warning beside it, so it is blue
-    // ("action": no per-tab primary marker).
-    const button = a.allowed ? null : kit.button({ label: t(a.busy ? "kit.approval.allowing" : "settings.dev.approve"), kind: "action",
+    // Plan 5.1 (item 4): Allow Changes is the safe fix of the "not allowed" warning beside it.
+    // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+    const button = a.allowed ? null : kit.button({ label: t(a.busy ? "kit.approval.allowing" : "settings.dev.approve"), kind: "secondary",
       disabled: Boolean(a.busy), busyOnClick: false, onClick: function (event) {
         // Without a token (an older host) the op runs, and the extension says nothing changed beside the button.
         if (!a.token) { context.op("approve", { name: name, open: true }); return; }

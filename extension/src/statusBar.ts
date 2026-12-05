@@ -503,7 +503,9 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
     // click opens the run's own tab, so the run is watched from anywhere.
     const shown = item("checking", text, t("Click to open the run."), "run");
     const words = input.activity || text;
-    const line = input.runEnd ? t("{activity} · ends {time}", { activity: words, time: input.runEnd }) : words;
+    // Fix (UX redesign wording): the bar said "ends {time}" while the sidebar and the run panel said "ends about
+    // {time}"; the end is an estimate, so every place says "about".
+    const line = input.runEnd ? t("{activity} · ends about {time}", { activity: words, time: input.runEnd }) : words;
     // The tooltip's first line is already the label: the bar's line heads it only when it says more (no repeat).
     const tooltip = line === text ? shown.tooltip : `${line}\n${shown.tooltip}`;
     return withWait(withPaused({ ...shown, text: `${shown.text} ${line}`, tooltip }));

@@ -71,6 +71,9 @@ A translation of a large project can be started and watched again: the Translate
 - Problems: the per-language Write Safe Fixes and Retranslate that Overview's language rows had could no longer be done for one language. With one language chosen on Problems (Fix {n} in Problems on the Translate home chooses it), the Repairs needed card lists that language alone and repairs only it; Fix Texts by Rule already writes only the listed texts. Remove Bad Translations works on the whole project, as it always did.
 - Problems: after **Allow Changes** in the Repairs needed card, its "changes are not allowed" line stayed until it was closed or the card was pressed again; it now goes as soon as changes are allowed.
 - Commit: with only the tool's history files ticked, Commit and Push were both blue; Push is blue only when nothing is left to commit.
+- Every tab shows one blue button: fixes beside warnings (Start Ollama, Allow Changes, Try Again, Check Again, Add or Replace Key, Use {model} as Default and the rest) were blue beside the tab's own blue button and are gray now; each warning keeps its fix button.
+- Status bar: the expected end reads "ends about 9:40 PM", as in the sidebar and the run panel.
+- A background job's Run Now or Resume refused while a Redo from Review runs: **Show It** opens the Translate home's run panel, where the run is shown, not the Review tab.
 
 ### Updated
 
@@ -80,10 +83,12 @@ A translation of a large project can be started and watched again: the Translate
 - Translate: **Translate {n} Texts** starts the run on its first click instead of opening a question first, and the line under it says that **Undo This Run** takes the run back; the sidebar Translate row's play icon starts the run the same way. The gear option "Ask before every file change" brings the question back. The question also stays while a paused run waits (a new run replaces it), for the regional notes' Translate {language}, for the Command Palette's "Translate the waiting texts", and for Run Again after Ollama stopped a run.
 - Translate > Finish is now named **Commit** (sidebar row and tab), since that is what it does. In Setup, Compare Models is the last row (Engine, Languages, Settings, Projects, Compare Models), as it is optional.
 - Setup > Engine: with setup done, its blue button is **Open Translate** (was Choose Languages), and the Translate tab shows any step still missing.
+- Sidebar: the Commit row and the Commit tab show how many translation files changed since the last commit, and the Problems row uses the error icon.
 - Problems, Issues and Reports: buttons that only open another tab (Translate These, Translate {n} Texts, Fix {n} Texts in Problems, Open Translate for {n}, a blocked release's Fix {n} in Problems) are text links now, so each tab's blue button acts on its own list; on a blocked release Export Report is the blue button.
 
 ### Internal
 
+- One blue button per tab is guarded: the screen host counts every button drawn blue (not only the marked primary) and warns with their labels, the screen tests count the same way (`fakeDom.blueButtons`), and a style guard lists the only places the blue `action` kind may be used.
 - Progress lines (`saropa-progress`) carry `key` (the finished text's ID) and `run` (the backup run id of the part), and a redo writes a pending record (`<hub>/redo/<project>.pending/<run>.json`) before it writes, which the next redo command journals when its process is gone.
 - The UI style guide (`docs/UI_STYLE_GUIDE.md`) follows the translate-first redesign (W11): screen and sidebar order Translate, Check, Setup with Setup collapsed, Overview merged into the Translate home, Commit in place of Finish, sidebar run rows with progress words (decision D8), the run panel, one blue button per tab, one click then Undo, the status bar's run words, blocked steps as one numbered list (7.11 kept whole), and one model run at a time with Show It; owner requirement R36 notes the amended sidebar.
 

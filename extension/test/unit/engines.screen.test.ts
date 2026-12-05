@@ -14,7 +14,7 @@ import { describe, it } from "node:test";
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { controller } from "../../src/screens/tabs/engines";
 import { TabContext } from "../../src/screens/tab";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
@@ -73,7 +73,7 @@ const shown = (el: FakeElement) => {
   }
   return true;
 };
-const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+const primaries = (root: FakeElement) => blueButtons(root);
 
 /** One of the tab's closed sections, whether it is open, and the fix buttons shown under its closed header. */
 const section = (l: { screen: FakeElement }, name: string) => byClass(l.screen, "engines-section-" + name)[0];

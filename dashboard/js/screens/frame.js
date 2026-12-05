@@ -461,7 +461,8 @@
       if (!old) { return; }
       outdatedBox.appendChild(kit.icon("warning", { tone: "warn" }));
       outdatedBox.appendChild(el("span", { class: "screen-outdated-text", text: old.text }));
-      outdatedBox.appendChild(kit.button({ label: old.fix.label, icon: "refresh", kind: "action",
+      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+      outdatedBox.appendChild(kit.button({ label: old.fix.label, icon: "refresh", kind: "secondary",
         onClick: function () { if (o.onFix) { o.onFix(old.fix); } } }));
     }
 

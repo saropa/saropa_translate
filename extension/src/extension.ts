@@ -452,12 +452,15 @@ class Extension {
       return false;
     }
     // The same words and button as on the screens (causes.ts model_busy), so the refusal reads one way everywhere.
-    const text = causeText(t, { code: "model_busy", facts: { tab: running.tab } });
+    // Fix (UX redesign W7): Show It opened the tab that started the run (Review for a redo), but a translation or
+    // redo is shown on the home's run panel; panelTab names the tab that shows it, as the screens' refusal does.
+    const shownOn = panelTab(running);
+    const text = causeText(t, { code: "model_busy", facts: { tab: shownOn } });
     const label = text.action?.label ?? t("Show It");
     void vscode.window.showWarningMessage(`${text.line} ${text.fix}`, label).then((picked) => {
       // Only the button opens the screen; closing the message leaves everything as it is.
       if (picked === label) {
-        this.screens.open(running.tab);
+        this.screens.open(shownOn);
       }
     });
     return true;

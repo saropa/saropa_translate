@@ -236,7 +236,7 @@ four folds). Its faults:
 
 - Sidebar, first section: a row per running or paused run (this window and the background helper), each
   with its progress in words and Pause / Stop / Resume icons on the row.
-- Status bar: "Translating 340 of 1,204 · ends 9:40 PM"; click opens the home.
+- Status bar: "Translating 340 of 1,204 · ends about 9:40 PM"; click opens the home.
 - The home's run panel lists every run of the open project, the background helper's included.
 
 Setup, Check and the rest stay reachable, but the user meets Setup through the home's fix buttons, not as
@@ -543,7 +543,7 @@ The smallest change that lets the owner start a translation of contacts and watc
    Files: `extension/src/checks/kinds/flutter.ts`, `extension/src/screens/tabs/translate.ts`
    (`languageRows`, `previewRows`); tests `extension/test/unit/translate.controller.test.ts`.
 3. Status bar while a run goes: the click opens the run's own tab; the words always show, with the expected
-   end when known ("Translating 340 of 1,204 · ends 9:40 PM").
+   end when known ("Translating 340 of 1,204 · ends about 9:40 PM").
    Files: `extension/src/statusBar.ts`, `extension/src/extension.ts` (`paintStatusItem`); test
    `extension/test/unit/statusBar.test.ts`.
 

@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { CheckResult } from "../../src/checks/types";
 import { IssuesState } from "../../src/screens/tabs/issuesModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 import { AT, fixture, issuesRig, passed } from "./issuesFixtures";
 
@@ -115,7 +115,7 @@ function rowNumbers(node: FakeElement): number[] {
 
 /** The visible primary buttons' labels. */
 function primaries(node: FakeElement): string[] {
-  return node.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el)).map((b) => b.textContent);
+  return blueButtons(node).filter(shown).map((b) => b.textContent);
 }
 
 describe("Issues screen", () => {
@@ -538,7 +538,8 @@ describe("Issues screen", () => {
     s.show({ ...base, approval: "needed", approvalSwitch: { allowed: false, token: "tok" },
       undo: { number: 6, line: { ...line, text: "Allow changes to this project first, then press Undo again.", tone: "bad" as const } } });
     assert.equal(buttons(item(s.panel(), 6), "Allow Changes").length, 1);
-    assert.deepEqual(blues(item(s.panel(), 6)), ["Allow Changes"]);
+    // UX redesign 5.2: the refused Undo's fix is a gray button, the tab keeps one blue button.
+    assert.deepEqual(blues(item(s.panel(), 6)), []);
   });
 
   it("a failed change draws Open Log when there is one, and names no log otherwise", () => {
@@ -657,9 +658,12 @@ describe("Issues screen", () => {
     needed.approvalSwitch = { allowed: false, token: "tok" };
     Object.assign(needed.details[0].next, { ref: "r1" });
     s.show(needed);
-    assert.deepEqual(blues(item(s.panel(), 1)), ["Allow Changes"]);
+    // UX redesign 5.2: the top block holds the tab's one blue button; the card's own Allow Changes is gray.
+    assert.deepEqual(blues(item(s.panel(), 1)), []);
     assert.deepEqual(primaries(s.panel()), ["Allow Changes"], "the blocked fix of the first issue asks in the top block");
     s.show({ ...model({}, [1]), notes: { sync: null, detail: { code: "unsaved", number: 1 } } });
-    assert.deepEqual(blues(item(s.panel(), 1)), ["Open Languages"]);
+    // The unsaved change keeps its button (Open Languages), gray: one blue button per tab (UX redesign 5.2).
+    assert.deepEqual(blues(item(s.panel(), 1)), []);
+    assert.equal(buttons(item(s.panel(), 1), "Open Languages").length, 1);
   });
 });

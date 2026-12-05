@@ -16,7 +16,7 @@ import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
 import { TabContext } from "../../src/screens/tab";
 import { controller } from "../../src/screens/tabs/review";
 import * as m from "../../src/screens/tabs/reviewModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const NOW = new Date(2026, 10, 30, 9, 10, 0).getTime();
@@ -90,7 +90,7 @@ const shown = (el: FakeElement) => {
   return true;
 };
 const buttons = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
-const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+const primaries = (root: FakeElement) => blueButtons(root);
 /** Open every closed language group (plan 5.3: they all start closed), as a user's clicks would. */
 const openGroups = (root: FakeElement) => byClass(root, "kit-group-toggle")
   .filter((b) => b.getAttribute("aria-expanded") !== "true").forEach((b) => b.click());

@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 
 /** A view model with two projects: b first and on, then the open project a, off. */
@@ -62,7 +62,7 @@ describe("projects screen", () => {
       view({ rows: [{ name: "c", folder: "D:\\c", rank: 1, on: true, here: false, canUp: false, canDown: false, idle: "blocked_changes" }] })];
     for (const s of states) {
       const d = show(s);
-      assert.equal(d.screen.findAll((e) => e.classList.contains("btn-primary")).length, 0, JSON.stringify(s).slice(0, 80));
+      assert.ok(blueButtons(d.screen).length <= 1, JSON.stringify(s).slice(0, 80));
       assert.ok(!/projects\.[a-z_]+\.[a-z_]/.test(d.screen.textContent), "a string id shows: " + d.screen.textContent.slice(0, 200));
     }
   });

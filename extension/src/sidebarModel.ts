@@ -2,8 +2,8 @@
  * The sidebar's shape and what it shows (owner rule R36, UI reorganization plan 4.1, UX redesign 7.1): three
  * sections, Translate, Check and Setup (W4: the daily task first; Setup is a one-time job, collapsed by default in
  * package.json), each a list of entries with an icon and a plain name. The only extra text is a number that asks
- * for attention, and only four entries have one (Translate, Review, Problems, Issues), each always in the same
- * unit, named in its tooltip. Two exceptions (owner decision D8 and 7.1): a run row shows its progress words, and
+ * for attention, and only five entries have one (Translate, Review, Commit, Problems, Issues), each always in the
+ * same unit, named in its tooltip. Two exceptions (owner decision D8 and 7.1): a run row shows its progress words, and
  * a blocked Translate row says its first step in a few words. Status is shown by the matching colored codicon
  * (screens/status.ts) with the word in the tooltip. The Check section carries one badge, the problem count. Each
  * section's title bar has a gear (its options, shown as checkboxes) and an overflow menu.
@@ -50,14 +50,15 @@ export function sections(t: Translate): Section[] {
     { id: "run", view: "saropaTranslate.run", title: t("Translate"), entries: [
       { tab: "translate", icon: "globe", label: t("Translate") },
       { tab: "review", icon: "checklist", label: t("Review") },
-      // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). No number: the
-      // sidebar counts only Translate, Review, Problems and Issues (style guide 2.2). W10 (owner decision D4): the
+      // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). Its number is the
+      // translation files waiting for a commit (UX redesign 7.1, "Commit 3"). W10 (owner decision D4): the
       // label says the act, "Commit" (was "Finish"); the tab id stays "finish".
       { tab: "finish", icon: "git-commit", label: t("Commit") },
     ] },
     { id: "audit", view: "saropaTranslate.audit", title: t("Check"), entries: [
       // W9: no Overview row; its language table is the Translate home's (owner decision D3).
-      { tab: "problems", icon: "warning", label: t("Problems") },
+      // Fix (UX redesign 7.1): the row's own icon is the error icon, as in the spec sketch; it was "warning".
+      { tab: "problems", icon: "error", label: t("Problems") },
       // The tool's own record of the project's issues; its number is the open broken issues.
       { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
@@ -343,7 +344,8 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
  * translate, Review the texts waiting, Problems the wrong translations, Issues the open issues. Nothing
  * else gets a number: a Settings or Overview count in a unit nobody could name read as noise.
  */
-export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "problems", "issues"];
+// Fix (UX redesign 7.1, "Commit 3"): Commit joins the counted tabs with the translation files waiting for a commit.
+export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems", "issues"];
 
 /**
  * The tooltip line that names a number's unit, so "499" beside Translate is never a guess. One text has
@@ -365,6 +367,10 @@ function unitLine(tab: TabId, count: number, languages: number | undefined, warn
         : t("{count} texts to translate in {languages} languages", { count: n, languages: input.number(languages) });
     case "review":
       return count === 1 ? t("1 text waiting for review") : t("{count} texts waiting for review", { count: n });
+    case "finish":
+      // The Commit row's unit: translation files changed since the last commit (UX redesign 7.3 wording).
+      return count === 1 ? t("1 translation file changed since the last commit")
+        : t("{count} translation files changed since the last commit", { count: n });
     case "problems":
       // With the gear option on, the number also holds texts that may be wrong, and the unit says so.
       if (warnings) {

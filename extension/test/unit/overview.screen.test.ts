@@ -16,7 +16,7 @@ import { CheckKind, CheckResult, OverviewHistory, PrereqData, ProjectCheck, Proj
 import { GEAR_OPTIONS } from "../../src/screens/protocol";
 import { TabContext } from "../../src/screens/tab";
 import { OverviewState, overviewState } from "../../src/screens/tabs/overview";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const NOW = new Date(2026, 10, 30, 9, 0, 0).getTime();
@@ -180,7 +180,7 @@ describe("overview screen", () => {
       const readOnly = !exportFolder.startsWith(FOLDER);
       const l = load();
       l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
-      const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
+      const primaries = blueButtons(l.panel).filter((el) => visible(el));
       // The approval never takes a primary place: the held card's button is secondary.
       assert.deepEqual(primaries.map((b) => b.textContent.trim()), []);
       // Only Repairs writes from Overview; Few texts left hands over to Translate (UI plan 4.6).

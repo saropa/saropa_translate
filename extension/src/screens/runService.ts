@@ -1704,7 +1704,7 @@ export class RunService {
   /**
    * Why a model run may not start now (W6), as a cause the screens word with Show It, or null when nothing is in
    * the way. This window's own model run comes first: its tab is where Show It goes. Then the background helper
-   * translating the open project, whose job has no tab (Show It opens What Is Running).
+   * translating the open project, whose job is listed on the home's run panel (Show It opens the home, W7).
    */
   private modelBusy(): Cause | null {
     const running = this.modelRunning();

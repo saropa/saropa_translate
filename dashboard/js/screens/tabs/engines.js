@@ -1138,10 +1138,11 @@
   function programPart(ctx, p, asked) {
     const children = [el("p", {}, [el("span", { text: ctx.t("engines.program.folder") + " " }),
       el("code", { class: "engines-blobs-path", text: p.folder })])];
-    // A move that stopped part way: the sentence and the one button that brings a working Ollama back.
+    // A move that stopped part way: the sentence and the one button that brings a working Ollama back. Gray (UX
+    // redesign 5.2): the headline keeps the tab's one blue button.
     if (p.unfinished) {
       children.push(el("p", { role: "alert", text: ctx.t("engines.program.unfinished", { old: p.unfinished.old, new: p.unfinished.target }) }),
-        el("div", { class: "kit-actions" }, [asked ? null : programButton(ctx, p.unfinished.recover, "action")]));
+        el("div", { class: "kit-actions" }, [asked ? null : programButton(ctx, p.unfinished.recover)]));
     }
     if (p.busy) {
       children.push(el("p", { class: "kit-muted", role: "status" }, [kit.spinner(),
@@ -1169,8 +1170,9 @@
     // Fix: a refused folder showed "Choose Another Folder…" and "Choose New Folder…", two buttons for one act.
     const another = [].concat(p.check ? p.check.fixes : [], p.outcome ? p.outcome.fixes : [])
       .some(function (b) { return b.op === p.choose.op; });
+    // Move Ollama is gray as well (UX redesign 5.2, one blue button per tab, the headline's).
     if (!asked && !p.busy && !p.unfinished && (p.move || !another)) {
-      children.push(el("div", { class: "kit-actions" }, [p.move ? programButton(ctx, p.move, "action") : null,
+      children.push(el("div", { class: "kit-actions" }, [p.move ? programButton(ctx, p.move) : null,
         another ? null : programButton(ctx, p.choose, "secondary")]));
     }
     children.push(slot("program"));
@@ -1216,7 +1218,11 @@
       } };
   }
 
-  /** A closed section's fix button: it opens the section, then acts, so progress and results are in view. */
+  /**
+   * A closed section's fix button: it opens the section, then acts, so progress and results are in view. Fix (UX
+   * redesign 5.2): the callers passed the blue "action" kind, so the Engine tab showed up to four blue buttons beside
+   * its headline's primary; every caller passes "secondary" now.
+   */
   function closedButton(label, kind, act) {
     return function (open) {
       return kit.button({ label: label, kind: kind, busyOnClick: false, onClick: function () { open(); act(); } });
@@ -1239,8 +1245,8 @@
     const fix = m.fix;
     const line = { level: m.level, text: ctx.t("engines.fold.warning", { name: m.version, word: m.word ? ctx.t(m.word) : "" }), key: [fix, m.fixText], control: null };
     if (fix) {
-      // A download is not the safe blue kind; a local re-check is.
-      line.control = closedButton(actionLabel(ctx, fix), fix.gate === "download" ? "secondary" : "action", function () {
+      // Fix (UX redesign 5.2): one blue button per tab, the headline's; a fix under a closed header is gray.
+      line.control = closedButton(actionLabel(ctx, fix), "secondary", function () {
         if (fix.scrollTo) { scrollToPart(fix.scrollTo); return; }
         ctx.op(fix.op, fix.args || null);
       });
@@ -1264,7 +1270,7 @@
       control: fixless ? null : function (open) {
         // A token button (Start Ollama) is the kit's own, with its trusted-click gate.
         if (b.token) { return kit.fixButton({ label: ctx.t(b.label), token: b.token, note: b.note }, ctx); }
-        return closedButton(ctx.t(b.label), "action", function () { ctx.op(b.op, b.args || null); })(open);
+        return closedButton(ctx.t(b.label), "secondary", function () { ctx.op(b.op, b.args || null); })(open);
       } }];
   }
 
@@ -1275,9 +1281,9 @@
       const line = { level: r.level, text: ctx.t("engines.fold.warning", { name: r.name || ctx.t("engines.engines.title"), word: ctx.t(r.word) }), key: [r.id, r.key, act], control: null };
       if (r.key && !r.key.stored && r.key.canSet) {
         // A key has to be typed: the button opens the section at the row and puts the cursor in its field.
-        line.control = closedButton(ctx.t("engines.action.key_open"), "action", function () { reveal(r.id); });
+        line.control = closedButton(ctx.t("engines.action.key_open"), "secondary", function () { reveal(r.id); });
       } else if (act) {
-        line.control = closedButton(ctx.t(act.label, act.params || {}), "action", function () { ctx.op(act.op, act.args || null); });
+        line.control = closedButton(ctx.t(act.label, act.params || {}), "secondary", function () { ctx.op(act.op, act.args || null); });
       }
       return line;
     });
@@ -1292,7 +1298,7 @@
       const b = p.unfinished ? p.unfinished.recover : refused ? refused.fixes[0] : p.outcome && p.outcome.fixes[0];
       const text = p.unfinished ? ctx.t("engines.program.unfinished", { old: p.unfinished.old, new: p.unfinished.target })
         : refused ? refused.text : p.outcome ? p.outcome.text : "";
-      out.push({ level: p.level, text: text, key: b || null, control: !b ? null : closedButton(ctx.t(b.label, b.params || {}), "action", function () {
+      out.push({ level: p.level, text: text, key: b || null, control: !b ? null : closedButton(ctx.t(b.label, b.params || {}), "secondary", function () {
         ctx.op(b.op, b.args || null);
         if (b.op === "programModels") { focusBlobs(); }
       }) });
@@ -1306,7 +1312,7 @@
       out.push({ level: blobs.level,
         text: failed ? failed.text : blocked ? blobsSay(ctx, blocked) : ctx.t("engines.fold.folder_warning"),
         key: [again, blobs.scan],
-        control: closedButton(again ? ctx.t(blobs.scan.label, blobs.scan.params || {}) : ctx.t("engines.diskrow.show"), "action", function () {
+        control: closedButton(again ? ctx.t(blobs.scan.label, blobs.scan.params || {}) : ctx.t("engines.diskrow.show"), "secondary", function () {
           if (again) { ctx.op(blobs.scan.op, blobs.scan.args || null); }
           focusBlobs();
         }) });
@@ -1315,13 +1321,13 @@
       // The how-to is always open while the disk is low, so the button only has to bring it into view.
       // The button only opens the steps (Ollama's folder is changed by the person), so it says that.
       out.push({ level: "attention", text: ctx.t("engines.folder.low_short"), key: "disk",
-        control: closedButton(ctx.t("engines.folder.show_steps"), "action", function () { scrollToPart("diskFolder"); }) });
+        control: closedButton(ctx.t("engines.folder.show_steps"), "secondary", function () { scrollToPart("diskFolder"); }) });
     }
     const online = view.online;
     if (online.state === "failed" || online.state === "offline") {
       const look = online.lookNow;
       out.push({ level: "attention", text: ctx.t(online.state === "failed" ? "engines.online.failed" : "engines.online.offline"), key: look,
-        control: !look ? null : closedButton(ctx.t(look.label), "action", function () { ctx.op(look.op, null); }) });
+        control: !look ? null : closedButton(ctx.t(look.label), "secondary", function () { ctx.op(look.op, null); }) });
     }
     return out;
   }

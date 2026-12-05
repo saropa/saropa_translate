@@ -403,7 +403,8 @@
         say("problem", r.error);
         // Style guide 7.11: a red read failure carries the act that clears it. `true` forces the read
         // even though the filters are unchanged (askPast skips a repeat of the same question otherwise).
-        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "action", busyOnClick: false, onClick: function () { askPast(true); } }));
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "secondary", busyOnClick: false, onClick: function () { askPast(true); } }));
       }
       else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
       p.pastList.replaceChildren();
@@ -491,7 +492,8 @@
       } else if (r.error) {
         say("problem", r.error);
         // The red failure carries its fix: read the same backup again (7.11).
-        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "action", busyOnClick: false, onClick: function () {
+        // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", busyOnClick: false, onClick: function () {
           restoreAsked = r.run;
           ctx.op("restoreOpen", { run: r.run });
         } }));
@@ -1330,7 +1332,8 @@
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           // The change waits in the tool's copy until saved: the button that saves is in the line.
-          kit.button({ label: t("review.note.save"), kind: "action", busyOnClick: false,
+          // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
+          kit.button({ label: t("review.note.save"), kind: "secondary", busyOnClick: false,
             // W9: the Save to Project bar is on Setup > Languages (Overview's place is gone), on another screen.
             onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })]), "ok")
           : null,

@@ -361,9 +361,9 @@ export type FromScreen =
   | { type: "fold"; id: string; open: boolean };
 
 /**
- * What Is Running (running.ts), a read-only list. UX redesign W6: a model run refused because the background
- * helper translates the same project offers Show It, and the helper's job has no tab of its own, so the button
- * opens this list, where the job is listed with its controls.
+ * What Is Running (running.ts), a read-only list a screen may open. Not the target of Show It: a model run refused
+ * because the background helper translates the same project opens the Translate home, whose run panel lists the
+ * helper's job with its controls (UX redesign W7, causes.ts model_busy).
  */
 export const SHOW_RUNNING_COMMAND = "saropaTranslate.showRunning";
 
@@ -386,7 +386,7 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "workbench.action.reloadWindow",
   // Finish's "Open Source Control": VS Code's own Git view, for anything beyond the translation commit.
   "workbench.view.scm",
-  // What Is Running: a read-only list (UX redesign W6, the background helper's Show It).
+  // What Is Running: a read-only list; it opens nothing in the project and writes nothing.
   SHOW_RUNNING_COMMAND,
   // W7: the home's run panel offers Open Last Log (moved from the sidebar's "..." menu); it opens a log, writes nothing.
   OPEN_LAST_LOG_COMMAND,

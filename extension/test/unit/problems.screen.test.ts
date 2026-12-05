@@ -9,7 +9,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { ProblemsState, unusedId } from "../../src/screens/tabs/problemsModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES as FIXTURES_DIR } from "./helpers";
 import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
 
@@ -536,7 +536,7 @@ function block(node: FakeElement): FakeElement | undefined {
 
 /** The shown primary buttons' labels. */
 function primaries(node: FakeElement): string[] {
-  return node.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el)).map((b) => b.textContent);
+  return blueButtons(node).filter(shown).map((b) => b.textContent);
 }
 
 // Plan 4.7b requirements 2 and 5, 5.7: the broken state is one block first, with one marker, steps that add up, one

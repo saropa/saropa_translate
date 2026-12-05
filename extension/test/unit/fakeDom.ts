@@ -327,6 +327,37 @@ export class FakeElement extends FakeNode {
   }
 }
 
+/** The classes whose rows draw every non-primary .btn as text (dashboard/css/buttons.css). */
+const ROW_CLASSES = ["kit-row", "kit-group-head", "ov-row"];
+
+/**
+ * The buttons below root that the page draws blue and shows (style guide 5.2, one blue button per tab): the .btn
+ * look that is neither secondary nor a link, not hidden by itself or a parent, and not a non-primary button inside
+ * a list row (drawn as text). The same rule as dashboard/js/screens/host.js drawnBlue, so a test that counts with
+ * this fails where the page would warn.
+ */
+export function blueButtons(root: FakeElement): FakeElement[] {
+  return root.findAll((el) => {
+    const c = el.classList;
+    // Only buttons with the blue look qualify; gray, text and toolbar looks never do.
+    if (el.tagName !== "button" || !c.contains("btn") || c.contains("btn-secondary") || c.contains("btn-link")) {
+      return false;
+    }
+    for (let at: FakeElement | null = el; at && at !== root; at = at.parentNode as FakeElement | null) {
+      // A hidden element on the way up hides the button.
+      if (at.hidden) {
+        return false;
+      }
+      // A row draws its non-primary buttons as text; the marked primary keeps its fill.
+      if (at !== el && !c.contains("btn-primary") && ROW_CLASSES.some((name) => at!.classList.contains(name))) {
+        return false;
+      }
+    }
+    // root itself may be hidden (an inactive panel); the caller passes the panel it looks at.
+    return true;
+  });
+}
+
 /** camelCase to kebab-case for data-* names. */
 function kebab(name: string): string {
   return name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
