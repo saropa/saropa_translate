@@ -69,7 +69,7 @@ from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
 from hub.memory._common import StringId, value_hash
-from hub.memory.provenance import Provenance, carry_of_text
+from hub.memory.provenance import Provenance, carry_of_text, latest_by_key
 from hub.project_config import ConfigError
 from hub.project_config._io import JsonFileError
 from hub.redo import find as redo_find
@@ -470,23 +470,43 @@ def _pending_items(plan, index: dict) -> list[dict]:
     return out
 
 
-def _journal_changes(root: Path, project: ProjectRef, run_id: str, items: list[dict]) -> int:
+def _journal_changes(root: Path, project: ProjectRef, run_id: str, items: list[dict], *,
+                     run_wrote_only: bool = False) -> int:
     """Journal every planned string whose value changed, under *run_id*; returns how many.
 
     Read from the files again: only values that really changed (and survived
     the run-end check) go into the journal. A string already journaled for the
     run is skipped, so settling the same pending run twice adds nothing twice.
+
+    *run_wrote_only* (settling a cut-off run later, ``_settle_pending``): a
+    string is journaled only when its newest provenance record was written by
+    *run_id* and still matches the file's value. Fix (finish review): settling
+    compared the files with the plan's old values only, and settling can come
+    days after the run was stopped, so a value changed since by hand, by a
+    normal ``run`` or by a restore was journaled as the redo's, and Undo This
+    Run or ``redo restore`` then overwrote that later change.
     """
     # The same hub folder as the rest of the redo (accepted findings are read from it).
     now = {(r.resource, r.key, r.locale): r.value
            for r in audit_levels.collect(project.root, project.config, hub=root)}
     done = journal.journaled(root, project.name, run_id)
+    # Newest provenance record per string, read once per language and only when settling (see above).
+    newest: dict[str, dict[tuple[str, str], dict]] = {}
     changed = 0
     for item in items:
         ident = (item["resource"], item["key"], item["locale"])
         # Unchanged (never sent, refused, parked or restored by the run-end check), or already recorded.
         if now.get(ident) == item["old_value"] or ident in done:
             continue
+        if run_wrote_only:
+            locale = item["locale"]
+            if locale not in newest:
+                newest[locale] = latest_by_key(project.root, locale)
+            rec = newest[locale].get((item["resource"], item["key"]))
+            # Another writer came last, or the file no longer holds what the redo wrote (edited by hand): the
+            # current value is not the redo's, so Undo must not take it back.
+            if not rec or rec.get("run_id") != run_id or rec.get("value_hash") != value_hash(now.get(ident)):
+                continue
         journal.add_redo(root, project.name, run_id=run_id, resource=item["resource"], key=item["key"],
                          locale=item["locale"], english=item["english"], old_value=item["old_value"],
                          old_engine=item["old_engine"], old_source=item["old_source"], new_value=now.get(ident),
@@ -509,8 +529,10 @@ def _settle_pending(root: Path, project: ProjectRef) -> None:
             continue
         items = [i for i in doc["items"] if isinstance(i, dict) and {"resource", "key", "locale", "old_value"} <= set(i)]
         try:
+            # Only what the cut-off run itself wrote: later changes to its planned strings are not the redo's.
             _journal_changes(root, project, str(doc.get("run_id") or path.stem), [
-                {"english": "", "old_engine": "unknown", "old_source": "none", "model": "", **i} for i in items])
+                {"english": "", "old_engine": "unknown", "old_source": "none", "model": "", **i} for i in items],
+                run_wrote_only=True)
         except AuditError as exc:
             # The project's files cannot be read now: the file stays and is settled by a later command.
             _common.err(str(exc))
