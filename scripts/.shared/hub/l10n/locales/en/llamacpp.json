@@ -23,7 +23,7 @@
   "llamacpp.status.next.install": "Next: install llama.cpp (translate.py llamacpp install).",
   "llamacpp.status.next.upgrade": "Next: upgrade llama.cpp (translate.py llamacpp install).",
   "llamacpp.status.next.download": "Next: download the model files (translate.py llamacpp download).",
-  "llamacpp.status.next.ready": "Ready. Choose the model with translate.py settings set engine.model qwen4-35b-a3b@llama.cpp.",
+  "llamacpp.status.next.ready": "Ready. Choose the model with: translate.py settings set shared shared.engine.model \"\\\"qwen4-35b-a3b@llama.cpp\\\"\" (or Use This Model on the Engine page).",
   "llamacpp.install.current": "llama.cpp build {build} is already the latest. Nothing was changed.",
   "llamacpp.install.no_build": "llama.cpp was not installed: {detail}.",
   "llamacpp.install.failed": "llama.cpp was not installed: {detail}. The earlier build, if any, is unchanged.",
@@ -33,5 +33,6 @@
   "llamacpp.download.not_listed": "{repo} lists no {quant} files. Nothing was downloaded.",
   "llamacpp.download.disk": "Nothing was downloaded: {need} GB is needed on the drive of {folder}, {free} GB is free.",
   "llamacpp.download.failed": "The download stopped: {detail}. Run it again to resume.",
-  "llamacpp.download.done": "{quant} is downloaded to {folder}."
+  "llamacpp.download.done": "{quant} is downloaded to {folder}.",
+  "llamacpp.progress_label": "Downloading {file}"
 }

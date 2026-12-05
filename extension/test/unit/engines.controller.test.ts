@@ -13,7 +13,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { EnginesData, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
+import { EnginesData, LLAMA_ARGS, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
 import { KEYS_ARGS, runKeys } from "../../src/checks/kinds/keys";
 import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
 import { EnginesView, buildView, controller } from "../../src/screens/tabs/engines";
@@ -105,7 +105,9 @@ describe("engines check kind", () => {
     const data = fixtureData("outdated");
     const { ctx, calls } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli }, [ONLINE_ARGS.join(" ")]: { json: data.onlineResult } });
     const got = await runEngines(ctx);
-    assert.deepEqual(calls, [STATUS_ARGS, ONLINE_ARGS]);
+    // The llama.cpp runner's read comes last; with no answer it is simply left out.
+    assert.deepEqual(calls, [STATUS_ARGS, ONLINE_ARGS, LLAMA_ARGS]);
+    assert.equal(got.llamacpp, null);
     assert.equal(got.onlineOn, true);
     assert.equal(got.onlineResult?.ollama_release?.latest, "0.41.0");
     // The legacy fields other readers use are filled from the built shape.
@@ -118,7 +120,7 @@ describe("engines check kind", () => {
     const data = fixtureData("current");
     const { ctx, calls } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli } }, () => false);
     const got = await runEngines(ctx);
-    assert.deepEqual(calls, [STATUS_ARGS]);
+    assert.deepEqual(calls, [STATUS_ARGS, LLAMA_ARGS]);
     assert.equal(got.onlineOn, false);
   });
 
