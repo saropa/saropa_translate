@@ -1,0 +1,91 @@
+"""The hub's llama.cpp folder: the server program and the model files of each quant.
+
+Layout under the folder (engine setting ``llamacpp_folder``, default
+``<hub folder>/llamacpp``)::
+
+    bin/llama-server.exe          the release archive's files, unpacked
+    models/<owner>__<repo>/...    the GGUF files as the repository names them
+
+A quant is present when every part of its split file is there: a name such
+as ``Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`` says how many parts exist,
+and llama-server opens the rest from the first. A missing part is reported,
+because a load would fail on it after minutes of reading.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import build
+
+_PART = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class QuantFiles:
+    """The files of one quant: the first part (what ``-m`` names), every part, and missing part names."""
+
+    first: Path | None
+    parts: tuple[Path, ...]
+    missing: tuple[str, ...]
+
+    @property
+    def complete(self) -> bool:
+        """True when the first part and every other part are on disk."""
+        return self.first is not None and not self.missing
+
+    @property
+    def size_bytes(self) -> int:
+        """The size of the parts on disk."""
+        return sum(p.stat().st_size for p in self.parts if p.is_file())
+
+
+def default_folder(hub_root: Path) -> Path:
+    """The llama.cpp folder when the setting names none."""
+    return hub_root / "llamacpp"
+
+
+def server_exe(folder: Path) -> Path:
+    """Where the server program sits in *folder*."""
+    return folder / "bin" / build.exe_name()
+
+
+def repo_folder(folder: Path, hf_repo: str) -> Path:
+    """The model folder of one repository (``owner/name`` becomes ``owner__name``)."""
+    return folder / "models" / hf_repo.replace("/", "__")
+
+
+def matches_quant(name: str, quant: str) -> bool:
+    """True when the file *name* is a part of *quant* (``...-UD-IQ4_XS-00001-of-00002.gguf`` or ``...-UD-IQ4_XS.gguf``)."""
+    if not name.lower().endswith(".gguf"):
+        return False
+    stem = _PART.sub("", name)
+    stem = stem[:-5] if stem.lower().endswith(".gguf") else stem
+    # The quant is the end of the name, after a dash, so UD-IQ2_XS never matches UD-IQ2_XXS.
+    return stem.lower().endswith("-" + quant.lower())
+
+
+def find(folder: Path, hf_repo: str, quant: str) -> QuantFiles:
+    """The files of *quant* under the repository's model folder (searched one level of subfolders deep)."""
+    root = repo_folder(folder, hf_repo)
+    if not root.is_dir():
+        return QuantFiles(None, (), ())
+    # Repositories put big quants in a subfolder named after the quant; both places are read.
+    found = sorted(p for p in list(root.glob("*.gguf")) + list(root.glob("*/*.gguf")) if matches_quant(p.name, quant))
+    if not found:
+        return QuantFiles(None, (), ())
+    whole = [p for p in found if not _PART.search(p.name)]
+    # An unsplit file is the whole model.
+    if whole:
+        return QuantFiles(whole[0], (whole[0],), ())
+    first = next((p for p in found if _PART.search(p.name).group(1) == "00001"), None)
+    total = int(_PART.search(found[0].name).group(2))
+    names = {p.name for p in found}
+    template = first or found[0]
+    missing = []
+    for i in range(1, total + 1):
+        want = _PART.sub(f"-{i:05d}-of-{total:05d}.gguf", template.name)
+        if want not in names:
+            missing.append(want)
+    return QuantFiles(first, tuple(found), tuple(missing))
