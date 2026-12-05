@@ -928,7 +928,7 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       ? textDiff(current, h.draft, h.locale) : null;
     // What "Show Changes Only" would fold on each text; kept only when something folds (marks imply both texts).
     const folds = marks && current !== null && h.draft
-      ? { before: foldRanges(current, marks.before, h.locale), after: foldRanges(h.draft, marks.after, h.locale) } : null;
+      ? { before: foldRanges(current, marks.before, h.locale, marks.beforeAt), after: foldRanges(h.draft, marks.after, h.locale, marks.afterAt) } : null;
     return {
       id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
       // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and

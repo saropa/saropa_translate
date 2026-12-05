@@ -16,6 +16,14 @@ export type Range = [number, number];
 export interface TextDiff {
   before: Range[];
   after: Range[];
+  /**
+   * Where a change of the other text sits in a text that has no mark there (a pure insertion or deletion): positions
+   * in `before` and in `after`. Not drawn; "Show Changes Only" keeps the words around them in sight, so both texts
+   * fold around the same change. Present only when there is one.
+   * Fix (review): a word added to the answer marked only the answer, so the file's text folded nowhere near it.
+   */
+  beforeAt?: number[];
+  afterAt?: number[];
 }
 
 /** Longest text (UTF-16 units) compared; a longer one is shown plainly, so a huge text never stalls the screen. */
@@ -228,6 +236,12 @@ export function textDiff(before: string, after: string, locale?: string | null):
   // Every piece starts changed; the walk clears the ones both texts keep (plus the equal start and end).
   const changedA = a.map((_, i) => i >= head && i < head + n);
   const changedB = b.map((_, j) => j >= head && j < head + m);
+  // Where each piece starts in its text, so a step of the walk can name a position on the other side.
+  const offA = offsets(a);
+  const offB = offsets(b);
+  // Positions on one side facing a changed (non-blank) piece of the other side: candidates for beforeAt / afterAt.
+  const atA: number[] = [];
+  const atB: number[] = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
@@ -239,12 +253,55 @@ export function textDiff(before: string, after: string, locale?: string | null):
       i++;
       j++;
     } else if (lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) {
+      // A piece only the first text has: the second text's position here faces it.
+      if (!blank(a[head + i])) {
+        atB.push(offB[head + j]);
+      }
       i++;
     } else {
+      // A piece only the second text has: the first text's position here faces it.
+      if (!blank(b[head + j])) {
+        atA.push(offA[head + i]);
+      }
       j++;
     }
   }
-  return { before: ranges(before, a, changedA), after: ranges(after, b, changedB) };
+  // Pieces left on one side after the other ran out (all of a pure insertion or deletion when the middle of one side
+  // is empty) face the other side's position where the walk stopped.
+  for (; i < n; i++) {
+    if (!blank(a[head + i])) {
+      atB.push(offB[head + j]);
+    }
+  }
+  for (; j < m; j++) {
+    if (!blank(b[head + j])) {
+      atA.push(offA[head + i]);
+    }
+  }
+  const marksA = ranges(before, a, changedA);
+  const marksB = ranges(after, b, changedB);
+  const beforeAt = anchors(atA, marksA);
+  const afterAt = anchors(atB, marksB);
+  // Absent rather than empty, so a substitution (marks on both sides) reads exactly as before.
+  return { before: marksA, after: marksB, ...(beforeAt.length ? { beforeAt } : {}), ...(afterAt.length ? { afterAt } : {}) };
+}
+
+/** Where each piece starts, plus the end: offsets(p)[k] is the position of piece k, offsets(p)[p.length] the end. */
+function offsets(pieces: string[]): number[] {
+  const out = [0];
+  for (const piece of pieces) {
+    out.push(out[out.length - 1] + piece.length);
+  }
+  return out;
+}
+
+/**
+ * The insertion points worth keeping: sorted, each once, and none touching a mark of the same text (a substitution
+ * already has its mark there, which keeps the words around it in sight).
+ */
+function anchors(points: number[], marks: Range[]): number[] {
+  return Array.from(new Set(points)).sort((x, y) => x - y)
+    .filter((p) => !marks.some(([start, end]) => p >= start && p <= end));
 }
 
 /** True for a piece holding a letter or digit: a word that counts as context (braces and spaces do not). */
@@ -260,13 +317,17 @@ export const FOLD_MIN = 24;
 
 /**
  * The unchanged stretches of `text` that "Show Changes Only" folds, as [start, end) ranges, given the text's marks
- * (from textDiff). Each stretch between, before or after the marks keeps FOLD_CONTEXT words beside every mark it
- * touches; the rest is folded when at least FOLD_MIN long. Every edge is a word-piece boundary from tokens(), so a
+ * (from textDiff) and insertion points `points` (its beforeAt / afterAt). Each stretch between, before or after the
+ * marks keeps FOLD_CONTEXT words beside every mark or point it touches; the rest is folded when at least FOLD_MIN long. Every edge is a word-piece boundary from tokens(), so a
  * fold never splits a grapheme. No marks, or nothing long enough: an empty list, and the card offers no toggle.
  */
-export function foldRanges(text: string, marks: readonly Range[], locale?: string | null): Range[] {
+export function foldRanges(text: string, marks: readonly Range[], locale?: string | null,
+  points: readonly number[] = []): Range[] {
+  // The insertion points (textDiff beforeAt / afterAt) count as empty marks, so a text with no mark at a change of
+  // the other text still keeps the words around it in sight and folds around the same place.
+  const changes: Range[] = marks.concat(points.map((p) => [p, p] as Range));
   // Without a change there is nothing to keep in sight, so nothing is folded (the toggle is not offered).
-  if (!marks.length) {
+  if (!changes.length) {
     return [];
   }
   const pieces = tokens(text, locale);
@@ -304,7 +365,7 @@ export function foldRanges(text: string, marks: readonly Range[], locale?: strin
     }
     return lo;
   };
-  const sorted = marks.slice().sort((x, y) => x[0] - y[0]);
+  const sorted = changes.sort((x, y) => x[0] - y[0]);
   // The unchanged stretches: before the first mark, between marks, after the last; each says which side has a mark.
   const gaps: { start: number; end: number; markBefore: boolean; markAfter: boolean }[] = [];
   let at = 0;

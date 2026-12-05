@@ -926,6 +926,11 @@ describe("Problems screen: Accept as Is on a held row", () => {
     const LONG_AR = "هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات في المجلد";
     const CURRENT = `{n, plural, one{${LONG_AR} ملف واحد} other{${LONG_AR} {n} ملفات}}`;
     const DRAFT = `{n, plural, one{${LONG_AR} {n} ملفات} other{${LONG_AR} {n} ملفات}}`;
+    /** The row's own name as its buttons carry it: the part after "Edit, " in the Edit button's accessible name. */
+    const rowName = (s: ReturnType<typeof screen>, id: string): string => {
+      const edit = buttons(row(s.panel(), id), "Edit")[0];
+      return String(edit.getAttribute("aria-label")).replace(/^Edit, /, "");
+    };
     /** The two held texts of the card, file text first. */
     const sides = (r: FakeElement) => r.findAll((el) => el.classList.contains("pr-held-diff"));
     /** The visible reading: text outside sr-only, a fold drawn as "~". */
@@ -946,7 +951,14 @@ describe("Problems screen: Accept as Is on a held row", () => {
       let r = row(s.panel(), held.id);
       const toggle = buttons(r, "Show Changes Only");
       assert.equal(toggle.length, 1);
-      assert.equal(toggle[0].getAttribute("aria-expanded"), "true");
+      // Review fixes: the name carries the row (the row's other buttons do), and no aria-expanded claims a collapse
+      // while a screen reader still reads the whole text.
+      assert.equal(toggle[0].getAttribute("aria-label"), "Show Changes Only, " + rowName(s, held.id));
+      assert.equal(toggle[0].hasAttribute("aria-expanded"), false);
+      // Review fix: the toggle has its own line under the texts, so the answer line holds only its label and text.
+      const answerLine = r.findAll((el) => el.classList.contains("pr-held-answer"))[0];
+      assert.equal(answerLine.children.length, 2);
+      assert.ok(r.findAll((el) => el.classList.contains("pr-held-fold"))[0].findAll((el) => el === toggle[0]).length === 1);
       toggle[0].click();
       r = row(s.panel(), held.id);
       const [file, answer] = sides(r);
@@ -964,7 +976,8 @@ describe("Problems screen: Accept as Is on a held row", () => {
       }
       const shown = buttons(r, "Show Full Text");
       assert.equal(shown.length, 1);
-      assert.equal(shown[0].getAttribute("aria-expanded"), "false");
+      assert.equal(shown[0].getAttribute("aria-label"), "Show Full Text, " + rowName(s, held.id));
+      assert.equal(shown[0].hasAttribute("aria-expanded"), false);
       // Nothing is sent: folding is a view of the texts, never a change to them.
       assert.equal(s.ops().length, before);
       // A redraw (the next check) keeps the choice.
@@ -984,6 +997,11 @@ describe("Problems screen: Accept as Is on a held row", () => {
       const css = fs.readFileSync(path.join(DASHBOARD, "css", "tabs", "problems.css"), "utf8");
       assert.match(css, /\.pr-held-diff \.pr-fold \.sr-only \{ white-space: pre; \}/);
       assert.match(css, /\.pr-held-diff \.pr-fold-sign::before \{\s+content: "\\2026";\s+content: "\\2026" \/ "";/);
+    });
+
+    it("in a narrow panel the link starts at the text's edge instead of centering in its cell", () => {
+      const css = fs.readFileSync(path.join(DASHBOARD, "css", "tabs", "problems.css"), "utf8");
+      assert.match(css, /\.pr-held-fold \.btn \{ justify-self: start; \}/);
     });
 
     it("is not offered when nothing is long enough to fold", () => {

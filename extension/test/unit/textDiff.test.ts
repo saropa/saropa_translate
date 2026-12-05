@@ -219,6 +219,26 @@ describe("foldRanges: what Show Changes Only folds", () => {
     }
   });
 
+  it("a pure insertion or deletion folds both texts around the same place", () => {
+    // Review fix: only the side with the mark folded; the other kept its whole text or folded away from the change.
+    const before = `${LONG} ${LONG} end`;
+    const after = `${LONG} inserted ${LONG} end`;
+    const d = textDiff(before, after, "en") as TextDiff;
+    assert.deepEqual(d.before, []);
+    assert.deepEqual(d.beforeAt, [LONG.length + 1]);
+    assert.equal("afterAt" in d, false);
+    const shown = (text: string, marks: Range[], at?: number[]) => folded(text, foldRanges(text, marks, "en", at));
+    assert.equal(shown(before, d.before, d.beforeAt), "~worth folding away this sentence is~");
+    assert.equal(shown(after, d.after, d.afterAt), "~worth folding away inserted this sentence is~");
+    // The deletion is the mirror image: the point is on the answer's side.
+    const back = textDiff(after, before, "en") as TextDiff;
+    assert.deepEqual(back.afterAt, [LONG.length + 1]);
+    assert.equal(shown(before, back.after, back.afterAt), "~worth folding away this sentence is~");
+    // A substitution has marks on both sides, so it carries no points.
+    const sub = textDiff("one red file", "one blue file", "en") as TextDiff;
+    assert.equal("beforeAt" in sub || "afterAt" in sub, false);
+  });
+
   it("folds nothing without a change, or when every unchanged stretch is short", () => {
     assert.deepEqual(foldRanges(LONG, [], "en"), []);
     const d = textDiff("one red file", "one blue file", "en") as TextDiff;
@@ -270,6 +290,14 @@ describe("textDiff: the held row model", () => {
     const [long] = buildHeldRows([{ ...BASE, current: `${pad} {n, plural, one{eine Datei} other{{n} Dateien}}`,
       draft: `${pad} {n, plural, one{{n} Dateien} other{{n} Dateien}}` }], ref, false);
     assert.ok(long.heldFolds && long.heldFolds.before.length === 1 && long.heldFolds.after.length === 1);
+  });
+
+  it("a held answer that only adds words folds the file's text around the same place", () => {
+    const pad = "Diese Datei wird beim Speichern in den Ordner geschrieben";
+    const [row] = buildHeldRows([{ ...BASE, current: `${pad} {n, plural, one{eine Datei} other{{n} Dateien}} ${pad}`,
+      draft: `${pad} {n, plural, one{eine neue Datei} other{{n} Dateien}} ${pad}` }], ref, false);
+    assert.deepEqual(row.heldMarks!.before, []);
+    assert.ok(row.heldFolds && row.heldFolds.before.length === 2 && row.heldFolds.after.length === 2);
   });
 
   it("a blocked card (both texts still shown) carries marks; a fixed-number card or equal texts carry none", () => {
