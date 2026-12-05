@@ -682,9 +682,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       // Show the newest folder again: the one this run wrote.
       memoryOf(ctx).run = undefined;
       ctx.requestCheck("bench", "comparison ended");
-      // A stopped Ollama is said on the run bar alone (ollamaBlocked).
+      // A stopped Ollama is said on the run bar alone (ollamaBlocked), and so is a start refused because another model
+      // run goes (W6, model_busy): the bar carries its line and Show It, and a note here would say it twice.
       say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.compared" }
-        : ollamaBlocked(outcome) ? null : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+        : ollamaBlocked(outcome) || outcome.cause?.code === "model_busy" ? null
+          : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
     },
   };
 }

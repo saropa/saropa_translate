@@ -15,7 +15,7 @@ import { CheckKind, CheckResult } from "./checks/types";
 import { redact } from "./logFile";
 import { Cause, Refusal } from "./progressLine";
 import { START_OLLAMA_OP, StartOllamaData, canStartOllama, startOllamaKey } from "./screens/ollamaStart";
-import { TabId } from "./screens/protocol";
+import { SHOW_RUNNING_COMMAND, TabId, isTabId } from "./screens/protocol";
 import { Translate } from "./types";
 
 /** The one button that helps with a cause. `file` is a path the screen never sees (it gets a token). */
@@ -319,6 +319,17 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "run_paused":
       // The owner's own pause, not a failure: the run bar shows Resume beside this line.
       return made(t("Paused. Texts already written are kept."), t("Press Resume to go on."));
+    case "model_busy":
+      // UX redesign W6 (owner decision D7): one model run at a time, so a second start is refused, not queued. Not a
+      // tool code: the run service words its own refusal here, so every screen says it the same way. Show It opens
+      // the running run's own tab; the background helper's job has no tab, so its button opens What Is Running.
+      // The run's own tab is dropped by made() when the refusal is shown on that same tab: the run is in view there.
+      if (f.by === "helper") {
+        return made(t("The background helper is translating this project."), t("Pause or stop it, or wait for it to end. Then try again."),
+          { label: t("Show It"), command: SHOW_RUNNING_COMMAND });
+      }
+      return made(t("A translation is running."), t("Pause or stop it, or wait for it to end. Then try again."),
+        typeof f.tab === "string" && isTabId(f.tab) ? { label: t("Show It"), tab: f.tab } : undefined);
     case "timeout":
       return made(t("The run passed its time limit and was stopped."), t("Press the button again."));
     case "ended_outside":

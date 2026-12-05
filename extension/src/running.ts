@@ -208,6 +208,21 @@ export function sidebarRuns(runs: readonly (RunState | null | undefined)[], doc:
   return rows;
 }
 
+/**
+ * The background helper's job translating one of the named projects right now, or null (UX redesign W6). The helper
+ * names a job's project by its name in the tool's project list, which is not always the folder's name, so the
+ * caller passes every name the project goes by; case is ignored, as Windows folder names ignore it.
+ */
+export function helperJobOn(doc: StatusDoc | null, names: readonly (string | null | undefined)[]): JobRow | null {
+  const wanted = new Set(names.filter((n): n is string => !!n && !!n.trim()).map((n) => n.trim().toLowerCase()));
+  // No project named: no job can be on it.
+  if (!wanted.size) {
+    return null;
+  }
+  // Only a running job holds a model; a queued or paused one waits and is in nobody's way.
+  return (doc?.jobs || []).find((j) => j.state === "running" && wanted.has(String(j.project || "").toLowerCase())) ?? null;
+}
+
 /** Job states that are over; such jobs are not listed. Same set as services/cancelStuck.ts. */
 const OVER = new Set(["done", "failed", "stopped"]);
 

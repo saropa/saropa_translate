@@ -10,7 +10,7 @@
  * Command lines always put the options first and the positional parts after "--": a translation
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
-import { CauseCard } from "../../causes";
+import { CauseCard, ScreenFix } from "../../causes";
 import * as crypto from "crypto";
 
 import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
@@ -284,7 +284,9 @@ export interface ProblemsState {
     /** The card whose action made this line: the screen draws the line there, not at the top. */
     anchor?: string;
     /** The log of a failed approval change, for the notice's Open Log. */
-    logRef?: string } | null;
+    logRef?: string;
+    /** The button that clears the line (UX redesign W6: Translate Again refused while another model run goes: Show It). */
+    fix?: ScreenFix } | null;
   /** Every reversible action that can still be taken back, newest first: its result line with its own Undo. */
   undos: {
     /** Sent back by the line's Undo and close buttons. */

@@ -479,6 +479,25 @@ describe("Problems actions", () => {
     assert.ok(failed.state().notice?.logRef);
   });
 
+  // W6: one model run at a time; a refused Translate Again says so on the row's line with Show It to the running run.
+  it("Translate Again refused because another model run goes is attention on the line, with Show It", async () => {
+    const skipped = [{ problem_id: "p-07a8a3536d3d47fe", reason_key: "repair.skip.plural_needs_words", reason: "Needs words." }];
+    const line = "A translation is running. Pause or stop it, or wait for it to end. Then try again.";
+    const r = rig({ checks: { repairs: passed("repairs", repairsData({ skipped })) },
+      outcome: (req) => (req.args.includes("--dry-run")
+        ? { json: { schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: "qwen3.5:9b" }] } }
+        : { ok: false, code: null, reason: "busy", summary: line, message: line, cause: { code: "model_busy", line: "A translation is running.",
+          fix: "Pause or stop it, or wait for it to end. Then try again.", action: { label: "Show It", tab: "translate" } } }) });
+    await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, r.ctx);
+    await r.click();
+    const run = r.runs[r.runs.length - 1];
+    assert.equal(run.ownerGo, true);
+    assert.equal(run.ownRefusal, true, "the tab says the refusal itself, not the run bar too");
+    assert.equal(r.state().notice?.tone, "warn");
+    assert.equal(r.state().notice?.text, line);
+    assert.deepEqual(r.state().notice?.fix, { label: "Show It", tab: "translate" });
+  });
+
   it("the plan of a dry run answer: sent with its model, or why not; null for anything else", () => {
     assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [{ model: "m:1" }] }), { send: true, model: "m:1" });
     assert.deepEqual(retryPlan({ schema: "run-dry.v1", requests: [{ model: null }] }), { send: false, why: "no_model" });

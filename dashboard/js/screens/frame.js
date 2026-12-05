@@ -199,11 +199,14 @@
       pausedStop.disabled = true;
       if (o.onStop) { o.onStop(p.id); }
     } });
+    // The button that goes with a refused Resume's line (UX redesign W6: Show It opens the model run in the way), so
+    // the refusal names its fix in the same bar (style guide 7.11). Empty while no refusal carries one.
+    const pausedFix = el("span", { class: "run-paused-fix", hidden: true });
     const pausedBox = el("div", { class: "run-paused", hidden: true }, [
       el("div", { class: "run-main" }, [kit.icon("debug-pause"), el("div", { class: "run-words" }, [pausedLabel])]),
       el("div", { class: "run-progress" }, [pausedCount.node, pausedElapsed]),
       pausedNote,
-      el("div", { class: "run-actions" }, [pausedResume, pausedStop])
+      el("div", { class: "run-actions" }, [pausedResume, pausedStop, pausedFix])
     ]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -662,6 +665,12 @@
       // wants before pressing Resume: nothing done is lost. While a click is pending the old reason is
       // not shown, so it cannot read as the answer to the new click.
       pausedNote.textContent = p.notice && !waiting ? p.notice : t("kit.run.paused_kept");
+      // The refusal's own button, only while its line shows: a pending click hides both, so neither reads as the
+      // answer to the new click. A tab or command fix only (no file token is ever on a paused bar).
+      const fix = p.notice && p.noticeFix && !waiting ? p.noticeFix : null;
+      pausedFix.replaceChildren.apply(pausedFix, fix ? [kit.button({ label: fix.label, busyOnClick: false,
+        onClick: function () { if (o.onFix) { o.onFix(fix); } } })] : []);
+      pausedFix.hidden = !fix;
       pausedResume.disabled = waiting;
       pausedResume.querySelectorAll(".btn-label")[0].textContent = waiting ? t("kit.run.resuming") : t("kit.run.resume");
       pausedStop.disabled = false;

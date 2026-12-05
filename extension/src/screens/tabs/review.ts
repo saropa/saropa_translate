@@ -27,7 +27,7 @@
  * C8) is loaded on use and replaceable through `reviewHooks`, so the tests run without VS Code.
  */
 import { ollamaBlocked } from "../ollamaStart";
-import { CauseCard, causeCard } from "../../causes";
+import { CauseCard, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
@@ -54,7 +54,7 @@ import {
 import { NO_FILTERS, ReviewFilters, cleanCheck, cleanSince, filtersOf, knownChecks, narrowed as narrowedOn,
   setFilters } from "./reviewFilters";
 import { ActionSetting, actionSettings, glossaryValue, oneLine, projconfArgs } from "./problemsModel";
-import { runBeforeSteps } from "./afterRunSteps";
+import { BeforeOutcome, runBeforeSteps } from "./afterRunSteps";
 
 // ---- what the screen gets ---------------------------------------------------------------------
 
@@ -114,6 +114,11 @@ export interface Notice {
   refLabel?: string;
   /** The card whose action made this line: the screen draws it there, not under the headline. */
   anchor?: string;
+  /**
+   * The button that clears the line (UX redesign W6: a Redo refused because another model run goes offers Show It).
+   * A tab or command only, never a file, so it is safe to keep across draws.
+   */
+  fix?: ScreenFix;
 }
 
 /** The earlier redos card: the runs to pick from, the filters as they stand, and the entries read for them. */
@@ -684,10 +689,16 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
     const outcome = ended = await ctx.run({ label, script: "translate", args, ...writes, log: "always",
       // Only the redo loads a model, and it is the one run of its click.
       ownerGo: !!opts.ownerGo, repeat: opts.ownerGo ? "confirm" : "never",
+      // W6: a refused model run is said on this tab's own line, with Show It, not on the run bar as well.
+      ...(opts.ownerGo ? { ownRefusal: true } : {}),
       // Files the run service keeps for a Resume and removes once the run ends for good (W5: the redo's selection).
       ...(opts.item ? { item: opts.item } : {}), ...(opts.files?.length ? { files: opts.files } : {}) });
     // A start that was refused never reached the run bar, so the tab says why.
-    if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
+    if (outcome.cause?.code === "model_busy") {
+      // W6: another model run goes. Nothing is wrong, the Redo waits for it: attention, with Show It to that run.
+      const fix = screenFix(outcome.cause.action, ctx, ctx.anchor ?? null);
+      m.notice = { tone: "attention", text: outcome.summary, ...(fix ? { fix } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
+    } else if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
       m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
     } else if (!outcome.ok && outcome.reason !== "cancel" && outcome.reason !== "paused" && !ollamaBlocked(outcome)) {
       // A paused redo (W5) is no failure: the paused bar says so with Resume, so its rows get no error line.
@@ -831,7 +842,9 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       // Work item 18b: a redo translates too, so the project's steps set to run before a translation run go first.
       // Fix: only the Translate tab ran them, so a redo could translate old text. A failed one stops the redo here,
       // with its reason and log in this tab's notice line.
-      const prior = await runBeforeSteps(ctx);
+      // W6: a redo that would be refused (another model run goes) skips those steps, which only prepare texts for a
+      // run that cannot start; the redo below is still asked for, so its refusal and Show It reach this tab's line.
+      const prior: BeforeOutcome = ctx.modelBusy?.() ? { ok: true } : await runBeforeSteps(ctx);
       // Stopped on the steps' run bar: the bar says so, and no redo starts; a problem line would only repeat it.
       if (!prior.ok && prior.stopped) {
         ctx.refresh();

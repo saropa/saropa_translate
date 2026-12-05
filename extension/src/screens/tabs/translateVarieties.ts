@@ -27,7 +27,7 @@ import { backupRunOf, clearUndo, offerUndo } from "../undo";
 import { stepped } from "../steps";
 import { reviewHooks } from "./review";
 import { redoRunArgs, selectionJson } from "./reviewModel";
-import { runBeforeSteps } from "./afterRunSteps";
+import { BeforeOutcome, runBeforeSteps } from "./afterRunSteps";
 
 /** Rows the card shows per page (variety-preview.v1 `--limit`; the cached check keeps the first page). */
 export const VARIETY_PAGE = 20;
@@ -547,7 +547,10 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   // Work item 18b: these runs write regional translation files (a model adapts, rules remake, or texts are translated
   // again), so the project's steps set to run before a translation run go first, as for every other translation run
   // started in this window. A failed one stops here: its own failed bar in this card says why, with Open Log.
-  const prior = await runBeforeSteps(ctx);
+  // W6: a model run here (adapt, Translate Again) that would be refused skips those steps, which only prepare texts for
+  // a run that cannot start; the run below is still asked for, so its refusal and Show It reach this card's run bar.
+  const model = data.what === "adapt" || data.what === "translateAgain";
+  const prior: BeforeOutcome = model && ctx.modelBusy?.() ? { ok: true } : await runBeforeSteps(ctx);
   if (!prior.ok) {
     ctx.log?.(`regional run not started: ${prior.line}`);
     ctx.refresh();
@@ -577,7 +580,7 @@ export async function startVarietyRun(ctx: TabContext, data: VarietyRunData): Pr
   const labels: Record<VarietyRunData["what"], string> = { adapt: t("Adapting regional texts with the model"),
     remake: t("Making outdated texts again by rules"), replaceRules: t("Replacing texts with rule-made texts"),
     translateAgain: t("Translating texts again") };
-  const model = data.what === "adapt" || data.what === "translateAgain";
+  // `model` (above): a model run carries the go-ahead of this click only.
   // No version listed for the languages: every language is marked rather than none.
   const writesLocales = written.length ? written : "all" as const;
   // A new rules run replaces the card's Undo: the newest write is the one to take back.

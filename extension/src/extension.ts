@@ -35,7 +35,7 @@ import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
   jobAlertChoices, newBrokenNotice, runEndedText, statusEvents } from "./notifier";
-import { checkRows, helperRows, runRows, sidebarRuns } from "./running";
+import { checkRows, helperJobOn, helperRows, runRows, sidebarRuns } from "./running";
 import { showRunning } from "./services/runningView";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
@@ -63,7 +63,7 @@ import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, sectionOf } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
-import { RunService, killTree } from "./screens/runService";
+import { RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
@@ -260,6 +260,9 @@ class Extension {
         set: (key, value) => void context.globalState.update(`runService.${key}`, value),
       },
       project: () => this.projectFolder(),
+      // W6: a model run waits while the background helper translates the open project (one model on the card).
+      // Fixture mode serves recorded helper documents, which are no real job, so nothing is held back there.
+      helperTranslating: () => fixtures === null && !!helperJobOn(this.lastStatus, this.projectNames(this.projectFolder())),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });
@@ -406,6 +409,54 @@ class Extension {
   }
 
   // ---- screens and checks (W1-A) ---------------------------------------------------
+
+  /**
+   * Every name a project folder goes by for the background helper (W6): the folder's own name, and for the open
+   * project its name in the tool's project list (the project check reads it), since the helper names jobs by that.
+   * Empty for no folder.
+   */
+  private projectNames(folder: string | null): string[] {
+    if (!folder) {
+      return [];
+    }
+    const names = [path.basename(folder)];
+    const open = this.projectFolder();
+    // The listed name is known only for the open project; another folder goes by its folder name alone.
+    if (open && projectKey(open) === projectKey(folder)) {
+      const data = this.scheduler.get("project")?.data as { project?: { name?: unknown; registered?: unknown } } | null | undefined;
+      if (data?.project?.registered && typeof data.project.name === "string") {
+        names.push(data.project.name);
+      }
+    }
+    return names;
+  }
+
+  /**
+   * W6: a background job's Run Now or Resume is a person starting a model run, so it waits like any other while this
+   * window's model run goes on the same project (two models on one card for the same files). Says so with Show It,
+   * which opens the running run's screen, and returns true. The helper's own scheduled starts are never held back.
+   */
+  private refuseJobStart(job: JobRow): boolean {
+    const running = this.runs.modelRunning();
+    // No model run here, or one whose project is not known: nothing to hold back.
+    if (!running?.project) {
+      return false;
+    }
+    const names = this.projectNames(running.project).map((n) => n.toLowerCase());
+    if (!names.includes(String(job.project || "").toLowerCase())) {
+      return false;
+    }
+    // The same words and button as on the screens (causes.ts model_busy), so the refusal reads one way everywhere.
+    const text = causeText(t, { code: "model_busy", facts: { tab: running.tab } });
+    const label = text.action?.label ?? t("Show It");
+    void vscode.window.showWarningMessage(`${text.line} ${text.fix}`, label).then((picked) => {
+      // Only the button opens the screen; closing the message leaves everything as it is.
+      if (picked === label) {
+        this.screens.open(running.tab);
+      }
+    });
+    return true;
+  }
 
   /** The open project as the screens name it: the folder name, never a chosen or registered name. */
   private projectRef(): ProjectRef | null {
@@ -2051,6 +2102,10 @@ class Extension {
     }
     // Before a translation starts, the setup must be ready (owner: prerequisites first, with consent).
     if ((kind === "jobs.run_now" || kind === "jobs.resume") && !(await this.setupReady())) {
+      return;
+    }
+    // W6: one model run at a time; a job started by this click would load a second model on the same project.
+    if ((kind === "jobs.run_now" || kind === "jobs.resume") && this.refuseJobStart(pick.job)) {
       return;
     }
     // The helper may have stopped while the person was choosing; then the action is refused in words.
