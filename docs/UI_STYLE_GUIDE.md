@@ -17,12 +17,28 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Three editor screens, in job order**: Setup (Engine, Languages, Compare Models, Settings, Projects),
-   Translate (Translate, Review, Finish), Check (Overview, Problems, Issues, Reports). Languages holds the open
-   project's own setup; Settings is tool-wide; Projects is the tool-wide list of projects (background runs on
-   or off, priority, Open). Each screen's title is its sidebar section's name. One editor tab per screen, reused.
-2. **The sidebar** has three sections with icon-plus-name entries. The only extra text is a count that asks for
-   attention (Translate, Review, Problems, Issues), with its unit in the tooltip. No sentences or paths.
+1. **Three editor screens, translation first**: Translate (Translate, Review, Commit), Check (Problems, Issues,
+   Reports), Setup (Engine, Languages, Settings, Projects, then the optional Compare Models). Translate's first
+   tab is the home: the Translate button or the steps that block it, the run panel, and the language table
+   (Overview is no tab; its repair cards are on Problems, its project notes on Setup > Languages, its export
+   and Check Every Project on Reports). Commit commits the translation files (the tab once named Finish).
+   Languages holds the open project's own setup; Settings is tool-wide; Projects is the tool-wide list of
+   projects (background runs on or off, priority, Open). The user meets Setup through the home's fix buttons.
+   Each screen's title is its sidebar section's name. One editor tab per screen, reused.
+2. **The sidebar** has three sections in the same order, Translate, Check, Setup; Setup is collapsed by
+   default. Entries are icon plus name. The only extra text is:
+   - a count that asks for attention (Translate, Review, Problems, Issues), with its unit in the tooltip;
+   - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
+     sentence in the tooltip; the click opens the home, where the fix button is;
+   - while a translation runs or is paused, one row per run at the top of the Translate section (this
+     window's runs and the background helper's jobs) with its progress in words ("German · 340 of 1,204"),
+     one child row with the pace ("212 words a minute · ends about 9:40 PM"), and inline Pause, Stop and
+     Resume icons that act on that run.
+
+   No other sentences or paths, and no next-step dot: the home says the next step. The Translate row's play
+   icon shows only when nothing blocks; it starts the same run as the home's button and opens the home.
+   Stop, Pause and Resume are on the run rows, not in the "..." menu; What Is Running stays in the Command
+   Palette.
 3. **The project is the folder open in the window.** No screen asks for or switches the project. Setup >
    Projects is the one tool-wide list.
 4. **Every screen header** reads "Saropa Translate · Section", then the project folder, the last check time, a
@@ -90,9 +106,18 @@ Every visible string comes from a string bundle. No text is built from fragments
 | Running | The run bar: spinner, step, done of total, bar, percent, **Stop** (translation also **Pause**, words a minute, expected end) | "Measuring speed..." until measured |
 | Paused | The run bar with a pause icon, done of total, **Resume**, **Stop** | That written texts are kept |
 | Success | Green check icon and a one-line headline with the time | The next action as the primary button, or "Nothing to do" |
+| Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Error icon, one plain line, the log path, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
+
+**The run panel.** A translation run (or a Redo, whichever tab started it) is drawn as the top section of
+the Translate home, not as a card: bar, done of total, percent, words a minute, expected end, start time, the
+text under way, **Pause**, **Pause After {language}**, **Stop**, a line per language, and "Also running" for
+the background helper's other jobs (Pause, Resume, Stop, Run Next). It replaces the Translate button while it
+runs. Elsewhere the same run is one line: the sidebar run row, the status bar item (7.7), and on Review and
+Commit one line in the screen header ("Translating · 340 of 1,204 · ends about 9:40 PM") with **Show**, which
+opens the home.
 
 Empty lists say why they are empty and offer the way out ("No problems match. Clear Filters").
 "Not tested" and "unknown" are gray text, never 0.
@@ -133,9 +158,10 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
 
 **One button hierarchy** (`dashboard/css/buttons.css`, the one copy for both pages):
 
-1. **Primary** (`.btn`, kit kind `primary`): blue, **one per tab**, the step that moves the task forward.
-   Kind `action` is the same blue for a card's own forward step or the safe fix beside a warning
-   (`kit.fixButton`), never two in one button row.
+1. **Primary** (`.btn`, kit kind `primary`): blue, **one blue button per tab**, the step that moves the task
+   forward. Kind `action` draws the same blue without the primary marker; use it only when the tab shows no
+   other blue button, never as a second blue one. In a list of steps (7.11) only the first unmet step's fix
+   is blue; later steps' fixes are secondary or text.
 2. **Secondary** (`.btn-secondary`, the default kind): VS Code's gray secondary button, for every other
    standalone choice. Cancel, Dismiss, Back, Skip and Keep are always secondary.
 3. **Text and icon actions**:
@@ -203,7 +229,8 @@ except a spinner. Under reduce motion nothing moves.
   with the step name.
 - A running translation shows its measured speed (words a minute) and expected end as a 12-hour clock time,
   only after 3 texts and 10 seconds ("Measuring speed..." before). No other screen shows a time estimate.
-- A translation run offers **Pause** beside **Stop**; Resume works after a restart.
+- A translation run offers **Pause** and **Pause After {language}** beside **Stop**; Resume works after a
+  restart. A Redo is a translation run and shows the same.
 - A long run shows the current item ("German: appTitleCount").
 
 ### 6.3 Charts
@@ -218,14 +245,19 @@ except a spinner. Under reduce motion nothing moves.
 1. **Checks run by themselves** on opening and on file changes, with a spinner and what is checked. No
    "Check ..." or "Show ..." buttons; one Refresh icon per header.
 2. **Buttons only change, download or run a model**, each only on its own click.
-3. **Preview before change**: an inline bar with the action's own label ("Write 12 Fixes"), **Cancel**, and
-   the backup that will be kept.
+3. **One click, then Undo**: a reversible write, a translation run included, acts on its one click and keeps
+   a backup; the result offers **Undo** (**Undo This Run** for a run). The line under the button says so
+   ("Starts on this click. A backup is kept, and Undo This Run takes the run back."). The inline question (a
+   bar with the action's own label, **Cancel** and the backup that will be kept) remains only for
+   irreversible acts and, for every file change, behind the gear option "Ask before every file change".
 4. **Model runs and downloads** are separate buttons whose labels say so ("Download Model, 6.6 GB").
 5. **No silent network calls.** Anything that goes online says so on its button or option.
 6. **Notifications** only for something new and serious while no Saropa screen is visible, or a run ending
    while its screen is hidden; one at a time, with **Open**. "Do not show again" only on harmless notices.
    The store rating request is the one exception, with its own buttons.
-7. **Status bar**: at most one item, only while something runs or needs attention.
+7. **Status bar**: at most one item, only while something runs or needs attention. While a run goes the item
+   always shows its words, with the expected end once measured ("Translating 340 of 1,204 · ends 9:40 PM"),
+   also with a Saropa screen open; its click opens the run.
 8. **Sidebar counts and icon colors** update after every check, even with no screen open.
 9. **Every click responds within 100 ms** (pressed state, spinner, row change).
 10. **A check writes nothing into the project.**
@@ -234,9 +266,18 @@ except a spinner. Under reduce motion nothing moves.
     Background Helper", "Allow Changes", "Choose Folder...") or one plain sentence saying what to do and
     where. If nothing can clear it, it is neutral gray info with no warning icon and no count in badges.
     Another project that does not allow changes is neutral info everywhere.
+    When several things block one action, they are **one numbered list in one card**, in the place of the
+    button they block (the Translate home's steps: Ollama installed and running, model chosen, downloaded
+    and fitting the graphics card, languages chosen, changes allowed). Only the first unmet step carries the
+    blue fix; a later step says what it waits for ("Waits for step 2"), neutral, or offers its fix as text.
+    Each fix runs in place, shows its progress in its row, and the list checks itself again after it; the
+    button returns when the last step clears. This adds to the rule above and weakens none of it.
 12. **A click's success is not repeated.** When the screen already shows the result (a row turning to
     "allowed"), no result box follows; only a refusal gets a line. The button says what is happening
     ("Allowing...") at the click.
+13. **One model run at a time.** While a model run goes in this window (any screen) or the background helper
+    translates the open project, a second model run is refused, not queued, on the clicked card's own line:
+    "A translation is running." with **Show It**, which opens the running run.
 
 ## 8. Before a screen goes to the owner
 

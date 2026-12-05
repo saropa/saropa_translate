@@ -85,6 +85,7 @@ A translation of a large project can be started and watched again: the Translate
 ### Internal
 
 - Progress lines (`saropa-progress`) carry `key` (the finished text's ID) and `run` (the backup run id of the part), and a redo writes a pending record (`<hub>/redo/<project>.pending/<run>.json`) before it writes, which the next redo command journals when its process is gone.
+- The UI style guide (`docs/UI_STYLE_GUIDE.md`) follows the translate-first redesign (W11): screen and sidebar order Translate, Check, Setup with Setup collapsed, Overview merged into the Translate home, Commit in place of Finish, sidebar run rows with progress words (decision D8), the run panel, one blue button per tab, one click then Undo, the status bar's run words, blocked steps as one numbered list (7.11 kept whole), and one model run at a time with Show It; owner requirement R36 notes the amended sidebar.
 
 ---
 
