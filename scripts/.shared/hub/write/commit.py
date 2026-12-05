@@ -12,6 +12,8 @@ repair tools) goes through here. It refuses before touching the file when:
   (plan 3.10, invariant 12);
 * the value is the English text (invariant 1; plan 3.9 "never write English
   into a locale file as a translation");
+* an engine value would replace distinct singular plural wording with the
+  ``other`` text (``singular_guard``);
 * C12 has no transition for the change.
 
 Then it renders the new file through the adapter (C4; keys not changed stay
@@ -47,6 +49,7 @@ from hub.variants import varieties as _varieties
 from hub.locale_tags import fold as _fold
 from hub.locale_tags import language_of as _language_of
 
+from . import singular_guard
 from .atomic import atomic_write_bytes
 from .backup import RunBackup, default_root, safe_name
 
@@ -68,6 +71,8 @@ PROTECTED_FOLDER = "protected_folder"
 BASE_CHANGED = "base_changed"
 # WS27: the value on disk is no longer the one the caller planned against.
 CHANGED_SINCE_PLAN = "changed_since_plan"
+# An engine value would replace distinct singular plural wording with the "other" text (singular_guard).
+SINGULAR_LOST = "singular_wording_lost"
 # WS27 variety writers (Design 5): rule-made values and full-file base copies, plus the adapt tier.
 ENGINE_VARIETY_RULES = "variety_rules"
 ENGINE_BASE_COPY = "variety_base_copy"
@@ -378,6 +383,16 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         return CommitResult(False, resource.path, previous, value, (), level, level, None)
     if not is_owner:
         _machine_guards(sid, level, levels, protected, variety_writer)
+    # Fix (bugs: infra_translate_one_form_written_from_english_other): a redo wrote French
+    # "one{{count} autres dossiers}" (word for word the "other" text) over a value whose "=1" held the only
+    # singular wording, and no validator can tell plural wording from singular. Engine writes only: the old
+    # value is the evidence, and an owner edit or a restore is a person's or an undo's decision.
+    if provenance.actor == "engine" and value is not None and previous is not None:
+        lost = singular_guard.lost_singular(previous, value, res.profile or entry.profile)
+        if lost:
+            raise RefusedWrite(f"{key} [{locale}]: the new text says {', '.join(lost)} with the same words as "
+                               f"'other', dropping the singular wording the old text had; the old text is kept",
+                               reasons=[SINGULAR_LOST])
     if accept_finding is not None and not is_owner:
         raise RefusedWrite("only the owner can accept a finding", reasons=[ACCEPT_REFUSED])
     soft: tuple[Finding, ...] = ()

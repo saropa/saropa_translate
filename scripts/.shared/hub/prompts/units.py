@@ -12,6 +12,9 @@ Code keeps everything that is frame, the model translates only text
   and spacing are copied by code; the CLDR categories the target locale
   needs are added (from the English ``other`` body) and the ones it does
   not use are dropped, keeping explicit ``=N`` selectors (plan 3.7 item 3).
+  A keyword asked for in place of an ARB ``=N`` (or English literal
+  ``one{1 file}``) is sent the singular words with the count in place of
+  the digit ("{n} file"), not the English ``other`` text.
 * **Sentence split** (ladder step 4) cuts a long unit without ICU into
   sentences at whitespace after ``.``, ``!`` or ``?`` inside text runs; the
   whitespace between sentences is kept by code.
@@ -76,7 +79,10 @@ class Branch:
         selector: the selector in the translation.
         segment: the frame bytes before the body (spacing, selector, ``{``).
         level: the body's own level (its unit and nested blocks).
-        added: True for a CLDR category the English lacks (body from ``other``).
+        added: True for a selector the English lacks: a CLDR category (body
+            from ``other``) or a keyword asked for in place of an English
+            ``=N`` (body from that ``=N`` text with the count, when it has
+            one standalone digit; else from ``other``).
     """
 
     selector: str
@@ -172,26 +178,127 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
         sub = (*path, f"{block.argument}:{selector}")
         if selector in english:
             idx = block.branches.index(english[selector])
-            body = english[selector].body
+            items: tuple[Run | Span, ...] = english[selector].body.items
             # English "one{1 file}" asked for as it is would bring a literal "1" into a form this language also
-            # shows for other counts (icu.exact_form_shared): ask from English "other", which writes the count.
-            if _literal_keyword(block, selector, wanted, locale, flutter, written):
-                body = source_other.body
+            # shows for other counts (icu.exact_form_shared). Fix: it was asked from English "other" ("{n} files"),
+            # so the model wrote plural wording under "one". Now the singular words go with the count in place of
+            # the digit ("{n} file"); English "other" stays the fallback where no single digit can be replaced.
+            literal = _literal_keyword(block, selector, wanted, locale, flutter, written)
+            if literal:
+                items = _singular_with_count(english[selector].body, selector, source_other.body,
+                                             block.argument) or source_other.body.items
             # The locale goes in too: an ordinal hint names the written form.
             hint = _hint(block, selector, others, added=False, locale=locale, language=language)
+            # The model must keep the singular words and the count it was given, not the English digit.
+            if literal and items is not source_other.body.items:
+                hint += SINGULAR_WITH_COUNT_HINT
             # Fix (owner-approved hardening): an "=N" kept because the count is written outside the block was
             # asked for with the plain hint, so a model could write its own "1" into it ("(1 файл)"), which
             # the check (icu.exact_form_shared) then refused on every run. The request now says what the
             # check wants.
             if _kept_spread(block, selector, locale, flutter, written):
                 hint += NUMBER_OUTSIDE_HINT
-            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language, flutter, written)))
+            out.append(Branch(selector, segments[idx], _level(items, sub, hint, locale, language, flutter, written)))
         else:
-            # A category English lacks: translated from English "other" (plan 3.7 item 4).
+            # A keyword that stands in for an English "=N" (_selectors swapped "=1" for "one" because this
+            # language shows it for other counts too). Fix: it was built from English "other" like a missing
+            # category, so the singular "=1{1 other record}" was sent as "{count} other records" and the model
+            # wrote plural wording under "one" (bugs: infra_translate_one_form_written_from_english_other).
+            # Its source is now the "=N" text with the count in place of its one standalone digit.
+            # Not when the message writes the count outside the block: a second count would be wrong there
+            # (the repair refuses the same case), so that form keeps the older "other" source.
+            exact = english.get(f"={cldr_plurals.KEYWORD_COUNTS[selector]}") \
+                if selector in cldr_plurals.KEYWORD_COUNTS and block.argument not in written else None
+            items = _singular_with_count(exact.body, exact.selector, source_other.body, block.argument) \
+                if exact is not None else None
+            if items is not None:
+                hint = _hint(block, selector, others, added=False, locale=locale, language=language)
+                hint += _swapped_hint(exact.selector, selector, block, locale, language)
+                level = _level(items, sub, hint, locale, language, flutter, written)
+                out.append(Branch(selector, f" {selector}{{", level, True))
+                continue
+            # A category English lacks (or an "=N" with no single digit to replace): translated from English
+            # "other" (plan 3.7 item 4).
             hint = _hint(block, selector, others, added=True, locale=locale, language=language)
             level = _level(source_other.body.items, sub, hint, locale, language, flutter, written)
             out.append(Branch(selector, f" {selector}{{", level, True))
     return Block(block, head, tuple(out), tail)
+
+
+# Added to the hint of a keyword form asked for from singular English words with the count in place of
+# the English digit (_singular_with_count), so the model keeps both.
+SINGULAR_WITH_COUNT_HINT = (" The English text below is the singular wording with the number written as the"
+                            " number element: keep the singular wording and the number element.")
+
+
+def _swapped_hint(exact: str, selector: str, block: IcuBlock, locale: str, language: str | None) -> str:
+    """Hint tail for a keyword asked for in place of an English ``=N`` form (``_selectors`` swap).
+
+    Says why the form is not the English ``=N`` and which counts use it, so
+    the model keeps singular words that agree with every one of them.
+    """
+    text = (f" The English writes this form as \"{exact}\"; in this language it is the \"{selector}\" form, also"
+            f" shown for other numbers.")
+    sample = cldr_plurals.examples(locale, selector, False) if locale else None
+    # CLDR's integer samples are named where known (plan 3.7 item 3).
+    if sample:
+        text += f" In {language or _language(locale)} this form is used for numbers such as {sample}."
+    return text + SINGULAR_WITH_COUNT_HINT
+
+
+def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: str) -> tuple[Run | Span, ...] | None:
+    """*body*'s items with its one standalone fixed number replaced by the count placeholder of *other*.
+
+    English ``=1{1 other record}`` becomes ``{count} other record``: the
+    singular words a ``one`` form needs, with the count it must write
+    because the language shows it for other numbers too. A body that
+    already writes the count is returned as it is. None when there is no
+    single whole digit to replace ("one file", "1 of 1", "1st") or *other*
+    has no plain count placeholder to borrow: the caller then falls back
+    to English ``other``.
+    """
+    # Already writes the count ("=1{{n} file}"): its words are right as they are.
+    if shows_number(body, argument):
+        return tuple(body.items)
+    count = _count_span(other, argument)
+    if count is None:
+        return None
+    n = int(selector[1:]) if selector.startswith("=") else cldr_plurals.KEYWORD_COUNTS[selector]
+    spans = own_number_at(body, n, standalone=True)
+    # Zero or several digits "N": which one is the count is not known.
+    if len(spans) != 1:
+        return None
+    start, end = spans[0]
+    out: list[Run | Span] = []
+    for item in body.items:
+        # Only the run holding the digit is split; every other item keeps its own identity.
+        if isinstance(item, Run) and item.start <= start and end <= item.end:
+            cut_at, cut_end = start - item.start, end - item.start
+            # Empty runs are left out, as the parser does.
+            if cut_at:
+                out.append(Run(item.text[:cut_at], item.start, start))
+            out.append(count)
+            if cut_end < len(item.text):
+                out.append(Run(item.text[cut_end:], end, item.end))
+        else:
+            out.append(item)
+    return tuple(out)
+
+
+def _count_span(other: Parsed, argument: str) -> Span | None:
+    """The plain ``{argument}`` placeholder (or ``#``) span in English *other*, borrowed for a singular unit.
+
+    Borrowed, not made: the encoder and the unit checks know it by its span
+    id, and the same span already stands for the count in the ``other`` unit.
+    """
+    head = re.compile(r"\{\s*" + re.escape(argument) + r"\s*\}")
+    for item in other.items:
+        # Nested blocks are not the count itself.
+        if isinstance(item, IcuBlock) or not isinstance(item, Span):
+            continue
+        if item.kind == "icu_pound" or head.fullmatch(item.text):
+            return item
+    return None
 
 
 def _literal_keyword(block: IcuBlock, selector: str, wanted: list[str], locale: str, flutter: bool,

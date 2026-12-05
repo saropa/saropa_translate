@@ -1,0 +1,202 @@
+"""A ``one`` form asked for in place of an ARB ``=1`` keeps the singular wording.
+
+Why (bugs: infra_translate_one_form_written_from_english_other): French
+``=1{1 other record}`` was swapped for ``one`` and that form was asked from
+English ``other`` ("{count} other records"), so a redo wrote plural wording
+under ``one`` over the old singular ``=1``. Pinned here: what the request
+sends for that form (fake engine, no model), and the write-time guard that
+keeps an old singular wording against an engine value whose ``one`` is the
+``other`` text. Temp folders only; no model runs.
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("engine")))
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import engine_cases as ec  # noqa: E402
+import write_project as wp  # noqa: E402
+from hub.engines import base as eb  # noqa: E402
+from hub.engines.fake import FakeBackend  # noqa: E402
+from hub.prompts import units  # noqa: E402
+from hub.spans import parse  # noqa: E402
+from hub.translate.ladder import LadderEngine  # noqa: E402
+from hub.write import singular_guard  # noqa: E402
+from hub.write.commit import SINGULAR_LOST, RefusedWrite, commit_value, end_run  # noqa: E402
+
+# The contacts string of the report (statusLinkedWithCount).
+EN = "Linked with {count, plural, =1{1 other record} other{{count} other records}}"
+
+
+def branch_sources(english: str, locale: str) -> dict[str, tuple[str, str]]:
+    """``{selector: (unit text, hint)}`` of the first block the request plan sends for *locale*."""
+    block = units.plan(parse(english, "arb"), locale).blocks[0]
+    return {b.selector: (b.level.unit.text, b.level.unit.hint) for b in block.branches}
+
+
+class RequestTests(unittest.TestCase):
+    """What goes to the model for a keyword asked for in place of "=1"."""
+
+    def test_swapped_one_is_sent_singular_words_with_the_count(self):
+        """French "one" (also shown for 0) is sent "{count} other record", never the plural "other" text."""
+        sent = branch_sources(EN, "fr")
+        self.assertNotIn("=1", sent)
+        self.assertEqual(sent["one"][0], "{count} other record")
+        self.assertEqual(sent["other"][0], "{count} other records")
+        self.assertIn(units.SINGULAR_WITH_COUNT_HINT, sent["one"][1])
+        # The hint names the English form it stands for and no longer says it comes from "other".
+        self.assertIn('"=1"', sent["one"][1])
+        self.assertNotIn("written from the English \"other\"", sent["one"][1])
+
+    def test_same_for_the_other_reported_languages(self):
+        """bn, fa, fil and hi were in the report: wherever "=1" is swapped, "one" is the singular source."""
+        for locale in ("bn", "fa", "fil", "hi"):
+            with self.subTest(locale=locale):
+                sent = branch_sources(EN, locale)
+                # Only where the plan swaps "=1" for "one"; a language keeping "=1" sends it as it is.
+                if "one" in sent:
+                    self.assertEqual(sent["one"][0], "{count} other record")
+                else:
+                    self.assertEqual(sent["=1"][0], "1 other record")
+
+    def test_exact_one_language_keeps_the_english_form(self):
+        """German "=1" is shown for 1 alone: it is asked for as it is, digit included."""
+        self.assertEqual(branch_sources(EN, "de")["=1"][0], "1 other record")
+
+    def test_fallback_to_other_without_a_single_digit(self):
+        """No standalone digit to replace ("one record", "1 of 1"): the older "other" source stays."""
+        for body in ("one other record", "1 of 1 records"):
+            with self.subTest(body=body):
+                english = "{count, plural, =1{" + body + "} other{{count} other records}}"
+                sent = branch_sources(english, "fr")
+                self.assertEqual(sent["one"][0], "{count} other records")
+                self.assertNotIn(units.SINGULAR_WITH_COUNT_HINT, sent["one"][1])
+
+    def test_count_already_in_the_exact_text(self):
+        """An English "=1{{count} record}" is sent as it is: its words are singular and it writes the count."""
+        sent = branch_sources("{count, plural, =1{{count} record} other{{count} records}}", "fr")
+        self.assertEqual(sent["one"][0], "{count} record")
+
+    def test_number_written_outside_keeps_the_older_source(self):
+        """Count outside the block: no second count is put in; the plan is unchanged there."""
+        sent = branch_sources("{n} {n, plural, =1{(1 file)} other{files}}", "ru")
+        self.assertEqual(sent["one"][0], "files")
+
+    def test_english_literal_one_is_sent_singular(self):
+        """English "one{1 file}" in French: "{n} file", not the plural "{n} files"."""
+        sent = branch_sources("{n, plural, one{1 file} other{{n} files}}", "fr")
+        self.assertEqual(sent["one"][0], "{n} file")
+        self.assertIn(units.SINGULAR_WITH_COUNT_HINT, sent["one"][1])
+
+    def test_fake_engine_receives_the_singular_unit_and_value_assembles(self):
+        """Ladder on a fake: the "one" call carries the singular words; the answer lands under "one"."""
+        seen: list[str] = []
+
+        def answer(call):
+            # The unit text arrives encoded (placeholders as stand-ins); scripted French word for word.
+            seen.append(call.unit_text)
+            text = call.unit_text.replace("Linked with", "Lié avec")
+            text = text.replace("other records", "autres dossiers").replace("other record", "autre dossier")
+            return text
+        result = LadderEngine(FakeBackend([answer] * 10)).translate(ec.request(EN, "arb", locale="fr"))
+        # The singular unit went out, the plural one too, and no unit carried the English digit.
+        self.assertTrue(any(s.endswith(" other record") for s in seen), seen)
+        self.assertTrue(any(s.endswith(" other records") for s in seen), seen)
+        self.assertFalse(any("1 other" in s for s in seen), seen)
+        self.assertEqual(result.status, eb.OK, result.findings)
+        self.assertEqual(result.value,
+                         "Lié avec {count, plural, one{{count} autre dossier} other{{count} autres dossiers}}")
+
+
+# The report's before and after values (fr, statusLinkedWithCount).
+BEFORE = ("Lié avec {count, plural, =1{1 autre enregistrement} one{{count} autres dossiers} "
+          "other{{count} autres dossiers}}")
+COLLAPSED = "Lié avec {count, plural, one{{count} autres dossiers} other{{count} autres dossiers}}"
+SINGULAR = "Lié avec {count, plural, one{{count} autre dossier} other{{count} autres dossiers}}"
+
+
+class GuardTests(unittest.TestCase):
+    """``singular_guard.lost_singular`` on cached values from the report."""
+
+    def test_report_value_is_caught(self):
+        """The redo's value drops the only singular wording: flagged at count:one."""
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb"), ["count:one"])
+
+    def test_singular_replacement_passes(self):
+        """A "one" with words of its own replaces the old pair freely."""
+        self.assertEqual(singular_guard.lost_singular(BEFORE, SINGULAR, "arb"), [])
+
+    def test_nothing_to_lose(self):
+        """Old "=1" already worded like "other" (digit read as the count), new key, removal, broken text."""
+        same_words = "{n, plural, =1{1 dosya} other{{n} dosya}}"
+        self.assertEqual(singular_guard.lost_singular(same_words, "{n, plural, one{{n} dosya} other{{n} dosya}}",
+                                                      "arb"), [])
+        self.assertEqual(singular_guard.lost_singular(None, COLLAPSED, "arb"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, None, "arb"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, "{count, plural, one{", "arb"), [])
+
+    def test_new_value_without_the_pair_is_not_judged(self):
+        """A value with no "=1" or "one" at all (Japanese) is not "worded like other"."""
+        self.assertEqual(singular_guard.lost_singular("{n, plural, =1{1 file} other{{n} files}}",
+                                                      "{n, plural, other{{n}件}}", "arb"), [])
+
+    def test_nested_and_side_by_side_blocks(self):
+        """Each block is judged at its own path and argument."""
+        old = "{a, plural, =1{1 fichier} other{{a} fichiers}} {b, plural, =1{1 dossier} other{{b} dossiers}}"
+        new = "{a, plural, one{{a} fichier} other{{a} fichiers}} {b, plural, one{{b} dossiers} other{{b} dossiers}}"
+        self.assertEqual(singular_guard.lost_singular(old, new, "arb"), ["b:one"])
+        nested_old = "{g, select, f{{n, plural, =1{1 amie} other{{n} amies}}} other{x}}"
+        nested_new = "{g, select, f{{n, plural, one{{n} amies} other{{n} amies}}} other{x}}"
+        self.assertEqual(singular_guard.lost_singular(nested_old, nested_new, "arb"), ["g:f/n:one"])
+
+
+class WriteTests(unittest.TestCase):
+    """``commit_value`` refuses an engine value that loses the singular wording; the old text stays."""
+
+    def setUp(self):
+        """A temp ARB-profile project whose French value is the report's "before"."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": BEFORE}}, profile="arb")
+
+    def tearDown(self):
+        """Close the runs and remove the temp folder."""
+        self._tmp.cleanup()
+
+    def stored(self) -> str:
+        """The French value on disk."""
+        return wp.locale_values(self.project, "fr")["k"]
+
+    def test_engine_write_refused_and_old_text_kept(self):
+        """The redo's value is refused with singular_wording_lost; the file is unchanged."""
+        with self.assertRaises(RefusedWrite) as ctx:
+            commit_value(self.project, wp.ref("fr"), "k", "fr", COLLAPSED, wp.engine(), run_id="r-engine")
+        end_run("r-engine")
+        self.assertEqual(ctx.exception.reasons, [SINGULAR_LOST])
+        self.assertEqual(self.stored(), BEFORE)
+
+    def test_engine_singular_value_written(self):
+        """A "one" with singular words passes the guard (and the checks) and is written."""
+        done = commit_value(self.project, wp.ref("fr"), "k", "fr", SINGULAR, wp.engine(), run_id="r-ok")
+        end_run("r-ok")
+        self.assertTrue(done.changed)
+        self.assertEqual(self.stored(), SINGULAR)
+
+    def test_owner_is_not_guarded(self):
+        """The owner's own edit is a person's call: written as typed."""
+        commit_value(self.project, wp.ref("fr"), "k", "fr", COLLAPSED, wp.owner(), run_id="r-owner")
+        end_run("r-owner")
+        self.assertEqual(self.stored(), COLLAPSED)
+
+
+if __name__ == "__main__":
+    unittest.main()
