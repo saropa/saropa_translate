@@ -50,6 +50,7 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 
 - Install llama.cpp said "no Windows CUDA build in the release": llama.cpp now marks its numbered builds as pre-releases, so GitHub's latest release is a version with no Windows files. The install now reads the recent releases and takes the newest build with a Windows CUDA archive your driver runs.
 - Problems: removing unused texts stopped with "No resource named lib/l10n/app_en.arb"; `translate.py keyscan remove --resource` now takes a resource's name or the path of its English file, and when the settings list neither, the card names the settings file to correct instead of saying to press the button again.
+- Problems: importing an AI's answers said "The run did not finish, and gave no reason." although the answers were written: an import that leaves some rows out ended with no sentence of its own. The import now reports how many answers were written and how many were left out, the card shows that result alone, each left-out row names its exact cause (a placeholder missing in a plural form, an answer equal to the English) instead of "failed a check", and an import stopped part-way says what stopped it.
 
 ---
 

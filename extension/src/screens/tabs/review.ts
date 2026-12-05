@@ -1430,8 +1430,10 @@ export async function prepareImport(ctx: TabContext, project: string, say: Impor
   let ask = pl(facts.apply, t("Write 1 corrected text from {file}? A backup is kept.", { file: name }),
     t("Write {count} corrected texts from {file}? A backup is kept.", { count: facts.apply, file: name }));
   if (facts.problems) {
-    ask += " " + pl(facts.problems, t("1 row is left out: its text changed since the export or the language is not in the project."),
-      t("{count} rows are left out: their text changed since the export or the language is not in the project.", { count: facts.problems }));
+    // Fix: the line named only two causes, so a row left out by a check (a dropped placeholder, an answer equal to
+    // the English) was explained wrongly. The causes are now general; each row's own reason is listed after the import.
+    ask += " " + pl(facts.problems, t("1 row is left out: it fails a check or no longer matches the project."),
+      t("{count} rows are left out: they fail a check or no longer match the project.", { count: facts.problems }));
   }
   return { file: temp, count: facts.apply, ask, action: pl(facts.apply, t("Import 1 Correction"), t("Import {count} Corrections", { count: facts.apply })),
     // The languages the corrections name: only those language rows are marked while the import writes.

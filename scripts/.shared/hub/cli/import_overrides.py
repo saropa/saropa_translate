@@ -36,6 +36,7 @@ from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.write import import_overrides as overrides
 from hub.write.backup import BackupError
+from hub.write import commit
 from hub.write.commit import ProjectRef
 
 from . import _common
@@ -71,14 +72,69 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
+def _check_sentence(check: str) -> str | None:
+    """The plain sentence for one check id, or None when there is none to show."""
+    # The English copy is a write-path rule with its own sentence here.
+    if check == commit.ENGLISH_COPY:
+        return t("write.import.why.english_copy")
+    # One source of truth: the same plain "what" sentence the explain_check tool gives for a check id.
+    key = f"mcp.check.{check}.what"
+    text = t(key)
+    # t() returns the key itself when there is no sentence; a check id must never reach the screen.
+    return None if text == key else text
+
+
+def _reason(item) -> str:
+    """The plain reason a row was left out: the exact failed checks for a refused row, else the status's sentence.
+
+    Fix: every refused row said only "The answer failed a check, such as a
+    missing placeholder.", so the owner could not tell a dropped placeholder
+    from an answer equal to the English. Each failed check now has its own
+    sentence, with the plural or select form it failed in.
+    """
+    parts: list[str] = []
+    # Only a refusal by checks has check sentences; drift, conflict and the rest keep their status sentence.
+    for check, form in getattr(item, "checks", ()):
+        sentence = _check_sentence(check)
+        # A check with no sentence is left to the detail field (the log), never shown as an id.
+        if sentence is None:
+            continue
+        parts.append(t("write.import.why.in_form", what=sentence, form=form) if form else sentence)
+    return " ".join(parts) if parts else t(f"write.import.reason.{item.status}")
+
+
 def _problems(items) -> list[dict]:
     """The rows that need the owner, as plain data: text ID, file, row and a plain reason (R-P10)."""
-    # reason is the plain sentence for the status; detail keeps the exact cause (the value found,
-    # the failed check), so a refused row is never only counted.
+    # reason is the plain sentence (the exact failed checks for a refused row); detail keeps the exact
+    # cause (the value found, the failed check), so a refused row is never only counted.
     return [{"status": i.status, "locale": i.decision.locale, "key": i.decision.key,
              "path": i.ref.path if i.ref else None, "resource": i.decision.resource, "row": i.decision.row,
-             "reason": t(f"write.import.reason.{i.status}"), "detail": i.detail}
+             "reason": _reason(i), "detail": i.detail}
             for i in items if i.status in overrides.ATTENTION]
+
+
+def _summary(counts: dict, problems: list, restored: list, dry_run: bool,
+             interrupted: overrides.ImportInterrupted | None) -> str:
+    """One plain sentence for the whole run: what was written, what was left out, and what to do.
+
+    Fix: the report had no sentence of its own. Exit 1 only says "some rows
+    need a person", yet the screen read it as a failed run with no reason
+    ("The run did not finish, and gave no reason."), although the answers had
+    been written. The screen shows this sentence instead.
+    """
+    written = counts.get(overrides.APPLY, 0)
+    parts = [t("write.import.summary.would_write" if dry_run else "write.import.summary.written", count=written)]
+    # Left-out rows are counted with what to do, so the line is never a warning without its fix.
+    if problems:
+        parts.append(t("write.import.summary.left_out", count=len(problems)))
+    # Texts put back by the end-of-run check are a separate fact with their own fix.
+    if restored:
+        parts.append(t("write.import.summary.restored", count=len(restored)))
+    # An interrupted run says what stopped it and that the written part is kept.
+    if interrupted is not None:
+        parts.append(t("write.import.summary.interrupted", error=str(interrupted),
+                       count=interrupted.not_attempted))
+    return " ".join(parts)
 
 
 def _changes(items, current: dict) -> list[dict]:
@@ -136,9 +192,11 @@ def run(args) -> int:
     counts = dict(Counter(i.status for i in items))
     problems = _problems(items)
     if args.json:
+        # summary: the one sentence the screen shows for the run (the run bar reads a report's summary).
         report = {"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
                   "origin": args.origin, "counts": counts, "problems": problems,
-                  "changes": _changes(items, current), "restored": restored}
+                  "changes": _changes(items, current), "restored": restored,
+                  "summary": _summary(counts, problems, restored, args.dry_run, interrupted)}
         # Only a real run that wrote a text has a backup to restore from (restore --run, the screen's Undo).
         # Fix: a run that only recorded or wrote nothing named its run id too, and Undo on it failed with
         # "no backup of run"; with no file changed there is nothing to put back, so no run id is offered.
