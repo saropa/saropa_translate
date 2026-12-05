@@ -387,8 +387,10 @@ export interface ProblemsState {
   /**
    * The rows the last import (or its check, when nothing could be written) left out, each with the tool's reason, and
    * the id of the problem row of the same text and language when one is listed, so the row offers Edit (R-P10).
+   * `accept` is set only on a row refused solely because the answer is the English text: the token its Accept as
+   * Translated click sends (op acceptEnglish).
    */
-  importRefused?: { label: string; reason: string; id?: string | null }[];
+  importRefused?: { label: string; reason: string; id?: string | null; accept?: string }[];
   /**
    * The uncut list (plan 4.7b requirement 3) while the check's own list was cut: "loading" while it is read, "failed"
    * with `snapshotFailed` when it could not be, null when not needed or read (then `truncated` is false).

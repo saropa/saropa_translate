@@ -1,6 +1,7 @@
 # `import.v1`
 
-`translate.py import_overrides <project> <file> [--origin person|ai] [--dry-run] --json` (alias `import`). Exists today.
+`translate.py import_overrides <project> <file> [--origin person|ai] [--accept-english all|ROW[,ROW...]] [--dry-run] --json`
+(alias `import`). Exists today.
 
 The input file: `{"overrides": [{"locale", "key", "from_value" (string or null), "new_value",
 "reason", "resource" (optional)}]}`. Every other field, at the top level or in a row, is ignored, so
@@ -13,6 +14,17 @@ the key in that language.
 engine `ai_answers`, never protected); an AI answer is a `conflict` on any protected text and `done`
 (nothing recorded) when the file already holds it.
 
+`--accept-english` (repeatable) accepts answers refused only because they are the English text, such as "No"
+in Spanish or "{time}?" in German ("Accept as Translated" on Problems): `all` of them, or the rows named by
+their `row` index. Such a row is planned and written like any other (every gate still applies: protected,
+approved, blocked, drift, and every other check of the value); a row that also fails another check stays
+`refused`. An accepted row is written as the owner's decision (tier `manual`, actor `owner`, protected),
+whatever `--origin` says, because only the owner may accept a finding: the English-copy finding is
+accepted for exactly that value (the record `set --accept-finding english_copy` writes), so later checks
+do not flag it again. Undo is `restore --run <run_id> --apply --include-protected`; a row only recorded (the
+file already held the text) changes no file and has no run to restore (`set --unaccept-finding
+english_copy` takes the acceptance back).
+
 Exit `0` every row imported (or would be); `1` some rows need a person (document printed); `2` usage
 or file error (nothing on stdout, except after a part-written run, which prints the document with
 `error`).
@@ -24,8 +36,9 @@ or file error (nothing on stdout, except after a part-written run, which prints 
 | `dry_run` | boolean | |
 | `origin` | `"person"` or `"ai"` | Who wrote the answers |
 | `counts` | object | Status to count; only statuses that occur. Statuses: `apply`, `record`, `done`, `orphan`, `drift`, `conflict`, `refused`, `unknown_locale`, `missing_file`, `unknown_resource` |
-| `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status (for `refused`, one sentence per failed check, with the plural or select form it failed in, such as "... Form: one."); `detail` is the exact cause |
-| `changes` | list | `{status, locale, key, path, row, from (string or null), to}` for every `apply` and `record` item: the text before and the answer |
+| `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`, plus `same_as_english` (boolean) and, when it is true, `override`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status (for `refused`, one sentence per failed check, with the plural or select form it failed in, such as "... Form: one."); `detail` is the exact cause. `same_as_english` is true for a `refused` row whose only failed check is that the answer is the English text: the one kind `--accept-english` can accept. `override` is that row as one input row (`locale`, `key`, `resource` = `path`, `from_value` = the text the file holds now, `new_value`, `reason`): a file of these rows imported with `--accept-english all` accepts exactly them |
+| `changes` | list | `{status, locale, key, path, row, from (string or null), to}` plus `accepted` (boolean), for every `apply` and `record` item: the text before and the answer; `accepted` marks an answer kept as translated although it is the English |
+| `accepted` | integer | How many `apply` and `record` items were accepted as translated (`--accept-english`) |
 | `run_id` | string | Only for a real run that wrote at least one text (an `apply` item): the backup run, for `restore --run`. Absent when no file changed (nothing for Undo to put back) |
 | `restored` | list of strings | Lines of the run-end check that put old values back |
 | `summary` | string | One plain sentence for the run: answers written (or that can be written), rows left out with what to do, texts put back, and the error of an interrupted run. Screens show it, so an exit `1` is never reported as a failure without a reason |

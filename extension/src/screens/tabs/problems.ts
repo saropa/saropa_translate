@@ -17,6 +17,8 @@
  * next, until its Undo went through or the person closes it.
  *   Edit                   set <value>                              (inline confirm, backup)
  *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
+ *   Accept as Translated   import_overrides --accept-english all on the import's same-as-English rows (one, or
+ *                          Accept All as Translated); backup, Undo: restore of its run, protected texts included
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
  *   Dismiss All            findings accept --all (the short-label group; inline confirm)
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
@@ -137,6 +139,9 @@ const CONTROLS: ControlSpec[] = [
   { fn: "problems_export", label: "Export for AI", gate: "read" },
   // R-P10: the AI's answers come back through the same import as Review's, with who wrote them (--origin).
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },
+  // Owner ruling: an imported answer refused only for matching the English is kept on its own click (one row or
+  // all of them), through the same import with --accept-english; every other check still applies.
+  { fn: "import_overrides", label: "Accept as Translated", gate: "write" },
 ];
 
 /** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
@@ -236,6 +241,8 @@ interface Memory {
    * and text ID are kept so the view can name the listed problem row of the same text (its Edit).
    */
   importRefused: RefusedRow[];
+  /** Who wrote the answers of the last import, so Accept as Translated imports its rows with the same origin. */
+  importOrigin: ImportOrigin;
   /**
    * The uncut list for the project check it belongs to (`at`): `problems` null while it is read or after a failed
    * read (`failed`, with its log), so a failure does not start again by itself.
@@ -266,6 +273,11 @@ type Undo =
      * Remove Translation. Fix: every Undo said "Fixes undone: N.", which is wrong after a removal or a person's text.
      */
     what?: "write" | "remove";
+    /**
+     * Accept as Translated: the import rows it kept. When its Undo goes through they are listed again with their
+     * Accept button, since the texts are back to what they were and still need that decision.
+     */
+    importRows?: RefusedRow[];
     /**
      * Every run of an action that wrote one run per row (Remove), oldest first; absent for one run (`run`).
      * Undo restores them newest first, and what it did not reach stays the Undo.
@@ -357,6 +369,7 @@ function memoryOf(ctx: TabContext): Memory {
   m.pathTotals ??= { broken: 0, warning: 0 };
   m.exported ??= null;
   m.importRefused ??= [];
+  m.importOrigin ??= "ai";
   m.snapshot ??= null;
   m.unusedAt ??= null;
   m.unusedFrom ??= null;
@@ -1251,6 +1264,8 @@ async function importCorrections(ctx: TabContext, args: unknown): Promise<void> 
   ctx = stepped(ctx);
   // An AI's answers are recorded as machine text; the picker on the result line defaults to AI.
   const origin: ImportOrigin = record(args).origin === "person" ? "person" : "ai";
+  // Accept as Translated re-imports the rows this import left out, with the same origin (its plan gates differ).
+  memoryOf(ctx).importOrigin = origin;
   const plan = await prepareImport(ctx, projectArg(ctx), (line) => {
     if (line) {
       setNotice(ctx, line.tone === "problem" ? "bad" : line.tone === "attention" ? "warn" : "neutral", line.text, false, line.log ?? null);
@@ -1275,23 +1290,96 @@ interface RefusedRow {
   reason: string;
   locale: string;
   key: string;
+  /**
+   * Set only for a row refused solely because the answer is the English text (import.v1 `same_as_english`): the
+   * exact answer to import again with --accept-english, which Accept as Translated sends. Null for every other row.
+   */
+  override: Record<string, unknown> | null;
+  /** The row's own token for its Accept as Translated click: language, file and text ID, so a redraw never shifts it. */
+  token: string;
 }
 
 /** The rows an import (or its read-only check) left out, as the screen lists them, from import.v1 `problems`. */
 function refusedRows(json: unknown): RefusedRow[] {
   const problems = record(json).problems;
   return (Array.isArray(problems) ? problems : []).map((p) => record(p))
-    .map((p) => ({ label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || ""),
-      locale: String(p.locale || ""), key: String(p.key || "") }));
+    .map((p) => {
+      // Only a same-as-English row with its answer can be accepted; any other row keeps only its reason.
+      const override = p.same_as_english === true && p.override && typeof p.override === "object"
+        ? p.override as Record<string, unknown> : null;
+      return { label: `${String(p.locale || "")} · ${String(p.key || "")}`, reason: String(p.reason || ""),
+        locale: String(p.locale || ""), key: String(p.key || ""), override,
+        token: `${String(p.locale || "")}|${String(p.path || "")}|${String(p.key || "")}` };
+    });
 }
 
 /**
  * The left-out rows as the screen draws them (R-P10): each names the listed problem row of the same language and text
- * ID, when there is one, so the line offers Edit on it; otherwise only the reason is shown.
+ * ID, when there is one, so the line offers Edit on it; otherwise only the reason is shown. A row refused only for
+ * matching the English also carries its token, so the line offers Accept as Translated (owner ruling).
  */
 function refusedView(mem: Memory, rows: readonly RowView[]): NonNullable<ProblemsState["importRefused"]> {
   return mem.importRefused.map((r) => ({ label: r.label, reason: r.reason,
-    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null }));
+    id: rows.find((x) => x.locale === r.locale && x.key === r.key && x.actions.includes("edit"))?.id || null,
+    // Only the same-as-English rows get the key: the screen draws the button exactly where it is present.
+    ...(r.override ? { accept: r.token } : {}) }));
+}
+
+/** The import's left-out rows that only match the English: all of them, or the one row named by its token. */
+function acceptable(mem: Memory, token: string | null): RefusedRow[] {
+  return mem.importRefused.filter((r) => r.override && (token === null || r.token === token));
+}
+
+/**
+ * Accept as Translated (owner ruling): the chosen same-as-English rows go through the same import again, as a file of
+ * exactly those answers with --accept-english all, so every other gate still runs. The write keeps a backup; its
+ * result line, under the import's card, offers Undo (protected texts included, as the accepted texts are the owner's).
+ */
+async function acceptAsTranslated(ctx: TabContext, token: string | null): Promise<void> {
+  const mem = memoryOf(ctx);
+  const chosen = acceptable(mem, token);
+  // A stale click (the row was accepted or closed meanwhile) still gets a visible line, never silence.
+  if (!chosen.length) {
+    setNotice(ctx, "neutral", ctx.t("That row is no longer waiting to be accepted."));
+    return;
+  }
+  const file = reviewHooks.writeTemp("corrections.json", JSON.stringify({ overrides: chosen.map((r) => r.override) }));
+  const locales = [...new Set(chosen.map((r) => r.locale).filter((l) => l))];
+  let outcome: RunOutcome;
+  try {
+    // resultInTab: the line below is the one verdict (an exit 1 only means some rows still need a person).
+    outcome = await ctx.run({ label: chosen.length === 1 ? ctx.t("Accepting 1 text as translated")
+      : ctx.t("Accepting {count} texts as translated", { count: chosen.length }),
+      script: "translate", args: importArgs(projectArg(ctx), file, false, mem.importOrigin, true), log: "always",
+      resultInTab: true, writesProject: true, writesLocales: locales.length ? locales : "all" });
+  } finally {
+    // The temp file holds only these answers; it goes whatever the run did.
+    reviewHooks.removeTemp(file);
+  }
+  const json = record(outcome.json);
+  // No report: the run failed before it could say anything, so its own reason and the way to try again are shown.
+  if (json.schema !== "import.v1") {
+    setNotice(ctx, "bad", ctx.t("{reason} Use Accept as Translated to try again.", { reason: outcome.summary || ctx.t("The import did not finish.") }),
+      false, outcome.log);
+    return;
+  }
+  const kept = typeof json.accepted === "number" ? json.accepted : 0;
+  // The chosen rows leave the list; any the run still refused (changed since, protected meanwhile) come back with
+  // the run's own reason, so nothing is dropped silently.
+  const still = refusedRows(json);
+  mem.importRefused = mem.importRefused.filter((r) => !chosen.includes(r)).concat(still);
+  const run = typeof json.run_id === "string" && json.run_id ? json.run_id : null;
+  const keptRows = chosen.filter((r) => !still.some((x) => x.locale === r.locale && x.key === r.key));
+  // Only a run that changed a file has a backup to restore; the accepted texts are the owner's, so Undo includes them.
+  const undo: Undo | null = kept && run
+    ? { kind: "fix", run, ids: [], locales, includeProtected: true, what: "write", importRows: keptRows } : null;
+  // Rows the run still refused are a warning whose fix is each row's own reason, listed under the line.
+  const text = still.length
+    ? ctx.t("Kept as translated: {count}. Not kept: {refused}, each with its reason below.", { count: kept, refused: still.length })
+    : ctx.t("Kept as translated: {count}.", { count: kept });
+  setResult(ctx, still.length ? "warn" : "ok", text, undo, languageList(ctx, chosen.map((r) => ({ locale: r.locale }))), outcome.log);
+  // The kept texts change the problem list: the check runs again.
+  ctx.requestCheck("project", "accept as translated");
 }
 
 /**
@@ -1352,9 +1440,16 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
     ? (typeof json.summary === "string" && json.summary ? json.summary
       : ctx.t("The import stopped part-way: {error}. Texts already written are kept; use Import Corrections again.", { error: json.error }))
     : null;
-  const text = stopped ? stopped : mem.importRefused.length
-    ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
-    : ctx.t("Corrections imported: {count}.", { count: written });
+  // Rows refused only for matching the English have their own fix on the card (Accept as Translated), so the
+  // sentence names it instead of sending the owner back to the file for an answer that is right as it is.
+  const same = mem.importRefused.filter((r) => r.override).length;
+  const text = stopped ? stopped : !mem.importRefused.length
+    ? ctx.t("Corrections imported: {count}.", { count: written })
+    : same === mem.importRefused.length
+      ? ctx.t("Corrections imported: {count}. Not imported: {refused}, the same as the English. Use Accept as Translated to keep them.", { count: written, refused: same })
+      : same
+        ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Use Accept as Translated where the English is right; change the other rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
+        : ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length });
   // The languages written name the import on its Undo line.
   // A stopped import or a left-out row is a warning; its fix is the sentence in the line itself.
   setResult(ctx, stopped || mem.importRefused.length ? "warn" : "ok", text, undo,
@@ -1503,6 +1598,10 @@ async function undoFix(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, { 
   }
   // The rows put back are problems again: they leave the hidden list at once.
   mem.gone = mem.gone.filter((id) => !undo.ids.includes(id));
+  // Accept as Translated undone: its rows wait for that decision again, so they are listed with their button.
+  if (undo.importRows?.length) {
+    mem.importRefused = mem.importRefused.filter((r) => !undo.importRows!.some((x) => x.token === r.token)).concat(undo.importRows);
+  }
   ctx.requestCheck("repairs", "fix undone");
   // Texts changed since the Fix stay as they are now; the line says so and what to do with them.
   endUndo(ctx, entry, result.skipped ? "warn" : "ok", fixUndoneLine(ctx, undo.what, result.restored, result.skipped));
@@ -2359,6 +2458,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       await importCorrections(ctx, args);
       return;
+    case "acceptEnglish": {
+      // The same gate as the import itself: the write needs changes allowed.
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      // `row` (the row's token) names one row; without it, every row the card lists as the same as the English.
+      const one = record(args).row;
+      await acceptAsTranslated(ctx, typeof one === "string" && one ? one : null);
+      return;
+    }
     case "dismissExport":
       // The result line's close: it goes, with the refused rows of an import.
       mem.exported = null;
@@ -2778,6 +2887,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "dismissLabels":
       case "export":
       case "importCorrections":
+      // Accept as Translated: its run bar, result and Undo open in the import's own card, where its buttons are.
+      case "acceptEnglish":
       case "dismissExport":
       case "hideKnown":
       case "loadLanguage":

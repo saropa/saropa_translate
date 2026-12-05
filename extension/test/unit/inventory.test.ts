@@ -278,7 +278,8 @@ describe("flags a screen passes (inventory flags)", () => {
   // WS27: set (--keep-as-is) and variants (--adapt, --language, --remake-adapted, --adopt-unknown).
   // llamacpp: download (--quant, the quant the Engine card confirmed).
   const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore", set: "set", variants: "variants",
-    llamacpp: "llamacpp" };
+    // import_overrides: Problems' Accept as Translated passes --accept-english.
+    llamacpp: "llamacpp", import_overrides: "import_overrides" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {

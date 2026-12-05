@@ -46,6 +46,7 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 
 - Compare Models lists Qwen 4, 35B-A3B (split across card and memory, llama.cpp) beside the other models: a comparison starts the tool's own llama.cpp server for it, runs it split across the graphics card and system memory instead of skipping it, and stops the server after its turn. Try a Model offers it once llama.cpp and its files are on this PC, and Use as Default chooses it the same way as the Engine card.
 - Translate > Commit: a damaged settings file is checked again each time it is saved, its failing line is marked in the editor, and the card names the line, column and problem, or says that no line is known (`project-config.v1` `error` gained `problems`, `line` and `column`).
+- Problems: an imported answer left out only because it is the same as the English (such as "No" in Spanish or "{time}?" in German) is no longer a dead end: its row offers Accept as Translated, and Accept All as Translated keeps every such row at once. The answer is still checked for everything else, is kept as your own decision, and later checks no longer flag it; a backup is kept and Undo takes it back. On the command line this is `translate.py import <project> <file> --accept-english all` (or row numbers).
 
 ### Fixed
 
