@@ -177,6 +177,8 @@
   "problems.row.why": "Why",
   "problems.row.kept_text": "Kept text",
   "problems.row.held_answer": "Held answer",
+  "problems.row.show_changes_only": "Show Changes Only",
+  "problems.row.show_full_text": "Show Full Text",
   "problems.row.file_text": "Text in the file",
   "problems.row.held_blocked.text_changed": "The text in the file changed after this answer was held, so Accept as Is is not offered. Compare the two texts, then save the one to keep with Write by Hand or Edit.",
   "problems.row.held_blocked.text_unknown": "No record shows which text the file held when this answer was held, so Accept as Is is not offered. Compare the two texts, then save the one to keep with Write by Hand or Edit.",

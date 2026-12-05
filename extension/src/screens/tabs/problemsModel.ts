@@ -18,7 +18,7 @@ import { HeldText } from "../../checks/kinds/flutter";
 import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
 import { modelLabel } from "./reviewModel";
-import { TextDiff, textDiff, textDirection } from "./textDiff";
+import { TextDiff, foldRanges, textDiff, textDirection } from "./textDiff";
 // Type only (erased): the Repairs needed card's view, built by Overview's controller (W9).
 import type { SuggestionCard } from "./overview";
 import type { ApprovalState, ApprovalSwitch } from "../approval";
@@ -212,6 +212,12 @@ export interface RowView {
    * then shows both plainly).
    */
   heldMarks?: TextDiff;
+  /**
+   * Held rows with marks only: the unchanged stretches "Show Changes Only" folds on each text (`before` in value,
+   * `after` in draft), as [start, end) ranges. Absent when neither text has a stretch long enough to fold, so the card
+   * offers the toggle only where it changes something.
+   */
+  heldFolds?: TextDiff;
   /**
    * Held rows only: the writing direction of the row's language, which the card sets on the file's text and the held
    * answer, marked or not. dir="auto" guessed from the first letter, and a plural message starts with "{n", so a
@@ -920,6 +926,9 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
     // marked. textDiff gives null for equal or over-long texts, and the card then shows both plainly.
     const marks = current !== null && h.draft && (actions.includes("acceptHeld") || heldBlocked)
       ? textDiff(current, h.draft, h.locale) : null;
+    // What "Show Changes Only" would fold on each text; kept only when something folds (marks imply both texts).
+    const folds = marks && current !== null && h.draft
+      ? { before: foldRanges(current, marks.before, h.locale), after: foldRanges(h.draft, marks.after, h.locale) } : null;
     return {
       id: heldId(h.resource, h.key, h.locale), group: groupId("warning", HELD), severity: "warning" as const, kind: HELD as RowKind,
       // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and
@@ -938,6 +947,7 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       ...(heldBlocked ? { heldBlocked } : {}),
       // Absent rather than null, so rows with nothing to mark read exactly as before.
       ...(marks ? { heldMarks: marks } : {}),
+      ...(folds && (folds.before.length || folds.after.length) ? { heldFolds: folds } : {}),
       textDir: textDirection(h.locale),
     };
   });

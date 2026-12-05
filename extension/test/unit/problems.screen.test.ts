@@ -921,6 +921,82 @@ describe("Problems screen: Accept as Is on a held row", () => {
     assert.match(css, /\.pr-held-diff \.pr-mark-break::before \{ content: "\\21B5"; content: "\\21B5" \/ ""; \}/);
   });
 
+  describe("Show Changes Only", () => {
+    /** A long Arabic held pair: the same long sentence around a one-word change, so both texts have stretches to fold. */
+    const LONG_AR = "هذا نص طويل جدا يشرح ما يحدث عند حفظ الملفات في المجلد";
+    const CURRENT = `{n, plural, one{${LONG_AR} ملف واحد} other{${LONG_AR} {n} ملفات}}`;
+    const DRAFT = `{n, plural, one{${LONG_AR} {n} ملفات} other{${LONG_AR} {n} ملفات}}`;
+    /** The two held texts of the card, file text first. */
+    const sides = (r: FakeElement) => r.findAll((el) => el.classList.contains("pr-held-diff"));
+    /** The visible reading: text outside sr-only, a fold drawn as "~". */
+    const visible = (el: FakeElement): string => el.children.map((c) => {
+      const node = c as FakeElement;
+      if (node.classList && node.classList.contains("pr-fold")) { return "~"; }
+      return c.textContent;
+    }).join("");
+
+    it("folds the unchanged stretches of both texts and back, keeping the whole text in the page", () => {
+      const s = screen();
+      const state = arabicModel(CURRENT, DRAFT);
+      const held = state.rows.find((r) => r.kind === "plural_held")!;
+      assert.ok(held.heldFolds);
+      s.show(state);
+      openGroups(s.panel());
+      const before = s.ops().length;
+      let r = row(s.panel(), held.id);
+      const toggle = buttons(r, "Show Changes Only");
+      assert.equal(toggle.length, 1);
+      assert.equal(toggle[0].getAttribute("aria-expanded"), "true");
+      toggle[0].click();
+      r = row(s.panel(), held.id);
+      const [file, answer] = sides(r);
+      // Both texts fold; each keeps its marks and its direction, and the full text stays in the page (copy and
+      // screen readers read it from the sr-only stretches).
+      for (const [side, text] of [[file, CURRENT], [answer, DRAFT]] as [FakeElement, string][]) {
+        assert.ok(side.findAll((el) => el.classList.contains("pr-fold")).length >= 1);
+        assert.ok(visible(side).length < text.length);
+        assert.equal(side.textContent, text);
+        assert.equal(side.getAttribute("dir"), "rtl");
+        assert.ok(side.findAll((el) => el.tagName === "mark").length >= 1);
+        // The sign carries no text of its own (the "..." is CSS generated content) and is hidden from screen readers.
+        assert.ok(side.findAll((el) => el.classList.contains("pr-fold-sign"))
+          .every((el) => el.textContent === "" && el.getAttribute("aria-hidden") === "true"));
+      }
+      const shown = buttons(r, "Show Full Text");
+      assert.equal(shown.length, 1);
+      assert.equal(shown[0].getAttribute("aria-expanded"), "false");
+      // Nothing is sent: folding is a view of the texts, never a change to them.
+      assert.equal(s.ops().length, before);
+      // A redraw (the next check) keeps the choice.
+      s.show(arabicModel(CURRENT, DRAFT));
+      openGroups(s.panel());
+      r = row(s.panel(), held.id);
+      assert.equal(buttons(r, "Show Full Text").length, 1);
+      assert.ok(sides(r).every((side) => side.findAll((el) => el.classList.contains("pr-fold")).length >= 1));
+      buttons(r, "Show Full Text")[0].click();
+      r = row(s.panel(), held.id);
+      assert.ok(sides(r).every((side) => side.findAll((el) => el.classList.contains("pr-fold")).length === 0));
+      assert.equal(buttons(r, "Show Changes Only").length, 1);
+    });
+
+    it("a folded stretch keeps its whitespace as it is, so a copied selection matches the saved text", () => {
+      // Self-review fix: .sr-only collapses whitespace (nowrap); the folded stretch overrides it with pre.
+      const css = fs.readFileSync(path.join(DASHBOARD, "css", "tabs", "problems.css"), "utf8");
+      assert.match(css, /\.pr-held-diff \.pr-fold \.sr-only \{ white-space: pre; \}/);
+      assert.match(css, /\.pr-held-diff \.pr-fold-sign::before \{\s+content: "\\2026";\s+content: "\\2026" \/ "";/);
+    });
+
+    it("is not offered when nothing is long enough to fold", () => {
+      const s = screen();
+      const state = arabicModel("{n, plural, one{ملف واحد} other{{n} ملفات}}", "{n, plural, one{{n} ملفات} other{{n} ملفات}}");
+      const held = state.rows.find((r) => r.kind === "plural_held")!;
+      assert.equal("heldFolds" in held, false);
+      s.show(state);
+      openGroups(s.panel());
+      assert.equal(buttons(row(s.panel(), held.id), "Show Changes Only").length, 0);
+    });
+  });
+
   it("without the kept text (an older tool) the card offers no Accept as Is and shows no held answer line", () => {
     const s = screen();
     const state = heldModel("plural_singular_kept", null);

@@ -123,6 +123,19 @@
    copying the text never picks it up; the "/ ''" form gives it empty alternative text for screen readers, and the
    plain declaration before it serves a browser without that form. */
 .pr-held-diff .pr-mark-break::before { content: "\21B5"; content: "\21B5" / ""; }
+/* "Show Changes Only": a folded unchanged stretch is a muted, dotted-underlined ellipsis (not by color alone). It is
+   generated content, so copying never picks it up, with empty alternative text; the stretch itself stays in the page
+   as .sr-only text, so a copied selection and a screen reader still get the whole text. */
+.pr-held-diff .pr-fold-sign::before {
+  content: "\2026";
+  content: "\2026" / "";
+  padding-inline: var(--space-1);
+  color: var(--screen-muted);
+  text-decoration: underline dotted;
+}
+/* Fix (self-review): .sr-only sets white-space: nowrap, which collapses line breaks and runs of spaces, so a copied
+   folded stretch would differ from the saved text; pre keeps every whitespace character as it is. */
+.pr-held-diff .pr-fold .sr-only { white-space: pre; }
 /* Fix: the green of a passed state on this 12 px word was far under 4.5:1 in light themes; the word
    "Fix" and the green underline of the changed part carry the meaning. */
 .pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }

@@ -375,3 +375,21 @@ Tests (`npx tsc -p .` clean), all passing: `textDiff` (19), `problems.screen` (8
 Remaining limits: a changed run of spaces or tabs alone is a shaded blank with no symbol; the direction list covers the common right-to-left scripts, not historic ones; the return symbol depends on the CSS alternative-text form for screen-reader silence (an older engine reads it).
 
 No model or translation run was made.
+
+## Show Changes Only on the held card (2026-12-05)
+
+A held card whose two texts carry marks and hold a long unchanged stretch offers **Show Changes Only**, a text link at the end of the Held answer line. It folds the unchanged stretches of both texts; pressed again (**Show Full Text**) it shows them whole.
+
+- `extension/src/screens/tabs/textDiff.ts`: `foldRanges(text, marks, locale)` returns the unchanged stretches before, between and after the marks, each keeping `FOLD_CONTEXT` (3) words beside every mark it touches; only pieces with a letter or digit count as words, so ICU braces and spaces never use up the context. A stretch is folded only when at least `FOLD_MIN` (24) UTF-16 units long. Edges are word-piece boundaries from `tokens()`, so a fold never splits a grapheme; boundaries are found by binary search.
+- `problemsModel.ts`: held rows with marks carry `heldFolds` (`before`, `after`) only when either text has a stretch to fold, so the toggle is offered only where it changes something.
+- `dashboard/js/screens/tabs/problems.js`: `fillHeld()` draws a held text with its marks and, when folded, each folded stretch as a `.pr-fold` holding an empty `.pr-fold-sign` (`aria-hidden`) and the stretch itself as `.sr-only` text. The two texts are redrawn in place, so focus stays on the toggle; `aria-expanded` is true while the full texts are shown. The choice is kept per row in `heldFolded` across redraws. Nothing is sent: the saved text and what Accept as Is writes come from the tool.
+- `problems.css`: the sign is a muted, dotted-underlined ellipsis drawn as generated content with empty alternative text (never copied, not read); the folded stretch uses `white-space: pre` (the shared `.sr-only` sets `nowrap`, which would collapse line breaks in a copied selection).
+- Strings (English only, no machine translation): `problems.row.show_changes_only` "Show Changes Only", `problems.row.show_full_text` "Show Full Text". The keys name a show toggle, as the link-button guard requires. `node tools/l10n.js --check`: up to date (dashboard strings are not in the extension bundle).
+
+Self-review findings, fixed before commit: the context count included ICU braces, so "} other{" used up the context; the boundary lookup scanned from the start for every gap (quadratic with many marks); `.sr-only` collapsed whitespace in a copied folded stretch; the first string keys failed the link-button guard.
+
+Tests, all passing (`npx tsc -p .` clean): `textDiff` (23; new: folds with context and outside every mark, nothing without marks or long stretches, fold edges on grapheme boundaries in Thai, Arabic and emoji-with-marks text, model carries `heldFolds` only for long texts), `problems.screen` (83; new: fold and unfold both texts with marks, direction and full text kept in the page, sign without text and hidden from screen readers, `aria-expanded`, no message sent, choice kept across a redraw; not offered for short texts; the CSS whitespace and sign rules), `problems.held` (34), `problems.controller` (87), `style.guards` (40), `markers.guards` (4), `fallback` (4), `pages` (27), `screens.kit` (83). `scripts/build.py check` passed.
+
+Limits: that a browser copies `.sr-only` text inside a selection is the usual Chromium behavior, not tested in a VS Code webview; a screen reader reads the folded stretches too, so the toggle only changes what is seen; a row that leaves the list and returns later starts folded if it was folded before.
+
+No model or translation run was made.
