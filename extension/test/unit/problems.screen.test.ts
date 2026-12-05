@@ -586,6 +586,53 @@ describe("Problems screen: guided path and critical block", () => {
     assert.ok(block(s.panel())!.textContent.includes("After step 1"));
   });
 
+  // Review fix (style guide 7.14): while a walk-through was open, every line whose card had left the screen went to the
+  // top block, also a row clicked in the list below that the walk never showed. Only the walk's own rows go there now.
+  it("with a walk-through open, a line from a row the walk never showed goes to the action bar, not the block", () => {
+    const s = screen();
+    const m = model();
+    s.show(m);
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[1], "Start")[0].click();
+    assert.ok(block(s.panel())!.textContent.includes("Check suggested plural words: 1 of 1"), "the walk is open");
+    s.show({ ...m, undos: [{ id: "undo-1", tone: "ok", text: "Text written. A backup is kept.", subject: "b in German", anchor: "row:left-the-list" }] });
+    const bar = s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
+    assert.ok(bar.textContent.includes("Text written"), "the line is under the action bar");
+    assert.ok(!block(s.panel())!.textContent.includes("Text written"), "the block holds only the walk's own lines");
+  });
+
+  // Review fix (second round): every row the walk had shown counted as the walk's for the whole walk, so after Next a
+  // click on an earlier row, back in the list, put its line in the top block. Where the last click came from decides.
+  it("a row clicked in the walk keeps its line in the block; clicked again from the list, the line goes under the list", () => {
+    const s = screen();
+    const m = model();
+    s.show(m);
+    buttons(block(s.panel())!.findAll((el) => el.classList.contains("pr-step"))[2], "Start")[0].click();
+    // It's Fine acts on its click; Edit would leave a form open, which keeps the row's card on screen.
+    const fine = buttons(block(s.panel())!, "It's Fine")[0];
+    const id = fine.dataset.row!;
+    // A text marked fine leaves the list; its line has no card of its own any more.
+    const written = (): ProblemsState => ({ ...m, rows: m.rows.filter((r) => r.id !== id),
+      undos: [{ id: "undo-1", tone: "ok", text: "Text written. A backup is kept.", subject: "a text", anchor: `row:${id}` }] });
+    const bar = () => s.panel().findAll((el) => el.classList.contains("run-slot") && el.dataset.anchor === "actions")[0];
+    fine.click();
+    s.show(written());
+    assert.ok(block(s.panel())!.textContent.includes("Text written"), "a click from the walk keeps its line in the block");
+    // The same row, clicked from the list after Next took the walk on.
+    s.show(m);
+    buttons(block(s.panel())!, "Next")[0].click();
+    // The earlier row, back in the list: its card opened, as a reader does, then one of its buttons. Open in Code
+    // leaves no bar or form open (those keep the card on screen in this fake page); any row button counts as a click.
+    const inList = buttons(row(s.panel(), id), "Open in Code")[0];
+    assert.ok(inList, "the earlier row is back in the list");
+    inList.click();
+    // The card is closed again, so the row leaves the list with the next state (an open card stays on screen).
+    const li = s.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
+    li.findAll((el) => el.classList.contains("kit-row-open") && el.getAttribute("aria-expanded") === "true").forEach((el) => el.click());
+    s.show(written());
+    assert.ok(bar().textContent.includes("Text written"), "the line goes under the action bar");
+    assert.ok(!block(s.panel())!.textContent.includes("Text written"), "not into the block");
+  });
+
   it("step 3 walks the texts without a fix one at a time with Why, Edit (blue) and It's Fine", () => {
     const s = screen();
     s.show(model());

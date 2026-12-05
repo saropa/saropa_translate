@@ -46,6 +46,7 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 
 - Compare Models lists Qwen 4, 35B-A3B (split across card and memory, llama.cpp) beside the other models: a comparison starts the tool's own llama.cpp server for it, runs it split across the graphics card and system memory instead of skipping it, and stops the server after its turn. Try a Model offers it once llama.cpp and its files are on this PC, and Use as Default chooses it the same way as the Engine card.
 - Translate > Commit: a damaged settings file is checked again each time it is saved, its failing line is marked in the editor, and the card names the line, column and problem, or says that no line is known (`project-config.v1` `error` gained `problems`, `line` and `column`).
+- Problems: an imported answer left out only because it is the same as the English (such as "No" in Spanish or "{time}?" in German) is no longer a dead end: its row offers Accept as Translated, and Accept All as Translated keeps every such row at once. The answer is still checked for everything else, is kept as your own decision, and later checks no longer flag it; a backup is kept and Undo takes it back. On the command line this is `translate.py import <project> <file> --accept-english all` (or row numbers).
 
 ### Fixed
 
@@ -67,6 +68,19 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 - Translate: when the engine check could not be read, the home hid Translate behind a one-step list while the sidebar's play icon still started a run; the check that could not be read is now information only, so Translate stays, and it is listed with Check Again only beside a step that really blocks.
 - Translate: a Translate refused because another model run was going removed the earlier run's Undo This Run; the earlier run can still be taken back after the refusal.
 - Review: a redo stopped part-way, then settled by a later redo command, recorded texts changed since by hand or by another run as its own, so Undo This Run could overwrite those later changes; only what the stopped redo wrote itself is recorded now.
+- Problems: a failure of Keep in English, Hide Known Problems, Remove Bad Translations or Check Meaning with Model showed twice in the clicked card, on the run bar and on the line under it; each is said once now (Check Meaning on its run bar, the others on their line with Open Log), and Stop on them reads as stopped, not as a failure.
+- Problems: Accept as Translated stopped part-way by an error removed the rows it never reached and said "Kept as translated" in green; those rows now stay listed with their button and the line says what stopped it. A list closed while it ran no longer comes back, Undo no longer lists rows again whose text changed since, and Stop on Import Corrections or Accept as Translated reads as stopped, not as a red failure.
+- Problems: while a walk-through was open, the result line of a row clicked in the list below went to the top block; it now opens under the action bar, and only the walk-through's own rows keep their lines in the block.
+- Import: when every row left out only matched the English, the summary still said to change those rows in the file; it now says to accept them as translated.
+- Problems: Stop during Import Corrections or Accept as Translated offered no Undo for the texts already written; the line now says how many were written before the stop and offers Undo, or says nothing was written, and accepted rows written before the stop leave the list while the rest stay.
+- Problems: Accept as Translated now lists the rows the run still refused even when an Undo changed the list while it ran, names the rows the file already held instead of dropping them silently, and tells apart two files that hold the same text ID in one language.
+- Problems: a failure whose cause has its own fix button no longer ends with "Press the same button to try again."; the line says that cause's fix.
+- Problems: during a walk-through, a row clicked again from the list after moving on no longer reports its result in the top block.
+
+### Internal
+
+- `import_overrides` takes `--run-id ID` (a new, safe backup run name; a used one is refused) so a caller can undo a run stopped part-way with `restore --run`; `docs/contracts/import.v1.md` documents it and the row identity (locale, path, key) the Problems tab relies on, pinned by a contract test.
+- The tool's message lookup gained `Localizer.has(key)`; the import's per-check sentences use it, so a check with no sentence no longer adds a false "missing in English" entry to the missing-key report; `Localizer.literal(key)` shows a sentence that names a placeholder as an example (such as `{name}`) without a false "missing parameter" entry.
 
 ---
 
