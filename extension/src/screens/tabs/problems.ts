@@ -2633,9 +2633,10 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       ctx.refresh();
       // Said in the same line, never a second warning (style guide 7.11): where a resource was not scanned, what to
       // look at before deleting the English line; and which translations stay because other texts still need them.
+      // Plain words (guide 3.3): the line says what was not checked and what to search for, without internal terms.
       const unchecked = uncheckedResources(doc);
       const caveat = (unchecked.length
-        ? " " + ctx.t("The code of {names} was not checked, because no key scan runs for it. Search it for the text ID before deleting the English line.",
+        ? " " + ctx.t("The code of {names} was not checked for unused texts. Search it for each text's ID before deleting its English line.",
           { names: unchecked.join(", ") })
         : "")
         + keptTranslations(doc).map(({ text, ids: needers }) => " " + ctx.t("The translation of \"{text}\" stays in the language files: other texts still need it ({ids}).",

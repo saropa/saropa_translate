@@ -64,7 +64,7 @@ describe("failure causes: words and fixes", () => {
     assert.match(text.line, /lib\/l10n\/app_en\.arb/);
     assert.doesNotMatch(text.fix, /Press the button/);
     // A name or a file may have been asked for, and two entries listing one file are valid: never "remove one".
-    assert.match(text.fix, /resource name or English file/);
+    assert.match(text.fix, /missing name or English file/);
     assert.doesNotMatch(text.fix, /exactly once|[Dd]elete|[Rr]emove/);
     // With nothing named at all, the line still reads as a whole sentence and the fix still covers both.
     const bare = causeText(t, { code: "resource_unknown", facts: {} }, "problems");
@@ -98,8 +98,9 @@ describe("failure causes: words and fixes", () => {
   it("texts only an unscanned resource lists name that resource and open the settings, never Check Again", () => {
     const text = causeText(t, { code: "resource_not_scanned", facts: { resource: "web", keys: "webOnly",
       file: ".saropa-translate/config.json" } }, "problems");
-    assert.match(text.line, /no key scan runs for web/);
-    assert.match(text.fix, /key scan on in the project's translation settings file/);
+    assert.match(text.line, /web is never checked for unused texts/);
+    // The fix names the setting exactly as the settings file spells it, and where it is.
+    assert.match(text.fix, /Turn on key_scan\.enabled for it in the project's translation settings file/);
     assert.equal(text.action?.file, ".saropa-translate/config.json");
     assert.notEqual(text.action?.label, "Check Again");
     assert.equal(causeText(t, { code: "resource_not_scanned", facts: {} }, "problems").action?.tab, "settings");

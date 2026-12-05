@@ -76,6 +76,7 @@ Qwen4-35B-A3B through llama.cpp installs again and can be compared with the othe
 - Problems: Accept as Translated now lists the rows the run still refused even when an Undo changed the list while it ran, names the rows the file already held instead of dropping them silently, and tells apart two files that hold the same text ID in one language.
 - Problems: a failure whose cause has its own fix button no longer ends with "Press the same button to try again."; the line says that cause's fix.
 - Problems: during a walk-through, a row clicked again from the list after moving on no longer reports its result in the top block.
+- Messages about removing unused texts use plain words, and the one about a file never checked for unused texts names the setting to turn on.
 
 ### Internal
 
