@@ -77,6 +77,16 @@ describe("held texts: rows and command lines", () => {
     assert.equal("draft" in buildHeldRows([HELD_ROW], ref, true)[0], false);
   });
 
+  it("a text held for wording its one form like other keeps its code and offers the answer to save as typed", () => {
+    // Review fix (hub parking.HOLD_SINGULAR_KEPT): the code reaches the row, so the screen says this hold's own
+    // sentence, and the refused answer is the draft a person saves when its words are right.
+    const answer = "{n, plural, one{{n} dossiers} other{{n} dossiers}}";
+    const [row] = buildHeldRows([{ ...HELD_ROW, why: "plural_singular_kept", draft: answer }], ref, true);
+    assert.equal(row.detail, "plural_singular_kept");
+    assert.deepEqual(row.actions, ["edit", "handEdit", "retry"]);
+    assert.equal(row.draft, answer);
+  });
+
   it("a text with no line names its file alone", () => {
     assert.deepEqual(buildHeldRows([{ ...HELD_ROW, line: null }], ref, true)[0].file, { label: "lib/l10n/app_ru.arb", ref: "lib/l10n/app_ru.arb#" });
   });

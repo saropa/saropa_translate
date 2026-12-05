@@ -293,7 +293,8 @@ def run(args) -> int:
         # Everything is read before anything is printed or written.
         for name in _names(args, root):
             target, config = _load(name, root)
-            loaded.append((target, config, lvl.collect(target.root, config)))
+            # This run's hub folder: a read-only project's accepted findings are kept there.
+            loaded.append((target, config, lvl.collect(target.root, config, hub=root)))
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE

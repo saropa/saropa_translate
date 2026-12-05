@@ -31,7 +31,14 @@ from hub.prompts import units  # noqa: E402
 from hub.spans import parse  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.write import singular_guard  # noqa: E402
-from hub.write.commit import SINGULAR_LOST, RefusedWrite, commit_value, end_run  # noqa: E402
+from hub.cli import run as run_cli  # noqa: E402
+from hub.engines import settings as es  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.prompts import PROMPT_VERSION  # noqa: E402
+from hub.spans.profiles import PROFILES, Profile  # noqa: E402
+from hub.translate import runner  # noqa: E402
+from hub.translate.parking import HOLD_SINGULAR_KEPT, ParkingLot  # noqa: E402
+from hub.write.commit import SINGULAR_LOST, RefusedWrite, commit_value, end_run, singular_refusal  # noqa: E402
 
 # The contacts string of the report (statusLinkedWithCount).
 EN = "Linked with {count, plural, =1{1 other record} other{{count} other records}}"
@@ -117,6 +124,43 @@ class RequestTests(unittest.TestCase):
                          "Lié avec {count, plural, one{{count} autre dossier} other{{count} autres dossiers}}")
 
 
+    def test_frame_unlike_other_keeps_the_older_source(self):
+        """Review finding 1: the answer is checked against English "other"; a "=1" with another placeholder, tag
+        or edge space than "other" would fail that check on every run, so "other" stays the source."""
+        for exact in ("1 record from {source}", " 1 record", "1 record\nmore"):
+            with self.subTest(exact=exact):
+                english = "{count, plural, =1{" + exact + "} other{{count} records}}"
+                self.assertEqual(branch_sources(english, "fr")["one"][0], "{count} records")
+
+    def test_swap_source_only_for_arb_cardinal(self):
+        """Review finding 3: outside ARB "=1" stays beside an added "one", which is a plain added category."""
+        english = "{count, plural, =1{1 record} other{{count} records}}"
+        PROFILES["icu_review_test"] = Profile("icu_review_test", PROFILES["arb"].kinds)
+        try:
+            block = units.plan(parse(english, "icu_review_test"), "fr").blocks[0]
+        finally:
+            PROFILES.pop("icu_review_test", None)
+        sent = {b.selector: b.level.unit.text for b in block.branches}
+        self.assertEqual(sent.get("=1"), "1 record")
+        self.assertEqual(sent.get("one"), "{count} records")
+
+    def test_zero_and_two_hints_do_not_say_singular(self):
+        """Review finding 3: a "zero" or "two" form keeps the words of 0 or 2, not "singular" ones."""
+        self.assertEqual(units._with_count_hint("one"), units.SINGULAR_WITH_COUNT_HINT)
+        self.assertIn("wording for 2", units._with_count_hint("two"))
+        self.assertNotIn("singular", units._with_count_hint("zero"))
+
+    def test_keyword_with_own_digit_beside_outside_count_gets_the_rule(self):
+        """Review finding 8: "one{(1 file)}" beside "{n}" in French is asked with the number-outside rule at once."""
+        sent = branch_sources("{n} {n, plural, one{(1 file)} other{files}}", "fr")
+        self.assertIn(units.NUMBER_OUTSIDE_HINT, sent["one"][1])
+        # German "one" is 1 alone (not flagged), and a keyword without a digit is not flagged either.
+        self.assertNotIn(units.NUMBER_OUTSIDE_HINT, branch_sources("{n} {n, plural, one{(1 file)} other{files}}",
+                                                                   "de")["one"][1])
+        self.assertNotIn(units.NUMBER_OUTSIDE_HINT, branch_sources("{n} {n, plural, one{file} other{files}}",
+                                                                   "fr")["one"][1])
+
+
 # The report's before and after values (fr, statusLinkedWithCount).
 BEFORE = ("Lié avec {count, plural, =1{1 autre enregistrement} one{{count} autres dossiers} "
           "other{{count} autres dossiers}}")
@@ -129,34 +173,58 @@ class GuardTests(unittest.TestCase):
 
     def test_report_value_is_caught(self):
         """The redo's value drops the only singular wording: flagged at count:one."""
-        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb"), ["count:one"])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", "fr"), ["count:one"])
 
     def test_singular_replacement_passes(self):
         """A "one" with words of its own replaces the old pair freely."""
-        self.assertEqual(singular_guard.lost_singular(BEFORE, SINGULAR, "arb"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, SINGULAR, "arb", "fr"), [])
 
     def test_nothing_to_lose(self):
         """Old "=1" already worded like "other" (digit read as the count), new key, removal, broken text."""
         same_words = "{n, plural, =1{1 dosya} other{{n} dosya}}"
         self.assertEqual(singular_guard.lost_singular(same_words, "{n, plural, one{{n} dosya} other{{n} dosya}}",
-                                                      "arb"), [])
-        self.assertEqual(singular_guard.lost_singular(None, COLLAPSED, "arb"), [])
-        self.assertEqual(singular_guard.lost_singular(BEFORE, None, "arb"), [])
-        self.assertEqual(singular_guard.lost_singular(BEFORE, "{count, plural, one{", "arb"), [])
+                                                      "arb", "fr"), [])
+        self.assertEqual(singular_guard.lost_singular(None, COLLAPSED, "arb", "fr"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, None, "arb", "fr"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, "{count, plural, one{", "arb", "fr"), [])
 
     def test_new_value_without_the_pair_is_not_judged(self):
         """A value with no "=1" or "one" at all (Japanese) is not "worded like other"."""
         self.assertEqual(singular_guard.lost_singular("{n, plural, =1{1 file} other{{n} files}}",
-                                                      "{n, plural, other{{n}件}}", "arb"), [])
+                                                      "{n, plural, other{{n}件}}", "arb", "fr"), [])
 
     def test_nested_and_side_by_side_blocks(self):
         """Each block is judged at its own path and argument."""
         old = "{a, plural, =1{1 fichier} other{{a} fichiers}} {b, plural, =1{1 dossier} other{{b} dossiers}}"
         new = "{a, plural, one{{a} fichier} other{{a} fichiers}} {b, plural, one{{b} dossiers} other{{b} dossiers}}"
-        self.assertEqual(singular_guard.lost_singular(old, new, "arb"), ["b:one"])
+        self.assertEqual(singular_guard.lost_singular(old, new, "arb", "fr"), ["b:one"])
         nested_old = "{g, select, f{{n, plural, =1{1 amie} other{{n} amies}}} other{x}}"
         nested_new = "{g, select, f{{n, plural, one{{n} amies} other{{n} amies}}} other{x}}"
-        self.assertEqual(singular_guard.lost_singular(nested_old, nested_new, "arb"), ["g:f/n:one"])
+        self.assertEqual(singular_guard.lost_singular(nested_old, nested_new, "arb", "fr"), ["g:f/n:one"])
+
+
+    def test_not_judged_where_one_is_one_alone_or_outside_arb(self):
+        """Review finding 2: Turkish "one" is 1 alone, so "Bir dosya" becoming "{n} dosya" reads right; non-ARB and
+        an unknown language are not judged either."""
+        old = "{n, plural, =1{Bir dosya} other{{n} dosya}}"
+        new = "{n, plural, one{{n} dosya} other{{n} dosya}}"
+        self.assertEqual(singular_guard.lost_singular(old, new, "arb", "tr"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "generic", "fr"), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", ""), [])
+
+    def test_not_judged_when_the_english_words_one_like_other(self):
+        """Review finding 2: an English whose "=1" says only the count gives the translation no own words to keep."""
+        plain = "Linked with {count, plural, =1{{count} other records} other{{count} other records}}"
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", "fr", plain), [])
+        self.assertEqual(singular_guard.lost_singular(BEFORE, COLLAPSED, "arb", "fr", EN), ["count:one"])
+
+    def test_same_argument_blocks_pair_by_order(self):
+        """Review finding 4: two blocks on one argument at one level were one key, so the second was judged alone."""
+        old = "{n, plural, =1{1 fichier} other{{n} fichiers}} / {n, plural, =1{1 dossier} other{{n} dossiers}}"
+        new = "{n, plural, one{{n} fichiers} other{{n} fichiers}} / {n, plural, one{{n} dossier} other{{n} dossiers}}"
+        self.assertEqual(singular_guard.lost_singular(old, new, "arb", "fr"), ["n:one"])
+        fixed = "{n, plural, one{{n} fichier} other{{n} fichiers}} / {n, plural, one{{n} dossier} other{{n} dossiers}}"
+        self.assertEqual(singular_guard.lost_singular(old, fixed, "arb", "fr"), [])
 
 
 class WriteTests(unittest.TestCase):
@@ -196,6 +264,92 @@ class WriteTests(unittest.TestCase):
         commit_value(self.project, wp.ref("fr"), "k", "fr", COLLAPSED, wp.owner(), run_id="r-owner")
         end_run("r-owner")
         self.assertEqual(self.stored(), COLLAPSED)
+
+
+    def test_english_changed_since_the_old_text_is_not_guarded(self):
+        """Review finding 2: the old text answered another English; keeping it would block the update for good."""
+        commit_value(self.project, wp.ref("fr"), "k", "fr", SINGULAR, wp.engine(), run_id="r-seed")
+        end_run("r-seed")
+        # The newest record now holds the English it was written for; then the English moves on, and the file
+        # holds the old singular text again (as after a hand restore).
+        (Path(self.project.root) / wp.SOURCE).write_bytes(wp.dump({"k": EN.replace("Linked", "Joined")}))
+        (Path(self.project.root) / wp.PATTERN.replace("{file_tag}", "fr")).write_bytes(wp.dump({"k": BEFORE}))
+        done = commit_value(self.project, wp.ref("fr"), "k", "fr", COLLAPSED, wp.engine(), run_id="r-new")
+        end_run("r-new")
+        self.assertTrue(done.changed)
+
+    def test_preview_decision_matches_the_write(self):
+        """commit.singular_refusal (preview) says what commit_value would refuse, without writing."""
+        self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", COLLAPSED), ["count:one"])
+        self.assertEqual(singular_refusal(self.project, wp.ref("fr"), "k", "fr", SINGULAR), [])
+        self.assertEqual(self.stored(), BEFORE)
+
+
+class HoldTests(unittest.TestCase):
+    """Review findings 2 and 9: a refused answer is held, not sent again, and said in plain words with its fix."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """A temp ARB-profile project with the report's French value, and its one work item (named key)."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": BEFORE}}, profile="arb")
+        self.item = self.plan(keys=["k"]).items[0]
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def plan(self, **kw):
+        """A run plan for French texts, translated ones included (a redo)."""
+        return runner.plan_run(self.project, locales=["fr"], settings=es.resolve({}), model_for=lambda _l: "m:1",
+                               levels=("missing", "failed", "outdated", "translated"), **kw)
+
+    def result(self, value):
+        """An ok ladder result carrying *value*."""
+        return eb.TranslateResult(value, [], 1, eb.OK, None, {}, 1, {"prompt_version": PROMPT_VERSION})
+
+    def test_refused_answer_is_parked_held_and_listed(self):
+        """Parked with HOLD_SINGULAR_KEPT and a plain sentence; the next run holds it with the answer as draft."""
+        lot = ParkingLot.for_project(self.project.root)
+        outcome, detail = runner._settle(self.project, self.item, self.result(COLLAPSED), lot, "r-1")
+        end_run("r-1")
+        self.assertEqual(outcome, runner.PARKED)
+        self.assertNotIn("singular_wording_lost", detail)
+        self.assertIn("Problems", detail)
+        self.assertEqual(wp.locale_values(self.project, "fr")["k"], BEFORE)
+        park = lot.records()[-1]
+        self.assertEqual(park["hold"], HOLD_SINGULAR_KEPT)
+        self.assertTrue(runner.held_reason(park, EN, "m:1"))
+        plan = self.plan()
+        self.assertEqual([i.key for i in plan.items], [])
+        self.assertEqual([(h["key"], h["why"], h["draft"]) for h in plan.held], [("k", HOLD_SINGULAR_KEPT, COLLAPSED)])
+
+    def test_preview_holds_the_row_in_plain_words(self):
+        """A preview row is held with the sentence, never the raw code, so Accept is never offered for it."""
+        kept: list = []
+        outcome, detail = runner._keep(self.project, self.item, self.result(COLLAPSED), kept)
+        self.assertEqual(outcome, runner.REFUSED)
+        self.assertEqual(kept[0]["status"], runner.PREVIEW_HELD)
+        self.assertEqual(kept[0]["reason"], detail)
+        self.assertNotIn("singular_wording_lost", detail)
+
+    def test_notice_per_hold_code(self):
+        """The end-of-run notice names each hold with its own code (each worded with its fix on screen)."""
+        plan = self.plan()
+        plan.held = [{"why": HOLD_SINGULAR_KEPT}, {"why": "plural_number_outside"}, {"why": HOLD_SINGULAR_KEPT}]
+        said = []
+        original = run_cli.causes.report
+        run_cli.causes.report = lambda code, **kw: said.append((code, kw.get("count")))
+        try:
+            run_cli._report_held(plan)
+        finally:
+            run_cli.causes.report = original
+        self.assertEqual(said, [(runner.HELD_SHARED, 1), (runner.HELD_SINGULAR, 2)])
 
 
 if __name__ == "__main__":

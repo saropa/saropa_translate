@@ -63,7 +63,7 @@ export interface ScreenFix {
 }
 
 /** Causes that explain a run that ended well: shown with a successful run too. */
-export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held",
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held",
   "none_included", "none_registered"]);
 
 /**
@@ -77,7 +77,7 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
  * hardening): a failed run with no cause of its own (a crash, a killed child) showed "texts were not sent again"
  * as the reason it failed, because that notice was the last cause the tool had sent. A failure never picks these.
  */
-export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "none_included", "none_registered"]);
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "none_included", "none_registered"]);
 
 /** Longest error detail put on a card; the log keeps the rest. */
 const MAX_DETAIL = 200;
@@ -305,6 +305,15 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         : t("{count} texts were not sent again: the model put a fixed number in a plural form shown for other numbers too.", { count: typeof f.count === "number" ? f.count : 0 }),
         // The Problems tab lists each held text with Edit and Translate Again, so the fix points there.
         t("Each one is listed under Problems: edit it by hand, or translate it again."), problems());
+    case "plural_singular_held":
+      // Texts the tool no longer sends (hub runner.held_reason, parking.HOLD_SINGULAR_KEPT): the model's answer used
+      // the same words for one item as for many over an older text with words of its own, so the older text was
+      // kept. The answer may still be right (some languages say both alike): a person decides on Problems.
+      return made(f.count === 1
+        ? t("1 text kept its older wording: the new text used the same words for one item as for many.")
+        : t("{count} texts kept their older wording: the new texts used the same words for one item as for many.", { count: typeof f.count === "number" ? f.count : 0 }),
+        // The Problems tab lists each one with Edit, opened with the new text to save if its words are right.
+        t("Each one is listed under Problems: save the new text there if its words are right."), problems());
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),

@@ -342,7 +342,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
     doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
-    outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config)) if n]
+    outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config, hub)) if n]
     counts = document.counts_by_kind(rows, unused_count)
     last = store.load_last(hub, found.folder)
     doc["since_last"] = document.since_last(last, counts, list(config.locales))

@@ -511,7 +511,7 @@ def _one_from_exact(value: str, block: IcuBlock, other: IcuBranch, missing: Sequ
     return {"one": body} if body is not None else {}
 
 
-def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
+def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: bool = False) -> Fix:
     """Add the plural forms the language needs and the value lacks, only where the added text is safe.
 
     Fix (owner-approved hardening): every missing form used to be a copy of
@@ -537,6 +537,10 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     alone is never offered. Each added form goes just
     before ``other``, in CLDR order (zero, one, two, few, many), followed by
     one space. Always marked for review.
+
+    *keep_shared*: the owner accepted ``icu.exact_form_shared`` for exactly
+    this value ("It's Fine"), so no form is rewritten for it; only missing
+    forms are looked at.
     """
     _, tr_parsed = _parse_pair(english, value, ctx)
     edits: list[Edit] = []
@@ -545,7 +549,10 @@ def plural_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     # path from the check itself, so the repair replaces exactly what it reports. Fix (review): matching on
     # the last step alone also swapped an unflagged block with the same argument and selector elsewhere in
     # the text (a selectordinal "=1", say).
-    shared = {f.branch: outside_case(f) for f in exact_spread(tr_parsed, ctx.locale)} if flutter else {}
+    # Fix: forms the owner kept on purpose were still rewritten. An acceptance covers the check on this whole
+    # value, so with it nothing is swapped.
+    shared = {f.branch: outside_case(f) for f in exact_spread(tr_parsed, ctx.locale)} \
+        if flutter and not keep_shared else {}
     for block, path in _blocks_at(tr_parsed.items, ()):
         # Select blocks have keys, not plural forms.
         if block.icu_type == "select":

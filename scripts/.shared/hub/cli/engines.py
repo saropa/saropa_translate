@@ -712,7 +712,8 @@ def count_old(project, root: Path, globs: list[str]) -> dict:
     from hub.redo import oldcache  # noqa: PLC0415
 
     caches = oldcache.load_all(oldcache.discover(project.root))
-    found = redo_find.classify(audit_levels.collect(project.root, project.config), project.root, caches)
+    # *root* is the hub folder, where a read-only project's accepted findings are kept.
+    found = redo_find.classify(audit_levels.collect(project.root, project.config, hub=root), project.root, caches)
     by_model: dict[str, int] = {}
     hub_old = 0
     cache_qwen = 0

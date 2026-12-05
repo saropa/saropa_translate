@@ -32,6 +32,8 @@
   "engine.run.measured_dropped": "The measured size of {model} did not hold for this load; the check uses the estimate again.",
   "engine.run.load_refused": "Model not loaded: {error}",
   "engine.run.backup_error": "No backup could be made, so nothing was written: {error}",
+  "engine.run.singular_kept": "The new text used the same words for one item as for many, so the older text was kept. Check it on Problems: save the new text if its words are right, or fix the one form.",
+  "engine.run.held_line_singular": "  held: {resource} {string} [{locale}]: {model} wrote a plural form for one item with the same words as for many, over an older text with words of its own, so the older text was kept and it is not sent again. Write this text in the file by hand, or run it alone with --key to try once more; a changed English or model sends it again.",
   "engine.run.item": "  {string} [{locale}]: {outcome} {detail}",
   "engine.run.done": "Run finished: {written} written, {parked} parked for review, {refused} refused by the write path, {not_sent} not sent.",
   "engine.run.stopped": "The run stopped early ({reason}); run it again to continue.",

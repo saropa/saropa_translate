@@ -31,7 +31,9 @@ from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
 from hub.l10n import t
 from hub.memory._common import StringId
+from hub.memory._jsonl import StoreReadError
 from hub.memory.known_bad import KnownBadStore
+from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import Provenance
 from hub.memory.provenance import latest as prov_latest
 from hub.project_config import Resource
@@ -58,6 +60,8 @@ _PROTECTED_REASONS = frozenset({commit_mod.PROTECTED, commit_mod.APPROVED, commi
 _ID = re.compile(r"^[pr]-[0-9a-f]{16}$")
 # The engine name on provenance and history records of repaired values.
 ENGINE_NAME = "repair"
+# The check whose "It's Fine" the plural repair must honor (it rewrites the flagged forms).
+_SHARED = "icu.exact_form_shared"
 
 
 class ScanError(RuntimeError):
@@ -77,6 +81,7 @@ class Row:
         resource: the project config resource the file belongs to.
         ctx: the validator context the write path would use.
         identical_ok: the config allows this text to equal English here.
+        keep_shared: the owner accepted ``icu.exact_form_shared`` for this exact value.
     """
 
     problem_id: str
@@ -87,6 +92,7 @@ class Row:
     resource: Resource
     ctx: ValidateContext
     identical_ok: bool = False
+    keep_shared: bool = False
 
     @property
     def order(self) -> tuple[str, str, str, str]:
@@ -154,18 +160,20 @@ def _targets(project: ProjectRef, locales: set[str] | None):
     return out
 
 
-def scan(project: ProjectRef, locales: Iterable[str] | None = None) -> list[Row]:
+def scan(project: ProjectRef, locales: Iterable[str] | None = None, hub: Path | None = None) -> list[Row]:
     """Every broken problem row of the project (optionally only some languages).
 
     Values the project keeps as English on purpose, and values allowed to
     equal English, are not checked (as the audit counts them). A language
     file that does not exist yet has only missing texts, which no repair
-    fixes, so it is passed over.
+    fixes, so it is passed over. *hub* is the hub data folder, where a
+    read-only project's accepted findings are kept (None: the default one).
     """
     wanted = set(locales) if locales else None
     plan = _targets(project, wanted)
     total = sum(len(targets) * len(sources) for _, _, sources, targets in plan)
     known_bad = KnownBadStore.for_project(project.root)
+    accepted = acceptances(project.root, hub)
     rows: list[Row] = []
     seen: set[tuple[str, str]] = set()
     done = 0
@@ -186,13 +194,22 @@ def scan(project: ProjectRef, locales: Iterable[str] | None = None) -> list[Row]
                     if (ref.path, entry.key) in seen:
                         continue
                     seen.add((ref.path, entry.key))
-                    rows += _rows(project, res, ref, entry, known_bad)
+                    rows += _rows(project, res, ref, entry, known_bad, accepted)
     _progress("repair.progress.done", done, total, None)
     return rows
 
 
+def acceptances(root: Path, hub: Path | None = None) -> ProtectedStore:
+    """The store holding the project's "It's Fine" records (``labels.dismissal_store``)."""
+    # Lazy: hub.health imports the repair engine (health.fixes), so a top-level import would be circular.
+    from hub.health import labels  # noqa: PLC0415
+    from hub.settings import paths  # noqa: PLC0415
+
+    return labels.dismissal_store(Path(root), paths.hub_root(hub))
+
+
 def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, entry: adapter_base.Entry,
-          known_bad: KnownBadStore) -> list[Row]:
+          known_bad: KnownBadStore, accepted: ProtectedStore) -> list[Row]:
     """The broken rows of one value: its findings grouped by project-check kind."""
     # No value: missing, which only a translation fixes.
     if entry.value is None:
@@ -203,8 +220,20 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
         return []
     sid = StringId(ref.path, entry.key, ref.locale)
     ctx = commit_mod.validate_context(project, res, entry, ref.locale, known_bad.values_for(sid))
+    judged = validate(entry.english, entry.value, ctx)
+    keep_shared = False
+    # The store is read only for a text with the one finding an acceptance changes here.
+    if any(f.check_id == _SHARED for f in judged):
+        try:
+            keep_shared = _SHARED in accepted.accepted_findings(sid, entry.value)
+        except StoreReadError as exc:
+            # Unreadable acceptances stop the scan: guessing "not accepted" would rewrite a text kept on purpose.
+            raise ScanError(f"{project.name}/{res.name}: {exc}") from exc
+    # Fix: an accepted finding still made a row and a rewrite of the very forms the owner called fine.
+    if keep_shared:
+        judged = [f for f in judged if f.check_id != _SHARED]
     grouped: dict[str, list[Finding]] = {}
-    for item in validate(entry.english, entry.value, ctx):
+    for item in judged:
         grouped.setdefault(kinds.kind_of(item), []).append(item)
     identical_ok = project.config.identical_ok(res.name, entry.key, ref.locale)
     rows = []
@@ -213,16 +242,16 @@ def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, ent
         if not any(f.severity == HARD for f in found):
             continue
         rows.append(Row(kinds.problem_id(ref.path, entry.key, ref.locale, kind), kind,
-                        frozenset(f.check_id for f in found), ref, entry, res, ctx, identical_ok))
+                        frozenset(f.check_id for f in found), ref, entry, res, ctx, identical_ok, keep_shared))
     return rows
 
 
 # Checks each repair kind can fix. A row with any other check has more
 # wrong with it than a mechanical repair can put right.
 _PLACEHOLDER_CHECKS = frozenset({"parity.count"})
-_PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", "icu.exact_form_shared"})
+_PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", _SHARED})
 # The plural checks plural_fix acts on; a row with only icu.categories_extra has nothing it adds or swaps.
-_PLURAL_FIXED = frozenset({"icu.categories", "icu.exact_form_shared"})
+_PLURAL_FIXED = frozenset({"icu.categories", _SHARED})
 # The markup check line_break_fix acts on: a typed backslash-n where English has a real break.
 _LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
 
@@ -233,7 +262,8 @@ def candidate(row: Row) -> fixes.Fix:
     if row.kind == kinds.PLACEHOLDER and row.checks <= _PLACEHOLDER_CHECKS:
         fix = fixes.placeholder_fix(english, value, row.ctx)
     elif row.kind == kinds.PLURAL and row.checks & _PLURAL_FIXED and row.checks <= _PLURAL_CHECKS:
-        fix = fixes.plural_fix(english, value, row.ctx)
+        # Accepted forms are left as they are; revalidate still refuses a new value that needs a new "It's Fine".
+        fix = fixes.plural_fix(english, value, row.ctx, keep_shared=row.keep_shared)
     # Only the typed line break wrong in this row's markup: anything else there needs a person.
     elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
         fix = fixes.line_break_fix(english, value)

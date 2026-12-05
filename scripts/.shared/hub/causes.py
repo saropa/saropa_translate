@@ -60,6 +60,10 @@ CODES: tuple[str, ...] = (
     # Texts not sent again: the same request already put a fixed number in a plural form shown for other
     # numbers (hub.translate.runner.held_reason). A notice on a run that ended well.
     "plural_number_held",
+    # Texts not sent again: their answer worded a plural one form exactly like its other form, over an older text
+    # with words of its own, so the write kept the older text (hub.translate.parking.HOLD_SINGULAR_KEPT). A notice
+    # too. (No quoted words in this list's comments: the extension's test reads every quoted word here as a code.)
+    "plural_singular_held",
     # ``scan`` chose no project, so it checked nothing and still ended well (exit 0): every registered
     # project is excluded, or none is registered. A notice, so a screen never reads the exit code as a finished check.
     "none_included", "none_registered",

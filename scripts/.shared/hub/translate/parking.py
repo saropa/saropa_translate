@@ -44,6 +44,13 @@ SCHEMA = "parked.v1"
 # model wrote a fixed number into a plural form that is also shown for other counts, again after the one retry.
 # Stable: stored in park records and compared as is; never reworded.
 HOLD_NUMBER_OUTSIDE = "plural_number_outside"
+# The hold code of a text whose engine answer the write path refused because it worded a plural "one" (or
+# "zero", "two") form exactly like "other" over an old text with words of its own (commit.SINGULAR_LOST). The
+# same request gives the same answer, so it is not sent again until the English, model or prompt changes.
+# Stable: stored in park records and compared as is; never reworded.
+HOLD_SINGULAR_KEPT = "plural_singular_kept"
+# Every hold code a run honors (runner.held_reason); a park with another code, or none, is asked again.
+HOLD_CODES: frozenset[str] = frozenset({HOLD_NUMBER_OUTSIDE, HOLD_SINGULAR_KEPT})
 # The check whose number-outside case is held.
 _SHARED_CHECK = "icu.exact_form_shared"
 # Frozen copy of the detail ending that marked the number-outside case before park records carried ``hold``
@@ -95,15 +102,18 @@ class ParkingLot:
 
     def park(self, sid: StringId, english: str, reason: str, findings: Sequence[Finding], *, attempts: int,
              model: str | None, prompt_version: str, run_id: str, model_digest: str | None = None,
-             answer: str | None = None) -> dict:
+             answer: str | None = None, hold: str | None = None) -> dict:
         """Append one park record and return it.
 
         ``hold`` is always written (null when no hold applies), so a reader
         never falls back to the legacy sentence match for a new record.
         *answer* is stored only when a hold applies: that is the one case a
         screen offers it back for a hand edit, so other parks do not grow.
+        *hold* names the hold code when the caller decided it (the write
+        path's refusal, ``HOLD_SINGULAR_KEPT``); else it follows *findings*.
         """
-        hold = hold_of(findings)
+        # A code the caller decided wins; the findings decide otherwise (the number-outside case).
+        hold = hold or hold_of(findings)
         record = {
             "schema": SCHEMA, "id": new_id(), "time": utc_now(), **sid.fields(),
             "source_hash": value_hash(english), "reason": reason,

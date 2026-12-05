@@ -28,7 +28,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from hub.spans import IcuBlock, Parsed, Run, Span
+from hub.spans import IcuBlock, IcuBranch, Parsed, Run, Span
 from hub.spans.profiles import FLUTTER_PROFILES
 from hub.validate import cldr_plurals, ordinal_forms
 from hub.validate.icu import names_own_number, own_number_at, shows_number, written_names
@@ -189,14 +189,16 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
                                              block.argument) or source_other.body.items
             # The locale goes in too: an ordinal hint names the written form.
             hint = _hint(block, selector, others, added=False, locale=locale, language=language)
-            # The model must keep the singular words and the count it was given, not the English digit.
+            # The model must keep the form's own words and the count it was given, not the English digit.
             if literal and items is not source_other.body.items:
-                hint += SINGULAR_WITH_COUNT_HINT
+                hint += _with_count_hint(selector)
             # Fix (owner-approved hardening): an "=N" kept because the count is written outside the block was
             # asked for with the plain hint, so a model could write its own "1" into it ("(1 файл)"), which
             # the check (icu.exact_form_shared) then refused on every run. The request now says what the
-            # check wants.
-            if _kept_spread(block, selector, locale, flutter, written):
+            # check wants. Fix (review): the same for an English keyword that writes its own digit beside an
+            # outside count ("{n} {n, plural, one{(1 file)} ...}" in French): the check flags it too, so its
+            # first request now carries the rule as well, not only the retry.
+            if _kept_spread(block, selector, locale, flutter, written, tuple(wanted)):
                 hint += NUMBER_OUTSIDE_HINT
             out.append(Branch(selector, segments[idx], _level(items, sub, hint, locale, language, flutter, written)))
         else:
@@ -207,8 +209,7 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
             # Its source is now the "=N" text with the count in place of its one standalone digit.
             # Not when the message writes the count outside the block: a second count would be wrong there
             # (the repair refuses the same case), so that form keeps the older "other" source.
-            exact = english.get(f"={cldr_plurals.KEYWORD_COUNTS[selector]}") \
-                if selector in cldr_plurals.KEYWORD_COUNTS and block.argument not in written else None
+            exact = _swapped_exact(block, selector, wanted, flutter, written)
             items = _singular_with_count(exact.body, exact.selector, source_other.body, block.argument) \
                 if exact is not None else None
             if items is not None:
@@ -225,10 +226,45 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
     return Block(block, head, tuple(out), tail)
 
 
-# Added to the hint of a keyword form asked for from singular English words with the count in place of
+# Added to the hint of a "one" form asked for from singular English words with the count in place of
 # the English digit (_singular_with_count), so the model keeps both.
 SINGULAR_WITH_COUNT_HINT = (" The English text below is the singular wording with the number written as the"
                             " number element: keep the singular wording and the number element.")
+# The same for a "zero" or "two" form: its words are those of 0 or 2, not singular (review: the singular wording
+# was named for every keyword).
+OWN_WORDS_WITH_COUNT_HINT = (" The English text below is the wording for {n} with the number written as the"
+                             " number element: keep that wording and the number element.")
+
+
+def _with_count_hint(selector: str) -> str:
+    """The keep-the-words hint for keyword *selector*: singular for ``one``, the form's own number otherwise."""
+    # Only "one" is singular wording; "zero" and "two" name their own number.
+    if selector == "one":
+        return SINGULAR_WITH_COUNT_HINT
+    return OWN_WORDS_WITH_COUNT_HINT.format(n=cldr_plurals.KEYWORD_COUNTS.get(selector, selector))
+
+
+def _swapped_exact(block: IcuBlock, selector: str, wanted: list[str], flutter: bool,
+                   written: frozenset[str]) -> IcuBranch | None:
+    """The English ``=N`` branch keyword *selector* stands in for, when ``_selectors`` swapped it; else None.
+
+    Fix (review): any added ``zero``, ``one`` or ``two`` beside an English
+    ``=N`` was built from that ``=N`` text, also outside ARB (where ``=1``
+    stays beside an added ``one``) and in selectordinal blocks. Only the
+    ARB cardinal swap replaces the English ``=N``: there the keyword is
+    the only form left for N, so N's own words belong in it.
+    """
+    # Only ARB cardinal plurals swap "=N" for its keyword (gen-l10n twins).
+    if not (flutter and block.icu_type == "plural" and selector in cldr_plurals.KEYWORD_COUNTS):
+        return None
+    # The count written outside the block: a second count would be wrong in the form (the repair refuses it too).
+    if block.argument in written:
+        return None
+    exact = f"={cldr_plurals.KEYWORD_COUNTS[selector]}"
+    # A "=N" still planned beside its keyword was not swapped, so the keyword is a plain added category.
+    if exact in wanted:
+        return None
+    return next((b for b in block.branches if b.selector == exact), None)
 
 
 def _swapped_hint(exact: str, selector: str, block: IcuBlock, locale: str, language: str | None) -> str:
@@ -243,7 +279,7 @@ def _swapped_hint(exact: str, selector: str, block: IcuBlock, locale: str, langu
     # CLDR's integer samples are named where known (plan 3.7 item 3).
     if sample:
         text += f" In {language or _language(locale)} this form is used for numbers such as {sample}."
-    return text + SINGULAR_WITH_COUNT_HINT
+    return text + _with_count_hint(selector)
 
 
 def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: str) -> tuple[Run | Span, ...] | None:
@@ -257,9 +293,9 @@ def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: s
     has no plain count placeholder to borrow: the caller then falls back
     to English ``other``.
     """
-    # Already writes the count ("=1{{n} file}"): its words are right as they are.
+    # Already writes the count ("=1{{n} file}"): its words are right as they are, if its frame matches "other".
     if shows_number(body, argument):
-        return tuple(body.items)
+        return tuple(body.items) if _same_frame(body.items, other.items) else None
     count = _count_span(other, argument)
     if count is None:
         return None
@@ -282,7 +318,35 @@ def _singular_with_count(body: Parsed, selector: str, other: Parsed, argument: s
                 out.append(Run(item.text[cut_end:], end, item.end))
         else:
             out.append(item)
-    return tuple(out)
+    # Fix (review): the answer is checked against English "other" (icu._compare_block pairs an added or
+    # swapped keyword with it), so a "=1" text with other placeholders, tags, line breaks or edge spaces than
+    # "other" failed that check on every run. Such a text keeps the older "other" source.
+    return tuple(out) if _same_frame(out, other.items) else None
+
+
+def _same_frame(items: Sequence[Run | Span], other: Sequence[Run | Span]) -> bool:
+    """True when *items* hold the same protected parts as *other*: spans, nested block arguments, line breaks.
+
+    Compared as multisets (order may differ between languages and is not
+    checked by parity either). Edge whitespace is a span kind of its own
+    (``lead_ws``, ``trail_ws``), so it is compared too.
+    """
+    return _frame(items) == _frame(other)
+
+
+def _frame(items: Sequence[Run | Span]) -> tuple:
+    """Sorted protected parts of *items* plus the count of line breaks in their text runs."""
+    parts: list[tuple[str, str]] = []
+    breaks = 0
+    for item in items:
+        if isinstance(item, Run):
+            breaks += item.text.count("\n")
+        elif isinstance(item, IcuBlock):
+            # A nested block is frame by its argument and type; its own text is judged inside it.
+            parts.append(("icu", f"{item.argument},{item.icu_type}"))
+        else:
+            parts.append((item.kind, item.text))
+    return tuple(sorted(parts)), breaks
 
 
 def _count_span(other: Parsed, argument: str) -> Span | None:
@@ -316,18 +380,30 @@ def _literal_keyword(block: IcuBlock, selector: str, wanted: list[str], locale: 
             and names_own_number(bodies[selector], selector, block.argument))
 
 
-def _kept_spread(block: IcuBlock, selector: str, locale: str, flutter: bool, written: frozenset[str]) -> bool:
-    """True for an ARB ``=N`` asked for as it is although Flutter shows it for other counts too.
+def _kept_spread(block: IcuBlock, selector: str, locale: str, flutter: bool, written: frozenset[str],
+                 wanted: tuple[str, ...] = ()) -> bool:
+    """True for an ARB ``=N`` (or keyword with its own digit) asked for as it is although Flutter shows it for other counts too.
 
     That is the number-outside case of ``_selectors``: the message writes
-    the count outside the block, so the ``=N`` text must hold only words.
+    the count outside the block, so the form's text must hold only words.
     The check flags any digit ``N`` written there (``icu.exact_spread``), so
-    the request names that rule (``NUMBER_OUTSIDE_HINT``).
+    the request names that rule (``NUMBER_OUTSIDE_HINT``). A ``zero``,
+    ``one`` or ``two`` form is flagged only when its text writes its own
+    digit, so only an English keyword text that does is given the rule;
+    *wanted* is the planned selectors, which decide where a keyword spreads.
     """
-    # Only an ARB cardinal "=N" can be shown for other counts (gen-l10n's twins).
-    if not (flutter and locale and block.icu_type == "plural" and selector.startswith("=")):
+    # Only an ARB cardinal form can be shown for other counts (gen-l10n's twins).
+    if not (flutter and locale and block.icu_type == "plural"):
         return False
     if block.argument not in written:
+        return False
+    # Fix (review): a keyword ("one{(1 file)}") beside an outside count was asked without the rule, though the
+    # check flags its digit, so the first answer failed and only the retry named it.
+    if selector in cldr_plurals.KEYWORD_COUNTS:
+        body = next((b.body for b in block.branches if b.selector == selector), None)
+        return (body is not None and selector in cldr_plurals.flutter_keyword_spread(locale, wanted)
+                and bool(own_number_at(body, cldr_plurals.KEYWORD_COUNTS[selector])))
+    if not selector.startswith("="):
         return False
     # Fix (review): the English selectors without a keyword twin of an "=N" ("=1" with "one"), as
     # _selectors plans them; with the twin, "=1" looked exact and its hint was left out.
